@@ -1,15 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.IO;
 using System.Net;
-using System.Net.Http;
 using System.ServiceModel;
 using System.Text;
-using System.Threading.Tasks;
 using System.Xml;
 using global::CoreWCF.Configuration;
 using global::CoreWCF.Description;
@@ -17,7 +12,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -207,6 +204,7 @@ namespace CoreXml.CoreWCF.Tests
         }
     }
 
+    [NonParallelizable]
     public class RegressionTestsS5
     {
         private const string Ns = "http://tempuri.org/";
@@ -214,7 +212,7 @@ namespace CoreXml.CoreWCF.Tests
 
         // ---- #435: Namespace propagation only to XmlMemberKind.Element ----
 
-        [Fact]
+        [Test]
         public void CreatePartOptions_PropagatesNamespaceOnlyToElementMembers()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("order", typeof(AttributedOrder), 0, Ns, Ns);
@@ -226,20 +224,20 @@ namespace CoreXml.CoreWCF.Tests
             var doc = new XmlDocument();
             doc.LoadXml(xml);
             XmlElement orderEl = (XmlElement)doc.DocumentElement!.FirstChild!;
-            Assert.Equal("A1", orderEl.GetAttribute("id", ""));
-            Assert.Equal("vip", orderEl.GetAttribute("tag", "http://other.org/"));
-            Assert.Equal(string.Empty, orderEl.GetAttribute("id", Ns));
+            orderEl.GetAttribute("id", "").ShouldBe("A1");
+            orderEl.GetAttribute("tag", "http://other.org/").ShouldBe("vip");
+            orderEl.GetAttribute("id", Ns).ShouldBe(string.Empty);
 
             using var reader = CreateTextReaderAtRoot("<order xmlns=\"http://tempuri.org/\" id=\"A1\" xmlns:o=\"http://other.org/\" o:tag=\"vip\"><Total>42</Total></order>");
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
             var roundTripped = (AttributedOrder)parameters[0];
-            Assert.Equal("A1", roundTripped.Id);
-            Assert.Equal("vip", roundTripped.Tag);
-            Assert.Equal(42, roundTripped.Total);
+            roundTripped.Id.ShouldBe("A1");
+            roundTripped.Tag.ShouldBe("vip");
+            roundTripped.Total.ShouldBe(42);
         }
 
-        [Fact]
+        [Test]
         public void CreatePartOptions_PreservesUnqualifiedAttributeAndXmlText()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("note", typeof(AttributedNote), 0, Ns, Ns);
@@ -251,24 +249,20 @@ namespace CoreXml.CoreWCF.Tests
             var doc = new XmlDocument();
             doc.LoadXml(xml);
             XmlElement noteEl = (XmlElement)doc.DocumentElement!.FirstChild!;
-            Assert.Equal("7", noteEl.GetAttribute("id", ""));
-            Assert.Equal("hello", noteEl.InnerText);
+            noteEl.GetAttribute("id", "").ShouldBe("7");
+            noteEl.InnerText.ShouldBe("hello");
 
             using var reader = CreateTextReaderAtRoot("<note xmlns=\"http://tempuri.org/\" id=\"7\">hello</note>");
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
             var roundTripped = (AttributedNote)parameters[0];
-            Assert.Equal("7", roundTripped.Id);
-            Assert.Equal("hello", roundTripped.Body);
+            roundTripped.Id.ShouldBe("7");
+            roundTripped.Body.ShouldBe("hello");
         }
-
-        // ---- #436: Whitespace-only strings preserved across body parts & headers ----
-
-        [Theory]
-        [InlineData("   ")]
-        [InlineData("\t")]
-        [InlineData("\n")]
-        [InlineData("  \t\n  ")]
+        [TestCase("   ")]
+        [TestCase("\t")]
+        [TestCase("\n")]
+        [TestCase("  \t\n  ")]
         public void WhitespaceOnlyStrings_RoundTripThroughScalarBodyAndHeaders(string value)
         {
             var bodyPart = new CoreXmlWcfSerializer.PartInfo("s", typeof(string), 0, Ns, Ns);
@@ -279,7 +273,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[1];
                 bodySerializer.DeserializeBody(reader, parameters);
-                Assert.Equal(value, parameters[0]);
+                parameters[0].ShouldBe(value);
             }
 
             var headerPart = new CoreXmlWcfSerializer.PartInfo("Hdr", typeof(string), 0, Ns, Ns);
@@ -294,10 +288,10 @@ namespace CoreXml.CoreWCF.Tests
             }
             using var headerReader = CreateTextReaderAtRoot(Encoding.UTF8.GetString(ms.ToArray()));
             object[] headersBack = headerSerializer.DeserializeHeaders(headerReader);
-            Assert.Equal(value, headersBack[0]);
+            headersBack[0].ShouldBe(value);
         }
 
-        [Fact]
+        [Test]
         public void WhitespaceOnlyString_RoundTripsInsideComplexPart()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("c", typeof(SimpleComplex), 0, Ns, Ns);
@@ -309,30 +303,30 @@ namespace CoreXml.CoreWCF.Tests
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
             var back = (SimpleComplex)parameters[0];
-            Assert.Equal(5, back.A);
-            Assert.Equal("   ", back.B);
+            back.A.ShouldBe(5);
+            back.B.ShouldBe("   ");
         }
 
         // ---- #437: Skipping xmlns attributes in WriteElement & XmlElementHeader ----
 
-        [Fact]
+        [Test]
         public void WriteElement_SkipsXmlnsAttributesOnPrefixedElementWithDefaultReset()
         {
             const string xml = """<p:Order xmlns:p="http://tempuri.org/" xmlns="" id="42"><p:Id>1</p:Id><p:Empty xmlns="" a="2"/></p:Order>""";
             using var reader = CreateTextReaderAtRoot(xml);
             string copied = LegacyElementCopy.ReadElementToString(reader);
-            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            reader.NodeType.ShouldBe(XmlNodeType.None);
 
             var doc = new XmlDocument();
             doc.LoadXml(copied);
-            Assert.Equal("Order", doc.DocumentElement!.LocalName);
-            Assert.Equal(Ns, doc.DocumentElement.NamespaceURI);
-            Assert.Equal("42", doc.DocumentElement.GetAttribute("id"));
-            Assert.Equal("1", doc.DocumentElement.ChildNodes[0]!.InnerText);
-            Assert.Equal("2", ((XmlElement)doc.DocumentElement.ChildNodes[1]!).GetAttribute("a"));
+            doc.DocumentElement!.LocalName.ShouldBe("Order");
+            doc.DocumentElement.NamespaceURI.ShouldBe(Ns);
+            doc.DocumentElement.GetAttribute("id").ShouldBe("42");
+            doc.DocumentElement.ChildNodes[0]!.InnerText.ShouldBe("1");
+            ((XmlElement)doc.DocumentElement.ChildNodes[1]!).GetAttribute("a").ShouldBe("2");
         }
 
-        [Fact]
+        [Test]
         public void DeserializeBody_AcceptsPrefixedElementWithDefaultNamespaceReset()
         {
             const string xml = """<p:Op xmlns:p="http://tempuri.org/" xmlns=""><p:c xmlns=""><p:A>9</p:A><p:B>ok</p:B></p:c></p:Op>""";
@@ -343,12 +337,12 @@ namespace CoreXml.CoreWCF.Tests
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
             var c = (SimpleComplex)parameters[0];
-            Assert.Equal(9, c.A);
-            Assert.Equal("ok", c.B);
-            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            c.A.ShouldBe(9);
+            c.B.ShouldBe("ok");
+            reader.NodeType.ShouldBe(XmlNodeType.None);
         }
 
-        [Fact]
+        [Test]
         public void XmlElementHeader_SkipsXmlnsAndPreservesCommentsAndPIs_TextAndBinary()
         {
             var doc = new XmlDocument { PreserveWhitespace = true };
@@ -365,8 +359,8 @@ namespace CoreXml.CoreWCF.Tests
                 textBytes = ms.ToArray();
             }
             string textXml = Encoding.UTF8.GetString(textBytes);
-            Assert.Contains("<!--note-->", textXml);
-            Assert.DoesNotContain("&lt;!--", textXml);
+            textXml.ShouldContain("<!--note-->",Case.Sensitive);
+            textXml.ShouldNotContain("&lt;!--",Case.Sensitive);
 
             // Binary XmlDictionaryWriter
             byte[] binBytes;
@@ -379,15 +373,15 @@ namespace CoreXml.CoreWCF.Tests
             }
             using var binReader = XmlDictionaryReader.CreateBinaryReader(binBytes, XmlDictionaryReaderQuotas.Max);
             binReader.MoveToContent();
-            Assert.Equal("DevKey", binReader.LocalName);
-            Assert.Equal(Ns, binReader.NamespaceURI);
-            Assert.Equal("v", binReader.GetAttribute("tag"));
+            binReader.LocalName.ShouldBe("DevKey");
+            binReader.NamespaceURI.ShouldBe(Ns);
+            binReader.GetAttribute("tag").ShouldBe("v");
             binReader.ReadStartElement();
-            Assert.Equal(XmlNodeType.Comment, binReader.NodeType);
-            Assert.Equal("note", binReader.Value);
+            binReader.NodeType.ShouldBe(XmlNodeType.Comment);
+            binReader.Value.ShouldBe("note");
             binReader.Read();
-            Assert.Equal("Sub", binReader.LocalName);
-            Assert.Equal("hello", binReader.ReadElementContentAsString());
+            binReader.LocalName.ShouldBe("Sub");
+            binReader.ReadElementContentAsString().ShouldBe("hello");
 
             // Processing instruction is structurally written via node.WriteTo(writer) rather than escaped as text.
             var piDoc = new XmlDocument { PreserveWhitespace = true };
@@ -401,13 +395,13 @@ namespace CoreXml.CoreWCF.Tests
                 dw.Flush();
             }
             string piXml = sw.ToString();
-            Assert.Contains("<?app arg?>", piXml);
-            Assert.DoesNotContain("&lt;?app", piXml);
+            piXml.ShouldContain("<?app arg?>",Case.Sensitive);
+            piXml.ShouldNotContain("&lt;?app",Case.Sensitive);
         }
 
         // ---- #438: Wrapper EndElement, Omitted Parts, All STX Scalars, [Flags] Enums, Collections ----
 
-        [Fact]
+        [Test]
         public void DeserializeBody_ConsumesWrapperEndElement()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("n", typeof(int), 0, Ns, Ns);
@@ -417,12 +411,12 @@ namespace CoreXml.CoreWCF.Tests
             using var reader = CreateTextReaderAtElement(xml, "GetInt", Ns);
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
-            Assert.Equal(42, parameters[0]);
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
-            Assert.Equal("Next", reader.LocalName);
+            parameters[0].ShouldBe(42);
+            reader.NodeType.ShouldBe(XmlNodeType.Element);
+            reader.LocalName.ShouldBe("Next");
         }
 
-        [Fact]
+        [Test]
         public void DeserializeBody_HandlesOmittedOptionalAndValueTypeParts()
         {
             var parts = new[]
@@ -438,10 +432,10 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[3];
                 serializer.DeserializeBody(reader, parameters);
-                Assert.Null(parameters[0]);
-                Assert.Equal(5, parameters[1]);
-                Assert.False((bool)parameters[2]);
-                Assert.Equal(XmlNodeType.None, reader.NodeType);
+                parameters[0].ShouldBeNull();
+                parameters[1].ShouldBe(5);
+                ((bool)parameters[2]).ShouldBeFalse();
+                reader.NodeType.ShouldBe(XmlNodeType.None);
             }
 
             // Empty wrapper initializes omitted value-type parts to default(T).
@@ -449,14 +443,14 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[3];
                 serializer.DeserializeBody(reader, parameters);
-                Assert.Null(parameters[0]);
-                Assert.Equal(0, parameters[1]);
-                Assert.False((bool)parameters[2]);
-                Assert.Equal(XmlNodeType.None, reader.NodeType);
+                parameters[0].ShouldBeNull();
+                parameters[1].ShouldBe(0);
+                ((bool)parameters[2]).ShouldBeFalse();
+                reader.NodeType.ShouldBe(XmlNodeType.None);
             }
         }
 
-        [Fact]
+        [Test]
         public void AllStxScalarTypes_RoundTripThroughAdapter()
         {
             AssertScalarRoundTrip(typeof(byte[]), new byte[] { 1, 2, 3, 255 });
@@ -471,30 +465,30 @@ namespace CoreXml.CoreWCF.Tests
             AssertScalarRoundTrip(typeof(UInt128), UInt128.Parse("340282366920938463463374607431768211455", System.Globalization.CultureInfo.InvariantCulture));
             AssertScalarRoundTrip(typeof(Version), new Version(1, 2, 3, 4));
             AssertScalarRoundTrip(typeof(Memory<byte>), new Memory<byte>(new byte[] { 10, 20, 30 }),
-                (a, b) => Assert.True(((Memory<byte>)a).Span.SequenceEqual(((Memory<byte>)b).Span)));
+                (a, b) => ((Memory<byte>)a).Span.SequenceEqual(((Memory<byte>)b).Span).ShouldBeTrue());
             AssertScalarRoundTrip(typeof(ReadOnlyMemory<byte>), new ReadOnlyMemory<byte>(new byte[] { 40, 50, 60 }),
-                (a, b) => Assert.True(((ReadOnlyMemory<byte>)a).Span.SequenceEqual(((ReadOnlyMemory<byte>)b).Span)));
+                (a, b) => ((ReadOnlyMemory<byte>)a).Span.SequenceEqual(((ReadOnlyMemory<byte>)b).Span).ShouldBeTrue());
         }
 
-        [Fact]
+        [Test]
         public void FlagsEnum_RoundTripsSpaceSeparatedCombinationsAndRejectsInvalidTokens()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("f", typeof(WireFlags), 0, Ns, Ns);
             var serializer = new CoreXmlWcfSerializer("Op", Ns, false, new[] { part }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
 
             string xml = SerializeBodyText(serializer, null, new object[] { WireFlags.Read | WireFlags.Execute });
-            Assert.Contains(">Read Execute<", xml);
+            xml.ShouldContain(">Read Execute<",Case.Sensitive);
 
             using (var reader = CreateTextReaderAtElement(xml, "Op", Ns))
             {
                 object[] parameters = new object[1];
                 serializer.DeserializeBody(reader, parameters);
-                Assert.Equal(WireFlags.Read | WireFlags.Execute, parameters[0]);
+                parameters[0].ShouldBe(WireFlags.Read | WireFlags.Execute);
             }
 
             // Defined composite emits its declared name and parses space-separated combinations.
             string rwXml = SerializeBodyText(serializer, null, new object[] { WireFlags.ReadWrite });
-            Assert.Contains(">ReadWrite<", rwXml);
+            rwXml.ShouldContain(">ReadWrite<",Case.Sensitive);
 
             // Zero value on [Flags] enum without a zero member writes empty and reads back as 0.
             var noZeroPart = new CoreXmlWcfSerializer.PartInfo("f", typeof(WireFlagsNoZero), 0, Ns, Ns);
@@ -504,7 +498,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[1];
                 noZeroSerializer.DeserializeBody(reader, parameters);
-                Assert.Equal((WireFlagsNoZero)0, parameters[0]);
+                parameters[0].ShouldBe((WireFlagsNoZero)0);
             }
 
             // Invalid tokens and nil into non-nullable flags enum throw InvalidOperationException.
@@ -519,20 +513,20 @@ namespace CoreXml.CoreWCF.Tests
             }
         }
 
-        [Fact]
+        [Test]
         public void CollectionParts_RoundTripArraysListsAndComplexItems()
         {
             // Primitive array
             var arrPart = new CoreXmlWcfSerializer.PartInfo("items", typeof(int[]), 0, Ns, Ns);
             var arrSerializer = new CoreXmlWcfSerializer("Op", Ns, false, new[] { arrPart }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
             string arrXml = SerializeBodyText(arrSerializer, null, new object[] { new[] { 10, 20, 30 } });
-            Assert.Contains("<items>", arrXml);
-            Assert.Contains("<Item", arrXml);
+            arrXml.ShouldContain("<items>",Case.Sensitive);
+            arrXml.ShouldContain("<Item",Case.Sensitive);
             using (var reader = CreateTextReaderAtElement(arrXml, "Op", Ns))
             {
                 object[] parameters = new object[1];
                 arrSerializer.DeserializeBody(reader, parameters);
-                Assert.Equal(new[] { 10, 20, 30 }, (int[])parameters[0]);
+                ((int[])parameters[0]).ShouldBe(new[] { 10, 20, 30 });
             }
 
             // List<string> with null, "", and whitespace-only string
@@ -544,7 +538,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[1];
                 listSerializer.DeserializeBody(reader, parameters);
-                Assert.Equal(names, (List<string>)parameters[0]);
+                ((List<string>)parameters[0]).ShouldBe(names);
             }
 
             // List<SimpleComplex> with null element
@@ -557,10 +551,10 @@ namespace CoreXml.CoreWCF.Tests
                 object[] parameters = new object[1];
                 complexListSerializer.DeserializeBody(reader, parameters);
                 var back = (List<SimpleComplex>)parameters[0];
-                Assert.Equal(2, back.Count);
-                Assert.Equal(1, back[0].A);
-                Assert.Equal("x", back[0].B);
-                Assert.Null(back[1]);
+                back.Count.ShouldBe(2);
+                back[0].A.ShouldBe(1);
+                back[0].B.ShouldBe("x");
+                back[1].ShouldBeNull();
             }
 
             // Nil collection wrapper
@@ -568,7 +562,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[1];
                 arrSerializer.DeserializeBody(reader, parameters);
-                Assert.Null(parameters[0]);
+                parameters[0].ShouldBeNull();
             }
 
             // Nil into non-nullable ImmutableArray<int> throws InvalidOperationException
@@ -582,7 +576,7 @@ namespace CoreXml.CoreWCF.Tests
 
         // ---- #439: Binary XmlDictionaryWriter, One-Way, MustUnderstand, Complex Headers ----
 
-        [Fact]
+        [Test]
         public void BinaryXmlDictionaryWriter_RoundTripsBodyAndHeaders()
         {
             var bodyParts = new[]
@@ -619,11 +613,11 @@ namespace CoreXml.CoreWCF.Tests
                 while (!binReader.IsStartElement("Op", Ns)) binReader.Read();
                 object[] parameters = new object[3];
                 serializer.DeserializeBody(binReader, parameters);
-                Assert.Equal("   ", parameters[0]);
+                parameters[0].ShouldBe("   ");
                 var c = (SimpleComplex)parameters[1];
-                Assert.Equal(7, c.A);
-                Assert.Equal("\t", c.B);
-                Assert.Equal(new[] { 1, 2 }, (int[])parameters[2]);
+                c.A.ShouldBe(7);
+                c.B.ShouldBe("\t");
+                ((int[])parameters[2]).ShouldBe(new[] { 1, 2 });
             }
 
             byte[] headerBytes;
@@ -645,14 +639,14 @@ namespace CoreXml.CoreWCF.Tests
             {
                 binReader.MoveToContent();
                 object[] headersBack = serializer.DeserializeHeaders(binReader);
-                Assert.Equal("\n", headersBack[0]);
+                headersBack[0].ShouldBe("\n");
                 var hdr = (ComplexHeaderPayload)headersBack[1];
-                Assert.Equal(3, hdr.Version);
-                Assert.Equal("abc", hdr.Token);
+                hdr.Version.ShouldBe(3);
+                hdr.Token.ShouldBe("abc");
             }
         }
 
-        [Fact]
+        [Test]
         public void UseSystemTextXmlAttribute_SetsOneWayReplyFlags()
         {
             var contract = new ContractDescription("IS5Service", Ns) { ContractType = typeof(S5Server.IS5Service) };
@@ -660,29 +654,29 @@ namespace CoreXml.CoreWCF.Tests
             var oneWayOp = new OperationDescription("NotifyOneWay", contract);
             oneWayOp.SyncMethod = typeof(S5Server.IS5Service).GetMethod(nameof(S5Server.IS5Service.NotifyOneWay));
             oneWayOp.Messages.Add(new MessageDescription("http://tempuri.org/IS5Service/NotifyOneWay", MessageDirection.Input));
-            Assert.True(oneWayOp.IsOneWay);
+            oneWayOp.IsOneWay.ShouldBeTrue();
 
             var twoWayOp = new OperationDescription("EchoString", contract);
             twoWayOp.SyncMethod = typeof(S5Server.IS5Service).GetMethod(nameof(S5Server.IS5Service.EchoString));
             twoWayOp.Messages.Add(new MessageDescription("http://tempuri.org/IS5Service/EchoString", MessageDirection.Input));
             twoWayOp.Messages.Add(new MessageDescription("http://tempuri.org/IS5Service/EchoStringResponse", MessageDirection.Output));
-            Assert.False(twoWayOp.IsOneWay);
+            twoWayOp.IsOneWay.ShouldBeFalse();
 
             var attr = new UseCoreXmlAttribute();
             var clientRuntime = (global::CoreWCF.Dispatcher.ClientRuntime)Activator.CreateInstance(typeof(global::CoreWCF.Dispatcher.ClientRuntime), System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new object[] { "IS5Service", Ns }, null)!;
 
             var oneWayClientOp = new global::CoreWCF.Dispatcher.ClientOperation(clientRuntime, oneWayOp.Name, oneWayOp.Messages[0].Action);
             attr.ApplyClientBehavior(oneWayOp, oneWayClientOp);
-            Assert.False(oneWayClientOp.DeserializeReply);
-            Assert.True(oneWayClientOp.SerializeRequest);
+            oneWayClientOp.DeserializeReply.ShouldBeFalse();
+            oneWayClientOp.SerializeRequest.ShouldBeTrue();
 
             var twoWayClientOp = new global::CoreWCF.Dispatcher.ClientOperation(clientRuntime, twoWayOp.Name, twoWayOp.Messages[0].Action);
             attr.ApplyClientBehavior(twoWayOp, twoWayClientOp);
-            Assert.True(twoWayClientOp.DeserializeReply);
-            Assert.True(twoWayClientOp.SerializeRequest);
+            twoWayClientOp.DeserializeReply.ShouldBeTrue();
+            twoWayClientOp.SerializeRequest.ShouldBeTrue();
         }
 
-        [Fact]
+        [Test]
         public async Task LiveHost_S5Interop_AttributedOrder_Whitespace_ComplexHeader_OneWay_And_MustUnderstand()
         {
             S5Server.StxS5Service.LastOneWayMessage = null;
@@ -694,9 +688,9 @@ namespace CoreXml.CoreWCF.Tests
 
             var configured = UseCoreXmlAttribute.ConfiguredOperations;
             var oneWayDispatch = System.Linq.Enumerable.Last(configured, d => d.Action.Contains("IS5Service/NotifyOneWay"));
-            Assert.False(oneWayDispatch.SerializeReply);
+            oneWayDispatch.SerializeReply.ShouldBeFalse();
             var twoWayDispatch = System.Linq.Enumerable.Last(configured, d => d.Action.Contains("IS5Service/EchoString"));
-            Assert.True(twoWayDispatch.SerializeReply);
+            twoWayDispatch.SerializeReply.ShouldBeTrue();
 
             int port = GetHttpPort(host);
 
@@ -709,14 +703,14 @@ namespace CoreXml.CoreWCF.Tests
 
                 // #435: [XmlAttribute] round-trip
                 var order = client.EchoOrder(new AttributedOrder { Id = "ORD-9", Tag = "urgent", Total = 15 });
-                Assert.Equal("ORD-9", order.Id);
-                Assert.Equal("urgent", order.Tag);
-                Assert.Equal(15, order.Total);
+                order.Id.ShouldBe("ORD-9");
+                order.Tag.ShouldBe("urgent");
+                order.Total.ShouldBe(15);
 
                 // #436: whitespace-only strings over live CoreWCF
-                Assert.Equal("   ", client.EchoString("   "));
-                Assert.Equal("\t", client.EchoString("\t"));
-                Assert.Equal("\n", client.EchoString("\n"));
+                client.EchoString("   ").ShouldBe("   ");
+                client.EchoString("\t").ShouldBe("\t");
+                client.EchoString("\n").ShouldBe("\n");
 
                 // #439: complex header round-trip
                 var hdrResp = client.EchoComplexHeader(new S5Client.ComplexHeaderRequest
@@ -724,14 +718,14 @@ namespace CoreXml.CoreWCF.Tests
                     Body = "payload",
                     Auth = new ComplexHeaderPayload { Version = 2, Token = "tok" }
                 });
-                Assert.Equal("payload", hdrResp.Result);
-                Assert.Equal(2, hdrResp.AuthOut.Version);
-                Assert.Equal("tok", hdrResp.AuthOut.Token);
+                hdrResp.Result.ShouldBe("payload");
+                hdrResp.AuthOut.Version.ShouldBe(2);
+                hdrResp.AuthOut.Token.ShouldBe("tok");
 
                 // #439: one-way operation
                 client.NotifyOneWay("ping-one-way");
                 string received = await S5Server.StxS5Service.OneWayReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Assert.Equal("ping-one-way", received);
+                received.ShouldBe("ping-one-way");
             }
 
             // #439: mustUnderstand="1" on header with default MustUnderstand=false succeeds via UnderstoodHeaders
@@ -752,13 +746,13 @@ namespace CoreXml.CoreWCF.Tests
             content.Headers.Add("SOAPAction", "\"http://tempuri.org/IHeaderService/EchoHeader\"");
             using HttpResponseMessage resp = await http.PostAsync($"http://localhost:{port}/HeaderService/header.svc", content);
             string respBody = await resp.Content.ReadAsStringAsync();
-            Assert.True(resp.IsSuccessStatusCode, $"Expected 200 OK for mustUnderstand=1, got {(int)resp.StatusCode}: {respBody}");
-            Assert.Contains("mu-secret", respBody);
+            resp.IsSuccessStatusCode.ShouldBeTrue($"Expected 200 OK for mustUnderstand=1, got {(int)resp.StatusCode}: {respBody}");
+            respBody.ShouldContain("mu-secret",Case.Sensitive);
         }
 
         // ---- Adversarial Gate 2 Probes ----
 
-        [Fact]
+        [Test]
         public void Adversarial_435_NestedAttributedEnvelope_StockBclAndStxInterop()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("env", typeof(NestedAttributedEnvelope), 0, Ns, Ns);
@@ -784,13 +778,13 @@ namespace CoreXml.CoreWCF.Tests
             using (var sr = new StringReader(partOuter))
             {
                 var bclRead = (NestedAttributedEnvelope)bcl.Deserialize(sr)!;
-                Assert.Equal("E1", bclRead.EnvId);
-                Assert.Equal("A1", bclRead.Order.Id);
-                Assert.Equal("vip", bclRead.Order.Tag);
-                Assert.Equal(42, bclRead.Order.Total);
-                Assert.Equal("N1", bclRead.Note.Id);
-                Assert.Equal("hello text", bclRead.Note.Body);
-                Assert.Equal("exp", bclRead.Explicit);
+                bclRead.EnvId.ShouldBe("E1");
+                bclRead.Order.Id.ShouldBe("A1");
+                bclRead.Order.Tag.ShouldBe("vip");
+                bclRead.Order.Total.ShouldBe(42);
+                bclRead.Note.Id.ShouldBe("N1");
+                bclRead.Note.Body.ShouldBe("hello text");
+                bclRead.Explicit.ShouldBe("exp");
             }
 
             // Stock BCL XmlSerializer write -> STX read
@@ -803,16 +797,16 @@ namespace CoreXml.CoreWCF.Tests
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
             var stxRead = (NestedAttributedEnvelope)parameters[0];
-            Assert.Equal("E1", stxRead.EnvId);
-            Assert.Equal("A1", stxRead.Order.Id);
-            Assert.Equal("vip", stxRead.Order.Tag);
-            Assert.Equal(42, stxRead.Order.Total);
-            Assert.Equal("N1", stxRead.Note.Id);
-            Assert.Equal("hello text", stxRead.Note.Body);
-            Assert.Equal("exp", stxRead.Explicit);
+            stxRead.EnvId.ShouldBe("E1");
+            stxRead.Order.Id.ShouldBe("A1");
+            stxRead.Order.Tag.ShouldBe("vip");
+            stxRead.Order.Total.ShouldBe(42);
+            stxRead.Note.Id.ShouldBe("N1");
+            stxRead.Note.Body.ShouldBe("hello text");
+            stxRead.Explicit.ShouldBe("exp");
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_435_CtorAttributedOrder_RoundTrips()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("order", typeof(CtorAttributedOrder), 0, Ns, Ns);
@@ -825,16 +819,14 @@ namespace CoreXml.CoreWCF.Tests
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
             var back = (CtorAttributedOrder)parameters[0];
-            Assert.Equal("C9", back.Id);
-            Assert.Equal(77, back.Total);
+            back.Id.ShouldBe("C9");
+            back.Total.ShouldBe(77);
         }
-
-        [Theory]
-        [InlineData("   ")]
-        [InlineData("\t")]
-        [InlineData("\r\n")]
-        [InlineData("")]
-        [InlineData(null)]
+        [TestCase("   ")]
+        [TestCase("\t")]
+        [TestCase("\r\n")]
+        [TestCase("")]
+        [TestCase(null)]
         public void Adversarial_436_WhitespaceEmptyAndNullStrings_TextAndBinary(string value)
         {
             var bodyPart = new CoreXmlWcfSerializer.PartInfo("s", typeof(string), 0, Ns, Ns);
@@ -850,9 +842,9 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[2];
                 serializer.DeserializeBody(reader, parameters);
-                Assert.True(string.Equals(value, (string)parameters[0], StringComparison.Ordinal), $"Text scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}, wire={Escape(bodyXml)}");
+                string.Equals(value, (string)parameters[0], StringComparison.Ordinal).ShouldBeTrue($"Text scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}, wire={Escape(bodyXml)}");
                 var c = (SimpleComplex)parameters[1];
-                Assert.True(string.Equals(value, c.B, StringComparison.Ordinal), $"Text complex body mismatch for {Escape(value)}: got {Escape(c.B)}, wire={Escape(bodyXml)}");
+                string.Equals(value, c.B, StringComparison.Ordinal).ShouldBeTrue($"Text complex body mismatch for {Escape(value)}: got {Escape(c.B)}, wire={Escape(bodyXml)}");
             }
 
             byte[] textHeaderBytes;
@@ -868,7 +860,7 @@ namespace CoreXml.CoreWCF.Tests
             using (var headerReader = CreateTextReaderAtRoot(Encoding.UTF8.GetString(textHeaderBytes)))
             {
                 var got = (string)serializer.DeserializeHeaders(headerReader)[0];
-                Assert.True(string.Equals(value, got, StringComparison.Ordinal), $"Text header mismatch for {Escape(value)}: got {Escape(got)}");
+                string.Equals(value, got, StringComparison.Ordinal).ShouldBeTrue($"Text header mismatch for {Escape(value)}: got {Escape(got)}");
             }
 
             // Binary XmlDictionaryWriter / Reader
@@ -887,9 +879,9 @@ namespace CoreXml.CoreWCF.Tests
                 while (!binReader.IsStartElement("Echo", Ns)) binReader.Read();
                 object[] parameters = new object[2];
                 serializer.DeserializeBody(binReader, parameters);
-                Assert.True(string.Equals(value, (string)parameters[0], StringComparison.Ordinal), $"Binary scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}");
+                string.Equals(value, (string)parameters[0], StringComparison.Ordinal).ShouldBeTrue($"Binary scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}");
                 var c = (SimpleComplex)parameters[1];
-                Assert.True(string.Equals(value, c.B, StringComparison.Ordinal), $"Binary complex body mismatch for {Escape(value)}: got {Escape(c.B)}");
+                string.Equals(value, c.B, StringComparison.Ordinal).ShouldBeTrue($"Binary complex body mismatch for {Escape(value)}: got {Escape(c.B)}");
             }
 
             byte[] binHeaderBytes;
@@ -906,11 +898,11 @@ namespace CoreXml.CoreWCF.Tests
             {
                 binHeaderReader.MoveToContent();
                 var gotBin = (string)serializer.DeserializeHeaders(binHeaderReader)[0];
-                Assert.True(string.Equals(value, gotBin, StringComparison.Ordinal), $"Binary header mismatch for {Escape(value)}: got {Escape(gotBin)}");
+                string.Equals(value, gotBin, StringComparison.Ordinal).ShouldBeTrue($"Binary header mismatch for {Escape(value)}: got {Escape(gotBin)}");
             }
         }
 
-        [Fact]
+        [Test]
         public async Task Adversarial_436_LiveHost_CrLf_ScalarAndComplexHeader()
         {
             using var host = new WebHostBuilder()
@@ -926,7 +918,7 @@ namespace CoreXml.CoreWCF.Tests
             var client = factory.CreateChannel();
 
             // Scalar string "\r\n" over live HTTP SOAP
-            Assert.Equal("\r\n", client.EchoString("\r\n"));
+            client.EchoString("\r\n").ShouldBe("\r\n");
 
             // Complex header <h:Token>&#xD;\n</h:Token> over live HTTP SOAP (bypasses client header quirks)
             using var http = new HttpClient();
@@ -937,10 +929,10 @@ namespace CoreXml.CoreWCF.Tests
             content.Headers.Add("SOAPAction", "\"http://tempuri.org/IS5Service/EchoComplexHeader\"");
             using HttpResponseMessage resp = await http.PostAsync($"http://localhost:{port}/S5Service/s5.svc", content);
             string respBody = await resp.Content.ReadAsStringAsync();
-            Assert.True(respBody.Contains("<Token>&#xD;\n</Token>"), $"Live complex header CrLf mismatch: {Escape(respBody)}");
+            respBody.Contains("<Token>&#xD;\n</Token>").ShouldBeTrue($"Live complex header CrLf mismatch: {Escape(respBody)}");
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_436_ReadElementToString_PreservesCrLf()
         {
             const string xml = "<n>&#xD;\n</n>";
@@ -948,43 +940,43 @@ namespace CoreXml.CoreWCF.Tests
             string copied = LegacyElementCopy.ReadElementToString(reader);
             var doc = new XmlDocument { PreserveWhitespace = true };
             doc.LoadXml(copied);
-            Assert.True(string.Equals(doc.DocumentElement!.InnerText, "\r\n", StringComparison.Ordinal), $"ReadElementToString CrLf mismatch: got {Escape(doc.DocumentElement.InnerText)}, xml={Escape(copied)}");
+            string.Equals(doc.DocumentElement!.InnerText, "\r\n", StringComparison.Ordinal).ShouldBeTrue($"ReadElementToString CrLf mismatch: got {Escape(doc.DocumentElement.InnerText)}, xml={Escape(copied)}");
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_437_PrefixedDefaultReset_WithUnqualifiedLocalAndNestedSelfClosingAndXmlSpace()
         {
             const string xml = """<p:Order xmlns:p="http://tempuri.org/" xmlns="" xmlns:q="http://q.org/" q:attr="qv"><p:Id>1</p:Id><Local>x</Local><Nested xmlns="http://nested.org/" xmlns:r="http://r.org/" r:k="rv" xml:space="preserve"/><LocalEmpty xmlns="" a="2"/></p:Order>""";
             using var reader = CreateTextReaderAtRoot(xml);
             string copied = LegacyElementCopy.ReadElementToString(reader);
-            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            reader.NodeType.ShouldBe(XmlNodeType.None);
 
             var doc = new XmlDocument { PreserveWhitespace = true };
             doc.LoadXml(copied);
-            Assert.Equal("Order", doc.DocumentElement!.LocalName);
-            Assert.Equal(Ns, doc.DocumentElement.NamespaceURI);
-            Assert.Equal("qv", doc.DocumentElement.GetAttribute("attr", "http://q.org/"));
+            doc.DocumentElement!.LocalName.ShouldBe("Order");
+            doc.DocumentElement.NamespaceURI.ShouldBe(Ns);
+            doc.DocumentElement.GetAttribute("attr", "http://q.org/").ShouldBe("qv");
 
             var id = (XmlElement)doc.DocumentElement.ChildNodes[0]!;
-            Assert.Equal("Id", id.LocalName);
-            Assert.Equal(Ns, id.NamespaceURI);
-            Assert.Equal("1", id.InnerText);
+            id.LocalName.ShouldBe("Id");
+            id.NamespaceURI.ShouldBe(Ns);
+            id.InnerText.ShouldBe("1");
 
             var local = (XmlElement)doc.DocumentElement.ChildNodes[1]!;
-            Assert.Equal("Local", local.LocalName);
-            Assert.Equal(string.Empty, local.NamespaceURI);
-            Assert.Equal("x", local.InnerText);
+            local.LocalName.ShouldBe("Local");
+            local.NamespaceURI.ShouldBe(string.Empty);
+            local.InnerText.ShouldBe("x");
 
             var nested = (XmlElement)doc.DocumentElement.ChildNodes[2]!;
-            Assert.Equal("Nested", nested.LocalName);
-            Assert.Equal("http://nested.org/", nested.NamespaceURI);
-            Assert.Equal("rv", nested.GetAttribute("k", "http://r.org/"));
-            Assert.Equal("preserve", nested.GetAttribute("space", "http://www.w3.org/XML/1998/namespace"));
+            nested.LocalName.ShouldBe("Nested");
+            nested.NamespaceURI.ShouldBe("http://nested.org/");
+            nested.GetAttribute("k", "http://r.org/").ShouldBe("rv");
+            nested.GetAttribute("space", "http://www.w3.org/XML/1998/namespace").ShouldBe("preserve");
 
             var localEmpty = (XmlElement)doc.DocumentElement.ChildNodes[3]!;
-            Assert.Equal("LocalEmpty", localEmpty.LocalName);
-            Assert.Equal(string.Empty, localEmpty.NamespaceURI);
-            Assert.Equal("2", localEmpty.GetAttribute("a"));
+            localEmpty.LocalName.ShouldBe("LocalEmpty");
+            localEmpty.NamespaceURI.ShouldBe(string.Empty);
+            localEmpty.GetAttribute("a").ShouldBe("2");
 
             // Also test XmlElementHeader with nested xmlns="", xmlns:q, q:attr, CData, Comment, PI, Whitespace
             var hdrDoc = new XmlDocument { PreserveWhitespace = true };
@@ -998,13 +990,13 @@ namespace CoreXml.CoreWCF.Tests
                 dw.Flush();
             }
             string hdrXml = sw.ToString();
-            Assert.Contains("<!--c-->", hdrXml);
-            Assert.Contains("<?pi arg?>", hdrXml);
+            hdrXml.ShouldContain("<!--c-->",Case.Sensitive);
+            hdrXml.ShouldContain("<?pi arg?>",Case.Sensitive);
             var outDoc = new XmlDocument { PreserveWhitespace = true };
             outDoc.LoadXml(hdrXml);
-            Assert.Equal("1", outDoc.DocumentElement!.GetAttribute("a", "http://q.org/"));
-            Assert.Equal("<cd>   ", outDoc.DocumentElement.ChildNodes[1]!.Value + outDoc.DocumentElement.ChildNodes[2]!.Value);
-            Assert.Equal("", ((XmlElement)outDoc.DocumentElement.ChildNodes[3]!).NamespaceURI);
+            outDoc.DocumentElement!.GetAttribute("a", "http://q.org/").ShouldBe("1");
+            (outDoc.DocumentElement.ChildNodes[1]!.Value + outDoc.DocumentElement.ChildNodes[2]!.Value).ShouldBe("<cd>   ");
+            ((XmlElement)outDoc.DocumentElement.ChildNodes[3]!).NamespaceURI.ShouldBe("");
 
             // BinaryWriter with XmlElementHeader (Comment, CData, Whitespace, xmlns="", q:a)
             var binDoc = new XmlDocument { PreserveWhitespace = true };
@@ -1020,15 +1012,13 @@ namespace CoreXml.CoreWCF.Tests
             }
             using var br = XmlDictionaryReader.CreateBinaryReader(binBytes, XmlDictionaryReaderQuotas.Max);
             br.MoveToContent();
-            Assert.Equal("DevKey", br.LocalName);
-            Assert.Equal("1", br.GetAttribute("a", "http://q.org/"));
+            br.LocalName.ShouldBe("DevKey");
+            br.GetAttribute("a", "http://q.org/").ShouldBe("1");
         }
-
-        [Theory]
-        [InlineData("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\"/></Body>", 0)]
-        [InlineData("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\"></Op></Body>", 0)]
-        [InlineData("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\">   </Op></Body>", 0)]
-        [InlineData("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\"><a>7</a></Op></Body>", 7)]
+        [TestCase("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\"/></Body>",0)]
+        [TestCase("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\"></Op></Body>",0)]
+        [TestCase("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\">   </Op></Body>",0)]
+        [TestCase("<Body xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\"><Op xmlns=\"http://tempuri.org/\"><a>7</a></Op></Body>",7)]
         public void Adversarial_438_DeserializeBody_PositionsReaderAtBodyEndElement(string soapBodyXml, int expectedA)
         {
             var part = new CoreXmlWcfSerializer.PartInfo("a", typeof(int), 0, Ns, Ns);
@@ -1036,12 +1026,12 @@ namespace CoreXml.CoreWCF.Tests
             using var reader = CreateTextReaderAtElement(soapBodyXml, "Op", Ns);
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
-            Assert.Equal(expectedA, parameters[0]);
-            Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
-            Assert.Equal("Body", reader.LocalName);
+            parameters[0].ShouldBe(expectedA);
+            reader.NodeType.ShouldBe(XmlNodeType.EndElement);
+            reader.LocalName.ShouldBe("Body");
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_438_OmittedOptionalAndValueTypeParts_AndInvalidOrderRejected()
         {
             var parts = new[]
@@ -1061,13 +1051,13 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[7];
                 serializer.DeserializeBody(reader, parameters);
-                Assert.Null(parameters[0]);
-                Assert.Equal(5, parameters[1]);
-                Assert.Equal(default(Guid), parameters[2]);
-                Assert.Equal(default(DateTime), parameters[3]);
-                Assert.Equal(default(PointStruct), parameters[4]);
-                Assert.Equal(default(WireColor), parameters[5]);
-                Assert.Equal("hi", parameters[6]);
+                parameters[0].ShouldBeNull();
+                parameters[1].ShouldBe(5);
+                parameters[2].ShouldBe(default(Guid));
+                parameters[3].ShouldBe(default(DateTime));
+                parameters[4].ShouldBe(default(PointStruct));
+                parameters[5].ShouldBe(default(WireColor));
+                parameters[6].ShouldBe("hi");
             }
 
             // All omitted (<Op></Op>)
@@ -1075,13 +1065,13 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[7];
                 serializer.DeserializeBody(reader, parameters);
-                Assert.Null(parameters[0]);
-                Assert.Equal(0, parameters[1]);
-                Assert.Equal(default(Guid), parameters[2]);
-                Assert.Equal(default(DateTime), parameters[3]);
-                Assert.Equal(default(PointStruct), parameters[4]);
-                Assert.Equal(default(WireColor), parameters[5]);
-                Assert.Null(parameters[6]);
+                parameters[0].ShouldBeNull();
+                parameters[1].ShouldBe(0);
+                parameters[2].ShouldBe(default(Guid));
+                parameters[3].ShouldBe(default(DateTime));
+                parameters[4].ShouldBe(default(PointStruct));
+                parameters[5].ShouldBe(default(WireColor));
+                parameters[6].ShouldBeNull();
             }
 
             // Out-of-order rejected
@@ -1104,7 +1094,7 @@ namespace CoreXml.CoreWCF.Tests
             }
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_438_ClientReplyWithReturnAndOutParam_OmittedParts()
         {
             var parts = new[]
@@ -1118,40 +1108,40 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[2];
                 object ret = serializer.DeserializeBody(r, parameters);
-                Assert.Equal(9, ret);
-                Assert.Null(parameters[0]);
-                Assert.Equal(Guid.Empty, parameters[1]);
+                ret.ShouldBe(9);
+                parameters[0].ShouldBeNull();
+                parameters[1].ShouldBe(Guid.Empty);
             }
             using (var r = CreateTextReaderAtRoot($"""<TryGetResponse xmlns="{Ns}"/>"""))
             {
                 object[] parameters = new object[2];
                 object ret = serializer.DeserializeBody(r, parameters);
-                Assert.Equal(0, ret);
-                Assert.Null(parameters[0]);
-                Assert.Equal(Guid.Empty, parameters[1]);
+                ret.ShouldBe(0);
+                parameters[0].ShouldBeNull();
+                parameters[1].ShouldBe(Guid.Empty);
             }
         }
 
         [Flags]
         private enum ByteFlags : byte { None = 0, A = 1, B = 2 }
 
-        [Fact]
+        [Test]
         public void Adversarial_438_ByteFlagsEnum_RoundTrips()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("f", typeof(ByteFlags), 0, Ns, Ns);
             var serializer = new CoreXmlWcfSerializer("Op", Ns, false, new[] { part }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
             string xml = SerializeBodyText(serializer, null, new object[] { ByteFlags.A | ByteFlags.B });
-            Assert.Contains(">A B<", xml);
+            xml.ShouldContain(">A B<",Case.Sensitive);
             using var r = CreateTextReaderAtElement(xml, "Op", Ns);
             object[] p = new object[1];
             serializer.DeserializeBody(r, p);
-            Assert.Equal(ByteFlags.A | ByteFlags.B, p[0]);
+            p[0].ShouldBe(ByteFlags.A | ByteFlags.B);
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_438_AllScalarsAndNullables_TextAndBinary()
         {
-            AssertScalarRoundTripTextAndBinary(typeof(byte[]), Array.Empty<byte>(), (a, b) => Assert.Empty((byte[])b));
+            AssertScalarRoundTripTextAndBinary(typeof(byte[]), Array.Empty<byte>(), (a, b) => ((byte[])b).ShouldBeEmpty());
             AssertScalarRoundTripTextAndBinary(typeof(byte[]), null);
             AssertScalarRoundTripTextAndBinary(typeof(DateTimeOffset), new DateTimeOffset(2026, 12, 8, 10, 30, 0, TimeSpan.FromHours(-5)));
             AssertScalarRoundTripTextAndBinary(typeof(Uri), new Uri("https://example.org/p?a=1&b=2"));
@@ -1162,7 +1152,7 @@ namespace CoreXml.CoreWCF.Tests
             AssertScalarRoundTripTextAndBinary(typeof(Half), Half.NaN);
             AssertScalarRoundTripTextAndBinary(typeof(Half), Half.PositiveInfinity);
             AssertScalarRoundTripTextAndBinary(typeof(Half), Half.NegativeInfinity);
-            AssertScalarRoundTripTextAndBinary(typeof(float), -0f, (a, b) => Assert.True(float.IsNegative((float)b) && (float)b == 0f));
+            AssertScalarRoundTripTextAndBinary(typeof(float), -0f, (a, b) => (float.IsNegative((float)b) && (float)b == 0f).ShouldBeTrue());
             AssertScalarRoundTripTextAndBinary(typeof(float), float.NaN);
             AssertScalarRoundTripTextAndBinary(typeof(double), double.NegativeInfinity);
             AssertScalarRoundTripTextAndBinary(typeof(double), double.NaN);
@@ -1170,8 +1160,8 @@ namespace CoreXml.CoreWCF.Tests
             AssertScalarRoundTripTextAndBinary(typeof(UInt128), UInt128.MinValue);
             AssertScalarRoundTripTextAndBinary(typeof(Version), new Version(2, 5));
             AssertScalarRoundTripTextAndBinary(typeof(Version), null);
-            AssertScalarRoundTripTextAndBinary(typeof(Memory<byte>), Memory<byte>.Empty, (a, b) => Assert.Equal(0, ((Memory<byte>)b).Length));
-            AssertScalarRoundTripTextAndBinary(typeof(ReadOnlyMemory<byte>), ReadOnlyMemory<byte>.Empty, (a, b) => Assert.Equal(0, ((ReadOnlyMemory<byte>)b).Length));
+            AssertScalarRoundTripTextAndBinary(typeof(Memory<byte>), Memory<byte>.Empty, (a, b) => ((Memory<byte>)b).Length.ShouldBe(0));
+            AssertScalarRoundTripTextAndBinary(typeof(ReadOnlyMemory<byte>), ReadOnlyMemory<byte>.Empty, (a, b) => ((ReadOnlyMemory<byte>)b).Length.ShouldBe(0));
             AssertScalarRoundTripTextAndBinary(typeof(char), 'Z');
             AssertScalarRoundTripTextAndBinary(typeof(decimal), 123456.789m);
 
@@ -1184,10 +1174,10 @@ namespace CoreXml.CoreWCF.Tests
             AssertScalarRoundTripTextAndBinary(typeof(WireFlags?), WireFlags.Read | WireFlags.Execute);
             AssertScalarRoundTripTextAndBinary(typeof(Memory<byte>?), null);
             AssertScalarRoundTripTextAndBinary(typeof(Memory<byte>?), new Memory<byte>(new byte[] { 7, 8 }),
-                (a, b) => Assert.True(((Memory<byte>?)a)!.Value.Span.SequenceEqual(((Memory<byte>?)b)!.Value.Span)));
+                (a, b) => ((Memory<byte>?)a)!.Value.Span.SequenceEqual(((Memory<byte>?)b)!.Value.Span).ShouldBeTrue());
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_438_CollectionParts_EmptyNullDictionaryImmutableAndAttributed()
         {
             // Empty & null List<string>
@@ -1198,14 +1188,14 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] p = new object[1];
                 listSerializer.DeserializeBody(r, p);
-                Assert.Empty((List<string>)p[0]);
+                ((List<string>)p[0]).ShouldBeEmpty();
             }
             string nullXml = SerializeBodyText(listSerializer, null, new object[] { null });
             using (var r = CreateTextReaderAtElement(nullXml, "Op", Ns))
             {
                 object[] p = new object[1];
                 listSerializer.DeserializeBody(r, p);
-                Assert.Null(p[0]);
+                p[0].ShouldBeNull();
             }
 
             // Empty int[]
@@ -1216,7 +1206,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] p = new object[1];
                 arrSerializer.DeserializeBody(r, p);
-                Assert.Empty((int[])p[0]);
+                ((int[])p[0]).ShouldBeEmpty();
             }
 
             // Dictionary<string, int>
@@ -1228,7 +1218,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] p = new object[1];
                 dictSerializer.DeserializeBody(r, p);
-                Assert.Equal(dict, (Dictionary<string, int>)p[0]);
+                ((Dictionary<string, int>)p[0]).ShouldBe(dict);
             }
 
             // Populated ImmutableArray<int>
@@ -1240,7 +1230,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] p = new object[1];
                 immSerializer.DeserializeBody(r, p);
-                Assert.True(imm.AsSpan().SequenceEqual(((ImmutableArray<int>)p[0]).AsSpan()));
+                imm.AsSpan().SequenceEqual(((ImmutableArray<int>)p[0]).AsSpan()).ShouldBeTrue();
             }
 
             // List<AttributedOrder>
@@ -1253,14 +1243,14 @@ namespace CoreXml.CoreWCF.Tests
                 object[] p = new object[1];
                 attrListSerializer.DeserializeBody(r, p);
                 var back = (List<AttributedOrder>)p[0];
-                Assert.Single(back);
-                Assert.Equal("O1", back[0].Id);
-                Assert.Equal("t1", back[0].Tag);
-                Assert.Equal(9, back[0].Total);
+                back.ShouldHaveSingleItem();
+                back[0].Id.ShouldBe("O1");
+                back[0].Tag.ShouldBe("t1");
+                back[0].Total.ShouldBe(9);
             }
         }
 
-        [Fact]
+        [Test]
         public async Task Adversarial_439_LiveHost_MustUnderstandAcceptedAndUndeclaredRejected()
         {
             using var host = new WebHostBuilder()
@@ -1298,8 +1288,8 @@ namespace CoreXml.CoreWCF.Tests
                 content.Headers.Add("SOAPAction", "\"http://tempuri.org/IS5Service/EchoComplexHeader\"");
                 using HttpResponseMessage resp = await http.PostAsync($"http://localhost:{port}/S5Service/s5.svc", content);
                 string respBody = await resp.Content.ReadAsStringAsync();
-                Assert.True(resp.IsSuccessStatusCode, $"Expected 200 OK for declared complex mustUnderstand=1, got {(int)resp.StatusCode}: {respBody}");
-                Assert.Contains("t5", respBody);
+                resp.IsSuccessStatusCode.ShouldBeTrue($"Expected 200 OK for declared complex mustUnderstand=1, got {(int)resp.StatusCode}: {respBody}");
+                respBody.ShouldContain("t5",Case.Sensitive);
             }
 
             // 2. Undeclared header with s:mustUnderstand="1" MUST fail with MustUnderstandSoapException
@@ -1321,12 +1311,12 @@ namespace CoreXml.CoreWCF.Tests
                 content.Headers.Add("SOAPAction", "\"http://tempuri.org/IHeaderService/EchoHeader\"");
                 using HttpResponseMessage resp = await http.PostAsync($"http://localhost:{port}/HeaderService/header.svc", content);
                 string respBody = await resp.Content.ReadAsStringAsync();
-                Assert.Equal(HttpStatusCode.InternalServerError, resp.StatusCode);
-                Assert.Contains("MustUnderstand", respBody);
+                resp.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+                respBody.ShouldContain("MustUnderstand",Case.Sensitive);
             }
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_439_GetHeadersFromMessage_ThrowsCleanlyOnBadHeaderAndPopulatesUnderstoodOnSuccess()
         {
             var contract = new ContractDescription("IHeaderService", Ns) { ContractType = typeof(Server.IHeaderService) };
@@ -1352,9 +1342,9 @@ namespace CoreXml.CoreWCF.Tests
             using (var reader = CreateTextReaderAtRoot(badSoap))
             using (var msg = global::CoreWCF.Channels.Message.CreateMessage(reader, int.MaxValue, global::CoreWCF.Channels.MessageVersion.Soap11))
             {
-                var ex = Assert.Throws<global::CoreWCF.Dispatcher.NetDispatcherFaultException>(() => formatter.DeserializeRequest(msg, new object[1]));
-                Assert.IsType<FormatException>(ex.InnerException);
-                Assert.Empty(msg.Headers.UnderstoodHeaders);
+                var ex = ShouldlyTestExtensions.ShouldThrowExact<global::CoreWCF.Dispatcher.NetDispatcherFaultException>(() => formatter.DeserializeRequest(msg, new object[1]));
+                ex.InnerException.ShouldBeOfType<FormatException>();
+                msg.Headers.UnderstoodHeaders.ShouldBeEmpty();
             }
 
             const string goodSoap = """
@@ -1372,12 +1362,12 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[1];
                 formatter.DeserializeRequest(msg, parameters);
-                Assert.Equal(42, parameters[0]);
-                Assert.Single(msg.Headers.UnderstoodHeaders);
+                parameters[0].ShouldBe(42);
+                msg.Headers.UnderstoodHeaders.ShouldHaveSingleItem();
             }
         }
 
-        [Fact]
+        [Test]
         public void Adversarial_439_FullSoapMessage_BinaryWriterAndReaderRoundTrip()
         {
             var contract = new ContractDescription("IS5Service", Ns) { ContractType = typeof(S5Server.IS5Service) };
@@ -1411,10 +1401,10 @@ namespace CoreXml.CoreWCF.Tests
             using global::CoreWCF.Channels.Message inMsg = global::CoreWCF.Channels.Message.CreateMessage(br, int.MaxValue, version);
             object[] parameters = new object[2];
             formatter.DeserializeRequest(inMsg, parameters);
-            Assert.Equal("   ", parameters[0]);
+            parameters[0].ShouldBe("   ");
             var auth = (ComplexHeaderPayload)parameters[1];
-            Assert.Equal(9, auth.Version);
-            Assert.Equal("\t", auth.Token);
+            auth.Version.ShouldBe(9);
+            auth.Token.ShouldBe("\t");
         }
 
 
@@ -1432,7 +1422,7 @@ namespace CoreXml.CoreWCF.Tests
                 object[] parameters = new object[1];
                 serializer.DeserializeBody(reader, parameters);
                 if (assertEqual != null) assertEqual(value, parameters[0]);
-                else Assert.Equal(value, parameters[0]);
+                else parameters[0].ShouldBe(value);
             }
 
             // Binary
@@ -1452,7 +1442,7 @@ namespace CoreXml.CoreWCF.Tests
                 object[] parameters = new object[1];
                 serializer.DeserializeBody(br, parameters);
                 if (assertEqual != null) assertEqual(value, parameters[0]);
-                else Assert.Equal(value, parameters[0]);
+                else parameters[0].ShouldBe(value);
             }
         }
 
@@ -1477,14 +1467,14 @@ namespace CoreXml.CoreWCF.Tests
             public WcfBaseItem Featured { get; set; }
         }
 
-        [Fact]
+        [Test]
         public void StxXmlSerializer_PreservesXmlArrayItem_XmlIncludeXsiType_AndSuppressesRedundantXmlns()
         {
             // Same-namespace scalar reply has no redundant xmlns on child part
             var replyPart = new CoreXmlWcfSerializer.PartInfo("GetIntResult", typeof(int), 0, Ns, Ns);
             var replySerializer = new CoreXmlWcfSerializer("GetIntResponse", Ns, true, new[] { replyPart }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
             string replyXml = SerializeBodyText(replySerializer, 5, Array.Empty<object>());
-            Assert.Contains("<GetIntResponse xmlns=\"http://tempuri.org/\"><GetIntResult>5</GetIntResult></GetIntResponse>", replyXml);
+            replyXml.ShouldContain("<GetIntResponse xmlns=\"http://tempuri.org/\"><GetIntResult>5</GetIntResult></GetIntResponse>",Case.Sensitive);
 
             // Complex part with [XmlArrayItem] and [XmlInclude] + xsi:type
             var part = new CoreXmlWcfSerializer.PartInfo("container", typeof(WcfInteropContainer), 0, Ns, Ns);
@@ -1495,21 +1485,21 @@ namespace CoreXml.CoreWCF.Tests
                 Featured = new WcfDerivedItem { Name = "alpha", Code = 99 }
             };
             string bodyXml = SerializeBodyText(serializer, null, new object[] { input });
-            Assert.Contains("<Entry xmlns=\"\">7</Entry>", bodyXml);
-            Assert.Contains("<container><Numbers>", bodyXml);
-            Assert.Contains(":type=\"WcfDerivedItem\"", bodyXml);
+            bodyXml.ShouldContain("<Entry xmlns=\"\">7</Entry>",Case.Sensitive);
+            bodyXml.ShouldContain("<container><Numbers>",Case.Sensitive);
+            bodyXml.ShouldContain(":type=\"WcfDerivedItem\"",Case.Sensitive);
 
             using var reader = CreateTextReaderAtElement(bodyXml, "Op", Ns);
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
-            var round = Assert.IsType<WcfInteropContainer>(parameters[0]);
-            Assert.Equal(new[] { 7, 8 }, round.Numbers);
-            var derived = Assert.IsType<WcfDerivedItem>(round.Featured);
-            Assert.Equal("alpha", derived.Name);
-            Assert.Equal(99, derived.Code);
+            var round = parameters[0].ShouldBeOfType<WcfInteropContainer>();
+            round.Numbers.ShouldBe(new[] { 7, 8 });
+            var derived = round.Featured.ShouldBeOfType<WcfDerivedItem>();
+            derived.Name.ShouldBe("alpha");
+            derived.Code.ShouldBe(99);
         }
 
-        [Fact]
+        [Test]
         public void StxXmlSerializer_PolymorphicCollectionPart_UsesXsiTypeDiscriminator()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("items", typeof(List<WcfBaseItem>), 0, Ns, Ns);
@@ -1520,19 +1510,19 @@ namespace CoreXml.CoreWCF.Tests
                 new WcfDerivedItem { Name = "second", Code = 22 }
             };
             string bodyXml = SerializeBodyText(serializer, null, new object[] { input });
-            Assert.Contains(":type=\"WcfDerivedItem\"", bodyXml);
+            bodyXml.ShouldContain(":type=\"WcfDerivedItem\"",Case.Sensitive);
 
             using var reader = CreateTextReaderAtElement(bodyXml, "Op", Ns);
             object[] parameters = new object[1];
             serializer.DeserializeBody(reader, parameters);
-            var round = Assert.IsType<List<WcfBaseItem>>(parameters[0]);
-            Assert.Equal(2, round.Count);
-            var first = Assert.IsType<WcfDerivedItem>(round[0]);
-            Assert.Equal("first", first.Name);
-            Assert.Equal(11, first.Code);
-            var second = Assert.IsType<WcfDerivedItem>(round[1]);
-            Assert.Equal("second", second.Name);
-            Assert.Equal(22, second.Code);
+            var round = parameters[0].ShouldBeOfType<List<WcfBaseItem>>();
+            round.Count.ShouldBe(2);
+            var first = round[0].ShouldBeOfType<WcfDerivedItem>();
+            first.Name.ShouldBe("first");
+            first.Code.ShouldBe(11);
+            var second = round[1].ShouldBeOfType<WcfDerivedItem>();
+            second.Name.ShouldBe("second");
+            second.Code.ShouldBe(22);
         }
 
         // ---- Helpers ----
@@ -1551,7 +1541,7 @@ namespace CoreXml.CoreWCF.Tests
             }
             else
             {
-                Assert.Equal(value, parameters[0]);
+                parameters[0].ShouldBe(value);
             }
         }
 

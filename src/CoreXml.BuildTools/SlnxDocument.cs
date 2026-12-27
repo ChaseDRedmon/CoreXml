@@ -146,10 +146,7 @@ public sealed class SlnxDocument
         BuildPathContainmentPolicy? containment = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
-        if (containment is not null)
-        {
-            containment.ResolveAndEnsureContained(projectPath);
-        }
+        containment?.ResolveAndEnsureContained(projectPath);
 
         void WriteProjectElement(Utf8XmlWriter writer)
         {
@@ -184,12 +181,7 @@ public sealed class SlnxDocument
                 return this;
             }
 
-            XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
-            if (rootAnchor is null)
-            {
-                throw new InvalidOperationException("Cannot insert a folder into an empty <Solution> element.");
-            }
-
+            XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root) ?? throw new InvalidOperationException("Cannot insert a folder into an empty <Solution> element.");
             string folderIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
             string childIndent = folderIndent + "  ";
             _patcher.InsertElementAfter(rootAnchor, writer =>
@@ -205,12 +197,7 @@ public sealed class SlnxDocument
             return this;
         }
 
-        XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
-        if (anchor is null)
-        {
-            throw new InvalidOperationException("Cannot insert a project into an empty <Solution> element.");
-        }
-
+        XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root) ?? throw new InvalidOperationException("Cannot insert a project into an empty <Solution> element.");
         string rootIndent = _newline + anchor.DetectLeadingIndent("  ", requireLineBreak: true);
         _patcher.InsertElementAfter(anchor, writer =>
         {
@@ -242,10 +229,7 @@ public sealed class SlnxDocument
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(oldPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(newPath);
-        if (containment is not null)
-        {
-            containment.ResolveAndEnsureContained(newPath);
-        }
+        containment?.ResolveAndEnsureContained(newPath);
 
         IReadOnlyList<SlnxProjectEntry> projects = Projects;
         for (int i = 0; i < projects.Count; i++)

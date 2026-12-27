@@ -62,7 +62,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver
         if (mixedProperty is null && mixedField is null)
             return info;
 
-        MemberInfo member = mixedProperty is not null ? (MemberInfo)mixedProperty : mixedField!;
+        MemberInfo member = mixedProperty is not null ? mixedProperty : mixedField!;
         Type memberType = mixedProperty is not null ? mixedProperty.PropertyType : mixedField!.FieldType;
 
         if (TryGetXmlTextAttribute(member, out Type? declaredTextType) &&

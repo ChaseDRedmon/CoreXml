@@ -1,9 +1,9 @@
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using Xunit;
 using NativeXmlSerializer = System.Xml.Serialization.XmlSerializer;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Integration.Tests;
 
@@ -14,10 +14,9 @@ namespace CoreXml.Integration.Tests;
 /// </summary>
 public sealed class FullPipelineRoundTripIntegrationTests
 {
-    [Theory]
-    [InlineData(0)]
-    [InlineData(5)]
-    [InlineData(250)]
+    [TestCase(0)]
+    [TestCase(5)]
+    [TestCase(250)]
     public async Task Full_document_round_trips_identically_across_all_buffered_and_streaming_tiers(int lineCount)
     {
         InvoiceDocument original = IntegrationFixtures.CreateInvoice(lineCount);
@@ -37,13 +36,13 @@ public sealed class FullPipelineRoundTripIntegrationTests
         byte[] genPipeBytes = await SerializeToPipeAsync(original, genOptions);
 
         // Wire parity across EVERY serialization tier (string, byte[], Stream, PipeWriter, Reflection vs Source-Gen)
-        Assert.Equal(reflStringXml, genStringXml);
-        Assert.Equal(Encoding.UTF8.GetBytes(reflStringXml), reflUtf8Bytes);
-        Assert.Equal(reflUtf8Bytes, reflStreamBytes);
-        Assert.Equal(reflUtf8Bytes, reflPipeBytes);
-        Assert.Equal(reflUtf8Bytes, genUtf8Bytes);
-        Assert.Equal(reflUtf8Bytes, genStreamBytes);
-        Assert.Equal(reflUtf8Bytes, genPipeBytes);
+        genStringXml.ShouldBe(reflStringXml);
+        reflUtf8Bytes.ShouldBe(Encoding.UTF8.GetBytes(reflStringXml));
+        reflStreamBytes.ShouldBe(reflUtf8Bytes);
+        reflPipeBytes.ShouldBe(reflUtf8Bytes);
+        genUtf8Bytes.ShouldBe(reflUtf8Bytes);
+        genStreamBytes.ShouldBe(reflUtf8Bytes);
+        genPipeBytes.ShouldBe(reflUtf8Bytes);
 
         // 3. Deserialize back through every read tier and verify deep DTO equality AND second-pass XML equality
         InvoiceDocument?[] deserialized =
@@ -61,11 +60,11 @@ public sealed class FullPipelineRoundTripIntegrationTests
         foreach (InvoiceDocument? candidate in deserialized)
         {
             IntegrationFixtures.AssertInvoiceEqual(original, candidate);
-            Assert.Equal(reflStringXml, Serializer.Serialize(candidate!, reflOptions));
+            Serializer.Serialize(candidate!, reflOptions).ShouldBe(reflStringXml);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Large_multi_megabyte_document_round_trips_through_chunked_pipe_streaming()
     {
         // 7,500 lines produces ~1.4 MiB of XML, forcing multi-flush PipeWriter and multi-segment PipeReader paths.
@@ -76,8 +75,8 @@ public sealed class FullPipelineRoundTripIntegrationTests
         byte[] reflWire = await SerializeToPipeAsync(large, reflOptions);
         byte[] genWire = await SerializeToPipeAsync(large, genOptions);
 
-        Assert.True(reflWire.Length > 1_000_000, $"Expected > 1 MiB XML, got {reflWire.Length} bytes.");
-        Assert.Equal(reflWire, genWire);
+        (reflWire.Length > 1_000_000).ShouldBeTrue($"Expected > 1 MiB XML, got {reflWire.Length} bytes.");
+        genWire.ShouldBe(reflWire);
 
         InvoiceDocument? reflCopy = await DeserializeFromChunkedPipeAsync(reflWire, chunkSize: 4096, reflOptions);
         InvoiceDocument? genCopy = await DeserializeFromChunkedPipeAsync(genWire, chunkSize: 4096, genOptions);
@@ -86,7 +85,7 @@ public sealed class FullPipelineRoundTripIntegrationTests
         IntegrationFixtures.AssertInvoiceEqual(large, genCopy);
     }
 
-    [Fact]
+    [Test]
     public void Indented_layout_options_round_trip_without_data_loss_across_reflection_and_sourcegen()
     {
         InvoiceDocument original = IntegrationFixtures.CreateInvoice(8);
@@ -109,14 +108,14 @@ public sealed class FullPipelineRoundTripIntegrationTests
         string reflXml = Serializer.Serialize(original, indentedRefl);
         string genXml = Serializer.Serialize(original, indentedGen);
 
-        Assert.Contains("\n    <", reflXml, StringComparison.Ordinal);
-        Assert.Equal(reflXml, genXml);
+        reflXml.ShouldContain("\n    <",Case.Sensitive);
+        genXml.ShouldBe(reflXml);
 
         IntegrationFixtures.AssertInvoiceEqual(original, Serializer.Deserialize<InvoiceDocument>(reflXml, indentedRefl));
         IntegrationFixtures.AssertInvoiceEqual(original, Serializer.Deserialize<InvoiceDocument>(genXml, indentedGen));
     }
 
-    [Fact]
+    [Test]
     public void Bidirectional_interoperability_with_native_System_Xml_XmlSerializer()
     {
         var original = new InteropOrderDto
@@ -146,7 +145,7 @@ public sealed class FullPipelineRoundTripIntegrationTests
         // 2. STX (Reflection & Source-Gen) -> XML -> Native
         string stxReflXml = Serializer.Serialize(original);
         string stxGenXml = Serializer.Serialize(original, IntegrationXmlContext.Default);
-        Assert.Equal(stxReflXml, stxGenXml);
+        stxGenXml.ShouldBe(stxReflXml);
 
         using var srRefl = new StringReader(stxReflXml);
         var nativeFromStxRefl = (InteropOrderDto?)nativeSerializer.Deserialize(srRefl);
@@ -264,11 +263,11 @@ public sealed class FullPipelineRoundTripIntegrationTests
 
     private static void AssertInteropEqual(InteropOrderDto expected, InteropOrderDto? actual)
     {
-        Assert.NotNull(actual);
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.Customer, actual.Customer);
-        Assert.Equal(expected.Total, actual.Total);
-        Assert.Equal(expected.Active, actual.Active);
-        Assert.Equal(expected.Priority, actual.Priority);
+        actual.ShouldNotBeNull();
+        actual.Id.ShouldBe(expected.Id);
+        actual.Customer.ShouldBe(expected.Customer);
+        actual.Total.ShouldBe(expected.Total);
+        actual.Active.ShouldBe(expected.Active);
+        actual.Priority.ShouldBe(expected.Priority);
     }
 }

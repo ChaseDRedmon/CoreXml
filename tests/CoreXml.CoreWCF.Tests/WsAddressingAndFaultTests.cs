@@ -1,10 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.IO;
 using System.Net;
-using System.Net.Http;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Xml;
@@ -16,7 +13,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -87,7 +86,7 @@ namespace CoreXml.CoreWCF.Tests
 
     public sealed class WsAddressingAndFaultTests
     {
-        [Fact]
+        [Test]
         public void WsAddressingHeaders_ReplyFaultAndDeferredCallback_PropagateRelatesToAndReferenceParameters()
         {
             XmlElement tenantParam = WsAddressingEndpointReference.CreateReferenceParameter("TenantId", "urn:example:routing", "org-42");
@@ -113,20 +112,20 @@ namespace CoreXml.CoreWCF.Tests
                 "urn:ihe:iti:2007:CrossGatewayQueryResponse",
                 "urn:uuid:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
 
-            Assert.Equal("https://initiator.example.invalid/callback", deferred.To);
-            Assert.Equal("urn:ihe:iti:2007:CrossGatewayQueryResponse", deferred.Action);
-            Assert.Single(deferred.RelatesTo);
-            Assert.Equal(inbound.MessageId, deferred.RelatesTo[0].Uri);
-            Assert.Equal(WsAddressing10.ReplyRelationshipUri, deferred.RelatesTo[0].RelationshipType);
-            Assert.Equal(2, deferred.ReferenceParameters.Count);
-            Assert.Equal("org-42", deferred.ReferenceParameters[0].InnerText);
-            Assert.Equal("corr-99", deferred.ReferenceParameters[1].InnerText);
+            deferred.To.ShouldBe("https://initiator.example.invalid/callback");
+            deferred.Action.ShouldBe("urn:ihe:iti:2007:CrossGatewayQueryResponse");
+            deferred.RelatesTo.ShouldHaveSingleItem();
+            deferred.RelatesTo[0].Uri.ShouldBe(inbound.MessageId);
+            deferred.RelatesTo[0].RelationshipType.ShouldBe(WsAddressing10.ReplyRelationshipUri);
+            deferred.ReferenceParameters.Count.ShouldBe(2);
+            deferred.ReferenceParameters[0].InnerText.ShouldBe("org-42");
+            deferred.ReferenceParameters[1].InnerText.ShouldBe("corr-99");
 
             WsAddressingHeaders fault = inbound.CreateFaultHeaders();
-            Assert.Equal("https://initiator.example.invalid/fault-sink", fault.To);
-            Assert.Equal(WsAddressing10.FaultActionUri, fault.Action);
-            Assert.Single(fault.ReferenceParameters);
-            Assert.Equal("dead-letter", fault.ReferenceParameters[0].InnerText);
+            fault.To.ShouldBe("https://initiator.example.invalid/fault-sink");
+            fault.Action.ShouldBe(WsAddressing10.FaultActionUri);
+            fault.ReferenceParameters.ShouldHaveSingleItem();
+            fault.ReferenceParameters[0].InnerText.ShouldBe("dead-letter");
 
             // Anonymous ReplyTo cannot produce a deferred callback.
             var syncReq = new WsAddressingHeaders
@@ -134,10 +133,10 @@ namespace CoreXml.CoreWCF.Tests
                 Action = "urn:example:sync",
                 ReplyTo = WsAddressingEndpointReference.Anonymous,
             };
-            Assert.Throws<InvalidOperationException>(() => syncReq.CreateDeferredCallbackHeaders("urn:example:reply"));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => syncReq.CreateDeferredCallbackHeaders("urn:example:reply"));
         }
 
-        [Fact]
+        [Test]
         public void WsAddressingCoreWcfExtensions_RoundTripsEprsAndIsReferenceParameterThroughMessage()
         {
             XmlElement refParam = WsAddressingEndpointReference.CreateReferenceParameter("PatientAffinity", "urn:example:ihe", "home-1.2.3");
@@ -165,10 +164,10 @@ namespace CoreXml.CoreWCF.Tests
             }
 
             string wireXml = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.Contains("IsReferenceParameter=\"true\"", wireXml, StringComparison.Ordinal);
-            Assert.Contains("home-1.2.3", wireXml, StringComparison.Ordinal);
-            Assert.Contains("https://sender.example.invalid/reply", wireXml, StringComparison.Ordinal);
-            Assert.Contains("https://sender.example.invalid/fault", wireXml, StringComparison.Ordinal);
+            wireXml.ShouldContain("IsReferenceParameter=\"true\"",Case.Sensitive);
+            wireXml.ShouldContain("home-1.2.3",Case.Sensitive);
+            wireXml.ShouldContain("https://sender.example.invalid/reply",Case.Sensitive);
+            wireXml.ShouldContain("https://sender.example.invalid/fault",Case.Sensitive);
 
             // Re-read into a fresh CoreWCF Message and verify ReadWsAddressingHeaders round-trip.
             ms.Position = 0;
@@ -176,27 +175,25 @@ namespace CoreXml.CoreWCF.Tests
             using Message received = Message.CreateMessage(reader, int.MaxValue, MessageVersion.Soap12WSAddressing10);
 
             WsAddressingHeaders parsed = received.Headers.ReadWsAddressingHeaders();
-            Assert.Equal(outbound.Action, parsed.Action);
-            Assert.Equal(outbound.To, parsed.To);
-            Assert.Equal(outbound.MessageId, parsed.MessageId);
-            Assert.Single(parsed.RelatesTo);
-            Assert.Equal("urn:uuid:12345678-1234-1234-1234-1234567890ab", parsed.RelatesTo[0].Uri);
-            Assert.NotNull(parsed.ReplyTo);
-            Assert.Equal("https://sender.example.invalid/reply", parsed.ReplyTo.Address);
-            Assert.Single(parsed.ReplyTo.ReferenceParameters);
-            Assert.Equal("home-1.2.3", parsed.ReplyTo.ReferenceParameters[0].InnerText);
-            Assert.NotNull(parsed.FaultTo);
-            Assert.Equal("https://sender.example.invalid/fault", parsed.FaultTo.Address);
-            Assert.NotNull(parsed.From);
-            Assert.Equal("https://sender.example.invalid/from", parsed.From.Address);
-            Assert.Single(parsed.ReferenceParameters);
-            Assert.Equal("PatientAffinity", parsed.ReferenceParameters[0].LocalName);
-            Assert.Equal("home-1.2.3", parsed.ReferenceParameters[0].InnerText);
+            parsed.Action.ShouldBe(outbound.Action);
+            parsed.To.ShouldBe(outbound.To);
+            parsed.MessageId.ShouldBe(outbound.MessageId);
+            parsed.RelatesTo.ShouldHaveSingleItem();
+            parsed.RelatesTo[0].Uri.ShouldBe("urn:uuid:12345678-1234-1234-1234-1234567890ab");
+            parsed.ReplyTo.ShouldNotBeNull();
+            parsed.ReplyTo.Address.ShouldBe("https://sender.example.invalid/reply");
+            parsed.ReplyTo.ReferenceParameters.ShouldHaveSingleItem();
+            parsed.ReplyTo.ReferenceParameters[0].InnerText.ShouldBe("home-1.2.3");
+            parsed.FaultTo.ShouldNotBeNull();
+            parsed.FaultTo.Address.ShouldBe("https://sender.example.invalid/fault");
+            parsed.From.ShouldNotBeNull();
+            parsed.From.Address.ShouldBe("https://sender.example.invalid/from");
+            parsed.ReferenceParameters.ShouldHaveSingleItem();
+            parsed.ReferenceParameters[0].LocalName.ShouldBe("PatientAffinity");
+            parsed.ReferenceParameters[0].InnerText.ShouldBe("home-1.2.3");
         }
-
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
+        [TestCase(true)]
+        [TestCase(false)]
         public void StxSoapFaultSerializer_RoundTripsSoap11AndSoap12TypedFaultDetail(bool soap12)
         {
             MessageVersion version = soap12 ? MessageVersion.Soap12WSAddressing10 : MessageVersion.Soap11;
@@ -218,22 +215,22 @@ namespace CoreXml.CoreWCF.Tests
             }
 
             string wireXml = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.Contains(soap12 ? "Detail>" : "<detail", wireXml, StringComparison.Ordinal);
-            Assert.Contains("E_TIMEOUT", wireXml, StringComparison.Ordinal);
+            wireXml.ShouldContain(soap12 ? "Detail>" : "<detail",Case.Sensitive);
+            wireXml.ShouldContain("E_TIMEOUT",Case.Sensitive);
 
             ms.Position = 0;
             using XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
             using Message received = Message.CreateMessage(reader, int.MaxValue, version);
-            Assert.True(received.IsFault);
+            received.IsFault.ShouldBeTrue();
 
             MessageFault messageFault = MessageFault.CreateFault(received, int.MaxValue);
-            Assert.True(CoreXmlSoapFaultSerializer.TryReadFaultDetail(messageFault, out ClinicalFaultDetail roundTripped, useDataContract: true));
-            Assert.Equal("E_TIMEOUT", roundTripped.ErrorCode);
-            Assert.Equal("Downstream timed out", roundTripped.Message);
-            Assert.Equal(15, roundTripped.RetryAfterSeconds);
+            CoreXmlSoapFaultSerializer.TryReadFaultDetail(messageFault, out ClinicalFaultDetail roundTripped, useDataContract: true).ShouldBeTrue();
+            roundTripped.ErrorCode.ShouldBe("E_TIMEOUT");
+            roundTripped.Message.ShouldBe("Downstream timed out");
+            roundTripped.RetryAfterSeconds.ShouldBe(15);
         }
 
-        [Fact]
+        [Test]
         public async System.Threading.Tasks.Task CoreWcfHost_UseSystemTextXmlFormatFaults_EmitsTypedSoap11AndSoap12FaultsOverKestrel()
         {
             WebApplicationBuilder builder = WebApplication.CreateBuilder();
@@ -275,11 +272,11 @@ namespace CoreXml.CoreWCF.Tests
             };
             req11.Headers.Add("SOAPAction", "\"urn:example:faultsvc/ThrowDc\"");
             using HttpResponseMessage resp11 = await http.SendAsync(req11);
-            Assert.Equal(HttpStatusCode.InternalServerError, resp11.StatusCode);
+            resp11.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
             string body11 = await resp11.Content.ReadAsStringAsync();
-            Assert.Contains("<detail", body11, StringComparison.Ordinal);
-            Assert.Contains("E_PATIENT_LOCKED", body11, StringComparison.Ordinal);
-            Assert.Contains("Record locked: pat-99", body11, StringComparison.Ordinal);
+            body11.ShouldContain("<detail",Case.Sensitive);
+            body11.ShouldContain("E_PATIENT_LOCKED",Case.Sensitive);
+            body11.ShouldContain("Record locked: pat-99",Case.Sensitive);
 
             // 2. SOAP 1.2 XmlSerializer fault with FormatFaults = true -> <Detail><XmlFaultDetail ...>
             string soap12Req = $"""
@@ -298,14 +295,14 @@ namespace CoreXml.CoreWCF.Tests
                 Content = new StringContent(soap12Req, Encoding.UTF8, "application/soap+xml")
             };
             using HttpResponseMessage resp12 = await http.SendAsync(req12);
-            Assert.Equal(HttpStatusCode.InternalServerError, resp12.StatusCode);
+            resp12.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
             string body12 = await resp12.Content.ReadAsStringAsync();
-            Assert.Contains("<Detail", body12, StringComparison.Ordinal);
-            Assert.Contains("X_INVALID_QUERY", body12, StringComparison.Ordinal);
-            Assert.Contains("Bad filter: bad-code", body12, StringComparison.Ordinal);
+            body12.ShouldContain("<Detail",Case.Sensitive);
+            body12.ShouldContain("X_INVALID_QUERY",Case.Sensitive);
+            body12.ShouldContain("Bad filter: bad-code",Case.Sensitive);
         }
 
-        [Fact]
+        [Test]
         public void WsAddressingEndpointReference_WriteToUtf8XmlWriter_RoundTripsComplexRefParamsMetadataAndCustomNamespace()
         {
             var doc = new XmlDocument { XmlResolver = null };
@@ -338,23 +335,23 @@ namespace CoreXml.CoreWCF.Tests
                 XmlDictionaryReaderQuotas.Max,
                 onClose: null);
             reader.MoveToContent();
-            Assert.Equal("CustomEndpoint", reader.LocalName);
-            Assert.Equal("urn:example:custom", reader.NamespaceURI);
+            reader.LocalName.ShouldBe("CustomEndpoint");
+            reader.NamespaceURI.ShouldBe("urn:example:custom");
 
             WsAddressingEndpointReference parsed = WsAddressingEndpointReference.ReadFrom(reader);
-            Assert.Equal("https://service.example.invalid/endpoint", parsed.Address);
-            Assert.Single(parsed.ReferenceParameters);
-            Assert.Equal("Tenant", parsed.ReferenceParameters[0].LocalName);
-            Assert.Equal("urn:example:routing", parsed.ReferenceParameters[0].NamespaceURI);
-            Assert.Equal("gold", parsed.ReferenceParameters[0].GetAttribute("tier", "urn:example:attr"));
-            XmlElement parsedChild = Assert.IsType<XmlElement>(parsed.ReferenceParameters[0].FirstChild);
-            Assert.Equal("Region", parsedChild.LocalName);
-            Assert.Equal(string.Empty, parsedChild.NamespaceURI);
-            Assert.Equal("us-east", parsedChild.InnerText);
-            Assert.Single(parsed.Metadata);
-            Assert.Equal("Policy", parsed.Metadata[0].LocalName);
-            Assert.Equal("urn:example:meta", parsed.Metadata[0].NamespaceURI);
-            Assert.Equal("strict", parsed.Metadata[0].InnerText);
+            parsed.Address.ShouldBe("https://service.example.invalid/endpoint");
+            parsed.ReferenceParameters.ShouldHaveSingleItem();
+            parsed.ReferenceParameters[0].LocalName.ShouldBe("Tenant");
+            parsed.ReferenceParameters[0].NamespaceURI.ShouldBe("urn:example:routing");
+            parsed.ReferenceParameters[0].GetAttribute("tier", "urn:example:attr").ShouldBe("gold");
+            XmlElement parsedChild = parsed.ReferenceParameters[0].FirstChild.ShouldBeOfType<XmlElement>();
+            parsedChild.LocalName.ShouldBe("Region");
+            parsedChild.NamespaceURI.ShouldBe(string.Empty);
+            parsedChild.InnerText.ShouldBe("us-east");
+            parsed.Metadata.ShouldHaveSingleItem();
+            parsed.Metadata[0].LocalName.ShouldBe("Policy");
+            parsed.Metadata[0].NamespaceURI.ShouldBe("urn:example:meta");
+            parsed.Metadata[0].InnerText.ShouldBe("strict");
 
             // Also verify WriteContentsTo(Utf8XmlWriter) inside a caller-opened element.
             var contentsBuf = new System.Buffers.ArrayBufferWriter<byte>(512);
@@ -374,11 +371,11 @@ namespace CoreXml.CoreWCF.Tests
                 XmlDictionaryReaderQuotas.Max,
                 onClose: null);
             WsAddressingEndpointReference parsedContents = WsAddressingEndpointReference.ReadFrom(contentsReader);
-            Assert.Equal("https://service.example.invalid/endpoint", parsedContents.Address);
-            Assert.Single(parsedContents.ReferenceParameters);
-            Assert.Equal("gold", parsedContents.ReferenceParameters[0].GetAttribute("tier", "urn:example:attr"));
-            Assert.Single(parsedContents.Metadata);
-            Assert.Equal("strict", parsedContents.Metadata[0].InnerText);
+            parsedContents.Address.ShouldBe("https://service.example.invalid/endpoint");
+            parsedContents.ReferenceParameters.ShouldHaveSingleItem();
+            parsedContents.ReferenceParameters[0].GetAttribute("tier", "urn:example:attr").ShouldBe("gold");
+            parsedContents.Metadata.ShouldHaveSingleItem();
+            parsedContents.Metadata[0].InnerText.ShouldBe("strict");
         }
     }
 }

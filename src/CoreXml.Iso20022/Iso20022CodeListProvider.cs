@@ -1,6 +1,4 @@
 using System.Collections.Frozen;
-using System.Collections.Immutable;
-using System.Text;
 using CoreXml.Internal;
 
 namespace CoreXml.Iso20022;
@@ -225,8 +223,8 @@ public sealed class Iso20022CodeListProvider
 /// <summary>Builder for constructing custom immutable <see cref="Iso20022CodeListProvider"/> snapshots offline.</summary>
 public sealed class Iso20022CodeListBuilder
 {
-    private readonly Dictionary<string, Iso20022CurrencyInfo> _currencies = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, HashSet<string>> _externalLists = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Iso20022CurrencyInfo> _currencies = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<string, HashSet<string>> _externalLists = [with(StringComparer.Ordinal)];
 
     /// <summary>Gets or sets the snapshot version identifier.</summary>
     public string Version { get; set; }
@@ -269,7 +267,7 @@ public sealed class Iso20022CodeListBuilder
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         if (!_externalLists.TryGetValue(listName, out HashSet<string>? set))
         {
-            set = new HashSet<string>(StringComparer.Ordinal);
+            set = [with(StringComparer.Ordinal)];
             _externalLists[listName] = set;
         }
         set.Add(code);

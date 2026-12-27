@@ -11,7 +11,7 @@ namespace CoreXml.Http;
 /// For zero-spill sequential multipart iteration (for example large IHE ITI-39 or DICOMweb WADO-RS responses),
 /// call <see cref="HttpClient.GetAsync(string?, HttpCompletionOption, CancellationToken)"/> with
 /// <see cref="HttpCompletionOption.ResponseHeadersRead"/>, keep the <see cref="HttpResponseMessage"/> in a
-/// <c>using</c> block, and pass <see cref="HttpResponseMessage.Content"/> to
+/// <see langword="using"/> block, and pass <see cref="HttpResponseMessage.Content"/> to
 /// <see cref="HttpContentMtomExtensions.ReadAsMultipartReaderAsync"/>.
 /// </remarks>
 public static class HttpClientMtomExtensions

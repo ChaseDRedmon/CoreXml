@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Collections.Generic;
 using CoreXml.Serialization;
 using System.Xml;
 using CoreWCF;
@@ -183,7 +181,7 @@ namespace CoreXml.CoreWCF
 
             string? rootName = message.Body.WrapperName;
             string? rootNamespace = message.Body.WrapperNamespace;
-            return new CoreXmlWcfSerializer(rootName, rootNamespace, hasReturnValue, bodyPartInfos.ToArray(), Array.Empty<CoreXmlWcfSerializer.PartInfo>(), isTypedMessage, serializerContext, isDataContract, dataContractOptions);
+            return new CoreXmlWcfSerializer(rootName, rootNamespace, hasReturnValue, [.. bodyPartInfos], [], isTypedMessage, serializerContext, isDataContract, dataContractOptions);
         }
 
         private static CoreXmlWcfSerializer CreateHeaderSerializer(MessageDescription message, string operationName, XmlSerializerContext? serializerContext, bool isDataContract, XmlSerializerOptions? dataContractOptions)
@@ -198,7 +196,7 @@ namespace CoreXml.CoreWCF
                 headerPartInfos.Add(new CoreXmlWcfSerializer.PartInfo(header.Name, header.Type, header.Index, header.Namespace, header.Namespace,
                     header.Actor, header.MustUnderstand, header.Relay));
             }
-            return new CoreXmlWcfSerializer(operationName, string.Empty, false, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), headerPartInfos.ToArray(), false, serializerContext, isDataContract, dataContractOptions);
+            return new CoreXmlWcfSerializer(operationName, string.Empty, false, [], [.. headerPartInfos], false, serializerContext, isDataContract, dataContractOptions);
         }
     }
 }

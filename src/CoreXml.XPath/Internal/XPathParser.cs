@@ -249,14 +249,14 @@ internal ref struct XPathParser
             List<XPathExpr>? predicates = null;
             while (_current.Kind == XPathTokenKind.LeftBracket)
             {
-                predicates ??= new List<XPathExpr>(2);
+                predicates ??= [with(2)];
                 predicates.Add(ParsePredicate());
             }
 
             List<XPathStep>? trailingSteps = null;
             if (_current.Kind is XPathTokenKind.Slash or XPathTokenKind.DoubleSlash)
             {
-                trailingSteps = new List<XPathStep>(4);
+                trailingSteps = [with(4)];
                 ParseTrailingSteps(trailingSteps);
             }
 
@@ -265,7 +265,7 @@ internal ref struct XPathParser
 
             return new XPathFilterExpr(
                 primary,
-                predicates is not null ? predicates.ToArray() : [],
+                predicates is not null ? [.. predicates] : [],
                 trailingSteps?.ToArray());
         }
 
@@ -335,7 +335,7 @@ internal ref struct XPathParser
             }
 
             Expect(XPathTokenKind.RightParen, "')'");
-            return new XPathFunctionCallExpr(ns, local, args.ToArray());
+            return new XPathFunctionCallExpr(ns, local, [.. args]);
         }
         finally { ExitDepth(); }
     }
@@ -366,7 +366,7 @@ internal ref struct XPathParser
         }
 
         ParseTrailingSteps(steps);
-        return new XPathLocationPathExpr(isAbsolute, steps.ToArray());
+        return new XPathLocationPathExpr(isAbsolute, [.. steps]);
     }
 
     private void ParseTrailingSteps(List<XPathStep> steps)
@@ -425,11 +425,11 @@ internal ref struct XPathParser
         List<XPathExpr>? predicates = null;
         while (_current.Kind == XPathTokenKind.LeftBracket)
         {
-            predicates ??= new List<XPathExpr>(2);
+            predicates ??= [with(2)];
             predicates.Add(ParsePredicate());
         }
 
-        return new XPathStep(axis, nodeTest, predicates is not null ? predicates.ToArray() : []);
+        return new XPathStep(axis, nodeTest, predicates is not null ? [.. predicates] : []);
     }
 
     private XPathNodeTest ParseNodeTest(XPathAxis axis)

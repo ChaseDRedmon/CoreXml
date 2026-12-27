@@ -2,14 +2,14 @@ using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.Mtom;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
 using CoreXml.XInclude;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -68,8 +68,8 @@ public sealed class P29WrappedDefaultNsModel
 [XmlSerializable(typeof(P29MetricBag))]
 public partial class P29PerfContext : XmlSerializerContext { }
 
-[Collection(SequentialAllocationCollection.Name)]
-public sealed class P29CorePerfTests(ITestOutputHelper output)
+[NonParallelizable]
+public sealed class P29CorePerfTests
 {
     private static long MeasureAllocations(Action action, int warmup = 4)
     {
@@ -102,7 +102,7 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
         return min;
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_NamespaceMode_StartElementAndAttributeUtf8_Allocations()
     {
         var buffer = new ArrayBufferWriter<byte>(4096);
@@ -135,9 +135,9 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
         }
 
         long bytes = MeasureAllocations(Run);
-        output.WriteLine($"Utf8XmlWriter_NamespaceMode alloc: {bytes} B");
-        Assert.Contains("p:code=\"12345\"", Encoding.UTF8.GetString(buffer.WrittenSpan), StringComparison.Ordinal);
-        Assert.True(bytes <= 4096, $"Expected <= 4096 B, got {bytes} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"Utf8XmlWriter_NamespaceMode alloc: {bytes} B");
+        Encoding.UTF8.GetString(buffer.WrittenSpan).ShouldContain("p:code=\"12345\"",Shouldly.Case.Sensitive);
+        (bytes <= 4096).ShouldBeTrue($"Expected <= 4096 B, got {bytes} B");
 
         // Edge cases: duplicate attribute detection across UTF-8 & UTF-16, escaping, and >= 8 attribute HashSet promotion
         buffer.Clear();
@@ -156,16 +156,16 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
         edgeWriter.EndElement();
         edgeWriter.EndElement();
         edgeWriter.Complete();
-        Assert.Contains("a1=\"v &amp; &quot;q&quot; &lt; 1\"", Encoding.UTF8.GetString(buffer.WrittenSpan), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(buffer.WrittenSpan).ShouldContain("a1=\"v &amp; &quot;q&quot; &lt; 1\"",Shouldly.Case.Sensitive);
 
         buffer.Clear();
         using var dupWriter = new Utf8XmlWriter(buffer, new XmlWriterOptions { NamespaceMode = true });
         dupWriter.StartElementUtf8("r"u8);
         dupWriter.AttributeUtf8("a1"u8, "1"u8);
-        Assert.Throws<ArgumentException>(() => dupWriter.Attribute("a1", "dup"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => dupWriter.Attribute("a1", "dup"));
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastPath_NonStringScalarCollections_RoundTrips()
     {
         var model = new P29ScalarCollections
@@ -193,25 +193,25 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
             roundTripped = XmlSerializer.Deserialize<P29ScalarCollections>(bytes);
         }, warmup: 3);
 
-        output.WriteLine($"ReflectionFast scalar write alloc: {writeBytes} B, read alloc: {readBytes} B");
-        Assert.NotNull(roundTripped);
-        Assert.Equal(model.IntArray, roundTripped.IntArray);
-        Assert.Equal(model.IntList, roundTripped.IntList);
-        Assert.Equal(model.DoubleArray, roundTripped.DoubleArray);
-        Assert.Equal(model.DateList, roundTripped.DateList);
-        Assert.Equal(model.NullableIntArray, roundTripped.NullableIntArray);
-        Assert.True(writeBytes <= 256, $"Expected scalar collection write <= 256 B, got {writeBytes} B");
-        Assert.True(readBytes <= 2048, $"Expected scalar collection read <= 2048 B, got {readBytes} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"ReflectionFast scalar write alloc: {writeBytes} B, read alloc: {readBytes} B");
+        roundTripped.ShouldNotBeNull();
+        roundTripped.IntArray.ShouldBe(model.IntArray);
+        roundTripped.IntList.ShouldBe(model.IntList);
+        roundTripped.DoubleArray.ShouldBe(model.DoubleArray);
+        roundTripped.DateList.ShouldBe(model.DateList);
+        roundTripped.NullableIntArray.ShouldBe(model.NullableIntArray);
+        (writeBytes <= 256).ShouldBeTrue($"Expected scalar collection write <= 256 B, got {writeBytes} B");
+        (readBytes <= 2048).ShouldBeTrue($"Expected scalar collection read <= 2048 B, got {readBytes} B");
 
         // CoreWriter indented path + IBufferWriter serializer path
         var indentedOpts = new XmlSerializerOptions { WriteIndented = true };
         byte[] indentedBytes = XmlSerializer.SerializeToUtf8Bytes(model, indentedOpts);
         var indentedRoundTrip = XmlSerializer.Deserialize<P29ScalarCollections>(indentedBytes, indentedOpts);
-        Assert.Equal(model.IntArray, indentedRoundTrip!.IntArray);
-        Assert.Equal(model.NullableIntArray, indentedRoundTrip.NullableIntArray);
+        indentedRoundTrip!.IntArray.ShouldBe(model.IntArray);
+        indentedRoundTrip.NullableIntArray.ShouldBe(model.NullableIntArray);
     }
 
-    [Fact]
+    [Test]
     public async Task AsyncWrite_AsyncSequenceWrite_AsyncStreamWrite_And_AsyncRead_Allocations()
     {
         var flat = new P29FlatItem { Id = 42, Active = true, Score = 12.5, Name = "alpha" };
@@ -293,19 +293,19 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
             nsItem = await XmlSerializer.DeserializeAsync<P29NsMetricItem>(ms);
         });
 
-        output.WriteLine($"AsyncWrite flat alloc: {flatWriteAlloc} B");
-        output.WriteLine($"AsyncStreamWrite context (non-memory Stream flat/bag) alloc: {contextNonMemoryWriteAlloc} B / {contextBagNonMemoryWriteAlloc} B");
-        output.WriteLine($"AsyncSequenceWrite (20 items) alloc: {seqAlloc} B");
-        output.WriteLine($"AsyncStreamRead MetricBag alloc: {asyncReadBagAlloc} B");
-        output.WriteLine($"AsyncRead nil scalar alloc: {asyncScalarReadAlloc} B");
-        output.WriteLine($"AsyncStreamRead NsMetric alloc: {nsReadAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"AsyncWrite flat alloc: {flatWriteAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"AsyncStreamWrite context (non-memory Stream flat/bag) alloc: {contextNonMemoryWriteAlloc} B / {contextBagNonMemoryWriteAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"AsyncSequenceWrite (20 items) alloc: {seqAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"AsyncStreamRead MetricBag alloc: {asyncReadBagAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"AsyncRead nil scalar alloc: {asyncScalarReadAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"AsyncStreamRead NsMetric alloc: {nsReadAlloc} B");
 
-        Assert.Equal(20, readBag?.Items.Count);
-        Assert.Null(scalarRead);
-        Assert.Equal(42.5, nsItem?.Val);
-        Assert.Equal("urn:m4:test", nsItem?.QName?.Namespace);
-        Assert.True(contextNonMemoryWriteAlloc <= 1024, $"Expected non-memory flat context write <= 1024 B, got {contextNonMemoryWriteAlloc} B");
-        Assert.True(contextBagNonMemoryWriteAlloc <= 1536, $"Expected non-memory bag context write <= 1536 B, got {contextBagNonMemoryWriteAlloc} B");
+        (readBag?.Items.Count).ShouldBe(20);
+        scalarRead.ShouldBeNull();
+        (nsItem?.Val).ShouldBe(42.5);
+        (nsItem?.QName?.Namespace).ShouldBe("urn:m4:test");
+        (contextNonMemoryWriteAlloc <= 1024).ShouldBeTrue($"Expected non-memory flat context write <= 1024 B, got {contextNonMemoryWriteAlloc} B");
+        (contextBagNonMemoryWriteAlloc <= 1536).ShouldBeTrue($"Expected non-memory bag context write <= 1536 B, got {contextBagNonMemoryWriteAlloc} B");
         // Debug builds without runtime-async compile async state machines as heap-allocated classes
         // (for Edit-and-Continue), inflating per-item async sequence allocations.
         long seqBudget =
@@ -314,7 +314,7 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
 #else
             4096;
 #endif
-        Assert.True(seqAlloc <= seqBudget, $"Expected framed async sequence <= {seqBudget} B, got {seqAlloc} B");
+        (seqAlloc <= seqBudget).ShouldBeTrue($"Expected framed async sequence <= {seqBudget} B, got {seqAlloc} B");
     }
 
     private sealed class NonMemoryWriteStream(Stream inner) : Stream
@@ -335,7 +335,7 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => inner.WriteAsync(buffer, cancellationToken);
     }
 
-    [Fact]
+    [Test]
     public async Task XInclude_Allocations()
     {
         string xml = "<root><a/><b>text</b><c>more</c></root>";
@@ -356,14 +356,14 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
             await XmlIncludeProcessor.ProcessAsync(inMs, outMs, opts);
         });
 
-        output.WriteLine($"XInclude ProcessToDocument alloc: {syncDocAlloc} B");
-        output.WriteLine($"XInclude ProcessAsync(Stream,Stream) alloc: {asyncStreamAlloc} B");
-        Assert.True(outMs.Length > 0);
-        Assert.Equal("<root><a/><b>text</b><c>more</c></root>", XmlIncludeProcessor.Process(xml, opts));
-        Assert.Equal("<root><a/><b>text</b><c>more</c></root>", await XmlIncludeProcessor.ProcessAsync(xml, opts));
+        global::NUnit.Framework.TestContext.Out.WriteLine($"XInclude ProcessToDocument alloc: {syncDocAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"XInclude ProcessAsync(Stream,Stream) alloc: {asyncStreamAlloc} B");
+        (outMs.Length > 0).ShouldBeTrue();
+        XmlIncludeProcessor.Process(xml, opts).ShouldBe("<root><a/><b>text</b><c>more</c></root>");
+        (await XmlIncludeProcessor.ProcessAsync(xml, opts)).ShouldBe("<root><a/><b>text</b><c>more</c></root>");
     }
 
-    [Fact]
+    [Test]
     public async Task Mtom_WriteAndReadAsync_Base64_Allocations()
     {
         byte[] payload = new byte[32 * 1024];
@@ -412,21 +412,21 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
         {
             using var inMs = new MemoryStream(b64Bytes, writable: false);
             await using XmlMtomPackageReader pkg = await XmlMtomPackageReader.ReadAsync(inMs, b64Ct);
-            Assert.True(pkg.Resolver.TryOpenAttachment("att@example.org", out Stream? attStream));
+            pkg.Resolver.TryOpenAttachment("att@example.org", out Stream? attStream).ShouldBeTrue();
             using (attStream!)
             {
                 await attStream.ReadExactlyAsync(resolved);
             }
         });
 
-        output.WriteLine($"MTOM write alloc: {writeAlloc} B");
-        output.WriteLine($"MTOM base64 readAsync alloc: {readAlloc} B");
-        Assert.Contains("test-boundary-1", contentType, StringComparison.Ordinal);
-        Assert.True(writeAlloc <= 1536, $"Expected MTOM write <= 1536 B, got {writeAlloc} B");
-        Assert.True(readAlloc <= 48000, $"Expected MTOM base64 readAsync <= 48000 B, got {readAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"MTOM write alloc: {writeAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"MTOM base64 readAsync alloc: {readAlloc} B");
+        contentType.ShouldContain("test-boundary-1",Shouldly.Case.Sensitive);
+        (writeAlloc <= 1536).ShouldBeTrue($"Expected MTOM write <= 1536 B, got {writeAlloc} B");
+        (readAlloc <= 48000).ShouldBeTrue($"Expected MTOM base64 readAsync <= 48000 B, got {readAlloc} B");
     }
 
-    [Fact]
+    [Test]
     public void Nodes_InDocumentOrder_And_SpanFallback_Allocations()
     {
         var sb = new StringBuilder("<root>");
@@ -450,34 +450,34 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
             ordered = toSort.InDocumentOrder().ToArray();
         });
 
-        output.WriteLine($"InDocumentOrder (192 nodes) alloc: {orderAlloc} B");
-        Assert.Equal(192, ordered?.Length);
-        Assert.Equal("a", ordered![0].LocalName);
-        Assert.Equal("c", ordered[^1].LocalName);
-        Assert.True(orderAlloc <= 16384, $"Expected InDocumentOrder <= 16384 B, got {orderAlloc} B");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"InDocumentOrder (192 nodes) alloc: {orderAlloc} B");
+        (ordered?.Length).ShouldBe(192);
+        ordered![0].LocalName.ShouldBe("a");
+        ordered[^1].LocalName.ShouldBe("c");
+        (orderAlloc <= 16384).ShouldBeTrue($"Expected InDocumentOrder <= 16384 B, got {orderAlloc} B");
 
         // Ancestor vs descendant and disjoint roots
         XmlElementNode firstGroup = root.Elements().First();
         XmlElementNode[] mixed = new[] { firstGroup.Elements().First(), root, firstGroup }.InDocumentOrder().ToArray();
-        Assert.Same(root, mixed[0]);
-        Assert.Same(firstGroup, mixed[1]);
+        mixed[0].ShouldBeSameAs(root);
+        mixed[1].ShouldBeSameAs(firstGroup);
         XmlDocumentNode otherDoc = XmlDocumentNode.Parse("<other />"u8);
-        Assert.Throws<InvalidOperationException>(() => new[] { root, otherDoc.Root! }.InDocumentOrder().ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new[] { root, otherDoc.Root! }.InDocumentOrder().ToArray());
     }
 
-    [Fact]
+    [Test]
     public void TryWriteScalarCollectionFast_DoesNotInheritDefaultElementNamespace_OnWrappedItems()
     {
         var model = new P29WrappedDefaultNsModel { Numbers = [10, 20] };
         using var ms = new MemoryStream();
         XmlSerializer.Serialize(ms, model);
         string xml = Encoding.UTF8.GetString(ms.ToArray());
-        Assert.Contains("<Numbers><Item xmlns=\"\">10</Item><Item xmlns=\"\">20</Item></Numbers>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<Numbers><Item xmlns=\"\">10</Item><Item xmlns=\"\">20</Item></Numbers>",Shouldly.Case.Sensitive);
         var roundTrip = XmlSerializer.Deserialize<P29WrappedDefaultNsModel>(xml);
-        Assert.Equal([10, 20], roundTrip!.Numbers);
+        roundTrip!.Numbers.ShouldBe([10, 20]);
     }
 
-    [Fact]
+    [Test]
     public async Task StartStreamingToStreamAsync_Fault_DoesNotFlushRemainingPipeBytes()
     {
         var bag = new P29MetricBag();
@@ -493,8 +493,8 @@ public sealed class P29CorePerfTests(ITestOutputHelper output)
             });
         }
         using var probe = new FailOnWriteStream(failOnWriteCount: 2);
-        await Assert.ThrowsAsync<IOException>(() => XmlSerializer.SerializeAsync(probe, bag, P29PerfContext.Default));
-        Assert.Equal(2, probe.WriteCalls);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => XmlSerializer.SerializeAsync(probe, bag, P29PerfContext.Default));
+        probe.WriteCalls.ShouldBe(2);
     }
 
     private sealed class FailOnWriteStream(int failOnWriteCount) : Stream

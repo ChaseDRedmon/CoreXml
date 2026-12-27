@@ -2,9 +2,12 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
-using Xunit;
+using System.Text.Json;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -14,7 +17,7 @@ namespace CoreXml.Cryptography.Tests;
 /// </summary>
 public sealed class Utf8CanonicalizerTests
 {
-    [Fact]
+    [Test]
     public void ExclusiveC14n10_PrologEpilogPisCommentsEmptyElementsEscapingAndLineEndings()
     {
         const string xml =
@@ -45,7 +48,7 @@ public sealed class Utf8CanonicalizerTests
             "  <?pi-in data ?>\n" +
             "</doc>\n" +
             "<?pi-after bye ?>";
-        Assert.Equal(expectedNoComments, excNoComments);
+        excNoComments.ShouldBe(expectedNoComments);
 
         // With comments
         var withCommentsOpts = new XmlCanonicalizationOptions
@@ -53,12 +56,12 @@ public sealed class Utf8CanonicalizerTests
             Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments,
         };
         string excWithComments = Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8, withCommentsOpts));
-        Assert.Contains("<!-- comment before -->\n<doc", excWithComments, StringComparison.Ordinal);
-        Assert.Contains("<!-- inner comment -->", excWithComments, StringComparison.Ordinal);
-        Assert.Contains("</doc>\n<!-- comment after -->\n<?pi-after bye ?>", excWithComments, StringComparison.Ordinal);
+        excWithComments.ShouldContain("<!-- comment before -->\n<doc",Shouldly.Case.Sensitive);
+        excWithComments.ShouldContain("<!-- inner comment -->",Shouldly.Case.Sensitive);
+        excWithComments.ShouldContain("</doc>\n<!-- comment after -->\n<?pi-after bye ?>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void ExclusiveC14n10_AttributeAndNamespaceSorting_IncludingSupplementaryUnicode()
     {
         // U+E000 (BMP private use) sorts BEFORE U+10000 (supplementary plane) in Unicode code point order & UTF-8 byte order.
@@ -70,10 +73,10 @@ public sealed class Utf8CanonicalizerTests
         const string expected =
             "<root xmlns=\"urn:default\" xmlns:a=\"urn:a\" xmlns:z=\"urn:z\" " +
             "localA=\"4\" localB=\"3\" a:k=\"2\" z:a=\"5\" z:k=\"1\"></root>";
-        Assert.Equal(expected, canon);
+        canon.ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void ExclusiveC14n10_ShadowedPrefixesUnusedDeclarationsDefaultResetAndPrefixList()
     {
         // W3C Exclusive C14N 1.0 tricky case: prefixed child resets default namespace (not visibly utilized on child),
@@ -94,7 +97,7 @@ public sealed class Utf8CanonicalizerTests
             "  </p:mid>" +
             "  <p:sibling xmlns:p=\"urn:p1\"></p:sibling>" +
             "</outer>";
-        Assert.Equal(expected, canon);
+        canon.ShouldBe(expected);
 
         // With InclusiveNamespaces PrefixList = ["q", "#default"]:
         var prefixListOpts = new XmlCanonicalizationOptions
@@ -102,12 +105,12 @@ public sealed class Utf8CanonicalizerTests
             InclusiveNamespacePrefixes = ["q", "#default"],
         };
         string canonPrefixList = Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(Encoding.UTF8.GetBytes(xml), prefixListOpts));
-        Assert.Contains("<outer xmlns=\"urn:outer-def\" xmlns:q=\"urn:q\">", canonPrefixList, StringComparison.Ordinal);
-        Assert.Contains("<p:mid xmlns=\"\" xmlns:p=\"urn:p2\">", canonPrefixList, StringComparison.Ordinal);
-        Assert.DoesNotContain("urn:unused", canonPrefixList, StringComparison.Ordinal);
+        canonPrefixList.ShouldContain("<outer xmlns=\"urn:outer-def\" xmlns:q=\"urn:q\">",Shouldly.Case.Sensitive);
+        canonPrefixList.ShouldContain("<p:mid xmlns=\"\" xmlns:p=\"urn:p2\">",Shouldly.Case.Sensitive);
+        canonPrefixList.ShouldNotContain("urn:unused",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void InclusiveC14n10_Vs_ExclusiveC14n10_SubtreeXmlAttributeInheritanceAndUnusedNamespaces()
     {
         const string xml =
@@ -129,7 +132,7 @@ public sealed class Utf8CanonicalizerTests
             TargetSelector = selector,
         };
         string exc = Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(Encoding.UTF8.GetBytes(xml), excOpts));
-        Assert.Equal("<Item Id=\"t1\" xml:lang=\"fr-FR\">hello</Item>", exc);
+        exc.ShouldBe("<Item Id=\"t1\" xml:lang=\"fr-FR\">hello</Item>");
 
         // Inclusive C14N 1.0: DOES emit in-scope namespaces AND inherits ancestor xml:space (while keeping closer xml:lang="fr-FR").
         var incOpts = new XmlCanonicalizationOptions
@@ -138,10 +141,10 @@ public sealed class Utf8CanonicalizerTests
             TargetSelector = selector,
         };
         string inc = Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(Encoding.UTF8.GetBytes(xml), incOpts));
-        Assert.Equal("<Item xmlns:env=\"urn:env\" xmlns:unused=\"urn:unused\" Id=\"t1\" xml:lang=\"fr-FR\" xml:space=\"preserve\">hello</Item>", inc);
+        inc.ShouldBe("<Item xmlns:env=\"urn:env\" xmlns:unused=\"urn:unused\" Id=\"t1\" xml:lang=\"fr-FR\" xml:space=\"preserve\">hello</Item>");
     }
 
-    [Fact]
+    [Test]
     public void UnsupportedProfiles_InclusivePrefixListOnInclusiveC14n_FailClosed()
     {
         byte[] sample = Encoding.UTF8.GetBytes("<doc/>");
@@ -158,17 +161,14 @@ public sealed class Utf8CanonicalizerTests
                 Algorithm = alg,
                 InclusiveNamespacePrefixes = ["p"],
             };
-            Assert.Equal(XmlSecurityFailureKind.ProfileMismatch,
-                Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(sample, invalidPrefixList)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(sample, invalidPrefixList)).FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(7)]
-    [InlineData(64)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(64)]
     public void FragmentedReadOnlySequence_SplitsMarkupUnicodeAndNamespaces_ProducesIdenticalBytesAndDigest(int chunkSize)
     {
         const string xml =
@@ -185,44 +185,39 @@ public sealed class Utf8CanonicalizerTests
 
         byte[] expectedBytes = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(contiguous);
         byte[] actualBytes = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(fragmented);
-        Assert.Equal(expectedBytes, actualBytes);
+        actualBytes.ShouldBe(expectedBytes);
 
         byte[] expectedDigest = Utf8Canonicalizer.ComputeDigest(contiguous, XmlDigestAlgorithm.Sha256);
         byte[] actualDigest = Utf8Canonicalizer.ComputeDigest(fragmented, XmlDigestAlgorithm.Sha256);
-        Assert.Equal(expectedDigest, actualDigest);
-        Assert.Equal(SHA256.HashData(expectedBytes), actualDigest);
+        actualDigest.ShouldBe(expectedDigest);
+        actualDigest.ShouldBe(SHA256.HashData(expectedBytes));
     }
 
-    [Fact]
+    [Test]
     public void Quotas_DepthAttributesNamespacesCanonicalExpansionAndDtd_FailClosed()
     {
         byte[] deep = Encoding.UTF8.GetBytes("<a><b><c/></b></a>");
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(deep, XmlDigestAlgorithm.Sha256,
-                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxDepth = 2 } })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(deep, XmlDigestAlgorithm.Sha256,
+                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxDepth = 2 } })).FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         byte[] wideAttrs = Encoding.UTF8.GetBytes("<a x=\"1\" y=\"2\" z=\"3\"/>");
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(wideAttrs, XmlDigestAlgorithm.Sha256,
-                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxAttributesPerElement = 2 } })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(wideAttrs, XmlDigestAlgorithm.Sha256,
+                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxAttributesPerElement = 2 } })).FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         byte[] manyNs = Encoding.UTF8.GetBytes("<a xmlns:p1=\"urn:1\" xmlns:p2=\"urn:2\" xmlns:p3=\"urn:3\"/>");
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(manyNs, XmlDigestAlgorithm.Sha256,
-                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxNamespaceBindings = 2 } })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(manyNs, XmlDigestAlgorithm.Sha256,
+                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxNamespaceBindings = 2 } })).FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         // Self-closing tag expansion (<longname/> -> <longname></longname>) exceeds MaxExpandedCanonicalBytes
         byte[] expand = Encoding.UTF8.GetBytes("<longname/>");
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(expand, XmlDigestAlgorithm.Sha256,
-                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxExpandedCanonicalBytes = 15 } })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(expand, XmlDigestAlgorithm.Sha256,
+                new XmlCanonicalizationOptions { Limits = new XmlSecurityLimits { MaxExpandedCanonicalBytes = 15 } })).FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         byte[] dtd = Encoding.UTF8.GetBytes("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>");
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput,
-            Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(dtd, XmlDigestAlgorithm.Sha256)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(dtd, XmlDigestAlgorithm.Sha256)).FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
     }
 
-    [Fact]
+    [Test]
     public void Utf8ByteArena_TracksHighWaterMarkAcrossRewind_AndInvalidKeyNameFailsClosed()
     {
         var arena = new Utf8ByteArena(256, 4096);
@@ -230,25 +225,25 @@ public sealed class Utf8CanonicalizerTests
         {
             int mark = arena.Mark();
             _ = arena.Append("sensitive-saml-token-attribute"u8);
-            Assert.Equal(30, arena.HighWaterMark);
+            arena.HighWaterMark.ShouldBe(30);
             arena.Rewind(mark);
-            Assert.Equal(30, arena.HighWaterMark);
+            arena.HighWaterMark.ShouldBe(30);
         }
         finally
         {
             arena.Dispose();
-            Assert.Equal(0, arena.HighWaterMark);
+            arena.HighWaterMark.ShouldBe(0);
         }
 
         using var rsa = RSA.Create(2048);
         var invalidKeyNameOpts = new XmlSigningOptions { KeyName = "bad\0key" };
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Sign(
                 Encoding.UTF8.GetBytes("<doc/>"),
                 XmlTargetSelector.WholeDocument,
                 XmlSigningCredentials.FromRsa(rsa),
                 invalidKeyNameOpts));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
     }
 
     [LxmlInteropFact]
@@ -321,6 +316,8 @@ public sealed class Utf8CanonicalizerTests
             ),
         ];
 
+        var prepared = new List<(string Name, byte[] StxBytes, byte[] StxDigest)>(cases.Length);
+        var batchOps = new List<object>(cases.Length);
         foreach ((string name, string xml, XmlCanonicalizationAlgorithm alg, string[]? prefixList, bool subtree) in cases)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
@@ -352,63 +349,57 @@ public sealed class Utf8CanonicalizerTests
 
             byte[] stxBytes = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8, opts);
             byte[] stxDigest = Utf8Canonicalizer.ComputeDigest(utf8, XmlDigestAlgorithm.Sha256, opts);
+            prepared.Add((name, stxBytes, stxDigest));
+            batchOps.Add(new
+            {
+                xml = Convert.ToBase64String(utf8),
+                exclusive = alg != XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
+                withComments = alg == XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments,
+                prefixes = prefixList,
+                targetId = subtree ? "target1" : string.Empty,
+            });
+        }
 
-            byte[] lxmlBytes = RunLxmlC14n(
-                python,
-                utf8,
-                exclusive: alg != XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
-                withComments: alg == XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments,
-                prefixList,
-                subtree ? "target1" : null);
+        byte[][] allLxmlBytes = RunLxmlC14nBatch(python, batchOps);
+        for (int i = 0; i < prepared.Count; i++)
+        {
+            (string name, byte[] stxBytes, byte[] stxDigest) = prepared[i];
+            byte[] lxmlBytes = allLxmlBytes[i];
 
-            Assert.True(
-                stxBytes.AsSpan().SequenceEqual(lxmlBytes),
-                $"Mismatch on case '{name}':\nSTX : {Encoding.UTF8.GetString(stxBytes)}\nLXML: {Encoding.UTF8.GetString(lxmlBytes)}");
-            Assert.Equal(SHA256.HashData(lxmlBytes), stxDigest);
+            stxBytes.AsSpan().SequenceEqual(lxmlBytes).ShouldBeTrue(                $"Mismatch on case '{name}':\nSTX : {Encoding.UTF8.GetString(stxBytes)}\nLXML: {Encoding.UTF8.GetString(lxmlBytes)}");
+            stxDigest.ShouldBe(SHA256.HashData(lxmlBytes));
         }
     }
 
-    private static byte[] RunLxmlC14n(
-        string python,
-        byte[] xmlBytes,
-        bool exclusive,
-        bool withComments,
-        string[]? prefixList,
-        string? targetId)
+    private static byte[][] RunLxmlC14nBatch(string python, List<object> operations)
     {
         const string script = """
-import base64, sys
+import base64, json, sys
 from lxml import etree
 
-raw = base64.b64decode(sys.stdin.readline().strip())
-exclusive = sys.stdin.readline().strip() == "1"
-with_comments = sys.stdin.readline().strip() == "1"
-prefixes_line = sys.stdin.readline().strip()
-target_id = sys.stdin.readline().strip()
-prefixes = prefixes_line.split(" ") if prefixes_line else None
-
 parser = etree.XMLParser(resolve_entities=False, no_network=True, remove_comments=False)
-root = etree.fromstring(raw, parser=parser)
-tree = root.getroottree()
+ops = json.load(sys.stdin)
+results = []
+for item in ops:
+    raw = base64.b64decode(item["xml"])
+    exclusive = bool(item["exclusive"])
+    with_comments = bool(item["withComments"])
+    prefixes = item["prefixes"] or None
+    target_id = item["targetId"]
+    root = etree.fromstring(raw, parser=parser)
+    tree = root.getroottree()
+    if target_id:
+        matches = root.xpath(f"//*[@Id='{target_id}']")
+        assert len(matches) == 1
+        canonical = etree.tostring(matches[0], method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
+    else:
+        canonical = etree.tostring(tree, method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
+    results.append(base64.b64encode(canonical).decode("ascii"))
 
-if target_id:
-    matches = root.xpath(f"//*[@Id='{target_id}']")
-    assert len(matches) == 1
-    target = matches[0]
-    canonical = etree.tostring(target, method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
-else:
-    canonical = etree.tostring(tree, method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
-
-sys.stdout.write(base64.b64encode(canonical).decode("ascii"))
+json.dump(results, sys.stdout)
 """;
 
-        string stdinText = string.Join('\n',
-            Convert.ToBase64String(xmlBytes),
-            exclusive ? "1" : "0",
-            withComments ? "1" : "0",
-            prefixList is null ? string.Empty : string.Join(' ', prefixList),
-            targetId ?? string.Empty) + "\n";
-
+        string stdinText = JsonSerializer.Serialize(operations);
         var psi = new ProcessStartInfo
         {
             FileName = python,
@@ -422,14 +413,23 @@ sys.stdout.write(base64.b64encode(canonical).decode("ascii"))
         psi.ArgumentList.Add(script);
 
         using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Python lxml oracle.");
+        Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = proc.StandardError.ReadToEndAsync();
         proc.StandardInput.Write(stdinText);
         proc.StandardInput.Close();
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit(30_000);
+        if (!proc.WaitForExit(30_000))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException("Python lxml oracle timed out after 30 seconds.");
+        }
+        string stdout = stdoutTask.GetAwaiter().GetResult();
+        string stderr = stderrTask.GetAwaiter().GetResult();
         if (proc.ExitCode != 0)
             throw new InvalidOperationException($"Python lxml oracle failed (exit {proc.ExitCode}): {stderr}");
-        return Convert.FromBase64String(stdout.Trim());
+        string[] encoded = JsonSerializer.Deserialize<string[]>(stdout)
+            ?? throw new InvalidOperationException("Python lxml oracle returned null JSON.");
+        encoded.Length.ShouldBe(operations.Count);
+        return Array.ConvertAll(encoded, Convert.FromBase64String);
     }
 
     private static ReadOnlySequence<byte> BuildFragmentedSequence(byte[] data, int chunkSize)
@@ -464,13 +464,17 @@ sys.stdout.write(base64.b64encode(canonical).decode("ascii"))
         }
     }
 
-    private sealed class LxmlInteropFactAttribute : FactAttribute
+    private sealed class LxmlInteropFactAttribute : TestAttribute, IApplyToTest
     {
-        public LxmlInteropFactAttribute()
+        public new void ApplyToTest(Test test)
         {
+            base.ApplyToTest(test);
             string? py = SignXmlInteropTests.TryProbeSignXmlPython(out bool explicitEnv);
             if (!explicitEnv && py is null)
-                Skip = "Python lxml/SignXML interop runtime not provisioned (set STX_SIGNXML_PYTHON to require).";
+            {
+                test.RunState = RunState.Ignored;
+                test.Properties.Set(PropertyNames.SkipReason, "Python lxml/SignXML interop runtime not provisioned (set STX_SIGNXML_PYTHON to require).");
+            }
         }
     }
 }

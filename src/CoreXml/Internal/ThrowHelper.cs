@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using CoreXml.Internal.Reader;
 
@@ -8,7 +7,7 @@ namespace CoreXml;
 /// <summary>
 /// Out-of-line exception helpers for hot XML reader, writer, and scalar code paths.
 /// Marking these methods <see cref="MethodImplOptions.NoInlining"/> and <see cref="DoesNotReturnAttribute"/>
-/// removes <c>throw</c> opcodes and exception-construction IL from hot leaf methods so RyuJIT can inline
+/// removes <see langword="throw"/> opcodes and exception-construction IL from hot leaf methods so RyuJIT can inline
 /// them and keep cold error paths out of the hot instruction cache.
 /// </summary>
 internal static class ThrowHelper
@@ -121,8 +120,8 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void ThrowXmlByteReaderFallback(string reason) =>
-        throw new XmlByteReaderFallbackException(reason);
+    internal static void ThrowUtf8CoreXmlReaderFallback(string reason) =>
+        throw new Utf8CoreXmlReaderFallbackException(reason);
 
     // ---- Frequently-repeated hot-path error messages ----
 
@@ -199,7 +198,7 @@ internal static class ThrowHelper
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowNotAScalarXmlValue(Type type) =>
-        throw new NotSupportedException(string.Create(CultureInfo.InvariantCulture, $"'{type}' is not a scalar XML value."));
+        throw new NotSupportedException($"'{type}' is not a scalar XML value.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -214,12 +213,10 @@ internal static class ThrowHelper
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowNullCannotRepresentInvalidOp(Type type) =>
-        throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Null cannot represent '{type}'."));
+        throw new InvalidOperationException($"Null cannot represent '{type}'.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowValueNotAssignable(Type type, string? paramName = null) =>
-#pragma warning disable MA0015 // Callers explicitly pass null when ParamName == null is pinned by the contract.
-        throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Value is not assignable to '{type}'."), paramName);
-#pragma warning restore MA0015
+        throw new ArgumentException($"Value is not assignable to '{type}'.", paramName);
 }

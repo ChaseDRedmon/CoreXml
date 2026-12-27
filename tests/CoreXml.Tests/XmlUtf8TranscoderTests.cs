@@ -3,18 +3,17 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlUtf8TranscoderTests
 {
-    [Theory]
-    [InlineData(0x80, 0x7FF, 2)]
-    [InlineData(0x800, 0xD7FF, 3)]
-    [InlineData(0xE000, 0xFFFD, 3)]
+    [TestCase(0x80,0x7FF,2)]
+    [TestCase(0x800,0xD7FF,3)]
+    [TestCase(0xE000,0xFFFD,3)]
     public void EveryEligibleCodeUnit_MatchesUtf8WithExactStores(int start, int end, int width)
     {
         bool accelerated = BitConverter.IsLittleEndian && Vector128.IsHardwareAccelerated &&
@@ -27,46 +26,44 @@ public sealed class XmlUtf8TranscoderTests
             for (int i = 1; i <= length; i++) chars[i] = (char)Math.Min(code++, end);
             var input = chars.AsSpan(1);
             byte[] expected = Encoding.UTF8.GetBytes(new string(input));
-            Assert.Equal(length * width, expected.Length);
+            expected.Length.ShouldBe(length * width);
             byte[] bytes = new byte[expected.Length + 68];
             Array.Fill(bytes, (byte)0xCC);
             Span<byte> dest = bytes.AsSpan(3, expected.Length);
 
-            Assert.Equal(0, XmlUtf8Transcoder.EncodeUniformPrefix(input, dest[..^1], out int shortWrite));
-            Assert.Equal(0, shortWrite);
-            Assert.False(bytes.AsSpan().ContainsAnyExcept((byte)0xCC));
+            XmlUtf8Transcoder.EncodeUniformPrefix(input, dest[..^1], out int shortWrite).ShouldBe(0);
+            shortWrite.ShouldBe(0);
+            bytes.AsSpan().ContainsAnyExcept((byte)0xCC).ShouldBeFalse();
 
             int consumed = XmlUtf8Transcoder.EncodeUniformPrefix(input, dest, out int written);
-            Assert.Equal(accelerated ? length : 0, consumed);
+            consumed.ShouldBe(accelerated ? length : 0);
             if (accelerated)
             {
-                Assert.Equal(expected.Length, written);
-                Assert.True(dest.SequenceEqual(expected));
-                Assert.False(bytes.AsSpan(0, 3).ContainsAnyExcept((byte)0xCC));
-                Assert.False(bytes.AsSpan(3 + written).ContainsAnyExcept((byte)0xCC));
+                written.ShouldBe(expected.Length);
+                dest.SequenceEqual(expected).ShouldBeTrue();
+                bytes.AsSpan(0, 3).ContainsAnyExcept((byte)0xCC).ShouldBeFalse();
+                bytes.AsSpan(3 + written).ContainsAnyExcept((byte)0xCC).ShouldBeFalse();
             }
             else
             {
-                Assert.Equal(0, written);
-                Assert.False(bytes.AsSpan().ContainsAnyExcept((byte)0xCC));
+                written.ShouldBe(0);
+                bytes.AsSpan().ContainsAnyExcept((byte)0xCC).ShouldBeFalse();
             }
         }
     }
-
-    [Theory]
-    [InlineData(0x80)]
-    [InlineData(0x7FF)]
-    [InlineData(0x800)]
-    [InlineData(0xD7FF)]
-    [InlineData(0xE000)]
-    [InlineData(0xFFFD)]
+    [TestCase(0x80)]
+    [TestCase(0x7FF)]
+    [TestCase(0x800)]
+    [TestCase(0xD7FF)]
+    [TestCase(0xE000)]
+    [TestCase(0xFFFD)]
     public void MixedWidthsAndSurrogates_StopBeforeTheFirstChange(int code)
     {
         bool accelerated = BitConverter.IsLittleEndian && Vector128.IsHardwareAccelerated &&
             (code < 0x800 || Ssse3.IsSupported || AdvSimd.Arm64.IsSupported);
         char[] text = new string((char)code, 129).ToCharArray();
         byte[] output = new byte[text.Length * 3];
-        Assert.Equal(0, XmlUtf8Transcoder.EncodeUniformPrefix(text.AsSpan(0, 63), output, out _));
+        XmlUtf8Transcoder.EncodeUniformPrefix(text.AsSpan(0, 63), output, out _).ShouldBe(0);
         foreach (int index in new[] { 0, 15, 16, 31, 32, 63, 64, 65, 127, 128 })
         {
             foreach (char other in new[] { 'x', code < 0x800 ? '漢' : 'é', '\uD800', '\uDFFF',
@@ -77,20 +74,18 @@ public sealed class XmlUtf8TranscoderTests
                 int prefix = accelerated && index >= 64 ? index : 0;
                 byte[] expected = Encoding.UTF8.GetBytes(new string(text, 0, prefix));
                 int consumed = XmlUtf8Transcoder.EncodeUniformPrefix(text, output, out int written);
-                Assert.Equal(prefix, consumed);
-                Assert.Equal(expected.Length, written);
-                Assert.True(output.AsSpan(0, written).SequenceEqual(expected));
-                Assert.False(output.AsSpan(written).ContainsAnyExcept((byte)0xCC));
+                consumed.ShouldBe(prefix);
+                written.ShouldBe(expected.Length);
+                output.AsSpan(0, written).SequenceEqual(expected).ShouldBeTrue();
+                output.AsSpan(written).ContainsAnyExcept((byte)0xCC).ShouldBeFalse();
             }
             text[index] = (char)code;
         }
     }
-
-    [Theory]
-    [InlineData('漢')]
-    [InlineData('ع')]
-    [InlineData('अ')]
-    [InlineData('\uE000')]
+    [TestCase('漢')]
+    [TestCase('ع')]
+    [TestCase('अ')]
+    [TestCase('\uE000')]
     public void Writers_PreserveUniformRunsMixedTailsAndBoundedWrites(char letter)
     {
         foreach (int length in new[] { 63, 64, 65, 79, 127, 255, 256, 257, 511, 1023, 1024, 1025, 4097 })
@@ -103,10 +98,10 @@ public sealed class XmlUtf8TranscoderTests
                 try
                 {
                     FastXmlEscape.WriteText(ref text, value);
-                    Assert.True(expected.AsSpan().SequenceEqual(text.WrittenSpan));
+                    expected.AsSpan().SequenceEqual(text.WrittenSpan).ShouldBeTrue();
                     text.Length = 0;
                     FastXmlEscape.WriteAttribute(ref text, value);
-                    Assert.True(expected.AsSpan().SequenceEqual(text.WrittenSpan));
+                    expected.AsSpan().SequenceEqual(text.WrittenSpan).ShouldBeTrue();
                 }
                 finally { text.Dispose(); }
 
@@ -118,18 +113,16 @@ public sealed class XmlUtf8TranscoderTests
                 writer.Text(value);
                 writer.EndElement();
                 writer.Complete();
-                Assert.True(xml.AsSpan().SequenceEqual(output.WrittenSpan));
+                xml.AsSpan().SequenceEqual(output.WrittenSpan).ShouldBeTrue();
             }
         }
     }
-
-    [Theory]
-    [InlineData(false, 255)]
-    [InlineData(false, 256)]
-    [InlineData(false, 257)]
-    [InlineData(true, 255)]
-    [InlineData(true, 256)]
-    [InlineData(true, 257)]
+    [TestCase(false,255)]
+    [TestCase(false,256)]
+    [TestCase(false,257)]
+    [TestCase(true,255)]
+    [TestCase(true,256)]
+    [TestCase(true,257)]
     public void UnescapedRuns_AroundEntityRespectExactBufferBoundary(bool attribute, int length)
     {
         string left = new string('漢', length - 2) + "😀";
@@ -148,12 +141,12 @@ public sealed class XmlUtf8TranscoderTests
                 if (attribute) FastXmlEscape.WriteAttribute(ref buffer, value);
                 else FastXmlEscape.WriteText(ref buffer, value);
 
-                Assert.True(expected.AsSpan().SequenceEqual(buffer.WrittenSpan));
+                expected.AsSpan().SequenceEqual(buffer.WrittenSpan).ShouldBeTrue();
                 // Long runs request their exact byte count, even after an entity.
                 if (length > 256 && capacity >= expected.Length)
-                    Assert.True(buffer.WrittenSpan.Overlaps(storage.AsSpan()));
-                Assert.Equal((byte)0xCC, storage[0]);
-                Assert.Equal((byte)0xCC, storage[^1]);
+                    buffer.WrittenSpan.Overlaps(storage.AsSpan()).ShouldBeTrue();
+                storage[0].ShouldBe((byte)0xCC);
+                storage[^1].ShouldBe((byte)0xCC);
             }
             finally { buffer.Dispose(); }
         }

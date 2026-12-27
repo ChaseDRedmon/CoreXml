@@ -1,10 +1,10 @@
 using System.IO.Compression;
 using System.Text;
-using CoreXml;
 using CoreXml.Catalogs;
 using CoreXml.Linking;
-using CoreXml.Xbrl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Xbrl.Tests;
 
@@ -112,7 +112,7 @@ public sealed class XbrlTaxonomyAndDtsTests
         s.Write(bytes);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_ValidZip_LoadsDtsAndResolvesCrossLinkbaseArcProhibition()
     {
         using MemoryStream zipStream = CreateZipPackage(z =>
@@ -125,29 +125,29 @@ public sealed class XbrlTaxonomyAndDtsTests
         });
 
         using XbrlTaxonomyPackageReader pkg = XbrlTaxonomyPackageReader.Open(zipStream);
-        Assert.Equal("demo-pkg", pkg.PackageRoot);
-        Assert.Equal("urn:stx:tax:demo:2025", pkg.Metadata.Identifier);
-        Assert.Single(pkg.Metadata.EntryPoints);
+        pkg.PackageRoot.ShouldBe("demo-pkg");
+        pkg.Metadata.Identifier.ShouldBe("urn:stx:tax:demo:2025");
+        pkg.Metadata.EntryPoints.ShouldHaveSingleItem();
 
         XbrlDts dts = XbrlDtsLoader.LoadFromPackage(pkg);
-        Assert.Equal(3, dts.LoadedDocuments.Count);
-        Assert.NotNull(dts.GetConcept(new XmlExpandedName("Revenue", TaxNs)));
+        dts.LoadedDocuments.Count.ShouldBe(3);
+        dts.GetConcept(new XmlExpandedName("Revenue", TaxNs)).ShouldNotBeNull();
 
         IReadOnlyList<XLinkArc> domainMembers = dts.GetEffectiveArcs(XbrlNamespaces.ArcRoleDomainMember);
-        Assert.Single(domainMembers);
-        Assert.Equal("emea", domainMembers[0].To);
+        domainMembers.ShouldHaveSingleItem();
+        domainMembers[0].To.ShouldBe("emea");
 
         // Regression (#1): XdtSchema.FromDts MUST consume dts.EffectiveDefinitionArcs so cross-linkbase prohibition removes APAC.
         XdtSchema xdt = XdtSchema.FromDts(dts);
         var geoAxis = new XmlExpandedName("GeoAxis", TaxNs);
         var emea = new XmlExpandedName("EMEA", TaxNs);
         var apac = new XmlExpandedName("APAC", TaxNs);
-        Assert.True(xdt.Dimensions.ContainsKey(geoAxis));
-        Assert.Contains(emea, xdt.Dimensions[geoAxis].AllowedMembers!);
-        Assert.DoesNotContain(apac, xdt.Dimensions[geoAxis].AllowedMembers!);
+        xdt.Dimensions.ContainsKey(geoAxis).ShouldBeTrue();
+        (xdt.Dimensions[geoAxis].AllowedMembers!).ShouldContain(emea);
+        (xdt.Dimensions[geoAxis].AllowedMembers!).ShouldNotContain(apac);
     }
 
-    [Fact]
+    [Test]
     public void XdtFromDts_CapturesTypedDomainRef_And_AppliesDefaultWithoutDomainArc()
     {
         const string typedXsd = """
@@ -189,12 +189,12 @@ public sealed class XbrlTaxonomyAndDtsTests
 
         var typedAxis = new XmlExpandedName("TypedAxis", TaxNs);
         var simpleAxis = new XmlExpandedName("SimpleAxis", TaxNs);
-        Assert.True(xdt.Dimensions[typedAxis].IsTyped);
-        Assert.Equal(new XmlExpandedName("TypedDomain", TaxNs), xdt.Dimensions[typedAxis].TypedDomainElement);
-        Assert.Equal(new XmlExpandedName("DefMem", TaxNs), xdt.Dimensions[simpleAxis].DefaultMember);
+        xdt.Dimensions[typedAxis].IsTyped.ShouldBeTrue();
+        xdt.Dimensions[typedAxis].TypedDomainElement.ShouldBe(new XmlExpandedName("TypedDomain", TaxNs));
+        xdt.Dimensions[simpleAxis].DefaultMember.ShouldBe(new XmlExpandedName("DefMem", TaxNs));
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_CatalogExactUri_NoTrailingSlashRewrite_And_GroupBase()
     {
         const string catalogXml = """
@@ -216,21 +216,21 @@ public sealed class XbrlTaxonomyAndDtsTests
 
         using XbrlTaxonomyPackageReader pkg = XbrlTaxonomyPackageReader.Open(zipStream);
         // Exact <uri> matches exact key only, never a.xsd.extra.
-        Assert.True(pkg.TryResolveResource("http://example.invalid/exact/a.xsd", out string resolvedA, out _));
-        Assert.Equal("demo-pkg/tax/a.xsd", resolvedA);
-        Assert.False(pkg.TryResolveResource("http://example.invalid/exact/a.xsd.extra", out _, out _));
+        pkg.TryResolveResource("http://example.invalid/exact/a.xsd", out string resolvedA, out _).ShouldBeTrue();
+        resolvedA.ShouldBe("demo-pkg/tax/a.xsd");
+        pkg.TryResolveResource("http://example.invalid/exact/a.xsd.extra", out _, out _).ShouldBeFalse();
 
         // No-trailing-slash <rewriteURI> resolves leading slash cleanly and exact prefix returns false cleanly.
-        Assert.True(pkg.TryResolveResource("http://example.invalid/notrail/entry.xsd", out string resolvedEntry, out _));
-        Assert.Equal("demo-pkg/tax/entry.xsd", resolvedEntry);
-        Assert.False(pkg.TryResolveResource("http://example.invalid/notrail", out _, out _));
+        pkg.TryResolveResource("http://example.invalid/notrail/entry.xsd", out string resolvedEntry, out _).ShouldBeTrue();
+        resolvedEntry.ShouldBe("demo-pkg/tax/entry.xsd");
+        pkg.TryResolveResource("http://example.invalid/notrail", out _, out _).ShouldBeFalse();
 
         // Virtual catalog resolver returns NotMapped (never throws) on unmapped remote key.
         CatalogRestrictedResolver resolver = pkg.CreateCatalogResolver();
-        Assert.NotEqual(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("https://evil.invalid/x.xsd", out _, out _));
+        resolver.ResolveUriBytes("https://evil.invalid/x.xsd", out _, out _).ShouldNotBe(CatalogResolutionStatus.Resolved);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_DuplicateLanguages_And_LexicalSymlinkDotDot_Rejected()
     {
         const string dupLangMeta = """
@@ -245,7 +245,7 @@ public sealed class XbrlTaxonomyAndDtsTests
             """;
 
         using MemoryStream zipStream = CreateZipPackage(z => AddTextEntry(z, "demo-pkg/META-INF/taxonomyPackage.xml", dupLangMeta));
-        Assert.Equal(XbrlFailureKind.DuplicateDefinition, Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream)).FailureKind.ShouldBe(XbrlFailureKind.DuplicateDefinition);
 
         string tmpDir = Path.Combine(Path.GetTempPath(), "stx-xbrl-symdir-" + Guid.NewGuid().ToString("N"));
         string realDir = Path.Combine(tmpDir, "real");
@@ -257,7 +257,7 @@ public sealed class XbrlTaxonomyAndDtsTests
         {
             Directory.CreateSymbolicLink(symDir, realDir);
             string trickyPath = Path.Combine(symDir, "..", "pkg.zip");
-            Assert.Equal(XbrlFailureKind.PathViolation, Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.OpenFile(trickyPath)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.OpenFile(trickyPath)).FailureKind.ShouldBe(XbrlFailureKind.PathViolation);
         }
         finally
         {
@@ -266,7 +266,7 @@ public sealed class XbrlTaxonomyAndDtsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_ZipSlip_Rejected()
     {
         using MemoryStream zipStream = CreateZipPackage(z =>
@@ -275,11 +275,11 @@ public sealed class XbrlTaxonomyAndDtsTests
             AddTextEntry(z, "demo-pkg/../evil.xsd", "<xs:schema/>");
         });
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
-        Assert.Equal(XbrlFailureKind.PathViolation, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.PathViolation);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_DuplicateEntry_And_CaseCollision_Rejected()
     {
         using MemoryStream dupZip = CreateZipPackage(z =>
@@ -288,8 +288,8 @@ public sealed class XbrlTaxonomyAndDtsTests
             AddTextEntry(z, "demo-pkg/tax/a.xsd", CoreXsd);
             AddTextEntry(z, "demo-pkg/tax/a.xsd", CoreXsd);
         });
-        XbrlException dupEx = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(dupZip));
-        Assert.Equal(XbrlFailureKind.DuplicateDefinition, dupEx.FailureKind);
+        XbrlException dupEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.Open(dupZip));
+        dupEx.FailureKind.ShouldBe(XbrlFailureKind.DuplicateDefinition);
 
         using MemoryStream caseZip = CreateZipPackage(z =>
         {
@@ -297,11 +297,11 @@ public sealed class XbrlTaxonomyAndDtsTests
             AddTextEntry(z, "demo-pkg/tax/A.xsd", CoreXsd);
             AddTextEntry(z, "demo-pkg/tax/a.xsd", CoreXsd);
         });
-        XbrlException caseEx = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(caseZip));
-        Assert.Equal(XbrlFailureKind.DuplicateDefinition, caseEx.FailureKind);
+        XbrlException caseEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.Open(caseZip));
+        caseEx.FailureKind.ShouldBe(XbrlFailureKind.DuplicateDefinition);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_SymlinkEntry_Rejected()
     {
         using MemoryStream zipStream = CreateZipPackage(z =>
@@ -310,11 +310,11 @@ public sealed class XbrlTaxonomyAndDtsTests
             AddTextEntry(z, "demo-pkg/tax/link.xsd", "/etc/passwd", externalAttributes: 0xA1FF_0000u);
         });
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
-        Assert.Equal(XbrlFailureKind.PathViolation, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.PathViolation);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_CompressionBomb_Rejected()
     {
         string repeated = new('A', 200_000);
@@ -326,11 +326,11 @@ public sealed class XbrlTaxonomyAndDtsTests
 
         var limits = new XbrlLimits { MaxCompressionRatio = 10.0 };
         using XbrlTaxonomyPackageReader pkg = XbrlTaxonomyPackageReader.Open(zipStream, limits);
-        XbrlException ex = Assert.Throws<XbrlException>(() => pkg.ReadEntryBytes("demo-pkg/tax/bomb.txt"));
-        Assert.Equal(XbrlFailureKind.LimitExceeded, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => pkg.ReadEntryBytes("demo-pkg/tax/bomb.txt"));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_DuplicatePolicyElement_Rejected()
     {
         const string dupMeta = """
@@ -346,11 +346,11 @@ public sealed class XbrlTaxonomyAndDtsTests
             AddTextEntry(z, "demo-pkg/META-INF/taxonomyPackage.xml", dupMeta);
         });
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
-        Assert.Equal(XbrlFailureKind.DuplicateDefinition, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.DuplicateDefinition);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_DanglingSymlinkFile_Rejected()
     {
         string tmpDir = Path.Combine(Path.GetTempPath(), "stx-xbrl-sym-" + Guid.NewGuid().ToString("N"));
@@ -359,8 +359,8 @@ public sealed class XbrlTaxonomyAndDtsTests
         try
         {
             File.CreateSymbolicLink(linkPath, Path.Combine(tmpDir, "nonexistent.zip"));
-            XbrlException ex = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.OpenFile(linkPath));
-            Assert.Equal(XbrlFailureKind.PathViolation, ex.FailureKind);
+            XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.OpenFile(linkPath));
+            ex.FailureKind.ShouldBe(XbrlFailureKind.PathViolation);
         }
         finally
         {
@@ -369,7 +369,7 @@ public sealed class XbrlTaxonomyAndDtsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void DtsLoader_UnmappedRemoteImport_And_LinkbaseRef_RefusedWithZeroNetworkIo()
     {
         const string remoteImportXsd = """
@@ -393,30 +393,30 @@ public sealed class XbrlTaxonomyAndDtsTests
               <uri name="http://example.invalid/tax/entry.xsd" uri="entry.xsd"/>
             </catalog>
             """);
-        XbrlException ex1 = Assert.Throws<XbrlException>(() =>
+        XbrlException ex1 = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(
                 entryCatalog,
                 k => string.Equals(k, "entry.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(remoteImportXsd) : null,
                 ["http://example.invalid/tax/entry.xsd"]));
-        Assert.Equal(XbrlFailureKind.RemoteReferenceProhibited, ex1.FailureKind);
+        ex1.FailureKind.ShouldBe(XbrlFailureKind.RemoteReferenceProhibited);
 
-        XbrlException ex2 = Assert.Throws<XbrlException>(() =>
+        XbrlException ex2 = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(
                 entryCatalog,
                 k => string.Equals(k, "entry.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(remoteLbXsd) : null,
                 ["http://example.invalid/tax/entry.xsd"]));
-        Assert.Equal(XbrlFailureKind.RemoteReferenceProhibited, ex2.FailureKind);
+        ex2.FailureKind.ShouldBe(XbrlFailureKind.RemoteReferenceProhibited);
 
         // Unmapped remote entry point URI itself is also rejected with zero network I/O.
-        XbrlException ex3 = Assert.Throws<XbrlException>(() =>
+        XbrlException ex3 = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(
                 XmlCatalog.Empty,
                 static _ => null,
                 ["https://127.0.0.1:9/entry.xsd"]));
-        Assert.Equal(XbrlFailureKind.RemoteReferenceProhibited, ex3.FailureKind);
+        ex3.FailureKind.ShouldBe(XbrlFailureKind.RemoteReferenceProhibited);
     }
 
-    [Fact]
+    [Test]
     public void TaxonomyPackage_DtdInMetadata_Rejected()
     {
         const string dtdMeta = """
@@ -432,11 +432,11 @@ public sealed class XbrlTaxonomyAndDtsTests
             AddTextEntry(z, "demo-pkg/META-INF/taxonomyPackage.xml", dtdMeta);
         });
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
-        Assert.Equal(XbrlFailureKind.DtdProhibited, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlTaxonomyPackageReader.Open(zipStream));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void DtsLoader_MappedNotFound_FailsClosed_WithoutSystemOrDirectFallback()
     {
         const string validSchema = """
@@ -485,32 +485,32 @@ public sealed class XbrlTaxonomyAndDtsTests
 
         // 1. MappedNotFound on remote entry URI fails closed with CXML_XBRL_REF_NOT_FOUND without falling back to <system>.
         requestedKeys.Clear();
-        XbrlException entryEx = Assert.Throws<XbrlException>(() =>
+        XbrlException entryEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["https://example.invalid/tax/broken-entry.xsd"]));
-        Assert.Equal(XbrlFailureKind.InvalidTaxonomy, entryEx.FailureKind);
-        Assert.Equal("CXML_XBRL_REF_NOT_FOUND", entryEx.Code);
-        Assert.Equal(["tax/missing-entry.xsd"], requestedKeys);
+        entryEx.FailureKind.ShouldBe(XbrlFailureKind.InvalidTaxonomy);
+        entryEx.Code.ShouldBe("CXML_XBRL_REF_NOT_FOUND");
+        requestedKeys.ShouldBe(["tax/missing-entry.xsd"]);
 
         // 2. NotMapped URI falls through to <system> cleanly.
         requestedKeys.Clear();
         XbrlDts sysDts = XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["https://example.invalid/tax/sys-only.xsd"]);
-        Assert.Single(sysDts.LoadedDocuments);
-        Assert.Equal(["tax/fallback-entry.xsd"], requestedKeys);
+        sysDts.LoadedDocuments.ShouldHaveSingleItem();
+        requestedKeys.ShouldBe(["tax/fallback-entry.xsd"]);
 
         // 3. MappedNotFound on raw relative import does NOT fall through to <system> or direct ResolveResource.
         requestedKeys.Clear();
-        XbrlException rawEx = Assert.Throws<XbrlException>(() =>
+        XbrlException rawEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["http://example.invalid/tax/raw-import-entry.xsd"]));
-        Assert.Equal(XbrlFailureKind.InvalidTaxonomy, rawEx.FailureKind);
-        Assert.Equal("CXML_XBRL_REF_NOT_FOUND", rawEx.Code);
-        Assert.Equal(["tax/raw-import-entry.xsd", "tax/nonexistent-raw.xsd"], requestedKeys);
+        rawEx.FailureKind.ShouldBe(XbrlFailureKind.InvalidTaxonomy);
+        rawEx.Code.ShouldBe("CXML_XBRL_REF_NOT_FOUND");
+        requestedKeys.ShouldBe(["tax/raw-import-entry.xsd", "tax/nonexistent-raw.xsd"]);
 
         // 4. MappedNotFound on combined relative import does NOT fall through to <system> or direct ResolveResource.
         requestedKeys.Clear();
-        XbrlException combEx = Assert.Throws<XbrlException>(() =>
+        XbrlException combEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() =>
             XbrlDtsLoader.LoadFromCatalog(catalog, Provider, ["http://example.invalid/tax/comb-import-entry.xsd"]));
-        Assert.Equal(XbrlFailureKind.InvalidTaxonomy, combEx.FailureKind);
-        Assert.Equal("CXML_XBRL_REF_NOT_FOUND", combEx.Code);
-        Assert.Equal(["tax/comb-import-entry.xsd", "tax/nonexistent-comb.xsd"], requestedKeys);
+        combEx.FailureKind.ShouldBe(XbrlFailureKind.InvalidTaxonomy);
+        combEx.Code.ShouldBe("CXML_XBRL_REF_NOT_FOUND");
+        requestedKeys.ShouldBe(["tax/comb-import-entry.xsd", "tax/nonexistent-comb.xsd"]);
     }
 }

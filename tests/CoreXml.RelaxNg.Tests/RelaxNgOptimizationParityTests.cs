@@ -1,13 +1,12 @@
-using System;
 using System.Text;
-using CoreXml.RelaxNg;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.RelaxNg.Tests;
 
 public sealed class RelaxNgOptimizationParityTests
 {
-    [Fact]
+    [Test]
     public void Lazy_diagnostic_paths_preserve_sibling_indices_and_attribute_paths()
     {
         const string rnc = """
@@ -27,8 +26,8 @@ public sealed class RelaxNgOptimizationParityTests
             </root>
             """;
         RelaxNgValidationResult badText = schema.Validate(badTextDoc);
-        Assert.False(badText.IsValid);
-        Assert.Contains(badText.Diagnostics, d => string.Equals(d.Path, "/root[1]/item[2]/sub[2]", StringComparison.Ordinal) && d.ErrorCode == RelaxNgErrorCode.InvalidTextContent);
+        badText.IsValid.ShouldBeFalse();
+        badText.Diagnostics.Any(d => string.Equals(d.Path, "/root[1]/item[2]/sub[2]", StringComparison.Ordinal) && d.ErrorCode == RelaxNgErrorCode.InvalidTextContent).ShouldBeTrue();
 
         const string badAttrDoc = """
             <root>
@@ -38,8 +37,8 @@ public sealed class RelaxNgOptimizationParityTests
             </root>
             """;
         RelaxNgValidationResult badAttr = schema.Validate(badAttrDoc);
-        Assert.False(badAttr.IsValid);
-        Assert.Contains(badAttr.Diagnostics, d => string.Equals(d.Path, "/root[1]/item[3]/@id", StringComparison.Ordinal) && d.ErrorCode == RelaxNgErrorCode.InvalidAttributeValue);
+        badAttr.IsValid.ShouldBeFalse();
+        badAttr.Diagnostics.Any(d => string.Equals(d.Path, "/root[1]/item[3]/@id", StringComparison.Ordinal) && d.ErrorCode == RelaxNgErrorCode.InvalidAttributeValue).ShouldBeTrue();
 
         const string badElemDoc = """
             <root>
@@ -50,11 +49,11 @@ public sealed class RelaxNgOptimizationParityTests
             </root>
             """;
         RelaxNgValidationResult badElem = schema.Validate(badElemDoc);
-        Assert.False(badElem.IsValid);
-        Assert.Contains(badElem.Diagnostics, d => string.Equals(d.Path, "/root[1]/item[4]/extra[1]", StringComparison.Ordinal) && d.ErrorCode == RelaxNgErrorCode.UnexpectedElement);
+        badElem.IsValid.ShouldBeFalse();
+        badElem.Diagnostics.Any(d => string.Equals(d.Path, "/root[1]/item[4]/extra[1]", StringComparison.Ordinal) && d.ErrorCode == RelaxNgErrorCode.UnexpectedElement).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Whitespace_sensitive_value_and_data_patterns_decode_text_accurately()
     {
         const string valueRng = """
@@ -63,8 +62,8 @@ public sealed class RelaxNgOptimizationParityTests
             </element>
             """;
         RelaxNgSchema valueSchema = RelaxNgSchema.CompileXml(valueRng);
-        Assert.True(valueSchema.Validate("<r>   </r>").IsValid);
-        Assert.False(valueSchema.Validate("<r>  </r>").IsValid);
+        valueSchema.Validate("<r>   </r>").IsValid.ShouldBeTrue();
+        valueSchema.Validate("<r>  </r>").IsValid.ShouldBeFalse();
 
         const string minLenRng = """
             <element name="r" xmlns="http://relaxng.org/ns/structure/1.0"
@@ -75,38 +74,38 @@ public sealed class RelaxNgOptimizationParityTests
             </element>
             """;
         RelaxNgSchema minLenSchema = RelaxNgSchema.CompileXml(minLenRng);
-        Assert.True(minLenSchema.Validate("<r>   </r>").IsValid);
-        Assert.False(minLenSchema.Validate("<r>  </r>").IsValid);
-        Assert.True(minLenSchema.Validate("<r>  <!--c-->  </r>").IsValid);
+        minLenSchema.Validate("<r>   </r>").IsValid.ShouldBeTrue();
+        minLenSchema.Validate("<r>  </r>").IsValid.ShouldBeFalse();
+        minLenSchema.Validate("<r>  <!--c-->  </r>").IsValid.ShouldBeTrue();
 
         const string emptyElemRnc = "start = element r { empty }";
         RelaxNgSchema emptySchema = RelaxNgSchema.CompileCompact(emptyElemRnc);
-        Assert.True(emptySchema.Validate("<r> \t\r\n </r>").IsValid);
+        emptySchema.Validate("<r> \t\r\n </r>").IsValid.ShouldBeTrue();
         RelaxNgValidationResult badText = emptySchema.Validate("<r>nope</r>");
-        Assert.False(badText.IsValid);
-        Assert.Contains(badText.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.ContentNotAllowed && string.Equals(d.Path, "/r[1]", StringComparison.Ordinal));
+        badText.IsValid.ShouldBeFalse();
+        badText.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.ContentNotAllowed && string.Equals(d.Path, "/r[1]", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void MaxElementTextChars_enforced_on_whitespace_and_escaped_text()
     {
         const string rnc = "start = element r { empty }";
         RelaxNgSchema emptySchema = RelaxNgSchema.CompileCompact(rnc);
         RelaxNgValidationResult wsExceeded = emptySchema.Validate("<r>      </r>", new RelaxNgValidationOptions { MaxElementTextChars = 4 });
-        Assert.False(wsExceeded.IsValid);
-        Assert.True(wsExceeded.Truncated);
-        Assert.Contains(wsExceeded.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded);
+        wsExceeded.IsValid.ShouldBeFalse();
+        wsExceeded.Truncated.ShouldBeTrue();
+        wsExceeded.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded).ShouldBeTrue();
 
         const string textRnc = "start = element r { text }";
         RelaxNgSchema textSchema = RelaxNgSchema.CompileCompact(textRnc);
         RelaxNgValidationResult escExceeded = textSchema.Validate("<r>a&#x20;b&#x20;c</r>", new RelaxNgValidationOptions { MaxElementTextChars = 4 });
-        Assert.False(escExceeded.IsValid);
-        Assert.True(escExceeded.Truncated);
-        Assert.Contains(escExceeded.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded);
-        Assert.True(textSchema.Validate("<r>a&#x20;b</r>", new RelaxNgValidationOptions { MaxElementTextChars = 4 }).IsValid);
+        escExceeded.IsValid.ShouldBeFalse();
+        escExceeded.Truncated.ShouldBeTrue();
+        escExceeded.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded).ShouldBeTrue();
+        textSchema.Validate("<r>a&#x20;b</r>", new RelaxNgValidationOptions { MaxElementTextChars = 4 }).IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void CollectInfosetAnnotations_emits_defaulted_attribute_paths_with_lazy_build_path()
     {
         const string rng = """
@@ -131,66 +130,64 @@ public sealed class RelaxNgOptimizationParityTests
             "<doc><p>one</p><p role=\"lead\">two</p><p>three</p></doc>",
             new RelaxNgValidationOptions { CollectInfosetAnnotations = true });
 
-        Assert.True(res.IsValid);
-        Assert.Equal(2, res.DefaultedAttributes.Count);
-        Assert.Contains(res.DefaultedAttributes, d => string.Equals(d.Path, "/doc[1]/p[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "role", StringComparison.Ordinal) && string.Equals(d.Value, "body", StringComparison.Ordinal));
-        Assert.Contains(res.DefaultedAttributes, d => string.Equals(d.Path, "/doc[1]/p[3]", StringComparison.Ordinal) && string.Equals(d.LocalName, "role", StringComparison.Ordinal) && string.Equals(d.Value, "body", StringComparison.Ordinal));
+        res.IsValid.ShouldBeTrue();
+        res.DefaultedAttributes.Count.ShouldBe(2);
+        res.DefaultedAttributes.Any(d => string.Equals(d.Path, "/doc[1]/p[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "role", StringComparison.Ordinal) && string.Equals(d.Value, "body", StringComparison.Ordinal)).ShouldBeTrue();
+        res.DefaultedAttributes.Any(d => string.Equals(d.Path, "/doc[1]/p[3]", StringComparison.Ordinal) && string.Equals(d.LocalName, "role", StringComparison.Ordinal) && string.Equals(d.Value, "body", StringComparison.Ordinal)).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("language", "en", true)]
-    [InlineData("language", "en-US-x1234567", true)]
-    [InlineData("language", "en-US-x12345678", false)]
-    [InlineData("language", "1en", false)]
-    [InlineData("language", "en-", false)]
-    [InlineData("dateTime", "2026-12-19T24:00:00Z", true)]
-    [InlineData("dateTime", "2026-12-19T24:00:00.000Z", true)]
-    [InlineData("dateTime", "2026-12-19T24:00:00.001Z", false)]
-    [InlineData("dateTime", "9999-12-31T24:00:00Z", true)]
-    [InlineData("dateTime", "0001-01-01T00:00:00+14:00", true)]
-    [InlineData("dateTime", "2026-06-01T12:34:56.123456789+14:00", true)]
-    [InlineData("dateTime", "2026-06-01T12:34:56-14:00", true)]
-    [InlineData("dateTime", "2026-06-01T12:34:56+14:01", false)]
-    [InlineData("dateTime", "2026-06-01T12:34:56-14:01", false)]
-    [InlineData("time", "24:00:00", true)]
-    [InlineData("time", "24:00:00.0000+05:30", true)]
-    [InlineData("time", "24:00:00.1Z", false)]
-    [InlineData("time", "23:59:59.5-14:00", true)]
-    [InlineData("time", "25:00:00", false)]
-    [InlineData("gYear", "-0044", true)]
-    [InlineData("gYear", "12000Z", true)]
-    [InlineData("gYear", "99999999999999999999", true)]
-    [InlineData("gYear", "0000", false)]
-    [InlineData("gYear", "01000", false)]
-    [InlineData("gYearMonth", "2026-02+02:00", true)]
-    [InlineData("gYearMonth", "2026-13", false)]
-    [InlineData("gMonthDay", "--02-29", true)]
-    [InlineData("gMonthDay", "--02-30", false)]
-    [InlineData("gMonthDay", "--04-31", false)]
-    [InlineData("gMonthDay", "--12-31-14:00", true)]
-    [InlineData("gDay", "---31Z", true)]
-    [InlineData("gDay", "---32", false)]
-    [InlineData("gMonth", "--12+14:00", true)]
-    [InlineData("gMonth", "--00", false)]
-    [InlineData("NMTOKENS", "a:1 b.2 -c", true)]
-    [InlineData("NMTOKENS", "bad!tok", false)]
-    [InlineData("IDREFS", "id1 id2", true)]
-    [InlineData("IDREFS", "id1 1bad", false)]
+    [TestCase("language","en",true)]
+    [TestCase("language","en-US-x1234567",true)]
+    [TestCase("language","en-US-x12345678",false)]
+    [TestCase("language","1en",false)]
+    [TestCase("language","en-",false)]
+    [TestCase("dateTime","2026-12-19T24:00:00Z",true)]
+    [TestCase("dateTime","2026-12-19T24:00:00.000Z",true)]
+    [TestCase("dateTime","2026-12-19T24:00:00.001Z",false)]
+    [TestCase("dateTime","9999-12-31T24:00:00Z",true)]
+    [TestCase("dateTime","0001-01-01T00:00:00+14:00",true)]
+    [TestCase("dateTime","2026-06-01T12:34:56.123456789+14:00",true)]
+    [TestCase("dateTime","2026-06-01T12:34:56-14:00",true)]
+    [TestCase("dateTime","2026-06-01T12:34:56+14:01",false)]
+    [TestCase("dateTime","2026-06-01T12:34:56-14:01",false)]
+    [TestCase("time","24:00:00",true)]
+    [TestCase("time","24:00:00.0000+05:30",true)]
+    [TestCase("time","24:00:00.1Z",false)]
+    [TestCase("time","23:59:59.5-14:00",true)]
+    [TestCase("time","25:00:00",false)]
+    [TestCase("gYear","-0044",true)]
+    [TestCase("gYear","12000Z",true)]
+    [TestCase("gYear","99999999999999999999",true)]
+    [TestCase("gYear","0000",false)]
+    [TestCase("gYear","01000",false)]
+    [TestCase("gYearMonth","2026-02+02:00",true)]
+    [TestCase("gYearMonth","2026-13",false)]
+    [TestCase("gMonthDay","--02-29",true)]
+    [TestCase("gMonthDay","--02-30",false)]
+    [TestCase("gMonthDay","--04-31",false)]
+    [TestCase("gMonthDay","--12-31-14:00",true)]
+    [TestCase("gDay","---31Z",true)]
+    [TestCase("gDay","---32",false)]
+    [TestCase("gMonth","--12+14:00",true)]
+    [TestCase("gMonth","--00",false)]
+    [TestCase("NMTOKENS","a:1 b.2 -c",true)]
+    [TestCase("NMTOKENS","bad!tok",false)]
+    [TestCase("IDREFS","id1 id2",true)]
+    [TestCase("IDREFS","id1 1bad",false)]
     public void Xsd_span_datatype_validators_preserve_exact_semantics(string typeName, string value, bool expectedValid)
     {
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact($"start = element v {{ xsd:{typeName} }}");
-        Assert.Equal(expectedValid, schema.Validate($"<v>{value}</v>").IsValid);
+        schema.Validate($"<v>{value}</v>").IsValid.ShouldBe(expectedValid);
     }
 
-    [Fact]
+    [Test]
     public void Base64Binary_handles_whitespace_canonical_zero_bits_and_pooled_length()
     {
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact("start = element b { xsd:base64Binary }");
 
-        Assert.True(schema.Validate("<b/>").IsValid);
-        Assert.True(schema.Validate("<b>  TW Fu \t\n </b>").IsValid);
-        Assert.False(schema.Validate("<b>AR==</b>").IsValid); // non-zero trailing pad bits
-        Assert.True(schema.Validate("<b>AQ==</b>").IsValid);
+        schema.Validate("<b/>").IsValid.ShouldBeTrue();
+        schema.Validate("<b>  TW Fu \t\n </b>").IsValid.ShouldBeTrue();
+        schema.Validate("<b>AR==</b>").IsValid.ShouldBeFalse(); // non-zero trailing pad bits
+        schema.Validate("<b>AQ==</b>").IsValid.ShouldBeTrue();
 
         byte[] payload = new byte[300];
         for (int i = 0; i < payload.Length; i++)
@@ -201,23 +198,23 @@ public sealed class RelaxNgOptimizationParityTests
         {
             formatted.Append(b64, i, Math.Min(40, b64.Length - i)).Append('\n');
         }
-        Assert.True(schema.Validate($"<b>{formatted}</b>").IsValid);
+        schema.Validate($"<b>{formatted}</b>").IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Group_with_non_nullable_child_and_trailing_text_reports_ContentNotAllowed()
     {
         const string rnc = "start = element r { element a { empty }, text }";
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact(rnc);
 
         RelaxNgValidationResult endRes = schema.Validate("<r>hello</r>");
-        Assert.False(endRes.IsValid);
-        Assert.Contains(endRes.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.ContentNotAllowed);
-        Assert.DoesNotContain(endRes.Diagnostics, d => d.Message.Contains("''", StringComparison.Ordinal));
+        endRes.IsValid.ShouldBeFalse();
+        endRes.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.ContentNotAllowed).ShouldBeTrue();
+        endRes.Diagnostics.Any(d => d.Message.Contains("''", StringComparison.Ordinal)).ShouldBeFalse();
 
         RelaxNgValidationResult childRes = schema.Validate("<r>hello<a/></r>");
-        Assert.False(childRes.IsValid);
-        Assert.Contains(childRes.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.ContentNotAllowed);
-        Assert.DoesNotContain(childRes.Diagnostics, d => d.Message.Contains("''", StringComparison.Ordinal));
+        childRes.IsValid.ShouldBeFalse();
+        childRes.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.ContentNotAllowed).ShouldBeTrue();
+        childRes.Diagnostics.Any(d => d.Message.Contains("''", StringComparison.Ordinal)).ShouldBeFalse();
     }
 }

@@ -1,14 +1,14 @@
 using System.IO.Compression;
 using System.Text;
-using CoreXml;
-using CoreXml.Packaging.Zip;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Packaging.Zip.Tests;
 
 public sealed class S1bZipAdoptionsTests
 {
-    [Fact]
+    [Test]
     public void PartReader_GetString_UnescapesViaUtf8XmlReader_IncludingLargeAndAstral()
     {
         string longPrefix = new('x', 300);
@@ -29,11 +29,11 @@ public sealed class S1bZipAdoptionsTests
                 textValue = partReader.GetString();
         }
 
-        Assert.Equal("hello & <world> \U0001F600", attrValue);
-        Assert.Equal($"{longPrefix}&lt;\"'A\U0001F680", textValue);
+        attrValue.ShouldBe("hello & <world> \U0001F600");
+        textValue.ShouldBe($"{longPrefix}&lt;\"'A\U0001F680");
     }
 
-    [Fact]
+    [Test]
     public void PartReader_GetString_InvalidEntity_ThrowsXmlZipPackageException()
     {
         byte[] zipBytes = BuildSingleEntryZip("bad.xml", "<root>&unknown;</root>"u8.ToArray());
@@ -42,7 +42,7 @@ public sealed class S1bZipAdoptionsTests
         using var reader = XmlZipPackageReader.Open(ms);
         using var partReader = reader.OpenXmlReader("bad.xml");
 
-        var ex = Assert.Throws<XmlZipPackageException>(() =>
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() =>
         {
             while (partReader.Read())
             {
@@ -50,10 +50,10 @@ public sealed class S1bZipAdoptionsTests
                     _ = partReader.GetString();
             }
         });
-        Assert.Equal(XmlZipPackageFailureKind.InvalidXml, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidXml);
     }
 
-    [Fact]
+    [Test]
     public void PackageReader_NonSeekableStream_UsesPooledBufferAndEnforcesMaxTotalBytes()
     {
         byte[] payload = new byte[20_000];
@@ -64,48 +64,48 @@ public sealed class S1bZipAdoptionsTests
         using (var nonSeek = new NonSeekableReadStream(new MemoryStream(zipBytes)))
         using (var reader = XmlZipPackageReader.Open(nonSeek, new XmlZipPackageLimits { MaxTotalBytes = zipBytes.Length }))
         {
-            Assert.Equal(payload, reader.ReadEntryBytes("data.bin"));
+            reader.ReadEntryBytes("data.bin").ShouldBe(payload);
         }
 
         // One byte over limit fails closed.
         using (var nonSeek = new NonSeekableReadStream(new MemoryStream(zipBytes)))
         {
-            var ex = Assert.Throws<XmlZipPackageException>(() =>
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() =>
                 XmlZipPackageReader.Open(nonSeek, new XmlZipPackageLimits { MaxTotalBytes = zipBytes.Length - 1 }));
-            Assert.Equal(XmlZipPackageFailureKind.MaxTotalBytesExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.MaxTotalBytesExceeded);
         }
 
         // Corrupt non-seekable archive fails closed and disposes its pooled buffer cleanly.
         using (var corrupt = new NonSeekableReadStream(new MemoryStream("not-a-zip-archive-payload"u8.ToArray())))
         {
-            var ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(corrupt));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(corrupt));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
     }
 
-    [Fact]
+    [Test]
     public void OpcPackageReader_ResolveInternalTarget_HandlesNormalizationDeepAndLongPaths()
     {
         var limits = XmlZipPackageLimits.Default.CloneValidated();
-        Assert.Equal("xl/sharedStrings.xml", OpcPackageReader.ResolveInternalTarget("xl/worksheets/sheet1.xml", "../sharedStrings.xml", "xl/worksheets/_rels/sheet1.xml.rels", limits));
-        Assert.Equal("xl/worksheets/sheet2.xml", OpcPackageReader.ResolveInternalTarget("xl/worksheets/sheet1.xml", "./sheet2.xml#A1", "r.rels", limits));
-        Assert.Equal("a/b/c.xml", OpcPackageReader.ResolveInternalTarget(null, "/a//b/./x/../c.xml", "_rels/.rels", limits));
+        OpcPackageReader.ResolveInternalTarget("xl/worksheets/sheet1.xml", "../sharedStrings.xml", "xl/worksheets/_rels/sheet1.xml.rels", limits).ShouldBe("xl/sharedStrings.xml");
+        OpcPackageReader.ResolveInternalTarget("xl/worksheets/sheet1.xml", "./sheet2.xml#A1", "r.rels", limits).ShouldBe("xl/worksheets/sheet2.xml");
+        OpcPackageReader.ResolveInternalTarget(null, "/a//b/./x/../c.xml", "_rels/.rels", limits).ShouldBe("a/b/c.xml");
 
         // Escaping root fails.
-        Assert.Throws<XmlZipPackageException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() =>
             OpcPackageReader.ResolveInternalTarget("xl/sheet1.xml", "../../escape.xml", "r.rels", limits));
 
         // Deep path (>32 segments triggers segmentStarts growth).
         string deepTarget = string.Join('/', Enumerable.Range(0, 40).Select(i => $"d{i}")) + "/leaf.xml";
-        Assert.Equal(deepTarget, OpcPackageReader.ResolveInternalTarget(null, deepTarget, "_rels/.rels", limits));
+        OpcPackageReader.ResolveInternalTarget(null, deepTarget, "_rels/.rels", limits).ShouldBe(deepTarget);
 
         // Long path (>256 chars triggers ArrayPool<char> rent).
         string longTarget = string.Join('/', Enumerable.Range(0, 20).Select(i => $"segment_{i:D2}_abcdefgh")) + "/file.xml";
-        Assert.True(longTarget.Length > 256);
-        Assert.Equal(longTarget, OpcPackageReader.ResolveInternalTarget(null, longTarget, "_rels/.rels", limits));
+        (longTarget.Length > 256).ShouldBeTrue();
+        OpcPackageReader.ResolveInternalTarget(null, longTarget, "_rels/.rels", limits).ShouldBe(longTarget);
     }
 
-    [Fact]
+    [Test]
     public void PartWriter_ZeroAllocUtf8AndScalarOverloads_RoundTripCleanly()
     {
         using var ms = new MemoryStream();
@@ -129,26 +129,26 @@ public sealed class S1bZipAdoptionsTests
 
             xml.EndElement();
             xml.Complete();
-            Assert.True(xml.BytesWritten > 0);
+            (xml.BytesWritten > 0).ShouldBeTrue();
         }
 
         ms.Position = 0;
         using var reader = XmlZipPackageReader.Open(ms);
         string text = Encoding.UTF8.GetString(reader.ReadEntryBytes("part.xml"));
-        Assert.Contains("a=\"val&amp;1\"", text, StringComparison.Ordinal);
-        Assert.Contains("b=\"val2\"", text, StringComparison.Ordinal);
-        Assert.Contains("<i>-42</i>", text, StringComparison.Ordinal);
-        Assert.Contains("<l>9000000000</l>", text, StringComparison.Ordinal);
-        Assert.Contains("<bt>true</bt>", text, StringComparison.Ordinal);
-        Assert.Contains("<bf>false</bf>", text, StringComparison.Ordinal);
-        Assert.Contains("<d>3.25</d>", text, StringComparison.Ordinal);
-        Assert.Contains("<dn>-0</dn>", text, StringComparison.Ordinal);
-        Assert.Contains("<di>INF</di>", text, StringComparison.Ordinal);
-        Assert.Contains("<m>123.45</m>", text, StringComparison.Ordinal);
-        Assert.Contains("<t>hello &lt;world&gt;</t>", text, StringComparison.Ordinal);
+        text.ShouldContain("a=\"val&amp;1\"",Shouldly.Case.Sensitive);
+        text.ShouldContain("b=\"val2\"",Shouldly.Case.Sensitive);
+        text.ShouldContain("<i>-42</i>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<l>9000000000</l>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<bt>true</bt>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<bf>false</bf>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<d>3.25</d>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<dn>-0</dn>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<di>INF</di>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<m>123.45</m>",Shouldly.Case.Sensitive);
+        text.ShouldContain("<t>hello &lt;world&gt;</t>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void PartWriter_AttributeUtf8_XmlEncodedText_HandlesValuesNamespacesAndErrors()
     {
         XmlEncodedText rootName = XmlEncodedText.EncodeName("root");
@@ -177,11 +177,11 @@ public sealed class S1bZipAdoptionsTests
             ms.Position = 0;
             using var reader = XmlZipPackageReader.Open(ms);
             string text = Encoding.UTF8.GetString(reader.ReadEntryBytes("ns-true.xml"));
-            Assert.Contains("xmlns=\"urn:example:ns\"", text, StringComparison.Ordinal);
-            Assert.Contains("plain=\"abc\"", text, StringComparison.Ordinal);
-            Assert.Contains("esc=\"a&amp;b&lt;c&gt;&quot;d'\"", text, StringComparison.Ordinal);
-            Assert.Contains("empty=\"\"", text, StringComparison.Ordinal);
-            Assert.Contains("unicode=\"café \U0001F600\"", text, StringComparison.Ordinal);
+            text.ShouldContain("xmlns=\"urn:example:ns\"",Shouldly.Case.Sensitive);
+            text.ShouldContain("plain=\"abc\"",Shouldly.Case.Sensitive);
+            text.ShouldContain("esc=\"a&amp;b&lt;c&gt;&quot;d'\"",Shouldly.Case.Sensitive);
+            text.ShouldContain("empty=\"\"",Shouldly.Case.Sensitive);
+            text.ShouldContain("unicode=\"café \U0001F600\"",Shouldly.Case.Sensitive);
         }
 
         // NamespaceMode = false: normal, escaping, empty, non-ASCII; xmlns is rejected.
@@ -202,10 +202,10 @@ public sealed class S1bZipAdoptionsTests
             ms.Position = 0;
             using var reader = XmlZipPackageReader.Open(ms);
             string text = Encoding.UTF8.GetString(reader.ReadEntryBytes("ns-false.xml"));
-            Assert.Contains("plain=\"xyz\"", text, StringComparison.Ordinal);
-            Assert.Contains("esc=\"x&amp;y&lt;z&gt;&quot;w'\"", text, StringComparison.Ordinal);
-            Assert.Contains("empty=\"\"", text, StringComparison.Ordinal);
-            Assert.Contains("unicode=\"naïve \U0001F680\"", text, StringComparison.Ordinal);
+            text.ShouldContain("plain=\"xyz\"",Shouldly.Case.Sensitive);
+            text.ShouldContain("esc=\"x&amp;y&lt;z&gt;&quot;w'\"",Shouldly.Case.Sensitive);
+            text.ShouldContain("empty=\"\"",Shouldly.Case.Sensitive);
+            text.ShouldContain("unicode=\"naïve \U0001F680\"",Shouldly.Case.Sensitive);
         }
 
         using (var ms = new MemoryStream())
@@ -213,9 +213,9 @@ public sealed class S1bZipAdoptionsTests
         {
             XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-false-xmlns.xml", new XmlWriterOptions { NamespaceMode = false });
             xml.StartElement(rootName);
-            Assert.Throws<ArgumentException>(() => xml.AttributeUtf8(xmlnsName, "urn:bad"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => xml.AttributeUtf8(xmlnsName, "urn:bad"u8));
             // Faulted underlying Utf8XmlWriter throws on implicit Complete() during Dispose().
-            Assert.Throws<InvalidOperationException>(xml.Dispose);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Dispose);
         }
 
         // Duplicate attribute rejection (ns=true and ns=false).
@@ -226,8 +226,8 @@ public sealed class S1bZipAdoptionsTests
             XmlZipXmlPartWriter xml = writer.OpenXmlWriter($"dup-{nsMode}.xml", new XmlWriterOptions { NamespaceMode = nsMode });
             xml.StartElement(rootName);
             xml.AttributeUtf8(plainName, "first"u8);
-            Assert.Throws<ArgumentException>(() => xml.AttributeUtf8(plainName, "second"u8));
-            Assert.Throws<InvalidOperationException>(xml.Dispose);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => xml.AttributeUtf8(plainName, "second"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Dispose);
         }
 
         // Default XmlEncodedText rejected.
@@ -236,8 +236,8 @@ public sealed class S1bZipAdoptionsTests
         {
             XmlZipXmlPartWriter xml = writer.OpenXmlWriter("default-name.xml");
             xml.StartElement(rootName);
-            Assert.Throws<ArgumentException>(() => xml.AttributeUtf8(default(XmlEncodedText), "val"u8));
-            Assert.Throws<InvalidOperationException>(xml.Dispose);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => xml.AttributeUtf8(default(XmlEncodedText), "val"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Dispose);
         }
 
         // Disposed writer guard.
@@ -248,11 +248,11 @@ public sealed class S1bZipAdoptionsTests
             xml.StartElement(rootName);
             xml.EndElement();
             xml.Dispose();
-            Assert.Throws<ObjectDisposedException>(() => xml.AttributeUtf8(plainName, "val"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xml.AttributeUtf8(plainName, "val"u8));
         }
     }
 
-    [Fact]
+    [Test]
     public void PartWriter_FinishStartAttributeUtf8_And_WriteScalarElement_RoundTripAndGuard()
     {
         XmlEncodedText rootName = XmlEncodedText.EncodeName("root");
@@ -298,10 +298,10 @@ public sealed class S1bZipAdoptionsTests
             ms.Position = 0;
             using var reader = XmlZipPackageReader.Open(ms);
             string xmlText = Encoding.UTF8.GetString(reader.ReadEntryBytes("fused.xml"));
-            Assert.Contains("<item id=\"42\"><v>123.45</v></item>", xmlText, StringComparison.Ordinal);
-            Assert.Contains("<item esc=\"a&amp;b&lt;c&gt;&quot;d'\"><v>x&lt;y&amp;z&gt;w</v></item>", xmlText, StringComparison.Ordinal);
-            Assert.Contains("<item empty=\"\"><v></v></item>", xmlText, StringComparison.Ordinal);
-            Assert.Contains("<item uni=\"café \U0001F600\"><v>naïve \U0001F680</v></item>", xmlText, StringComparison.Ordinal);
+            xmlText.ShouldContain("<item id=\"42\"><v>123.45</v></item>",Shouldly.Case.Sensitive);
+            xmlText.ShouldContain("<item esc=\"a&amp;b&lt;c&gt;&quot;d'\"><v>x&lt;y&amp;z&gt;w</v></item>",Shouldly.Case.Sensitive);
+            xmlText.ShouldContain("<item empty=\"\"><v></v></item>",Shouldly.Case.Sensitive);
+            xmlText.ShouldContain("<item uni=\"café \U0001F600\"><v>naïve \U0001F680</v></item>",Shouldly.Case.Sensitive);
 
             // Round-trip read back via XmlZipXmlPartReader confirms well-formedness and decoded values.
             using var partReader = reader.OpenXmlReader("fused.xml");
@@ -314,8 +314,8 @@ public sealed class S1bZipAdoptionsTests
                 else if (partReader.TokenType == XmlTokenType.Text)
                     values.Add(partReader.GetString());
             }
-            Assert.Equal(["42", "a&b<c>\"d'", "", "café \U0001F600"], attrs);
-            Assert.Equal(["123.45", "x<y&z>w", "naïve \U0001F680"], values);
+            attrs.ShouldBe(["42", "a&b<c>\"d'", "", "café \U0001F600"]);
+            values.ShouldBe(["123.45", "x<y&z>w", "naïve \U0001F680"]);
         }
 
         // Null element guard.
@@ -324,7 +324,7 @@ public sealed class S1bZipAdoptionsTests
         {
             using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("null-scalar.xml");
             xml.StartElement(rootName);
-            Assert.Throws<ArgumentNullException>(() => xml.WriteScalarElement(null!, "v"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => xml.WriteScalarElement(null!, "v"u8));
             xml.EndElement();
             xml.Complete();
         }
@@ -337,12 +337,12 @@ public sealed class S1bZipAdoptionsTests
             xml.StartElement(rootName);
             xml.EndElement();
             xml.Dispose();
-            Assert.Throws<ObjectDisposedException>(() => xml.FinishStartAttributeUtf8(idAttr, "1"u8));
-            Assert.Throws<ObjectDisposedException>(() => xml.WriteScalarElement(scalarElem, "1"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xml.FinishStartAttributeUtf8(idAttr, "1"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xml.WriteScalarElement(scalarElem, "1"u8));
         }
     }
 
-    [Fact]
+    [Test]
     public void BufferedEntryWriteStream_LargeDirectPassThrough_And_MixedWrites_PreserveBytesAndCrc32()
     {
         var rng = new Random(12345);
@@ -379,9 +379,9 @@ public sealed class S1bZipAdoptionsTests
         {
             // Direct pass-through when _buffered == 0 and length >= 64 KiB.
             stream.Write(large64k);
-            Assert.Equal(large64k.Length, dest.Length);
+            dest.Length.ShouldBe(large64k.Length);
             stream.Write(large96k);
-            Assert.Equal(large64k.Length + large96k.Length, dest.Length);
+            dest.Length.ShouldBe(large64k.Length + large96k.Length);
 
             // Mixed small + large writes (partial buffer flush then large write).
             stream.Write(small1);
@@ -391,12 +391,12 @@ public sealed class S1bZipAdoptionsTests
             stream.Write(trailing);
         }
 
-        Assert.Equal(expected.LongLength, reportedLen);
-        Assert.Equal(expectedCrc, reportedCrc);
-        Assert.Equal(expected, dest.ToArray());
+        reportedLen.ShouldBe(expected.LongLength);
+        reportedCrc.ShouldBe(expectedCrc);
+        dest.ToArray().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task PartWriter_SyncAsyncMixing_IsRejected_AndLazyUnderlyingWriterWorks()
     {
         using var ms1 = new MemoryStream();
@@ -404,8 +404,8 @@ public sealed class S1bZipAdoptionsTests
         {
             using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("sync.xml");
             xml.StartElementUtf8("root"u8);
-            Assert.Throws<InvalidOperationException>(() => _ = xml.UnderlyingWriter);
-            await Assert.ThrowsAsync<InvalidOperationException>(async () => await xml.EndElementAsync());
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _ = xml.UnderlyingWriter);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () => await xml.EndElementAsync());
             xml.EndElement();
         }
 
@@ -413,15 +413,15 @@ public sealed class S1bZipAdoptionsTests
         using (var writer = XmlZipPackageWriter.Create(ms2, leaveOpen: true))
         {
             await using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("async.xml");
-            Assert.NotNull(xml.UnderlyingWriter);
+            xml.UnderlyingWriter.ShouldNotBeNull();
             await xml.StartElementAsync("root");
-            Assert.Throws<InvalidOperationException>(() => xml.StartElement("child"));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => xml.StartElement("child"));
             await xml.EndElementAsync();
             await xml.CompleteAsync();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task PartWriter_SyncAndAsyncDispose_CompleteWithoutSyncOverAsync()
     {
         // 1. Sync writes + sync Flush + sync Dispose
@@ -459,9 +459,9 @@ public sealed class S1bZipAdoptionsTests
         msSync.Position = 0;
         using (var reader = XmlZipPackageReader.Open(msSync, leaveOpen: true))
         {
-            Assert.Equal("<root mode=\"sync\">hello</root>", Encoding.UTF8.GetString(reader.ReadEntryBytes("sync-dispose.xml")));
-            Assert.Equal("<root mode=\"sync-async-dispose\"/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("sync-dispose-async.xml")));
-            Assert.Equal("<root mode=\"async\">world</root>", Encoding.UTF8.GetString(reader.ReadEntryBytes("async-dispose-async.xml")));
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("sync-dispose.xml")).ShouldBe("<root mode=\"sync\">hello</root>");
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("sync-dispose-async.xml")).ShouldBe("<root mode=\"sync-async-dispose\"/>");
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("async-dispose-async.xml")).ShouldBe("<root mode=\"async\">world</root>");
         }
 
         // 4. Async writes + sync Flush() + sync Complete() + sync Dispose() on a stream that forbids FlushAsync
@@ -494,12 +494,12 @@ public sealed class S1bZipAdoptionsTests
         backing.Position = 0;
         using (var reader = XmlZipPackageReader.Open(backing, leaveOpen: true))
         {
-            Assert.Equal("<doc>explicit-complete</doc>", Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-complete-dispose.xml")));
-            Assert.Equal("<doc>dispose-completes</doc>", Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-dispose-only.xml")));
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-complete-dispose.xml")).ShouldBe("<doc>explicit-complete</doc>");
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-dispose-only.xml")).ShouldBe("<doc>dispose-completes</doc>");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task PartWriter_UnclosedAsyncElement_SyncAndAsyncDispose_ThrowsAndReleasesEntry()
     {
         using var ms = new MemoryStream();
@@ -507,12 +507,12 @@ public sealed class S1bZipAdoptionsTests
 
         XmlZipXmlPartWriter syncDisposed = pkg.OpenXmlWriter("unclosed-sync.xml");
         await syncDisposed.StartElementAsync("unclosed");
-        Assert.Throws<InvalidOperationException>(() => syncDisposed.Dispose());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => syncDisposed.Dispose());
 
         // Entry stream was cleanly released in finally, so opening the next entry succeeds.
         XmlZipXmlPartWriter asyncDisposed = pkg.OpenXmlWriter("unclosed-async.xml");
         await asyncDisposed.StartElementAsync("unclosed");
-        await Assert.ThrowsAsync<InvalidOperationException>(async () => await asyncDisposed.DisposeAsync());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () => await asyncDisposed.DisposeAsync());
 
         // Subsequent valid entry still succeeds and package finishes cleanly.
         using (XmlZipXmlPartWriter valid = pkg.OpenXmlWriter("valid.xml"))
@@ -524,7 +524,7 @@ public sealed class S1bZipAdoptionsTests
         pkg.Finish();
         ms.Position = 0;
         using var reader = XmlZipPackageReader.Open(ms, leaveOpen: true);
-        Assert.Equal("<ok/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("valid.xml")));
+        Encoding.UTF8.GetString(reader.ReadEntryBytes("valid.xml")).ShouldBe("<ok/>");
     }
 
     private sealed class RejectFlushAsyncStream(Stream inner) : Stream

@@ -1,13 +1,13 @@
 using CoreXml.Analyzers.Core;
 using CoreXml.CodeFixes.Core;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Core;
 
 public sealed class CoreOptionsAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task STX1001_DetectsAndFixesConflictingOptions()
     {
         const string Source = """
@@ -45,7 +45,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CoreOptionsAnalyzer, CoreOptionsCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1001_DetectsXml11FourthEditionAndOutOfRangeLiterals()
     {
         const string Source = """
@@ -84,7 +84,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1001_NoDiagnosticForValidOptions()
     {
         const string Source = """
@@ -108,7 +108,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, []);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1002_DetectsMutatingDefaultAndPostFreezeLocal()
     {
         const string Source = """
@@ -146,7 +146,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1003_DetectsAsyncDeserializeWithAllowDtdOrConverters()
     {
         const string Source = """
@@ -185,7 +185,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1004_DetectsDeadExternalDtdResolverAndMissingIncludeBaseUri()
     {
         const string Source = """
@@ -214,7 +214,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1012_DetectsAndFixesNonAotConverterFactoryInAotProject()
     {
         const string Source = """
@@ -245,7 +245,7 @@ public sealed class CoreOptionsAnalyzerTests
             Source, Fixed, expected, globalOptions: aotOptions);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1001_Utf8XmlReaderOptions_VersionEditionConflict_AndLastEntryTrivia()
     {
         const string Source = """
@@ -281,7 +281,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CoreOptionsAnalyzer, CoreOptionsCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1002_HandlesBranchesAndReassignmentAccurately()
     {
         const string Source = """
@@ -324,7 +324,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1004_DetectsStandaloneResolversAndAllowDtdWithExternalDtdResolver()
     {
         const string Source = """
@@ -353,7 +353,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1004_DetectsWeakenedXmlPathConfinementOptions_AndAllowsDisabled()
     {
         const string Source = """
@@ -392,7 +392,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1004_DetectsUncheckedPathConfinementAndVirtualPathResults_AndAllowsGuardedReads()
     {
         const string Source = """
@@ -456,7 +456,7 @@ public sealed class CoreOptionsAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreOptionsAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task CXML1004_DetectsDisabledMultipartRejectDuplicateHeaders_AndAllowsEnabledOrDynamic()
     {
         const string Source = """

@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Threading;
 using CoreXml.Internal;
 
 namespace CoreXml.Serialization;
@@ -147,7 +146,7 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public bool RespectNullableAnnotations { get; set; }
     /// <summary>Infers polymorphic derived types from C# 15 <c>closed</c> hierarchies across the context unless opted out per type.</summary>
     public bool InferClosedTypePolymorphism { get; set; }
-    /// <summary>Preserves constructor/property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve legacy XML seed-overwrite behavior.</summary>
+    /// <summary>Preserves constructor/property-initializer defaults for omitted <see langword="init"/>-only properties by invoking their setters only when present in XML; defaults to false to preserve legacy XML seed-overwrite behavior.</summary>
     public bool PreserveInitOnlyPropertyDefaults { get; set; }
     /// <summary>Applies <see cref="System.ComponentModel.DefaultValueAttribute"/> values to omitted members on deserialization; defaults to false.</summary>
     public bool ApplyDefaultValuesOnRead { get; set; }
@@ -337,7 +336,7 @@ public sealed class XmlRequiredAttribute : Attribute;
 public sealed class XmlIncludeMemberAttribute : Attribute;
 
 /// <summary>Selects a public or explicitly attributed inaccessible instance constructor for deserialization.</summary>
-/// <remarks>Argument constructors support by-value, <c>in</c>, <c>ref</c>, <c>ref readonly</c>, and <c>out</c> parameters on supported flat scalar root contracts. Conflicting selections fail without fallback.</remarks>
+/// <remarks>Argument constructors support by-value, <see langword="in"/>, <see langword="ref"/>, <c>ref readonly</c>, and <see langword="out"/> parameters on supported flat scalar root contracts. Conflicting selections fail without fallback.</remarks>
 [AttributeUsage(AttributeTargets.Constructor, AllowMultiple = false)]
 public sealed class XmlConstructorAttribute : Attribute
 {
@@ -448,10 +447,11 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
-        if (Options.IsXml11 ||
-            (Options.PreservesReferences && !Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(Options)) ||
-            Options.XopResolver is not null ||
-            (Options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
+        XmlSerializerOptions options = Options;
+        if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(xml, options) != Internal.XmlByteRouteKind.FastUtf8Eligible ||
+            (options.PreservesReferences && !Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options)) ||
+            options.XopResolver is not null ||
+            (options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
         {
             value = null;
             return false;
@@ -461,13 +461,16 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeChars(Type type, ReadOnlySpan<char> xml, out object? value)
     {
-        _ = Options;
         // Decoded text must not silently strip a leading U+FEFF (which UTF-8 encoding would turn into a UTF-8 BOM).
-        if (!SupportsFastDeserialize() || xml.IsEmpty || xml.Length > 4 * 1024 * 1024 || xml[0] == '\uFEFF')
+        if (!SupportsFastDeserialize() ||
+            xml.Length > 4 * 1024 * 1024 ||
+            !Internal.XmlInputRouteClassifier.IsFastCharHeaderEligible(xml, Options))
         {
             value = null;
             return false;
         }
+        if (xml.Length <= 85)
+            return TryDeserializeTinyChars(type, xml, out value);
         if (xml.Length <= 680)
             return TryDeserializeShortChars(type, xml, out value);
         int maxBytes = xml.Length <= 65536
@@ -519,6 +522,8 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
             if (remaining is > 0 and <= 4 * 1024 * 1024)
             {
                 int len = (int)remaining;
+                if (len <= 256)
+                    return TryDeserializeTinyStream(type, xml, startPos, len, out value);
                 if (len <= 2048)
                     return TryDeserializeShortStream(type, xml, startPos, len, out value);
                 byte[] rented = ArrayPool<byte>.Shared.Rent(len);
@@ -540,6 +545,18 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDeserializeTinyChars(Type type, ReadOnlySpan<char> xml, out object? value)
+    {
+        StackBuffer256<byte> storage = default;
+        Span<byte> stackBuf = storage.AsSpan();
+        if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+            TryDeserializeFast(type, stackBuf[..written], out value))
+            return true;
+        value = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryDeserializeShortChars(Type type, ReadOnlySpan<char> xml, out object? value)
     {
         StackBuffer2048<byte> storage = default;
@@ -547,6 +564,19 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
             TryDeserializeFast(type, stackBuf[..written], out value))
             return true;
+        value = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDeserializeTinyStream(Type type, Stream xml, long startPos, int len, out object? value)
+    {
+        StackBuffer256<byte> storage = default;
+        Span<byte> stackBuf = storage.AsSpan(len);
+        int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
+        if (read == len && TryDeserializeFast(type, stackBuf, out value))
+            return true;
+        xml.Position = startPos;
         value = null;
         return false;
     }
@@ -652,7 +682,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     private ConcurrentDictionary<(Type, bool), Internal.RootOverrideFastPath.FastPlan>? _rootOverrideFastPlans;
 
     internal ConcurrentDictionary<(Type, bool), Internal.RootOverrideFastPath.FastPlan> GetRootOverrideFastPlanCache() =>
-        _rootOverrideFastPlans ?? Interlocked.CompareExchange(ref _rootOverrideFastPlans, new(), null) ?? _rootOverrideFastPlans!;
+        _rootOverrideFastPlans ?? Interlocked.CompareExchange(ref _rootOverrideFastPlans, new(), null) ?? _rootOverrideFastPlans;
 
     /// <summary>
     /// Attempts an incremental chunked UTF-8 serialization of <paramref name="value"/> directly into

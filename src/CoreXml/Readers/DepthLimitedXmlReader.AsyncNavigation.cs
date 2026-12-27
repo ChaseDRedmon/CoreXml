@@ -134,7 +134,7 @@ internal sealed partial class DepthLimitedXmlReader
             ThrowIfFailed();
             ThrowHelper.ThrowXmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
                 error, LineNumber, LinePosition);
-            return null!;
+            return null;
         }
         if (element) await FinishCompoundElementAsync(cancellationToken).ConfigureAwait(false);
         return value;

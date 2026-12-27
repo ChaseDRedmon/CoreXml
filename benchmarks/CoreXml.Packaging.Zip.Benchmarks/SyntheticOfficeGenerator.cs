@@ -3,8 +3,6 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
-using CoreXml;
-using CoreXml.Packaging.Zip;
 
 namespace CoreXml.Packaging.Zip.Benchmarks;
 

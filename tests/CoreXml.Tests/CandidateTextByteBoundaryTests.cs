@@ -1,7 +1,8 @@
 using System.Text;
 using CoreXml.Internal.Reader;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -9,50 +10,48 @@ public sealed class CandidateTextByteBoundaryTests
 {
     private const string Document = "<r>é€😀\r\nx\rY&amp;&#xD;&#x1F642;]]&gt;<e/>tail</r>";
     private const string LogicalText = "é€😀\nx\nY&\r🙂]]>";
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(7)]
-    [InlineData(64)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(7)]
+    [TestCase(64)]
     public void Complete_text_and_following_events_are_independent_of_every_byte_cut(int characterBuffer)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(Document);
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: characterBuffer,
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: characterBuffer,
                 documentLimit: Document.Length, historicalExperimentalSemantics: true);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-            Assert.Equal("r", reader.Name);
-            Assert.Equal(0, reader.Depth);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
-            Assert.Equal(LogicalText, reader.Value);
-            Assert.Equal(1, reader.Depth);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-            Assert.Equal("e", reader.Name);
-            Assert.True(reader.IsEmptyElement);
-            Assert.Equal(1, reader.Depth);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
-            Assert.Equal("tail", reader.Value);
-            Assert.Equal(1, reader.Depth);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-            Assert.Equal("r", reader.Name);
-            Assert.Equal(0, reader.Depth);
-            Assert.False(reader.Read());
-            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-            Assert.Equal(Document.Length, reader.Input.Budget.DocumentCharacters);
-            Assert.Equal(0, reader.Input.Budget.EntityCharacters);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+            reader.Name.ShouldBe("r");
+            reader.Depth.ShouldBe(0);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
+            reader.Value.ShouldBe(LogicalText);
+            reader.Depth.ShouldBe(1);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+            reader.Name.ShouldBe("e");
+            reader.IsEmptyElement.ShouldBeTrue();
+            reader.Depth.ShouldBe(1);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
+            reader.Value.ShouldBe("tail");
+            reader.Depth.ShouldBe(1);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+            reader.Name.ShouldBe("r");
+            reader.Depth.ShouldBe(0);
+            reader.Read().ShouldBeFalse();
+            reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+            reader.Input.Budget.DocumentCharacters.ShouldBe(Document.Length);
+            reader.Input.Budget.EntityCharacters.ShouldBe(0);
             int calls = source.ReadCalls;
-            Assert.False(reader.Read());
+            reader.Read().ShouldBeFalse();
             reader.Close();
-            Assert.Equal(calls, source.ReadCalls);
-            Assert.True(source.CanRead);
+            source.ReadCalls.ShouldBe(calls);
+            source.CanRead.ShouldBeTrue();
         }
     }
 
@@ -68,25 +67,23 @@ public sealed class CandidateTextByteBoundaryTests
         yield return [Encoding.UTF8.GetBytes("<r>é😀]]></r>"), "MalformedDocument"];
         yield return [Encoding.UTF8.GetBytes("<r>é😀&#xD800;</r>"), "MalformedSubset"];
     }
-
-    [Theory]
-    [MemberData(nameof(InvalidCases))]
+    [TestCaseSource(nameof(InvalidCases))]
     public void Invalid_or_final_truncated_text_fails_terminally_at_every_byte_cut(byte[] bytes, string code)
     {
         foreach (int buffer in new[] { 1, 64 })
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
-            var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-            Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
+            error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
             if (error.Code == ParserErrorCode.InvalidEncoding)
-                Assert.IsType<DecoderFallbackException>(error.InnerException);
+                error.InnerException.ShouldBeOfType<DecoderFallbackException>();
             AssertTerminal(reader, source);
         }
     }
 
-    [Fact]
+    [Test]
     public void Document_limit_is_not_reset_by_text_refills_or_references()
     {
         byte[] bytes = Encoding.UTF8.GetBytes(Document);
@@ -94,26 +91,26 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer,
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer,
                 documentLimit: Document.Length - 1, historicalExperimentalSemantics: true);
-            var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-            Assert.Equal(ParserErrorCode.DocumentLimit, error.Code);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
+            error.Code.ShouldBe(ParserErrorCode.DocumentLimit);
             AssertTerminal(reader, source);
         }
     }
 
-    private static void AssertTerminal(StandardXmlReader reader, BoundaryStream source)
+    private static void AssertTerminal(Utf16ConformanceXmlReader reader, BoundaryStream source)
     {
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-        Assert.Equal(0, reader.Input.EntityDepth);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+        reader.Input.EntityDepth.ShouldBe(0);
         int calls = source.ReadCalls;
-        Assert.False(reader.Read());
-        Assert.False(reader.Read());
+        reader.Read().ShouldBeFalse();
+        reader.Read().ShouldBeFalse();
         reader.Close();
         reader.Close();
-        Assert.Equal(calls, source.ReadCalls);
-        Assert.True(source.CanRead);
+        source.ReadCalls.ShouldBe(calls);
+        source.CanRead.ShouldBeTrue();
     }
 
     // Stream transport cuts, not ReadOnlySequence input or nonfinal reader checkpoints.

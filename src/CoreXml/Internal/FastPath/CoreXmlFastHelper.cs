@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
@@ -398,7 +397,7 @@ public static class CoreXmlFastHelper
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ThrowNullCannotRepresent(CoreXmlReader reader, Type type) =>
         throw new XmlProcessingException(
-            string.Create(CultureInfo.InvariantCulture, $"Null cannot represent '{type}'."),
+            $"Null cannot represent '{type}'.",
             null,
             reader.LineNumber,
             reader.LinePosition,
@@ -408,7 +407,7 @@ public static class CoreXmlFastHelper
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ThrowDuplicateMember(CoreXmlReader reader) =>
         throw new XmlProcessingException(
-            string.Create(CultureInfo.InvariantCulture, $"Duplicate member '{reader.Name}'."),
+            $"Duplicate member '{reader.Name}'.",
             null,
             reader.LineNumber,
             reader.LinePosition,

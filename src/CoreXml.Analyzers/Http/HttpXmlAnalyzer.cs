@@ -226,7 +226,6 @@ public sealed class HttpXmlAnalyzer : DiagnosticAnalyzer
         bool isAotOrTrimmed,
         bool isXmlContentCreate)
     {
-        IMethodSymbol method = invocation.TargetMethod;
         ITypeSymbol? targetType = ExtractTargetType(invocation);
         if (targetType is null || targetType.TypeKind == TypeKind.TypeParameter)
         {

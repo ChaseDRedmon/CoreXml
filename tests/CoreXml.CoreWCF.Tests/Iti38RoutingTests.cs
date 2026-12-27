@@ -11,8 +11,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using Native = System.Xml.Serialization.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -63,13 +65,11 @@ public sealed class Iti38RoutingTests
     private static readonly XNamespace Rs = "urn:oasis:names:tc:ebxml-regrep:xsd:rs:3.0";
     private static readonly Native Stock = new(typeof(Iti38AdhocQueryResponse));
     private static readonly XmlSerializerOptions Reflection = new() { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
-
-    [Theory]
-    [InlineData("TwoReferences", Success, 2, false)]
-    [InlineData("Consolidated", Partial, 2, true)]
-    [InlineData("Failure", Failure, 0, true)]
-    [InlineData("Empty", Success, 0, false)]
-    [InlineData("NoHome", Success, 2, false)]
+    [TestCase("TwoReferences",Success,2,false)]
+    [TestCase("Consolidated",Partial,2,true)]
+    [TestCase("Failure",Failure,0,true)]
+    [TestCase("Empty",Success,0,false)]
+    [TestCase("NoHome",Success,2,false)]
     public void Literal_responses_keep_routing_error_context_and_empty_lists(string fixture, string status, int count, bool errors)
     {
         string body = Fixture(fixture);
@@ -78,49 +78,48 @@ public sealed class Iti38RoutingTests
         foreach (string mode in new[] { "stock", "reflection", "generated" })
         {
             var response = Read(body, mode);
-            Assert.Equal(status, response.Status);
-            var list = Assert.IsType<EbXmlRegistryObjectList>(response.RegistryObjectList);
-            Assert.Empty(list.ExtrinsicObjects ?? []);
-            Assert.Empty(list.RegistryPackages ?? []);
-            Assert.Empty(list.Associations ?? []);
-            Assert.Equal(count, list.ObjectRefs?.Count ?? 0);
+            response.Status.ShouldBe(status);
+            var list = response.RegistryObjectList.ShouldBeOfType<EbXmlRegistryObjectList>();
+            (list.ExtrinsicObjects ?? []).ShouldBeEmpty();
+            (list.RegistryPackages ?? []).ShouldBeEmpty();
+            (list.Associations ?? []).ShouldBeEmpty();
+            (list.ObjectRefs?.Count ?? 0).ShouldBe(count);
             if (count != 0)
             {
-                Assert.Equal((First, Home1), (list.ObjectRefs[0].Id, list.ObjectRefs[0].Home));
-                Assert.Equal((Second, home), (list.ObjectRefs[1].Id, list.ObjectRefs[1].Home));
+                ((list.ObjectRefs[0].Id, list.ObjectRefs[0].Home)).ShouldBe((First, Home1));
+                ((list.ObjectRefs[1].Id, list.ObjectRefs[1].Home)).ShouldBe((Second, home));
             }
             if (errors)
             {
-                Assert.Equal(Error, response.RegistryErrorList.HighestSeverity);
-                var error = Assert.Single(response.RegistryErrorList.Errors);
-                Assert.Equal(("XDSRegistryError", Context, Error, FailedHome),
-                    (error.ErrorCode, error.CodeContext, error.Severity, error.Location));
+                response.RegistryErrorList.HighestSeverity.ShouldBe(Error);
+                var error = response.RegistryErrorList.Errors.ShouldHaveSingleItem();
+                ((error.ErrorCode, error.CodeContext, error.Severity, error.Location)).ShouldBe(("XDSRegistryError", Context, Error, FailedHome));
             }
-            else Assert.Null(response.RegistryErrorList);
+            else response.RegistryErrorList.ShouldBeNull();
             Inspect(XElement.Parse(Write(response, mode)), status, count, errors, home);
         }
     }
 
-    [Fact]
+    [Test]
     public void Gateway_reports_missing_home_to_initiator_without_mutating_wire_data()
     {
         foreach (string mode in new[] { "stock", "reflection", "generated" })
         {
             var input = Read(Fixture("NoHome"), mode);
-            Assert.Null(input.RegistryObjectList.ObjectRefs[1].Home);
+            input.RegistryObjectList.ObjectRefs[1].Home.ShouldBeNull();
             var result = ReportToInitiator(input, "urn:example:responding-gateway", FailedHome);
-            Assert.Equal(Failure, result.Status);
-            var error = Assert.Single(result.RegistryErrorList.Errors);
-            Assert.Equal("XDSMissingHomeCommunityId", error.ErrorCode);
-            Assert.Equal((FailedHome, Error), (error.Location, error.Severity));
-            Assert.Contains("urn:example:responding-gateway", error.CodeContext);
-            Assert.Contains("ObjectRef", error.CodeContext);
-            Assert.Contains(Second, error.CodeContext);
-            Assert.DoesNotContain(First, error.CodeContext);
-            Assert.Null(input.RegistryObjectList.ObjectRefs[1].Home);
-            Assert.Equal(Success, input.Status);
+            result.Status.ShouldBe(Failure);
+            var error = result.RegistryErrorList.Errors.ShouldHaveSingleItem();
+            error.ErrorCode.ShouldBe("XDSMissingHomeCommunityId");
+            ((error.Location, error.Severity)).ShouldBe((FailedHome, Error));
+            error.CodeContext.ShouldContain("urn:example:responding-gateway",Case.Sensitive);
+            error.CodeContext.ShouldContain("ObjectRef",Case.Sensitive);
+            error.CodeContext.ShouldContain(Second,Case.Sensitive);
+            error.CodeContext.ShouldNotContain(First,Case.Sensitive);
+            input.RegistryObjectList.ObjectRefs[1].Home.ShouldBeNull();
+            input.Status.ShouldBe(Success);
             var valid = Read(Fixture("TwoReferences"), mode);
-            Assert.Same(valid, ReportToInitiator(valid, "urn:example:responding-gateway", FailedHome));
+            ReportToInitiator(valid, "urn:example:responding-gateway", FailedHome).ShouldBeSameAs(valid);
         }
 
         static Iti38AdhocQueryResponse ReportToInitiator(Iti38AdhocQueryResponse wire, string gateway, string sendingCommunity)
@@ -145,30 +144,29 @@ public sealed class Iti38RoutingTests
         }
     }
 
-    [Fact]
+    [Test]
     public void LeafClass_and_ObjectRef_request_remain_distinct()
     {
         var request = TefcaSyntheticFixtures.CreateIti38Request();
-        Assert.Equal("LeafClass", request.ResponseOption.ReturnType);
+        request.ResponseOption.ReturnType.ShouldBe("LeafClass");
         request.ResponseOption.ReturnType = "ObjectRef";
         string xml = XmlSerializer.Serialize(request, TefcaXmlContext.Default);
-        Assert.Equal("ObjectRef", (string)XElement.Parse(xml).Element(Query + "ResponseOption").Attribute("returnType"));
+        ((string)XElement.Parse(xml).Element(Query + "ResponseOption").Attribute("returnType")).ShouldBe("ObjectRef");
         foreach (string mode in new[] { "stock", "reflection", "generated" })
         {
             var response = TefcaSyntheticFixtures.CreateIti38Response(2);
             XElement body = XElement.Parse(Write(response, mode));
-            Assert.Equal(Success, (string)body.Attribute("status"));
+            ((string)body.Attribute("status")).ShouldBe(Success);
             XElement list = body.Elements(Rim + "RegistryObjectList").Single();
-            Assert.Empty(list.Elements(Rim + "ObjectRef"));
+            list.Elements(Rim + "ObjectRef").ShouldBeEmpty();
             var copy = Read(body.ToString(), mode);
-            Assert.Equal(2, copy.RegistryObjectList.ExtrinsicObjects.Count);
-            Assert.Empty(copy.RegistryObjectList.ObjectRefs ?? []);
-            Assert.Equal(response.RegistryObjectList.ExtrinsicObjects.Select(e => (e.Id, e.Home)),
-                list.Elements(Rim + "ExtrinsicObject").Select(e => ((string)e.Attribute("id"), (string)e.Attribute("home"))));
+            copy.RegistryObjectList.ExtrinsicObjects.Count.ShouldBe(2);
+            (copy.RegistryObjectList.ObjectRefs ?? []).ShouldBeEmpty();
+            list.Elements(Rim + "ExtrinsicObject").Select(e => ((string)e.Attribute("id"), (string)e.Attribute("home"))).ShouldBe(response.RegistryObjectList.ExtrinsicObjects.Select(e => (e.Id, e.Home)));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Literal_partial_success_reaches_public_message_contract_in_all_three_modes()
     {
         using IWebHost host = new WebHostBuilder()
@@ -206,9 +204,9 @@ public sealed class Iti38RoutingTests
             content.Headers.ContentType.Parameters.Add(new NameValueHeaderValue("action", $"\"{TefcaNamespaces.Iti38ReplyAction}\""));
             using var reply = await client.PostAsync(endpoint, content);
             string xml = await reply.Content.ReadAsStringAsync();
-            Assert.True(reply.IsSuccessStatusCode, xml);
+            reply.IsSuccessStatusCode.ShouldBeTrue(xml);
             XElement root = XElement.Parse(xml);
-            Assert.Equal(env + "Envelope", root.Name);
+            root.Name.ShouldBe(env + "Envelope");
             Inspect(root.Element(env + "Body").Elements().Single(), Partial, 2, true, Home2);
         }
     }
@@ -239,31 +237,30 @@ public sealed class Iti38RoutingTests
 
     private static void Inspect(XElement root, string status, int count, bool errors, string secondHome)
     {
-        Assert.Equal(Query + "AdhocQueryResponse", root.Name);
-        Assert.Equal(status, (string)root.Attribute("status"));
+        root.Name.ShouldBe(Query + "AdhocQueryResponse");
+        ((string)root.Attribute("status")).ShouldBe(status);
         XName[] names = errors ? [Rs + "RegistryErrorList", Rim + "RegistryObjectList"] : [Rim + "RegistryObjectList"];
-        Assert.Equal(names, root.Elements().Select(e => e.Name));
-        XElement list = Assert.Single(root.Elements(Rim + "RegistryObjectList"));
+        root.Elements().Select(e => e.Name).ShouldBe(names);
+        XElement list = root.Elements(Rim + "RegistryObjectList").ShouldHaveSingleItem();
         List<XElement> references = list.Elements().ToList();
-        Assert.Equal(count, references.Count);
+        references.Count.ShouldBe(count);
         for (int i = 0; i < references.Count; ++i)
         {
             XElement entry = references[i];
-            Assert.Equal(Rim + "ObjectRef", entry.Name);
-            Assert.Equal(i == 0 ? First : Second, (string)entry.Attribute("id"));
-            Assert.Equal(i == 0 ? Home1 : secondHome, (string)entry.Attribute("home"));
-            Assert.Empty(entry.Elements());
-            Assert.All(entry.Attributes().Where(a => !a.IsNamespaceDeclaration),
-                a => Assert.True(a.Name.Namespace == XNamespace.None && a.Name.LocalName is "id" or "home"));
+            entry.Name.ShouldBe(Rim + "ObjectRef");
+            ((string)entry.Attribute("id")).ShouldBe(i == 0 ? First : Second);
+            ((string)entry.Attribute("home")).ShouldBe(i == 0 ? Home1 : secondHome);
+            entry.Elements().ShouldBeEmpty();
+            entry.Attributes().Where(a => !a.IsNamespaceDeclaration).ShouldAllMatch(                a => (a.Name.Namespace == XNamespace.None && a.Name.LocalName is "id" or "home").ShouldBeTrue());
         }
         if (!errors) return;
-        var errorList = Assert.Single(root.Elements(Rs + "RegistryErrorList"));
-        Assert.Equal(Error, (string)errorList.Attribute("highestSeverity"));
-        XElement error = Assert.Single(errorList.Elements());
-        Assert.Equal(Rs + "RegistryError", error.Name);
-        Assert.Equal("XDSRegistryError", (string)error.Attribute("errorCode"));
-        Assert.Equal(Error, (string)error.Attribute("severity"));
-        Assert.Equal(Context, (string)error.Attribute("codeContext"));
-        Assert.Equal(FailedHome, (string)error.Attribute("location"));
+        var errorList = root.Elements(Rs + "RegistryErrorList").ShouldHaveSingleItem();
+        ((string)errorList.Attribute("highestSeverity")).ShouldBe(Error);
+        XElement error = errorList.Elements().ShouldHaveSingleItem();
+        error.Name.ShouldBe(Rs + "RegistryError");
+        ((string)error.Attribute("errorCode")).ShouldBe("XDSRegistryError");
+        ((string)error.Attribute("severity")).ShouldBe(Error);
+        ((string)error.Attribute("codeContext")).ShouldBe(Context);
+        ((string)error.Attribute("location")).ShouldBe(FailedHome);
     }
 }

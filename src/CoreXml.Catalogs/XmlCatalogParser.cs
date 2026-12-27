@@ -22,8 +22,8 @@ internal static class XmlCatalogParser
         internal Func<string, ReadOnlyMemory<byte>?>? ExternalCatalogLoader { get; }
         internal string? RootDirectory { get; }
         internal string? CanonicalRootWithSep { get; }
-        internal HashSet<string> ActiveUris { get; } = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        internal Dictionary<string, XmlCatalog> Cache { get; } = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        internal HashSet<string> ActiveUris { get; } = [with(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)];
+        internal Dictionary<string, XmlCatalog> Cache { get; } = [with(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)];
         internal int TotalEntryCount { get; set; }
 
         internal CompileState(
@@ -41,10 +41,10 @@ internal static class XmlCatalogParser
 
     private sealed class CatalogBuilder
     {
-        internal Dictionary<string, string> PublicAll { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, string> PublicPreferPublic { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, string> System { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, string> Uri { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, string> PublicAll { get; } = [with(StringComparer.Ordinal)];
+        internal Dictionary<string, string> PublicPreferPublic { get; } = [with(StringComparer.Ordinal)];
+        internal Dictionary<string, string> System { get; } = [with(StringComparer.Ordinal)];
+        internal Dictionary<string, string> Uri { get; } = [with(StringComparer.Ordinal)];
         internal List<XmlCatalog.RewriteEntry> RewriteSystem { get; } = [];
         internal List<XmlCatalog.RewriteEntry> RewriteUri { get; } = [];
         internal List<XmlCatalog.SuffixEntry> SystemSuffix { get; } = [];

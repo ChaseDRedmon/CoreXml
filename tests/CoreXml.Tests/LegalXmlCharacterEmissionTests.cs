@@ -1,11 +1,11 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using S = CoreXml.XmlSerializer;
 using FrameworkReader = System.Xml.XmlReader;
 using FrameworkReaderSettings = System.Xml.XmlReaderSettings;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -20,9 +20,7 @@ public sealed class LegalXmlCharacterEmissionTests
         foreach (string route in new[] { "reflection-string", "reflection-bytes", "metadata-string", "metadata-bytes", "handler-bytes" })
             yield return [edition, route];
     }
-
-    [Theory]
-    [MemberData(nameof(Routes))]
+    [TestCaseSource(nameof(Routes))]
     public void Every_legal_scalar_is_emitted_with_exact_wire_and_independent_value_readback(Xml10Edition edition, string route)
     {
         var options = new XmlSerializerOptions { XmlEdition = edition, MaxDepth = 2 };
@@ -34,7 +32,7 @@ public sealed class LegalXmlCharacterEmissionTests
         if (handler)
         {
             var generated = new LegalCharDefaultContext(options).LegalCharElementModel;
-            Assert.NotNull(generated.SerializeHandler);
+            generated.SerializeHandler.ShouldNotBeNull();
             // Count the actual generated handler, rather than inferring dispatch from context presence.
             observed = new XmlTypeInfo<LegalCharElementModel>(generated.RootName.Name, () => new(),
                 generated.Properties, generated.RootName.Namespace, (writer, payload) =>
@@ -46,9 +44,9 @@ public sealed class LegalXmlCharacterEmissionTests
         else if (route.StartsWith("metadata-", StringComparison.Ordinal))
         {
             context = new LegalCharMetadataContext(options);
-            Assert.Same(options, context.Options);
-            var metadata = Assert.IsType<XmlTypeInfo<LegalCharTextModel>>(context.GetTypeInfo(typeof(LegalCharTextModel)));
-            Assert.Null(metadata.SerializeHandler);
+            context.Options.ShouldBeSameAs(options);
+            var metadata = context.GetTypeInfo(typeof(LegalCharTextModel)).ShouldBeOfType<XmlTypeInfo<LegalCharTextModel>>();
+            metadata.SerializeHandler.ShouldBeNull();
         }
 
         int blocks = 0, scalars = 0, units = 0;
@@ -56,20 +54,20 @@ public sealed class LegalXmlCharacterEmissionTests
         {
             int count = 0;
             foreach (Rune rune in value.EnumerateRunes()) count++;
-            Assert.InRange(count, 1, 4096);
+            count.ShouldBeInRange(1,4096);
             scalars += count;
             units += value.Length;
             Check(value);
             blocks++;
         }
-        Assert.Equal(272, blocks);
-        Assert.Equal(1_112_033, scalars);
-        Assert.Equal(2_160_609, units);
+        blocks.ShouldBe(272);
+        scalars.ShouldBe(1_112_033);
+        units.ShouldBe(2_160_609);
         // Ascending distinct scalars do not exercise adjacent CRLF or repeated CR.
         Check("\r\n\r\t\n&<>\"'");
-        Assert.Equal(handler ? blocks + 1 : 0, calls);
-        Assert.True(options.IsReadOnly);
-        Assert.Equal(edition, options.XmlEdition);
+        calls.ShouldBe(handler ? blocks + 1 : 0);
+        options.IsReadOnly.ShouldBeTrue();
+        options.XmlEdition.ShouldBe(edition);
 
         void Check(string value)
         {
@@ -89,8 +87,8 @@ public sealed class LegalXmlCharacterEmissionTests
             {
                 var model = new LegalCharTextModel { Attribute = value, Text = value };
                 string actual = context is null ? S.Serialize(model, options) : S.Serialize(model, context);
-                Assert.Equal(expected, actual);
-                Assert.True(Utf8.GetByteCount(actual) <= DocumentLimit);
+                actual.ShouldBe(expected);
+                (Utf8.GetByteCount(actual) <= DocumentLimit).ShouldBeTrue();
                 using var peer = FrameworkReader.Create(new StringReader(actual), settings);
                 CheckPeer(peer, value, false);
             }
@@ -104,12 +102,12 @@ public sealed class LegalXmlCharacterEmissionTests
                     var model = new LegalCharTextModel { Attribute = value, Text = value };
                     actual = context is null ? S.SerializeToUtf8Bytes(model, options) : S.SerializeToUtf8Bytes(model, context);
                 }
-                Assert.Equal(Utf8.GetBytes(expected), actual);
-                Assert.True(actual.Length <= DocumentLimit);
+                actual.ShouldBe(Utf8.GetBytes(expected));
+                (actual.Length <= DocumentLimit).ShouldBeTrue();
                 using var peer = FrameworkReader.Create(new MemoryStream(actual, writable: false), settings);
                 CheckPeer(peer, value, handler);
             }
-            Assert.Equal(before + (handler ? 1 : 0), calls);
+            calls.ShouldBe(before + (handler ? 1 : 0));
         }
     }
 
@@ -125,23 +123,23 @@ public sealed class LegalXmlCharacterEmissionTests
 
     internal static void CheckPeer(FrameworkReader reader, string value, bool element)
     {
-        Assert.Equal(System.Xml.XmlNodeType.Element, reader.MoveToContent());
-        Assert.Equal("scalar", reader.Name);
+        reader.MoveToContent().ShouldBe(System.Xml.XmlNodeType.Element);
+        reader.Name.ShouldBe("scalar");
         if (element)
         {
-            Assert.Equal(0, reader.AttributeCount);
+            reader.AttributeCount.ShouldBe(0);
             reader.ReadStartElement("scalar", "");
-            Assert.Equal(value, reader.ReadElementContentAsString("value", ""));
+            reader.ReadElementContentAsString("value", "").ShouldBe(value);
             reader.ReadEndElement();
         }
         else
         {
-            Assert.Equal(1, reader.AttributeCount);
-            Assert.Equal(value, reader.GetAttribute("a"));
-            Assert.Equal(value, reader.ReadElementContentAsString("scalar", ""));
+            reader.AttributeCount.ShouldBe(1);
+            reader.GetAttribute("a").ShouldBe(value);
+            reader.ReadElementContentAsString("scalar", "").ShouldBe(value);
         }
-        Assert.False(reader.Read());
-        Assert.True(reader.EOF);
+        reader.Read().ShouldBeFalse();
+        reader.EOF.ShouldBeTrue();
     }
 }
 

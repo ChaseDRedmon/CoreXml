@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Collections.Generic;
 using System.Net;
 using System.Runtime.Serialization;
 using System.ServiceModel;
@@ -12,7 +10,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -141,10 +140,8 @@ namespace CoreXml.CoreWCF.Tests
         {
             _host.Dispose();
         }
-
-        [Theory]
-        [InlineData(11)]
-        [InlineData(12)]
+        [TestCase(11)]
+        [TestCase(12)]
         public void DataContract_operations_interoperate_with_stock_Wcf_DataContract_client(int soapVersion)
         {
             System.ServiceModel.Channels.Binding binding = soapVersion == 11
@@ -168,28 +165,28 @@ namespace CoreXml.CoreWCF.Tests
             };
 
             CoreWcfDcOrder reflReply = client.EchoOrderReflection(order);
-            Assert.Equal("DC-1001", reflReply.OrderId);
-            Assert.Equal(CoreWcfDcStatus.Closed, reflReply.Status);
-            Assert.Equal(order.PlacedAt, reflReply.PlacedAt);
-            Assert.Equal(["widget", "gadget"], reflReply.Items);
-            Assert.Equal(3, reflReply.Quantities["widget"]);
-            Assert.Equal(5, reflReply.Quantities["gadget"]);
-            var reflDerived = Assert.IsType<CoreWcfDcDerivedDetail>(reflReply.Detail);
-            Assert.Equal("EXT", reflDerived.Code);
-            Assert.Equal("cross-ns-derived", reflDerived.Notes);
+            reflReply.OrderId.ShouldBe("DC-1001");
+            reflReply.Status.ShouldBe(CoreWcfDcStatus.Closed);
+            reflReply.PlacedAt.ShouldBe(order.PlacedAt);
+            reflReply.Items.ShouldBe(["widget", "gadget"]);
+            reflReply.Quantities["widget"].ShouldBe(3);
+            reflReply.Quantities["gadget"].ShouldBe(5);
+            var reflDerived = reflReply.Detail.ShouldBeOfType<CoreWcfDcDerivedDetail>();
+            reflDerived.Code.ShouldBe("EXT");
+            reflDerived.Notes.ShouldBe("cross-ns-derived");
 
             CoreWcfDcOrder genReply = client.EchoOrderGenerated(order);
-            Assert.Equal("DC-1001", genReply.OrderId);
-            Assert.Equal(CoreWcfDcStatus.Closed, genReply.Status);
-            Assert.Equal(order.PlacedAt, genReply.PlacedAt);
-            var genDerived = Assert.IsType<CoreWcfDcDerivedDetail>(genReply.Detail);
-            Assert.Equal("cross-ns-derived", genDerived.Notes);
+            genReply.OrderId.ShouldBe("DC-1001");
+            genReply.Status.ShouldBe(CoreWcfDcStatus.Closed);
+            genReply.PlacedAt.ShouldBe(order.PlacedAt);
+            var genDerived = genReply.Detail.ShouldBeOfType<CoreWcfDcDerivedDetail>();
+            genDerived.Notes.ShouldBe("cross-ns-derived");
 
             var cycle = new CoreWcfDcLinkedNode { Name = "ring" };
             cycle.Next = cycle;
             CoreWcfDcLinkedNode cycleReply = client.EchoCycle(cycle);
-            Assert.Equal("ring", cycleReply.Name);
-            Assert.Same(cycleReply, cycleReply.Next);
+            cycleReply.Name.ShouldBe("ring");
+            cycleReply.Next.ShouldBeSameAs(cycleReply);
         }
 
         private sealed class DataContractStartup

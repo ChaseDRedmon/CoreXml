@@ -2,16 +2,17 @@ using System.Globalization;
 using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.DtdInfoset;
-using CoreXml.Publishing;
 using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Publishing.Tests;
 
 public sealed class PublishingTests
 {
-    [Fact]
+    [Test]
     public void OnixFeedReader_StreamsReferenceAndShortTagsWithList196AndSkipsExtensions()
     {
         const string onixXml = """
@@ -55,26 +56,26 @@ public sealed class PublishingTests
         using var reader = OnixFeedReader.Open(ms, new OnixFeedReaderOptions { BufferSize = 4096 });
         List<OnixProductRecord> products = reader.ReadProducts().ToList();
 
-        Assert.Equal("3.1", reader.Release);
-        Assert.Equal("Synthetic Press", reader.Header?.SenderName);
-        Assert.Equal("eng", reader.Header?.DefaultLanguageOfText);
-        Assert.Equal(3, products.Count);
+        reader.Release.ShouldBe("3.1");
+        (reader.Header?.SenderName).ShouldBe("Synthetic Press");
+        (reader.Header?.DefaultLanguageOfText).ShouldBe("eng");
+        products.Count.ShouldBe(3);
 
-        Assert.Equal("REF-1", products[0].RecordReference);
-        Assert.Equal("Accessible Book", products[0].Title);
-        Assert.Equal("9780000000001", products[0].Identifiers[0].IdValue);
-        Assert.True(products[0].Accessibility!.MeetsEaaBaseline);
-        Assert.True(products[0].Accessibility!.HasAccessibilitySummary);
-        Assert.True(products[0].Accessibility!.HasCertificationOrTesting);
+        products[0].RecordReference.ShouldBe("REF-1");
+        products[0].Title.ShouldBe("Accessible Book");
+        products[0].Identifiers[0].IdValue.ShouldBe("9780000000001");
+        products[0].Accessibility!.MeetsEaaBaseline.ShouldBeTrue();
+        products[0].Accessibility!.HasAccessibilitySummary.ShouldBeTrue();
+        products[0].Accessibility!.HasCertificationOrTesting.ShouldBeTrue();
 
-        Assert.True(products[1].Accessibility!.IsMarkedInaccessible);
-        Assert.False(products[1].Accessibility!.MeetsEaaBaseline);
+        products[1].Accessibility!.IsMarkedInaccessible.ShouldBeTrue();
+        products[1].Accessibility!.MeetsEaaBaseline.ShouldBeFalse();
 
-        Assert.False(products[2].Accessibility!.HasList196Features);
-        Assert.False(products[2].Accessibility!.MeetsEaaBaseline);
+        products[2].Accessibility!.HasList196Features.ShouldBeFalse();
+        products[2].Accessibility!.MeetsEaaBaseline.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void OnixFeedReader_Streams5000Products_RejectsDuplicateHeaderAndDtd()
     {
         var sb = new StringBuilder();
@@ -91,32 +92,32 @@ public sealed class PublishingTests
             int count = 0;
             while (reader.TryReadNextProduct(out OnixProductRecord? rec))
             {
-                Assert.NotNull(rec);
-                Assert.True(rec!.Accessibility!.MeetsEaaBaseline);
+                rec.ShouldNotBeNull();
+                rec!.Accessibility!.MeetsEaaBaseline.ShouldBeTrue();
                 count++;
             }
-            Assert.Equal(5000, count);
-            Assert.Equal(5000, reader.ProductCount);
+            count.ShouldBe(5000);
+            reader.ProductCount.ShouldBe(5000);
         }
 
         const string dupHeader = "<ONIXMessage release=\"3.1\"><Header/><Header/></ONIXMessage>";
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(dupHeader)))
         using (var reader = OnixFeedReader.Open(ms))
         {
-            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
-            Assert.Equal(PublishingFailureKind.DuplicateDefinition, ex.FailureKind);
+            PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => reader.TryReadNextProduct(out _));
+            ex.FailureKind.ShouldBe(PublishingFailureKind.DuplicateDefinition);
         }
 
         const string dtdOnix = "<!DOCTYPE ONIXMessage [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><ONIXMessage release=\"3.1\"/>";
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(dtdOnix)))
         using (var reader = OnixFeedReader.Open(ms))
         {
-            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
-            Assert.Equal(PublishingFailureKind.DtdProhibited, ex.FailureKind);
+            PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => reader.TryReadNextProduct(out _));
+            ex.FailureKind.ShouldBe(PublishingFailureKind.DtdProhibited);
         }
     }
 
-    [Fact]
+    [Test]
     public void OnixFeedReader_RejectsDuplicateSingletons_EmptyRequiredFields_AndHandlesSplitLargeTokens()
     {
         // Duplicate ProductFormFeatureValue (09 inaccessible -> 03 accessible) must NOT flip MeetsEaaBaseline.
@@ -137,8 +138,8 @@ public sealed class PublishingTests
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(dupFeatureVal)))
         using (var reader = OnixFeedReader.Open(ms))
         {
-            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
-            Assert.Equal(PublishingFailureKind.DuplicateDefinition, ex.FailureKind);
+            PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => reader.TryReadNextProduct(out _));
+            ex.FailureKind.ShouldBe(PublishingFailureKind.DuplicateDefinition);
         }
 
         // Duplicate RecordReference, NotificationType, ProductForm, PublishingStatus, SenderName.
@@ -154,8 +155,8 @@ public sealed class PublishingTests
         {
             using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var reader = OnixFeedReader.Open(ms);
-            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
-            Assert.Equal(PublishingFailureKind.DuplicateDefinition, ex.FailureKind);
+            PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => reader.TryReadNextProduct(out _));
+            ex.FailureKind.ShouldBe(PublishingFailureKind.DuplicateDefinition);
         }
 
         // Empty / self-closing / whitespace-only required elements rejected on EndElement.
@@ -171,8 +172,8 @@ public sealed class PublishingTests
         {
             using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var reader = OnixFeedReader.Open(ms);
-            PublishingException ex = Assert.Throws<PublishingException>(() => reader.TryReadNextProduct(out _));
-            Assert.Equal(PublishingFailureKind.InvalidProfile, ex.FailureKind);
+            PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => reader.TryReadNextProduct(out _));
+            ex.FailureKind.ShouldBe(PublishingFailureKind.InvalidProfile);
         }
 
         // Split-token partial-read stream: BufferSize=4096, max chunk=173 bytes, >3200-byte token.
@@ -187,25 +188,25 @@ public sealed class PublishingTests
         using (var chunked = new ChunkedReadStream(Encoding.UTF8.GetBytes(splitXml), maxChunkBytes: 173))
         using (var reader = OnixFeedReader.Open(chunked, new OnixFeedReaderOptions { BufferSize = 4096 }))
         {
-            Assert.True(reader.TryReadNextProduct(out OnixProductRecord? rec));
-            Assert.NotNull(rec);
-            Assert.Equal("SPLIT-1", rec!.RecordReference);
-            Assert.Equal(longTitle, rec.Title);
-            Assert.Equal(longDesc, rec.FormFeatures[0].FeatureDescription);
-            Assert.False(reader.TryReadNextProduct(out _));
+            reader.TryReadNextProduct(out OnixProductRecord? rec).ShouldBeTrue();
+            rec.ShouldNotBeNull();
+            rec!.RecordReference.ShouldBe("SPLIT-1");
+            rec.Title.ShouldBe(longTitle);
+            rec.FormFeatures[0].FeatureDescription.ShouldBe(longDesc);
+            reader.TryReadNextProduct(out _).ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void DitaElementClassifier_MatchesExactTokensOnly()
     {
-        Assert.True(DitaElementClassifier.HasClass("- topic/p ", "topic/p"));
-        Assert.True(DitaElementClassifier.HasClass("+ topic/p hi-d/b ", "hi-d/b"));
-        Assert.False(DitaElementClassifier.HasClass("- topic/pre ", "topic/p"));
-        Assert.Equal(["topic/p", "hi-d/b"], DitaElementClassifier.GetClassTokens("+ topic/p hi-d/b "));
+        DitaElementClassifier.HasClass("- topic/p ", "topic/p").ShouldBeTrue();
+        DitaElementClassifier.HasClass("+ topic/p hi-d/b ", "hi-d/b").ShouldBeTrue();
+        DitaElementClassifier.HasClass("- topic/pre ", "topic/p").ShouldBeFalse();
+        DitaElementClassifier.GetClassTokens("+ topic/p hi-d/b ").ShouldBe(["topic/p", "hi-d/b"]);
     }
 
-    [Fact]
+    [Test]
     public void DitaMapResolver_ResolvesDtdClassDefaults_Keyscopes_Conref_Conkeyref_AndDitaval()
     {
         byte[] catalogXml = """
@@ -290,25 +291,25 @@ public sealed class PublishingTests
             });
 
         DitaResolvedMap map = resolver.Resolve("main.ditamap");
-        Assert.Equal("- map/map ", map.RootClass);
-        Assert.True(map.IsDita20PreRelease);
-        Assert.Equal(2, map.Topics.Count);
-        Assert.True(map.Keys.ContainsKey("sub.prod"));
-        Assert.Equal("SubProduct", map.Keys["sub.prod"].KeywordText);
+        map.RootClass.ShouldBe("- map/map ");
+        map.IsDita20PreRelease.ShouldBeTrue();
+        map.Topics.Count.ShouldBe(2);
+        map.Keys.ContainsKey("sub.prod").ShouldBeTrue();
+        map.Keys["sub.prod"].KeywordText.ShouldBe("SubProduct");
         // Parent scope key wins inside child scope!
-        Assert.Contains("RootProduct", map.Topics[0].ResolvedText, StringComparison.Ordinal);
-        Assert.Contains("\u03B1 reusable snippet", map.Topics[0].ResolvedText, StringComparison.Ordinal);
-        Assert.Equal(3, map.TotalConrefExpansions);
-        Assert.True(map.Topics[1].ExcludedByDitaval);
+        map.Topics[0].ResolvedText.ShouldContain("RootProduct",Shouldly.Case.Sensitive);
+        map.Topics[0].ResolvedText.ShouldContain("\u03B1 reusable snippet",Shouldly.Case.Sensitive);
+        map.TotalConrefExpansions.ShouldBe(3);
+        map.Topics[1].ExcludedByDitaval.ShouldBeTrue();
 
         // Multi-whitespace DITAVAL tokens (tabs, CR/LF, spaces) evaluate identically to String.Split(null).
         using CoreXml.Dom.XmlDocument multiWsDoc = CoreXml.Dom.XmlDocument.Parse("<topic id=\"mw\" audience=\" \tinternal\r\n  admin \"/>");
-        Assert.True(filter.ShouldInclude(multiWsDoc.RootElement));
+        filter.ShouldInclude(multiWsDoc.RootElement).ShouldBeTrue();
         using CoreXml.Dom.XmlDocument excludedDoc = CoreXml.Dom.XmlDocument.Parse("<topic id=\"ex\" audience=\"\tinternal\ninternal\"/>");
-        Assert.False(filter.ShouldInclude(excludedDoc.RootElement));
+        filter.ShouldInclude(excludedDoc.RootElement).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void DitaMapResolver_EnforcesCycles_Caps_OfflineSecurity_AndDtdRefusal()
     {
         // 1. Conref cycle.
@@ -319,8 +320,8 @@ public sealed class PublishingTests
             ["b.dita"] = "<topic id=\"b\"><p id=\"p2\" conref=\"a.dita#a/p1\"/></topic>"u8.ToArray(),
         };
         var cyclicResolver = new DitaMapResolver(u => cyclic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
-        PublishingException exCycle = Assert.Throws<PublishingException>(() => cyclicResolver.Resolve("m.ditamap"));
-        Assert.Equal(PublishingFailureKind.CycleDetected, exCycle.FailureKind);
+        PublishingException exCycle = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => cyclicResolver.Resolve("m.ditamap"));
+        exCycle.FailureKind.ShouldBe(PublishingFailureKind.CycleDetected);
 
         // 2. Network fetch refused.
         var netMap = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -328,8 +329,8 @@ public sealed class PublishingTests
             ["m.ditamap"] = "<map><topicref href=\"https://evil.example/remote.dita\"/></map>"u8.ToArray(),
         };
         var netResolver = new DitaMapResolver(u => netMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
-        PublishingException exNet = Assert.Throws<PublishingException>(() => netResolver.Resolve("m.ditamap"));
-        Assert.Equal(PublishingFailureKind.NetworkSchemeProhibited, exNet.FailureKind);
+        PublishingException exNet = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => netResolver.Resolve("m.ditamap"));
+        exNet.FailureKind.ShouldBe(PublishingFailureKind.NetworkSchemeProhibited);
 
         // 3. Path traversal refused.
         var travMap = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -337,8 +338,8 @@ public sealed class PublishingTests
             ["m.ditamap"] = "<map><topicref href=\"../outside.dita\"/></map>"u8.ToArray(),
         };
         var travResolver = new DitaMapResolver(u => travMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
-        PublishingException exTrav = Assert.Throws<PublishingException>(() => travResolver.Resolve("m.ditamap"));
-        Assert.Equal(PublishingFailureKind.PathTraversal, exTrav.FailureKind);
+        PublishingException exTrav = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => travResolver.Resolve("m.ditamap"));
+        exTrav.FailureKind.ShouldBe(PublishingFailureKind.PathTraversal);
 
         // 4. DTD prohibited when DtdResolver is null.
         var dtdMap = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -346,13 +347,13 @@ public sealed class PublishingTests
             ["m.ditamap"] = "<!DOCTYPE map [<!ENTITY x \"boom\">]><map/>"u8.ToArray(),
         };
         var dtdRefuseResolver = new DitaMapResolver(u => dtdMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
-        PublishingException exDtd = Assert.Throws<PublishingException>(() => dtdRefuseResolver.Resolve("m.ditamap"));
-        Assert.Equal(PublishingFailureKind.DtdProhibited, exDtd.FailureKind);
+        PublishingException exDtd = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => dtdRefuseResolver.Resolve("m.ditamap"));
+        exDtd.FailureKind.ShouldBe(PublishingFailureKind.DtdProhibited);
 
         // 5. Duplicate DITAVAL rule refused.
-        PublishingException exDup = Assert.Throws<PublishingException>(() =>
+        PublishingException exDup = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() =>
             DitavalFilter.Parse("<val><prop att=\"a\" val=\"1\" action=\"include\"/><prop att=\"a\" val=\"1\" action=\"exclude\"/></val>"));
-        Assert.Equal(PublishingFailureKind.DuplicateDefinition, exDup.FailureKind);
+        exDup.FailureKind.ShouldBe(PublishingFailureKind.DuplicateDefinition);
 
         // 6. Conref expansion cap enforced.
         var fanout = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -362,11 +363,11 @@ public sealed class PublishingTests
             ["s.dita"] = "<topic id=\"s\"><p id=\"x\">ok</p></topic>"u8.ToArray(),
         };
         var cappedResolver = new DitaMapResolver(u => fanout.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null, new DitaMapOptions { MaxConrefExpansions = 2 });
-        PublishingException exCap = Assert.Throws<PublishingException>(() => cappedResolver.Resolve("m.ditamap"));
-        Assert.Equal(PublishingFailureKind.LimitExceeded, exCap.FailureKind);
+        PublishingException exCap = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => cappedResolver.Resolve("m.ditamap"));
+        exCap.FailureKind.ShouldBe(PublishingFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void DitaMapResolver_CrossDirectoryKeydefSubmapAndConkeyref_DoNotDoublePrependDirectory()
     {
         var content = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -394,9 +395,9 @@ public sealed class PublishingTests
 
         var resolver = new DitaMapResolver(uri => content.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
         DitaResolvedMap map = resolver.Resolve("main.ditamap");
-        Assert.Single(map.Topics);
-        Assert.Equal("topics/ch1/t1.dita", map.Topics[0].ResolvedUri);
-        Assert.Contains("Shared cross-dir text", map.Topics[0].ResolvedText, StringComparison.Ordinal);
+        map.Topics.ShouldHaveSingleItem();
+        map.Topics[0].ResolvedUri.ShouldBe("topics/ch1/t1.dita");
+        map.Topics[0].ResolvedText.ShouldContain("Shared cross-dir text",Shouldly.Case.Sensitive);
 
         // External keydef referenced as topicref must still fail with NetworkSchemeProhibited.
         var extContent = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -409,14 +410,12 @@ public sealed class PublishingTests
                 """u8.ToArray(),
         };
         var extResolver = new DitaMapResolver(uri => extContent.TryGetValue(uri, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
-        PublishingException exNet = Assert.Throws<PublishingException>(() => extResolver.Resolve("main.ditamap"));
-        Assert.Equal(PublishingFailureKind.NetworkSchemeProhibited, exNet.FailureKind);
+        PublishingException exNet = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => extResolver.Resolve("main.ditamap"));
+        exNet.FailureKind.ShouldBe(PublishingFailureKind.NetworkSchemeProhibited);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(int.MinValue)]
+    [TestCase(0)]
+    [TestCase(-1)]
+    [TestCase(int.MinValue)]
     public void DitaMapOptions_RejectsNonPositiveMaxXmlDepth(int invalidDepth)
     {
         var content = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -424,17 +423,15 @@ public sealed class PublishingTests
             ["m.ditamap"] = "<map/>"u8.ToArray(),
         };
 
-        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException ex = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             new DitaMapResolver(u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null, new DitaMapOptions { MaxXmlDepth = invalidDepth }));
-        Assert.Contains("MaxXmlDepth", ex.Message, StringComparison.Ordinal);
+        ex.Message.ShouldContain("MaxXmlDepth",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void DitaMapResolver_MaxDepthUpperBound_Accepts1024AndRejectsAbove1024(bool useDtdResolver)
     {
-        Assert.Equal(64, new DitaMapOptions().MaxXmlDepth);
+        new DitaMapOptions().MaxXmlDepth.ShouldBe(64);
 
         CatalogJailedDtdResolver? dtdResolver = useDtdResolver ? CreateSimpleDitaDtdResolver() : null;
         string doctype = useDtdResolver
@@ -456,16 +453,16 @@ public sealed class PublishingTests
                 """),
         };
 
-        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new DitaMapResolver(
             u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = int.MaxValue, DtdResolver = dtdResolver }));
-        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new DitaMapResolver(
             u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 1025, DtdResolver = dtdResolver }));
-        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new DitaMapResolver(
             u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxXmlDepth = 1025, DtdResolver = dtdResolver }));
-        Assert.Throws<InvalidOperationException>(() => new DitaMapResolver(
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new DitaMapResolver(
             u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxKeyscopeDepth = 1025, DtdResolver = dtdResolver }));
 
@@ -474,15 +471,13 @@ public sealed class PublishingTests
             new DitaMapOptions { MaxDepth = 1024, DtdResolver = dtdResolver });
 
         DitaResolvedMap resolved = resolver.Resolve("m.ditamap");
-        Assert.Equal("MaxDepth", resolved.Title);
-        Assert.Single(resolved.Topics);
-        Assert.Equal("Topic", resolved.Topics[0].Title);
-        Assert.Equal("Topic OK", resolved.Topics[0].ResolvedText);
+        resolved.Title.ShouldBe("MaxDepth");
+        resolved.Topics.ShouldHaveSingleItem();
+        resolved.Topics[0].Title.ShouldBe("Topic");
+        resolved.Topics[0].ResolvedText.ShouldBe("Topic OK");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void DitaMapResolver_EnforcesMaxXmlDepthIndependentlyOfMaxDepth(bool useDtdResolver)
     {
         CatalogJailedDtdResolver? dtdResolver = useDtdResolver ? CreateSimpleDitaDtdResolver() : null;
@@ -504,8 +499,8 @@ public sealed class PublishingTests
         var mapResolver = new DitaMapResolver(
             u => nestedMap.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
-        PublishingException mapEx = Assert.Throws<PublishingException>(() => mapResolver.Resolve("m.ditamap"));
-        Assert.Equal(PublishingFailureKind.InvalidXml, mapEx.FailureKind);
+        PublishingException mapEx = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => mapResolver.Resolve("m.ditamap"));
+        mapEx.FailureKind.ShouldBe(PublishingFailureKind.InvalidXml);
 
         // Shallow map referencing a deeply nested topic must also enforce MaxXmlDepth.
         var nestedTopic = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -521,20 +516,20 @@ public sealed class PublishingTests
         var topicResolver = new DitaMapResolver(
             u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 4, DtdResolver = dtdResolver });
-        PublishingException topicEx = Assert.Throws<PublishingException>(() => topicResolver.Resolve("m.ditamap"));
-        Assert.Equal(PublishingFailureKind.InvalidXml, topicEx.FailureKind);
+        PublishingException topicEx = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => topicResolver.Resolve("m.ditamap"));
+        topicEx.FailureKind.ShouldBe(PublishingFailureKind.InvalidXml);
 
         // Same shallow map + nested topic succeeds when MaxXmlDepth is high enough.
         var allowedResolver = new DitaMapResolver(
             u => nestedTopic.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 100, MaxXmlDepth = 16, DtdResolver = dtdResolver });
         DitaResolvedMap ok = allowedResolver.Resolve("m.ditamap");
-        Assert.Single(ok.Topics);
-        Assert.Equal("Deep", ok.Topics[0].Title);
-        Assert.Equal("Deep x", ok.Topics[0].ResolvedText);
+        ok.Topics.ShouldHaveSingleItem();
+        ok.Topics[0].Title.ShouldBe("Deep");
+        ok.Topics[0].ResolvedText.ShouldBe("Deep x");
     }
 
-    [Fact]
+    [Test]
     public void DitaMapResolver_EnforcesMaxDepthIndependentlyOfMaxXmlDepth()
     {
         // Map recursion depth reaches 3 (m0 -> m1 -> m2 -> m3) while each XML file is only depth 2.
@@ -550,16 +545,16 @@ public sealed class PublishingTests
         var capped = new DitaMapResolver(
             u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 2, MaxXmlDepth = 64 });
-        PublishingException ex = Assert.Throws<PublishingException>(() => capped.Resolve("m0.ditamap"));
-        Assert.Equal(PublishingFailureKind.LimitExceeded, ex.FailureKind);
+        PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => capped.Resolve("m0.ditamap"));
+        ex.FailureKind.ShouldBe(PublishingFailureKind.LimitExceeded);
 
         var allowed = new DitaMapResolver(
             u => content.TryGetValue(u, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new DitaMapOptions { MaxDepth = 4, MaxXmlDepth = 64 });
         DitaResolvedMap ok = allowed.Resolve("m0.ditamap");
-        Assert.Single(ok.Topics);
-        Assert.Equal("Leaf", ok.Topics[0].Title);
-        Assert.Equal("Leaf Done", ok.Topics[0].ResolvedText);
+        ok.Topics.ShouldHaveSingleItem();
+        ok.Topics[0].Title.ShouldBe("Leaf");
+        ok.Topics[0].ResolvedText.ShouldBe("Leaf Done");
     }
 
     private static CatalogJailedDtdResolver CreateSimpleDitaDtdResolver()
@@ -580,7 +575,7 @@ public sealed class PublishingTests
         return CatalogJailedDtdResolver.FromInMemoryCatalog(catalogXml, dtdFiles);
     }
 
-    [Fact]
+    [Test]
     public void DocBookAssemblyProcessor_OfflineXInclude_RelaxNg_Nvdl_AndAssemblyChecks()
     {
         const string catalogXml = """
@@ -620,10 +615,10 @@ public sealed class PublishingTests
             });
 
         DocBookProcessResult ok = DocBookAssemblyProcessor.Process(bookXml, resolver, new DocBookProcessOptions { NvdlSchema = nvdl });
-        Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
-        Assert.Null(ok.RelaxNgResult);
-        Assert.NotNull(ok.NvdlResult);
-        Assert.Contains("Hello DocBook 5.2.", Encoding.UTF8.GetString(ok.ExpandedUtf8Bytes), StringComparison.Ordinal);
+        ok.IsValid.ShouldBeTrue(string.Join("; ", ok.Diagnostics));
+        ok.RelaxNgResult.ShouldBeNull();
+        ok.NvdlResult.ShouldNotBeNull();
+        Encoding.UTF8.GetString(ok.ExpandedUtf8Bytes).ShouldContain("Hello DocBook 5.2.",Shouldly.Case.Sensitive);
 
         // Valid assembly with resource/@fileref resolved relative to opts.BaseUri directory.
         byte[] relAssemblyXml = """
@@ -636,7 +631,7 @@ public sealed class PublishingTests
               </structure>
             </assembly>
             """u8.ToArray();
-        Assert.True(DocBookAssemblyProcessor.Process(relAssemblyXml, resolver, new DocBookProcessOptions { BaseUri = "chapters/assembly.xml" }).IsValid);
+        DocBookAssemblyProcessor.Process(relAssemblyXml, resolver, new DocBookProcessOptions { BaseUri = "chapters/assembly.xml" }).IsValid.ShouldBeTrue();
 
         // Valid assembly.
         byte[] assemblyXml = """
@@ -649,7 +644,7 @@ public sealed class PublishingTests
               </structure>
             </assembly>
             """u8.ToArray();
-        Assert.True(DocBookAssemblyProcessor.Process(assemblyXml, resolver).IsValid);
+        DocBookAssemblyProcessor.Process(assemblyXml, resolver).IsValid.ShouldBeTrue();
 
         // Duplicate resource ID rejected.
         byte[] dupAssembly = """
@@ -662,13 +657,13 @@ public sealed class PublishingTests
             </assembly>
             """u8.ToArray();
         DocBookProcessResult dupRes = DocBookAssemblyProcessor.Process(dupAssembly, resolver);
-        Assert.False(dupRes.IsValid);
-        Assert.Contains(dupRes.Diagnostics, d => string.Equals(d.Code, "DOCBOOK_ASSEMBLY_DUPLICATE_ID", StringComparison.Ordinal));
+        dupRes.IsValid.ShouldBeFalse();
+        dupRes.Diagnostics.Any(d => string.Equals(d.Code, "DOCBOOK_ASSEMBLY_DUPLICATE_ID", StringComparison.Ordinal)).ShouldBeTrue();
 
         // DTD refused.
         byte[] dtdBook = "<!DOCTYPE book [<!ENTITY x \"bad\">]><book xmlns=\"http://docbook.org/ns/docbook\"><title>&x;</title></book>"u8.ToArray();
-        PublishingException docBookDtdEx = Assert.Throws<PublishingException>(() => DocBookAssemblyProcessor.Process(dtdBook, resolver));
-        Assert.Equal(PublishingFailureKind.DtdProhibited, docBookDtdEx.FailureKind);
+        PublishingException docBookDtdEx = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => DocBookAssemblyProcessor.Process(dtdBook, resolver));
+        docBookDtdEx.FailureKind.ShouldBe(PublishingFailureKind.DtdProhibited);
 
         // MappedNotFound fails closed without falling through to <system>; NotMapped falls through to <system>.
         const string fbCatalogXml = """
@@ -702,7 +697,7 @@ public sealed class PublishingTests
               <structure><module resourceref="r1"/></structure>
             </assembly>
             """u8.ToArray();
-        Assert.True(DocBookAssemblyProcessor.Process(sysAssembly, fbInclude).IsValid);
+        DocBookAssemblyProcessor.Process(sysAssembly, fbInclude).IsValid.ShouldBeTrue();
 
         fbRequested.Clear();
         byte[] brokenAssembly = """
@@ -712,21 +707,21 @@ public sealed class PublishingTests
             </assembly>
             """u8.ToArray();
         DocBookProcessResult brokenRes = DocBookAssemblyProcessor.Process(brokenAssembly, fbInclude);
-        Assert.False(brokenRes.IsValid);
-        Assert.Contains(brokenRes.Diagnostics, d => string.Equals(d.Code, "DOCBOOK_ASSEMBLY_MISSING_RESOURCE", StringComparison.Ordinal));
-        Assert.Equal(["chapters/missing.xml"], fbRequested);
+        brokenRes.IsValid.ShouldBeFalse();
+        brokenRes.Diagnostics.Any(d => string.Equals(d.Code, "DOCBOOK_ASSEMBLY_MISSING_RESOURCE", StringComparison.Ordinal)).ShouldBeTrue();
+        fbRequested.ShouldBe(["chapters/missing.xml"]);
 
         var dita = new DitaMapResolver(fbRestricted);
         DitaResolvedMap sysMap = dita.Resolve("sys-map.ditamap");
-        Assert.Equal("OK", sysMap.Title);
+        sysMap.Title.ShouldBe("OK");
 
         fbRequested.Clear();
-        PublishingException ditaEx = Assert.Throws<PublishingException>(() => dita.Resolve("broken-map.ditamap"));
-        Assert.Equal(PublishingFailureKind.UnresolvedReference, ditaEx.FailureKind);
-        Assert.Equal(["maps/missing.ditamap"], fbRequested);
+        PublishingException ditaEx = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => dita.Resolve("broken-map.ditamap"));
+        ditaEx.FailureKind.ShouldBe(PublishingFailureKind.UnresolvedReference);
+        fbRequested.ShouldBe(["maps/missing.ditamap"]);
     }
 
-    [Fact]
+    [Test]
     public void PublishingProfileValidator_JatsBitsCrossrefDataCite_AndDtdRefusal()
     {
         // JATS 1.4 valid & catalog-jailed DTD entities.
@@ -736,7 +731,7 @@ public sealed class PublishingTests
               <body><p id="p1">Content</p></body>
             </article>
             """u8.ToArray();
-        Assert.True(PublishingProfileValidator.Validate(jatsValid, PublishingProfileKind.Jats14).IsValid);
+        PublishingProfileValidator.Validate(jatsValid, PublishingProfileKind.Jats14).IsValid.ShouldBeTrue();
 
         byte[] jatsDtdCatalog = """<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog" prefer="public"><public publicId="-//STX//DTD JATS//EN" uri="jats.dtd"/></catalog>"""u8.ToArray();
         var jatsDtdRes = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal) { ["jats.dtd"] = "<!ATTLIST article dtd-version CDATA \"1.4\">"u8.ToArray() };
@@ -744,11 +739,11 @@ public sealed class PublishingTests
             <!DOCTYPE article PUBLIC "-//STX//DTD JATS//EN" "http://example.invalid/jats.dtd">
             <article><front><article-meta><title-group><article-title>&alpha; &le; &beta;</article-title></title-group></article-meta></front><body><p>ok</p></body></article>
             """u8.ToArray();
-        Assert.True(PublishingProfileValidator.ValidateJatsWithCatalogDtd(jatsWithEnt, CatalogJailedDtdResolver.FromInMemoryCatalog(jatsDtdCatalog, jatsDtdRes)).IsValid);
+        PublishingProfileValidator.ValidateJatsWithCatalogDtd(jatsWithEnt, CatalogJailedDtdResolver.FromInMemoryCatalog(jatsDtdCatalog, jatsDtdRes)).IsValid.ShouldBeTrue();
 
         // BITS 2.2 valid.
         byte[] bitsValid = """<book dtd-version="2.2"><book-meta><book-title-group><book-title>Sample BITS</book-title></book-title-group></book-meta><book-body/></book>"""u8.ToArray();
-        Assert.True(PublishingProfileValidator.Validate(bitsValid, PublishingProfileKind.Bits22).IsValid);
+        PublishingProfileValidator.Validate(bitsValid, PublishingProfileKind.Bits22).IsValid.ShouldBeTrue();
 
         // Crossref 5.5.0 valid + duplicate DOI failure.
         byte[] crossrefValid = """
@@ -763,13 +758,13 @@ public sealed class PublishingTests
               </body>
             </doi_batch>
             """u8.ToArray();
-        Assert.True(PublishingProfileValidator.Validate(crossrefValid, PublishingProfileKind.Crossref550).IsValid);
+        PublishingProfileValidator.Validate(crossrefValid, PublishingProfileKind.Crossref550).IsValid.ShouldBeTrue();
 
         byte[] crossrefDup = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(crossrefValid)
             .Replace("<doi>10.5555/example-1</doi>", "<doi>10.5555/dup</doi><doi>10.5555/dup</doi>", StringComparison.Ordinal));
         PublishingProfileValidationResult dupCr = PublishingProfileValidator.Validate(crossrefDup, PublishingProfileKind.Crossref550);
-        Assert.False(dupCr.IsValid);
-        Assert.Contains(dupCr.Diagnostics, d => string.Equals(d.Code, "PUB_CROSSREF_DUPLICATE_DOI", StringComparison.Ordinal));
+        dupCr.IsValid.ShouldBeFalse();
+        dupCr.Diagnostics.Any(d => string.Equals(d.Code, "PUB_CROSSREF_DUPLICATE_DOI", StringComparison.Ordinal)).ShouldBeTrue();
 
         // DataCite 4.6 valid + invalid non-numeric year (tests castable as xs:integer guard).
         byte[] dataciteValid = """
@@ -782,15 +777,15 @@ public sealed class PublishingTests
               <resourceType resourceTypeGeneral="Dataset">Dataset</resourceType>
             </resource>
             """u8.ToArray();
-        Assert.True(PublishingProfileValidator.Validate(dataciteValid, PublishingProfileKind.DataCite46).IsValid);
+        PublishingProfileValidator.Validate(dataciteValid, PublishingProfileKind.DataCite46).IsValid.ShouldBeTrue();
 
         byte[] dataciteBadYear = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(dataciteValid).Replace("2026", "not-a-year", StringComparison.Ordinal));
-        Assert.False(PublishingProfileValidator.Validate(dataciteBadYear, PublishingProfileKind.DataCite46).IsValid);
+        PublishingProfileValidator.Validate(dataciteBadYear, PublishingProfileKind.DataCite46).IsValid.ShouldBeFalse();
 
         // DTD refused by default.
         byte[] dtdInput = "<!DOCTYPE resource [<!ENTITY x \"bad\">]><resource xmlns=\"http://datacite.org/schema/kernel-4\"/>"u8.ToArray();
-        PublishingException ex = Assert.Throws<PublishingException>(() => PublishingProfileValidator.Validate(dtdInput, PublishingProfileKind.DataCite46));
-        Assert.Equal(PublishingFailureKind.DtdProhibited, ex.FailureKind);
+        PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => PublishingProfileValidator.Validate(dtdInput, PublishingProfileKind.DataCite46));
+        ex.FailureKind.ShouldBe(PublishingFailureKind.DtdProhibited);
     }
 
     private sealed class ChunkedReadStream(byte[] data, int maxChunkBytes) : Stream

@@ -5,8 +5,9 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
-using CoreXml.Packaging.Asic;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Packaging.Asic.Tests;
 
@@ -14,35 +15,35 @@ public sealed class AsicCryptoPresetTests
 {
     private static readonly byte[] SampleXml = "<invoice id=\"INV-PRESET\"><total>99.00</total></invoice>"u8.ToArray();
 
-    [Fact]
+    [Test]
     public void OptionsMetadata_ReflectsDeprecationStrictClassicalAndPqPolicies()
     {
         PropertyInfo defaultProp = typeof(AsicVerificationOptions).GetProperty(nameof(AsicVerificationOptions.Default), BindingFlags.Public | BindingFlags.Static)!;
         XmlAlgorithmLifecycleAttribute? attr = defaultProp.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
-        Assert.NotNull(attr);
-        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr!.Stage);
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
-        Assert.Equal(nameof(AsicVerificationOptions.StrictClassical), attr.Replacement);
-        Assert.Equal("2.0", attr.TargetEvictionVersion);
+        attr.ShouldNotBeNull();
+        attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
+        attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        attr.Replacement.ShouldBe(nameof(AsicVerificationOptions.StrictClassical));
+        attr.TargetEvictionVersion.ShouldBe("2.0");
 
         AsicSigningOptions strictSign = AsicSigningOptions.CreateStrictClassical();
-        Assert.Equal(3072, strictSign.MinimumRsaKeySizeBits);
-        Assert.Equal(XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves, strictSign.AllowedEcCurves);
-        Assert.Equal(XmlDigestAlgorithm.Sha384, strictSign.DigestAlgorithm);
+        strictSign.MinimumRsaKeySizeBits.ShouldBe(3072);
+        strictSign.AllowedEcCurves.ShouldBe(XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves);
+        strictSign.DigestAlgorithm.ShouldBe(XmlDigestAlgorithm.Sha384);
 
-        Assert.Equal(3072, AsicVerificationOptions.StrictClassical.MinimumRsaKeySizeBits);
-        Assert.Equal(XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves, AsicVerificationOptions.StrictClassical.AllowedEcCurves);
-        Assert.DoesNotContain(XmlDigestAlgorithm.Sha256, AsicVerificationOptions.StrictClassical.AllowedDigestAlgorithms!);
+        AsicVerificationOptions.StrictClassical.MinimumRsaKeySizeBits.ShouldBe(3072);
+        AsicVerificationOptions.StrictClassical.AllowedEcCurves.ShouldBe(XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves);
+        (AsicVerificationOptions.StrictClassical.AllowedDigestAlgorithms!).ShouldNotContain(XmlDigestAlgorithm.Sha256);
 
         AsicSigningOptions cnsaSign = AsicSigningOptions.CreateCnsa20();
-        Assert.Equal(XmlSecurityAlgorithmUris.MlDsa87, cnsaSign.SignatureAlgorithmUri);
-        Assert.Equal(3072, cnsaSign.MinimumRsaKeySizeBits);
+        cnsaSign.SignatureAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.MlDsa87);
+        cnsaSign.MinimumRsaKeySizeBits.ShouldBe(3072);
 
-        Assert.Equal([XmlSecurityAlgorithmUris.MlDsa87], AsicVerificationOptions.Cnsa20.AllowedSignatureAlgorithmUris);
-        Assert.Equal([XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87], AsicVerificationOptions.PostQuantum.AllowedSignatureAlgorithmUris);
+        AsicVerificationOptions.Cnsa20.AllowedSignatureAlgorithmUris.ShouldBe([XmlSecurityAlgorithmUris.MlDsa87]);
+        AsicVerificationOptions.PostQuantum.AllowedSignatureAlgorithmUris.ShouldBe([XmlSecurityAlgorithmUris.MlDsa65, XmlSecurityAlgorithmUris.MlDsa87]);
     }
 
-    [Fact]
+    [Test]
     public async Task StrictClassical_RoundTripsRsa3072AndP384_AndRejectsRsa2048AndP256()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -66,7 +67,7 @@ public sealed class AsicCryptoPresetTests
                 ms,
                 new PinnedCertificateTrustPolicy([rsa3072Cert], enforceValidityWindow: false),
                 AsicVerificationOptions.StrictClassical);
-            Assert.Equal(XmlSignatureAlgorithm.RsaPssSha384, verified.SignatureResults[0].SignatureAlgorithm);
+            verified.SignatureResults[0].SignatureAlgorithm.ShouldBe(XmlSignatureAlgorithm.RsaPssSha384);
         }
 
         using ECDsa ec384 = ECDsa.Create(ECCurve.NamedCurves.nistP384);
@@ -87,7 +88,7 @@ public sealed class AsicCryptoPresetTests
                 ms,
                 new PinnedCertificateTrustPolicy([ec384Cert], enforceValidityWindow: false),
                 AsicVerificationOptions.StrictClassical);
-            Assert.Equal(XmlSignatureAlgorithm.EcdsaSha384, verified.SignatureResults[0].SignatureAlgorithm);
+            verified.SignatureResults[0].SignatureAlgorithm.ShouldBe(XmlSignatureAlgorithm.EcdsaSha384);
         }
 
         // RSA-2048 rejected by StrictClassical.
@@ -105,7 +106,7 @@ public sealed class AsicCryptoPresetTests
                 new AsicSigningOptions { Kind = AsicContainerKind.AsicE, SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384, DigestAlgorithm = XmlDigestAlgorithm.Sha384 },
                 leaveOpen: true);
             ms.Position = 0;
-            Assert.Throws<AsicException>(() => AsicContainerReader.Verify(
+            ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(
                 ms,
                 new PinnedCertificateTrustPolicy([rsa2048Cert], enforceValidityWindow: false),
                 AsicVerificationOptions.StrictClassical));
@@ -126,14 +127,14 @@ public sealed class AsicCryptoPresetTests
                 new AsicSigningOptions { Kind = AsicContainerKind.AsicE, SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256, DigestAlgorithm = XmlDigestAlgorithm.Sha384 },
                 leaveOpen: true);
             ms.Position = 0;
-            Assert.Throws<AsicException>(() => AsicContainerReader.Verify(
+            ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(
                 ms,
                 new PinnedCertificateTrustPolicy([ec256Cert], enforceValidityWindow: false),
                 AsicVerificationOptions.StrictClassical));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Cnsa20AndPostQuantum_RoundTripWhenMlDsaSupported()
     {
         if (!MLDsa.IsSupported)
@@ -156,11 +157,11 @@ public sealed class AsicCryptoPresetTests
         var trust = new PinnedCertificateTrustPolicy([cert87], enforceValidityWindow: false);
         ms.Position = 0;
         AsicVerificationResult cnsaResult = AsicContainerReader.Verify(ms, trust, AsicVerificationOptions.Cnsa20, leaveOpen: true);
-        Assert.Equal(XadesLevel.BaselineB, cnsaResult.SignatureResults[0].VerifiedLevel);
+        cnsaResult.SignatureResults[0].VerifiedLevel.ShouldBe(XadesLevel.BaselineB);
 
         ms.Position = 0;
         AsicVerificationResult pqResult = AsicContainerReader.Verify(ms, trust, AsicVerificationOptions.PostQuantum, leaveOpen: true);
-        Assert.Equal(XadesLevel.BaselineB, pqResult.SignatureResults[0].VerifiedLevel);
+        pqResult.SignatureResults[0].VerifiedLevel.ShouldBe(XadesLevel.BaselineB);
 
         // ML-DSA-65 accepted by PostQuantum, rejected by Cnsa20.
         using MLDsa mldsa65 = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
@@ -186,9 +187,9 @@ public sealed class AsicCryptoPresetTests
 
         var trust65 = new PinnedCertificateTrustPolicy([cert65], enforceValidityWindow: false);
         ms65.Position = 0;
-        Assert.Equal(XadesLevel.BaselineB, AsicContainerReader.Verify(ms65, trust65, AsicVerificationOptions.PostQuantum, leaveOpen: true).SignatureResults[0].VerifiedLevel);
+        AsicContainerReader.Verify(ms65, trust65, AsicVerificationOptions.PostQuantum, leaveOpen: true).SignatureResults[0].VerifiedLevel.ShouldBe(XadesLevel.BaselineB);
 
         ms65.Position = 0;
-        Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms65, trust65, AsicVerificationOptions.Cnsa20, leaveOpen: true));
+        ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(ms65, trust65, AsicVerificationOptions.Cnsa20, leaveOpen: true));
     }
 }

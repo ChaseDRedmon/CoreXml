@@ -1162,9 +1162,9 @@ internal static class XadesXmlHelpers
         if (extraCount == 0 && !stripOwnBaseAttr)
             return raw.ToArray();
 
-        ReadOnlySpan<byte> extraBytes = ReadOnlySpan<byte>.Empty;
+        ReadOnlySpan<byte> extraBytes = [];
         using XmlPooledBufferWriter? attrBuffer = extraCount > 0
-            ? new XmlPooledBufferWriter((int)Math.Min((long)extraCount * 48L, 65536L), zeroBuffersOnDispose: true)
+            ? new XmlPooledBufferWriter((int)Math.Min(extraCount * 48L, 65536L), zeroBuffersOnDispose: true)
             : null;
         if (attrBuffer is not null)
         {
@@ -1173,7 +1173,7 @@ internal static class XadesXmlHelpers
                 MaxDepth = 1,
                 MaxNameLength = maxNameLen,
                 MaxAttributes = extraCount,
-                MaxDocumentBytes = Math.Max((long)docUtf8.Length * 6L + 1024L, 65536L),
+                MaxDocumentBytes = Math.Max(docUtf8.Length * 6L + 1024L, 65536L),
                 NamespaceMode = true,
             }))
             {
@@ -1251,12 +1251,12 @@ internal static class XadesXmlHelpers
             if (last1 == '=') padding++;
             if (last2 == '=') padding++;
         }
-        long estimatedMax = ((long)(nonWsLen / 4) + 1L) * 3L;
-        long decodedEstimate = ((long)(nonWsLen / 4) * 3L) - padding;
+        long estimatedMax = (nonWsLen / 4 + 1L) * 3L;
+        long decodedEstimate = (nonWsLen / 4 * 3L) - padding;
         if (decodedEstimate > maxDecodedBytes)
             throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Base64 payload exceeds configured limit.");
 
-        int bufLen = (int)Math.Min(estimatedMax, (long)maxDecodedBytes + 3L);
+        int bufLen = (int)Math.Min(estimatedMax, maxDecodedBytes + 3L);
         byte[]? rented = bufLen > 256 ? ArrayPool<byte>.Shared.Rent(bufLen) : null;
         StackBuffer256<byte> stackBufStorage = default;
         Span<byte> buffer = rented is not null ? rented.AsSpan(0, bufLen) : stackBufStorage.AsSpan(bufLen);

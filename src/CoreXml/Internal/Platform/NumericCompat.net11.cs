@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace CoreXml.Internal.Platform;
 
@@ -15,20 +16,20 @@ internal static partial class NumericCompat
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool IsDefault(object value, Type type)
     {
-        if (type == typeof(BFloat16)) return value is BFloat16 bf && bf == default(BFloat16);
-        if (type == typeof(Decimal32)) return value is Decimal32 d32 && d32 == default(Decimal32);
-        if (type == typeof(Decimal64)) return value is Decimal64 d64 && d64 == default(Decimal64);
-        if (type == typeof(Decimal128)) return value is Decimal128 d128 && d128 == default(Decimal128);
+        if (type == typeof(BFloat16)) return value is BFloat16 bf && bf == default;
+        if (type == typeof(Decimal32)) return value is Decimal32 d32 && d32 == default;
+        if (type == typeof(Decimal64)) return value is Decimal64 d64 && d64 == default;
+        if (type == typeof(Decimal128)) return value is Decimal128 d128 && d128 == default;
         return false;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool IsDefaultValue<T>(T value) where T : struct
     {
-        if (typeof(T) == typeof(BFloat16)) return (BFloat16)(object)value == default(BFloat16);
-        if (typeof(T) == typeof(Decimal32)) return (Decimal32)(object)value == default(Decimal32);
-        if (typeof(T) == typeof(Decimal64)) return (Decimal64)(object)value == default(Decimal64);
-        if (typeof(T) == typeof(Decimal128)) return (Decimal128)(object)value == default(Decimal128);
+        if (typeof(T) == typeof(BFloat16)) return (BFloat16)(object)value == default;
+        if (typeof(T) == typeof(Decimal32)) return (Decimal32)(object)value == default;
+        if (typeof(T) == typeof(Decimal64)) return (Decimal64)(object)value == default;
+        if (typeof(T) == typeof(Decimal128)) return (Decimal128)(object)value == default;
         return false;
     }
 
@@ -124,13 +125,31 @@ internal static partial class NumericCompat
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool TryParseValue<T>(string text, out T value) where T : struct
     {
-        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeText(text, out BFloat16 v); value = (T)(object)v; return ok; }
-        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeText(text, out Decimal32 v); value = (T)(object)v; return ok; }
-        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeText(text, out Decimal64 v); value = (T)(object)v; return ok; }
-        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeText(text, out Decimal128 v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(BFloat16)) { bool ok = TryParseIeeeText(text, out BFloat16 v); value = Reinterpret<BFloat16, T>(in v); return ok; }
+        if (typeof(T) == typeof(Decimal32)) { bool ok = TryParseIeeeText(text, out Decimal32 v); value = Reinterpret<Decimal32, T>(in v); return ok; }
+        if (typeof(T) == typeof(Decimal64)) { bool ok = TryParseIeeeText(text, out Decimal64 v); value = Reinterpret<Decimal64, T>(in v); return ok; }
+        if (typeof(T) == typeof(Decimal128)) { bool ok = TryParseIeeeText(text, out Decimal128 v); value = Reinterpret<Decimal128, T>(in v); return ok; }
         value = default;
         return false;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial T ParseValue<T>(string text) where T : struct
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (typeof(T) == typeof(BFloat16)) { BFloat16 v = ParseIeee<BFloat16>(text); return Reinterpret<BFloat16, T>(in v); }
+        if (typeof(T) == typeof(Decimal32)) { Decimal32 v = ParseIeee<Decimal32>(text); return Reinterpret<Decimal32, T>(in v); }
+        if (typeof(T) == typeof(Decimal64)) { Decimal64 v = ParseIeee<Decimal64>(text); return Reinterpret<Decimal64, T>(in v); }
+        if (typeof(T) == typeof(Decimal128)) { Decimal128 v = ParseIeee<Decimal128>(text); return Reinterpret<Decimal128, T>(in v); }
+        ThrowHelper.ThrowNotAScalarXmlValue(typeof(T));
+        return default;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static TTo Reinterpret<TFrom, TTo>(in TFrom value)
+        where TFrom : struct
+        where TTo : struct =>
+        MemoryMarshal.Cast<TFrom, TTo>(new ReadOnlySpan<TFrom>(in value))[0];
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool TryParseBoxedSafe(string text, Type actualType, out object? parsed)

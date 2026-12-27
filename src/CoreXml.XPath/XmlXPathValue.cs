@@ -106,9 +106,9 @@ public readonly struct XmlXPathValue : IEquatable<XmlXPathValue>
             throw XmlXPathException.Create(
                 XmlXPathFailureKind.InvalidType,
                 "CXML_XPATH_EXPECTED_NODESET",
-                string.Create(CultureInfo.InvariantCulture, $"Expected an XPath node-set value, but got {_kind}."));
+                $"Expected an XPath node-set value, but got {_kind}.");
         }
-        return _nodeSet ?? Array.Empty<XmlXPathNode>();
+        return _nodeSet ?? [];
     }
 
     internal static double StringToNumber(ReadOnlySpan<char> text)
@@ -188,8 +188,8 @@ public readonly struct XmlXPathValue : IEquatable<XmlXPathValue>
         int dotIdx = mantissa.IndexOf('.');
         StackBuffer32<char> digitsStorage = default;
         Span<char> digits = digitsStorage.AsSpan();
-        int digitCount = 0;
         int intDigitsBeforeShift;
+        int digitCount;
         if (dotIdx < 0)
         {
             mantissa.CopyTo(digits);
@@ -230,7 +230,7 @@ public readonly struct XmlXPathValue : IEquatable<XmlXPathValue>
         {
             sb.Append(digits[..decimalPos]);
             sb.Append('.');
-            sb.Append(digits.Slice(decimalPos, digitCount - decimalPos));
+            sb.Append(digits[decimalPos..digitCount]);
         }
 
         return sb.ToString();

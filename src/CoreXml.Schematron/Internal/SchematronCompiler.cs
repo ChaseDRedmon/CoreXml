@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -45,7 +44,7 @@ internal static class SchematronCompiler
         internal string? Id { get; init; }
         internal bool IsAbstract { get; init; }
         internal string? IsA { get; init; }
-        internal Dictionary<string, string> Params { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, string> Params { get; } = [with(StringComparer.Ordinal)];
         internal List<(string Name, string Value)> Lets { get; } = [];
         internal List<RawRule> Rules { get; } = [];
     }
@@ -53,7 +52,7 @@ internal static class SchematronCompiler
     private sealed class RawPhase
     {
         internal string Id { get; init; } = string.Empty;
-        internal HashSet<string> ActivePatterns { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> ActivePatterns { get; } = [with(StringComparer.Ordinal)];
         internal List<(string Name, string Value)> Lets { get; } = [];
     }
 
@@ -67,13 +66,13 @@ internal static class SchematronCompiler
     {
         internal string? Title { get; set; }
         internal string? DefaultPhase { get; set; }
-        internal Dictionary<string, string> Namespaces { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, string> Namespaces { get; } = [with(StringComparer.Ordinal)];
         internal List<(string Name, string Value)> SchemaLets { get; } = [];
         internal List<RawPhase> Phases { get; } = [];
         internal List<RawPattern> Patterns { get; } = [];
-        internal Dictionary<string, RawPattern> AbstractPatterns { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, RawRule> AbstractRules { get; } = new(StringComparer.Ordinal);
-        internal Dictionary<string, RawDiagnostic> Diagnostics { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, RawPattern> AbstractPatterns { get; } = [with(StringComparer.Ordinal)];
+        internal Dictionary<string, RawRule> AbstractRules { get; } = [with(StringComparer.Ordinal)];
+        internal Dictionary<string, RawDiagnostic> Diagnostics { get; } = [with(StringComparer.Ordinal)];
     }
 
     internal static CompiledSchematronSchema Compile(XmlDocument doc, SchematronCompilationOptions options, long initialSchemaBytes = 0)
@@ -717,10 +716,7 @@ internal static class SchematronCompiler
 
         try
         {
-            ReadOnlyMemory<byte>? bytes = options.IncludeResolver.ResolveInclude(href);
-            if (bytes is null)
-                throw new SchematronException("CXML_SCH_INCLUDE_NOT_FOUND", $"Schematron <include href='{href}'/> could not be resolved.");
-
+            ReadOnlyMemory<byte>? bytes = options.IncludeResolver.ResolveInclude(href) ?? throw new SchematronException("CXML_SCH_INCLUDE_NOT_FOUND", $"Schematron <include href='{href}'/> could not be resolved.");
             if (bytes.Value.Length > options.MaxTotalSchemaBytes - totalSchemaBytes)
             {
                 throw new SchematronException(
@@ -940,7 +936,7 @@ internal static class SchematronCompiler
 
             if (nameEnd > nameStart)
             {
-                string paramName = input.Substring(nameStart, nameEnd - nameStart);
+                string paramName = input[nameStart..nameEnd];
                 if (paramMap.TryGetValue(paramName, out string? replacement))
                 {
                     int literalLen = dollar - copiedUpTo;
@@ -1123,7 +1119,7 @@ internal static class SchematronCompiler
             else if (c == ']') depthBracket--;
             else if (c == '|' && depthParen == 0 && depthBracket == 0)
             {
-                result.Add(pattern.Substring(start, i - start));
+                result.Add(pattern[start..i]);
                 start = i + 1;
             }
         }

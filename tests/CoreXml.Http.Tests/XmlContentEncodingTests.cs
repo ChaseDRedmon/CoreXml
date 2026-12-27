@@ -3,22 +3,22 @@ using System.Net.Http.Headers;
 using System.Text;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Http.Tests;
 
 public sealed partial class XmlContentEncodingTests
 {
     private const int ChunkChars = 8192;
-
-    [Theory]
-    [InlineData("utf-16", 1200, "🚀")]
-    [InlineData("utf-16le", 1200, "🚀")]
-    [InlineData("utf-16be", 1201, "🚀")]
-    [InlineData("us-ascii", 20127, "A")]
-    [InlineData("iso-8859-1", 28591, "é")]
-    [InlineData("windows-1252", 1252, "€")]
-    [InlineData("iso-2022-jp", 50220, "日")]
+    [TestCase("utf-16",1200,"🚀")]
+    [TestCase("utf-16le",1200,"🚀")]
+    [TestCase("utf-16be",1201,"🚀")]
+    [TestCase("us-ascii",20127,"A")]
+    [TestCase("iso-8859-1",28591,"é")]
+    [TestCase("windows-1252",1252,"€")]
+    [TestCase("iso-2022-jp",50220,"日")]
     public async Task Large_writes_preserve_encoder_state_and_custom_string_contract(string charset, int codePage, string marker)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -34,32 +34,30 @@ public sealed partial class XmlContentEncodingTests
         using var content = CreateContent(charset, context);
         using var sync = new ProbeStream(asynchronous: false);
         content.CopyTo(sync, context: null, CancellationToken.None);
-        Assert.Equal(1, context.Calls);
-        Assert.True(sync.CanWrite);
-        Assert.True(sync.Writes > 1);
-        Assert.Equal(expected, sync.ToArray());
+        context.Calls.ShouldBe(1);
+        sync.CanWrite.ShouldBeTrue();
+        (sync.Writes > 1).ShouldBeTrue();
+        sync.ToArray().ShouldBe(expected);
 
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var asyncSink = new ProbeStream(asynchronous: true, resume: resume.Task);
         Task pending = content.CopyToAsync(asyncSink);
-        Assert.False(pending.IsCompleted);
+        pending.IsCompleted.ShouldBeFalse();
         resume.SetResult();
         await pending;
-        Assert.Equal(2, context.Calls);
-        Assert.True(asyncSink.CanWrite);
-        Assert.True(asyncSink.Writes > 1);
-        Assert.Equal(expected, asyncSink.ToArray());
+        context.Calls.ShouldBe(2);
+        asyncSink.CanWrite.ShouldBeTrue();
+        (asyncSink.Writes > 1).ShouldBeTrue();
+        asyncSink.ToArray().ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("utf-16", 0, 1)]
-    [InlineData("utf-16be", 0, 0)]
-    [InlineData("iso-8859-1", 0, 0)]
-    [InlineData("iso-8859-1", 16383, 1)]
-    [InlineData("iso-8859-1", 16384, 1)]
-    [InlineData("iso-8859-1", 16385, 3)]
-    [InlineData("utf-16le", 8192, 1)]
-    [InlineData("utf-16be", 8193, 2)]
+    [TestCase("utf-16",0,1)]
+    [TestCase("utf-16be",0,0)]
+    [TestCase("iso-8859-1",0,0)]
+    [TestCase("iso-8859-1",16383,1)]
+    [TestCase("iso-8859-1",16384,1)]
+    [TestCase("iso-8859-1",16385,3)]
+    [TestCase("utf-16le",8192,1)]
+    [TestCase("utf-16be",8193,2)]
     public async Task Single_buffer_cutoff_uses_encoded_bytes(string charset, int characters, int expectedWrites)
     {
         string xml = characters == 0 ? string.Empty : "<r>" + new string('é', characters - 7) + "</r>";
@@ -70,18 +68,16 @@ public sealed partial class XmlContentEncodingTests
             using var content = CreateContent(charset, context);
             using var sink = new ProbeStream(asynchronous);
             await Copy(content, sink, asynchronous, CancellationToken.None);
-            Assert.Equal(expectedWrites, sink.Writes);
-            Assert.Equal(expected, sink.ToArray());
-            Assert.Equal(1, context.Calls);
+            sink.Writes.ShouldBe(expectedWrites);
+            sink.ToArray().ShouldBe(expected);
+            context.Calls.ShouldBe(1);
         }
     }
-
-    [Theory]
-    [InlineData("us-ascii", 0x00E9)]
-    [InlineData("iso-8859-1", 0x20AC)]
-    [InlineData("utf-16", 0xD800)]
-    [InlineData("utf-16le", 0xD800)]
-    [InlineData("utf-16be", 0xD800)]
+    [TestCase("us-ascii",0x00E9)]
+    [TestCase("iso-8859-1",0x20AC)]
+    [TestCase("utf-16",0xD800)]
+    [TestCase("utf-16le",0xD800)]
+    [TestCase("utf-16be",0xD800)]
     public async Task Late_strict_encoding_failures_preserve_only_the_generic_preamble(string charset, int invalidCharacter)
     {
         string xml = "<r>" + new string('x', 3 * ChunkChars) + (char)invalidCharacter + "</r>";
@@ -91,18 +87,16 @@ public sealed partial class XmlContentEncodingTests
             var context = new StringContext(xml);
             using var content = CreateContent(charset, context);
             using var sink = new ProbeStream(asynchronous);
-            await Assert.ThrowsAsync<EncoderFallbackException>(() => Copy(content, sink, asynchronous, CancellationToken.None));
-            Assert.Equal(1, context.Calls);
-            Assert.Equal(expected, sink.ToArray());
-            Assert.True(sink.CanWrite);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<EncoderFallbackException>(() => Copy(content, sink, asynchronous, CancellationToken.None));
+            context.Calls.ShouldBe(1);
+            sink.ToArray().ShouldBe(expected);
+            sink.CanWrite.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("utf-16")]
-    [InlineData("utf-16le")]
-    [InlineData("utf-16be")]
-    [InlineData("iso-8859-1")]
+    [TestCase("utf-16")]
+    [TestCase("utf-16le")]
+    [TestCase("utf-16be")]
+    [TestCase("iso-8859-1")]
     public async Task Write_failure_and_cancellation_leave_only_accepted_bytes_and_keep_destination_open(string charset)
     {
         string xml = "<r>" + new string('x', 3 * ChunkChars) + "</r>";
@@ -112,37 +106,37 @@ public sealed partial class XmlContentEncodingTests
             var context = new StringContext(xml);
             using var content = CreateContent(charset, context);
             using var preCanceled = new ProbeStream(asynchronous);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            await Should.ThrowAsync<OperationCanceledException>(() =>
                 Copy(content, preCanceled, asynchronous, new CancellationToken(canceled: true)));
-            Assert.Equal(0, context.Calls);
-            Assert.Equal(0, preCanceled.Writes);
-            Assert.True(preCanceled.CanWrite);
+            context.Calls.ShouldBe(0);
+            preCanceled.Writes.ShouldBe(0);
+            preCanceled.CanWrite.ShouldBeTrue();
 
             using var cancellation = new CancellationTokenSource();
             using var interrupted = new ProbeStream(asynchronous, cancelAfterWrite: cancellation);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            await Should.ThrowAsync<OperationCanceledException>(() =>
                 Copy(content, interrupted, asynchronous, cancellation.Token));
-            Assert.Equal(1, interrupted.Writes);
-            Assert.True(interrupted.CanWrite);
+            interrupted.Writes.ShouldBe(1);
+            interrupted.CanWrite.ShouldBeTrue();
             int accepted = charset switch
             {
                 "utf-16" => 2,
                 "iso-8859-1" => ChunkChars,
                 _ => 2 * ChunkChars,
             };
-            Assert.Equal(wire[..accepted], interrupted.ToArray());
+            interrupted.ToArray().ShouldBe(wire[..accepted]);
 
             using var failing = new ProbeStream(asynchronous, rejectWrite: 2);
-            var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<HttpRequestException>(() =>
                 Copy(content, failing, asynchronous, CancellationToken.None));
-            Assert.IsType<IOException>(error.InnerException);
-            Assert.Equal(2, failing.Writes);
-            Assert.Equal(wire[..accepted], failing.ToArray());
-            Assert.True(failing.CanWrite);
+            error.InnerException.ShouldBeOfType<IOException>();
+            failing.Writes.ShouldBe(2);
+            failing.ToArray().ShouldBe(wire[..accepted]);
+            failing.CanWrite.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Cancellation_reaches_a_suspended_destination_before_it_accepts_a_chunk()
     {
         var context = new StringContext("<r>" + new string('é', 3 * ChunkChars) + "</r>");
@@ -151,12 +145,12 @@ public sealed partial class XmlContentEncodingTests
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var sink = new ProbeStream(asynchronous: true, resume: resume.Task);
         Task pending = content.CopyToAsync(sink, cancellation.Token);
-        Assert.False(pending.IsCompleted);
+        pending.IsCompleted.ShouldBeFalse();
         cancellation.Cancel();
         resume.SetResult();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-        Assert.Equal(0, sink.Writes);
-        Assert.True(sink.CanWrite);
+        await Should.ThrowAsync<OperationCanceledException>(() => pending);
+        sink.Writes.ShouldBe(0);
+        sink.CanWrite.ShouldBeTrue();
     }
 
     private static byte[] ExpectedWire(string charset, string xml) => charset switch
@@ -204,13 +198,13 @@ public sealed partial class XmlContentEncodingTests
 
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            Assert.False(asynchronous);
+            asynchronous.ShouldBeFalse();
             Accept(buffer);
         }
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            Assert.True(asynchronous);
+            asynchronous.ShouldBeTrue();
             if (resume is null)
                 await Task.Yield();
             else
@@ -221,7 +215,7 @@ public sealed partial class XmlContentEncodingTests
 
         private void Accept(ReadOnlySpan<byte> buffer)
         {
-            Assert.InRange(buffer.Length, 1, 16 * 1024);
+            buffer.Length.ShouldBeInRange(1,16 * 1024);
             if (++Writes == rejectWrite)
                 throw new IOException("Destination rejected the write.");
             base.Write(buffer.ToArray(), 0, buffer.Length);
@@ -229,7 +223,7 @@ public sealed partial class XmlContentEncodingTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task M12_ExplicitUtf8Charset_MatchesRejectionAcrossFixedLengthAndChunked_ForAdditionalEncodingsProviderAndEbcdic()
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -237,7 +231,7 @@ public sealed partial class XmlContentEncodingTests
         byte[] iso88592 = Encoding.ASCII.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-2\"?><r/>");
         byte[] iso88591 = Encoding.ASCII.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>");
         byte[] ebcdic = Encoding.GetEncoding(37).GetBytes("<?xml version=\"1.0\" encoding=\"IBM037\"?><r/>");
-        Assert.Equal(0x4C, ebcdic[0]);
+        ebcdic[0].ShouldBe((byte)0x4C);
 
         var additionalOpts = new CoreXml.XmlSerializerOptions { AllowAdditionalEncodings = true };
         var providerAdditionalOpts = new CoreXml.XmlSerializerOptions
@@ -262,26 +256,26 @@ public sealed partial class XmlContentEncodingTests
         byte[] validUtf8 = "<?xml version=\"1.0\" encoding=\"utf-8\"?><r/>"u8.ToArray();
         using var fixedValid = new ByteArrayContent(validUtf8);
         fixedValid.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-        Assert.NotNull(await fixedValid.ReadFromXmlAsync<M12Root>(additionalOpts));
+        (await fixedValid.ReadFromXmlAsync<M12Root>(additionalOpts)).ShouldNotBeNull();
 
         using var chunkedValid = new ChunkedContent(validUtf8);
         chunkedValid.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-        Assert.NotNull(await chunkedValid.ReadFromXmlAsync<M12Root>(additionalOpts));
+        (await chunkedValid.ReadFromXmlAsync<M12Root>(additionalOpts)).ShouldNotBeNull();
     }
 
     private static async Task AssertMatchesFixedAndChunkedRejectionAsync(byte[] payload, CoreXml.XmlSerializerOptions options)
     {
         using var fixedContent = new ByteArrayContent(payload);
         fixedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-        Exception? fixedEx = await Record.ExceptionAsync(() => fixedContent.ReadFromXmlAsync<M12Root>(options));
+        Exception? fixedEx = await TestRecord.ExceptionAsync(() => fixedContent.ReadFromXmlAsync<M12Root>(options));
 
         using var chunkedContent = new ChunkedContent(payload);
         chunkedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-        Exception? chunkedEx = await Record.ExceptionAsync(() => chunkedContent.ReadFromXmlAsync<M12Root>(options));
+        Exception? chunkedEx = await TestRecord.ExceptionAsync(() => chunkedContent.ReadFromXmlAsync<M12Root>(options));
 
-        Assert.NotNull(fixedEx);
-        Assert.NotNull(chunkedEx);
-        Assert.Equal(chunkedEx.GetType(), fixedEx.GetType());
+        fixedEx.ShouldNotBeNull();
+        chunkedEx.ShouldNotBeNull();
+        fixedEx.GetType().ShouldBe(chunkedEx.GetType());
     }
 
     [CoreXml.Serialization.XmlRoot("r")]

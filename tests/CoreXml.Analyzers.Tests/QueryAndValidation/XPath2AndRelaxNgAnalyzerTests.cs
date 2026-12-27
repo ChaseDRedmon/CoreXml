@@ -1,7 +1,9 @@
 using CoreXml.Analyzers.QueryAndValidation;
 using CoreXml.CodeFixes.QueryAndValidation;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Analyzers.Tests.QueryAndValidation;
 
@@ -226,7 +228,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
         }
         """;
 
-    [Fact]
+    [Test]
     public async Task CompilationGating_WithoutXPath2OrRelaxNgReferences_EmitsNoDiagnostics()
     {
         const string source = """
@@ -245,7 +247,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<XPath2AndRelaxNgAnalyzer>(source, []);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7020_UncachedXPath2Compile_HoistsToStaticReadonlyField()
     {
         string source = $$"""
@@ -288,7 +290,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
             additionalReferences: s_xpathRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7020_ExtensionCallsAndDynamicCompileInsideLoops_ReportAndFix()
     {
         string source = $$"""
@@ -426,7 +428,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
             additionalReferences: s_xpathRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7021_TypedXPath2Evaluation_ReportsAndFixesSafely()
     {
         string boolSource = $$"""
@@ -531,7 +533,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
             additionalReferences: s_xpathRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7022_UnsafeRegexTimeoutAndUnjailedResolvers_ReportWarnings()
     {
         string source = $$"""
@@ -611,7 +613,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
             additionalReferences: s_xpathRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7023_RelaxNgAndNvdlResultChecksAndOptions_ReportAndFix()
     {
         string rngSource = $$"""
@@ -719,7 +721,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
             additionalReferences: s_xpathRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7024_CompileHoist_Utf8Bytes_And_ValidateAsync_ReportAndFix()
     {
         string compileSource = $$"""
@@ -873,7 +875,7 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
             additionalReferences: s_xpathRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task Round1Regressions_StaticExtMethod_UnsafeHoist_AndMemberAccessZeroCountFix()
     {
         string unsafeHoistAndStaticExt = $$"""
@@ -917,11 +919,11 @@ public sealed class XPath2AndRelaxNgAnalyzerTests
         System.Collections.Immutable.ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<XPath2AndRelaxNgAnalyzer>(
             unsafeHoistAndStaticExt,
             additionalReferences: s_xpathRefs);
-        Assert.Equal(6, diags.Length);
-        Assert.All(diags, static d =>
+        diags.Length.ShouldBe(6);
+        diags.ShouldAllMatch(static d =>
         {
-            Assert.True(d.Id is "CXML7020" or "CXML7024");
-            Assert.False(d.Properties.ContainsKey(XPath2AndRelaxNgAnalyzer.FixKindProperty));
+            (d.Id is "CXML7020" or "CXML7024").ShouldBeTrue();
+            d.Properties.ContainsKey(XPath2AndRelaxNgAnalyzer.FixKindProperty).ShouldBeFalse();
         });
 
         string zeroMemberSource = $$"""

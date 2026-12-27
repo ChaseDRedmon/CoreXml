@@ -1,22 +1,23 @@
 using System.Text;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlDeclarationDecoderTests
 {
-    [Theory]
-    [InlineData("utf-8", false)]
-    [InlineData("utf-8", true)]
-    [InlineData("utf-16le", false)]
-    [InlineData("utf-16le", true)]
-    [InlineData("utf-16be", false)]
-    [InlineData("utf-16be", true)]
-    [InlineData("windows-1252", false)]
-    [InlineData("windows-1252", true)]
-    [InlineData("iso-8859-1", false)]
-    [InlineData("iso-8859-1", true)]
+    [TestCase("utf-8",false)]
+    [TestCase("utf-8",true)]
+    [TestCase("utf-16le",false)]
+    [TestCase("utf-16le",true)]
+    [TestCase("utf-16be",false)]
+    [TestCase("utf-16be",true)]
+    [TestCase("windows-1252",false)]
+    [TestCase("windows-1252",true)]
+    [TestCase("iso-8859-1",false)]
+    [TestCase("iso-8859-1",true)]
     public async Task DeclarationPublishesOneCharacterBeforePayloadSelection(string name, bool asyncIO)
     {
         Encoding encoding = name switch
@@ -40,33 +41,31 @@ public sealed class XmlDeclarationDecoderTests
             using var source = new MemoryStream(bytes);
             using var decoder = new XmlStreamTextReader(source, strictUtf8Utf16: true,
                 allowLatin1AndWindows1252: true, byteBufferSize: size);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] chars = new char[32];
             foreach (char expected in prefix)
             {
                 Array.Fill(chars, '#');
                 int count = asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 30)) : decoder.Read(chars, 1, 30);
-                Assert.Equal(1, count);
-                Assert.Equal(expected, chars[1]);
-                Assert.Equal('#', chars[0]);
-                Assert.Equal('#', chars[2]);
+                count.ShouldBe(1);
+                chars[1].ShouldBe(expected);
+                chars[0].ShouldBe('#');
+                chars[2].ShouldBe('#');
             }
             decoder.CompleteEncoding(name);
-            Assert.Equal(encoding.WebName, decoder.EncodingName);
+            decoder.EncodingName.ShouldBe(encoding.WebName);
             var actual = new StringBuilder();
             int read;
             while ((read = asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 2)) : decoder.Read(chars, 1, 2)) != 0)
                 actual.Append(chars, 1, read);
-            Assert.Equal(payload, actual.ToString());
-            Assert.True(source.CanRead);
+            actual.ToString().ShouldBe(payload);
+            source.CanRead.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData(65001)]
-    [InlineData(1200)]
-    [InlineData(1201)]
+    [TestCase(65001)]
+    [TestCase(1200)]
+    [TestCase(1201)]
     public async Task PendingLowSurrogateSurvivesTheEncodingDecision(int codePage)
     {
         Encoding encoding = Encoding.GetEncoding(codePage);
@@ -76,23 +75,21 @@ public sealed class XmlDeclarationDecoderTests
         {
             using var source = new MemoryStream(bytes);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: size);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] one = new char[1];
             for (int i = 0; i < xml.Length; i++)
             {
-                Assert.Equal(1, await decoder.ReadAsync(one.AsMemory()));
-                Assert.Equal(xml[i], one[0]);
+                (await decoder.ReadAsync(one.AsMemory())).ShouldBe(1);
+                one[0].ShouldBe(xml[i]);
                 if (i == 1) decoder.CompleteEncoding(null);
             }
-            Assert.Equal(0, await decoder.ReadAsync(one.AsMemory()));
+            (await decoder.ReadAsync(one.AsMemory())).ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData(65001)]
-    [InlineData(1200)]
-    [InlineData(1201)]
+    [TestCase(65001)]
+    [TestCase(1200)]
+    [TestCase(1201)]
     public void TruncatedScalarAfterAsciiIsNeverReplacedOrLost(int codePage)
     {
         Encoding encoding = Encoding.GetEncoding(codePage);
@@ -101,25 +98,23 @@ public sealed class XmlDeclarationDecoderTests
         {
             using var source = new MemoryStream(bytes);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: size);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] chars = new char[16];
             foreach (char c in "<?xy")
             {
-                Assert.Equal(1, decoder.Read(chars, 0, chars.Length));
-                Assert.Equal(c, chars[0]);
+                decoder.Read(chars, 0, chars.Length).ShouldBe(1);
+                chars[0].ShouldBe(c);
             }
-            var error = Assert.Throws<ParserFailure>(() => decoder.Read(chars, 0, chars.Length));
-            Assert.Equal(ParserErrorCode.InvalidEncoding, error.Code);
-            Assert.IsType<DecoderFallbackException>(error.InnerException);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => _ = decoder.Read(chars, 0, chars.Length));
+            error.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
+            error.InnerException.ShouldBeOfType<DecoderFallbackException>();
         }
     }
-
-    [Theory]
-    [InlineData(1200, false)]
-    [InlineData(1200, true)]
-    [InlineData(1201, false)]
-    [InlineData(1201, true)]
+    [TestCase(1200,false)]
+    [TestCase(1200,true)]
+    [TestCase(1201,false)]
+    [TestCase(1201,true)]
     public async Task Utf16Prefix_ReadsOnlyThroughThePublishedScalar(int codePage, bool asyncIO)
     {
         Encoding encoding = Encoding.GetEncoding(codePage);
@@ -131,34 +126,32 @@ public sealed class XmlDeclarationDecoderTests
             byte[] marker = bom ? encoding.GetPreamble() : [];
             using var source = new SplitInput([.. marker, .. encoding.GetBytes(prefix + payload)]);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: 5);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] chars = ['#', '#', '#'];
             for (int i = 0; i < prefix.Length; i++)
             {
                 int count = asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 1)) : decoder.Read(chars, 1, 1);
-                Assert.Equal(1, count);
-                Assert.Equal(prefix[i], chars[1]);
-                Assert.Equal(Math.Max(4, marker.Length + 2L * (i + 1)), source.Position);
+                count.ShouldBe(1);
+                chars[1].ShouldBe(prefix[i]);
+                source.Position.ShouldBe(Math.Max(4, marker.Length + 2L * (i + 1)));
             }
             decoder.CompleteEncoding(label);
             foreach (char c in payload)
             {
                 int count = asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 1)) : decoder.Read(chars, 1, 1);
-                Assert.Equal(1, count);
-                Assert.Equal(c, chars[1]);
-                Assert.Equal('#', chars[0]);
-                Assert.Equal('#', chars[2]);
+                count.ShouldBe(1);
+                chars[1].ShouldBe(c);
+                chars[0].ShouldBe('#');
+                chars[2].ShouldBe('#');
             }
-            Assert.Equal(0, asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 1)) : decoder.Read(chars, 1, 1));
+            (asyncIO ? await decoder.ReadAsync(chars.AsMemory(1, 1)) : decoder.Read(chars, 1, 1)).ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData(1200, false)]
-    [InlineData(1200, true)]
-    [InlineData(1201, false)]
-    [InlineData(1201, true)]
+    [TestCase(1200,false)]
+    [TestCase(1200,true)]
+    [TestCase(1201,false)]
+    [TestCase(1201,true)]
     public async Task Utf16Prefix_PreservesSplitFallbackBytesAndIndex(int codePage, bool asyncIO)
     {
         var encoding = new UnicodeEncoding(codePage == 1201, byteOrderMark: true, throwOnInvalidBytes: true);
@@ -167,7 +160,7 @@ public sealed class XmlDeclarationDecoderTests
         foreach (byte[] tail in invalid)
         {
             char[] chars = new char[2];
-            var expected = Assert.Throws<DecoderFallbackException>(() =>
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() =>
             {
                 Decoder reference = encoding.GetDecoder();
                 for (int i = 0; i < tail.Length; i++)
@@ -177,21 +170,21 @@ public sealed class XmlDeclarationDecoderTests
 
             using var source = new SplitInput([.. encoding.GetPreamble(), .. encoding.GetBytes("<?x"), .. tail]);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: 5);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             foreach (char c in "<?x")
             {
                 int count = asyncIO ? await decoder.ReadAsync(chars.AsMemory()) : decoder.Read(chars, 0, chars.Length);
-                Assert.Equal(1, count);
-                Assert.Equal(c, chars[0]);
+                count.ShouldBe(1);
+                chars[0].ShouldBe(c);
             }
             var error = asyncIO
-                ? await Assert.ThrowsAsync<ParserFailure>(() => decoder.ReadAsync(chars.AsMemory()).AsTask())
-                : Assert.Throws<ParserFailure>(() => decoder.Read(chars, 0, chars.Length));
-            Assert.Equal(ParserErrorCode.InvalidEncoding, error.Code);
-            var actual = Assert.IsType<DecoderFallbackException>(error.InnerException);
-            Assert.Equal(expected.Index, actual.Index);
-            Assert.Equal(expected.BytesUnknown, actual.BytesUnknown);
+                ? await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(() => decoder.ReadAsync(chars.AsMemory()).AsTask())
+                : ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => _ = decoder.Read(chars, 0, chars.Length));
+            error.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
+            var actual = error.InnerException.ShouldBeOfType<DecoderFallbackException>();
+            actual.Index.ShouldBe(expected.Index);
+            actual.BytesUnknown.ShouldBe(expected.BytesUnknown);
         }
     }
 

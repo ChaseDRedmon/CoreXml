@@ -1,50 +1,49 @@
-using System;
 using System.Buffers;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class Utf8XmlLexicalTests
 {
-    [Fact]
+    [Test]
     public void Utf8EqualsUtf16_matches_ascii_bmp_astral_long_and_rejects_unpaired_surrogates()
     {
-        Assert.True(Utf8XmlPrimitives.Utf8EqualsUtf16([], ReadOnlySpan<char>.Empty));
-        Assert.True(FastXmlReader.IsName([], string.Empty));
-        Assert.True(Utf8XmlPrimitives.Utf8EqualsUtf16("item:name"u8, "item:name"));
-        Assert.False(Utf8XmlPrimitives.Utf8EqualsUtf16("item:name"u8, "item:namE"));
-        Assert.False(Utf8XmlPrimitives.Utf8EqualsUtf16("abc"u8, "abcd"));
-        Assert.False(Utf8XmlPrimitives.Utf8EqualsUtf16("abcd"u8, "abc"));
+        Utf8XmlPrimitives.Utf8EqualsUtf16([], ReadOnlySpan<char>.Empty).ShouldBeTrue();
+        FastXmlReader.IsName([], string.Empty).ShouldBeTrue();
+        Utf8XmlPrimitives.Utf8EqualsUtf16("item:name"u8, "item:name").ShouldBeTrue();
+        Utf8XmlPrimitives.Utf8EqualsUtf16("item:name"u8, "item:namE").ShouldBeFalse();
+        Utf8XmlPrimitives.Utf8EqualsUtf16("abc"u8, "abcd").ShouldBeFalse();
+        Utf8XmlPrimitives.Utf8EqualsUtf16("abcd"u8, "abc").ShouldBeFalse();
 
         const string bmp = "αβγ:δεζ";
         byte[] bmpUtf8 = Encoding.UTF8.GetBytes(bmp);
-        Assert.True(Utf8XmlPrimitives.Utf8EqualsUtf16(bmpUtf8, bmp));
-        Assert.True(FastXmlReader.IsName(bmpUtf8, bmp));
-        Assert.False(Utf8XmlPrimitives.Utf8EqualsUtf16(bmpUtf8, "αβγ:δεη"));
+        Utf8XmlPrimitives.Utf8EqualsUtf16(bmpUtf8, bmp).ShouldBeTrue();
+        FastXmlReader.IsName(bmpUtf8, bmp).ShouldBeTrue();
+        Utf8XmlPrimitives.Utf8EqualsUtf16(bmpUtf8, "αβγ:δεη").ShouldBeFalse();
 
         const string astral = "prefix_\U0001F600_end";
         byte[] astralUtf8 = Encoding.UTF8.GetBytes(astral);
-        Assert.True(Utf8XmlPrimitives.Utf8EqualsUtf16(astralUtf8, astral));
-        Assert.True(FastXmlReader.IsName(astralUtf8, astral));
+        Utf8XmlPrimitives.Utf8EqualsUtf16(astralUtf8, astral).ShouldBeTrue();
+        FastXmlReader.IsName(astralUtf8, astral).ShouldBeTrue();
 
         string longName = new('é', 200); // 400 UTF-8 bytes
         byte[] longUtf8 = Encoding.UTF8.GetBytes(longName);
-        Assert.True(Utf8XmlPrimitives.Utf8EqualsUtf16(longUtf8, longName));
-        Assert.False(Utf8XmlPrimitives.Utf8EqualsUtf16(longUtf8.AsSpan(0, longUtf8.Length - 1), longName));
+        Utf8XmlPrimitives.Utf8EqualsUtf16(longUtf8, longName).ShouldBeTrue();
+        Utf8XmlPrimitives.Utf8EqualsUtf16(longUtf8.AsSpan(0, longUtf8.Length - 1), longName).ShouldBeFalse();
 
         string unpaired = "a\uD800b";
-        Assert.False(Utf8XmlPrimitives.Utf8EqualsUtf16("a?b"u8, unpaired));
-        Assert.False(FastXmlReader.IsName([0x61, 0xED, 0xA0, 0x80, 0x62], unpaired));
+        Utf8XmlPrimitives.Utf8EqualsUtf16("a?b"u8, unpaired).ShouldBeFalse();
+        FastXmlReader.IsName([0x61, 0xED, 0xA0, 0x80, 0x62], unpaired).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void IndexOfNonXmlSpace_and_SkipXmlSpace_handle_all_lengths()
     {
-        Assert.Equal(-1, Utf8XmlLexical.IndexOfNonXmlSpace([]));
-        Assert.Equal(0, Utf8XmlLexical.SkipXmlSpace([]));
+        Utf8XmlLexical.IndexOfNonXmlSpace([]).ShouldBe(-1);
+        Utf8XmlLexical.SkipXmlSpace([]).ShouldBe(0);
 
         foreach (int len in new[] { 0, 1, 2, 3, 15, 16, 17, 64 })
         {
@@ -52,49 +51,47 @@ public sealed class Utf8XmlLexicalTests
             for (int i = 0; i < len; i++)
                 onlyWs[i] = (byte)(i % 4) switch { 0 => (byte)' ', 1 => (byte)'\t', 2 => (byte)'\r', _ => (byte)'\n' };
 
-            Assert.Equal(-1, Utf8XmlLexical.IndexOfNonXmlSpace(onlyWs));
-            Assert.Equal(len, Utf8XmlLexical.SkipXmlSpace(onlyWs));
+            Utf8XmlLexical.IndexOfNonXmlSpace(onlyWs).ShouldBe(-1);
+            Utf8XmlLexical.SkipXmlSpace(onlyWs).ShouldBe(len);
 
             byte[] withTail = new byte[len + 2];
             onlyWs.CopyTo(withTail, 0);
             withTail[len] = (byte)'a';
             withTail[len + 1] = (byte)' ';
-            Assert.Equal(len, Utf8XmlLexical.IndexOfNonXmlSpace(withTail));
-            Assert.Equal(len, Utf8XmlLexical.SkipXmlSpace(withTail));
+            Utf8XmlLexical.IndexOfNonXmlSpace(withTail).ShouldBe(len);
+            Utf8XmlLexical.SkipXmlSpace(withTail).ShouldBe(len);
         }
     }
 
-    [Fact]
+    [Test]
     public void ScanAsciiQName_validates_qnames_and_declines_non_ascii_or_invalid_colons()
     {
-        Assert.Equal(4, Utf8XmlLexical.ScanAsciiQName("root>"u8, out int colon));
-        Assert.Equal(-1, colon);
+        Utf8XmlLexical.ScanAsciiQName("root>"u8, out int colon).ShouldBe(4);
+        colon.ShouldBe(-1);
 
-        Assert.Equal(13, Utf8XmlLexical.ScanAsciiQName("ns:item_1.2-x=1"u8, out colon));
-        Assert.Equal(2, colon);
+        Utf8XmlLexical.ScanAsciiQName("ns:item_1.2-x=1"u8, out colon).ShouldBe(13);
+        colon.ShouldBe(2);
 
-        Assert.Equal(3, Utf8XmlLexical.ScanAsciiQName("foo$bar"u8, out colon));
-        Assert.Equal(-1, colon);
+        Utf8XmlLexical.ScanAsciiQName("foo$bar"u8, out colon).ShouldBe(3);
+        colon.ShouldBe(-1);
 
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName([], out _));
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName("a:b:c>"u8, out _));
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName(":local>"u8, out _));
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName("pfx:>"u8, out _));
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName("pfx:"u8, out _));
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName("pfx:1bad>"u8, out _));
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName("café>"u8, out _));
-        Assert.Equal(-1, Utf8XmlLexical.ScanAsciiQName("1bad>"u8, out _));
+        Utf8XmlLexical.ScanAsciiQName([], out _).ShouldBe(-1);
+        Utf8XmlLexical.ScanAsciiQName("a:b:c>"u8, out _).ShouldBe(-1);
+        Utf8XmlLexical.ScanAsciiQName(":local>"u8, out _).ShouldBe(-1);
+        Utf8XmlLexical.ScanAsciiQName("pfx:>"u8, out _).ShouldBe(-1);
+        Utf8XmlLexical.ScanAsciiQName("pfx:"u8, out _).ShouldBe(-1);
+        Utf8XmlLexical.ScanAsciiQName("pfx:1bad>"u8, out _).ShouldBe(-1);
+        Utf8XmlLexical.ScanAsciiQName("café>"u8, out _).ShouldBe(-1);
+        Utf8XmlLexical.ScanAsciiQName("1bad>"u8, out _).ShouldBe(-1);
     }
 
-    [Fact]
+    [Test]
     public void Bloom_mask_matches_between_utf8_and_ascii_and_FastXmlReader_detects_duplicates_across_cap()
     {
         foreach (string name in new[] { "", "a", "id", "xmlns:xsi", "attr_001", "veryLongAttributeName_123456" })
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(name);
-            Assert.Equal(
-                Utf8XmlLexical.ComputeAttributeBloomMask(utf8),
-                Utf8XmlLexical.ComputeAsciiAttributeBloomMask(name.AsSpan()));
+            Utf8XmlLexical.ComputeAsciiAttributeBloomMask(name.AsSpan()).ShouldBe(                Utf8XmlLexical.ComputeAttributeBloomMask(utf8));
         }
 
         // Verify duplicate detection below, at, and above PairwiseDuplicateCap (32), including bloom collision.
@@ -107,7 +104,7 @@ public sealed class Utf8XmlLexicalTests
 
             var uniqueReader = new FastXmlReader(Encoding.UTF8.GetBytes(unique.ToString()));
             _ = uniqueReader.SkipRootOpenTag();
-            Assert.False(uniqueReader.StructuralError);
+            uniqueReader.StructuralError.ShouldBeFalse();
 
             var dup = new StringBuilder("<r");
             for (int i = 0; i < count - 1; i++)
@@ -116,24 +113,22 @@ public sealed class Utf8XmlLexicalTests
 
             var dupReader = new FastXmlReader(Encoding.UTF8.GetBytes(dup.ToString()));
             _ = dupReader.SkipRootOpenTag();
-            Assert.True(dupReader.StructuralError);
+            dupReader.StructuralError.ShouldBeTrue();
         }
 
         // Guaranteed Bloom-mask collision: length 4 names sharing bytes [0], [2], [3] (ignoring [1]).
-        Assert.Equal(
-            Utf8XmlLexical.ComputeAttributeBloomMask("abcd"u8),
-            Utf8XmlLexical.ComputeAttributeBloomMask("axcd"u8));
+        Utf8XmlLexical.ComputeAttributeBloomMask("axcd"u8).ShouldBe(            Utf8XmlLexical.ComputeAttributeBloomMask("abcd"u8));
 
         var collisionUnique = new FastXmlReader("<r abcd=\"1\" axcd=\"2\"/>"u8);
         _ = collisionUnique.SkipRootOpenTag();
-        Assert.False(collisionUnique.StructuralError);
+        collisionUnique.StructuralError.ShouldBeFalse();
 
         var collisionDup = new FastXmlReader("<r abcd=\"1\" axcd=\"2\" abcd=\"3\"/>"u8);
         _ = collisionDup.SkipRootOpenTag();
-        Assert.True(collisionDup.StructuralError);
+        collisionDup.StructuralError.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlReader_ascii_start_element_fast_path_preserves_limits_streaming_and_xml11()
     {
         // MaxNameLength enforcement
@@ -149,7 +144,7 @@ public sealed class Utf8XmlLexicalTests
             threw = ex.Message.Contains("name", StringComparison.OrdinalIgnoreCase) ||
                     ex.Message.Contains("length", StringComparison.OrdinalIgnoreCase);
         }
-        Assert.True(threw);
+        threw.ShouldBeTrue();
 
         // Multi-segment chunk split mid-element-name
         byte[] splitBytes = "<ns:element attr=\"1\"></ns:element>"u8.ToArray();
@@ -157,32 +152,32 @@ public sealed class Utf8XmlLexicalTests
         var seg2 = seg1.Append(splitBytes.AsMemory(6));
         var seq = new ReadOnlySequence<byte>(seg1, 0, seg2, seg2.Memory.Length);
         var multi = new Utf8XmlReader(seq, isFinalBlock: true);
-        Assert.True(multi.Read());
-        Assert.Equal(XmlTokenType.StartElement, multi.TokenType);
-        Assert.True(multi.HasNameSequence);
-        Assert.Equal("ns:element", Encoding.UTF8.GetString(multi.NameSequence.ToArray()));
-        Assert.True(multi.Read());
-        Assert.Equal(XmlTokenType.Attribute, multi.TokenType);
-        Assert.True(multi.NameSpan.SequenceEqual("attr"u8));
+        multi.Read().ShouldBeTrue();
+        multi.TokenType.ShouldBe(XmlTokenType.StartElement);
+        multi.HasNameSequence.ShouldBeTrue();
+        Encoding.UTF8.GetString(multi.NameSequence.ToArray()).ShouldBe("ns:element");
+        multi.Read().ShouldBeTrue();
+        multi.TokenType.ShouldBe(XmlTokenType.Attribute);
+        multi.NameSpan.SequenceEqual("attr"u8).ShouldBeTrue();
 
         // XML 1.1 NEL (0xC2 0x85) whitespace directly after element name
         byte[] xml11 = [.. "<?xml version=\"1.1\"?><r"u8, 0xC2, 0x85, .. "a=\"1\"/>"u8];
         var reader11 = new Utf8XmlReader(xml11, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 }));
-        Assert.True(reader11.Read());
-        Assert.Equal(XmlTokenType.XmlDeclaration, reader11.TokenType);
-        Assert.True(reader11.Read());
-        Assert.Equal(XmlTokenType.StartElement, reader11.TokenType);
-        Assert.True(reader11.NameSpan.SequenceEqual("r"u8));
-        Assert.True(reader11.Read());
-        Assert.Equal(XmlTokenType.Attribute, reader11.TokenType);
-        Assert.True(reader11.NameSpan.SequenceEqual("a"u8));
+        reader11.Read().ShouldBeTrue();
+        reader11.TokenType.ShouldBe(XmlTokenType.XmlDeclaration);
+        reader11.Read().ShouldBeTrue();
+        reader11.TokenType.ShouldBe(XmlTokenType.StartElement);
+        reader11.NameSpan.SequenceEqual("r"u8).ShouldBeTrue();
+        reader11.Read().ShouldBeTrue();
+        reader11.TokenType.ShouldBe(XmlTokenType.Attribute);
+        reader11.NameSpan.SequenceEqual("a"u8).ShouldBeTrue();
 
         // Single-segment streaming truncation right after element name and right after '/'.
         var truncName = new Utf8XmlReader("<root"u8, isFinalBlock: false);
-        Assert.False(truncName.Read());
+        truncName.Read().ShouldBeFalse();
 
         var truncSlash = new Utf8XmlReader("<root/"u8, isFinalBlock: false);
-        Assert.False(truncSlash.Read());
+        truncSlash.Read().ShouldBeFalse();
     }
 
     private sealed class TestSegment : ReadOnlySequenceSegment<byte>

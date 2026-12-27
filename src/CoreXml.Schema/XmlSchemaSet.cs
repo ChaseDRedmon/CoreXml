@@ -124,7 +124,7 @@ public sealed class XmlSchemaSet
             {
                 // Still probe 1 byte in case a seekable stream reports stale Length or grows.
                 byte probeByte = 0;
-                Span<byte> probe = new Span<byte>(ref probeByte);
+                Span<byte> probe = new(ref probeByte);
                 int extra = utf8Schema.Read(probe);
                 if (extra == 0)
                     return [];
@@ -146,7 +146,7 @@ public sealed class XmlSchemaSet
 
                 // Check for any bytes beyond the originally reported Length.
                 byte tailProbeByte = 0;
-                Span<byte> tailProbe = new Span<byte>(ref tailProbeByte);
+                Span<byte> tailProbe = new(ref tailProbeByte);
                 if (utf8Schema.Read(tailProbe) == 0)
                     return exact;
                 if (totalRead >= effectiveMax)
@@ -159,7 +159,7 @@ public sealed class XmlSchemaSet
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Min(initialCap, effectiveMax));
         int total = 0;
         byte eofProbeByte = 0;
-        Span<byte> eofProbe = new Span<byte>(ref eofProbeByte);
+        Span<byte> eofProbe = new(ref eofProbeByte);
         try
         {
             while (true)
@@ -173,7 +173,7 @@ public sealed class XmlSchemaSet
 
                 if (total == rented.Length)
                 {
-                    int nextSize = (int)Math.Min((long)effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
+                    int nextSize = (int)Math.Min(effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);
@@ -209,11 +209,11 @@ public sealed class XmlSchemaSet
         if (startLen > effectiveMax)
             throw CreateLimitException(maxBytes, schemaLocation);
 
-        int initCap = (int)Math.Min((long)effectiveMax, Math.Max((long)startLen * 2, 4096L));
+        int initCap = (int)Math.Min(effectiveMax, Math.Max((long)startLen * 2, 4096L));
         byte[] rented = ArrayPool<byte>.Shared.Rent(initCap);
         int total = alreadyRead.Length;
         byte eofProbeByte = 0;
-        Span<byte> eofProbe = new Span<byte>(ref eofProbeByte);
+        Span<byte> eofProbe = new(ref eofProbeByte);
         try
         {
             alreadyRead.AsSpan().CopyTo(rented);
@@ -231,7 +231,7 @@ public sealed class XmlSchemaSet
 
                 if (total == rented.Length)
                 {
-                    int nextSize = (int)Math.Min((long)effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
+                    int nextSize = (int)Math.Min(effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);

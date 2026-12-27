@@ -87,7 +87,7 @@ public sealed class XmlSerializableConverterFactory : XmlConverterFactory
     }
 
     /// <summary>Creates a NativeAOT-safe factory that adapts only explicitly registered <see cref="IXmlSerializable"/> types.</summary>
-    public static XmlSerializableConverterFactory CreateAotSafe() => new(new Dictionary<Type, XmlConverter>());
+    public static XmlSerializableConverterFactory CreateAotSafe() => new([]);
 
     /// <summary>Creates an AOT-safe converter for <typeparamref name="T"/> using its public parameterless constructor.</summary>
     public static XmlSerializableConverter<T> CreateConverter<T>() where T : IXmlSerializable, new() =>

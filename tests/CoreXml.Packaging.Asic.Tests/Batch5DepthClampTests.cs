@@ -1,18 +1,19 @@
-using CoreXml.Packaging.Asic;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Packaging.Asic.Tests;
 
 public sealed class Batch5DepthClampTests
 {
-    [Fact]
+    [Test]
     public void Issue1278_AsicLimits_MaxXmlDepth_ClampsTo1024()
     {
         var ok = new AsicLimits { MaxXmlDepth = 1024 };
-        Assert.Equal(1024, ok.MaxXmlDepth);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = -1 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = int.MaxValue });
+        ok.MaxXmlDepth.ShouldBe(1024);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = -1 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new AsicLimits { MaxXmlDepth = int.MaxValue });
     }
 }

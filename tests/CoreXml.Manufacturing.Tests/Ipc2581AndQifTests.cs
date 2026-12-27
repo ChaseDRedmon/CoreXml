@@ -1,6 +1,7 @@
 using System.Text;
-using CoreXml.Manufacturing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Manufacturing.Tests;
 
@@ -29,7 +30,7 @@ public sealed class Ipc2581AndQifTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Ipc2581Reader_parses_rev_b_and_rev_c_with_extension_skip_and_tiny_trickle_reads()
     {
         const string revCXml = """
@@ -86,41 +87,41 @@ public sealed class Ipc2581AndQifTests
             OnDfxMeasurement = dfx.Add,
         });
 
-        Assert.Equal(Ipc2581Revision.RevC, summary.Revision);
-        Assert.Equal(bytes.Length, summary.TotalBytesRead);
-        Assert.Equal(2, summary.BomItemCount);
-        Assert.Equal(12.5m, summary.TotalBomQuantity);
-        Assert.Equal(3, summary.RefDesCount);
-        Assert.Equal(2, summary.StackupLayerCount);
-        Assert.Equal(0.035m, layers[0].Thickness);
-        Assert.Equal(1.20m, layers[1].Thickness);
-        Assert.Equal(1, summary.LogicalNetCount);
-        Assert.Equal(2, summary.PinRefCount);
-        Assert.Equal(2, summary.DfxMeasurementCount);
-        Assert.Equal(1, summary.DfxSeverityCounts["ERROR"]);
-        Assert.Equal(1, summary.DfxSeverityCounts["WARNING"]);
-        Assert.True(dfx[0].IsRevCEnhanced);
-        Assert.False(dfx[1].IsRevCEnhanced);
-        Assert.Equal(1, summary.RevCDfxEnhancedCount);
+        summary.Revision.ShouldBe(Ipc2581Revision.RevC);
+        summary.TotalBytesRead.ShouldBe(bytes.Length);
+        summary.BomItemCount.ShouldBe(2);
+        summary.TotalBomQuantity.ShouldBe(12.5m);
+        summary.RefDesCount.ShouldBe(3);
+        summary.StackupLayerCount.ShouldBe(2);
+        layers[0].Thickness.ShouldBe(0.035m);
+        layers[1].Thickness.ShouldBe(1.20m);
+        summary.LogicalNetCount.ShouldBe(1);
+        summary.PinRefCount.ShouldBe(2);
+        summary.DfxMeasurementCount.ShouldBe(2);
+        summary.DfxSeverityCounts["ERROR"].ShouldBe(1);
+        summary.DfxSeverityCounts["WARNING"].ShouldBe(1);
+        dfx[0].IsRevCEnhanced.ShouldBeTrue();
+        dfx[1].IsRevCEnhanced.ShouldBeFalse();
+        summary.RevCDfxEnhancedCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Ipc2581Reader_caps_severity_buckets_catches_bom_overflow_and_rejects_nesting()
     {
         // Aggregate decimal overflow reports NumericPrecisionExceeded (not InvalidXml)
         const string maxDec = "79228162514264337593543950335";
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes($"<IPC-2581 revision=\"B\"><Content><Bom><BomItem quantity=\"{maxDec}\"/><BomItem quantity=\"1\"/></Bom></Content></IPC-2581>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => Ipc2581Reader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
-            Assert.Null(ex.InnerException);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => Ipc2581Reader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.NumericPrecisionExceeded);
+            ex.InnerException.ShouldBeNull();
         }
 
         // Nested <BomItem> rejected
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<IPC-2581 revision=\"B\"><Content><Bom><BomItem quantity=\"1\"><BomItem quantity=\"2\"/></BomItem></Bom></Content></IPC-2581>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => Ipc2581Reader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.InvalidXml, ex.FailureKind);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => Ipc2581Reader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.InvalidXml);
         }
 
         // >64 distinct severities capped with OTHER bucket (bounded heap)
@@ -131,42 +132,42 @@ public sealed class Ipc2581AndQifTests
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(sb.ToString())))
         {
             Ipc2581Summary sum = Ipc2581Reader.Read(ms);
-            Assert.Equal(80, sum.DfxMeasurementCount);
-            Assert.Equal(65, sum.DfxSeverityCounts.Count);
-            Assert.Equal(16, sum.DfxSeverityCounts["OTHER"]);
+            sum.DfxMeasurementCount.ShouldBe(80);
+            sum.DfxSeverityCounts.Count.ShouldBe(65);
+            sum.DfxSeverityCounts["OTHER"].ShouldBe(16);
         }
     }
 
-    [Fact]
+    [Test]
     public void Ipc2581Reader_rejects_duplicate_sections_missing_required_attrs_dtd_and_leaks_no_xml()
     {
         const string secret = "ITAR_SECRET_BOARD_SPEC_771";
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes($"<IPC-2581 revision=\"B\"><Content><Bom/><Bom>{secret}</Bom></Content></IPC-2581>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => Ipc2581Reader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.DuplicateElement, ex.FailureKind);
-            Assert.DoesNotContain(secret, ex.Message, StringComparison.Ordinal);
-            Assert.Null(ex.InnerException);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => Ipc2581Reader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.DuplicateElement);
+            ex.Message.ShouldNotContain(secret,Shouldly.Case.Sensitive);
+            ex.InnerException.ShouldBeNull();
         }
 
         // Self-closing BomItem missing required quantity
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<IPC-2581 revision=\"B\"><Content><Bom><BomItem OEMDesignNumberRef=\"X\"/></Bom></Content></IPC-2581>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => Ipc2581Reader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.MissingRequiredContent, ex.FailureKind);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => Ipc2581Reader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.MissingRequiredContent);
         }
 
         // DTD/XXE refused
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<!DOCTYPE IPC-2581 [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><IPC-2581 revision=\"C\"/>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => Ipc2581Reader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.DtdProhibited, ex.FailureKind);
-            Assert.DoesNotContain("/etc/passwd", ex.Message, StringComparison.Ordinal);
-            Assert.Null(ex.InnerException);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => Ipc2581Reader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.DtdProhibited);
+            ex.Message.ShouldNotContain("/etc/passwd",Shouldly.Case.Sensitive);
+            ex.InnerException.ShouldBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void QifDocumentReader_parses_qif_3_0_and_enforces_exact_decimals_and_privacy_safe_errors()
     {
         const string qifXml = """
@@ -216,82 +217,82 @@ public sealed class Ipc2581AndQifTests
         using var trickle = new TrickleStream(Encoding.UTF8.GetBytes(qifXml), maxChunkSize: 5);
         QifDocumentSummary summary = QifDocumentReader.Read(trickle, new QifDocumentOptions { OnCharacteristic = seen.Add });
 
-        Assert.Equal("3.0.0", summary.Version);
-        Assert.Equal("550e8400-e29b-41d4-a716-446655440000", summary.QpId);
-        Assert.Equal("SyntheticCMM", summary.Header!.Application);
-        Assert.Single(summary.Units);
-        Assert.Equal("mm", summary.Units[0].UnitName);
-        Assert.Equal(3, summary.CharacteristicCount);
-        Assert.Equal(1, summary.PassCount);
-        Assert.Equal(1, summary.FailCount);
-        Assert.Equal(10.123456789012345678m, seen[0].NominalValue);
-        Assert.Equal(10.123456789012345679m, seen[1].MeasuredValue);
+        summary.Version.ShouldBe("3.0.0");
+        summary.QpId.ShouldBe("550e8400-e29b-41d4-a716-446655440000");
+        summary.Header!.Application.ShouldBe("SyntheticCMM");
+        summary.Units.ShouldHaveSingleItem();
+        summary.Units[0].UnitName.ShouldBe("mm");
+        summary.CharacteristicCount.ShouldBe(3);
+        summary.PassCount.ShouldBe(1);
+        summary.FailCount.ShouldBe(1);
+        seen[0].NominalValue.ShouldBe(10.123456789012345678m);
+        seen[1].MeasuredValue.ShouldBe(10.123456789012345679m);
 
         // >28-digit decimal refused instead of silent rounding!
         const string overPrecision = "1.12345678901234567890123456789";
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes($"<QIFDocument versionQIF=\"3.0.0\"><Characteristics><CharacteristicNominal id=\"c1\"><TargetValue>{overPrecision}</TargetValue></CharacteristicNominal></Characteristics></QIFDocument>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
-            Assert.DoesNotContain(overPrecision, ex.Message, StringComparison.Ordinal);
-            Assert.Null(ex.InnerException);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.NumericPrecisionExceeded);
+            ex.Message.ShouldNotContain(overPrecision,Shouldly.Case.Sensitive);
+            ex.InnerException.ShouldBeNull();
         }
 
         // Empty self-closing <TargetValue/>, <Factor/>, and <QPId/> rejected on EndElement!
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><QPId/></QIFDocument>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.InvalidValue, ex.FailureKind);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.InvalidValue);
         }
 
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><FileUnits><PrimaryUnits><UnitName>mm</UnitName><Factor/></PrimaryUnits></FileUnits></QIFDocument>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.NumericPrecisionExceeded);
         }
 
         // Nested characteristic rejected & nested <Value> inside <TargetValue> cannot bypass TargetValue validation
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Characteristics><CharacteristicNominals><CharacteristicNominal id=\"c1\"><CharacteristicNominal id=\"c2\"/></CharacteristicNominal></CharacteristicNominals></Characteristics></QIFDocument>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.InvalidXml, ex.FailureKind);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.InvalidXml);
         }
 
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Characteristics><CharacteristicNominals><CharacteristicNominal id=\"c1\"><TargetValue><Value>2</Value></TargetValue></CharacteristicNominal></CharacteristicNominals></Characteristics></QIFDocument>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.NumericPrecisionExceeded);
         }
 
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Characteristics><CharacteristicNominal id=\"c1\"><TargetValue/></CharacteristicNominal></Characteristics></QIFDocument>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.NumericPrecisionExceeded, ex.FailureKind);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.NumericPrecisionExceeded);
         }
 
         // DTD/XXE refused
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<!DOCTYPE QIFDocument SYSTEM \"https://evil.example.invalid/qif.dtd\"><QIFDocument versionQIF=\"3.0.0\"/>")))
         {
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.DtdProhibited, ex.FailureKind);
-            Assert.DoesNotContain("evil.example", ex.Message, StringComparison.Ordinal);
-            Assert.Null(ex.InnerException);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.DtdProhibited);
+            ex.Message.ShouldNotContain("evil.example",Shouldly.Case.Sensitive);
+            ex.InnerException.ShouldBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void QifDocumentReader_header_date_uses_strict_xsd_parsing_and_preserves_offset()
     {
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Header><Date>2025-07-01T14:30:00.1234567+02:00</Date></Header></QIFDocument>")))
         {
             QifDocumentSummary sum = QifDocumentReader.Read(ms);
-            Assert.Equal(new DateTimeOffset(2025, 7, 1, 14, 30, 0, TimeSpan.FromHours(2)).AddTicks(1234567), sum.Header!.CreationDate);
+            sum.Header!.CreationDate.ShouldBe(new DateTimeOffset(2025, 7, 1, 14, 30, 0, TimeSpan.FromHours(2)).AddTicks(1234567));
         }
 
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<QIFDocument versionQIF=\"3.0.0\"><Header><Date> \t2025-07-01T12:30:00Z\r\n </Date></Header></QIFDocument>")))
         {
             QifDocumentSummary sum = QifDocumentReader.Read(ms);
-            Assert.Equal(new DateTimeOffset(2025, 7, 1, 12, 30, 0, TimeSpan.Zero), sum.Header!.CreationDate);
+            sum.Header!.CreationDate.ShouldBe(new DateTimeOffset(2025, 7, 1, 12, 30, 0, TimeSpan.Zero));
         }
 
         foreach (string bad in new[]
@@ -310,9 +311,9 @@ public sealed class Ipc2581AndQifTests
         })
         {
             using var ms = new MemoryStream(Encoding.UTF8.GetBytes($"<QIFDocument versionQIF=\"3.0.0\"><Header><Date>{bad}</Date></Header></QIFDocument>"));
-            ManufacturingException ex = Assert.Throws<ManufacturingException>(() => QifDocumentReader.Read(ms));
-            Assert.Equal(ManufacturingFailureKind.InvalidValue, ex.FailureKind);
-            Assert.Equal("MFG_QIF_INVALID_DATE", ex.FailureCode);
+            ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => QifDocumentReader.Read(ms));
+            ex.FailureKind.ShouldBe(ManufacturingFailureKind.InvalidValue);
+            ex.FailureCode.ShouldBe("MFG_QIF_INVALID_DATE");
         }
     }
 }

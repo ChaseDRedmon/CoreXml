@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Collections.Frozen;
 using System.Text;
 using System.Text.Unicode;
 using CoreXml.Schema;
@@ -811,7 +810,7 @@ public static class Iso20022EnvelopeReader
         private readonly bool _treatDuplicateDocumentAsInjection;
 
         private readonly Utf8XmlNamespaceResolver _nsResolver = new();
-        private readonly List<ElementFrame> _stack = new(16);
+        private readonly List<ElementFrame> _stack = [with(16)];
         private readonly ArrayBufferWriter<byte> _pendingPrefixBytes = new(32);
         private readonly ArrayBufferWriter<byte> _pendingLocalBytes = new(32);
         private byte[]? _unknownNameArena;

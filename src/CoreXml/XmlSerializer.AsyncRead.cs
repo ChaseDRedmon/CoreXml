@@ -45,7 +45,9 @@ public static partial class XmlSerializer
             CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace) { }
         if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
+#pragma warning disable IDE0042 // Preserves WarningConsumerBindingTests route-42 token shape
         var value = await ReadAsyncScalar(reader, type, options, cancellationToken).ConfigureAwait(false);
+#pragma warning restore IDE0042
         // Match ReadElementContentAsString: advance past the element before conversion,
         // but do not scan the rest of the document until the scalar has parsed.
         bool more = await ReadNode().ConfigureAwait(false);

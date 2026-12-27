@@ -1,19 +1,18 @@
 using System.Runtime.CompilerServices;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class WriterPrimaryFailureTests
 {
-    [Theory]
-    [InlineData(0)] [InlineData(1)] [InlineData(2)]
-    [InlineData(3)] [InlineData(4)] [InlineData(5)]
+    [TestCase(0)] [TestCase(1)] [TestCase(2)]
+    [TestCase(3)] [TestCase(4)] [TestCase(5)]
     public void Stream_routes_preserve_primary_and_normal_cleanup_failures(int route)
     {
         foreach (bool failOperation in new[] { false, true })
@@ -26,36 +25,34 @@ public sealed class WriterPrimaryFailureTests
             var info = new XmlTypeInfo<Payload>("r", null, []);
             var context = new Context(options);
             using var sink = new Sink(cleanup, secondary);
-            var observed = Xunit.Record.Exception(() => Write(route, sink, options, info, context));
+            var observed = TestRecord.Exception(() => Write(route, sink, options, info, context));
             // A physical write can fail inside WriteString before the converter throws.
-            if (cleanup == 1) Assert.Same(secondary, observed);
+            if (cleanup == 1) observed.ShouldBeSameAs(secondary);
             else if (failOperation)
             {
-                Assert.Same(primary, observed);
-                Assert.Contains(nameof(ThrowPrimary), observed!.StackTrace);
+                observed.ShouldBeSameAs(primary);
+                observed!.StackTrace!.ShouldContain(nameof(ThrowPrimary),Shouldly.Case.Sensitive);
             }
-            else if (cleanup != 0) Assert.Same(secondary, observed);
+            else if (cleanup != 0) observed.ShouldBeSameAs(secondary);
             else
             {
-                Assert.Null(observed);
+                observed.ShouldBeNull();
                 string root = route is 2 or 3 ? "r" : "Payload";
-                Assert.Equal(Encoding.UTF8.GetBytes($"<{root}>value</{root}>"), sink.ToArray());
+                sink.ToArray().ShouldBe(Encoding.UTF8.GetBytes($"<{root}>value</{root}>"));
             }
-            Assert.Equal(1, converter.Writes);
-            Assert.True(options.IsReadOnly);
-            Assert.Equal(0, context.Resolutions);
-            Assert.True(sink.CanWrite); Assert.False(sink.Disposed);
-            Assert.Equal(cleanup == 0 ? 0 : 1, sink.Failures);
-            Assert.Equal(cleanup == 1 ? 1 : 3, sink.Writes); // Single-span <root>, value, </root>.
-            Assert.Equal(cleanup == 1 ? 0 : 1, sink.Flushes);
+            converter.Writes.ShouldBe(1);
+            options.IsReadOnly.ShouldBeTrue();
+            context.Resolutions.ShouldBe(0);
+            sink.CanWrite.ShouldBeTrue(); sink.Disposed.ShouldBeFalse();
+            sink.Failures.ShouldBe(cleanup == 0 ? 0 : 1);
+            sink.Writes.ShouldBe(cleanup == 1 ? 1 : 3); // Single-span <root>, value, </root>.
+            sink.Flushes.ShouldBe(cleanup == 1 ? 0 : 1);
             string selectedRoot = route is 2 or 3 ? "r" : "Payload";
-            Assert.Equal(cleanup == 1 ? "" : $"<{selectedRoot}>value</{selectedRoot}>", Encoding.UTF8.GetString(sink.ToArray()));
+            Encoding.UTF8.GetString(sink.ToArray()).ShouldBe(cleanup == 1 ? "" : $"<{selectedRoot}>value</{selectedRoot}>");
         }
     }
-
-    [Theory]
-    [InlineData("getter")] [InlineData("callback")]
-    [InlineData("characters")] [InlineData("depth")]
+    [TestCase("getter")] [TestCase("callback")]
+    [TestCase("characters")] [TestCase("depth")]
     public void Other_primary_failures_are_not_replaced_by_cleanup(string scenario)
     {
         foreach (int cleanup in new[] { 1, 2 })
@@ -71,31 +68,31 @@ public sealed class WriterPrimaryFailureTests
                     return string.Equals(scenario, "characters", StringComparison.Ordinal) ? "\ud800" : "value";
                 }, null)], "", string.Equals(scenario, "callback", StringComparison.Ordinal) ? _ => ThrowPrimary(primary) : null, null, null, null);
             using var sink = new Sink(cleanup, secondary);
-            var observed = Xunit.Record.Exception(() => S.Serialize(sink, new Payload(), options, info));
+            var observed = TestRecord.Exception(() => S.Serialize(sink, new Payload(), options, info));
             bool earlyTransport = cleanup == 1 && (scenario is "getter" or "characters");
-            if (earlyTransport) Assert.Same(secondary, observed);
+            if (earlyTransport) observed.ShouldBeSameAs(secondary);
             else if (scenario is "getter" or "callback")
             {
-                Assert.Same(primary, observed);
-                Assert.Contains(nameof(ThrowPrimary), observed!.StackTrace);
+                observed.ShouldBeSameAs(primary);
+                observed!.StackTrace!.ShouldContain(nameof(ThrowPrimary),Shouldly.Case.Sensitive);
             }
-            else if (string.Equals(scenario, "characters", StringComparison.Ordinal)) Assert.IsType<ArgumentException>(observed);
-            else Assert.IsType<XmlProcessingException>(observed);
+            else if (string.Equals(scenario, "characters", StringComparison.Ordinal)) observed.ShouldBeOfType<ArgumentException>();
+            else observed.ShouldBeOfType<XmlProcessingException>();
             bool terminalCharacters = string.Equals(scenario, "characters", StringComparison.Ordinal) && cleanup == 2;
-            Assert.Equal(terminalCharacters ? 0 : 1, sink.Failures);
-            Assert.Equal(earlyTransport || cleanup == 1 || terminalCharacters ? 0 : 1, sink.Flushes);
-            Assert.Equal(cleanup == 1 ? 1 : scenario is "callback" or "depth" ? 1 : string.Equals(scenario, "characters", StringComparison.Ordinal) ? 4 : 5, sink.Writes);
-            Assert.Equal(cleanup == 1 ? "" : scenario switch
+            sink.Failures.ShouldBe(terminalCharacters ? 0 : 1);
+            sink.Flushes.ShouldBe(earlyTransport || cleanup == 1 || terminalCharacters ? 0 : 1);
+            sink.Writes.ShouldBe(cleanup == 1 ? 1 : scenario is "callback" or "depth" ? 1 : string.Equals(scenario, "characters", StringComparison.Ordinal) ? 4 : 5);
+            Encoding.UTF8.GetString(sink.ToArray()).ShouldBe(cleanup == 1 ? "" : scenario switch
             {
                 "callback" or "depth" => "<r />",
                 "characters" => "<r><first>ok</first>",
                 _ => "<r><first>ok</first></r>"
-            }, Encoding.UTF8.GetString(sink.ToArray()));
-            Assert.False(sink.Disposed); Assert.True(sink.CanWrite);
+            });
+            sink.Disposed.ShouldBeFalse(); sink.CanWrite.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public void Owned_string_and_byte_facades_complete_output_or_preserve_primary()
     {
         foreach (int route in Enumerable.Range(0, 6))
@@ -108,18 +105,18 @@ public sealed class WriterPrimaryFailureTests
             var info = new XmlTypeInfo<Payload>("r", null, []);
             var context = new Context(options);
             string? output = null;
-            var observed = Xunit.Record.Exception(() => output = bytes
+            var observed = TestRecord.Exception(() => output = bytes
                 ? Encoding.UTF8.GetString(Bytes(route, options, info, context))
                 : Text(route, options, info, context));
-            if (fail) Assert.Same(primary, observed);
+            if (fail) observed.ShouldBeSameAs(primary);
             else
             {
-                Assert.Null(observed);
+                observed.ShouldBeNull();
                 string root = route is 2 or 3 ? "r" : "Payload";
-                Assert.Equal($"<{root}>value</{root}>", output);
+                output.ShouldBe($"<{root}>value</{root}>");
             }
-            Assert.Equal(1, converter.Writes);
-            Assert.True(options.IsReadOnly); Assert.Equal(0, context.Resolutions);
+            converter.Writes.ShouldBe(1);
+            options.IsReadOnly.ShouldBeTrue(); context.Resolutions.ShouldBe(0);
         }
     }
 

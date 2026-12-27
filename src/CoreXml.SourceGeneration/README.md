@@ -1,6 +1,6 @@
 # CoreXml.SourceGeneration
 
-Roslyn incremental source generator for `CoreXml` (`DevelopmentDependency=true`, zero runtime dependencies). Generates compile-time `XmlSerializerContext` metadata, direct UTF-8 writers/readers, `DataContract` support, polymorphism, unions, and NativeAOT-ready contracts without runtime reflection or dynamic code generation for both `net10.0` and `net11.0` consumer targets.
+Roslyn incremental source generator for `CoreXml` (`DevelopmentDependency=true`, zero runtime dependencies). Generates compile-time `XmlSerializerContext` metadata, direct UTF-8 writers/readers (with per-model `[MethodImpl(NoInlining)]` read frames in multi-model contexts), full Tier-1 fast-path parity for `DataContract`, polymorphism (including C# 15 `closed` hierarchies), C#/F# unions, choices, zero-boxing `struct`/`record struct`/tuple DTOs, inline dictionaries, extended & `.NET 11` scalars, `[Flags]`/wide enums, sets/frozen/immutable collections & nullable items, and NativeAOT-ready contracts without runtime reflection or dynamic code generation for both `net10.0` and `net11.0` consumer targets.
 
 ## Usage
 

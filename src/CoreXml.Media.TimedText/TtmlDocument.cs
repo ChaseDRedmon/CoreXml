@@ -859,7 +859,7 @@ public sealed class TtmlDocument
                                 AddSplitSpaceTokens(refs, attrBag.StyleIds.AsSpan());
                             if (attrBag.TtsStyles is { Count: > 0 })
                             {
-                                props ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                                props ??= [with(StringComparer.Ordinal)];
                                 foreach ((string k, string v) in attrBag.TtsStyles)
                                     props[k] = v;
                             }
@@ -1143,7 +1143,7 @@ public sealed class TtmlDocument
                 {
                     if (refStyle.Count > 0)
                     {
-                        merged ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                        merged ??= [with(StringComparer.Ordinal)];
                         foreach ((string k, string v) in refStyle)
                             merged[k] = v;
                     }
@@ -1155,7 +1155,7 @@ public sealed class TtmlDocument
             }
             if (region.Properties.Count > 0)
             {
-                merged ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                merged ??= [with(StringComparer.Ordinal)];
                 foreach ((string k, string v) in region.Properties)
                     merged[k] = v;
             }
@@ -1192,7 +1192,7 @@ public sealed class TtmlDocument
                 IReadOnlyDictionary<string, string> parent = ResolveStyleChain(style.ReferencedStyleIds[i], depth + 1, visiting, ref state);
                 if (parent.Count > 0)
                 {
-                    merged ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                    merged ??= [with(StringComparer.Ordinal)];
                     foreach ((string k, string v) in parent)
                         merged[k] = v;
                 }
@@ -1200,7 +1200,7 @@ public sealed class TtmlDocument
 
             if (style.Properties.Count > 0)
             {
-                merged ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                merged ??= [with(StringComparer.Ordinal)];
                 foreach ((string k, string v) in style.Properties)
                     merged[k] = v;
             }
@@ -1255,7 +1255,7 @@ public sealed class TtmlDocument
                 {
                     if (refStyle.Count > 0)
                     {
-                        merged ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                        merged ??= [with(StringComparer.Ordinal)];
                         foreach ((string k, string v) in refStyle)
                             merged[k] = v;
                     }
@@ -1269,7 +1269,7 @@ public sealed class TtmlDocument
 
         if (hasInline)
         {
-            merged ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            merged ??= [with(StringComparer.Ordinal)];
             foreach ((string k, string v) in inlineStyles!)
                 merged[k] = v;
         }
@@ -1722,7 +1722,7 @@ public sealed class TtmlDocument
 
         public void AddTtsStyle(string name, string value)
         {
-            TtsStyles ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            TtsStyles ??= [with(StringComparer.Ordinal)];
             TtsStyles[name] = value;
         }
     }

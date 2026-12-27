@@ -3,7 +3,9 @@
 
 using System.Text;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -40,15 +42,13 @@ public sealed class ChargedNumberTests
         }
         input.MoveToContent();
         input.ReadStartElement("r");
-        Assert.True(input.IsStartElement("n"));
+        input.IsStartElement("n").ShouldBeTrue();
         return input;
     }
-
-    [Theory]
-    [InlineData("text")]
-    [InlineData("binary")]
-    [InlineData("wrapped")]
-    [InlineData("dom")]
+    [TestCase("text")]
+    [TestCase("binary")]
+    [TestCase("wrapped")]
+    [TestCase("dom")]
     public void Numeric_content_matches_xml_convert_and_leaves_the_sibling_untouched(string transport)
     {
         var reader = new XmlDictionaryCoreXmlReader();
@@ -73,45 +73,41 @@ public sealed class ChargedNumberTests
                 using var source = Part(value, transport);
                 reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = Math.Max(1, text.Length) });
                 T expected = default, actual = default;
-                Exception expectedError = Record.Exception(() => { expected = convert(text); });
-                Exception actualError = Record.Exception(() => { actual = read(); });
-                Assert.Equal(expectedError?.GetType(), actualError?.GetType());
+                Exception expectedError = TestRecord.Exception(() => { expected = convert(text); });
+                Exception actualError = TestRecord.Exception(() => { actual = read(); });
+                (actualError?.GetType()).ShouldBe(expectedError?.GetType());
                 if (expectedError is null)
                 {
-                    Assert.Equal(expected, actual);
+                    actual.ShouldBe(expected);
                     if (actual is decimal result && expected is decimal baseline)
-                        Assert.Equal(decimal.GetBits(baseline), decimal.GetBits(result));
+                        decimal.GetBits(result).ShouldBe(decimal.GetBits(baseline));
                 }
-                Assert.True(reader.EOF);
-                Assert.Null(reader.GetAttribute("secret"));
-                Assert.True(source.IsStartElement("sibling"));
-                Assert.Equal("unread", source.GetAttribute("secret"));
+                reader.EOF.ShouldBeTrue();
+                reader.GetAttribute("secret").ShouldBeNull();
+                source.IsStartElement("sibling").ShouldBeTrue();
+                source.GetAttribute("secret").ShouldBe("unread");
                 reader.Detach();
             }
         }
     }
-
-    [Theory]
-    [InlineData("0001", 3)]
-    [InlineData("0<!--ignored-->001", 3)]
-    [InlineData("00<![CDATA[01]]>", 3)]
-    [InlineData(" -1 ", 3)]
-    [InlineData("&#49;2", 1)]
+    [TestCase("0001",3)]
+    [TestCase("0<!--ignored-->001",3)]
+    [TestCase("00<![CDATA[01]]>",3)]
+    [TestCase(" -1 ",3)]
+    [TestCase("&#49;2",1)]
     public void Entire_lexical_form_counts_even_when_the_number_would_fit(string text, int max)
     {
         using var raw = Part(text, "text");
         var reader = new XmlDictionaryCoreXmlReader();
         reader.Reset(raw, new XmlSerializerOptions { MaxCharactersInDocument = max });
-        Assert.Throws<XmlException>(() => reader.ReadElementContentAsInt());
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.Null(reader.GetAttribute("secret"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.ReadElementContentAsInt());
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.GetAttribute("secret").ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData(63)]
-    [InlineData(64)]
-    [InlineData(65)]
-    [InlineData(129)]
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(65)]
+    [TestCase(129)]
     public void Overflow_storage_still_enforces_the_binding_and_document_budgets(int size)
     {
         var reader = new XmlDictionaryCoreXmlReader();
@@ -124,20 +120,18 @@ public sealed class ChargedNumberTests
             reader.Reset(input, new XmlSerializerOptions { MaxCharactersInDocument = document });
             if (binding == size && document == size)
             {
-                Assert.Equal(5m, reader.ReadElementContentAsDecimal());
-                Assert.True(reader.EOF);
+                reader.ReadElementContentAsDecimal().ShouldBe(5m);
+                reader.EOF.ShouldBeTrue();
             }
             else
             {
-                Assert.Throws<XmlException>(() => reader.ReadElementContentAsDecimal());
-                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+                ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.ReadElementContentAsDecimal());
+                reader.ReadState.ShouldBe(CoreXmlReadState.Error);
             }
         }
     }
-
-    [Theory]
-    [InlineData(318)]
-    [InlineData(319)]
+    [TestCase(318)]
+    [TestCase(319)]
     public void Streamed_nodes_and_long_zero_padding_share_a_single_budget(int limit)
     {
         byte[] data = Encoding.UTF8.GetBytes("<n>" + new string('0', 317) + "23</n>");
@@ -148,17 +142,17 @@ public sealed class ChargedNumberTests
         reader.Reset(input, new XmlSerializerOptions { MaxCharactersInDocument = limit });
         if (limit == 319)
         {
-            Assert.Equal(23L, reader.ReadElementContentAsLong());
-            Assert.True(reader.EOF);
+            reader.ReadElementContentAsLong().ShouldBe(23L);
+            reader.EOF.ShouldBeTrue();
         }
         else
         {
-            Assert.Throws<XmlException>(() => reader.ReadElementContentAsLong());
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.ReadElementContentAsLong());
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
     }
 
-    [Fact]
+    [Test]
     public void Consecutive_scopes_charge_attributes_and_numbers_once()
     {
         const string xml = "<r><a x='val'>0001</a><b>+2</b><c>-3.00</c></r>";
@@ -168,22 +162,22 @@ public sealed class ChargedNumberTests
             using var input = XmlDictionaryReader.CreateTextReader(Encoding.UTF8.GetBytes(xml), XmlDictionaryReaderQuotas.Max);
             input.MoveToContent();
             reader.Reset(input, new XmlSerializerOptions { MaxCharactersInDocument = limit });
-            Assert.True(reader.Read());
-            Assert.Equal(1, reader.ReadElementContentAsInt());
-            Assert.Equal(2L, reader.ReadElementContentAsLong());
+            reader.Read().ShouldBeTrue();
+            reader.ReadElementContentAsInt().ShouldBe(1);
+            reader.ReadElementContentAsLong().ShouldBe(2L);
             if (limit == 14)
             {
-                Assert.Equal(-3.00m, reader.ReadElementContentAsDecimal());
-                Assert.False(reader.Read());
+                reader.ReadElementContentAsDecimal().ShouldBe(-3.00m);
+                reader.Read().ShouldBeFalse();
             }
             else
             {
-                Assert.Throws<XmlException>(() => reader.ReadElementContentAsDecimal());
+                ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.ReadElementContentAsDecimal());
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Native_binary_numbers_retain_dictionary_lexical_conversion()
     {
         using var stream = new MemoryStream();
@@ -205,21 +199,19 @@ public sealed class ChargedNumberTests
         input.MoveToContent();
         var reader = new XmlDictionaryCoreXmlReader();
         reader.Reset(input, new XmlSerializerOptions());
-        Assert.True(reader.Read());
-        Assert.Equal(-42, reader.ReadElementContentAsInt());
-        Assert.Equal(long.MaxValue, reader.ReadElementContentAsLong());
-        Assert.Equal(3.450m, reader.ReadElementContentAsDecimal());
-        Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue();
+        reader.ReadElementContentAsInt().ShouldBe(-42);
+        reader.ReadElementContentAsLong().ShouldBe(long.MaxValue);
+        reader.ReadElementContentAsDecimal().ShouldBe(3.450m);
+        reader.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("1<child/>2")]
-    [InlineData("<child/>42")]
+    [TestCase("1<child/>2")]
+    [TestCase("<child/>42")]
     public void Nested_elements_cannot_be_hidden_in_a_number(string value)
     {
         using var input = Part(value, "text");
         var reader = new XmlDictionaryCoreXmlReader();
         reader.Reset(input, new XmlSerializerOptions());
-        Assert.Throws<XmlException>(() => reader.ReadElementContentAsLong());
+        ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.ReadElementContentAsLong());
     }
 }

@@ -1,13 +1,12 @@
 using CoreXml.Analyzers.Core;
 using CoreXml.CodeFixes.Core;
-using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Core;
 
 public sealed class CoreAttributesAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task STX1005_DetectsAndFixesLegacySerializationAttributes()
     {
         const string Source = """
@@ -62,7 +61,7 @@ public sealed class CoreAttributesAnalyzerTests
             Source, FixedAll, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1005_DoesNotFlagUnusedLegacyModel()
     {
         const string Source = """
@@ -79,7 +78,7 @@ public sealed class CoreAttributesAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreAttributesAnalyzer>(Source, []);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1006_DetectsInvalidNCName_DuplicateXmlText_AndInvalidTypeAttributes()
     {
         const string Source = """
@@ -119,7 +118,7 @@ public sealed class CoreAttributesAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreAttributesAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1006_AllowsTypeLevelWhenWriting_EmptyXmlElement_AndChecksXmlArrayElementName()
     {
         const string Source = """
@@ -145,7 +144,7 @@ public sealed class CoreAttributesAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreAttributesAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1005_PreservesXmlArrayIsNullable_AndSynthesizesMissingXmlAttributeName()
     {
         const string Source = """
@@ -197,7 +196,7 @@ public sealed class CoreAttributesAnalyzerTests
             Source, FixedAll, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1005_RewritesXmlAnyElementWithPositionalOrNamedNameAndNamespace()
     {
         const string Source = """

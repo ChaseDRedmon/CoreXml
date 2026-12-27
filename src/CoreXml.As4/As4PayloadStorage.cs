@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Security.Cryptography;
 
 namespace CoreXml.As4;
@@ -170,7 +169,7 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         _limitKind = limitKind;
         _limitCode = limitCode;
         if (_inMemoryThreshold == 0)
-            SpillToDisk(ReadOnlySpan<byte>.Empty);
+            SpillToDisk([]);
         else
             _memory = new MemoryStream(Math.Min(_inMemoryThreshold, 4096));
     }

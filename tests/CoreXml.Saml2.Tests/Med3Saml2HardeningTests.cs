@@ -1,7 +1,8 @@
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Saml2;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Saml2.Tests;
 
@@ -38,7 +39,7 @@ public sealed class Med3Saml2HardeningTests
     // Issue #1306: Double UTF-8 BOM rejection, single UTF-8 BOM still succeeds
     // -----------------------------------------------------------------------
 
-    [Fact]
+    [Test]
     public void Issue1306_SingleUtf8Bom_Succeeds_AndDoubleUtf8Bom_IsRejectedAcrossAllSaml2EntryPoints()
     {
         byte[] assertionUtf8 = Encoding.UTF8.GetBytes(SampleAssertionXml);
@@ -47,45 +48,39 @@ public sealed class Med3Saml2HardeningTests
 
         // Single BOM succeeds across scanner, protocol serializer, entity metadata, and streaming bundle reader.
         Saml2Assertion parsedAssertion = Saml2ProtocolSerializer.ReadAssertion([.. Utf8Bom, .. assertionUtf8]);
-        Assert.Equal("_med3_a1", parsedAssertion.Id);
+        parsedAssertion.Id.ShouldBe("_med3_a1");
 
         Saml2EntityDescriptor parsedEntity = Saml2MetadataReader.ReadEntityDescriptor([.. Utf8Bom, .. entityUtf8]);
-        Assert.Equal("https://idp.example.invalid", parsedEntity.EntityId);
+        parsedEntity.EntityId.ShouldBe("https://idp.example.invalid");
 
         Saml2EntitiesDescriptor parsedEntities = Saml2MetadataReader.ReadEntitiesDescriptor([.. Utf8Bom, .. entitiesUtf8]);
-        Assert.Single(parsedEntities.Entities);
+        parsedEntities.Entities.ShouldHaveSingleItem();
 
         // Double BOM rejected fail-closed everywhere.
-        Saml2Exception exScanner = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception exScanner = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2XmlScanner.InspectWireSafety([.. DoubleUtf8Bom, .. assertionUtf8], Saml2Limits.Default));
-        Assert.Equal(Saml2FailureKind.InvalidInput, exScanner.FailureKind);
-        Assert.Equal("CXML_SAML2_MALFORMED_XML", exScanner.FailureCode);
+        exScanner.FailureKind.ShouldBe(Saml2FailureKind.InvalidInput);
+        exScanner.FailureCode.ShouldBe("CXML_SAML2_MALFORMED_XML");
 
-        Saml2Exception exParseDoc = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception exParseDoc = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2ProtocolSerializer.ParseStrictDocument([.. DoubleUtf8Bom, .. assertionUtf8], Saml2Limits.Default));
-        Assert.Equal(Saml2FailureKind.InvalidInput, exParseDoc.FailureKind);
-        Assert.Equal("CXML_SAML2_MALFORMED_XML", exParseDoc.FailureCode);
+        exParseDoc.FailureKind.ShouldBe(Saml2FailureKind.InvalidInput);
+        exParseDoc.FailureCode.ShouldBe("CXML_SAML2_MALFORMED_XML");
 
-        Saml2Exception exAssertion = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception exAssertion = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2ProtocolSerializer.ReadAssertion([.. DoubleUtf8Bom, .. assertionUtf8]));
-        Assert.Equal(Saml2FailureKind.InvalidInput, exAssertion.FailureKind);
+        exAssertion.FailureKind.ShouldBe(Saml2FailureKind.InvalidInput);
 
-        Saml2Exception exEntity = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception exEntity = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntityDescriptor([.. DoubleUtf8Bom, .. entityUtf8]));
-        Assert.Equal(Saml2FailureKind.InvalidInput, exEntity.FailureKind);
+        exEntity.FailureKind.ShouldBe(Saml2FailureKind.InvalidInput);
 
-        Saml2Exception exBundle = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception exBundle = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntitiesDescriptor([.. DoubleUtf8Bom, .. entitiesUtf8]));
-        Assert.Equal(Saml2FailureKind.InvalidInput, exBundle.FailureKind);
-        Assert.Equal("CXML_SAML2_MALFORMED_XML", exBundle.FailureCode);
+        exBundle.FailureKind.ShouldBe(Saml2FailureKind.InvalidInput);
+        exBundle.FailureCode.ShouldBe("CXML_SAML2_MALFORMED_XML");
     }
-
-    // -----------------------------------------------------------------------
-    // Issue #1312: SAML 2.0 Metadata duplicate singleton rejection
-    // -----------------------------------------------------------------------
-
-    [Theory]
-    [InlineData("""
+    [TestCase("""
         <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
           <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp1.example.invalid/sso"/>
         </md:IDPSSODescriptor>
@@ -93,7 +88,7 @@ public sealed class Med3Saml2HardeningTests
           <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp2.example.invalid/sso"/>
         </md:IDPSSODescriptor>
         """)]
-    [InlineData("""
+    [TestCase("""
         <md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
           <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp1.example.invalid/acs" index="0"/>
         </md:SPSSODescriptor>
@@ -101,7 +96,7 @@ public sealed class Med3Saml2HardeningTests
           <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp2.example.invalid/acs" index="1"/>
         </md:SPSSODescriptor>
         """)]
-    [InlineData("""
+    [TestCase("""
         <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
           <md:KeyDescriptor use="signing">
             <ds:KeyInfo><ds:KeyName>k1</ds:KeyName><ds:KeyName>k2</ds:KeyName></ds:KeyInfo>
@@ -109,7 +104,7 @@ public sealed class Med3Saml2HardeningTests
           <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example.invalid/sso"/>
         </md:IDPSSODescriptor>
         """)]
-    [InlineData("""
+    [TestCase("""
         <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
           <md:KeyDescriptor use="signing">
             <ds:KeyInfo><ds:KeyName>k1</ds:KeyName></ds:KeyInfo>
@@ -126,10 +121,10 @@ public sealed class Med3Saml2HardeningTests
             </md:EntityDescriptor>
             """;
 
-        Saml2Exception domEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception domEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(entityXml)));
-        Assert.Equal(Saml2FailureKind.AmbiguousTarget, domEx.FailureKind);
-        Assert.Equal("CXML_SAML2_AMBIGUOUS_ELEMENT", domEx.FailureCode);
+        domEx.FailureKind.ShouldBe(Saml2FailureKind.AmbiguousTarget);
+        domEx.FailureCode.ShouldBe("CXML_SAML2_AMBIGUOUS_ELEMENT");
 
         string bundleXml = $"""
             <md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_bundle_dup">
@@ -137,13 +132,13 @@ public sealed class Med3Saml2HardeningTests
             </md:EntitiesDescriptor>
             """;
 
-        Saml2Exception streamEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception streamEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntitiesDescriptor(Encoding.UTF8.GetBytes(bundleXml)));
-        Assert.Equal(Saml2FailureKind.AmbiguousTarget, streamEx.FailureKind);
-        Assert.Equal("CXML_SAML2_AMBIGUOUS_ELEMENT", streamEx.FailureCode);
+        streamEx.FailureKind.ShouldBe(Saml2FailureKind.AmbiguousTarget);
+        streamEx.FailureCode.ShouldBe("CXML_SAML2_AMBIGUOUS_ELEMENT");
     }
 
-    [Fact]
+    [Test]
     public void Issue1312_Metadata_AllowsSingleIdpAndSingleSpOnSameEntity()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert();
@@ -162,8 +157,8 @@ public sealed class Med3Saml2HardeningTests
             """;
 
         Saml2EntityDescriptor dom = Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(entityXml));
-        Assert.NotNull(dom.IdpSsoDescriptor);
-        Assert.NotNull(dom.SpSsoDescriptor);
+        dom.IdpSsoDescriptor.ShouldNotBeNull();
+        dom.SpSsoDescriptor.ShouldNotBeNull();
 
         string bundleXml = $"""
             <md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_bundle_dual">
@@ -171,30 +166,24 @@ public sealed class Med3Saml2HardeningTests
             </md:EntitiesDescriptor>
             """;
         Saml2EntitiesDescriptor stream = Saml2MetadataReader.ReadEntitiesDescriptor(Encoding.UTF8.GetBytes(bundleXml));
-        Assert.Single(stream.Entities);
-        Assert.NotNull(stream.Entities[0].IdpSsoDescriptor);
-        Assert.NotNull(stream.Entities[0].SpSsoDescriptor);
+        stream.Entities.ShouldHaveSingleItem();
+        stream.Entities[0].IdpSsoDescriptor.ShouldNotBeNull();
+        stream.Entities[0].SpSsoDescriptor.ShouldNotBeNull();
     }
-
-    // -----------------------------------------------------------------------
-    // Issue #1315: Canonical Base64 padding bits in SAML 2.0 bindings & metadata
-    // -----------------------------------------------------------------------
-
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AC==")]
-    [InlineData("AAB=")]
-    [InlineData("AAC=")]
-    [InlineData("AAD=")]
+    [TestCase("AB==")]
+    [TestCase("AC==")]
+    [TestCase("AAB=")]
+    [TestCase("AAC=")]
+    [TestCase("AAD=")]
     public void Issue1315_Saml2_Base64Decoders_RejectNonCanonicalPaddingBits(string nonCanonicalB64)
     {
-        Saml2Exception redirEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception redirEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2HttpRedirectBinding.DecodeStrictBase64(nonCanonicalB64, 1024));
-        Assert.Equal("CXML_SAML2_INVALID_BASE64", redirEx.FailureCode);
+        redirEx.FailureCode.ShouldBe("CXML_SAML2_INVALID_BASE64");
 
-        Saml2Exception postEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception postEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2HttpPostBinding.DecodeMessage(nonCanonicalB64));
-        Assert.Equal("CXML_SAML2_INVALID_BASE64", postEx.FailureCode);
+        postEx.FailureCode.ShouldBe("CXML_SAML2_INVALID_BASE64");
 
         string entityXml = $"""
             <md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="https://b64.example.invalid" ID="_b64_1">
@@ -207,37 +196,33 @@ public sealed class Med3Saml2HardeningTests
             </md:EntityDescriptor>
             """;
 
-        Saml2Exception domMetaEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception domMetaEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(entityXml)));
-        Assert.Equal("CXML_SAML2_INVALID_CERTIFICATE_BASE64", domMetaEx.FailureCode);
+        domMetaEx.FailureCode.ShouldBe("CXML_SAML2_INVALID_CERTIFICATE_BASE64");
 
         string bundleXml = $"""
             <md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_b64_bundle">
               {entityXml}
             </md:EntitiesDescriptor>
             """;
-        Saml2Exception streamMetaEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception streamMetaEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntitiesDescriptor(Encoding.UTF8.GetBytes(bundleXml)));
-        Assert.Equal("CXML_SAML2_INVALID_CERTIFICATE_BASE64", streamMetaEx.FailureCode);
+        streamMetaEx.FailureCode.ShouldBe("CXML_SAML2_INVALID_CERTIFICATE_BASE64");
     }
-
-    [Theory]
-    [InlineData("AA==", new byte[] { 0 })]
-    [InlineData("AQ==", new byte[] { 1 })]
-    [InlineData("AAA=", new byte[] { 0, 0 })]
-    [InlineData("AAE=", new byte[] { 0, 1 })]
+    [TestCase("AA==",new byte[] { 0 })]
+    [TestCase("AQ==",new byte[] { 1 })]
+    [TestCase("AAA=",new byte[] { 0, 0 })]
+    [TestCase("AAE=",new byte[] { 0, 1 })]
     public void Issue1315_Saml2_Base64Decoders_AcceptCanonicalPaddingBits(string canonicalB64, byte[] expected)
     {
-        Assert.Equal(expected, Saml2HttpRedirectBinding.DecodeStrictBase64(canonicalB64, 1024));
-        Assert.Equal(expected, Saml2HttpPostBinding.DecodeMessage(canonicalB64));
+        Saml2HttpRedirectBinding.DecodeStrictBase64(canonicalB64, 1024).ShouldBe(expected);
+        Saml2HttpPostBinding.DecodeMessage(canonicalB64).ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("A==")]
-    [InlineData("A=")]
-    [InlineData("AAAAA==")]
+    [TestCase("A==")]
+    [TestCase("A=")]
+    [TestCase("AAAAA==")]
     public void Issue1315_Saml2_HasCanonicalBase64Padding_RejectsShortOrMisalignedInputs(string malformedB64)
     {
-        Assert.False(Saml2HttpRedirectBinding.HasCanonicalBase64Padding(malformedB64.AsSpan()));
+        Saml2HttpRedirectBinding.HasCanonicalBase64Padding(malformedB64.AsSpan()).ShouldBeFalse();
     }
 }

@@ -1,16 +1,16 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlDeclarationCaptureTests
 {
-    [Theory]
-    [InlineData("utf-8")]
-    [InlineData("windows-1252")]
-    [InlineData("iso-8859-1")]
+    [TestCase("utf-8")]
+    [TestCase("windows-1252")]
+    [TestCase("iso-8859-1")]
     public async Task QuotedFieldsCanCrossCaptureBlocks(string encoding)
     {
         const string start = "version='1.0'\r\nencoding\t=";
@@ -20,59 +20,55 @@ public sealed class XmlDeclarationCaptureTests
             string fields = $"{start}{gap}\"{encoding}\" standalone = 'yes'";
             string declaration = $"<?xml {fields} \t\r\n?>";
             using var source = new MemoryStream(Encoding.ASCII.GetBytes(declaration + "<r/>"));
-            using var reader = new StandardXmlReader(source, strictUtf8Utf16: true, allowLatin1AndWindows1252: true,
+            using var reader = new Utf16ConformanceXmlReader(source, strictUtf8Utf16: true, allowLatin1AndWindows1252: true,
                 bufferSize: 7, byteBufferSize: 17);
-            Assert.True(await reader.ReadAsync());
-            Assert.Equal(declaration.Length, source.Position);
-            Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
-            Assert.Equal(fields.Replace("\r\n", "\n", StringComparison.Ordinal), reader.Value);
-            Assert.Equal("1.0", reader.GetAttribute("version"));
-            Assert.Equal("yes", reader.GetAttribute("standalone"));
-            Assert.True(reader.MoveToAttribute("encoding"));
-            Assert.Equal(2, reader.LineNumber);
-            Assert.Equal(1, reader.LinePosition);
-            Assert.Equal('"', reader.QuoteChar);
-            Assert.Equal(encoding, reader.Value);
-            Assert.True(reader.MoveToElement());
-            Assert.True(await reader.ReadAsync());
-            Assert.Equal("r", reader.Name);
-            Assert.False(await reader.ReadAsync());
+            (await reader.ReadAsync()).ShouldBeTrue();
+            source.Position.ShouldBe(declaration.Length);
+            reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
+            reader.Value.ShouldBe(fields.Replace("\r\n", "\n", StringComparison.Ordinal));
+            reader.GetAttribute("version").ShouldBe("1.0");
+            reader.GetAttribute("standalone").ShouldBe("yes");
+            reader.MoveToAttribute("encoding").ShouldBeTrue();
+            reader.LineNumber.ShouldBe(2);
+            reader.LinePosition.ShouldBe(1);
+            reader.QuoteChar.ShouldBe('"');
+            reader.Value.ShouldBe(encoding);
+            reader.MoveToElement().ShouldBeTrue();
+            (await reader.ReadAsync()).ShouldBeTrue();
+            reader.Name.ShouldBe("r");
+            (await reader.ReadAsync()).ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("version='1.0'")]
-    [InlineData("version=\"1.0\" encoding='UTF-8'")]
-    [InlineData("version='1.0' standalone='no'")]
+    [TestCase("version='1.0'")]
+    [TestCase("version=\"1.0\" encoding='UTF-8'")]
+    [TestCase("version='1.0' standalone='no'")]
     public void DeclarationAndDtdKeepTheirOwnText(string fields)
     {
         const string subset = "<!ELEMENT r EMPTY>";
         using var text = new StringReader($"<?xml {fields} \t?><!DOCTYPE r [{subset}]><r/>");
-        using var reader = new StandardXmlReader(text, allowDtd: true, bufferSize: 1);
-        Assert.True(reader.Read());
-        Assert.Equal(fields, reader.Value);
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
-        Assert.Equal(subset, reader.Value);
-        Assert.True(reader.Read());
-        Assert.Equal("r", reader.Name);
-        Assert.False(reader.Read());
+        using var reader = new Utf16ConformanceXmlReader(text, allowDtd: true, bufferSize: 1);
+        reader.Read().ShouldBeTrue();
+        reader.Value.ShouldBe(fields);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
+        reader.Value.ShouldBe(subset);
+        reader.Read().ShouldBeTrue();
+        reader.Name.ShouldBe("r");
+        reader.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("version=''")]
-    [InlineData("version='1.0' encoding=''")]
-    [InlineData("version='1.0' standalone='yes '")]
-    [InlineData("version='1.0' encoding='utf&amp;8'")]
-    [InlineData("version='1.0' encoding='utf\u0085-8'")]
+    [TestCase("version=''")]
+    [TestCase("version='1.0' encoding=''")]
+    [TestCase("version='1.0' standalone='yes '")]
+    [TestCase("version='1.0' encoding='utf&amp;8'")]
+    [TestCase("version='1.0' encoding='utf\u0085-8'")]
     public void InvalidFieldsNeverExposeAPartialDeclaration(string fields)
     {
         using var text = new StringReader($"<?xml {fields}?><r/>");
-        using var reader = new StandardXmlReader(text, bufferSize: 1);
-        var error = Assert.Throws<ParserFailure>(() => reader.Read());
-        Assert.Equal(ParserErrorCode.MalformedDocument, error.Code);
-        Assert.Null(reader.Standalone);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(reader.Read());
+        using var reader = new Utf16ConformanceXmlReader(text, bufferSize: 1);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
+        error.Code.ShouldBe(ParserErrorCode.MalformedDocument);
+        reader.Standalone.ShouldBeNull();
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.Read().ShouldBeFalse();
     }
 }

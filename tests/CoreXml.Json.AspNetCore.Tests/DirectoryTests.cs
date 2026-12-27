@@ -5,24 +5,21 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.Json;
-using CoreXml;
 using CoreXml.Healthcare.Contracts.Fhir;
-using CoreXml.Json;
-using CoreXml.Json.AspNetCore;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Json.AspNetCore.Tests;
 
 public sealed class DirectoryTests
 {
     private static readonly XmlJsonTranscoder s_map = XmlJsonTranscoder.ForFhirR4Directory();
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(975)]
-    [InlineData(1024)]
-    [InlineData(16384)]
+    [TestCase(0)]
+    [TestCase(975)]
+    [TestCase(1024)]
+    [TestCase(16384)]
     public async Task Primitive_attribute_value_survives_encoding_and_escaping(int padding)
     {
         string name = new string('x', padding) + "A&B<>\"\t\n\ré😀";
@@ -31,23 +28,21 @@ public sealed class DirectoryTests
         byte[] xml = Map(input, fromXml: false);
         XElement root = XElement.Parse(Encoding.UTF8.GetString(xml));
         XElement child = root.Elements().Single();
-        Assert.Equal(root.Name.Namespace + "name", child.Name);
-        Assert.Equal(name, child.Attribute("value")!.Value);
-        Assert.True(child.IsEmpty);
-        Assert.Equal(xml, await ThroughPipesAsync(s_map, input, fromXml: false, split: padding == 0));
+        child.Name.ShouldBe(root.Name.Namespace + "name");
+        child.Attribute("value")!.Value.ShouldBe(name);
+        child.IsEmpty.ShouldBeTrue();
+        (await ThroughPipesAsync(s_map, input, fromXml: false, split: padding == 0)).ShouldBe(xml);
 
         var exact = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxDocumentBytes = Math.Max(xml.Length, input.Length) });
         var sink = new ArrayBufferWriter<byte>();
         exact.JsonToXml(input, sink);
-        Assert.Equal(xml, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(xml);
     }
-
-    [Theory]
-    [InlineData(254)]
-    [InlineData(255)]
-    [InlineData(448)]
-    [InlineData(449)]
-    [InlineData(18000)]
+    [TestCase(254)]
+    [TestCase(255)]
+    [TestCase(448)]
+    [TestCase(449)]
+    [TestCase(18000)]
     public async Task Length_boundaries_reordered_resources_and_extension_URLs(int length)
     {
         string url = "urn:" + new string('a', length - 4);
@@ -57,17 +52,17 @@ public sealed class DirectoryTests
         byte[] xml = Map(input, fromXml: false);
         XElement root = XElement.Parse(Encoding.UTF8.GetString(xml));
         XElement[] extensions = root.Elements(root.Name.Namespace + "extension").ToArray();
-        Assert.Equal(2, extensions.Length);
-        Assert.Equal(url, extensions[0].Attribute("url")!.Value);
-        Assert.Equal("urn:1&b", extensions[1].Attribute("url")!.Value);
-        Assert.Equal("two", extensions[1].Attribute("id")!.Value);
-        Assert.Equal("false", extensions[1].Elements().Single().Attribute("value")!.Value);
-        Assert.Equal(xml, await ThroughPipesAsync(s_map, input, fromXml: false, split: length == 255));
+        extensions.Length.ShouldBe(2);
+        extensions[0].Attribute("url")!.Value.ShouldBe(url);
+        extensions[1].Attribute("url")!.Value.ShouldBe("urn:1&b");
+        extensions[1].Attribute("id")!.Value.ShouldBe("two");
+        extensions[1].Elements().Single().Attribute("value")!.Value.ShouldBe("false");
+        (await ThroughPipesAsync(s_map, input, fromXml: false, split: length == 255)).ShouldBe(xml);
         var limited = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxAttributes = 1 });
-        Assert.Throws<InvalidDataException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
     }
 
-    [Fact]
+    [Test]
     public void Token_storage_limits_include_decoded_names_and_container_framing()
     {
         byte[] input = """{"resourceType":"Organization","n\u0061me":"a"}"""u8.ToArray();
@@ -75,23 +70,23 @@ public sealed class DirectoryTests
         var exact = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = 43 });
         var sink = new ArrayBufferWriter<byte>();
         exact.JsonToXml(input, sink);
-        Assert.Equal(Map(input, fromXml: false), sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(Map(input, fromXml: false));
         var limited = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = 42 });
-        Assert.Throws<InvalidDataException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
-        Assert.Throws<InvalidDataException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => limited.JsonToXml(input, new ArrayBufferWriter<byte>()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() =>
             Map("""{"resourceType":"Organization","extension":[{"url":"urn:\u0000","valueString":"ok"}]}"""u8.ToArray(), fromXml: false));
     }
 
-    [Fact]
+    [Test]
     public void Primitive_element_enforces_depth_output_and_character_limits()
     {
         byte[] input = """{"resourceType":"Organization","name":"A&&&B"}"""u8.ToArray();
         byte[] expected = Map(input, fromXml: false);
-        Assert.True(expected.Length > input.Length);
+        (expected.Length > input.Length).ShouldBeTrue();
         var exact = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxDocumentBytes = expected.Length });
         var writer = new ArrayBufferWriter<byte>();
         exact.JsonToXml(input, writer);
-        Assert.Equal(expected, writer.WrittenSpan.ToArray());
+        writer.WrittenSpan.ToArray().ShouldBe(expected);
         foreach (XmlJsonTranscodeOptions options in new XmlJsonTranscodeOptions[]
         {
             new() { MaxDocumentBytes = expected.Length - 1 },
@@ -100,15 +95,13 @@ public sealed class DirectoryTests
         })
         {
             var map = XmlJsonTranscoder.ForFhirR4Directory(options);
-            Assert.Throws<InvalidDataException>(() => map.JsonToXml(input, new ArrayBufferWriter<byte>()));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => map.JsonToXml(input, new ArrayBufferWriter<byte>()));
         }
-        Assert.Throws<InvalidDataException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() =>
             Map("""{"resourceType":"Organization","name":"a\u0000b"}"""u8.ToArray(), fromXml: false));
     }
-
-    [Theory]
-    [InlineData(50)]
-    [InlineData(500)]
+    [TestCase(50)]
+    [TestCase(500)]
     public async Task Directory_pipeline_preserves_all_entries_and_nested_extensions(int size)
     {
         byte[] xml = XmlSerializer.SerializeToUtf8Bytes(FhirDirectoryFixtures.CreateDirectoryBundle(size), FhirDirectoryXmlContext.Default);
@@ -117,48 +110,47 @@ public sealed class DirectoryTests
         byte[] json = await ThroughPipesAsync(map, xml, fromXml: true);
         using var body = JsonDocument.Parse(json);
         JsonElement root = body.RootElement;
-        Assert.Equal("Bundle", root.GetProperty("resourceType").GetString());
+        root.GetProperty("resourceType").GetString().ShouldBe("Bundle");
         // Derive the fixture generation from the source XML, independently of the
         // bridge. The original workload counted every entry. The R4 workload
         // distinguishes Organization matches from included Endpoint records.
         XNamespace fhir = "http://hl7.org/fhir";
         bool search = XElement.Parse(Encoding.UTF8.GetString(xml)).Elements(fhir + "entry")
             .First().Element(fhir + "search") is not null;
-        Assert.Equal(search ? size / 2 : size, root.GetProperty("total").GetInt32());
+        root.GetProperty("total").GetInt32().ShouldBe(search ? size / 2 : size);
         JsonElement entries = root.GetProperty("entry");
-        Assert.Equal(size, entries.GetArrayLength());
+        entries.GetArrayLength().ShouldBe(size);
         JsonElement org = entries[0].GetProperty("resource");
-        Assert.Equal("Organization", org.GetProperty("resourceType").GetString());
-        Assert.Equal("Endpoint", entries[1].GetProperty("resource").GetProperty("resourceType").GetString());
-        Assert.Equal("Location", org.GetProperty("contained")[0].GetProperty("resourceType").GetString());
+        org.GetProperty("resourceType").GetString().ShouldBe("Organization");
+        entries[1].GetProperty("resource").GetProperty("resourceType").GetString().ShouldBe("Endpoint");
+        org.GetProperty("contained")[0].GetProperty("resourceType").GetString().ShouldBe("Location");
         JsonElement extension = org.GetProperty("extension")[0];
-        Assert.Equal(FhirNamespaces.SequoiaDomainsExt, extension.GetProperty("url").GetString());
+        extension.GetProperty("url").GetString().ShouldBe(FhirNamespaces.SequoiaDomainsExt);
         if (search)
         {
-            Assert.Equal("RCE", extension.GetProperty("valueCoding").GetProperty("code").GetString());
-            Assert.Equal(3, org.GetProperty("identifier").GetArrayLength());
-            Assert.False(org.GetProperty("meta").TryGetProperty("profile", out _));
-            Assert.Equal("2026-04-01T12:00:00Z", root.GetProperty("timestamp").GetString());
+            extension.GetProperty("valueCoding").GetProperty("code").GetString().ShouldBe("RCE");
+            org.GetProperty("identifier").GetArrayLength().ShouldBe(3);
+            org.GetProperty("meta").TryGetProperty("profile", out _).ShouldBeFalse();
+            root.GetProperty("timestamp").GetString().ShouldBe("2026-04-01T12:00:00Z");
             for (int i = 0; i < size; i++)
-                Assert.Equal((i & 1) == 0 ? "match" : "include",
-                    entries[i].GetProperty("search").GetProperty("mode").GetString());
+                entries[i].GetProperty("search").GetProperty("mode").GetString().ShouldBe((i & 1) == 0 ? "match" : "include");
         }
         else
         {
             CheckLegacyExtension(extension);
-            Assert.Equal(2, org.GetProperty("identifier").GetArrayLength());
-            Assert.Equal(JsonValueKind.Array, org.GetProperty("meta").GetProperty("profile").ValueKind);
+            org.GetProperty("identifier").GetArrayLength().ShouldBe(2);
+            org.GetProperty("meta").GetProperty("profile").ValueKind.ShouldBe(JsonValueKind.Array);
         }
         Equivalent(xml, await ThroughPipesAsync(map, json, fromXml: false));
     }
 
     private static void CheckLegacyExtension(JsonElement extension)
     {
-        Assert.Equal("RCE", extension.GetProperty("extension")[0].GetProperty("valueCode").GetString());
-        Assert.True(extension.GetProperty("extension")[1].GetProperty("valueBoolean").GetBoolean());
+        extension.GetProperty("extension")[0].GetProperty("valueCode").GetString().ShouldBe("RCE");
+        extension.GetProperty("extension")[1].GetProperty("valueBoolean").GetBoolean().ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Nested_extension_and_profile_array_survive_independently_of_search_fixtures()
     {
         byte[] xml = """
@@ -173,11 +165,11 @@ public sealed class DirectoryTests
         byte[] json = Map(xml, fromXml: true);
         using var doc = JsonDocument.Parse(json);
         CheckLegacyExtension(doc.RootElement.GetProperty("extension")[0]);
-        Assert.Equal("https://example.invalid/Organization", doc.RootElement.GetProperty("meta").GetProperty("profile")[0].GetString());
+        doc.RootElement.GetProperty("meta").GetProperty("profile")[0].GetString().ShouldBe("https://example.invalid/Organization");
         Equivalent(xml, Map(json, fromXml: false));
     }
 
-    [Fact]
+    [Test]
     public async Task Search_metadata_and_both_contact_shapes_survive_byte_splits()
     {
         byte[] xml = """
@@ -214,20 +206,20 @@ public sealed class DirectoryTests
         using var doc = JsonDocument.Parse(json);
         JsonElement entries = doc.RootElement.GetProperty("entry");
         JsonElement search = entries[0].GetProperty("search");
-        Assert.Equal("match", search.GetProperty("mode").GetString());
-        Assert.Equal("1.000", search.GetProperty("score").GetRawText());
-        Assert.Equal("include", entries[1].GetProperty("search").GetProperty("mode").GetString());
+        search.GetProperty("mode").GetString().ShouldBe("match");
+        search.GetProperty("score").GetRawText().ShouldBe("1.000");
+        entries[1].GetProperty("search").GetProperty("mode").GetString().ShouldBe("include");
         JsonElement contact = entries[0].GetProperty("resource").GetProperty("contact")[0];
-        Assert.Equal("Jo", contact.GetProperty("name").GetProperty("given")[1].GetString());
-        Assert.Equal("alex@example.invalid", contact.GetProperty("telecom")[1].GetProperty("value").GetString());
+        contact.GetProperty("name").GetProperty("given")[1].GetString().ShouldBe("Jo");
+        contact.GetProperty("telecom")[1].GetProperty("value").GetString().ShouldBe("alex@example.invalid");
         JsonElement endpoint = entries[1].GetProperty("resource");
-        Assert.Equal("help@example.invalid", endpoint.GetProperty("contact")[0].GetProperty("value").GetString());
-        Assert.Equal("2027-01-01", endpoint.GetProperty("period").GetProperty("end").GetString());
-        Assert.Equal("X-Example: synthetic", endpoint.GetProperty("header")[0].GetString());
+        endpoint.GetProperty("contact")[0].GetProperty("value").GetString().ShouldBe("help@example.invalid");
+        endpoint.GetProperty("period").GetProperty("end").GetString().ShouldBe("2027-01-01");
+        endpoint.GetProperty("header")[0].GetString().ShouldBe("X-Example: synthetic");
         Equivalent(xml, await ThroughPipesAsync(s_map, json, fromXml: false, split: true));
     }
 
-    [Fact]
+    [Test]
     public void Standalone_resources_round_trip_including_location_scale()
     {
         FhirOrganization org = FhirDirectoryFixtures.CreateOrganization(0);
@@ -240,12 +232,12 @@ public sealed class DirectoryTests
             byte[] xml = XmlSerializer.SerializeToUtf8Bytes(resource, FhirDirectoryXmlContext.Default);
             byte[] json = Map(xml, fromXml: true);
             using var doc = JsonDocument.Parse(json);
-            Assert.Equal(expected, doc.RootElement.GetProperty("resourceType").GetString());
+            doc.RootElement.GetProperty("resourceType").GetString().ShouldBe(expected);
             Equivalent(xml, Map(json, fromXml: false));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Primitive_companions_and_mixed_XHTML_survive_byte_splits()
     {
         byte[] xml = """
@@ -265,21 +257,21 @@ public sealed class DirectoryTests
         byte[] json = await ThroughPipesAsync(s_map, xml, fromXml: true, split: true);
         using var body = JsonDocument.Parse(json);
         JsonElement root = body.RootElement;
-        Assert.False(root.GetProperty("active").GetBoolean());
-        Assert.Equal("a", root.GetProperty("_active").GetProperty("id").GetString());
-        Assert.False(root.TryGetProperty("name", out _));
-        Assert.Equal("withheld", root.GetProperty("_name").GetProperty("extension")[0].GetProperty("valueString").GetString());
-        Assert.Equal("0123", root.GetProperty("identifier")[0].GetProperty("value").GetString());
-        Assert.Equal("""["First",null,"Final","After"]""", root.GetProperty("alias").GetRawText());
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("_alias")[0].ValueKind);
-        Assert.Equal("last", root.GetProperty("_alias")[2].GetProperty("id").GetString());
-        Assert.Equal(JsonValueKind.Null, root.GetProperty("_alias")[3].ValueKind);
-        Assert.Equal("-95.0000", root.GetProperty("contained")[0].GetProperty("position").GetProperty("longitude").GetRawText());
-        Assert.Equal("A & café 😀", XElement.Parse(root.GetProperty("text").GetProperty("div").GetString()!).Value);
+        root.GetProperty("active").GetBoolean().ShouldBeFalse();
+        root.GetProperty("_active").GetProperty("id").GetString().ShouldBe("a");
+        root.TryGetProperty("name", out _).ShouldBeFalse();
+        root.GetProperty("_name").GetProperty("extension")[0].GetProperty("valueString").GetString().ShouldBe("withheld");
+        root.GetProperty("identifier")[0].GetProperty("value").GetString().ShouldBe("0123");
+        root.GetProperty("alias").GetRawText().ShouldBe("""["First",null,"Final","After"]""");
+        root.GetProperty("_alias")[0].ValueKind.ShouldBe(JsonValueKind.Null);
+        root.GetProperty("_alias")[2].GetProperty("id").GetString().ShouldBe("last");
+        root.GetProperty("_alias")[3].ValueKind.ShouldBe(JsonValueKind.Null);
+        root.GetProperty("contained")[0].GetProperty("position").GetProperty("longitude").GetRawText().ShouldBe("-95.0000");
+        XElement.Parse(root.GetProperty("text").GetProperty("div").GetString()!).Value.ShouldBe("A & café 😀");
         Equivalent(xml, await ThroughPipesAsync(s_map, json, fromXml: false, split: true));
     }
 
-    [Fact]
+    [Test]
     public void Reordered_fields_and_escaped_keys_emit_XML_in_definition_order()
     {
         byte[] json = """
@@ -294,7 +286,7 @@ public sealed class DirectoryTests
             """u8.ToArray(), Map(json, fromXml: false));
     }
 
-    [Fact]
+    [Test]
     public async Task Large_entry_array_writes_before_EOF_and_rejects_a_late_header()
     {
         var map = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = 128 });
@@ -306,75 +298,69 @@ public sealed class DirectoryTests
         Task conversion = map.JsonToXmlAsync(source.Reader, sink.Writer, timeout.Token);
         await source.Writer.WriteAsync(prefix, timeout.Token);
         ReadResult first = await sink.Reader.ReadAsync(timeout.Token);
-        Assert.Contains("<entry>", Encoding.UTF8.GetString(first.Buffer), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(first.Buffer).ShouldContain("<entry>",Case.Sensitive);
         sink.Reader.AdvanceTo(first.Buffer.End);
-        Assert.False(conversion.IsCompleted);
+        conversion.IsCompleted.ShouldBeFalse();
         await source.Writer.WriteAsync("""],"total":2}"""u8.ToArray(), timeout.Token);
         await source.Writer.CompleteAsync();
-        await Assert.ThrowsAsync<InvalidDataException>(() => conversion);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => conversion);
         await source.Reader.CompleteAsync();
         await sink.Writer.CompleteAsync();
         await sink.Reader.CompleteAsync();
     }
-
-    [Theory]
-    [InlineData("""{"resourceType":"Organization","contact":[{"system":"email"}]}""")]
-    [InlineData("""{"resourceType":"Endpoint","contact":[{"name":{"text":"Alex"}}]}""")]
-    [InlineData("""{"resourceType":"Organization","contact":[{"name":{"given":"Alex"}}]}""")]
-    [InlineData("""{"resourceType":"Bundle","entry":[{"search":{"score":"1.000"}}]}""")]
-    [InlineData("""{"resourceType":"Bundle","entry":[{"search":[{"mode":"match"}]}]}""")]
-    [InlineData("""{"resourceType":"Organization","name":true}""")]
-    [InlineData("""{"resourceType":"Organization","active":"false"}""")]
-    [InlineData("""{"resourceType":"Organization","active":0}""")]
-    [InlineData("""{"resourceType":"Organization","alias":[],"_alias":[{"id":"needed"}]}""")]
-    [InlineData("""{"resourceType":"Organization","_alias":[],"alias":["needed"]}""")]
-    [InlineData("""{"resourceType":"Bundle","total":"1"}""")]
-    [InlineData("""{"resourceType":"Bundle","entry":[null]}""")]
-    [InlineData("""{"resourceType":"Patient","name":"A"}""")]
-    [InlineData("""{"resourceType":"Bundle","type":"searchset","entry":[]}""")]
-    [InlineData("""{"resourceType":"Bundle","total":-1}""")]
-    [InlineData("""{"resourceType":"Organization","_identifier":[]}""")]
-    [InlineData("""{"resourceType":"Organization","resourceType":"Organization","id":"x"}""")]
-    [InlineData("""{"resourceType":"Organization","id":"x","\u0069d":"y"}""")]
-    [InlineData("""{"resourceType":"Organization","active":"true"}""")]
-    [InlineData("""{"resourceType":"Organization","_active":{},"active":true}""")]
-    [InlineData("""{"resourceType":"Organization","alias":[null]}""")]
-    [InlineData("""{"resourceType":"Organization","alias":["a","b"],"_alias":[{"id":"a"}]}""")]
-    [InlineData("""{"resourceType":"Organization","name":null}""")]
-    [InlineData("""{"resourceType":"Organization","extension":[{"url":"urn:t","valueCode":"x","valueString":"y"}]}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><script/></div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","name":" \t\n"}""")]
-    [InlineData("""{"resourceType":"Organization","_name":{"id":" "},"name":"a"}""")]
-    [InlineData("""{"resourceType":"Organization","extension":[{"url":"\t","valueCode":"x"}]}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><p> </p></div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'/>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<?xml version='1.0'?><div xmlns='http://www.w3.org/1999/xhtml'>abc</div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<!--extra--><div xmlns='http://www.w3.org/1999/xhtml'>abc</div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'>abc</div><?extra a?>"}}""")]
+    [TestCase("""{"resourceType":"Organization","contact":[{"system":"email"}]}""")]
+    [TestCase("""{"resourceType":"Endpoint","contact":[{"name":{"text":"Alex"}}]}""")]
+    [TestCase("""{"resourceType":"Organization","contact":[{"name":{"given":"Alex"}}]}""")]
+    [TestCase("""{"resourceType":"Bundle","entry":[{"search":{"score":"1.000"}}]}""")]
+    [TestCase("""{"resourceType":"Bundle","entry":[{"search":[{"mode":"match"}]}]}""")]
+    [TestCase("""{"resourceType":"Organization","name":true}""")]
+    [TestCase("""{"resourceType":"Organization","active":"false"}""")]
+    [TestCase("""{"resourceType":"Organization","active":0}""")]
+    [TestCase("""{"resourceType":"Organization","alias":[],"_alias":[{"id":"needed"}]}""")]
+    [TestCase("""{"resourceType":"Organization","_alias":[],"alias":["needed"]}""")]
+    [TestCase("""{"resourceType":"Bundle","total":"1"}""")]
+    [TestCase("""{"resourceType":"Bundle","entry":[null]}""")]
+    [TestCase("""{"resourceType":"Patient","name":"A"}""")]
+    [TestCase("""{"resourceType":"Bundle","type":"searchset","entry":[]}""")]
+    [TestCase("""{"resourceType":"Bundle","total":-1}""")]
+    [TestCase("""{"resourceType":"Organization","_identifier":[]}""")]
+    [TestCase("""{"resourceType":"Organization","resourceType":"Organization","id":"x"}""")]
+    [TestCase("""{"resourceType":"Organization","id":"x","\u0069d":"y"}""")]
+    [TestCase("""{"resourceType":"Organization","active":"true"}""")]
+    [TestCase("""{"resourceType":"Organization","_active":{},"active":true}""")]
+    [TestCase("""{"resourceType":"Organization","alias":[null]}""")]
+    [TestCase("""{"resourceType":"Organization","alias":["a","b"],"_alias":[{"id":"a"}]}""")]
+    [TestCase("""{"resourceType":"Organization","name":null}""")]
+    [TestCase("""{"resourceType":"Organization","extension":[{"url":"urn:t","valueCode":"x","valueString":"y"}]}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><script/></div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","name":" \t\n"}""")]
+    [TestCase("""{"resourceType":"Organization","_name":{"id":" "},"name":"a"}""")]
+    [TestCase("""{"resourceType":"Organization","extension":[{"url":"\t","valueCode":"x"}]}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><p> </p></div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'/>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<?xml version='1.0'?><div xmlns='http://www.w3.org/1999/xhtml'>abc</div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<!--extra--><div xmlns='http://www.w3.org/1999/xhtml'>abc</div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'>abc</div><?extra a?>"}}""")]
     public void Rejects_ambiguous_or_unsupported_JSON(string value) =>
-        Assert.Throws<InvalidDataException>(() => Map(Encoding.UTF8.GetBytes(value), fromXml: false));
-
-    [Theory]
-    [InlineData("<Organization><name value='X'/></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><name xmlns='urn:other' value='X'/></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><active value='1'/></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><id/><name value='X'/></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><name value='X'/><id value='Y'/></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><extension><valueString value='A'/></extension></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><contained><Location><id value='x'/></Location><Endpoint><id value='y'/></Endpoint></contained></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div>Wrong namespace</div></text></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml' onclick='foo'>Unsafe</div></text></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><name value=' &#xA; '/></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><name id=' ' value='a'/></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><extension url=' '><valueCode value='a'/></extension></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'/></text></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'><p> </p></div></text></Organization>")]
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Map(Encoding.UTF8.GetBytes(value), fromXml: false));
+    [TestCase("<Organization><name value='X'/></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><name xmlns='urn:other' value='X'/></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><active value='1'/></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><id/><name value='X'/></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><name value='X'/><id value='Y'/></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><extension><valueString value='A'/></extension></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><contained><Location><id value='x'/></Location><Endpoint><id value='y'/></Endpoint></contained></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div>Wrong namespace</div></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml' onclick='foo'>Unsafe</div></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><name value=' &#xA; '/></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><name id=' ' value='a'/></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><extension url=' '><valueCode value='a'/></extension></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'/></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'><p> </p></div></text></Organization>")]
     public void Rejects_ambiguous_or_unsupported_XML(string value) =>
-        Assert.Throws<InvalidDataException>(() => Map(Encoding.UTF8.GetBytes(value), fromXml: true));
-
-    [Theory]
-    [InlineData(8192)]
-    [InlineData(1048576)]
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Map(Encoding.UTF8.GetBytes(value), fromXml: true));
+    [TestCase(8192)]
+    [TestCase(1048576)]
     public async Task Stream_adapters_preserve_data_and_ownership_under_concurrent_use(int window)
     {
         byte[] xml = XmlSerializer.SerializeToUtf8Bytes(FhirDirectoryFixtures.CreateDirectoryBundle(50), FhirDirectoryXmlContext.Default);
@@ -389,17 +375,17 @@ public sealed class DirectoryTests
             await using var json = new MemoryStream();
             await using var destination = new MemoryStream();
             await map.XmlToJsonAsync(source, json, timeout.Token);
-            Assert.True(source.CanRead);
-            Assert.True(json.CanWrite);
+            source.CanRead.ShouldBeTrue();
+            json.CanWrite.ShouldBeTrue();
             json.Position = 0;
             await map.JsonToXmlAsync(json, destination, timeout.Token);
-            Assert.True(json.CanRead);
-            Assert.True(destination.CanWrite);
+            json.CanRead.ShouldBeTrue();
+            destination.CanWrite.ShouldBeTrue();
             Equivalent(xml, destination.ToArray());
         }
     }
 
-    [Fact]
+    [Test]
     public void Shipping_assemblies_do_not_reference_models_or_document_trees()
     {
         // Inspect all IL type references, including those inside newobj instructions.
@@ -412,8 +398,8 @@ public sealed class DirectoryTests
             {
                 TypeReference type = md.GetTypeReference(handle);
                 string ns = md.GetString(type.Namespace);
-                Assert.False(ns is "System.Xml.Linq" or "System.Text.Json.Nodes" or "CoreXml.Healthcare.Contracts.Fhir");
-                Assert.False(md.GetString(type.Name) is "XmlDocument" or "JsonDocument" or "JsonElement" or "XPathDocument");
+                (ns is "System.Xml.Linq" or "System.Text.Json.Nodes" or "CoreXml.Healthcare.Contracts.Fhir").ShouldBeFalse();
+                (md.GetString(type.Name) is "XmlDocument" or "JsonDocument" or "JsonElement" or "XPathDocument").ShouldBeFalse();
             }
         }
     }
@@ -456,7 +442,7 @@ public sealed class DirectoryTests
         // lexical values, ignoring prefix choices, indentation and the prolog.
         XElement left = Normalize(XElement.Parse(Encoding.UTF8.GetString(expected)));
         XElement right = Normalize(XElement.Parse(Encoding.UTF8.GetString(actual)));
-        Assert.True(XNode.DeepEquals(left, right), "Directory round-trip changed an XML field.");
+        XNode.DeepEquals(left, right).ShouldBeTrue("Directory round-trip changed an XML field.");
 
         static XElement Normalize(XElement current) => new(current.Name,
             current.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal),

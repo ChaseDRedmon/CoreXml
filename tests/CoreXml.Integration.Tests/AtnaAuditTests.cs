@@ -1,14 +1,15 @@
 using System.Buffers;
 using System.Text;
-using CoreXml;
 using CoreXml.Healthcare.Contracts.Atna;
 using CoreXml.Healthcare.Contracts.Carequality;
 using CoreXml.Healthcare.Contracts.Tefca;
 using CoreXml.Serialization;
 using System.Xml.Linq;
-using Xunit;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Integration.Tests;
 
@@ -19,7 +20,7 @@ public sealed class AtnaAuditTests
         DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull,
     };
 
-    [Fact]
+    [Test]
     public void Iti55_38_39_80_and_SecurityAlert_round_trip_with_fast_path_and_bcl_parity()
     {
         SamlAssertion xua = CreateSyntheticXuaAssertion(AtnaNamespaces.SamlHomeCommunityIdUri);
@@ -41,40 +42,40 @@ public sealed class AtnaAuditTests
             ReplayKeyHashSha256: "ABCDEF0123456789",
             SignerThumbprintSha256: "9876543210FEDCBA"));
         VerifyDicomParity(alert, "ITI-40");
-        Assert.Equal(AtnaCodes.EventSecurityAlert, alert.EventIdentification.EventId.CsdCode);
-        Assert.Equal(AtnaCodes.OutcomeSeriousFailure, alert.EventIdentification.EventOutcomeIndicator);
+        alert.EventIdentification.EventId.CsdCode.ShouldBe(AtnaCodes.EventSecurityAlert);
+        alert.EventIdentification.EventOutcomeIndicator.ShouldBe(AtnaCodes.OutcomeSeriousFailure);
         string alertXml = StxSerializer.Serialize(alert, AtnaXmlContext.Default);
-        Assert.DoesNotContain("secret-phi", alertXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("synthetic-47", alertXml, StringComparison.Ordinal);
+        alertXml.ShouldNotContain("secret-phi",Case.Sensitive);
+        alertXml.ShouldNotContain("synthetic-47",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Iti40_Xua_mapper_supports_both_homeCommunityId_uris()
     {
         foreach (string hcidUri in new[] { AtnaNamespaces.SamlHomeCommunityIdUri, AtnaNamespaces.NhinHomeCommunityIdUri })
         {
             SamlAssertion xua = CreateSyntheticXuaAssertion(hcidUri);
             AtnaActiveParticipant human = AtnaSyntheticFixtures.MapXuaParticipant(xua, out List<AtnaCodedValue> purposes, out string? hcid);
-            Assert.True(human.UserIsRequestor);
-            Assert.Equal("Dr. Zoë 李", human.UserName);
-            Assert.Equal("urn:oid:2.16.840.1.113883.3.99999.1", hcid);
-            Assert.Contains("synthetic-47@https://issuer.example.invalid/xua", human.UserId, StringComparison.Ordinal);
-            Assert.NotNull(human.RoleIdCodes);
-            Assert.Equal("46255001", human.RoleIdCodes![0].CsdCode);
-            Assert.Single(purposes);
-            Assert.Equal("TREAT", purposes[0].CsdCode);
+            human.UserIsRequestor.ShouldBeTrue();
+            human.UserName.ShouldBe("Dr. Zoë 李");
+            hcid.ShouldBe("urn:oid:2.16.840.1.113883.3.99999.1");
+            human.UserId.ShouldContain("synthetic-47@https://issuer.example.invalid/xua",Case.Sensitive);
+            human.RoleIdCodes.ShouldNotBeNull();
+            human.RoleIdCodes![0].CsdCode.ShouldBe("46255001");
+            purposes.ShouldHaveSingleItem();
+            purposes[0].CsdCode.ShouldBe("TREAT");
         }
     }
 
-    [Fact]
+    [Test]
     public void Legacy_Rfc3881_AuditMessage_hits_fast_path_and_matches_bcl()
     {
         AtnaRfc3881AuditMessage msg = AtnaSyntheticFixtures.CreateRfc3881Iti38Audit();
-        Assert.True(AtnaXmlContext.Default.TrySerialize(typeof(AtnaRfc3881AuditMessage), msg, out byte[]? genBytes));
-        Assert.NotNull(genBytes);
-        Assert.True(AtnaXmlContext.Default.TryDeserialize(typeof(AtnaRfc3881AuditMessage), genBytes!, out object? genObj));
-        var roundTrip = Assert.IsType<AtnaRfc3881AuditMessage>(genObj);
-        Assert.Equal("110112", roundTrip.EventIdentification.EventId.Code);
+        AtnaXmlContext.Default.TrySerialize(typeof(AtnaRfc3881AuditMessage), msg, out byte[]? genBytes).ShouldBeTrue();
+        genBytes.ShouldNotBeNull();
+        AtnaXmlContext.Default.TryDeserialize(typeof(AtnaRfc3881AuditMessage), genBytes!, out object? genObj).ShouldBeTrue();
+        var roundTrip = genObj.ShouldBeOfType<AtnaRfc3881AuditMessage>();
+        roundTrip.EventIdentification.EventId.Code.ShouldBe("110112");
 
         string reflXml = StxSerializer.Serialize(msg, s_stxOptions);
         string bclXml = SerializeBcl(msg);
@@ -82,13 +83,10 @@ public sealed class AtnaAuditTests
         AssertSemanticXmlEqual(bclXml, reflXml);
 
         var bclParsed = DeserializeBcl<AtnaRfc3881AuditMessage>(Encoding.UTF8.GetString(genBytes!));
-        Assert.Equal(TefcaSyntheticFixtures.SyntheticResponderCommunityOid,
-            bclParsed.ParticipantObjectIdentifications![0].ParticipantObjectDetails![1].DecodeUtf8());
+        bclParsed.ParticipantObjectIdentifications![0].ParticipantObjectDetails![1].DecodeUtf8().ShouldBe(TefcaSyntheticFixtures.SyntheticResponderCommunityOid);
     }
-
-    [Theory]
-    [InlineData(4 * 1024)]
-    [InlineData(64 * 1024)]
+    [TestCase(4 * 1024)]
+    [TestCase(64 * 1024)]
     public void Large_base64_query_utf8_names_and_escaped_outcome_round_trip(int payloadBytes)
     {
         byte[] query = new byte[payloadBytes];
@@ -101,18 +99,16 @@ public sealed class AtnaAuditTests
 
         byte[] utf8 = StxSerializer.SerializeToUtf8Bytes(msg, AtnaXmlContext.Default);
         AtnaAuditMessage? parsed = StxSerializer.Deserialize<AtnaAuditMessage>(utf8, AtnaXmlContext.Default);
-        Assert.NotNull(parsed);
-        Assert.Equal("Dr. Zoë 李", parsed!.ActiveParticipants[2].UserName);
-        Assert.Equal("Check <tag> & \"quote\" 'apos'", parsed.EventIdentification.EventOutcomeDescription);
-        Assert.Equal(query, parsed.ParticipantObjectIdentifications![1].ParticipantObjectQuery);
+        parsed.ShouldNotBeNull();
+        parsed!.ActiveParticipants[2].UserName.ShouldBe("Dr. Zoë 李");
+        parsed.EventIdentification.EventOutcomeDescription.ShouldBe("Check <tag> & \"quote\" 'apos'");
+        parsed.ParticipantObjectIdentifications![1].ParticipantObjectQuery.ShouldBe(query);
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(7)]
-    [InlineData(17)]
-    [InlineData(64)]
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(17)]
+    [TestCase(64)]
     public void Rfc5424_and_Rfc6587_framing_round_trips_multi_frame_chunked_streams(int chunkSize)
     {
         AtnaAuditMessage msg1 = AtnaSyntheticFixtures.CreateIti55Audit(AtnaGatewayRole.InitiatingGateway);
@@ -129,27 +125,27 @@ public sealed class AtnaAuditTests
         while (AtnaSyslogFraming.TryReadOctetCountedFrame(ref chunked, out AtnaParsedSyslogFrame f))
             frames.Add(f);
 
-        Assert.True(chunked.IsEmpty);
-        Assert.Equal(2, frames.Count);
-        Assert.True(frames[0].HasUtf8Bom);
-        Assert.Equal(85, frames[0].Priority);
-        Assert.Equal(84, frames[1].Priority);
-        Assert.Equal(AtnaNamespaces.Rfc5424MsgId, frames[0].MsgId);
+        chunked.IsEmpty.ShouldBeTrue();
+        frames.Count.ShouldBe(2);
+        frames[0].HasUtf8Bom.ShouldBeTrue();
+        frames[0].Priority.ShouldBe(85);
+        frames[1].Priority.ShouldBe(84);
+        frames[0].MsgId.ShouldBe(AtnaNamespaces.Rfc5424MsgId);
 
         AtnaAuditMessage? back1 = StxSerializer.Deserialize<AtnaAuditMessage>(frames[0].XmlPayload.Span, AtnaXmlContext.Default);
         AtnaAuditMessage? back2 = StxSerializer.Deserialize<AtnaAuditMessage>(frames[1].XmlPayload.Span, AtnaXmlContext.Default);
-        Assert.Equal("Dr. Zoë 李", back1!.ActiveParticipants[2].UserName);
-        Assert.Equal(AtnaCodes.EventSecurityAlert, back2!.EventIdentification.EventId.CsdCode);
-        Assert.Equal("/ihe/iti38", back2.ParticipantObjectIdentifications![0].ParticipantObjectId);
+        back1!.ActiveParticipants[2].UserName.ShouldBe("Dr. Zoë 李");
+        back2!.EventIdentification.EventId.CsdCode.ShouldBe(AtnaCodes.EventSecurityAlert);
+        back2.ParticipantObjectIdentifications![0].ParticipantObjectId.ShouldBe("/ihe/iti38");
     }
 
-    [Fact]
+    [Test]
     public void Rfc6587_deframer_rejects_malformed_and_oversized_frames_and_waits_for_truncation()
     {
         // Truncated frame returns false without consuming bytes
         var partial = new ReadOnlySequence<byte>("50 <85>1 2026-04-01T12:00:00Z"u8.ToArray());
-        Assert.False(AtnaSyslogFraming.TryReadOctetCountedFrame(ref partial, out _));
-        Assert.Equal(29, partial.Length);
+        AtnaSyslogFraming.TryReadOctetCountedFrame(ref partial, out _).ShouldBeFalse();
+        partial.Length.ShouldBe(29);
 
         // Bad prefixes & frame validation (asserting specific reasons so truncation cannot mask checks)
         (string Wire, string ExpectedSubstr)[] badInputs =
@@ -168,48 +164,48 @@ public sealed class AtnaAuditTests
         foreach ((string bad, string expectedSubstr) in badInputs)
         {
             byte[] badBytes = Encoding.UTF8.GetBytes(bad);
-            InvalidDataException ex = Assert.Throws<InvalidDataException>(() =>
+            InvalidDataException ex = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() =>
             {
                 var seq = new ReadOnlySequence<byte>(badBytes);
                 AtnaSyslogFraming.TryReadOctetCountedFrame(ref seq, out _, maxFrameBytes: 1024, requireUtf8Bom: true);
             });
-            Assert.Contains(expectedSubstr, ex.Message, StringComparison.Ordinal);
+            ex.Message.ShouldContain(expectedSubstr,Case.Sensitive);
 
-            InvalidDataException spanEx = Assert.Throws<InvalidDataException>(() =>
+            InvalidDataException spanEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() =>
                 AtnaSyslogFraming.TryReadOctetCountedFrame(badBytes, out _, out _, maxFrameBytes: 1024, requireUtf8Bom: true));
-            Assert.Contains(expectedSubstr, spanEx.Message, StringComparison.Ordinal);
+            spanEx.Message.ShouldContain(expectedSubstr,Case.Sensitive);
         }
 
         // Prefix digit overflow (> 10 digits) even with int.MaxValue maxFrameBytes
-        InvalidDataException prefixEx = Assert.Throws<InvalidDataException>(() =>
+        InvalidDataException prefixEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() =>
         {
             var seq = new ReadOnlySequence<byte>("10000000000 "u8.ToArray());
             AtnaSyslogFraming.TryReadOctetCountedFrame(ref seq, out _, maxFrameBytes: int.MaxValue, requireUtf8Bom: true);
         });
-        Assert.Contains("maximum length", prefixEx.Message, StringComparison.Ordinal);
+        prefixEx.Message.ShouldContain("maximum length",Case.Sensitive);
 
         // Partial header with explicit null TimestampUtc fails Validate() rather than silently resetting Facility
         var writer = new ArrayBufferWriter<byte>();
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             AtnaSyslogFraming.WriteOctetCountedFrame(writer, "<AuditMessage/>"u8, header: new AtnaSyslogHeader(Facility: 12, TimestampUtc: null!)));
 
         // Oversized write fails closed
-        Assert.Throws<InvalidDataException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() =>
             AtnaSyslogFraming.WriteOctetCountedFrame(writer, "<AuditMessage/>"u8, maxFrameBytes: 10));
 
         // Oversized header fails closed
         var badHeader = new AtnaSyslogHeader(Hostname: "bad host\r\n");
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             AtnaSyslogFraming.WriteOctetCountedFrame(writer, "<AuditMessage/>"u8, header: badHeader));
     }
 
     private static void VerifyDicomParity(AtnaAuditMessage message, string expectedTransaction)
     {
-        Assert.True(AtnaXmlContext.Default.TrySerialize(typeof(AtnaAuditMessage), message, out byte[]? genBytes));
-        Assert.NotNull(genBytes);
-        Assert.True(AtnaXmlContext.Default.TryDeserialize(typeof(AtnaAuditMessage), genBytes!, out object? genObj));
-        var genParsed = Assert.IsType<AtnaAuditMessage>(genObj);
-        Assert.Equal(expectedTransaction, genParsed.EventIdentification.EventTypeCodes![0].CsdCode);
+        AtnaXmlContext.Default.TrySerialize(typeof(AtnaAuditMessage), message, out byte[]? genBytes).ShouldBeTrue();
+        genBytes.ShouldNotBeNull();
+        AtnaXmlContext.Default.TryDeserialize(typeof(AtnaAuditMessage), genBytes!, out object? genObj).ShouldBeTrue();
+        var genParsed = genObj.ShouldBeOfType<AtnaAuditMessage>();
+        genParsed.EventIdentification.EventTypeCodes![0].CsdCode.ShouldBe(expectedTransaction);
 
         string genXml = Encoding.UTF8.GetString(genBytes!);
         string reflXml = StxSerializer.Serialize(message, s_stxOptions);
@@ -218,9 +214,9 @@ public sealed class AtnaAuditTests
         AssertSemanticXmlEqual(bclXml, reflXml);
 
         AtnaAuditMessage bclFromGen = DeserializeBcl<AtnaAuditMessage>(genXml);
-        Assert.Equal(message.EventIdentification.EventId.CsdCode, bclFromGen.EventIdentification.EventId.CsdCode);
-        Assert.Equal(message.ActiveParticipants.Count, bclFromGen.ActiveParticipants.Count);
-        Assert.Equal(message.ParticipantObjectIdentifications?.Count ?? 0, bclFromGen.ParticipantObjectIdentifications?.Count ?? 0);
+        bclFromGen.EventIdentification.EventId.CsdCode.ShouldBe(message.EventIdentification.EventId.CsdCode);
+        bclFromGen.ActiveParticipants.Count.ShouldBe(message.ActiveParticipants.Count);
+        (bclFromGen.ParticipantObjectIdentifications?.Count ?? 0).ShouldBe(message.ParticipantObjectIdentifications?.Count ?? 0);
     }
 
     private static SamlAssertion CreateSyntheticXuaAssertion(string hcidUri) => new()
@@ -308,7 +304,7 @@ public sealed class AtnaAuditTests
     {
         XElement e = Normalize(XElement.Parse(expectedXml));
         XElement a = Normalize(XElement.Parse(actualXml));
-        Assert.True(XNode.DeepEquals(e, a), $"XML mismatch.\nExpected:\n{e}\nActual:\n{a}");
+        XNode.DeepEquals(e, a).ShouldBeTrue($"XML mismatch.\nExpected:\n{e}\nActual:\n{a}");
     }
 
     private static XElement Normalize(XElement element)

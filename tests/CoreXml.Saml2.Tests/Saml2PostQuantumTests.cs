@@ -3,8 +3,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
-using CoreXml.Saml2;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Saml2.Tests;
 
@@ -12,7 +12,7 @@ public sealed class Saml2PostQuantumTests
 {
     private static readonly DateTimeOffset BaseTime = new(2026, 8, 15, 12, 0, 0, TimeSpan.Zero);
 
-    [Fact]
+    [Test]
     public void Saml2_Cnsa20_Sign_Encrypt_Decrypt_Verify_And_Transition_RoundTrip()
     {
         if (!MLDsa.IsSupported || !MLKem.IsSupported)
@@ -61,7 +61,7 @@ public sealed class Saml2PostQuantumTests
                 ExpectedAudience = "https://sp-pq.example.invalid",
                 SignatureProfile = Saml2SignatureProfiles.Cnsa20V1,
             });
-        Assert.Equal("alice@example.invalid", verified.Assertion.Subject?.NameId?.Value);
+        (verified.Assertion.Subject?.NameId?.Value).ShouldBe("alice@example.invalid");
 
         // Transition profile accepts both ML-DSA-87 and strict classical ECDSA-P384
         using var ecdsa = ECDsa.Create(ECCurve.NamedCurves.nistP384);
@@ -87,8 +87,8 @@ public sealed class Saml2PostQuantumTests
         };
         Saml2VerifiedAssertion verPq = Saml2ProtocolVerifier.VerifyAssertion(signedAssertion, new PinnedCertificateTrustPolicy([idpCert], timeProvider: clock), transitionVerify);
         Saml2VerifiedAssertion verEc = Saml2ProtocolVerifier.VerifyAssertion(signedEc, new PinnedCertificateTrustPolicy([ecCert], timeProvider: clock), transitionVerify);
-        Assert.Equal("alice@example.invalid", verPq.Assertion.Subject?.NameId?.Value);
-        Assert.Equal("alice@example.invalid", verEc.Assertion.Subject?.NameId?.Value);
+        (verPq.Assertion.Subject?.NameId?.Value).ShouldBe("alice@example.invalid");
+        (verEc.Assertion.Subject?.NameId?.Value).ShouldBe("alice@example.invalid");
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

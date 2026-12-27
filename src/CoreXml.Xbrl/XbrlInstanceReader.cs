@@ -957,13 +957,13 @@ public static class XbrlInstanceReader
 
         for (int i = 0; i < arcs.Count; i++)
         {
-            var arc = arcs[i];
-            if (!locators.TryGetValue(arc.From, out List<string>? factIds) || !fnLabels.TryGetValue(arc.To, out List<string>? fnIds))
+            var (From, To, Priority, Order, Prohibited) = arcs[i];
+            if (!locators.TryGetValue(From, out List<string>? factIds) || !fnLabels.TryGetValue(To, out List<string>? fnIds))
                 continue;
             for (int fi = 0; fi < factIds.Count; fi++)
             {
                 for (int ni = 0; ni < fnIds.Count; ni++)
-                    pendingLinks.Add((factIds[fi], fnIds[ni], arc.Priority, arc.Order, arc.Prohibited));
+                    pendingLinks.Add((factIds[fi], fnIds[ni], Priority, Order, Prohibited));
             }
         }
 
@@ -989,13 +989,13 @@ public static class XbrlInstanceReader
         var winners = new Dictionary<(string FactId, string FootnoteId), (int Priority, int Order, bool Prohibited)>();
         for (int i = 0; i < pendingLinks.Count; i++)
         {
-            var entry = pendingLinks[i];
-            var key = (entry.FactId, entry.FootnoteId);
+            var (FactId, FootnoteId, Priority, Order, Prohibited) = pendingLinks[i];
+            var key = (FactId, FootnoteId);
             if (!winners.TryGetValue(key, out var existing) ||
-                entry.Priority > existing.Priority ||
-                (entry.Priority == existing.Priority && entry.Order >= existing.Order))
+                Priority > existing.Priority ||
+                (Priority == existing.Priority && Order >= existing.Order))
             {
-                winners[key] = (entry.Priority, entry.Order, entry.Prohibited);
+                winners[key] = (Priority, Order, Prohibited);
             }
         }
 

@@ -92,7 +92,7 @@ public sealed partial class XmlSerializerGenerator
     {
         INamedTypeSymbol? attrType = CoreAssemblyCache.Get(coreAssembly).GetType(metadataName);
         if (attrType is null)
-            return Array.Empty<AttributeData>();
+            return [];
 
         var attrs = type.GetAttributes();
         List<AttributeData>? matches = null;
@@ -100,11 +100,11 @@ public sealed partial class XmlSerializerGenerator
         {
             if (SymbolEqualityComparer.Default.Equals(attrs[i].AttributeClass, attrType))
             {
-                matches ??= new List<AttributeData>();
+                matches ??= [];
                 matches.Add(attrs[i]);
             }
         }
-        return matches is null ? Array.Empty<AttributeData>() : matches.ToArray();
+        return matches is null ? [] : [.. matches];
     }
 
     private static bool TryGetClosedDerivedSymbols(
@@ -127,10 +127,10 @@ public sealed partial class XmlSerializerGenerator
                     s_closedDerivedTypesProperty.GetValue(info) is ImmutableArray<INamedTypeSymbol> symbols &&
                     !symbols.IsDefault)
                 {
-                    directDerived = symbols.ToArray();
+                    directDerived = [.. symbols];
                     return true;
                 }
-                directDerived = Array.Empty<INamedTypeSymbol>();
+                directDerived = [];
                 return true;
             }
         }
@@ -160,12 +160,12 @@ public sealed partial class XmlSerializerGenerator
                         if (item.Value is INamedTypeSymbol nt)
                             list.Add(nt);
                     }
-                    directDerived = list.ToArray();
+                    directDerived = [.. list];
                     return true;
                 }
             }
 
-            directDerived = Array.Empty<INamedTypeSymbol>();
+            directDerived = [];
             return true;
         }
 
@@ -198,7 +198,7 @@ public sealed partial class XmlSerializerGenerator
     // The compilation identifies its source module and its uniquely resolved STX assembly.
     // Keep both inference policies separate even when contexts register the same model.
     private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<INamedTypeSymbol, PolymorphismResult>>
-        s_plansWithInference = new(), s_plansWithoutInference = new();
+        s_plansWithInference = [], s_plansWithoutInference = [];
 
     private readonly record struct PolymorphismResult(bool Success, PolymorphicPlan? Plan,
         DiagnosticDescriptor? ErrorDescriptor, string? ErrorReason);
@@ -414,7 +414,7 @@ public sealed partial class XmlSerializerGenerator
             return false;
         }
 
-        plan = new PolymorphicPlan(baseType, finalEntries.ToArray(), warnRedundant);
+        plan = new PolymorphicPlan(baseType, [.. finalEntries], warnRedundant);
         return true;
     }
 
@@ -912,11 +912,11 @@ public sealed partial class XmlSerializerGenerator
                 ITypeSymbol? argument = SubstituteTypeParameters(compilation, args[i], substitution);
                 if (argument is null) return null;
                 if (!SymbolEqualityComparer.Default.Equals(argument, args[i]))
-                    (newArgs ??= args.ToArray())[i] = argument;
+                    (newArgs ??= [.. args])[i] = argument;
             }
             if (newArgs is null && rebound is null) return named;
             // ConstructedFrom preserves a closed parent when only the local arguments change.
-            return (rebound ?? named.ConstructedFrom).Construct(newArgs ?? args.ToArray());
+            return (rebound ?? named.ConstructedFrom).Construct(newArgs ?? [.. args]);
         }
         return type;
     }
@@ -976,9 +976,12 @@ public sealed partial class XmlSerializerGenerator
 
     private static string GetPolymorphicOrGenericRoot(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
     {
+        model = NormalizeTupleNamedType(model);
         AttributeData? root = Find(coreAssembly, model, Root);
         if (root?.ConstructorArguments.FirstOrDefault().Value is string explicitName)
             return explicitName;
+        if (IsWellKnownTupleOrPairMetadataName(model))
+            return model.Name;
         return model.IsGenericType ? XmlNameCharacters.EncodeLocalName(model.MetadataName) : model.Name;
     }
 
@@ -990,7 +993,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextInferClosed,
         List<INamedTypeSymbol> models,
         Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
-        HashSet<INamedTypeSymbol> closedGenericAllowed)
+        HashSet<INamedTypeSymbol> closedGenericAllowed,
+        INamedTypeSymbol? contextType = null)
     {
         if (!TryAnalyzePolymorphism(coreAssembly, module, compilation, model, contextInferClosed, out PolymorphicPlan? plan, out _, out _) || plan is null)
             return;
@@ -999,12 +1003,12 @@ public sealed partial class XmlSerializerGenerator
         {
             if (entry.DerivedType.IsGenericType)
                 closedGenericAllowed.Add(entry.DerivedType);
-            AddModel(coreAssembly, module, compilation, entry.DerivedType, contextInferClosed, models, collections, closedGenericAllowed);
+            AddModel(coreAssembly, module, compilation, entry.DerivedType, contextInferClosed, models, collections, closedGenericAllowed, contextType);
         }
     }
 
     private static void AppendPolymorphicDerivedTypes(
-        StringBuilder b,
+        SourceWriter w,
         PolymorphicPlan plan,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1015,18 +1019,18 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy,
         List<INamedTypeSymbol> models)
     {
-        b.AppendLine(".WithDerivedTypes(new global::System.Collections.Generic.KeyValuePair<string, global::CoreXml.Serialization.Metadata.XmlTypeInfo>[] {");
+        w.AppendLine(".WithDerivedTypes(new global::System.Collections.Generic.KeyValuePair<string, global::CoreXml.Serialization.Metadata.XmlTypeInfo>[] {");
         for (int i = 0; i < plan.DerivedEntries.Length; i++)
         {
             PolymorphicDerivedEntry entry = plan.DerivedEntries[i];
-            b.Append("new(").Append(Literal(entry.Token)).Append(", ");
+            w.Append($"new({Literal(entry.Token)}, ");
             int idx = models.FindIndex(m => SymbolEqualityComparer.Default.Equals(m, entry.DerivedType));
             bool nestedPoly = IsPolymorphicCandidate(coreAssembly, module, entry.DerivedType, contextInferClosed) &&
                 TryAnalyzePolymorphism(coreAssembly, module, compilation, entry.DerivedType, contextInferClosed, out PolymorphicPlan? np, out _, out _) &&
                 np is not null;
             if (idx >= 0 && !nestedPoly)
             {
-                b.Append("__xmlInfo").Append(idx).Append(".Value");
+                w.Append($"__xmlInfo{idx}.Value");
             }
             else
             {
@@ -1034,17 +1038,15 @@ public sealed partial class XmlSerializerGenerator
                     ScalarConstructor(coreAssembly, module, entry.DerivedType, out _, contextPreserveInitOnly) is not null;
                 if (inlineBlock)
                 {
-                    b.Append("((global::System.Func<global::CoreXml.Serialization.Metadata.XmlTypeInfo<")
-                        .Append(entry.DerivedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                        .Append(">>)(() => ");
+                    w.Append($"((global::System.Func<global::CoreXml.Serialization.Metadata.XmlTypeInfo<{entry.DerivedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>>)(() => ");
                 }
-                AppendConcreteBaseTypeInfo(b, idx, entry.DerivedType, coreAssembly, module, structural: false, handler: null, binding: binding, contextPreserveInitOnly: contextPreserveInitOnly, contextPropertyNamingPolicy: contextPropertyNamingPolicy);
+                AppendConcreteBaseTypeInfo(w, idx, entry.DerivedType, coreAssembly, module, structural: false, handler: null, binding: binding, contextPreserveInitOnly: contextPreserveInitOnly, contextPropertyNamingPolicy: contextPropertyNamingPolicy);
                 if (inlineBlock)
-                    b.Append("))()");
+                    w.Append("))()");
             }
-            b.AppendLine("),");
+            w.AppendLine("),");
         }
-        b.Append("})");
+        w.Append("})");
     }
 
     private static string SynthesizeAutoPropertyName(INamedTypeSymbol model, HashSet<string> occupied)
@@ -1069,15 +1071,19 @@ public sealed partial class XmlSerializerGenerator
 
         static void AppendTypeArgSuffix(StringBuilder builder, ITypeSymbol type)
         {
+            if (type is INamedTypeSymbol rawNt && rawNt.IsTupleType && rawNt.TupleUnderlyingType is { } tu)
+                type = tu;
             if (type is INamedTypeSymbol nt && nt.IsGenericType)
             {
                 for (int i = 0; i < nt.TypeArguments.Length; i++)
                 {
                     builder.Append('_');
                     ITypeSymbol arg = nt.TypeArguments[i];
+                    if (arg is INamedTypeSymbol argNt && argNt.IsTupleType && argNt.TupleUnderlyingType is { } argTu)
+                        arg = argTu;
                     if (arg is IArrayTypeSymbol arr)
                     {
-                        builder.Append(arr.ElementType.Name).Append("Array");
+                        AppendArrayToken(builder, arr);
                     }
                     else
                     {
@@ -1086,6 +1092,19 @@ public sealed partial class XmlSerializerGenerator
                             AppendTypeArgSuffix(builder, nestedNamed);
                     }
                 }
+            }
+
+            static void AppendArrayToken(StringBuilder builder, IArrayTypeSymbol arr)
+            {
+                if (arr.ElementType is IArrayTypeSymbol inner)
+                    AppendArrayToken(builder, inner);
+                else
+                {
+                    builder.Append(arr.ElementType.Name);
+                    if (arr.ElementType is INamedTypeSymbol nestedNamed && nestedNamed.IsGenericType)
+                        AppendTypeArgSuffix(builder, nestedNamed);
+                }
+                builder.Append("Array");
             }
         }
     }

@@ -1,36 +1,34 @@
 using System.Security.Cryptography;
-using CoreXml.As4;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.As4.Tests;
 
 public sealed class As4Crc32Tests
 {
-    [Fact]
+    [Test]
     public void Update_MatchesRfc1952CheckValue()
     {
-        Assert.Equal(0xCBF43926u, As4Crc32.Update(0u, "123456789"u8));
-        Assert.Equal(0xCBF43926u, As4Crc32.UpdateScalar(0u, "123456789"u8));
+        As4Crc32.Update(0u, "123456789"u8).ShouldBe(0xCBF43926u);
+        As4Crc32.UpdateScalar(0u, "123456789"u8).ShouldBe(0xCBF43926u);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(7)]
-    [InlineData(15)]
-    [InlineData(16)]
-    [InlineData(63)]
-    [InlineData(64)]
-    [InlineData(65)]
-    [InlineData(128)]
-    [InlineData(1024)]
-    [InlineData(65536)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(7)]
+    [TestCase(15)]
+    [TestCase(16)]
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(65)]
+    [TestCase(128)]
+    [TestCase(1024)]
+    [TestCase(65536)]
     public void Update_MatchesScalarAcrossLengthsAndChunkedUpdates(int length)
     {
         byte[] data = RandomNumberGenerator.GetBytes(length);
         uint expected = As4Crc32.UpdateScalar(0u, data);
         uint actual = As4Crc32.Update(0u, data);
-        Assert.Equal(expected, actual);
+        actual.ShouldBe(expected);
 
         if (length > 0)
         {
@@ -42,7 +40,7 @@ public sealed class As4Crc32Tests
                 chunked = As4Crc32.Update(chunked, data.AsSpan(offset, step));
                 offset += step;
             }
-            Assert.Equal(expected, chunked);
+            chunked.ShouldBe(expected);
         }
     }
 }

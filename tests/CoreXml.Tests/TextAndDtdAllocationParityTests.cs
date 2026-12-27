@@ -1,10 +1,11 @@
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,20 +14,18 @@ public sealed class TextAndDtdAllocationParityTests
     [Flags]
     private enum Access { Read = 1, Write = 2 }
 
-    [Fact]
+    [Test]
     public void Flags_preserve_unicode_whitespace_and_first_unknown_token()
     {
-        Assert.Equal(Access.Read | Access.Write, Scalar.ParseEnum(" Read\u00a0Write\u2003Read ", typeof(Access)));
-        Assert.Equal((Access)0, Scalar.ParseEnum("\u00a0\u2003", typeof(Access)));
-        var error = Assert.Throws<InvalidOperationException>(() => Scalar.ParseEnum("Read\u00a0Bad Next", typeof(Access)));
-        Assert.Contains("Instance validation error: XML value is not a valid value for", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("Bad", error.Message, StringComparison.Ordinal);
+        Scalar.ParseEnum(" Read\u00a0Write\u2003Read ", typeof(Access)).ShouldBe(Access.Read | Access.Write);
+        Scalar.ParseEnum("\u00a0\u2003", typeof(Access)).ShouldBe((Access)0);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Scalar.ParseEnum("Read\u00a0Bad Next", typeof(Access)));
+        error.Message.ShouldContain("Instance validation error: XML value is not a valid value for",Shouldly.Case.Sensitive);
+        error.Message.ShouldNotContain("Bad",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(0, "2024-02-29T11:10:09.12Z")]
-    [InlineData(840, "2024-02-29T11:10:09.12+14:00")]
-    [InlineData(-840, "2024-02-29T11:10:09.12-14:00")]
+    [TestCase(0,"2024-02-29T11:10:09.12Z")]
+    [TestCase(840,"2024-02-29T11:10:09.12+14:00")]
+    [TestCase(-840,"2024-02-29T11:10:09.12-14:00")]
     public async Task Scalar_attribute_and_generated_element_writes_agree_on_literal_bytes(int minutes, string calendar)
     {
         var value = new TimedReading
@@ -35,28 +34,25 @@ public sealed class TextAndDtdAllocationParityTests
             Elapsed = TimeSpan.MinValue
         };
         byte[] expected = Encoding.UTF8.GetBytes("<reading stamp=\"" + calendar + "\"><elapsed>-P10675199DT2H48M5.4775808S</elapsed></reading>");
-        Assert.Equal(expected, XmlSerializer.SerializeToUtf8Bytes(value));
-        Assert.Equal(expected, XmlSerializer.SerializeToUtf8Bytes(value, TimedReadingContext.Default));
+        XmlSerializer.SerializeToUtf8Bytes(value).ShouldBe(expected);
+        XmlSerializer.SerializeToUtf8Bytes(value, TimedReadingContext.Default).ShouldBe(expected);
         using var output = new MemoryStream();
         await XmlSerializer.SerializeAsync(output, value, TimedReadingContext.Default);
-        Assert.Equal(expected, output.ToArray());
+        output.ToArray().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void Long_names_keep_exact_escapes_and_report_the_first_invalid_position()
     {
         string prefix = new('A', 1024);
-        Assert.Same(prefix, XmlNameCharacters.EncodeLocalName(prefix));
-        Assert.Equal(prefix + "_x003A__x0001F600__x005F_x0020__xD800_",
-            XmlNameCharacters.EncodeLocalName(prefix + ":😀_x0020_\ud800"));
+        XmlNameCharacters.EncodeLocalName(prefix).ShouldBeSameAs(prefix);
+        XmlNameCharacters.EncodeLocalName(prefix + ":😀_x0020_\ud800").ShouldBe(prefix + "_x003A__x0001F600__x005F_x0020__xD800_");
         XmlNameValidation.VerifyFourthEditionNCName(prefix + "Étude");
-        Assert.Equal(prefix.Length + 2, Assert.Throws<XmlProcessingException>(() =>
-            XmlNameValidation.VerifyFourthEditionNCName(prefix + "É:")).LinePosition);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+            XmlNameValidation.VerifyFourthEditionNCName(prefix + "É:")).LinePosition.ShouldBe(prefix.Length + 2);
     }
-
-    [Theory]
-    [InlineData(631, true)]
-    [InlineData(632, false)]
+    [TestCase(631,true)]
+    [TestCase(632,false)]
     public void Ordinary_declaration_groups_charge_each_prior_binding(int padding, bool complete)
     {
         // A synthetic complete model isolates the validator's 1 Mi-unit work budget from the
@@ -75,8 +71,8 @@ public sealed class TextAndDtdAllocationParityTests
         // Without the padding, sum(i + 1 + elementName.Length + name.Length) is 1,047,945.
         var model = new DtdModel([], attributes, new(StringComparer.Ordinal), new(StringComparer.Ordinal), false, evidence);
         var validator = new DtdAttributeValidator(model, standalone: false, standaloneEntityOriginChecks: false);
-        Assert.Equal(complete, validator.IsComplete);
-        Assert.Null(validator.FirstDiagnostic);
+        validator.IsComplete.ShouldBe(complete);
+        validator.FirstDiagnostic.ShouldBeNull();
     }
 }
 

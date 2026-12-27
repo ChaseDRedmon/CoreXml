@@ -3,7 +3,8 @@ using CoreXml.Analyzers.TrustAndRegulated;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests.TrustAndRegulated;
 
@@ -376,7 +377,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
         }
         """;
 
-    [Fact]
+    [Test]
     public async Task NoTargetPackagesReferenced_ProducesZeroDiagnostics()
     {
         const string source = """
@@ -392,7 +393,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8100_ReportsInProduction_AndZeroDiagnosticsInTestProjects()
     {
         string source = """
@@ -428,7 +429,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
         foreach (string testAssemblyName in new[] { "Payments.Tests", "Payments.Test", "PaymentsTests", "Payments.UnitTests.Core", "Test" })
         {
             ImmutableArray<Diagnostic> diags = await GetDiagnosticsForAssemblyAsync(source, testAssemblyName);
-            Assert.Empty(diags);
+            diags.ShouldBeEmpty();
         }
 
         // Compilation containing test framework attribute types (e.g., Xunit.FactAttribute) produces zero diagnostics.
@@ -445,7 +446,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8101_XadesAndAsicConfig_Order_AndIsValid()
     {
         string source = """
@@ -549,7 +550,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8102_Saml2WeakenedVerification()
     {
         string source = """
@@ -601,7 +602,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8103_As4ReplayCache_PMode_AndGzipLimits()
     {
         string source = """
@@ -664,7 +665,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8104_Iso20022LauAndComplianceBypass()
     {
         string source = """
@@ -751,7 +752,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8105_Saml2AndXadesMigration_AndZeroFalsePositivesOnGenericSignedXml()
     {
         string samlMigrationSource = """
@@ -804,7 +805,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
             includeSystemTextXml: false,
             assemblyName: assemblyName);
 
-        Assert.Empty(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+        compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         var analyzer = new TrustAndRegulatedAnalyzer();
         ImmutableArray<Diagnostic> diags = await compilation
             .WithAnalyzers([analyzer])
@@ -813,7 +814,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
         return diags;
     }
 
-    [Fact]
+    [Test]
     public async Task Round2Regressions_ConfigureAwait_AsicControlFlow_AndExtractedMetadataSaml2Options()
     {
         string xadesAndAsicSource = """

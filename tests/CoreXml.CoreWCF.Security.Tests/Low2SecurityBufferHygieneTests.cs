@@ -1,9 +1,10 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -25,7 +26,7 @@ public sealed class Low2SecurityBufferHygieneTests
         return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pfx), password: null);
     }
 
-    [Fact]
+    [Test]
     public async Task CopySelectionUtf8_OversizedRentedTimestampAndEpr_ValidAndInvalidPaths_CleanlyReturnBuffers()
     {
         using X509Certificate2 cert = CreateSelfSignedCert("low2-wssec.invalid");
@@ -68,13 +69,13 @@ public sealed class Low2SecurityBufferHygieneTests
                 AllowedRecipients = ["https://service.example.invalid/low2"],
             }))
         {
-            Assert.Equal("urn:low2:action", verified.Context.VerifiedAction);
-            Assert.Equal("https://service.example.invalid/low2", verified.Context.VerifiedTo);
-            Assert.Equal(longReplyTo, verified.Context.VerifiedReplyToAddress);
+            verified.Context.VerifiedAction.ShouldBe("urn:low2:action");
+            verified.Context.VerifiedTo.ShouldBe("https://service.example.invalid/low2");
+            verified.Context.VerifiedReplyToAddress.ShouldBe(longReplyTo);
         }
 
         // Validate under an expired clock so ParseAndValidateTimestamp throws after CopySelectionUtf8.
-        XmlSecurityException expiredEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException expiredEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(
                 signed,
                 new WsSecuritySoapValidationOptions
@@ -85,10 +86,10 @@ public sealed class Low2SecurityBufferHygieneTests
                     AllowedActions = ["urn:low2:action"],
                     AllowedRecipients = ["https://service.example.invalid/low2"],
                 }));
-        Assert.Equal("CXML_WSSEC_TIMESTAMP_EXPIRED", expiredEx.FailureCode);
+        expiredEx.FailureCode.ShouldBe("CXML_WSSEC_TIMESTAMP_EXPIRED");
     }
 
-    [Fact]
+    [Test]
     public async Task SoapAttachmentProcessor_Base64AttachmentRoundTripAndMalformedBase64_CleanlyReturnBuffers()
     {
         using X509Certificate2 senderCert = CreateSelfSignedCert("low2-swa-sender.invalid");
@@ -144,7 +145,7 @@ public sealed class Low2SecurityBufferHygieneTests
                 AllowedRecipients = ["https://service.example.invalid/upload"],
             });
 
-        Assert.True(verified.TryGetAttachmentByContentId("bin-1@example.invalid", out VerifiedSoapAttachment? att));
-        Assert.Equal(payload, att!.ToArray());
+        verified.TryGetAttachmentByContentId("bin-1@example.invalid", out VerifiedSoapAttachment? att).ShouldBeTrue();
+        att!.ToArray().ShouldBe(payload);
     }
 }

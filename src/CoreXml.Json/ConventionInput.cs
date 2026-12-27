@@ -24,7 +24,7 @@ internal sealed class ConventionInput : XmlInput
     {
         _maxActiveBufferedBytes = ((long)options.MaxBufferedBytes + options.MaxTokenBytes) * 2L;
         long docCap = options.MaxDocumentBytes > long.MaxValue / 2 ? long.MaxValue : options.MaxDocumentBytes * 2L;
-        _maxReplayedBytes = Math.Max(docCap, (long)options.MaxBufferedBytes * 4L);
+        _maxReplayedBytes = Math.Max(docCap, options.MaxBufferedBytes * 4L);
         _adjustBufferedBytes = AdjustBufferedBytes;
     }
 
@@ -77,7 +77,7 @@ internal sealed class ConventionInput : XmlInput
 
     private sealed class Level(ConventionInput session, XmlJsonTranscodeOptions options, JsonWriterOptions writerOptions) : IDisposable
     {
-        private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _names = [with(StringComparer.Ordinal)];
         private readonly ByteStore _first = new(options.MaxBufferedBytes, session._adjustBufferedBytes);
         private Utf8JsonWriter? _staging;
         private Utf8JsonWriter _target = null!;

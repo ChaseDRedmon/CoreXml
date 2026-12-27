@@ -305,8 +305,9 @@ internal sealed class XmlCatalogRadixTrie
         {
             _reversed = reversed;
             _storeAllValues = storeAllValues;
-            _nodes = new List<BuildNode>(Math.Max(expectedEntries + 1, 4))
-            {
+            _nodes =
+            [
+                with(Math.Max(expectedEntries + 1, 4)),
                 new()
                 {
                     Source = string.Empty,
@@ -316,8 +317,8 @@ internal sealed class XmlCatalogRadixTrie
                     LastValue = -1,
                     ValueCount = 0,
                 },
-            };
-            _childMap = new Dictionary<long, int>(Math.Max(expectedEntries, 4));
+            ];
+            _childMap = [with(Math.Max(expectedEntries, 4))];
             if (storeAllValues)
             {
                 _nextValue = new int[expectedEntries];

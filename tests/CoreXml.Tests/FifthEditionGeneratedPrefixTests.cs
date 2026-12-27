@@ -1,11 +1,11 @@
 using System.Buffers;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using CoreXml.Internal.Writer;
-using System.Xml;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -14,7 +14,7 @@ public sealed class FifthEditionGeneratedPrefixTests
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
 
-    [Fact]
+    [Test]
     public void Allocation_is_deterministic_and_reuses_nonempty_alias_not_default()
     {
         for (int repeat = 0; repeat < 2; repeat++)
@@ -32,7 +32,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Inherited_active_names_are_skipped_and_child_shadow_is_restored()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -45,8 +45,8 @@ public sealed class FifthEditionGeneratedPrefixTests
         w.WriteStartElement("p1", "shadow", "inner");
         w.WriteAttributeString("", "a", "inner", "2");
         w.WriteEndElement();
-        Assert.Equal("p1", w.LookupPrefix("outer"));
-        Assert.Null(w.LookupPrefix("inner"));
+        w.LookupPrefix("outer").ShouldBe("p1");
+        w.LookupPrefix("inner").ShouldBeNull();
         w.WriteStartElement("s");
         w.WriteAttributeString("", "a", "outer", "3");
         w.WriteEndElement(); w.WriteEndElement();
@@ -54,7 +54,7 @@ public sealed class FifthEditionGeneratedPrefixTests
             "E|r|outer|", "A|a|other|0", "E|c||", "A|a|new|1", "E|shadow|inner|", "A|a|inner|2", "E|s||", "A|a|outer|3");
     }
 
-    [Fact]
+    [Test]
     public void Implicit_xml_prefix_sets_and_restores_context()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -62,36 +62,34 @@ public sealed class FifthEditionGeneratedPrefixTests
         w.WriteStartElement("r");
         w.WriteAttributeString("", "lang", Xml, "en");
         w.WriteAttributeString("", "space", Xml, "preserve");
-        Assert.Equal("en", w.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, w.XmlSpace);
+        w.XmlLang.ShouldBe("en"); w.XmlSpace.ShouldBe(CoreXmlSpace.Preserve);
         w.WriteStartElement("c");
         w.WriteAttributeString("", "lang", Xml, "fr");
         w.WriteAttributeString("", "space", Xml, "default");
-        Assert.Equal("fr", w.XmlLang); Assert.Equal(CoreXmlSpace.Default, w.XmlSpace);
+        w.XmlLang.ShouldBe("fr"); w.XmlSpace.ShouldBe(CoreXmlSpace.Default);
         w.WriteEndElement();
-        Assert.Equal("en", w.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, w.XmlSpace);
+        w.XmlLang.ShouldBe("en"); w.XmlSpace.ShouldBe(CoreXmlSpace.Preserve);
         w.WriteEndElement();
         Wire(sink, "<r xml:lang=\"en\" xml:space=\"preserve\"><c xml:lang=\"fr\" xml:space=\"default\"/></r>",
             "E|r||", "A|lang|" + Xml + "|en", "A|space|" + Xml + "|preserve", "E|c||", "A|lang|" + Xml + "|fr", "A|space|" + Xml + "|default");
     }
 
-    [Fact]
+    [Test]
     public void Actual_xelement_without_prefix_declaration_dispatches_namespaced_attribute()
     {
         var tree = new XElement("r", new XAttribute(XNamespace.Get("u") + "a", "<&"));
-        Assert.DoesNotContain(tree.Attributes(), a => a.IsNamespaceDeclaration);
+        tree.Attributes().Any(a => a.IsNamespaceDeclaration).ShouldBeFalse();
         var sink = new ArrayBufferWriter<byte>();
         using (var w = Create(sink)) tree.WriteTo(new CoreXmlFrameworkWriter(w));
         Wire(sink, "<r xmlns:p1=\"u\" p1:a=\"&lt;&amp;\"/>", "E|r||", "A|a|u|<&");
     }
-
-    [Theory]
-    [InlineData("", "xmlns", "")]
-    [InlineData("xmlns", "p", Xmlns)]
-    [InlineData("", "a", Xmlns)]
+    [TestCase("","xmlns","")]
+    [TestCase("xmlns","p",Xmlns)]
+    [TestCase("","a",Xmlns)]
     public void Explicit_declarations_remain_denied(string prefix, string local, string uri) =>
         Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString(prefix, local, uri, "v"); });
 
-    [Fact]
+    [Test]
     public void Duplicate_expanded_names_reject_before_any_tag_bytes() => Reject(w =>
     {
         w.WriteStartElement("r");
@@ -100,7 +98,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         w.WriteEndElement();
     });
 
-    [Fact]
+    [Test]
     public void Generated_declarations_and_qnames_charge_budgets()
     {
         const string literal = "<r xmlns:p1=\"u\" p1:a=\"v\"/>";
@@ -113,22 +111,20 @@ public sealed class FifthEditionGeneratedPrefixTests
         Reject(write, bytes: Encoding.UTF8.GetByteCount(literal) - 1);
         Reject(write, name: 3);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Old_modes_still_reject_prefixless_namespaced_attributes(bool namespaceAware)
     {
         var sink = new ArrayBufferWriter<byte>();
         using var w = new CoreUtf8XmlWriter(sink, namespaceAware: namespaceAware);
         w.WriteStartElement("r");
         byte[] prefix = sink.WrittenSpan.ToArray(); // Namespace-free mode already emitted <r.
-        Assert.NotNull(Xunit.Record.Exception(() => w.WriteAttributeString("", "a", "u", "v")));
-        Assert.Equal(prefix, sink.WrittenSpan.ToArray());
-        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
+        TestRecord.Exception(() => w.WriteAttributeString("", "a", "u", "v")).ShouldNotBeNull();
+        sink.WrittenSpan.ToArray().ShouldBe(prefix);
+        w.WriteState.ShouldBe(CoreXmlWriteState.Error);
     }
 
-    [Fact]
+    [Test]
     public void Reused_alias_uri_work_is_cumulative_and_rejected_child_emits_nothing()
     {
         string uri = new('u', 128);
@@ -143,7 +139,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         for (int i = 0; i < 5; i++)
         {
             before = sink.WrittenSpan.ToArray();
-            failure = Xunit.Record.Exception(() =>
+            failure = TestRecord.Exception(() =>
             {
                 w.WriteStartElement("c");
                 w.WriteAttributeString("", "a", uri, "v");
@@ -151,12 +147,12 @@ public sealed class FifthEditionGeneratedPrefixTests
             });
             if (failure is not null) break;
         }
-        Assert.IsType<InvalidOperationException>(failure);
-        Assert.Equal(before, sink.WrittenSpan.ToArray());
-        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
-        Assert.Throws<InvalidOperationException>(() => w.Flush());
+        failure.ShouldBeOfType<InvalidOperationException>();
+        sink.WrittenSpan.ToArray().ShouldBe(before);
+        w.WriteState.ShouldBe(CoreXmlWriteState.Error);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.Flush());
         w.Close(); w.Close();
-        Assert.Equal(before, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(before);
     }
 
     private static CoreUtf8XmlWriter Create(ArrayBufferWriter<byte> sink, int attributes = 64, int bytes = 1048576, int name = 256) =>
@@ -166,20 +162,20 @@ public sealed class FifthEditionGeneratedPrefixTests
     {
         var sink = new ArrayBufferWriter<byte>();
         var w = Create(sink, attributes, bytes, name);
-        var error = Xunit.Record.Exception(() => action(w));
-        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException, error?.ToString());
-        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
-        Assert.Empty(sink.WrittenSpan.ToArray());
-        Assert.Throws<InvalidOperationException>(() => w.Flush());
+        var error = TestRecord.Exception(() => action(w));
+        (error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException).ShouldBeTrue(error?.ToString());
+        w.WriteState.ShouldBe(CoreXmlWriteState.Error);
+        sink.WrittenSpan.ToArray().ShouldBeEmpty();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.Flush());
         w.Close(); w.Close();
-        Assert.Empty(sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBeEmpty();
     }
 
     private static void Wire(ArrayBufferWriter<byte> sink, string literal, params string[] expected)
     {
         byte[] bytes = sink.WrittenSpan.ToArray();
-        Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        bytes.ShouldBe(Encoding.UTF8.GetBytes(literal));
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var trace = new List<string>();
         while (reader.Read())
         {
@@ -189,12 +185,12 @@ public sealed class FifthEditionGeneratedPrefixTests
                 if (!string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal)) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");
             reader.MoveToElement();
         }
-        Assert.Equal(expected, trace, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(trace, Is.EqualTo(expected).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         for (int split = 0; split <= bytes.Length; split++)
         {
             var tokens = PullTokenTestHelper.ReadSplit(bytes, split);
-            Assert.Equal(expected, tokens.Where(t => t.Kind is PullTokenKind.StartElement or PullTokenKind.Attribute)
-                .Select(t => $"{(t.Kind == PullTokenKind.StartElement ? "E" : "A")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"), StringComparer.Ordinal);
+            NUnit.Framework.Assert.That(tokens.Where(t => t.Kind is PullTokenKind.StartElement or PullTokenKind.Attribute)
+                .Select(t => $"{(t.Kind == PullTokenKind.StartElement ? "E" : "A")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"), Is.EqualTo(expected).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         }
     }
 }

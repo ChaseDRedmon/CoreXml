@@ -71,7 +71,7 @@ public struct XmlStreamingRetryState
 
         _waitKind = XmlStreamingRetryGuard.ClassifyIncompleteToken(remainingUnconsumed);
         _scannedLength = remainingUnconsumed.Length;
-        long doubled = (long)remainingUnconsumed.Length * 2L;
+        long doubled = remainingUnconsumed.Length * 2L;
         _retryAt = Math.Min(Math.Max(MinBackoffBytes, maxLimit), doubled);
     }
 

@@ -5,7 +5,7 @@ namespace CoreXml.Internal;
 /// <summary>
 /// Shared zero-allocation UTF-8 XML lexical scanners, 64-bit attribute Bloom mask hashing,
 /// and namespace-declaration predicates reused across <see cref="Utf8XmlReader"/>,
-/// <see cref="FastXmlReader"/>, <c>XmlByteReader</c>, and <see cref="Utf8XmlWriter"/>.
+/// <see cref="FastXmlReader"/>, <c>Utf8CoreXmlReader</c>, and <see cref="Utf8XmlWriter"/>.
 /// </summary>
 internal static class Utf8XmlLexical
 {

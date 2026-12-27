@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.IO;
 using System.Runtime.CompilerServices;
 
 namespace CoreXml;
@@ -110,7 +109,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_stream is null)
                 return _memory.Span.Slice(_offset, _count);
-            return _buffer!.AsSpan(_offset, _count);
+            return _buffer.AsSpan(_offset, _count);
         }
     }
 
@@ -171,8 +170,8 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_stream is null)
-            return _memory.Span.Slice(0, _offset + _count).Slice(start, length);
-        return _buffer!.AsSpan(0, _offset + _count).Slice(start, length);
+            return _memory.Span[..(_offset + _count)].Slice(start, length);
+        return _buffer.AsSpan(0, _offset + _count).Slice(start, length);
     }
 
     /// <summary>
@@ -276,7 +275,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
             ? Internal.XmlStreamingRetryGuard.ClassifyIncompleteToken(buf.AsSpan(0, initialCount))
             : Internal.XmlIncompleteWaitKind.None;
         int target = useBackoff
-            ? (int)Math.Min(capacity, Math.Max((long)minRequired, (long)initialCount * 2L))
+            ? (int)Math.Min(capacity, Math.Max(minRequired, initialCount * 2L))
             : minRequired;
         int totalRead = 0;
         while (_count < capacity)

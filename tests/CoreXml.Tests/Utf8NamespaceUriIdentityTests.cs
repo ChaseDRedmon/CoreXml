@@ -1,11 +1,10 @@
-using System;
 using System.Buffers;
-using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using System.Xml;
-using Xunit;
 using W = CoreXml.Utf8XmlWriter;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -16,32 +15,30 @@ public sealed class Utf8NamespaceUriIdentityTests
     private static W Writer(ArrayBufferWriter<byte> sink) => new(sink, 16, 64, 64, 1_000_000, namespaceMode: true);
     private static string Copy(string value) => new(value.ToCharArray());
 
-    [Fact]
+    [Test]
     public void Internal_binding_representative_lasts_until_last_declaration_and_no_longer()
     {
         var scope = new CoreXml.Utf8XmlNamespaceScope();
         string first = Copy("urn:test"), alias = Copy(first), next = Copy(first);
         scope.Push("a:r", [new("xmlns:a", first), new("xmlns:b", alias)]);
         scope.Push("c:e", [new("xmlns:c", alias)]);
-        Assert.Same(first, scope.ElementNamespace);
+        scope.ElementNamespace.ShouldBeSameAs(first);
         scope.Pop();
-        Assert.Throws<FormatException>(() => scope.Push("e", [new("xmlns:c", alias), new("c:v", "1"), new("b:v", "2")]));
-        Assert.Same(first, scope.AttributeNamespace("b:v"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => scope.Push("e", [new("xmlns:c", alias), new("c:v", "1"), new("b:v", "2")]));
+        scope.AttributeNamespace("b:v").ShouldBeSameAs(first);
         scope.Pop();
         // A leaked count from the child, failed push or alias would resurrect first.
         scope.Push("x:r", [new("xmlns:x", next)]);
-        Assert.Same(next, scope.ElementNamespace);
+        scope.ElementNamespace.ShouldBeSameAs(next);
         scope.Pop();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Equal_separately_allocated_uris_reject_duplicate_expanded_attributes(bool inherited)
     {
         string first = Copy("urn:identity:é"), second = Copy(first);
-        Assert.Equal(first, second);
-        Assert.NotSame(first, second);
+        second.ShouldBe(first);
+        second.ShouldNotBeSameAs(first);
         var sink = new ArrayBufferWriter<byte>();
         var writer = Writer(sink);
         writer.StartElement("r"); writer.Attribute("xmlns:p", first);
@@ -49,19 +46,19 @@ public sealed class Utf8NamespaceUriIdentityTests
         writer.Attribute("xmlns:q", second);
         writer.Attribute("p:a", "1"); writer.Attribute("q:a", "2");
         string committed = inherited ? "<r xmlns:p=\"" + first + "\">" : "";
-        Assert.Throws<FormatException>(() => writer.EndElement());
-        Assert.Equal(committed, Encoding.UTF8.GetString(sink.WrittenSpan));
-        Assert.Equal((long)Encoding.UTF8.GetByteCount(committed), writer.BytesWritten);
-        Assert.Throws<InvalidOperationException>(() => writer.Complete());
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => writer.EndElement());
+        Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe(committed);
+        writer.BytesWritten.ShouldBe((long)Encoding.UTF8.GetByteCount(committed));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Complete());
 
         string xml = inherited
             ? $"<r xmlns:p='{first}'><c xmlns:q='{second}' p:a='1' q:a='2'/></r>"
             : $"<r xmlns:p='{first}' xmlns:q='{second}' p:a='1' q:a='2'/>";
         using var native = XmlReader.Create(new StringReader(xml));
-        Assert.Throws<XmlException>(() => { while (native.Read()) { } });
+        ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => { while (native.Read()) { } });
     }
 
-    [Fact]
+    [Test]
     public void Shadow_reset_restore_and_empty_siblings_preserve_actual_namespace_events()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -88,7 +85,7 @@ public sealed class Utf8NamespaceUriIdentityTests
         AssertReadback(sink.WrittenSpan.ToArray(), expected, everySplit: true);
     }
 
-    [Fact]
+    [Test]
     public void Long_inherited_uri_and_unique_sibling_declarations_do_not_change_expanded_names()
     {
         string inherited = "urn:long:" + new string('é', 2048);
@@ -132,9 +129,9 @@ public sealed class Utf8NamespaceUriIdentityTests
                 if (empty) actual.Add(end);
             }
             else if (native.NodeType == XmlNodeType.EndElement) actual.Add("X|" + native.Name + "|" + native.NamespaceURI);
-            else Assert.Fail("Unexpected native node: " + native.NodeType);
+            else NUnit.Framework.Assert.Fail("Unexpected native node: " + native.NodeType);
         }
-        Assert.Equal(expected, actual.ToArray());
+        actual.ToArray().ShouldBe(expected);
         if (everySplit)
         {
             for (int split = 0; split <= bytes.Length; split++)
@@ -154,9 +151,9 @@ public sealed class Utf8NamespaceUriIdentityTests
                 case PullTokenKind.EndElement: actual.Add("X|" + token.Name + "|" + token.NamespaceUri); break;
                 case PullTokenKind.Attribute: actual.Add("A|" + token.Name + "|" + token.NamespaceUri + "|" + token.Value); break;
                 case PullTokenKind.NamespaceDeclaration: break;
-                default: Assert.Fail("Unexpected token: " + token.Kind); break;
+                default: NUnit.Framework.Assert.Fail("Unexpected token: " + token.Kind); break;
             }
         }
-        Assert.Equal(expected, actual.ToArray());
+        actual.ToArray().ShouldBe(expected);
     }
 }

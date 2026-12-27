@@ -35,7 +35,7 @@ public static partial class XmlSerializer
     internal static bool TryDeserializeStreamWithByteReader(Stream xml, Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out object? value)
     {
         value = null;
-        if (!Internal.Platform.StreamCompat.IsDirectMemoryReadStream(xml) || options.AllowDtd)
+        if (!Internal.Platform.StreamCompat.IsDirectMemoryReadStream(xml) || options.AllowDtd || options.IsXml11)
             return false;
         long startPos = xml.Position;
         long remaining = xml.Length - startPos;
@@ -47,12 +47,14 @@ public static partial class XmlSerializer
         try
         {
             int total = xml.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
-            if (!ByteReaderEligible(rented.AsSpan(0, total), options))
+            ReadOnlySpan<byte> payload = rented.AsSpan(0, total);
+            if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(payload, options) == Internal.XmlByteRouteKind.ConformanceFallback ||
+                !ByteReaderEligible(payload, options))
             {
                 xml.Position = startPos;
                 return false;
             }
-            using var byteReader = new Internal.Reader.XmlByteReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
+            using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
             value = ReadRoot(byteReader, returnType, options, rootInfo);
             return true;
         }
@@ -75,7 +77,10 @@ public static partial class XmlSerializer
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    public static string Serialize<T>(T value, XmlSerializerOptions? options = null) => Serialize(value, typeof(T), options);
+    public static string Serialize<T>(T value, XmlSerializerOptions? options = null) =>
+        typeof(T).IsValueType && Internal.ReflectionFastWrite.TrySerializeToString(in value, options, rootInfo: null, out string? fastXml)
+            ? fastXml!
+            : Serialize(value, typeof(T), options);
 
     /// <summary>Serializes with explicit options and an authoritative, operation-local root definition.</summary>
     /// <remarks>Metadata is last to reduce conflicts with existing overloads. Self-recursive object contracts use the same definition; other types use options. No metadata is inserted into the options cache.</remarks>
@@ -86,7 +91,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        if (Internal.ReflectionFastWrite.TrySerializeToString(value, typeof(T), options, typeInfo, out string? fastXml))
+        if (Internal.ReflectionFastWrite.TrySerializeToString(in value, options, typeInfo, out string? fastXml))
             return fastXml!;
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
@@ -131,7 +136,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerOptions? options = null)
     {
-        if (Internal.ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, rootInfo: null, out byte[]? fastBytes))
+        if (Internal.ReflectionFastWrite.TrySerializeToBytes(in value, options, rootInfo: null, out byte[]? fastBytes))
             return fastBytes!;
         return SerializeToUtf8BytesCore(value, typeof(T), Prepare(options));
     }
@@ -156,7 +161,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        if (Internal.ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, typeInfo, out byte[]? fastBytes))
+        if (Internal.ReflectionFastWrite.TrySerializeToBytes(in value, options, typeInfo, out byte[]? fastBytes))
             return fastBytes!;
         return SerializeToUtf8BytesCore(value, typeof(T), Prepare(options), typeInfo);
     }
@@ -224,7 +229,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, value, typeof(T), options, typeInfo))
+        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, in value, options, typeInfo))
         {
             utf8Xml.Flush();
             return;
@@ -257,7 +262,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         options = Prepare(options);
-        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, value, typeof(T), options, rootInfo: null))
+        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, in value, options, rootInfo: null))
         {
             utf8Xml.Flush();
             return;
@@ -290,7 +295,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         options = Prepare(options);
-        if (Internal.ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, typeof(T), options, rootInfo: null, utf8Xml, int.MaxValue))
+        if (Internal.ReflectionFastWrite.TrySerializeToBufferWriterBounded(in value, options, rootInfo: null, utf8Xml, int.MaxValue))
             return;
         WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options);
     }
@@ -312,21 +317,28 @@ public static partial class XmlSerializer
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    public static T? Deserialize<T>(string xml, XmlSerializerOptions? options = null) => (T?)Deserialize(xml, typeof(T), options);
+    public static T? Deserialize<T>(string xml, XmlSerializerOptions? options = null) =>
+        typeof(T).IsValueType && Internal.ReflectionFastRead.TryDeserializeString<T>(xml, options, rootInfo: null, out T? fastValue)
+            ? fastValue
+            : (T?)Deserialize(xml, typeof(T), options);
 
     /// <summary>Reads a complete decoded XML document using the declared generic type and actual options.</summary>
     /// <remarks>Copies the selected characters before serializer effects; no zero-copy, total-memory bound or rollback is implied.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions? options = null)
-        => (T?)Deserialize(xml, typeof(T), options);
+    public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions? options = null) =>
+        typeof(T).IsValueType && Internal.ReflectionFastRead.TryDeserializeChars<T>(xml, options, rootInfo: null, out T? fastValue, requireCachedPlan: true)
+            ? fastValue
+            : (T?)Deserialize(xml, typeof(T), options);
 
     /// <summary>Reads a complete decoded XML document using typed metadata and explicit options.</summary>
     /// <remarks>Copies selected characters after argument/root validation; metadata is operation-local and has no options owner. No zero-copy, total-memory bound or rollback is implied.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
-        => (T?)Deserialize(xml, options, (XmlTypeInfo)typeInfo);
+    public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo) =>
+        typeof(T).IsValueType && Internal.ReflectionFastRead.TryDeserializeCharsWithExplicitInfo<T>(xml, options, typeInfo, out T? fastValue)
+            ? fastValue
+            : (T?)Deserialize(xml, options, (XmlTypeInfo)typeInfo);
 
     /// <summary>Deserializes with explicit options and an authoritative, operation-local root definition.</summary>
     /// <remarks>Requires non-null options; metadata does not imply an options owner. Owned reader policies and reached dependency resolution remain in force.</remarks>
@@ -338,8 +350,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeChars(xml.AsSpan(), typeof(T), options, typeInfo, out object? fastValue))
-            return (T?)fastValue;
+        if (Internal.ReflectionFastRead.TryDeserializeChars<T>(xml.AsSpan(), options, typeInfo, out T? fastValue))
+            return fastValue;
         using var text = new StringReader(xml);
         using var reader = options.CreateSerializerReader(text);
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
@@ -411,8 +423,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(xml);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeStream(xml, typeof(T), options, rootInfo: null, out object? fastValue))
-            return (T?)fastValue;
+        if (Internal.ReflectionFastRead.TryDeserializeStream<T>(xml, options, rootInfo: null, out T? fastValue))
+            return fastValue;
         using var reader = options.CreateSerializerReader(xml);
         return (T?)ReadRoot(reader, typeof(T), options);
     }
@@ -426,8 +438,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeStream(xml, typeof(T), options, typeInfo, out object? fastValue))
-            return (T?)fastValue;
+        if (Internal.ReflectionFastRead.TryDeserializeStream<T>(xml, options, typeInfo, out T? fastValue))
+            return fastValue;
         using var reader = options.CreateSerializerReader(xml);
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
@@ -470,15 +482,17 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeof(T), options, rootInfo: null, out object? fastValue))
-            return (T?)fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan<T>(utf8Xml, options, rootInfo: null, out T? fastValue))
+            return fastValue;
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -503,15 +517,17 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, returnType, options, rootInfo: null, out object? fastValue))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, returnType, options, rootInfo: null, out object? fastValue))
             return fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, returnType, options);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -535,15 +551,17 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeof(T), options, typeInfo, out object? fastValue))
-            return (T?)fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan<T>(utf8Xml, options, typeInfo, out T? fastValue))
+            return fastValue;
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -568,15 +586,17 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         _ = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeInfo.Type, options, typeInfo, out object? fastValue))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeInfo.Type, options, typeInfo, out object? fastValue))
             return fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -593,7 +613,12 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>
-    public static string Serialize<T>(T value, XmlSerializerContext context) => Serialize(value, typeof(T), context);
+    public static string Serialize<T>(T value, XmlSerializerContext context)
+    {
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerializeToString(in value, out string? xml))
+            return xml!;
+        return Serialize(value, typeof(T), context);
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
@@ -611,6 +636,8 @@ public static partial class XmlSerializer
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, out byte[]? typedBytes))
+            return typedBytes!;
         if (context.TrySerialize(typeof(T), value, out byte[]? bytes)) return bytes!;
         return SerializeToUtf8Bytes(value, context.Options);
     }
@@ -635,6 +662,11 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         if (context.TrySerialize(typeof(T), value, utf8Xml))
         {
             utf8Xml.Flush();
@@ -668,6 +700,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
+            return;
         if (context.TrySerialize(typeof(T), value, utf8Xml))
             return;
         Serialize(utf8Xml, value, context.Options);
@@ -688,12 +722,24 @@ public static partial class XmlSerializer
         Serialize(utf8Xml, value, inputType, context.Options);
     }
 
-    public static T? Deserialize<T>(string xml, XmlSerializerContext context) => (T?)Deserialize(xml, typeof(T), context);
+    public static T? Deserialize<T>(string xml, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeChars(context, typed, xml.AsSpan(), out T? value))
+            return value;
+        return (T?)Deserialize(xml, typeof(T), context);
+    }
 
     /// <summary>Reads a complete decoded XML document using the declared generic type and the context's actual options.</summary>
     /// <remarks>Context initialization precedes the owned character copy; no entry-time snapshot, zero-copy, total-memory bound or rollback is implied.</remarks>
     public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerContext context)
-        => (T?)Deserialize(xml, typeof(T), context);
+    {
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeChars(context, typed, xml, out T? value))
+            return value;
+        return (T?)Deserialize(xml, typeof(T), context);
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
@@ -727,6 +773,9 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeStream(context, typed, xml, out T? typedValue))
+            return typedValue;
         if (context.TryDeserializeStream(typeof(T), xml, out object? value)) return (T?)value;
         return Deserialize<T>(xml, context.Options);
     }
@@ -751,6 +800,9 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeFast(context, typed, utf8Xml, out T? typedValue))
+            return typedValue;
         if (context.TryDeserializeFast(typeof(T), utf8Xml, out object? value)) return (T?)value;
         return Deserialize<T>(utf8Xml, context.Options);
     }
@@ -798,6 +850,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, writer))
+            return;
 #pragma warning disable CA2263 // Preserves exact forwarding chain pinned by route-policy.json (route-48).
         Serialize(writer, value, typeof(T), context.Options);
 #pragma warning restore CA2263
@@ -824,6 +878,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, typeof(T), options, typeInfo))
+            return;
         WriteRoot(writer, value, typeof(T), options, typeInfo, disposeWriter: false);
     }
 
@@ -837,6 +893,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, typeInfo))
+            return;
         WriteRoot(writer, value, type, options, typeInfo, disposeWriter: false);
     }
 
@@ -870,6 +928,9 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeCoreReader(context, typed, reader, out T? typedValue))
+            return typedValue;
 #pragma warning disable CA2263 // Preserves exact forwarding chain pinned by route-policy.json.
         return (T?)Deserialize(reader, typeof(T), context.Options);
 #pragma warning restore CA2263

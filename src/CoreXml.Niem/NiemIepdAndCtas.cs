@@ -320,7 +320,7 @@ public static class NiemIepdReader
         if (effectiveMax == 0)
         {
             byte probeByte = 0;
-            Span<byte> probe = new Span<byte>(ref probeByte);
+            Span<byte> probe = new(ref probeByte);
             if (fs.Read(probe) > 0)
                 throw CreateBoundedReadLimitException(path, maxEntryBytes, remainingTotalBudget, maxTotalBytes, exceededBufferCap: false);
 

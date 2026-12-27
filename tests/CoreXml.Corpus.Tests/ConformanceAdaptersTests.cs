@@ -1,0 +1,95 @@
+#if DEBUG
+using System.Text;
+using CoreXml.Internal.Conformance;
+using CoreXml.Internal.Reader;
+using NUnit.Framework;
+using Shouldly;
+
+namespace CoreXml.Tests;
+
+public sealed class ConformanceAdaptersTests
+{
+    private sealed class RecordingWriter : IXmlWriter
+    {
+        public List<string> Events { get; } = new();
+
+        public void StartElement(string name) => Events.Add($"Start:{name}");
+        public void Attribute(string name, string value) => Events.Add($"Attr:{name}={value}");
+        public void Text(string value) => Events.Add($"Text:{value}");
+        public void EndElement(string name) => Events.Add($"End:{name}");
+    }
+
+    [Test]
+    public void CandidateEventReader_projects_exact_attribute_names_and_values()
+    {
+        const string xml = "<root xmlns:p=\"urn:test\" id=\"42\" p:kind=\"alpha\" empty=\"\"><child flag=\"yes\">hello</child></root>";
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+        var writer = new RecordingWriter();
+        using var reader = new CandidateEventReader(stream, writer);
+
+        IXmlReader.AdvanceToEnd(reader);
+
+        writer.Events.ShouldBe(            [
+                "Start:root",
+                "Attr:xmlns:p=urn:test",
+                "Attr:id=42",
+                "Attr:p:kind=alpha",
+                "Attr:empty=",
+                "Start:child",
+                "Attr:flag=yes",
+                "Text:hello",
+                "End:child",
+                "End:root",
+            ]);
+    }
+    [TestCase("not-wf")]
+    [TestCase("error")]
+    [TestCase("valid")]
+    [TestCase("invalid")]
+    public void ClassifyWalkFailure_unwraps_XmlProcessingException_wrapping_ParserFailure(string kind)
+    {
+        var inner = new ParserFailure(ParserErrorCode.MalformedDocument, "bad syntax", new("", 1, 5, 0));
+        var wrapped = new XmlProcessingException("bad syntax", inner, 1, 5);
+
+        string expectedStatus = kind is "not-wf" or "error" ? "pass" : "mismatch";
+        var expectedDisposition = kind is "not-wf" or "error"
+            ? W3cCorpusReaderConformanceTests.WalkFailureDisposition.Rejected
+            : W3cCorpusReaderConformanceTests.WalkFailureDisposition.Divergence;
+
+        W3cCorpusReaderConformanceTests.ClassifyWalkFailure(wrapped, kind, "options").ShouldBe(("reject", expectedStatus));
+        W3cCorpusReaderConformanceTests.EvaluateWalkFailure(wrapped, kind, "options").ShouldBe((expectedDisposition, expectedStatus));
+    }
+    [TestCase("not-wf")]
+    [TestCase("error")]
+    [TestCase("valid")]
+    [TestCase("invalid")]
+    public void EvaluateWalkFailure_never_counts_unexpected_exceptions_as_rejected(string kind)
+    {
+        Exception[] unexpected =
+        [
+            new NullReferenceException("boom"),
+            new NotSupportedException("unsupported"),
+            new InvalidOperationException("bad state"),
+            new XmlProcessingException("non-parser processing failure"),
+            new ParserFailure(ParserErrorCode.ReentrantOperation, "reentrant", new("", 1, 1, 0)),
+        ];
+
+        foreach (var ex in unexpected)
+        {
+            W3cCorpusReaderConformanceTests.ClassifyWalkFailure(ex, kind).ShouldBe(("unexpected-error", "unexpected-error"));
+            var (disposition, status) = W3cCorpusReaderConformanceTests.EvaluateWalkFailure(ex, kind);
+            disposition.ShouldBe(W3cCorpusReaderConformanceTests.WalkFailureDisposition.Divergence);
+            status.ShouldBe("unexpected-error");
+        }
+    }
+
+    [Test]
+    public void EvaluateWalkFailure_does_not_count_optional_report_as_rejected()
+    {
+        var optionalReport = new ParserFailure(ParserErrorCode.InvalidXmlSpace, "invalid xml:space", new("", 1, 1, 0));
+        var (disposition, status) = W3cCorpusReaderConformanceTests.EvaluateWalkFailure(optionalReport, "not-wf");
+        disposition.ShouldBe(W3cCorpusReaderConformanceTests.WalkFailureDisposition.Unverified);
+        status.ShouldBe("optional-report");
+    }
+}
+#endif

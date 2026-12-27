@@ -1,30 +1,30 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlByteReaderScanTests
 {
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(7)]
-    [InlineData(8)]
-    [InlineData(15)]
-    [InlineData(16)]
-    [InlineData(17)]
-    [InlineData(31)]
-    [InlineData(32)]
-    [InlineData(33)]
-    [InlineData(63)]
-    [InlineData(64)]
-    [InlineData(65)]
-    [InlineData(127)]
-    [InlineData(128)]
-    [InlineData(129)]
-    [InlineData(4097)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(7)]
+    [TestCase(8)]
+    [TestCase(15)]
+    [TestCase(16)]
+    [TestCase(17)]
+    [TestCase(31)]
+    [TestCase(32)]
+    [TestCase(33)]
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(65)]
+    [TestCase(127)]
+    [TestCase(128)]
+    [TestCase(129)]
+    [TestCase(4097)]
     public void Values_match_standard_reader_across_delimiter_boundaries(int prefix)
     {
         string pad = new('a', prefix);
@@ -35,118 +35,108 @@ public sealed class XmlByteReaderScanTests
             string xml = $"<r{gap}a{gap}={gap}'{body}\"'{gap}b=\"{body}'\"{gap}>{body}z</r{gap}>";
             byte[] bytes = Encoding.UTF8.GetBytes(xml);
             using var stream = new MemoryStream(bytes);
-            using var standard = new StandardXmlReader(stream, bufferSize: 7, fourthEdition: false);
-            using var reader = new XmlByteReader(bytes);
-            Assert.True(standard.Read());
-            Assert.True(reader.Read());
-            Assert.Equal(standard.GetAttribute("a"), reader.GetAttribute("a"));
-            Assert.Equal(standard.GetAttribute("b"), reader.GetAttribute("b"));
-            Assert.Equal(standard.ReadElementContentAsString(), reader.ReadElementContentAsString());
-            Assert.True(standard.EOF);
-            Assert.True(reader.EOF);
+            using var standard = new Utf16ConformanceXmlReader(stream, bufferSize: 7, fourthEdition: false);
+            using var reader = new Utf8CoreXmlReader(bytes);
+            standard.Read().ShouldBeTrue();
+            reader.Read().ShouldBeTrue();
+            reader.GetAttribute("a").ShouldBe(standard.GetAttribute("a"));
+            reader.GetAttribute("b").ShouldBe(standard.GetAttribute("b"));
+            reader.ReadElementContentAsString().ShouldBe(standard.ReadElementContentAsString());
+            standard.EOF.ShouldBeTrue();
+            reader.EOF.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public void Long_runs_preserve_first_reference_failure_and_reader_state(bool attribute)
     {
         string start = attribute ? "<r a='" : "<r>";
         string xml = start + new string('z', 1025) + "&amp;&#x;" + (attribute ? "<'/>" : "]]></r>");
-        using var reader = new XmlByteReader(Encoding.UTF8.GetBytes(xml));
-        if (!attribute) Assert.True(reader.Read());
+        using var reader = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes(xml));
+        if (!attribute) reader.Read().ShouldBeTrue();
 
-        var error = Assert.Throws<ParserFailure>(() => reader.Read());
-        Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
-        Assert.Contains("requires digits", error.RawMessage);
-        Assert.False(reader.RequiresFallback);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(reader.Read());
-        Assert.Same(error, Assert.Throws<ParserFailure>(reader.ThrowIfFailed));
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
+        error.Code.ShouldBe(ParserErrorCode.MalformedSubset);
+        error.RawMessage.ShouldContain("requires digits",Shouldly.Case.Sensitive);
+        reader.RequiresFallback.ShouldBeFalse();
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.Read().ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(reader.ThrowIfFailed).ShouldBeSameAs(error);
     }
-
-    [Theory]
-    [InlineData("<r a='", "<&#x;'/><!-- -->", "'<' is not permitted")]
-    [InlineData("<r a=\"", "&unknown;\"/>", "Named entity")]
-    [InlineData("<r>", "]]></r>", "forbidden")]
-    [InlineData("<r>", "&unknown;</r>", "Named entity")]
-    [InlineData("", "&amp;<r/>", "outside the document")]
+    [TestCase("<r a='","<&#x;'/><!-- -->","'<' is not permitted")]
+    [TestCase("<r a=\"","&unknown;\"/>","Named entity")]
+    [TestCase("<r>","]]></r>","forbidden")]
+    [TestCase("<r>","&unknown;</r>","Named entity")]
+    [TestCase("","&amp;<r/>","outside the document")]
     public void Special_characters_still_require_fallback(string start, string tail, string message)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(start + new string(' ', 513) + tail);
-        using var reader = new XmlByteReader(bytes);
-        if (start is "<r>") Assert.True(reader.Read());
-        var error = Assert.Throws<XmlByteReaderFallbackException>(() => reader.Read());
-        Assert.Contains(message, error.Message);
-        Assert.True(reader.RequiresFallback);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+        using var reader = new Utf8CoreXmlReader(bytes);
+        if (start is "<r>") reader.Read().ShouldBeTrue();
+        var error = ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => reader.Read());
+        error.Message.ShouldContain(message,Shouldly.Case.Sensitive);
+        reader.RequiresFallback.ShouldBeTrue();
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
     }
-
-    [Theory]
-    [InlineData("<r a='", 'x', "'/>")]
-    [InlineData("<r a=\"", 'x', "\"/>")]
-    [InlineData("<r", ' ', "/>")]
+    [TestCase("<r a='",'x',"'/>")]
+    [TestCase("<r a=\"",'x',"\"/>")]
+    [TestCase("<r",' ',"/>")]
     public void Attribute_and_spacing_scans_ignore_unused_array_capacity(string start, char fill, string suffix)
     {
         string input = start + new string(fill, 1024);
         byte[] bytes = Encoding.UTF8.GetBytes(input + suffix);
-        using var reader = new XmlByteReader(bytes, input.Length, new XmlSerializerOptions());
-        Assert.Equal(ParserErrorCode.TruncatedToken, Assert.Throws<ParserFailure>(() => reader.Read()).Code);
+        using var reader = new Utf8CoreXmlReader(bytes, input.Length, new XmlSerializerOptions());
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(64)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(64)]
     public void DenseReferencesAndLongRuns_SwitchWithoutLosingNormalization(int gap)
     {
         string pad = new('x', gap);
         string middle = new('z', 1024);
         string input = string.Concat(Enumerable.Repeat($"&amp;{pad}&#65;", 16)) + middle + "\r\n&#xD;&lt;";
         string result = string.Concat(Enumerable.Repeat($"&{pad}A", 16)) + middle;
-        using var reader = new XmlByteReader(Encoding.UTF8.GetBytes($"<e a='{input}'>{input}</e>"));
-        Assert.True(reader.Read());
-        Assert.Equal(result + " \r<", reader.GetAttribute("a"));
-        Assert.Equal(result + "\n\r<", reader.ReadElementContentAsString());
-        Assert.True(reader.EOF);
+        using var reader = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes($"<e a='{input}'>{input}</e>"));
+        reader.Read().ShouldBeTrue();
+        reader.GetAttribute("a").ShouldBe(result + " \r<");
+        reader.ReadElementContentAsString().ShouldBe(result + "\n\r<");
+        reader.EOF.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Text_scan_stops_at_logical_length_even_if_the_backing_array_continues()
     {
         string text = new string('a', 511) + "Ω😀";
         string input = "<r>" + text;
         byte[] bytes = Encoding.UTF8.GetBytes(input + "&unknown;</r>");
-        using var reader = new XmlByteReader(bytes, Encoding.UTF8.GetByteCount(input), new XmlSerializerOptions());
-        Assert.True(reader.Read());
-        Assert.True(reader.Read());
-        Assert.Equal(text, reader.Value);
-        var failure = Assert.Throws<ParserFailure>(() => reader.Read());
-        Assert.Equal(ParserErrorCode.MalformedDocument, failure.Code);
-        Assert.Contains("Unexpected end", failure.RawMessage);
+        using var reader = new Utf8CoreXmlReader(bytes, Encoding.UTF8.GetByteCount(input), new XmlSerializerOptions());
+        reader.Read().ShouldBeTrue();
+        reader.Read().ShouldBeTrue();
+        reader.Value.ShouldBe(text);
+        var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
+        failure.Code.ShouldBe(ParserErrorCode.MalformedDocument);
+        failure.RawMessage.ShouldContain("Unexpected end",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("amp", '&')]
-    [InlineData("lt", '<')]
-    [InlineData("gt", '>')]
-    [InlineData("quot", '"')]
-    [InlineData("apos", '\'')]
+    [TestCase("amp",'&')]
+    [TestCase("lt",'<')]
+    [TestCase("gt",'>')]
+    [TestCase("quot",'"')]
+    [TestCase("apos",'\'')]
     public void PredefinedEntity_RequiresTheCompleteSpellingWithinTheInput(string name, char expected)
     {
         string entity = $"&{name};";
         string lead = new string('x', 64) + "&amp;xxxx&amp;" + new string('y', 131);
         string decoded = lead.Replace("&amp;", "&", StringComparison.Ordinal) + expected;
         string body = lead + entity;
-        using var valid = new XmlByteReader(Encoding.UTF8.GetBytes($"<r a='{body}'>{body}</r>"));
-        Assert.True(valid.Read());
-        Assert.Equal(decoded, valid.GetAttribute("a"));
-        Assert.Equal(decoded, valid.ReadElementContentAsString());
-        Assert.True(valid.EOF);
+        using var valid = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes($"<r a='{body}'>{body}</r>"));
+        valid.Read().ShouldBeTrue();
+        valid.GetAttribute("a").ShouldBe(decoded);
+        valid.ReadElementContentAsString().ShouldBe(decoded);
+        valid.EOF.ShouldBeTrue();
 
         foreach (bool attribute in new[] { false, true })
         {
@@ -155,18 +145,18 @@ public sealed class XmlByteReaderScanTests
             byte[] bytes = Encoding.UTF8.GetBytes(prefix + entity + end);
             for (int count = 1; count < entity.Length; count++)
             {
-                using var cut = new XmlByteReader(bytes, prefix.Length + count, new XmlSerializerOptions());
-                if (!attribute) Assert.True(cut.Read());
-                Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => cut.Read()).Code);
-                Assert.False(cut.RequiresFallback);
+                using var cut = new Utf8CoreXmlReader(bytes, prefix.Length + count, new XmlSerializerOptions());
+                if (!attribute) cut.Read().ShouldBeTrue();
+                ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => cut.Read()).Code.ShouldBe(ParserErrorCode.MalformedSubset);
+                cut.RequiresFallback.ShouldBeFalse();
             }
             foreach (string other in new[] { name + "x", name.ToUpperInvariant() })
             {
-                using var unknown = new XmlByteReader(Encoding.UTF8.GetBytes($"{prefix}&{other};{end}"));
-                if (!attribute) Assert.True(unknown.Read());
-                var failure = Assert.Throws<XmlByteReaderFallbackException>(() => unknown.Read());
-                Assert.Contains($"&{other};", failure.Message);
-                Assert.True(unknown.RequiresFallback);
+                using var unknown = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes($"{prefix}&{other};{end}"));
+                if (!attribute) unknown.Read().ShouldBeTrue();
+                var failure = ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => unknown.Read());
+                failure.Message.ShouldContain($"&{other};",Shouldly.Case.Sensitive);
+                unknown.RequiresFallback.ShouldBeTrue();
             }
         }
     }

@@ -1,8 +1,9 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,25 +19,23 @@ public sealed class XmlSpacedBase64Tests
         var value = generated
             ? Serializer.Deserialize<SegmentedBinaryMessage>(xml, SegmentedBinaryContext.Default)
             : Serializer.Deserialize<SegmentedBinaryMessage>(xml, Options);
-        Assert.Equal(copy, xml);
-        Assert.NotNull(value);
-        Assert.Equal(73, value.Tail);
+        xml.ShouldBe(copy);
+        value.ShouldNotBeNull();
+        value.Tail.ShouldBe(73);
         return value;
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(47)]
-    [InlineData(48)]
-    [InlineData(49)]
-    [InlineData(1534)]
-    [InlineData(1535)]
-    [InlineData(1536)]
-    [InlineData(1537)]
-    [InlineData(3073)]
-    [InlineData(8192)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(47)]
+    [TestCase(48)]
+    [TestCase(49)]
+    [TestCase(1534)]
+    [TestCase(1535)]
+    [TestCase(1536)]
+    [TestCase(1537)]
+    [TestCase(3073)]
+    [TestCase(8192)]
     public void SpacingPreservesEveryGroupAndResultOwnership(int size)
     {
         byte[] expected = new byte[size];
@@ -52,19 +51,17 @@ public sealed class XmlSpacedBase64Tests
                 raw.Insert(2, "&#x9;"), "<![CDATA[" + raw + "]]>" })
             {
                 var bytes = Decode(body, generated).Data;
-                Assert.Equal(expected, bytes);
-                Assert.NotSame(prior, bytes);
+                bytes.ShouldBe(expected);
+                bytes.ShouldNotBeSameAs(prior);
                 prior = bytes;
             }
         }
     }
-
-    [Theory]
-    [InlineData(2045)]
-    [InlineData(2046)]
-    [InlineData(2047)]
-    [InlineData(2048)]
-    [InlineData(2049)]
+    [TestCase(2045)]
+    [TestCase(2046)]
+    [TestCase(2047)]
+    [TestCase(2048)]
+    [TestCase(2049)]
     public void GroupAndPaddingCanStraddleTheScratchBoundary(int at)
     {
         byte[] expected = new byte[3073];
@@ -74,29 +71,27 @@ public sealed class XmlSpacedBase64Tests
         foreach (int length in new[] { 1, 2, 3, 4, 63, 64, 65 })
         {
             string body = raw.Insert(raw.Length - 1, "\t").Insert(at, new string(' ', length));
-            Assert.Equal(expected, Decode(body, generated).Data);
+            Decode(body, generated).Data.ShouldBe(expected);
         }
     }
-
-    [Theory]
-    [InlineData("A  ")]
-    [InlineData("A A=A")]
-    [InlineData("TQ== \r\n TWE=")]
-    [InlineData("T W E = A A = =")]
-    [InlineData("T Q == \tA")]
-    [InlineData("A?\rAA")]
-    [InlineData("A\u00A0AA=")]
+    [TestCase("A  ")]
+    [TestCase("A A=A")]
+    [TestCase("TQ== \r\n TWE=")]
+    [TestCase("T W E = A A = =")]
+    [TestCase("T Q == \tA")]
+    [TestCase("A?\rAA")]
+    [TestCase("A\u00A0AA=")]
     public void InvalidGroupsAndInteriorPaddingStillFail(string suffix)
     {
         foreach (bool generated in new[] { false, true })
         foreach (int length in new[] { 0, 2044, 2048, 4096 })
         {
             string text = new string('A', length) + suffix;
-            Assert.Throws<FormatException>(() => Decode(text, generated));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Decode(text, generated));
         }
     }
 
-    [Fact]
+    [Test]
     public void FastReaderFinishesLargeSpacedValuesWithoutFallingBack()
     {
         byte[] expected = new byte[8194];
@@ -104,26 +99,26 @@ public sealed class XmlSpacedBase64Tests
         string raw = Convert.ToBase64String(expected);
         string body = raw.Insert(raw.Length - 1, "\t").Insert(2043, " \r\n\t");
         var reader = new FastXmlReader(Encoding.UTF8.GetBytes("<r><data>" + body + "</data><n>73</n></r>"));
-        Assert.True(reader.SkipRootOpenTag().SequenceEqual("r"u8));
-        Assert.True(reader.NextTag(out var name));
-        Assert.True(name.SequenceEqual("data"u8));
-        Assert.True(reader.TryReadBase64(out var decoded));
-        Assert.Equal(expected, decoded);
-        Assert.True(reader.NextTag(out name));
-        Assert.True(name.SequenceEqual("n"u8));
-        Assert.Equal("73", reader.ReadText());
-        Assert.False(reader.NextTag(out _));
-        Assert.True(reader.AtDocumentEnd());
+        reader.SkipRootOpenTag().SequenceEqual("r"u8).ShouldBeTrue();
+        reader.NextTag(out var name).ShouldBeTrue();
+        name.SequenceEqual("data"u8).ShouldBeTrue();
+        reader.TryReadBase64(out var decoded).ShouldBeTrue();
+        decoded.ShouldBe(expected);
+        reader.NextTag(out name).ShouldBeTrue();
+        name.SequenceEqual("n"u8).ShouldBeTrue();
+        reader.ReadText().ShouldBe("73");
+        reader.NextTag(out _).ShouldBeFalse();
+        reader.AtDocumentEnd().ShouldBeTrue();
 
         var bad = new FastXmlReader(Encoding.UTF8.GetBytes("<r><data>" + body + " AAAA</data></r>"));
         _ = bad.SkipRootOpenTag();
-        Assert.True(bad.NextTag(out _));
-        Assert.False(bad.TryReadBase64(out var partial));
-        Assert.Empty(partial);
-        Assert.True(bad.StructuralError);
+        bad.NextTag(out _).ShouldBeTrue();
+        bad.TryReadBase64(out var partial).ShouldBeFalse();
+        partial.ShouldBeEmpty();
+        bad.StructuralError.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void MasksKeepNonWhitespaceBytesInOrderAcrossUnalignedLanes()
     {
         byte[] input = new byte[144];
@@ -148,17 +143,17 @@ public sealed class XmlSpacedBase64Tests
                         if (!remove) expected[keep++] = value;
                     }
                     output.AsSpan().Fill(0xFF);
-                    Assert.Equal(width - keep, XmlBase64Whitespace.WhitespaceCount(span));
-                    Assert.Equal(keep, XmlBase64Whitespace.RemoveSpacing(span, dest));
-                    Assert.True(dest[..keep].SequenceEqual(expected.AsSpan(0, keep)));
-                    Assert.Equal(0xFF, output[6]);
-                    Assert.Equal(0xFF, output[7 + width]);
+                    XmlBase64Whitespace.WhitespaceCount(span).ShouldBe(width - keep);
+                    XmlBase64Whitespace.RemoveSpacing(span, dest).ShouldBe(keep);
+                    dest[..keep].SequenceEqual(expected.AsSpan(0, keep)).ShouldBeTrue();
+                    output[6].ShouldBe((byte)0xFF);
+                    output[7 + width].ShouldBe((byte)0xFF);
                 }
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void OnlyFourXmlSpaceBytesAreRemoved()
     {
         byte[] raw = new byte[133];
@@ -170,22 +165,22 @@ public sealed class XmlSpacedBase64Tests
             {
                 raw[offset] = (byte)code;
                 int count = code is 9 or 10 or 13 or 32 ? 1 : 0;
-                Assert.Equal(count, XmlBase64Whitespace.WhitespaceCount(raw));
-                Assert.Equal(raw.Length - count, XmlBase64Whitespace.RemoveSpacing(raw, dest));
-                if (count == 0) Assert.Equal(raw, dest);
-                else Assert.Equal(-1, dest.AsSpan(0, dest.Length - 1).IndexOfAnyExcept((byte)'A'));
+                XmlBase64Whitespace.WhitespaceCount(raw).ShouldBe(count);
+                XmlBase64Whitespace.RemoveSpacing(raw, dest).ShouldBe(raw.Length - count);
+                if (count == 0) dest.ShouldBe(raw);
+                else dest.AsSpan(0, dest.Length - 1).IndexOfAnyExcept((byte)'A').ShouldBe(-1);
             }
         }
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlBase64Whitespace.RemoveSpacing(raw, new byte[132]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlBase64Whitespace.RemoveSpacing(raw, new byte[132]));
 
         // In-place compaction (overlapOffset == 0) must succeed across all widths.
         byte[] inplace = Encoding.ASCII.GetBytes(" A B\tC\rD\nE F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 + / = ");
         int kept = XmlBase64Whitespace.RemoveSpacing(inplace, inplace);
-        Assert.Equal("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=", Encoding.ASCII.GetString(inplace, 0, kept));
+        Encoding.ASCII.GetString(inplace, 0, kept).ShouldBe("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=");
 
         // Positive-offset overlap must be rejected cleanly.
         byte[] overlapBuf = new byte[128];
-        var ex = Assert.Throws<ArgumentException>(() => XmlBase64Whitespace.RemoveSpacing(overlapBuf.AsSpan(0, 64), overlapBuf.AsSpan(1, 64)));
-        Assert.Equal("destination", ex.ParamName);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlBase64Whitespace.RemoveSpacing(overlapBuf.AsSpan(0, 64), overlapBuf.AsSpan(1, 64)));
+        ex.ParamName.ShouldBe("destination");
     }
 }

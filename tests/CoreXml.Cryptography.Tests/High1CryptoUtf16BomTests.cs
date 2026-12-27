@@ -1,8 +1,9 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -61,26 +62,24 @@ public sealed class High1CryptoUtf16BomTests : IDisposable
         yield return [(byte[])[0xFF, 0xFE, .. Encoding.Unicode.GetBytes(paddedMismatch)]];
         yield return [(byte[])[0xFE, 0xFF, .. Encoding.BigEndianUnicode.GetBytes(paddedMismatch)]];
     }
-
-    [Theory]
-    [MemberData(nameof(InvalidUtf16CryptoPayloads))]
+    [TestCaseSource(nameof(InvalidUtf16CryptoPayloads))]
     public void SignAndEncrypt_RejectInvalidUtf16BomOrDeclaration_WithInvalidUtf16FailureCode(byte[] payload)
     {
         var credentials = XmlSigningCredentials.FromCertificate(_cert);
         var recipient = XmlEncryptionRecipient.FromCertificate(_cert, "r1");
 
-        XmlSecurityException signEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException signEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Sign(payload, XmlTargetSelector.WholeDocument, credentials));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, signEx.FailureKind);
-        Assert.Equal("CXML_SEC_INVALID_UTF16", signEx.FailureCode);
+        signEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        signEx.FailureCode.ShouldBe("CXML_SEC_INVALID_UTF16");
 
-        XmlSecurityException encEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException encEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Encrypt(payload, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, recipient));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, encEx.FailureKind);
-        Assert.Equal("CXML_SEC_INVALID_UTF16", encEx.FailureCode);
+        encEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        encEx.FailureCode.ShouldBe("CXML_SEC_INVALID_UTF16");
     }
 
-    [Fact]
+    [Test]
     public void SignAndVerify_ValidBomlessUtf16LeAndBe_WithExplicitEndianDeclaration_Succeed()
     {
         const string body = "<Root><Val>42</Val></Root>";
@@ -95,7 +94,7 @@ public sealed class High1CryptoUtf16BomTests : IDisposable
         {
             byte[] signed = XmlEnvelopedSignature.Sign(input, XmlTargetSelector.WholeDocument, credentials);
             using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(signed, XmlTargetSelector.WholeDocument, trust);
-            Assert.Equal(body, Encoding.UTF8.GetString(verified.ToUtf8Bytes()));
+            Encoding.UTF8.GetString(verified.ToUtf8Bytes()).ShouldBe(body);
         }
 
         // BOM UTF-16LE starting with <?xml-stylesheet ...?> (not an XML declaration) succeeds even when >4096 bytes.
@@ -103,6 +102,6 @@ public sealed class High1CryptoUtf16BomTests : IDisposable
         byte[] bomLeStylesheet = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes(stylesheetPi + body)];
         byte[] signedPi = XmlEnvelopedSignature.Sign(bomLeStylesheet, XmlTargetSelector.WholeDocument, credentials);
         using VerifiedXmlSelection verifiedPi = XmlEnvelopedSignature.Verify(signedPi, XmlTargetSelector.WholeDocument, trust);
-        Assert.Equal(stylesheetPi + "\n" + body, Encoding.UTF8.GetString(verifiedPi.ToUtf8Bytes()));
+        Encoding.UTF8.GetString(verifiedPi.ToUtf8Bytes()).ShouldBe(stylesheetPi + "\n" + body);
     }
 }

@@ -64,8 +64,11 @@ internal static class SelectedDiagnostics
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SequenceObservation? Utf8Sequence = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublicCandidateResult? PublicCandidate = null);
 
-    internal static int Run(string[] args)
+    internal static int Run(string[] args) => Run(args, Console.Error);
+
+    internal static int Run(string[] args, TextWriter errorOutput)
     {
+        ArgumentNullException.ThrowIfNull(errorOutput);
         try
         {
             if (args.Length < 5) throw new ArgumentException(Usage);
@@ -235,7 +238,7 @@ internal static class SelectedDiagnostics
                             && string.Equals(s.Outcome, "normative-rejection-corroborated", StringComparison.Ordinal)).All(matches => matches))) ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
-        { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
+        { errorOutput.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
     }
 
     private static PublicCandidateResult ObservePublicCandidate(byte[] bytes, DiagnosticCase oracle, bool transportParity)
@@ -356,7 +359,7 @@ string.Equals(baseline.Outcome, actual.Outcome, StringComparison.Ordinal) && str
             int skip = wide ? 2 : 3;
             using var input = new StringReader(encoding.GetString(bytes, skip, bytes.Length - skip));
             using CoreXmlReader reader = experimental
-                ? new StandardXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
+                ? new Utf16ConformanceXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
                 : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())
@@ -385,7 +388,7 @@ string.Equals(declaration, ControlEncoding(id), StringComparison.Ordinal) && str
         try
         {
             using CoreXmlReader reader = experimental
-                ? new StandardXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
+                ? new Utf16ConformanceXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
                 : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())
@@ -412,7 +415,7 @@ string.Equals(declaration, ControlEncoding(id), StringComparison.Ordinal) && str
             string outcome = "rejection-unclassified";
             if (failure is not null)
             {
-                // StandardXmlReader.Error uses MalformedDocument for many unrelated causes.
+                // Utf16ConformanceXmlReader.Error uses MalformedDocument for many unrelated causes.
                 // Require its owned guard phrase too; the code alone proves no category.
                 if (failure.Code == ParserErrorCode.MalformedDocument)
                 {

@@ -1,67 +1,68 @@
 using System.Globalization;
 using System.Text;
-using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.RelaxNg.Tests;
 
 public sealed class RelaxNgSecurityAndBoundsTests
 {
-    [Fact]
+    [Test]
     public void UnresolvedInclude_ExternalRef_AndNvdlSchema_FailClosed()
     {
-        RelaxNgException ex1 = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException ex1 = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileXml("<grammar xmlns=\"http://relaxng.org/ns/structure/1.0\"><include href=\"missing.rng\"/></grammar>"));
-        Assert.Equal(RelaxNgErrorCode.UnresolvedResource, ex1.ErrorCode);
+        ex1.ErrorCode.ShouldBe(RelaxNgErrorCode.UnresolvedResource);
 
-        RelaxNgException ex2 = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException ex2 = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact("external \"missing.rnc\""));
-        Assert.Equal(RelaxNgErrorCode.UnresolvedResource, ex2.ErrorCode);
+        ex2.ErrorCode.ShouldBe(RelaxNgErrorCode.UnresolvedResource);
 
-        RelaxNgException ex3 = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException ex3 = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             NvdlSchema.Compile("<rules xmlns=\"http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0\"><namespace ns=\"urn:x\"><validate schema=\"missing.rng\"/></namespace></rules>"));
-        Assert.Equal(RelaxNgErrorCode.UnresolvedResource, ex3.ErrorCode);
+        ex3.ErrorCode.ShouldBe(RelaxNgErrorCode.UnresolvedResource);
     }
 
-    [Fact]
+    [Test]
     public void CyclicInclude_ThrowsCyclicReference()
     {
         var resolver = new DictionaryRelaxNgResourceResolver()
             .Add("a.rng", "<grammar xmlns=\"http://relaxng.org/ns/structure/1.0\"><include href=\"b.rng\"/></grammar>")
             .Add("b.rng", "<grammar xmlns=\"http://relaxng.org/ns/structure/1.0\"><include href=\"a.rng\"/></grammar>");
 
-        RelaxNgException ex = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException ex = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileXml(
                 "<grammar xmlns=\"http://relaxng.org/ns/structure/1.0\"><include href=\"a.rng\"/></grammar>",
                 new RelaxNgCompilationOptions { ResourceResolver = resolver }));
-        Assert.Equal(RelaxNgErrorCode.CyclicReference, ex.ErrorCode);
+        ex.ErrorCode.ShouldBe(RelaxNgErrorCode.CyclicReference);
     }
 
-    [Fact]
+    [Test]
     public void UnguardedRecursion_AndDuplicateAttributes_FailRestrictionChecks()
     {
-        RelaxNgException exCycle = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException exCycle = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact("""
                 start = element root { loop }
                 loop = loop
                 """));
-        Assert.Equal(RelaxNgErrorCode.InvalidGrammarRestriction, exCycle.ErrorCode);
+        exCycle.ErrorCode.ShouldBe(RelaxNgErrorCode.InvalidGrammarRestriction);
 
-        RelaxNgException exDupAttr = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException exDupAttr = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact("""
                 start = element root { attribute a { text }, attribute a { text } }
                 """));
-        Assert.Equal(RelaxNgErrorCode.InvalidGrammarRestriction, exDupAttr.ErrorCode);
+        exDupAttr.ErrorCode.ShouldBe(RelaxNgErrorCode.InvalidGrammarRestriction);
 
-        RelaxNgException exAttrInAttr = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException exAttrInAttr = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact("""
                 start = element root { attribute a { attribute b { text } } }
                 """));
-        Assert.Equal(RelaxNgErrorCode.InvalidGrammarRestriction, exAttrInAttr.ErrorCode);
+        exAttrInAttr.ErrorCode.ShouldBe(RelaxNgErrorCode.InvalidGrammarRestriction);
     }
 
-    [Fact]
+    [Test]
     public void PathologicalInterleave_HitsDerivativeBudgetCleanly()
     {
         // 12-way optional interleave of identical/overlapping elements creates combinatorial derivative explosion
@@ -82,12 +83,12 @@ public sealed class RelaxNgSecurityAndBoundsTests
         RelaxNgValidationResult res = schema.Validate(
             doc.ToString(),
             new RelaxNgValidationOptions { MaxActiveDerivativeStates = 32, MaxDerivativeSteps = 500 });
-        Assert.False(res.IsValid);
-        Assert.True(res.Truncated);
-        Assert.Contains(res.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded);
+        res.IsValid.ShouldBeFalse();
+        res.Truncated.ShouldBeTrue();
+        res.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ReDoSPattern_ExecutesLinearly_AndBackreferencesFailClosed()
     {
         const string redosRnc = """
@@ -96,41 +97,41 @@ public sealed class RelaxNgSecurityAndBoundsTests
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact(redosRnc);
         string attack = "<s >" + new string('a', 5_000) + "!</s>";
         RelaxNgValidationResult res = schema.Validate(attack);
-        Assert.False(res.IsValid);
+        res.IsValid.ShouldBeFalse();
 
         // Backreference is unsupported in RegexOptions.NonBacktracking and MUST fail closed (never fall back).
         const string backrefRnc = """
             element s { xsd:string { pattern = "(a)\1" } }
             """;
-        RelaxNgException ex = Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileCompact(backrefRnc));
-        Assert.Equal(RelaxNgErrorCode.SchemaCompileError, ex.ErrorCode);
+        RelaxNgException ex = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileCompact(backrefRnc));
+        ex.ErrorCode.ShouldBe(RelaxNgErrorCode.SchemaCompileError);
 
         // Pattern exceeding MaxRegexPatternLength fails closed with LimitExceeded.
-        RelaxNgException exLen = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException exLen = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact(
                 "element s { xsd:string { pattern = \"abcdefghij\" } }",
                 new RelaxNgCompilationOptions { MaxRegexPatternLength = 4 }));
-        Assert.Equal(RelaxNgErrorCode.LimitExceeded, exLen.ErrorCode);
+        exLen.ErrorCode.ShouldBe(RelaxNgErrorCode.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void MaxDepth_MaxDocumentBytes_MaxSections_AndCancellation_Enforced()
     {
         RelaxNgSchema tree = RelaxNgSchema.CompileCompact("start = n\nn = element n { n* }");
 
         RelaxNgValidationResult depthRes = tree.Validate("<n><n><n><n/></n></n></n>", new RelaxNgValidationOptions { MaxDepth = 2 });
-        Assert.False(depthRes.IsValid);
-        Assert.Contains(depthRes.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded);
+        depthRes.IsValid.ShouldBeFalse();
+        depthRes.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded).ShouldBeTrue();
 
         RelaxNgValidationResult byteRes = tree.Validate("<n><n/></n>", new RelaxNgValidationOptions { MaxDocumentBytes = 4 });
-        Assert.False(byteRes.IsValid);
-        Assert.Contains(byteRes.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded);
+        byteRes.IsValid.ShouldBeFalse();
+        byteRes.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded).ShouldBeTrue();
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         RelaxNgValidationResult cancelRes = tree.Validate("<n/>", new RelaxNgValidationOptions { CancellationToken = cts.Token });
-        Assert.False(cancelRes.IsValid);
-        Assert.Contains(cancelRes.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.Cancelled);
+        cancelRes.IsValid.ShouldBeFalse();
+        cancelRes.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.Cancelled).ShouldBeTrue();
 
         NvdlSchema nvdl = NvdlSchema.Compile("""
             <rules xmlns="http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0">
@@ -141,11 +142,11 @@ public sealed class RelaxNgSecurityAndBoundsTests
         NvdlValidationResult secRes = nvdl.Validate(
             "<a xmlns=\"urn:a\"><b xmlns=\"urn:b\"><c xmlns=\"urn:a\"/></b></a>",
             new NvdlValidationOptions { MaxSections = 2 });
-        Assert.False(secRes.IsValid);
-        Assert.Contains(secRes.Diagnostics, d => string.Equals(d.Code, "stx-limit-max-sections", StringComparison.Ordinal));
+        secRes.IsValid.ShouldBeFalse();
+        secRes.Diagnostics.Any(d => string.Equals(d.Code, "stx-limit-max-sections", StringComparison.Ordinal)).ShouldBeTrue();
 
         // NvdlValidationOptions.MaxDepth upper clamp prevents unbounded C# call-stack recursion
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             nvdl.Validate("<a xmlns=\"urn:a\"/>", new NvdlValidationOptions { MaxDepth = 2048 }));
 
         // NVDL Schematron sub-schema honors MaxSchemaBytes cap across Schematron <include>
@@ -165,14 +166,14 @@ public sealed class RelaxNgSecurityAndBoundsTests
                           new string(' ', 2048) +
                           "<rule context=\"*\"><assert test=\"true()\">ok</assert></rule></pattern>";
         var nvdlRes = new DictionaryRelaxNgResourceResolver().Add("inc.sch", Encoding.UTF8.GetBytes(largeInc));
-        Assert.ThrowsAny<Exception>(() => NvdlSchema.Compile(nvdlWithSch, new NvdlCompilationOptions
+        Should.Throw<Exception>(() => NvdlSchema.Compile(nvdlWithSch, new NvdlCompilationOptions
         {
             ResourceResolver = nvdlRes,
             MaxSchemaBytes = 1024,
         }));
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1253_StreamingRelaxNgValidation_DripIncompleteComment_RunsInLinearTime()
     {
         RelaxNgSchema grammar = RelaxNgSchema.CompileXml("""
@@ -195,8 +196,8 @@ public sealed class RelaxNgSecurityAndBoundsTests
             var sw = System.Diagnostics.Stopwatch.StartNew();
             RelaxNgValidationResult r = grammar.Validate(syncDrip);
             sw.Stop();
-            Assert.True(r.IsValid);
-            Assert.True(sw.ElapsedMilliseconds < 2_000, $"RelaxNg sync drip took {sw.ElapsedMilliseconds} ms");
+            r.IsValid.ShouldBeTrue();
+            (sw.ElapsedMilliseconds < 2_000).ShouldBeTrue($"RelaxNg sync drip took {sw.ElapsedMilliseconds} ms");
         }
 
         await using (var asyncDrip = new DripStream(unclosedBytes, 128))
@@ -204,9 +205,9 @@ public sealed class RelaxNgSecurityAndBoundsTests
             var sw = System.Diagnostics.Stopwatch.StartNew();
             RelaxNgValidationResult r = await grammar.ValidateAsync(asyncDrip);
             sw.Stop();
-            Assert.False(r.IsValid);
-            Assert.Contains(r.Diagnostics, static d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError);
-            Assert.True(sw.ElapsedMilliseconds < 2_000, $"RelaxNg async drip took {sw.ElapsedMilliseconds} ms");
+            r.IsValid.ShouldBeFalse();
+            r.Diagnostics.Any(static d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError).ShouldBeTrue();
+            (sw.ElapsedMilliseconds < 2_000).ShouldBeTrue($"RelaxNg async drip took {sw.ElapsedMilliseconds} ms");
         }
 
         var pipe = new System.IO.Pipelines.Pipe(new System.IO.Pipelines.PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
@@ -217,23 +218,23 @@ public sealed class RelaxNgSecurityAndBoundsTests
         await pipe.Writer.CompleteAsync();
         RelaxNgValidationResult pipeRes = await pipeTask;
         swPipe.Stop();
-        Assert.True(pipeRes.IsValid);
-        Assert.True(swPipe.ElapsedMilliseconds < 2_000, $"RelaxNg PipeReader drip took {swPipe.ElapsedMilliseconds} ms");
+        pipeRes.IsValid.ShouldBeTrue();
+        (swPipe.ElapsedMilliseconds < 2_000).ShouldBeTrue($"RelaxNg PipeReader drip took {swPipe.ElapsedMilliseconds} ms");
     }
 
-    [Fact]
+    [Test]
     public void Issue1278_DepthClamps_AndIterativeMakeChoice_PreventStackOverflow()
     {
         const string simpleRng = "<element name='r' xmlns='http://relaxng.org/ns/structure/1.0'><empty/></element>";
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxRecursionDepth = 1025 }));
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxIncludeDepth = 1025 }));
 
         RelaxNgSchema compiled = RelaxNgSchema.CompileXml(simpleRng, new RelaxNgCompilationOptions { MaxRecursionDepth = 1024, MaxIncludeDepth = 1024 });
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             compiled.Validate("<r/>", new RelaxNgValidationOptions { MaxDepth = 1025 }));
-        Assert.True(compiled.Validate("<r/>", new RelaxNgValidationOptions { MaxDepth = 1024 }).IsValid);
+        compiled.Validate("<r/>", new RelaxNgValidationOptions { MaxDepth = 1024 }).IsValid.ShouldBeTrue();
 
         // Build a wide 400-branch ambiguous choice whose derivative chains through MakeChoice/CollectChoiceItems.
         var sb = new StringBuilder("<element name='r' xmlns='http://relaxng.org/ns/structure/1.0'><choice>");
@@ -248,9 +249,9 @@ public sealed class RelaxNgSecurityAndBoundsTests
         RelaxNgSchema wideChoice = RelaxNgSchema.CompileXml(sb.ToString(), new RelaxNgCompilationOptions { DetectAmbiguity = false });
         var wideOpts = new RelaxNgValidationOptions { MaxActiveDerivativeStates = 8_192 };
         RelaxNgValidationResult valid = wideChoice.Validate("<r><a/><b399/></r>", wideOpts);
-        Assert.True(valid.IsValid);
+        valid.IsValid.ShouldBeTrue();
         RelaxNgValidationResult invalid = wideChoice.Validate("<r><a/><missing/></r>", wideOpts);
-        Assert.False(invalid.IsValid);
+        invalid.IsValid.ShouldBeFalse();
     }
 
     private sealed class DripStream(byte[] data, int chunk) : Stream

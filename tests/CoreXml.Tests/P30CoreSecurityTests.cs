@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.Internal;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
-using Xunit;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -87,7 +88,7 @@ public sealed class P30CoreSecurityTests
     // H-02 (#905): Async streaming attribute & prefix validation DoS
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task H02_DeserializeAsync_DeepWideXmlnsAndPrefixedAttrs_StreamAndPipe_CompletesQuickly()
     {
         // 63 ancestor elements x 256 xmlns bindings + depth-64 leaf with 256 attributes (including 255 prefixed attrs across all depths).
@@ -105,16 +106,16 @@ public sealed class P30CoreSecurityTests
         {
             P30CoreDeepNode? root = await StxSerializer.DeserializeAsync<P30CoreDeepNode>(ms, options);
             swStream.Stop();
-            Assert.NotNull(root);
-            Assert.True(swStream.ElapsedMilliseconds < 2_500, $"Stream DeserializeAsync took {swStream.ElapsedMilliseconds} ms");
+            root.ShouldNotBeNull();
+            (swStream.ElapsedMilliseconds < 2_500).ShouldBeTrue($"Stream DeserializeAsync took {swStream.ElapsedMilliseconds} ms");
             P30CoreDeepNode cur = root!;
             for (int d = 0; d < 63; d++)
             {
-                Assert.NotNull(cur.Child);
+                cur.Child.ShouldNotBeNull();
                 cur = cur.Child!;
             }
-            Assert.Equal("leaf-attr", cur.Tag);
-            Assert.Equal("deep-ok", cur.Value);
+            cur.Tag.ShouldBe("leaf-attr");
+            cur.Value.ShouldBe("deep-ok");
         }
 
         var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
@@ -123,16 +124,16 @@ public sealed class P30CoreSecurityTests
         var swPipe = Stopwatch.StartNew();
         P30CoreDeepNode? pipeRoot = await StxSerializer.DeserializeAsync<P30CoreDeepNode>(pipe.Reader, options);
         swPipe.Stop();
-        Assert.NotNull(pipeRoot);
-        Assert.True(swPipe.ElapsedMilliseconds < 2_500, $"PipeReader DeserializeAsync took {swPipe.ElapsedMilliseconds} ms");
+        pipeRoot.ShouldNotBeNull();
+        (swPipe.ElapsedMilliseconds < 2_500).ShouldBeTrue($"PipeReader DeserializeAsync took {swPipe.ElapsedMilliseconds} ms");
         P30CoreDeepNode pipeCur = pipeRoot!;
         for (int d = 0; d < 63; d++)
             pipeCur = pipeCur.Child!;
-        Assert.Equal("leaf-attr", pipeCur.Tag);
-        Assert.Equal("deep-ok", pipeCur.Value);
+        pipeCur.Tag.ShouldBe("leaf-attr");
+        pipeCur.Value.ShouldBe("deep-ok");
     }
 
-    [Fact]
+    [Test]
     public async Task H02_DeserializeAsync_LongPrefixesExceeding256Bytes_AndDuplicateExpandedAttribute_WorkAccurately()
     {
         // Exercise ArrayPool<char>.Shared fallback in PushPrefixBinding/Resolve* (>256 UTF-8 byte prefixes up to 1024 bytes).
@@ -146,49 +147,59 @@ public sealed class P30CoreSecurityTests
         await using (var ms = new MemoryStream(longBytes, writable: false))
         {
             P30CoreDeepNode? res = await StxSerializer.DeserializeAsync<P30CoreDeepNode>(ms);
-            Assert.NotNull(res);
-            Assert.Equal("long-prefix-ok", res!.Value);
+            res.ShouldNotBeNull();
+            res!.Value.ShouldBe("long-prefix-ok");
         }
 
         var pipe = new Pipe();
         await pipe.Writer.WriteAsync(longBytes);
         await pipe.Writer.CompleteAsync();
         P30CoreDeepNode? pipeRes = await StxSerializer.DeserializeAsync<P30CoreDeepNode>(pipe.Reader);
-        Assert.Equal("long-prefix-ok", pipeRes?.Value);
+        (pipeRes?.Value).ShouldBe("long-prefix-ok");
 
         // Duplicate expanded attribute across distinct prefixes bound to the same URI must still fail.
         byte[] dupXml = "<P30CoreDeepNode xmlns:a=\"urn:same\" xmlns:b=\"urn:same\" a:Dup=\"1\" b:Dup=\"2\"><Value>x</Value></P30CoreDeepNode>"u8.ToArray();
         await using var dupMs = new MemoryStream(dupXml, writable: false);
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await StxSerializer.DeserializeAsync<P30CoreDeepNode>(dupMs));
     }
 
-    [Fact]
+    [Test]
     public async Task H02_DeserializeAsync_Exceeding65536ActiveNamespaceBindings_ThrowsMaxNamespaceDeclarationsExceeded()
     {
-        // 260 nested elements x 256 xmlns = 66,560 active bindings > 65,536 cap.
-        var sb = new StringBuilder(260 * 256 * 18);
-        for (int d = 0; d < 260; d++)
+        // 33 nested elements x 2,048 xmlns = 67,584 active bindings > 65,536 cap.
+        // Shallow depth (33 < default MaxDepth 64) exercises multi-level cumulative namespace tracking
+        // without risking OS thread stack overflow on smaller Windows/macOS worker thread stacks.
+        var sb = new StringBuilder(33 * 2048 * 20);
+        for (int d = 0; d < 33; d++)
         {
             sb.Append("<P30CoreDeepNode");
-            for (int i = 0; i < 256; i++)
+            for (int i = 0; i < 2048; i++)
                 sb.Append(" xmlns:p").Append(d).Append('_').Append(i).Append("=\"u").Append(i).Append('"');
             sb.Append('>');
         }
-        for (int d = 0; d < 260; d++)
+        for (int d = 0; d < 33; d++)
             sb.Append("</P30CoreDeepNode>");
 
-        await using var ms = new MemoryStream(Encoding.UTF8.GetBytes(sb.ToString()), writable: false);
-        XmlProcessingException ex = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
-            await StxSerializer.DeserializeAsync<P30CoreDeepNode>(ms, new XmlSerializerOptions { MaxDepth = 300 }));
-        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded, ex.FailureKind);
+        byte[] payload = Encoding.UTF8.GetBytes(sb.ToString());
+        var deepOptions = new XmlSerializerOptions { MaxDepth = 64 };
+
+        // Sync span path (FastXmlReader -> Utf8CoreXmlReader fallback) must enforce the same 65,536 active binding cap.
+        XmlProcessingException syncEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+            StxSerializer.Deserialize<P30CoreDeepNode>(payload.AsSpan(), deepOptions));
+        syncEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
+
+        await using var ms = new MemoryStream(payload, writable: false);
+        XmlProcessingException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
+            await StxSerializer.DeserializeAsync<P30CoreDeepNode>(ms, deepOptions));
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
     }
 
     // =========================================================================
     // H-03 (#906): FastXmlReader.IsNilElement O(N^2) CPU DoS
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void H03_FiftyThousandXmlnsAndNil_ReflectionAndSourceGen_CompletesLinearlyWithExactSemantics()
     {
         // 1. Single start tag with a="1" + 50,000 xmlns:pN="u" declarations.
@@ -202,16 +213,16 @@ public sealed class P30CoreSecurityTests
         var swRefl1 = Stopwatch.StartNew();
         P30H03Container? refl1 = StxSerializer.Deserialize<P30H03Container>(bytes1);
         swRefl1.Stop();
-        Assert.Equal("1", refl1?.A);
-        Assert.Equal("ok", refl1?.PresentItem);
-        Assert.True(swRefl1.ElapsedMilliseconds < 2_500, $"Reflection 50k xmlns took {swRefl1.ElapsedMilliseconds} ms");
+        (refl1?.A).ShouldBe("1");
+        (refl1?.PresentItem).ShouldBe("ok");
+        (swRefl1.ElapsedMilliseconds < 2_500).ShouldBeTrue($"Reflection 50k xmlns took {swRefl1.ElapsedMilliseconds} ms");
 
         var swGen1 = Stopwatch.StartNew();
         P30H03Container? gen1 = StxSerializer.Deserialize<P30H03Container>(bytes1, P30CoreSecurityContext.Default);
         swGen1.Stop();
-        Assert.Equal("1", gen1?.A);
-        Assert.Equal("ok", gen1?.PresentItem);
-        Assert.True(swGen1.ElapsedMilliseconds < 2_500, $"SourceGen 50k xmlns took {swGen1.ElapsedMilliseconds} ms");
+        (gen1?.A).ShouldBe("1");
+        (gen1?.PresentItem).ShouldBe("ok");
+        (swGen1.ElapsedMilliseconds < 2_500).ShouldBeTrue($"SourceGen 50k xmlns took {swGen1.ElapsedMilliseconds} ms");
 
         // 2. Single start tag (<NullableItem .../>) with 50,000 xmlns:xN="http://www.w3.org/2001/XMLSchema-instance" + x49999:nil="true"
         var sb2 = new StringBuilder(50_000 * 60 + 128);
@@ -224,27 +235,27 @@ public sealed class P30CoreSecurityTests
         var swRefl2 = Stopwatch.StartNew();
         P30H03Container? refl2 = StxSerializer.Deserialize<P30H03Container>(bytes2);
         swRefl2.Stop();
-        Assert.Null(refl2!.NullableItem);
-        Assert.Equal("kept", refl2.PresentItem);
-        Assert.True(swRefl2.ElapsedMilliseconds < 2_500, $"Reflection 50k xsi:nil took {swRefl2.ElapsedMilliseconds} ms");
+        refl2!.NullableItem.ShouldBeNull();
+        refl2.PresentItem.ShouldBe("kept");
+        (swRefl2.ElapsedMilliseconds < 2_500).ShouldBeTrue($"Reflection 50k xsi:nil took {swRefl2.ElapsedMilliseconds} ms");
 
         var swGen2 = Stopwatch.StartNew();
         P30H03Container? gen2 = StxSerializer.Deserialize<P30H03Container>(bytes2, P30CoreSecurityContext.Default);
         swGen2.Stop();
-        Assert.Null(gen2!.NullableItem);
-        Assert.Equal("kept", gen2.PresentItem);
-        Assert.True(swGen2.ElapsedMilliseconds < 2_500, $"SourceGen 50k xsi:nil took {swGen2.ElapsedMilliseconds} ms");
+        gen2!.NullableItem.ShouldBeNull();
+        gen2.PresentItem.ShouldBe("kept");
+        (swGen2.ElapsedMilliseconds < 2_500).ShouldBeTrue($"SourceGen 50k xsi:nil took {swGen2.ElapsedMilliseconds} ms");
 
         // 3. Shadowed xsi prefix on child element (xmlns:x49999="urn:not-xsi" shadows ancestor xmlns:x49999="...XMLSchema-instance").
         byte[] shadowedBytes = Encoding.UTF8.GetBytes(
             "<P30H03Container xmlns:x49999=\"http://www.w3.org/2001/XMLSchema-instance\">" +
             "<NullableItem xmlns:x49999=\"urn:not-xsi\" x49999:nil=\"true\">not-nil</NullableItem>" +
             "</P30H03Container>");
-        Assert.Equal("not-nil", StxSerializer.Deserialize<P30H03Container>(shadowedBytes)?.NullableItem);
-        Assert.Equal("not-nil", StxSerializer.Deserialize<P30H03Container>(shadowedBytes, P30CoreSecurityContext.Default)?.NullableItem);
+        (StxSerializer.Deserialize<P30H03Container>(shadowedBytes)?.NullableItem).ShouldBe("not-nil");
+        (StxSerializer.Deserialize<P30H03Container>(shadowedBytes, P30CoreSecurityContext.Default)?.NullableItem).ShouldBe("not-nil");
     }
 
-    [Fact]
+    [Test]
     public void H03_FastXmlReader_Direct_EnforcesTagCapAndLinearIsNilElement()
     {
         // Single tag > 256 xmlns declarations triggers MaxAttributesPerTag fallback (StructuralError == true) immediately.
@@ -259,9 +270,9 @@ public sealed class P30CoreSecurityTests
         var readerOver = new FastXmlReader(overBytes);
         _ = readerOver.SkipRootOpenTag();
         swCap.Stop();
-        Assert.True(readerOver.StructuralError);
-        Assert.False(readerOver.IsNilElement());
-        Assert.True(swCap.ElapsedMilliseconds < 500, $"FastXmlReader cap check took {swCap.ElapsedMilliseconds} ms");
+        readerOver.StructuralError.ShouldBeTrue();
+        readerOver.IsNilElement().ShouldBeFalse();
+        (swCap.ElapsedMilliseconds < 500).ShouldBeTrue($"FastXmlReader cap check took {swCap.ElapsedMilliseconds} ms");
 
         // Nested within per-tag 256 cap (80 levels x 250 xmlns = 20,000 active bindings) stays on fast path and checks IsNilElement linearly.
         var sbNested = new StringBuilder(80 * 250 * 22 + 256);
@@ -295,17 +306,17 @@ public sealed class P30CoreSecurityTests
         }
         swFast.Stop();
 
-        Assert.False(fastReader.StructuralError);
-        Assert.True(sawTargetNil);
-        Assert.False(sawShadowedNil);
-        Assert.True(swFast.ElapsedMilliseconds < 1_000, $"FastXmlReader nested IsNilElement took {swFast.ElapsedMilliseconds} ms");
+        fastReader.StructuralError.ShouldBeFalse();
+        sawTargetNil.ShouldBeTrue();
+        sawShadowedNil.ShouldBeFalse();
+        (swFast.ElapsedMilliseconds < 1_000).ShouldBeTrue($"FastXmlReader nested IsNilElement took {swFast.ElapsedMilliseconds} ms");
     }
 
     // =========================================================================
     // H-04 (#907): Dom.XmlDocument O(U^2) interning & O(N x B) prefix lookup
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void H04_DomXmlDocument_100kUniqueDefaultNamespaces_CompletesLinearlyWithAccurateSampling()
     {
         const int count = 100_000;
@@ -319,23 +330,23 @@ public sealed class P30CoreSecurityTests
         var sw = Stopwatch.StartNew();
         using XmlDocument doc = XmlDocument.Parse(bytes, maxDocumentBytes: bytes.Length + 1024);
         sw.Stop();
-        Assert.True(sw.ElapsedMilliseconds < 2_500, $"Dom 100k unique xmlns took {sw.ElapsedMilliseconds} ms");
+        (sw.ElapsedMilliseconds < 2_500).ShouldBeTrue($"Dom 100k unique xmlns took {sw.ElapsedMilliseconds} ms");
 
         int idx = 0;
         foreach (XmlElementView el in doc.RootElement.EnumerateElements())
         {
             if (idx == 0)
-                Assert.Equal("urn:u0", el.NamespaceUri);
+                el.NamespaceUri.ShouldBe("urn:u0");
             else if (idx == 50_000)
-                Assert.Equal("urn:u50000", el.NamespaceUri);
+                el.NamespaceUri.ShouldBe("urn:u50000");
             else if (idx == count - 1)
-                Assert.Equal($"urn:u{count - 1}", el.NamespaceUri);
+                el.NamespaceUri.ShouldBe($"urn:u{count - 1}");
             idx++;
         }
-        Assert.Equal(count, idx);
+        idx.ShouldBe(count);
     }
 
-    [Fact]
+    [Test]
     public void H04_DomXmlDocument_DeepWidePrefixTree_XmlLang_LongPrefix_AndXml11Unbind_ResolveAccurately()
     {
         // 63 deep x 256 xmlns + prefixed children, xml:lang, and >256-byte prefix.
@@ -362,18 +373,18 @@ public sealed class P30CoreSecurityTests
         using (XmlDocument doc = XmlDocument.Parse(deepBytes, new Utf8XmlReaderOptions { MaxDepth = 128 }, maxDocumentBytes: deepBytes.Length + 1024))
         {
             sw.Stop();
-            Assert.True(sw.ElapsedMilliseconds < 2_500, $"Dom 64x256 prefix tree took {sw.ElapsedMilliseconds} ms");
+            (sw.ElapsedMilliseconds < 2_500).ShouldBeTrue($"Dom 64x256 prefix tree took {sw.ElapsedMilliseconds} ms");
 
             XmlElementView cur = doc.RootElement;
             for (int d = 1; d < 63; d++)
                 cur = cur.EnumerateElements().Single();
 
             XmlElementView[] leaves = cur.EnumerateElements().ToArray();
-            Assert.Equal(3, leaves.Length);
-            Assert.Equal("urn:d0:7", leaves[0].NamespaceUri);
-            Assert.Equal("en", leaves[0].GetAttribute("lang", "http://www.w3.org/XML/1998/namespace"));
-            Assert.Equal("urn:long-dom", leaves[1].NamespaceUri);
-            Assert.Equal("urn:d62:255", leaves[2].NamespaceUri);
+            leaves.Length.ShouldBe(3);
+            leaves[0].NamespaceUri.ShouldBe("urn:d0:7");
+            leaves[0].GetAttribute("lang", "http://www.w3.org/XML/1998/namespace").ShouldBe("en");
+            leaves[1].NamespaceUri.ShouldBe("urn:long-dom");
+            leaves[2].NamespaceUri.ShouldBe("urn:d62:255");
         }
 
         // XML 1.1 prefix unbinding (xmlns:u="") restores prior scope after end element.
@@ -385,21 +396,21 @@ public sealed class P30CoreSecurityTests
         using (XmlDocument doc11 = XmlDocument.Parse(Encoding.UTF8.GetBytes(xml11), new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 }))
         {
             XmlElementView uIn = doc11.RootElement.EnumerateElements().Single();
-            Assert.Equal("urn:outer", uIn.NamespaceUri);
+            uIn.NamespaceUri.ShouldBe("urn:outer");
             XmlElementView[] kids = uIn.EnumerateElements().ToArray();
-            Assert.Equal(string.Empty, kids[0].NamespaceUri);
-            Assert.Equal("urn:outer", kids[1].NamespaceUri);
+            kids[0].NamespaceUri.ShouldBe(string.Empty);
+            kids[1].NamespaceUri.ShouldBe("urn:outer");
         }
 
         // Unbound prefix after XML 1.1 unbind throws FormatException.
         const string xml11Unbound =
             "<?xml version=\"1.1\"?>" +
             "<r xmlns:u=\"urn:outer\"><inner xmlns:u=\"\"><u:broken/></inner></r>";
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
             XmlDocument.Parse(Encoding.UTF8.GetBytes(xml11Unbound), new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 }));
     }
 
-    [Fact]
+    [Test]
     public void H04_DomXmlDocument_Exceeding65536ActiveBindings_ThrowsMaxNamespaceDeclarationsExceeded()
     {
         var sb = new StringBuilder(260 * 256 * 18);
@@ -414,9 +425,9 @@ public sealed class P30CoreSecurityTests
             sb.Append("</n>");
 
         byte[] overBytes = Encoding.UTF8.GetBytes(sb.ToString());
-        XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlDocument.Parse(overBytes, new Utf8XmlReaderOptions { MaxDepth = 300 }, maxDocumentBytes: overBytes.Length + 1024));
-        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
     }
 
     // =========================================================================
@@ -459,7 +470,7 @@ public sealed class P30CoreSecurityTests
         return (ms.ToArray(), contentType);
     }
 
-    [Fact]
+    [Test]
     public void H05_MtomReuseAmplification_BoundedByMaxTotalAttachmentBytesAndMaxTotalResolvedBytes()
     {
         byte[] chunk64K = new byte[64 * 1024];
@@ -472,11 +483,9 @@ public sealed class P30CoreSecurityTests
 
         using (var ms = new MemoryStream(pkg1000, writable: false))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlMtomSerializer.Deserialize<P30MtomItems>(ms, ct1000, limits: limits1M));
-            Assert.True(
-                ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded,
-                $"Expected MaxSizeExceeded, got {ex.FailureKind}: {ex.Message}");
+            (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded).ShouldBeTrue(                $"Expected MaxSizeExceeded, got {ex.FailureKind}: {ex.Message}");
         }
 
         // 2. Explicit MaxTotalResolvedBytes override works in both directions:
@@ -491,9 +500,9 @@ public sealed class P30CoreSecurityTests
         };
         using (var msLow = new MemoryStream(pkg10, writable: false))
         {
-            XmlProcessingException lowEx = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException lowEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlMtomSerializer.Deserialize<P30MtomItems>(msLow, ct10, limits: lowerResolvedLimits));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, lowEx.FailureKind);
+            lowEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         //    2b. Higher MaxTotalResolvedBytes (2 MiB > 1 MiB MaxTotalAttachmentBytes) -> allowed!
@@ -506,9 +515,9 @@ public sealed class P30CoreSecurityTests
         using (XmlMtomDeserializationResult<P30MtomItems> okHigh =
             XmlMtomSerializer.Deserialize<P30MtomItems>(msHigh, ct10, limits: higherResolvedLimits))
         {
-            Assert.Equal(10, okHigh.Value!.Items.Count);
-            Assert.Equal(chunk64K, okHigh.Value.Items[0]);
-            Assert.Equal(chunk64K, okHigh.Value.Items[9]);
+            okHigh.Value!.Items.Count.ShouldBe(10);
+            okHigh.Value.Items[0].ShouldBe(chunk64K);
+            okHigh.Value.Items[9].ShouldBe(chunk64K);
         }
 
         // 3. Normal 1-reference MTOM package succeeds with default limits.
@@ -517,12 +526,12 @@ public sealed class P30CoreSecurityTests
         using (XmlMtomDeserializationResult<P30MtomItems> ok1 =
             XmlMtomSerializer.Deserialize<P30MtomItems>(ms1, ct1))
         {
-            Assert.Single(ok1.Value!.Items);
-            Assert.Equal(chunk64K, ok1.Value.Items[0]);
+            ok1.Value!.Items.ShouldHaveSingleItem();
+            ok1.Value.Items[0].ShouldBe(chunk64K);
         }
     }
 
-    [Fact]
+    [Test]
     public void H05_MtomZeroByteAttachmentReferenceCountCap_RejectsAbove65536()
     {
         // 65,537 references to a 0-byte attachment must hit the reference-count cap (MaxSizeExceeded).
@@ -532,16 +541,16 @@ public sealed class P30CoreSecurityTests
         resolver.AddAttachment("zero@p30.invalid", ReadOnlyMemory<byte>.Empty);
 
         for (int i = 0; i < 65_536; i++)
-            Assert.True(resolver.TryReadAttachmentBytes("zero@p30.invalid", out _));
+            resolver.TryReadAttachmentBytes("zero@p30.invalid", out _).ShouldBeTrue();
 
-        XmlProcessingException resolverEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException resolverEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             resolver.TryReadAttachmentBytes("zero@p30.invalid", out _));
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, resolverEx.FailureKind);
+        resolverEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
 
         (byte[] pkgZeroFlood, string ctZeroFlood) = BuildRawMtomPackage("zero@p30.invalid", [], includeCount: 65_537);
         using var ms = new MemoryStream(pkgZeroFlood, writable: false);
-        XmlProcessingException mtomEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException mtomEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlMtomSerializer.Deserialize<P30MtomItems>(ms, ctZeroFlood, limits: limits));
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, mtomEx.FailureKind);
+        mtomEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
     }
 }

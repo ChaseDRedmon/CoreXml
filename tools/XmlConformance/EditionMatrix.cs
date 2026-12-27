@@ -43,8 +43,11 @@ internal static class EditionMatrix
         };
     }
 
-    internal static int Run(string[] args)
+    internal static int Run(string[] args) => Run(args, Console.Error);
+
+    internal static int Run(string[] args, TextWriter errorOutput)
     {
+        ArgumentNullException.ThrowIfNull(errorOutput);
         try
         {
             if (args.Length < 3 || args[1].StartsWith("--", StringComparison.Ordinal)
@@ -577,7 +580,7 @@ internal static class EditionMatrix
             return failed ? 1 : 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlProcessingException or XmlException or JsonException or InvalidDataException or UriFormatException)
-        { Console.Error.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
+        { errorOutput.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
     }
 
     // One row per bound historical case, never a Cartesian product of edition rows.
@@ -870,7 +873,7 @@ internal static class EditionMatrix
     internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false)
     {
         using var stream = new MemoryStream(input, false);
-        using var parser = new StandardXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
+        using var parser = new Utf16ConformanceXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
             documentLimit: CaseCharacters, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096,
             contentModelDepthLimit: 64, xml11: xml11, xml11ElementDeclarations: xml11,

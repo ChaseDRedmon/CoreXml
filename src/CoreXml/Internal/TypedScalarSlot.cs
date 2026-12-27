@@ -1,6 +1,8 @@
 using System.Buffers.Text;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
@@ -141,6 +143,7 @@ internal abstract class TypedScalarSlot
         t == typeof(TimeSpan) || t == typeof(char) || t == typeof(Half) ||
         t == typeof(Int128) || t == typeof(UInt128) || t == typeof(DateOnly) ||
         t == typeof(TimeOnly) || t == typeof(XmlHexBinary) ||
+        t == typeof(IPNetwork) || t == typeof(Complex) ||
         (t.IsEnum && !t.IsDefined(typeof(XmlConverterAttribute), inherit: false) &&
          (Scalar.TryIsFastPathEligibleEnum(t) || Scalar.TryIsExtendedFastPathEnum(t)));
 
@@ -228,12 +231,14 @@ internal abstract class TypedScalarSlot
         if (typeof(TValue) == typeof(DateTimeOffset)) return (DateTimeOffset)(object)value == default;
         if (typeof(TValue) == typeof(TimeSpan)) return (TimeSpan)(object)value == TimeSpan.Zero;
         if (typeof(TValue) == typeof(char)) return (char)(object)value == '\0';
-        if (typeof(TValue) == typeof(Half)) return (Half)(object)value == default(Half);
+        if (typeof(TValue) == typeof(Half)) return (Half)(object)value == default;
         if (typeof(TValue) == typeof(Int128)) return (Int128)(object)value == Int128.Zero;
         if (typeof(TValue) == typeof(UInt128)) return (UInt128)(object)value == UInt128.Zero;
         if (typeof(TValue) == typeof(DateOnly)) return (DateOnly)(object)value == default;
         if (typeof(TValue) == typeof(TimeOnly)) return (TimeOnly)(object)value == default;
         if (typeof(TValue) == typeof(XmlHexBinary)) return ((XmlHexBinary)(object)value).Bytes.IsEmpty;
+        if (typeof(TValue) == typeof(IPNetwork)) return ((IPNetwork)(object)value).Equals(default);
+        if (typeof(TValue) == typeof(Complex)) { Complex cx = (Complex)(object)value; return cx.Real == 0.0 && cx.Imaginary == 0.0; }
         return EqualityComparer<TValue>.Default.Equals(value, default);
     }
 
@@ -262,6 +267,22 @@ internal abstract class TypedScalarSlot
         else if (typeof(TValue) == typeof(DateOnly)) sb.WriteFormat((DateOnly)(object)value);
         else if (typeof(TValue) == typeof(TimeOnly)) sb.WriteFormat((TimeOnly)(object)value);
         else if (typeof(TValue) == typeof(XmlHexBinary)) sb.WriteHex(((XmlHexBinary)(object)value).Bytes);
+        else if (typeof(TValue) == typeof(IPNetwork))
+        {
+            Span<byte> dst = sb.GetSpan(ScalarExtended.MaxIPNetworkLength);
+            if (ScalarExtended.TryFormatIPNetworkAsciiUtf8((IPNetwork)(object)value, dst, out int written))
+                sb.Advance(written);
+            else
+                sb.WriteBytes(Encoding.UTF8.GetBytes(ScalarExtended.FormatIPNetwork((IPNetwork)(object)value)));
+        }
+        else if (typeof(TValue) == typeof(Complex))
+        {
+            Span<byte> dst = sb.GetSpan(ScalarExtended.MaxComplexLength);
+            if (ScalarExtended.TryFormatComplexAsciiUtf8((Complex)(object)value, dst, out int written))
+                sb.Advance(written);
+            else
+                sb.WriteBytes(Encoding.UTF8.GetBytes(ScalarExtended.FormatComplex((Complex)(object)value)));
+        }
         else if (typeof(TValue).IsEnum) Scalar.WriteAllEnumUtf8(ref sb, value);
     }
 
@@ -308,13 +329,13 @@ internal abstract class TypedScalarSlot
         if (typeof(TValue) == typeof(DateTime)) return FastUtf8Buffer.FormatDateTime(dst, (DateTime)(object)value);
         if (typeof(TValue) == typeof(DateTimeOffset)) return FastUtf8Buffer.FormatDateTimeOffset(dst, (DateTimeOffset)(object)value);
         if (typeof(TValue) == typeof(TimeSpan)) return FastUtf8Buffer.FormatTimeSpan(dst, (TimeSpan)(object)value);
-        if (typeof(TValue) == typeof(char)) { Utf8Formatter.TryFormat((ushort)(char)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(char)) { Utf8Formatter.TryFormat((char)(object)value, dst, out int w); return w; }
         if (typeof(TValue) == typeof(Half))
         {
             Half h = (Half)(object)value;
             if (Half.IsNegativeInfinity(h)) { "-INF"u8.CopyTo(dst); return 4; }
             if (Half.IsPositiveInfinity(h)) { "INF"u8.CopyTo(dst); return 3; }
-            if (h == default(Half) && Half.IsNegative(h)) { "-0"u8.CopyTo(dst); return 2; }
+            if (h == default && Half.IsNegative(h)) { "-0"u8.CopyTo(dst); return 2; }
             h.TryFormat(dst, out int w, "R", NumberFormatInfo.InvariantInfo);
             return w;
         }
@@ -322,6 +343,8 @@ internal abstract class TypedScalarSlot
         if (typeof(TValue) == typeof(UInt128)) { ((UInt128)(object)value).TryFormat(dst, out int w, default, NumberFormatInfo.InvariantInfo); return w; }
         if (typeof(TValue) == typeof(DateOnly)) { ((DateOnly)(object)value).TryFormat(dst, out int w, "yyyy-MM-dd", CultureInfo.InvariantCulture); return w; }
         if (typeof(TValue) == typeof(TimeOnly)) return FastUtf8Buffer.FormatTimeOnly(dst, (TimeOnly)(object)value);
+        if (typeof(TValue) == typeof(IPNetwork)) return ScalarExtended.TryFormatIPNetworkAsciiUtf8((IPNetwork)(object)value, dst, out int w) ? w : -1;
+        if (typeof(TValue) == typeof(Complex)) return ScalarExtended.TryFormatComplexAsciiUtf8((Complex)(object)value, dst, out int w) ? w : -1;
         return -1;
     }
 
@@ -472,6 +495,26 @@ internal abstract class TypedScalarSlot
             value = default;
             return false;
         }
+        if (typeof(TValue) == typeof(IPNetwork))
+        {
+            if (ScalarExtended.TryParseIPNetworkUtf8(trimmed, out IPNetwork net))
+            {
+                value = (TValue)(object)net;
+                return true;
+            }
+            value = default;
+            return false;
+        }
+        if (typeof(TValue) == typeof(Complex))
+        {
+            if (ScalarExtended.TryParseComplexUtf8(trimmed, out Complex cx))
+            {
+                value = (TValue)(object)cx;
+                return true;
+            }
+            value = default;
+            return false;
+        }
         if (typeof(TValue) == typeof(char))
         {
             if (!trimmed.IsEmpty && trimmed[0] != (byte)'+' && Utf8Parser.TryParse(trimmed, out ushort us, out int c) && c == trimmed.Length)
@@ -529,6 +572,8 @@ internal abstract class TypedScalarSlot
         if (typeof(TValue) == typeof(DateOnly)) return (TValue)(object)Scalar.ParseDateOnly(text);
         if (typeof(TValue) == typeof(TimeOnly)) return (TValue)(object)ScalarCalendar.ParseTimeOnly(text);
         if (typeof(TValue) == typeof(XmlHexBinary)) return (TValue)(object)Scalar.Parse<XmlHexBinary>(text);
+        if (typeof(TValue) == typeof(IPNetwork)) return (TValue)(object)ScalarExtended.ParseIPNetwork(text);
+        if (typeof(TValue) == typeof(Complex)) return (TValue)(object)ScalarExtended.ParseComplex(text);
         if (typeof(TValue).IsEnum) { return Scalar.Parse<TValue>(text); }
         ThrowHelper.ThrowNotAScalarXmlValue(typeof(TValue));
         return default;
@@ -536,7 +581,7 @@ internal abstract class TypedScalarSlot
 
     private static TValue ReadUnboxedAttributeValue<TValue>(CoreXmlReader reader) where TValue : struct
     {
-        if (reader is XmlByteReader byteReader && byteReader.TryGetAttributeValueAsciiUtf8(out ReadOnlySpan<byte> rawUtf8))
+        if (reader is Utf8CoreXmlReader byteReader && byteReader.TryGetAttributeValueAsciiUtf8(out ReadOnlySpan<byte> rawUtf8))
         {
             if (typeof(TValue).IsEnum)
             {
@@ -568,7 +613,7 @@ internal abstract class TypedScalarSlot
         }
 
         if (!typeof(TValue).IsEnum &&
-            reader is XmlByteReader byteReader &&
+            reader is Utf8CoreXmlReader byteReader &&
             byteReader.TryPeekSimpleScalarElementUtf8(out ReadOnlySpan<byte> trimmed, out int closeTagEndPos) &&
             TryParseScalarUtf8(trimmed, out value))
         {
@@ -691,7 +736,7 @@ internal abstract class TypedScalarSlot
                 XmlSerializer.ValidateScalarElementAttributes(reader, options);
             }
 
-            if (reader is XmlByteReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastStr))
+            if (reader is Utf8CoreXmlReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastStr))
             {
                 XmlSerializer.ThrowIfReaderFailed(reader);
                 setter(owner, fastStr);
@@ -820,7 +865,7 @@ internal abstract class TypedScalarSlot
                 XmlSerializer.ValidateScalarElementAttributes(reader, options);
             }
 
-            if (reader is XmlByteReader byteReader &&
+            if (reader is Utf8CoreXmlReader byteReader &&
                 byteReader.TryPeekSimpleScalarElementUtf8(out ReadOnlySpan<byte> trimmed, out int closeTagEndPos) &&
                 FastXmlReader.TryDecodeCompactBase64Utf8(trimmed, out byte[] fastBytes))
             {

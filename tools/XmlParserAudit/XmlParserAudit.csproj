@@ -6,8 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
-    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
-    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <EmbeddedResource Include="source-pins.json" />
     <EmbeddedResource Include="reference-pins.json" />
     <EmbeddedResource Include="reference-pins-official-sdk-10.0.405-linux-x64.json" />

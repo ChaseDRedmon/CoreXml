@@ -3,12 +3,12 @@
 
 #nullable enable
 
-using System;
-using System.IO;
 using System.Text;
 using System.Xml;
 using CoreXml.Mtom;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -32,7 +32,7 @@ namespace CoreXml.CoreWCF.Tests
             public XmlExternalResource? Resolve(XmlExternalResourceRequest request) => null;
         }
 
-        [Fact]
+        [Test]
         public void Issue1269_CoreWcfReflectionDeserializePart_EnforcesDefaultMaxDepthEvenUnderQuotasMax()
         {
             var sb = new StringBuilder("<node xmlns='http://tempuri.org/'>");
@@ -48,20 +48,20 @@ namespace CoreXml.CoreWCF.Tests
             reader.MoveToContent();
 
             // Must throw XmlException/XmlProcessingException instead of bypassing s_partOptions.MaxDepth (64)
-            Exception ex = Assert.ThrowsAny<Exception>(() =>
+            Exception ex = Should.Throw<Exception>(() =>
                 CoreXmlWcfSerializer.DeserializePart(reader, typeof(DeepSoapNode), "node", "http://tempuri.org/"));
-            Assert.True(ex is XmlException or XmlProcessingException, $"Unexpected exception type: {ex.GetType()}");
+            (ex is XmlException or XmlProcessingException).ShouldBeTrue($"Unexpected exception type: {ex.GetType()}");
         }
 
-        [Fact]
+        [Test]
         public void Issue1279_CoreXmlObjectSerializerAndDeserializePart_ProhibitAllowDtdAndExternalDtdResolver()
         {
             var allowDtd = new XmlSerializerOptions { AllowDtd = true };
             var extDtd = new XmlSerializerOptions { ExternalDtdResolver = new DummyDtdResolver() };
 
-            Assert.Throws<NotSupportedException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
                 new CoreXmlObjectSerializer(typeof(FaultDetailDto), serializerOptions: allowDtd));
-            Assert.Throws<NotSupportedException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
                 new CoreXmlObjectSerializer(typeof(FaultDetailDto), serializerOptions: extDtd));
 
             byte[] xml = Encoding.UTF8.GetBytes("<FaultDetailDto><Code>E1</Code></FaultDetailDto>");
@@ -79,7 +79,7 @@ namespace CoreXml.CoreWCF.Tests
             }
         }
 
-        [Fact]
+        [Test]
         public void Issue1281_XmlDictionaryCoreXmlReader_QuotaScalarErrorsDoNotLeakRawInput()
         {
             var opts = new XmlSerializerOptions { MaxCharactersInDocument = 4096 };
@@ -89,8 +89,8 @@ namespace CoreXml.CoreWCF.Tests
                 inner.MoveToContent();
                 var core = new XmlDictionaryCoreXmlReader();
                 core.Reset(inner, opts);
-                FormatException ex = Assert.Throws<FormatException>(() => core.ReadElementContentAsBoolean());
-                Assert.DoesNotContain(SecretToken, ex.Message, StringComparison.Ordinal);
+                FormatException ex = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => core.ReadElementContentAsBoolean());
+                ex.Message.ShouldNotContain(SecretToken,Case.Sensitive);
             }
 
             byte[] badIntXml = Encoding.UTF8.GetBytes($"<Count>{SecretToken}</Count>");
@@ -99,8 +99,8 @@ namespace CoreXml.CoreWCF.Tests
                 inner.MoveToContent();
                 var core = new XmlDictionaryCoreXmlReader();
                 core.Reset(inner, opts);
-                FormatException ex = Assert.Throws<FormatException>(() => core.ReadElementContentAsInt());
-                Assert.DoesNotContain(SecretToken, ex.Message, StringComparison.Ordinal);
+                FormatException ex = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => core.ReadElementContentAsInt());
+                ex.Message.ShouldNotContain(SecretToken,Case.Sensitive);
             }
 
             byte[] badDecXml = Encoding.UTF8.GetBytes($"<Amount>{SecretToken}</Amount>");
@@ -109,12 +109,12 @@ namespace CoreXml.CoreWCF.Tests
                 inner.MoveToContent();
                 var core = new XmlDictionaryCoreXmlReader();
                 core.Reset(inner, opts);
-                FormatException ex = Assert.Throws<FormatException>(() => core.ReadElementContentAsDecimal());
-                Assert.DoesNotContain(SecretToken, ex.Message, StringComparison.Ordinal);
+                FormatException ex = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => core.ReadElementContentAsDecimal());
+                ex.Message.ShouldNotContain(SecretToken,Case.Sensitive);
             }
         }
 
-        [Fact]
+        [Test]
         public void Issue1287_CoreXmlMtomXmlDictionaryWriter_DefaultsReturnRentedOnDisposeToFalse()
         {
             byte[] payload = new byte[512];
@@ -140,9 +140,9 @@ namespace CoreXml.CoreWCF.Tests
 
             try
             {
-                string cid = Assert.Single(resolver.ContentIds);
-                Assert.True(resolver.TryReadAttachmentBytes(cid, out ReadOnlyMemory<byte> stored));
-                Assert.Equal(expected, stored.ToArray());
+                string cid = resolver.ContentIds.ShouldHaveSingleItem();
+                resolver.TryReadAttachmentBytes(cid, out ReadOnlyMemory<byte> stored).ShouldBeTrue();
+                stored.ToArray().ShouldBe(expected);
             }
             finally
             {

@@ -1,10 +1,11 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using CoreXml.TestSupport;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -46,10 +47,10 @@ public sealed partial class MemoryBackedStreamsTests
 
     private static void AssertOrderEqual(P7BOrder expected, P7BOrder? actual)
     {
-        Assert.NotNull(actual);
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.Customer, actual.Customer);
-        Assert.Equal(expected.Items, actual.Items);
+        actual.ShouldNotBeNull();
+        actual.Id.ShouldBe(expected.Id);
+        actual.Customer.ShouldBe(expected.Customer);
+        actual.Items.ShouldBe(expected.Items);
     }
 
     private static ReadOnlySequence<byte> BuildSegmentedSequence(byte[] data, int[] chunkSizes, bool includeEmptySegments = false, int slicePrefix = 0, int sliceSuffix = 0)
@@ -173,12 +174,10 @@ public sealed partial class MemoryBackedStreamsTests
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task MemoryStream_direct_fast_path_preserves_slice_position_and_open_state(bool publiclyVisible, bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(12);
@@ -193,28 +192,26 @@ public sealed partial class MemoryBackedStreamsTests
             ? Serializer.Deserialize<P7BOrder>(ms, P7BOrderContext.Default)
             : Serializer.Deserialize<P7BOrder>(ms);
         AssertOrderEqual(expected, syncResult);
-        Assert.True(ms.CanRead);
-        Assert.Equal(payload.Length, ms.Position);
+        ms.CanRead.ShouldBeTrue();
+        ms.Position.ShouldBe(payload.Length);
 
         ms.Position = 0;
         P7BOrder? asyncResult = useSourceGen
             ? await Serializer.DeserializeAsync<P7BOrder>(ms, P7BOrderContext.Default)
             : await Serializer.DeserializeAsync<P7BOrder>(ms);
         AssertOrderEqual(expected, asyncResult);
-        Assert.True(ms.CanRead);
-        Assert.Equal(payload.Length, ms.Position);
+        ms.CanRead.ShouldBeTrue();
+        ms.Position.ShouldBe(payload.Length);
 
         // Guard bytes outside the borrowed slice remain untouched.
         for (int i = 0; i < 8; i++)
         {
-            Assert.Equal((byte)'X', backing[i]);
-            Assert.Equal((byte)'X', backing[backing.Length - 1 - i]);
+            backing[i].ShouldBe((byte)'X');
+            backing[backing.Length - 1 - i].ShouldBe((byte)'X');
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task SerializeAsync_MemoryStream_direct_fast_path_round_trips_and_enforces_unwritable_and_disposed(bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(16);
@@ -229,14 +226,14 @@ public sealed partial class MemoryBackedStreamsTests
             await Serializer.SerializeAsync(ms, expected);
         }
 
-        Assert.True(ms.CanWrite);
-        Assert.True(ms.Length > 0);
+        ms.CanWrite.ShouldBeTrue();
+        (ms.Length > 0).ShouldBeTrue();
         ms.Position = 0;
         AssertOrderEqual(expected, Serializer.Deserialize<P7BOrder>(ms, P7BOrderContext.Default));
 
         // Non-writable MemoryStream throws NotSupportedException.
         using var readOnlyMs = new MemoryStream(new byte[512], writable: false);
-        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
         {
             if (useSourceGen)
             {
@@ -251,7 +248,7 @@ public sealed partial class MemoryBackedStreamsTests
         // Disposed MemoryStream throws ObjectDisposedException.
         var disposed = new MemoryStream();
         disposed.Dispose();
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () =>
         {
             if (useSourceGen)
             {
@@ -263,10 +260,8 @@ public sealed partial class MemoryBackedStreamsTests
             }
         });
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task PipeReader_ReadOnlySequence_handles_single_byte_empty_and_multibyte_segment_boundaries(bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(10);
@@ -275,7 +270,7 @@ public sealed partial class MemoryBackedStreamsTests
         // Split into 1/2/3-byte chunks with empty segments and non-zero slice padding so UTF-8
         // multibyte sequences (é, €, 漢, 🚀) are torn across segment boundaries.
         ReadOnlySequence<byte> seq = BuildSegmentedSequence(payload, [1, 2, 3, 1, 5], includeEmptySegments: true, slicePrefix: 3, sliceSuffix: 4);
-        Assert.False(seq.IsSingleSegment);
+        seq.IsSingleSegment.ShouldBeFalse();
 
         PipeReader reader = PipeReader.Create(seq);
         P7BOrder? actual = useSourceGen
@@ -285,12 +280,10 @@ public sealed partial class MemoryBackedStreamsTests
 
         AssertOrderEqual(expected, actual);
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task Bomless_utf16_xml_declaration_works_across_sync_and_async_including_one_byte_chunks(bool bigEndian, bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(4);
@@ -303,13 +296,13 @@ public sealed partial class MemoryBackedStreamsTests
         // Confirm no BOM prefix — relies strictly on XML 1.0 Appendix F.1 (3C 00 3F 00 or 00 3C 00 3F).
         if (bigEndian)
         {
-            Assert.Equal((byte)0x00, utf16Bytes[0]);
-            Assert.Equal((byte)0x3C, utf16Bytes[1]);
+            utf16Bytes[0].ShouldBe((byte)0x00);
+            utf16Bytes[1].ShouldBe((byte)0x3C);
         }
         else
         {
-            Assert.Equal((byte)0x3C, utf16Bytes[0]);
-            Assert.Equal((byte)0x00, utf16Bytes[1]);
+            utf16Bytes[0].ShouldBe((byte)0x3C);
+            utf16Bytes[1].ShouldBe((byte)0x00);
         }
 
         // Sync MemoryStream
@@ -339,20 +332,18 @@ public sealed partial class MemoryBackedStreamsTests
             AssertOrderEqual(expected, asyncChunkedActual);
         }
     }
-
-    [Theory]
-    [InlineData(false, "<?pi?>")]
-    [InlineData(true, "<?pi?>")]
-    [InlineData(false, "<?pi data?>")]
-    [InlineData(true, "<?pi data?>")]
-    [InlineData(false, "<?xml version=\"1.0\"?>")]
-    [InlineData(true, "<?xml version=\"1.0\"?>")]
-    [InlineData(false, "<?xml version=\"1.0\" encoding=\"utf-16be\"?>")]
-    [InlineData(true, "<?xml version=\"1.0\" encoding=\"utf-16le\"?>")]
-    [InlineData(false, "<?xml version=\"1.0\" encoding=\"unicode\"?>")]
-    [InlineData(true, "<?xml version=\"1.0\" encoding=\"unicodefffe\"?>")]
-    [InlineData(false, "<?xml version=\"1.0\" encoding=\"ucs-2\"?>")]
-    [InlineData(true, "<?xml version=\"1.0\" encoding=\"iso-10646-ucs-2\"?>")]
+    [TestCase(false,"<?pi?>")]
+    [TestCase(true,"<?pi?>")]
+    [TestCase(false,"<?pi data?>")]
+    [TestCase(true,"<?pi data?>")]
+    [TestCase(false,"<?xml version=\"1.0\"?>")]
+    [TestCase(true,"<?xml version=\"1.0\"?>")]
+    [TestCase(false,"<?xml version=\"1.0\" encoding=\"utf-16be\"?>")]
+    [TestCase(true,"<?xml version=\"1.0\" encoding=\"utf-16le\"?>")]
+    [TestCase(false,"<?xml version=\"1.0\" encoding=\"unicode\"?>")]
+    [TestCase(true,"<?xml version=\"1.0\" encoding=\"unicodefffe\"?>")]
+    [TestCase(false,"<?xml version=\"1.0\" encoding=\"ucs-2\"?>")]
+    [TestCase(true,"<?xml version=\"1.0\" encoding=\"iso-10646-ucs-2\"?>")]
     public async Task Bomless_utf16_invalid_prolog_or_excluded_alias_is_rejected_across_sync_and_async(bool bigEndian, string prolog)
     {
         P7BOrder sample = CreateSampleOrder(2);
@@ -363,25 +354,25 @@ public sealed partial class MemoryBackedStreamsTests
         // Sync
         using (var ms = new MemoryStream(utf16Bytes, writable: false))
         {
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<P7BOrder>(ms, P7BOrderContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<P7BOrder>(ms, P7BOrderContext.Default));
         }
 
         // Async contiguous MemoryStream
         using (var ms = new MemoryStream(utf16Bytes, writable: false))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await Serializer.DeserializeAsync<P7BOrder>(ms, P7BOrderContext.Default));
         }
 
         // Async 1-byte chunked stream (exercises multi-segment Utf8XmlReader PI/decl path)
         using (var chunked = new BoundedChunkRecordingStream(utf16Bytes, maxChunkSize: 1))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await Serializer.DeserializeAsync<P7BOrder>(chunked, P7BOrderContext.Default));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Async_stream_rejects_utf32le_bom_without_misclassifying_as_utf16le()
     {
         string xml = "<?xml version=\"1.0\" encoding=\"utf-32\"?><p7b-order xmlns=\"urn:p7b\" id=\"1\"><customer>a</customer></p7b-order>";
@@ -393,27 +384,27 @@ public sealed partial class MemoryBackedStreamsTests
         Buffer.BlockCopy(body, 0, full, bom.Length, body.Length);
 
         using var ms = new MemoryStream(full, writable: false);
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await Serializer.DeserializeAsync<P7BOrder>(ms, P7BOrderContext.Default));
     }
 
-    [Fact]
+    [Test]
     public async Task Unseekable_large_stream_reads_incrementally_without_flattening()
     {
         P7BOrder expected = CreateSampleOrder(4000);
         byte[] payload = Serializer.SerializeToUtf8Bytes(expected, P7BOrderContext.Default);
-        Assert.True(payload.Length > 128 * 1024, $"Expected >128 KiB payload, got {payload.Length} B.");
+        (payload.Length > 128 * 1024).ShouldBeTrue($"Expected >128 KiB payload, got {payload.Length} B.");
 
         using var syncStream = new BoundedChunkRecordingStream(payload, maxChunkSize: 4096);
         P7BOrder? syncActual = Serializer.Deserialize<P7BOrder>(syncStream, P7BOrderContext.Default);
         AssertOrderEqual(expected, syncActual);
-        Assert.True(syncStream.ReadCalls > 16);
-        Assert.True(syncStream.MaxObservedBufferSize <= 16 * 1024, $"Unexpectedly large sync read buffer: {syncStream.MaxObservedBufferSize}");
+        (syncStream.ReadCalls > 16).ShouldBeTrue();
+        (syncStream.MaxObservedBufferSize <= 16 * 1024).ShouldBeTrue($"Unexpectedly large sync read buffer: {syncStream.MaxObservedBufferSize}");
 
         using var asyncStream = new BoundedChunkRecordingStream(payload, maxChunkSize: 4096);
         P7BOrder? asyncActual = await Serializer.DeserializeAsync<P7BOrder>(asyncStream, P7BOrderContext.Default);
         AssertOrderEqual(expected, asyncActual);
-        Assert.True(asyncStream.ReadCalls > 16);
-        Assert.True(asyncStream.MaxObservedBufferSize <= 32 * 1024, $"Unexpectedly large async read buffer: {asyncStream.MaxObservedBufferSize}");
+        (asyncStream.ReadCalls > 16).ShouldBeTrue();
+        (asyncStream.MaxObservedBufferSize <= 32 * 1024).ShouldBeTrue($"Unexpectedly large async read buffer: {asyncStream.MaxObservedBufferSize}");
     }
 }

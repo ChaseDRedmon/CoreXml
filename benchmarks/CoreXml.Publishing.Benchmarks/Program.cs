@@ -4,7 +4,6 @@ using System.IO.Compression;
 using System.Text;
 using CoreXml.Epub;
 using CoreXml.Packaging.Zip;
-using CoreXml.Publishing;
 using BclXmlReader = System.Xml.XmlReader;
 using BclXmlReaderSettings = System.Xml.XmlReaderSettings;
 using BclXmlNodeType = System.Xml.XmlNodeType;

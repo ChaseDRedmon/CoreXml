@@ -5,7 +5,6 @@
 
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace CoreXml;
@@ -69,7 +68,7 @@ internal static partial class ReaderContentConversion
         }
 
         ThrowHelper.ThrowInvalidCastException($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{destinationType.Name}'.");
-        return null!;
+        return null;
     }
 
     // XML S is exactly HT, LF, CR and space. Count first so each result has
@@ -115,7 +114,7 @@ internal static partial class ReaderContentConversion
     private static string TakeWord(ref ReadOnlySpan<char> text)
     {
         int end = text.IndexOf(' ');
-        string word = new string(text[..end]);
+        string word = new(text[..end]);
         text = text[(end + 1)..];
         return word;
     }
@@ -235,7 +234,7 @@ internal static partial class ReaderContentConversion
         if (!Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out Uri? uri))
         {
             ThrowBadUri();
-            return null!;
+            return null;
         }
         return uri;
     }

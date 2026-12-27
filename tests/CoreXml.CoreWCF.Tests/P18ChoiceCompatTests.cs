@@ -1,12 +1,11 @@
 using System.Text;
-using CoreXml;
-using CoreXml.CoreWCF;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using BclXmlElement = System.Xml.Serialization.XmlElementAttribute;
 using BclXmlChoiceIdentifier = System.Xml.Serialization.XmlChoiceIdentifierAttribute;
 using BclXmlIgnore = System.Xml.Serialization.XmlIgnoreAttribute;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -34,7 +33,7 @@ namespace CoreXml.CoreWCF.Tests
     {
         private const string Ns = "urn:soap:choice";
 
-        [Fact]
+        [Test]
         public void CoreWcf_ChoiceIdentifier_RoundTrip_ViaXmlDictionaryCoreXmlWriterAndReader()
         {
             var payload = new SoapChoicePayload
@@ -57,7 +56,7 @@ namespace CoreXml.CoreWCF.Tests
             }
 
             string xml = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.Contains("<ExternalUrl>https://example.org/doc/42</ExternalUrl>", xml, StringComparison.Ordinal);
+            xml.ShouldContain("<ExternalUrl>https://example.org/doc/42</ExternalUrl>",Case.Sensitive);
 
             ms.Position = 0;
             using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
@@ -67,9 +66,9 @@ namespace CoreXml.CoreWCF.Tests
             var back = XmlSerializer.Deserialize<SoapChoicePayload>(coreReader, rootOverride, opts);
             coreReader.Detach();
 
-            Assert.NotNull(back);
-            Assert.Equal("https://example.org/doc/42", back.Item);
-            Assert.Equal(SoapChoiceKind.ExternalUrl, back.ItemElementName);
+            back.ShouldNotBeNull();
+            back.Item.ShouldBe("https://example.org/doc/42");
+            back.ItemElementName.ShouldBe(SoapChoiceKind.ExternalUrl);
         }
     }
 }

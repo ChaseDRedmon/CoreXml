@@ -1,14 +1,15 @@
 using System.Buffers;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlNormalizationScanTests
 {
-    [Fact]
+    [Test]
     public void SpaceAndAttributeSearches_MatchOnlyTheXmlSets()
     {
         byte[] bytes = new byte[177];
@@ -24,28 +25,26 @@ public sealed class XmlNormalizationScanTests
             bool ws = code is 9 or 10 or 13 or 32;
             int i = code % chars.Length;
             chars[i] = spaces[i] = (char)code;
-            Assert.Equal(ws ? i : -1, XmlCharacterScan.IndexOfSpace(chars));
-            Assert.Equal(ws ? -1 : i, XmlCharacterScan.IndexOfNonSpace(spaces));
+            XmlCharacterScan.IndexOfSpace(chars).ShouldBe(ws ? i : -1);
+            XmlCharacterScan.IndexOfNonSpace(spaces).ShouldBe(ws ? -1 : i);
             chars[i] = 'x';
             spaces[i] = '\t';
 
             if (code > 255) continue;
             int expected = code is 9 or 10 or 13 or 38 ? i : -1;
             text[i] = white[i] = (byte)code;
-            Assert.Equal(expected, XmlByteScan.IndexOfAttributeSpecial(text));
-            Assert.Equal(ws ? i : -1, XmlByteScan.IndexOfSpace(text));
-            Assert.Equal(ws ? -1 : i, XmlByteScan.IndexOfNonSpace(white));
-            Assert.Equal(ws ? -1 : i, XmlByteScan.LastIndexOfNonSpace(white));
+            XmlByteScan.IndexOfAttributeSpecial(text).ShouldBe(expected);
+            XmlByteScan.IndexOfSpace(text).ShouldBe(ws ? i : -1);
+            XmlByteScan.IndexOfNonSpace(white).ShouldBe(ws ? -1 : i);
+            XmlByteScan.LastIndexOfNonSpace(white).ShouldBe(ws ? -1 : i);
             text[i] = (byte)'x';
             white[i] = (byte)' ';
         }
     }
-
-    [Theory]
-    [InlineData('\r')]
-    [InlineData('\n')]
-    [InlineData('\t')]
-    [InlineData(' ')]
+    [TestCase('\r')]
+    [TestCase('\n')]
+    [TestCase('\t')]
+    [TestCase(' ')]
     public void SpaceRuns_DoNotCrossTheSpanBoundary(char space)
     {
         for (int i = 0; i <= 161; i++)
@@ -53,23 +52,23 @@ public sealed class XmlNormalizationScanTests
             string pad = new(space, i);
             byte[] data = Encoding.UTF8.GetBytes("!" + pad + "élève" + pad + "?");
             ReadOnlySpan<byte> slice = data.AsSpan(1, data.Length - 2);
-            Assert.True("élève"u8.SequenceEqual(Utf8XmlPrimitives.TrimXmlSpace(slice)));
-            Assert.True(slice[..(i + 7)].SequenceEqual(Utf8XmlPrimitives.TrimEndXmlSpace(slice)));
-            Assert.True(Utf8XmlPrimitives.TrimXmlSpace(slice[..i]).IsEmpty);
-            Assert.Equal(-1, XmlByteScan.IndexOfNonSpace(slice[..i]));
-            Assert.Equal(-1, XmlByteScan.LastIndexOfNonSpace(slice[..i]));
-            Assert.Equal(i, XmlByteScan.IndexOfNonSpace(slice));
-            Assert.Equal(i + 6, XmlByteScan.LastIndexOfNonSpace(slice));
-            Assert.Equal(-1, XmlCharacterScan.IndexOfNonSpace(pad));
-            Assert.Equal(i != 0, Utf8XmlPrimitives.IsAllXmlSpace(pad));
+            "élève"u8.SequenceEqual(Utf8XmlPrimitives.TrimXmlSpace(slice)).ShouldBeTrue();
+            slice[..(i + 7)].SequenceEqual(Utf8XmlPrimitives.TrimEndXmlSpace(slice)).ShouldBeTrue();
+            Utf8XmlPrimitives.TrimXmlSpace(slice[..i]).IsEmpty.ShouldBeTrue();
+            XmlByteScan.IndexOfNonSpace(slice[..i]).ShouldBe(-1);
+            XmlByteScan.LastIndexOfNonSpace(slice[..i]).ShouldBe(-1);
+            XmlByteScan.IndexOfNonSpace(slice).ShouldBe(i);
+            XmlByteScan.LastIndexOfNonSpace(slice).ShouldBe(i + 6);
+            XmlCharacterScan.IndexOfNonSpace(pad).ShouldBe(-1);
+            Utf8XmlPrimitives.IsAllXmlSpace(pad).ShouldBe(i != 0);
         }
     }
 
-    [Fact]
+    [Test]
     public void Xml10Normalization_OnlyChangesCrAndCrLf()
     {
         const string other = "é\n\u0085\u2028\u2029😀";
-        Assert.Same(other, Utf8XmlPrimitives.NormalizeLineEndings(other));
+        Utf8XmlPrimitives.NormalizeLineEndings(other).ShouldBeSameAs(other);
         for (int i = 0; i <= 161; i++)
         {
             string prefix = new('λ', i);
@@ -77,20 +76,18 @@ public sealed class XmlNormalizationScanTests
             {
                 string input = prefix + suffix + prefix + "\r\n";
                 string pairsRemoved = input.Replace("\r\n", "\n", StringComparison.Ordinal);
-                Assert.Equal(input.Length - pairsRemoved.Length, XmlCharacterScan.CountCrLf(input));
-                Assert.Equal(pairsRemoved.Replace('\r', '\n'), Utf8XmlPrimitives.NormalizeLineEndings(input));
+                XmlCharacterScan.CountCrLf(input).ShouldBe(input.Length - pairsRemoved.Length);
+                Utf8XmlPrimitives.NormalizeLineEndings(input).ShouldBe(pairsRemoved.Replace('\r', '\n'));
             }
         }
         string dense = string.Concat(Enumerable.Repeat("\r\n\r\r\n\u0085", 2049));
-        Assert.Equal(4098, XmlCharacterScan.CountCrLf(dense));
-        Assert.Equal(string.Concat(Enumerable.Repeat("\n\n\n\u0085", 2049)), Utf8XmlPrimitives.NormalizeLineEndings(dense));
+        XmlCharacterScan.CountCrLf(dense).ShouldBe(4098);
+        Utf8XmlPrimitives.NormalizeLineEndings(dense).ShouldBe(string.Concat(Enumerable.Repeat("\n\n\n\u0085", 2049)));
     }
-
-    [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
+    [TestCase(true,true)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(false,false)]
     public void Normalization_HandlesDenseEntitiesSparseUnicodeAndInPlaceCopies(bool expand, bool attribute)
     {
         const string encoded = "&amp;&lt;&quot;&apos;&gt;&#x1F600;&#65;&#xD;&amp;lt;";
@@ -111,25 +108,23 @@ public sealed class XmlNormalizationScanTests
                 if (inPlace) input.CopyTo(body);
                 ReadOnlySpan<byte> source = inPlace ? body : input;
                 int written = Utf8XmlPrimitives.UnescapeToUtf8(source, expand, attribute, body[..output.Length]);
-                Assert.Equal(output.Length, written);
-                Assert.True(output.AsSpan().SequenceEqual(body[..written]));
-                Assert.False(buffer.AsSpan(0, 7).ContainsAnyExcept((byte)0xCD));
-                if (inPlace) Assert.True(body[written..].SequenceEqual(input.AsSpan(written)));
-                else Assert.False(body[written..].ContainsAnyExcept((byte)0xCD));
-                Assert.False(buffer.AsSpan(7 + body.Length).ContainsAnyExcept((byte)0xCD));
+                written.ShouldBe(output.Length);
+                output.AsSpan().SequenceEqual(body[..written]).ShouldBeTrue();
+                buffer.AsSpan(0, 7).ContainsAnyExcept((byte)0xCD).ShouldBeFalse();
+                if (inPlace) body[written..].SequenceEqual(input.AsSpan(written)).ShouldBeTrue();
+                else body[written..].ContainsAnyExcept((byte)0xCD).ShouldBeFalse();
+                buffer.AsSpan(7 + body.Length).ContainsAnyExcept((byte)0xCD).ShouldBeFalse();
             }
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(15)]
-    [InlineData(16)]
-    [InlineData(31)]
-    [InlineData(32)]
-    [InlineData(64)]
-    [InlineData(257)]
-    [InlineData(4097)]
+    [TestCase(1)]
+    [TestCase(15)]
+    [TestCase(16)]
+    [TestCase(31)]
+    [TestCase(32)]
+    [TestCase(64)]
+    [TestCase(257)]
+    [TestCase(4097)]
     public void Writer_PreservesLiteralXmlSpaceAndRejectsOtherSeparators(int length)
     {
         string pad = new string(' ', length) + "\t\r\n";
@@ -142,14 +137,14 @@ public sealed class XmlNormalizationScanTests
         writer.EndElement();
         writer.DocumentWhitespace(pad);
         writer.Complete();
-        Assert.True(expected.AsSpan().SequenceEqual(sink.WrittenSpan));
+        expected.AsSpan().SequenceEqual(sink.WrittenSpan).ShouldBeTrue();
 
         foreach (char other in new[] { '\u0085', '\u2028', '\u00A0', '\v', 'x' })
         {
             var rejected = new ArrayBufferWriter<byte>();
             using var invalid = new Utf8XmlWriter(rejected, 8, 64, 16, expected.Length, false, true);
-            Assert.Throws<ArgumentException>(() => invalid.DocumentWhitespace(pad + other));
-            Assert.Equal(0, rejected.WrittenCount);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => invalid.DocumentWhitespace(pad + other));
+            rejected.WrittenCount.ShouldBe(0);
         }
     }
 }

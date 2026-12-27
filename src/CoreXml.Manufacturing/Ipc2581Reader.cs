@@ -198,7 +198,7 @@ public static class Ipc2581Reader
         private long _dfxCount;
         private long _revCDfxCount;
         private const int MaxDistinctSeverities = 64;
-        private readonly Dictionary<string, long> _severityCounts = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, long> _severityCounts = [with(StringComparer.Ordinal)];
 
         // Utf8XmlReader convention: StartElement depth is incremented (root=1, child=2); EndElement depth is decremented (root=0, child=1).
         internal void Consume(ref Utf8XmlReader reader)

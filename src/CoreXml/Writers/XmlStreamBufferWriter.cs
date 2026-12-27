@@ -1,8 +1,5 @@
 using System.Buffers;
-using System.IO;
 using System.Security.Cryptography;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace CoreXml;
 
@@ -407,7 +404,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             byte singleByte = value;
-            Span<byte> single = new Span<byte>(ref singleByte);
+            Span<byte> single = new(ref singleByte);
             owner.WriteSpanCore(single);
         }
 

@@ -1,15 +1,16 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
 public sealed class As4ProtocolTests
 {
-    [Fact]
+    [Test]
     public async Task EDelivery115_OneWayPush_RsaSha256_RoundTrip_With_SignedNrrReceipt()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -35,7 +36,7 @@ public sealed class As4ProtocolTests
         });
 
         byte[] wire = await sent.ToWireBytesAsync();
-        Assert.DoesNotContain("ORD-100", Encoding.UTF8.GetString(wire), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(wire).ShouldNotContain("ORD-100",Shouldly.Case.Sensitive);
 
         var replay = new BoundedAs4ReplayCache();
         using var wireStream = new NonSeekableStream(wire);
@@ -51,17 +52,16 @@ public sealed class As4ProtocolTests
                 TimeProvider = clock,
             });
 
-        Assert.True(received.WasSigned);
-        Assert.True(received.WasEncrypted);
-        Assert.Single(received.Attachments);
-        Assert.Equal(payload, received.Attachments[0].ToArray());
-        Assert.Equal(4, received.VerifiedReferences.Count); // Messaging + Body + Timestamp + cid:
+        received.WasSigned.ShouldBeTrue();
+        received.WasEncrypted.ShouldBeTrue();
+        received.Attachments.ShouldHaveSingleItem();
+        received.Attachments[0].ToArray().ShouldBe(payload);
+        received.VerifiedReferences.Count.ShouldBe(4); // Messaging + Body + Timestamp + cid:
 
         // Pre-canceled token cancels immediately before signing receipt.
         using var canceledCts = new CancellationTokenSource();
         await canceledCts.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            async () => await As4ReceiptBuilder.BuildReceiptSoapAsync(
+        await Should.ThrowAsync<OperationCanceledException>(            async () => await As4ReceiptBuilder.BuildReceiptSoapAsync(
                 received,
                 "rcpt-cancel@rx.example.invalid",
                 pMode,
@@ -92,7 +92,7 @@ public sealed class As4ProtocolTests
             received.VerifiedReferences);
     }
 
-    [Fact]
+    [Test]
     public async Task EDelivery115_RsaPss_Aes128Gcm_GzipCompressed_EnforcesAs4Section31Order()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -129,7 +129,7 @@ public sealed class As4ProtocolTests
         });
 
         byte[] wire = await sent.ToWireBytesAsync();
-        Assert.True(wire.Length < payload.Length); // Proves compression occurred before encryption.
+        (wire.Length < payload.Length).ShouldBeTrue(); // Proves compression occurred before encryption.
 
         using var wireStream = new MemoryStream(wire);
         using As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
@@ -143,18 +143,18 @@ public sealed class As4ProtocolTests
                 TimeProvider = clock,
             });
 
-        As4VerifiedAttachment att = Assert.Single(received.Attachments);
-        Assert.True(att.WasCompressed);
-        Assert.True(att.WasEncrypted);
-        Assert.Equal("application/xml", att.ContentType);
-        Assert.Equal(payload, att.ToArray());
+        As4VerifiedAttachment att = received.Attachments.ShouldHaveSingleItem();
+        att.WasCompressed.ShouldBeTrue();
+        att.WasEncrypted.ShouldBeTrue();
+        att.ContentType.ShouldBe("application/xml");
+        att.ToArray().ShouldBe(payload);
 
         // Digest inside ds:Reference MUST match UNCOMPRESSED payload bytes (AS4 §3.1)!
-        EbMs3NonRepudiationReference cidRef = Assert.Single(received.VerifiedReferences, r => string.Equals(r.Uri, "cid:gz-1@tx.example.invalid", StringComparison.Ordinal));
-        Assert.Equal(expectedUncompressedDigest, Convert.FromBase64String(cidRef.DigestValueBase64));
+        EbMs3NonRepudiationReference cidRef = received.VerifiedReferences.Where(r => string.Equals(r.Uri, "cid:gz-1@tx.example.invalid", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        Convert.FromBase64String(cidRef.DigestValueBase64).ShouldBe(expectedUncompressedDigest);
     }
 
-    [Fact]
+    [Test]
     public async Task EDelivery20_EcdsaP256_EcdhEsHkdf_Aes128And256Gcm_RoundTrip()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -206,11 +206,11 @@ public sealed class As4ProtocolTests
                     TimeProvider = clock,
                 });
 
-            Assert.Equal(payload, received.Attachments[0].ToArray());
+            received.Attachments[0].ToArray().ShouldBe(payload);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task OneWayPull_And_TwoWayMeps_RoundTrip()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -235,7 +235,7 @@ public sealed class As4ProtocolTests
         using As4ValidatedMessage valPull = await As4MessageValidator.ValidateEnvelopeAsync(
             sentPull.SoapEnvelopeUtf8,
             new As4ValidationOptions { PMode = pullMode, TrustPolicy = new PinnedCertificateTrustPolicy([receiverCert], timeProvider: clock), TimeProvider = clock });
-        Assert.Equal(As4Namespaces.DefaultMpc, valPull.Messaging.SignalMessage!.PullRequest!.Mpc);
+        valPull.Messaging.SignalMessage!.PullRequest!.Mpc.ShouldBe(As4Namespaces.DefaultMpc);
 
         // Two-Way Sync & Async.
         foreach (As4Mep mep in new[] { As4Mep.TwoWaySync, As4Mep.TwoWayAsync })
@@ -265,11 +265,11 @@ public sealed class As4ProtocolTests
                 resp.SoapEnvelopeUtf8,
                 new As4ValidationOptions { PMode = mode, TrustPolicy = new PinnedCertificateTrustPolicy([receiverCert], timeProvider: clock), TimeProvider = clock });
 
-            Assert.Equal($"req-{mep}@a.example.invalid", valResp.Messaging.UserMessage!.MessageInfo.RefToMessageId);
+            valResp.Messaging.UserMessage!.MessageInfo.RefToMessageId.ShouldBe($"req-{mep}@a.example.invalid");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task OutOfOrder_NonSeekable_SwA_Streaming_And_BoundedDiskSpill_CleansUp()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -292,7 +292,7 @@ public sealed class As4ProtocolTests
             EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(receiverCert, "rx-ooo"),
             TimeProvider = clock,
         });
-        Assert.True(sent.HasDiskSpilledAttachment);
+        sent.HasDiskSpilledAttachment.ShouldBeTrue();
 
         // Manually assemble an OUT-OF-ORDER SwA package where the attachment part arrives BEFORE the SOAP root part!
         byte[] wire = await sent.ToWireBytesAsync();
@@ -325,19 +325,19 @@ public sealed class As4ProtocolTests
                 TimeProvider = clock,
             }))
         {
-            As4VerifiedAttachment att = Assert.Single(received.Attachments);
-            Assert.True(att.IsSpilledToDisk);
+            As4VerifiedAttachment att = received.Attachments.ShouldHaveSingleItem();
+            att.IsSpilledToDisk.ShouldBeTrue();
             spillPath = att.SpillFilePath;
-            Assert.NotNull(spillPath);
-            Assert.True(File.Exists(spillPath));
-            Assert.Equal(payload, att.ToArray());
+            spillPath.ShouldNotBeNull();
+            File.Exists(spillPath).ShouldBeTrue();
+            att.ToArray().ShouldBe(payload);
         }
 
         // Spill file MUST be deleted deterministically on Dispose()!
-        Assert.False(File.Exists(spillPath));
+        File.Exists(spillPath).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task EDelivery20_Ed25519_X25519_FailClosedByDefault_And_WorkWithCustomProviders()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -356,7 +356,7 @@ public sealed class As4ProtocolTests
         var xProvider = new TestX25519KeyAgreementProvider();
 
         // 1. Without custom providers -> MUST fail closed with UnsupportedProvider!
-        As4Exception sendEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception sendEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("c25519-fail@tx.example.invalid", timestamp: now),
@@ -366,7 +366,7 @@ public sealed class As4ProtocolTests
                 EncryptionRecipient = XmlEncryptionRecipient.FromEcdhPublicKey(dummyEcdh, "rx-x25519"),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.UnsupportedProvider, sendEx.FailureKind);
+        sendEx.FailureKind.ShouldBe(As4FailureKind.UnsupportedProvider);
 
         // 2. With pluggable custom providers -> succeeds end-to-end!
         using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
@@ -386,7 +386,7 @@ public sealed class As4ProtocolTests
         // 3. Receive without custom providers -> MUST fail closed with UnsupportedProvider!
         using (var noProviderStream = new MemoryStream(wire))
         {
-            As4Exception recvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception recvEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(
                     noProviderStream,
                     sent.ContentTypeHeader,
@@ -397,7 +397,7 @@ public sealed class As4ProtocolTests
                         KeyAgreementDecryptionKeyResolver = new DummyKeyAgreementResolver(dummyEcdh),
                         TimeProvider = clock,
                     }));
-            Assert.Equal(As4FailureKind.UnsupportedProvider, recvEx.FailureKind);
+            recvEx.FailureKind.ShouldBe(As4FailureKind.UnsupportedProvider);
         }
 
         // 4. Receive WITH custom providers -> verifies cleanly!
@@ -415,7 +415,7 @@ public sealed class As4ProtocolTests
                 TimeProvider = clock,
             }))
         {
-            Assert.Equal(payload, received.Attachments[0].ToArray());
+            received.Attachments[0].ToArray().ShouldBe(payload);
         }
     }
 }

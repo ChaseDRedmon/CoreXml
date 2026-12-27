@@ -1,14 +1,14 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using System.Reflection;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -33,7 +33,7 @@ public sealed partial class WcfBclInteropContractsTests
         public Dictionary<string, int> Map { get; set; } = new(StringComparer.Ordinal);
     }
 
-    [Fact]
+    [Test]
     public void XmlArrayItem_customizes_non_dictionary_collection_items_under_default_options()
     {
         var model = new ArrayItemModel
@@ -46,19 +46,19 @@ public sealed partial class WcfBclInteropContractsTests
 
         string xml = S.Serialize(model);
         var doc = XDocument.Parse(xml);
-        Assert.Equal(new[] { "1", "2", "3" }, doc.Root!.Element("Numbers")!.Elements("Num").Select(e => e.Value), StringComparer.Ordinal);
-        Assert.Empty(doc.Root.Element("Numbers")!.Elements("Item"));
+        NUnit.Framework.Assert.That(doc.Root!.Element("Numbers")!.Elements("Num").Select(e => e.Value), Is.EqualTo(new[] { "1", "2", "3" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        doc.Root.Element("Numbers")!.Elements("Item").ShouldBeEmpty();
         var tags = doc.Root.Element(XName.Get("Tags", "urn:outer"))!;
-        Assert.Equal(3, tags.Elements(XName.Get("Tag", "urn:inner")).Count());
-        Assert.Equal("true", tags.Elements(XName.Get("Tag", "urn:inner")).ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value);
-        Assert.Equal("x", doc.Root.Element("OnlyNs")!.Element(XName.Get("Item", "urn:only-ns"))!.Value);
-        Assert.Equal("9", doc.Root.Element("Map")!.Element("Entry")!.Element("Value")!.Value);
+        tags.Elements(XName.Get("Tag", "urn:inner")).Count().ShouldBe(3);
+        (tags.Elements(XName.Get("Tag", "urn:inner")).ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value).ShouldBe("true");
+        doc.Root.Element("OnlyNs")!.Element(XName.Get("Item", "urn:only-ns"))!.Value.ShouldBe("x");
+        doc.Root.Element("Map")!.Element("Entry")!.Element("Value")!.Value.ShouldBe("9");
 
         var copy = S.Deserialize<ArrayItemModel>(xml)!;
-        Assert.Equal(new[] { 1, 2, 3 }, copy.Numbers);
-        Assert.Equal(new string?[] { "a", null, "b" }, copy.Labels);
-        Assert.Equal(new[] { "x" }, copy.OnlyNs, StringComparer.Ordinal);
-        Assert.Equal(9, copy.Map["k"]);
+        copy.Numbers.ShouldBe(new[] { 1, 2, 3 });
+        copy.Labels.ShouldBe(new string?[] { "a", null, "b" });
+        NUnit.Framework.Assert.That(copy.OnlyNs, Is.EqualTo(new[] { "x" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        copy.Map["k"].ShouldBe(9);
     }
 
     public sealed class RepeatedNameCollectionModel
@@ -73,7 +73,7 @@ public sealed partial class WcfBclInteropContractsTests
         public Dictionary<string, int> Counts { get; set; } = new(StringComparer.Ordinal);
     }
 
-    [Fact]
+    [Test]
     public void UseCollectionPropertyNameAsItemName_repeats_property_name_and_namespace_without_breaking_dictionaries()
     {
         var options = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
@@ -88,17 +88,17 @@ public sealed partial class WcfBclInteropContractsTests
         XNamespace ns = "http://tempuri.org/";
         var doc = XDocument.Parse(xml);
         var outerRow = doc.Root!.Element(ns + "ItemRow")!;
-        Assert.Equal(new[] { "one", "two" }, outerRow.Elements(ns + "ItemRow").Select(e => e.Value), StringComparer.Ordinal);
-        Assert.Contains("<ItemRow xmlns=\"http://tempuri.org/\"><ItemRow>one</ItemRow><ItemRow>two</ItemRow></ItemRow>", xml, StringComparison.Ordinal);
+        NUnit.Framework.Assert.That(outerRow.Elements(ns + "ItemRow").Select(e => e.Value), Is.EqualTo(new[] { "one", "two" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        xml.ShouldContain("<ItemRow xmlns=\"http://tempuri.org/\"><ItemRow>one</ItemRow><ItemRow>two</ItemRow></ItemRow>",Shouldly.Case.Sensitive);
 
         var outerValues = doc.Root.Element(ns + "Custom")!;
-        Assert.Equal(new[] { "10", "20" }, outerValues.Elements(ns + "CustomItem").Select(e => e.Value), StringComparer.Ordinal);
-        Assert.Equal("1", doc.Root.Element("Counts")!.Element("Entry")!.Element("Value")!.Value);
+        NUnit.Framework.Assert.That(outerValues.Elements(ns + "CustomItem").Select(e => e.Value), Is.EqualTo(new[] { "10", "20" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        doc.Root.Element("Counts")!.Element("Entry")!.Element("Value")!.Value.ShouldBe("1");
 
         var copy = S.Deserialize<RepeatedNameCollectionModel>(xml, options)!;
-        Assert.Equal(new[] { "one", "two" }, copy.ItemRow, StringComparer.Ordinal);
-        Assert.Equal(new[] { 10, 20 }, copy.Values);
-        Assert.Equal(1, copy.Counts["a"]);
+        NUnit.Framework.Assert.That(copy.ItemRow, Is.EqualTo(new[] { "one", "two" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        copy.Values.ShouldBe(new[] { 10, 20 });
+        copy.Counts["a"].ShouldBe(1);
     }
 
     public sealed class PopulateArrayItemModel
@@ -108,11 +108,11 @@ public sealed partial class WcfBclInteropContractsTests
         public List<int> Items { get; } = [100];
     }
 
-    [Fact]
+    [Test]
     public void XmlArrayItem_works_with_populate_collection_handling()
     {
         var copy = S.Deserialize<PopulateArrayItemModel>("<PopulateArrayItemModel><Items><Row>200</Row><Row>300</Row></Items></PopulateArrayItemModel>")!;
-        Assert.Equal(new[] { 100, 200, 300 }, copy.Items);
+        copy.Items.ShouldBe(new[] { 100, 200, 300 });
     }
 
     public sealed class ConflictingArrayItemAttrModel
@@ -128,30 +128,30 @@ public sealed partial class WcfBclInteropContractsTests
         public List<int> Items { get; set; } = [];
     }
 
-    [Fact]
+    [Test]
     public void XmlPropertyInfo_WithCollectionItem_preserves_immutability_and_validates_inputs()
     {
-        Assert.All(typeof(XmlPropertyInfo).GetProperties(), p => Assert.False(p.CanWrite));
-        Assert.Equal(new[] { 7, 8, 9, 11, 12, 13 }, typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order());
+        typeof(XmlPropertyInfo).GetProperties().ShouldAllMatch(p => p.CanWrite.ShouldBeFalse());
+        typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order().ShouldBe(new[] { 7, 8, 9, 11, 12, 13 });
 
         var baseProp = new XmlPropertyInfo("Items", typeof(List<int>), o => ((ArrayItemModel)o).Numbers, null);
-        Assert.Null(baseProp.CollectionItemName);
-        Assert.Null(baseProp.CollectionItemNamespace);
+        baseProp.CollectionItemName.ShouldBeNull();
+        baseProp.CollectionItemNamespace.ShouldBeNull();
 
         var withItem = baseProp.WithCollectionItem("Entry", "urn:ns");
-        Assert.Null(baseProp.CollectionItemName);
-        Assert.Equal("Entry", withItem.CollectionItemName);
-        Assert.Equal("urn:ns", withItem.CollectionItemNamespace);
+        baseProp.CollectionItemName.ShouldBeNull();
+        withItem.CollectionItemName.ShouldBe("Entry");
+        withItem.CollectionItemNamespace.ShouldBe("urn:ns");
 
-        Assert.Throws<ArgumentException>(() => baseProp.WithCollectionItem(""));
-        Assert.Throws<XmlProcessingException>(() => baseProp.WithCollectionItem("bad:name"));
-        Assert.Throws<ArgumentException>(() => baseProp.WithCollectionItem("ok", "http://www.w3.org/2000/xmlns/"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => baseProp.WithCollectionItem(""));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => baseProp.WithCollectionItem("bad:name"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => baseProp.WithCollectionItem("ok", "http://www.w3.org/2000/xmlns/"));
 
         var attrProp = new XmlPropertyInfo("Id", typeof(int), _ => 0, null, XmlMemberKind.Attribute);
-        Assert.Throws<NotSupportedException>(() => attrProp.WithCollectionItem("x"));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => attrProp.WithCollectionItem("x"));
 
-        Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(ConflictingArrayItemAttrModel)));
-        Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(EmptyArrayItemNameModel)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(ConflictingArrayItemAttrModel)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(EmptyArrayItemNameModel)));
     }
 
     // ---- #255: [XmlInclude] & UseXsiTypeDiscriminator ----
@@ -197,7 +197,7 @@ public sealed partial class WcfBclInteropContractsTests
         public InterpAnimal[]? ArrayPets { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void XmlInclude_and_UseXsiTypeDiscriminator_round_trip_roots_members_and_collections()
     {
         var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -206,22 +206,22 @@ public sealed partial class WcfBclInteropContractsTests
         InterpAnimal rootDog = new InterpDog { Name = "Rex", Breed = "Lab" };
         string rootXml = S.Serialize(rootDog, options);
         var rootElem = XElement.Parse(rootXml);
-        Assert.Equal("InterpDog", rootElem.Attribute(XName.Get("type", Xsi))?.Value);
-        var roundRoot = Assert.IsType<InterpDog>(S.Deserialize<InterpAnimal>(rootXml, options));
-        Assert.Equal("Rex", roundRoot.Name);
-        Assert.Equal("Lab", roundRoot.Breed);
+        (rootElem.Attribute(XName.Get("type", Xsi))?.Value).ShouldBe("InterpDog");
+        var roundRoot = S.Deserialize<InterpAnimal>(rootXml, options).ShouldBeOfType<InterpDog>();
+        roundRoot.Name.ShouldBe("Rex");
+        roundRoot.Breed.ShouldBe("Lab");
 
         // Prefixed xsi:type="tns:InterpDog" is also accepted
         const string prefixedXml = "<InterpAnimal xmlns:tns=\"urn:app\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"tns:InterpDog\"><Name>Rex</Name><Breed>Pug</Breed></InterpAnimal>";
-        var prefixedDog = Assert.IsType<InterpDog>(S.Deserialize<InterpAnimal>(prefixedXml, options));
-        Assert.Equal("Pug", prefixedDog.Breed);
+        var prefixedDog = S.Deserialize<InterpAnimal>(prefixedXml, options).ShouldBeOfType<InterpDog>();
+        prefixedDog.Breed.ShouldBe("Pug");
 
         // Concrete base instance omits xsi:type on write and reads both omitted and explicit base xsi:type
         InterpVehicle baseVehicle = new InterpVehicle { Wheels = 2 };
         string baseXml = S.Serialize(baseVehicle, options);
-        Assert.Null(XElement.Parse(baseXml).Attribute(XName.Get("type", Xsi)));
-        Assert.Equal(2, S.Deserialize<InterpVehicle>(baseXml, options)!.Wheels);
-        Assert.Equal(2, S.Deserialize<InterpVehicle>("<InterpVehicle xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"InterpVehicle\"><Wheels>2</Wheels></InterpVehicle>", options)!.Wheels);
+        XElement.Parse(baseXml).Attribute(XName.Get("type", Xsi)).ShouldBeNull();
+        S.Deserialize<InterpVehicle>(baseXml, options)!.Wheels.ShouldBe(2);
+        S.Deserialize<InterpVehicle>("<InterpVehicle xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"InterpVehicle\"><Wheels>2</Wheels></InterpVehicle>", options)!.Wheels.ShouldBe(2);
 
         // Polymorphic member + collections + null items
         var zoo = new ZooContainer
@@ -233,48 +233,48 @@ public sealed partial class WcfBclInteropContractsTests
         };
         string zooXml = S.Serialize(zoo, options);
         var zooDoc = XDocument.Parse(zooXml);
-        Assert.Equal("InterpCat", zooDoc.Root!.Element("Featured")!.Attribute(XName.Get("type", Xsi))?.Value);
-        Assert.Equal("InterpCar", zooDoc.Root.Element("Transport")!.Attribute(XName.Get("type", Xsi))?.Value);
+        (zooDoc.Root!.Element("Featured")!.Attribute(XName.Get("type", Xsi))?.Value).ShouldBe("InterpCat");
+        (zooDoc.Root.Element("Transport")!.Attribute(XName.Get("type", Xsi))?.Value).ShouldBe("InterpCar");
         var critters = zooDoc.Root.Element("Critters")!.Elements("Critter").ToArray();
-        Assert.Equal(3, critters.Length);
-        Assert.Equal("InterpDog", critters[0].Attribute(XName.Get("type", Xsi))?.Value);
-        Assert.Equal("true", critters[1].Attribute(XName.Get("nil", Xsi))?.Value);
-        Assert.Equal("InterpCat", critters[2].Attribute(XName.Get("type", Xsi))?.Value);
+        critters.Length.ShouldBe(3);
+        (critters[0].Attribute(XName.Get("type", Xsi))?.Value).ShouldBe("InterpDog");
+        (critters[1].Attribute(XName.Get("nil", Xsi))?.Value).ShouldBe("true");
+        (critters[2].Attribute(XName.Get("type", Xsi))?.Value).ShouldBe("InterpCat");
 
         var zooCopy = S.Deserialize<ZooContainer>(zooXml, options)!;
-        var featured = Assert.IsType<InterpCat>(zooCopy.Featured);
-        Assert.Equal("Whiskers", featured.Name);
-        Assert.Equal(9, featured.Lives);
-        var transport = Assert.IsType<InterpCar>(zooCopy.Transport);
-        Assert.True(transport.Electric);
-        Assert.Equal(3, zooCopy.Critters.Count);
-        Assert.IsType<InterpDog>(zooCopy.Critters[0]);
-        Assert.Null(zooCopy.Critters[1]);
-        Assert.IsType<InterpCat>(zooCopy.Critters[2]);
-        Assert.IsType<InterpCat>(Assert.Single(zooCopy.ArrayPets!));
+        var featured = zooCopy.Featured.ShouldBeOfType<InterpCat>();
+        featured.Name.ShouldBe("Whiskers");
+        featured.Lives.ShouldBe(9);
+        var transport = zooCopy.Transport.ShouldBeOfType<InterpCar>();
+        transport.Electric.ShouldBeTrue();
+        zooCopy.Critters.Count.ShouldBe(3);
+        zooCopy.Critters[0].ShouldBeOfType<InterpDog>();
+        zooCopy.Critters[1].ShouldBeNull();
+        zooCopy.Critters[2].ShouldBeOfType<InterpCat>();
+        (zooCopy.ArrayPets!).ShouldHaveSingleItem().ShouldBeOfType<InterpCat>();
     }
 
-    [Fact]
+    [Test]
     public void XmlInclude_preserves_existing_defaults_and_rejects_invalid_discriminators()
     {
         // Under default options (UseXsiTypeDiscriminator = false), root uses STX polymorphism namespace and nested rejects
         InterpAnimal rootDog = new InterpDog { Name = "Rex", Breed = "Lab" };
         string stxXml = S.Serialize(rootDog);
-        Assert.Contains("urn:system-text-xml:polymorphism:v1", stxXml, StringComparison.Ordinal);
-        Assert.IsType<InterpDog>(S.Deserialize<InterpAnimal>(stxXml));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new ZooContainer { Featured = rootDog }));
+        stxXml.ShouldContain("urn:system-text-xml:polymorphism:v1",Shouldly.Case.Sensitive);
+        S.Deserialize<InterpAnimal>(stxXml).ShouldBeOfType<InterpDog>();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(new ZooContainer { Featured = rootDog }));
 
         var xsiOptions = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
-        Assert.Throws<NotSupportedException>(() => S.Serialize<InterpAnimal>(new UnregisteredBunny(), xsiOptions));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new ZooContainer { Featured = new UnregisteredBunny() }, xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize<InterpAnimal>(new UnregisteredBunny(), xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(new ZooContainer { Featured = new UnregisteredBunny() }, xsiOptions));
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Unknown\" />", xsiOptions));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"\" />", xsiOptions));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal />", xsiOptions));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"InterpDog\" xsi:nil=\"true\" />", xsiOptions));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZooContainer>("<ZooContainer><Featured xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Unknown\" /></ZooContainer>", xsiOptions));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZooContainer>("<ZooContainer><Featured /></ZooContainer>", xsiOptions));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZooContainer>("<ZooContainer><Featured xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"missing:InterpDog\" /></ZooContainer>", xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Unknown\" />", xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"\" />", xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal />", xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InterpAnimal>("<InterpAnimal xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"InterpDog\" xsi:nil=\"true\" />", xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZooContainer>("<ZooContainer><Featured xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"Unknown\" /></ZooContainer>", xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZooContainer>("<ZooContainer><Featured /></ZooContainer>", xsiOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZooContainer>("<ZooContainer><Featured xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"missing:InterpDog\" /></ZooContainer>", xsiOptions));
     }
 
     // ---- #256: Null/nil handling alignment ----
@@ -287,14 +287,14 @@ public sealed partial class WcfBclInteropContractsTests
         public List<int>? Items { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void IgnoreNullValues_and_WhenWritingNull_omit_null_elements_and_round_trip_to_null()
     {
         var model = new OptionalNullableModel { Name = null, Count = null, Car = null, Items = null };
 
         // Default preserves xsi:nil
         string defaultXml = S.Serialize(model);
-        Assert.Contains("xsi:nil=\"true\"", defaultXml, StringComparison.Ordinal);
+        defaultXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
         foreach (var options in new[]
         {
@@ -303,22 +303,22 @@ public sealed partial class WcfBclInteropContractsTests
         })
         {
             string omittedXml = S.Serialize(model, options);
-            Assert.DoesNotContain("nil", omittedXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<Name", omittedXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<Count", omittedXml, StringComparison.Ordinal);
+            omittedXml.ShouldNotContain("nil",Shouldly.Case.Sensitive);
+            omittedXml.ShouldNotContain("<Name",Shouldly.Case.Sensitive);
+            omittedXml.ShouldNotContain("<Count",Shouldly.Case.Sensitive);
 
             var copy = S.Deserialize<OptionalNullableModel>(omittedXml, options)!;
-            Assert.Null(copy.Name);
-            Assert.Null(copy.Count);
-            Assert.Null(copy.Car);
-            Assert.Null(copy.Items);
+            copy.Name.ShouldBeNull();
+            copy.Count.ShouldBeNull();
+            copy.Car.ShouldBeNull();
+            copy.Items.ShouldBeNull();
 
             // Explicit xsi:nil still reads as null
             var fromNil = S.Deserialize<OptionalNullableModel>(defaultXml, options)!;
-            Assert.Null(fromNil.Name);
-            Assert.Null(fromNil.Count);
-            Assert.Null(fromNil.Car);
-            Assert.Null(fromNil.Items);
+            fromNil.Name.ShouldBeNull();
+            fromNil.Count.ShouldBeNull();
+            fromNil.Car.ShouldBeNull();
+            fromNil.Items.ShouldBeNull();
         }
     }
 
@@ -341,7 +341,7 @@ public sealed partial class WcfBclInteropContractsTests
         public string Leaf { get; set; } = "";
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_and_serializer_suppress_redundant_xmlns_for_matching_enclosing_namespace()
     {
         var options = new XmlSerializerOptions();
@@ -352,20 +352,20 @@ public sealed partial class WcfBclInteropContractsTests
             S.Serialize(writer, new SameNsChild { Leaf = "ok" }, options);
             writer.WriteEndElement();
         }
-        Assert.Equal("<GetIntResponse xmlns=\"http://tempuri.org/\"><GetIntResult><Leaf>ok</Leaf></GetIntResult></GetIntResponse>", sw.ToString());
+        sw.ToString().ShouldBe("<GetIntResponse xmlns=\"http://tempuri.org/\"><GetIntResult><Leaf>ok</Leaf></GetIntResult></GetIntResponse>");
 
         string full = S.Serialize(new GetIntResponseModel { GetIntResult = 5, Child = new SameNsChild { Leaf = "v" } }, options);
-        Assert.Equal("<GetIntResponse xmlns=\"http://tempuri.org/\"><GetIntResult>5</GetIntResult><Child><Leaf>v</Leaf></Child></GetIntResponse>", full);
+        full.ShouldBe("<GetIntResponse xmlns=\"http://tempuri.org/\"><GetIntResult>5</GetIntResult><Child><Leaf>v</Leaf></Child></GetIntResponse>");
         var round = S.Deserialize<GetIntResponseModel>(full, options)!;
-        Assert.Equal(5, round.GetIntResult);
-        Assert.Equal("v", round.Child!.Leaf);
+        round.GetIntResult.ShouldBe(5);
+        round.Child!.Leaf.ShouldBe("v");
     }
 
     // ---- #258: CoreXmlWriter & CoreXmlReader overloads ----
 
 
 
-    [Fact]
+    [Test]
     public void All_twelve_CoreXmlWriter_and_CoreXmlReader_overloads_round_trip_without_disposing_caller_streams()
     {
         var context = new InteropWireContext();
@@ -387,8 +387,8 @@ public sealed partial class WcfBclInteropContractsTests
                 case 4: S.Serialize(writer, value, options, typedInfo); break;
                 case 5: S.Serialize(writer, value, options, info); break;
             }
-            Assert.False(writer.Disposed);
-            Assert.False(writer.Closed);
+            writer.Disposed.ShouldBeFalse();
+            writer.Closed.ShouldBeFalse();
             writer.Dispose();
 
             string xml = sw.ToString();
@@ -405,15 +405,15 @@ public sealed partial class WcfBclInteropContractsTests
                 4 => S.Deserialize<InteropWireModel>(reader, options, typedInfo),
                 _ => (InteropWireModel?)S.Deserialize(reader, options, info),
             };
-            Assert.False(reader.Disposed);
-            Assert.False(reader.Closed);
-            Assert.NotNull(result);
-            Assert.Equal(42, result!.Id);
-            Assert.Equal("hello", result.Label);
+            reader.Disposed.ShouldBeFalse();
+            reader.Closed.ShouldBeFalse();
+            result.ShouldNotBeNull();
+            result!.Id.ShouldBe(42);
+            result.Label.ShouldBe("hello");
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_and_CoreXmlReader_support_nested_element_streaming_and_depth_trailing_rules()
     {
         var options = new XmlSerializerOptions();
@@ -429,49 +429,49 @@ public sealed partial class WcfBclInteropContractsTests
         string xml = sw.ToString();
         using var sr = new StringReader(xml);
         using var reader = options.CreateReader(sr);
-        Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-        Assert.Equal("Envelope", reader.LocalName);
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+        reader.LocalName.ShouldBe("Envelope");
         reader.ReadStartElement("Envelope", "urn:env");
-        Assert.Equal(1, reader.Depth);
+        reader.Depth.ShouldBe(1);
 
         var first = S.Deserialize<InteropWireModel>(reader, options)!;
-        Assert.Equal(1, first.Id);
-        Assert.Equal("first", first.Label);
+        first.Id.ShouldBe(1);
+        first.Label.ShouldBe("first");
 
         var second = S.Deserialize<InteropCtorRecord>(reader, options)!;
-        Assert.Equal(2, second.Id);
-        Assert.Equal("second", second.Label);
+        second.Id.ShouldBe(2);
+        second.Label.ShouldBe("second");
 
-        Assert.Equal(CoreXmlNodeType.EndElement, reader.MoveToContent());
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.EndElement);
         reader.ReadEndElement();
-        Assert.Equal(CoreXmlNodeType.None, reader.MoveToContent());
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.None);
 
         // Depth == 0 still rejects trailing content after root
         using var trailingSr = new StringReader("<InteropWireModel><Id>1</Id></InteropWireModel><Extra/>");
         using var trailingReader = options.CreateReader(trailingSr);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(trailingReader, options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(trailingReader, options));
 
         // Arbitrary CoreXmlReader subclass in Error / Closed states fails cleanly
         using var errorReader = new TrackingCoreXmlReader(options.CreateReader(new StringReader("<InteropWireModel/>")), forceError: true);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(errorReader, options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(errorReader, options));
 
         var closedReader = options.CreateReader(new StringReader("<InteropWireModel/>"));
         closedReader.Close();
-        Assert.Throws<InvalidOperationException>(() => S.Deserialize<InteropWireModel>(new TrackingCoreXmlReader(closedReader), options));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize<InteropWireModel>(new TrackingCoreXmlReader(closedReader), options));
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_and_CoreXmlReader_accept_XmlByteReader_and_validate_null_arguments()
     {
         var options = new XmlSerializerOptions();
         byte[] utf8 = "<InteropWireModel><Id>7</Id><Label>bytes</Label></InteropWireModel>"u8.ToArray();
-        using var byteReader = new CoreXml.Internal.Reader.XmlByteReader(utf8, options, normalizeParserFailures: true);
+        using var byteReader = new CoreXml.Internal.Reader.Utf8CoreXmlReader(utf8, options, normalizeParserFailures: true);
         var model = S.Deserialize<InteropWireModel>(byteReader, options)!;
-        Assert.Equal(7, model.Id);
-        Assert.Equal("bytes", model.Label);
+        model.Id.ShouldBe(7);
+        model.Label.ShouldBe("bytes");
 
-        Assert.Equal("writer", Assert.Throws<ArgumentNullException>(() => S.Serialize<InteropWireModel>((CoreXmlWriter)null!, new InteropWireModel())).ParamName);
-        Assert.Equal("reader", Assert.Throws<ArgumentNullException>(() => S.Deserialize<InteropWireModel>((CoreXmlReader)null!)).ParamName);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => S.Serialize<InteropWireModel>((CoreXmlWriter)null!, new InteropWireModel())).ParamName.ShouldBe("writer");
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => S.Deserialize<InteropWireModel>((CoreXmlReader)null!)).ParamName.ShouldBe("reader");
     }
 
     public sealed class BinaryElementAndTextModel
@@ -493,7 +493,7 @@ public sealed partial class WcfBclInteropContractsTests
         public byte[] Data { get; set; } = [];
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_and_CoreXmlReader_stream_Base64_directly_for_elements_and_XmlText_and_flat_scopes_handle_deep_and_wide_namespaces()
     {
         var options = new XmlSerializerOptions();
@@ -519,28 +519,28 @@ public sealed partial class WcfBclInteropContractsTests
         S.Serialize(trackingWriter, model, options);
         trackingWriter.Flush();
 
-        Assert.Equal(4, trackingWriter.WriteBase64Calls);
-        Assert.DoesNotContain(trackingWriter.StringsWritten, s => s.Length > 64);
+        trackingWriter.WriteBase64Calls.ShouldBe(4);
+        trackingWriter.StringsWritten.Any(s => s.Length > 64).ShouldBeFalse();
 
         string xml = Encoding.UTF8.GetString(buf.WrittenSpan);
-        Assert.Contains("<EmptyElemBytes />", xml, StringComparison.Ordinal);
-        Assert.Contains("<EmptyTextDoc id=\"empty\"></EmptyTextDoc>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<EmptyElemBytes />",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<EmptyTextDoc id=\"empty\"></EmptyTextDoc>",Shouldly.Case.Sensitive);
 
         // 2. CanReadBinaryContent=true CoreXmlReader dispatches directly to ReadElementContentAsBase64 & ReadContentAsBase64
         using var xmlReader = System.Xml.XmlDictionaryReader.CreateTextReader(buf.WrittenSpan.ToArray(), System.Xml.XmlDictionaryReaderQuotas.Max);
         using var binaryCoreReader = new BinaryCapableXmlReaderAdapter(xmlReader);
         var decoded = S.Deserialize<BinaryElementAndTextModel>(binaryCoreReader, options)!;
 
-        Assert.Equal(4, binaryCoreReader.ReadElementBase64Calls);
-        Assert.True(binaryCoreReader.ReadContentBase64Calls >= 1);
-        Assert.Equal(payload, decoded.ElemBytes);
-        Assert.Equal(payload.AsSpan(10, 5_000).ToArray(), decoded.ElemMem.ToArray());
-        Assert.Equal(payload.AsSpan(100, 4_096).ToArray(), decoded.ElemRom.ToArray());
-        Assert.Equal("doc-1", decoded.TextDoc!.Id);
-        Assert.Equal(payload, decoded.TextDoc.Data);
-        Assert.Equal("empty", decoded.EmptyTextDoc!.Id);
-        Assert.Empty(decoded.EmptyTextDoc.Data);
-        Assert.Empty(decoded.EmptyElemBytes!);
+        binaryCoreReader.ReadElementBase64Calls.ShouldBe(4);
+        (binaryCoreReader.ReadContentBase64Calls >= 1).ShouldBeTrue();
+        decoded.ElemBytes.ShouldBe(payload);
+        decoded.ElemMem.ToArray().ShouldBe(payload.AsSpan(10, 5_000).ToArray());
+        decoded.ElemRom.ToArray().ShouldBe(payload.AsSpan(100, 4_096).ToArray());
+        decoded.TextDoc!.Id.ShouldBe("doc-1");
+        decoded.TextDoc.Data.ShouldBe(payload);
+        decoded.EmptyTextDoc!.Id.ShouldBe("empty");
+        decoded.EmptyTextDoc.Data.ShouldBeEmpty();
+        (decoded.EmptyElemBytes!).ShouldBeEmpty();
 
         // 3. CoreUtf8XmlWriter flat scope stack handles deep nested namespaces (>10 levels) and wide tags (>10 xmlns bindings)
         var nsBuf = new System.Buffers.ArrayBufferWriter<byte>();
@@ -551,12 +551,12 @@ public sealed partial class WcfBclInteropContractsTests
             {
                 w.WriteAttributeString("xmlns", $"p{p}", "http://www.w3.org/2000/xmlns/", $"urn:wide:{p}");
             }
-            Assert.Equal("p9", w.LookupPrefix("urn:wide:9"));
+            w.LookupPrefix("urn:wide:9").ShouldBe("p9");
             for (int d = 1; d <= 12; d++)
             {
                 w.WriteStartElement($"L{d}", $"urn:ns:{d % 3}");
             }
-            Assert.Equal("p11", w.LookupPrefix("urn:wide:11"));
+            w.LookupPrefix("urn:wide:11").ShouldBe("p11");
             for (int d = 1; d <= 12; d++)
             {
                 w.WriteEndElement();
@@ -565,24 +565,24 @@ public sealed partial class WcfBclInteropContractsTests
             w.Flush();
         }
         string nsXml = Encoding.UTF8.GetString(nsBuf.WrittenSpan);
-        Assert.Contains("xmlns:p11=\"urn:wide:11\"", nsXml, StringComparison.Ordinal);
-        Assert.Contains("<L12 xmlns=\"urn:ns:0\" />", nsXml, StringComparison.Ordinal);
+        nsXml.ShouldContain("xmlns:p11=\"urn:wide:11\"",Shouldly.Case.Sensitive);
+        nsXml.ShouldContain("<L12 xmlns=\"urn:ns:0\" />",Shouldly.Case.Sensitive);
 
         // 4. Source-generated XmlSerializerContext TrySerialize(CoreXmlWriter) & TryDeserialize(CoreXmlReader) direct hooks
         var wireModel = new InteropWireModel { Id = 42, Label = "direct-sg-core" };
         var sgBuf = new System.Buffers.ArrayBufferWriter<byte>();
         using (var sgWriter = CoreXml.Internal.Writer.CoreUtf8XmlWriter.Create(sgBuf, InteropWireContext.Default.Options))
         {
-            Assert.True(InteropWireContext.Default.TrySerialize(typeof(InteropWireModel), wireModel, sgWriter));
+            (InteropWireContext.Default.TrySerialize(typeof(InteropWireModel), wireModel, sgWriter)).ShouldBeTrue();
             sgWriter.Flush();
         }
-        using (var sgReader = new CoreXml.Internal.Reader.XmlByteReader(sgBuf.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
+        using (var sgReader = new CoreXml.Internal.Reader.Utf8CoreXmlReader(sgBuf.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
         {
-            Assert.Equal(CoreXmlNodeType.Element, sgReader.MoveToContent());
-            Assert.True(InteropWireContext.Default.TryDeserialize(typeof(InteropWireModel), sgReader, out object? sgObj));
-            var sgDecoded = Assert.IsType<InteropWireModel>(sgObj);
-            Assert.Equal(42, sgDecoded.Id);
-            Assert.Equal("direct-sg-core", sgDecoded.Label);
+            sgReader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            (InteropWireContext.Default.TryDeserialize(typeof(InteropWireModel), sgReader, out object? sgObj)).ShouldBeTrue();
+            var sgDecoded = sgObj.ShouldBeOfType<InteropWireModel>();
+            sgDecoded.Id.ShouldBe(42);
+            sgDecoded.Label.ShouldBe("direct-sg-core");
         }
         // Public XmlSerializer.Serialize/Deserialize(CoreXmlWriter/CoreXmlReader, XmlSerializerContext) round-trip + trailing content rejection
         var sgBuf2 = new System.Buffers.ArrayBufferWriter<byte>();
@@ -591,15 +591,15 @@ public sealed partial class WcfBclInteropContractsTests
             S.Serialize(sgWriter2, wireModel, InteropWireContext.Default);
             sgWriter2.Flush();
         }
-        using (var sgReader2 = new CoreXml.Internal.Reader.XmlByteReader(sgBuf2.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
+        using (var sgReader2 = new CoreXml.Internal.Reader.Utf8CoreXmlReader(sgBuf2.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
         {
             var decoded2 = S.Deserialize<InteropWireModel>(sgReader2, InteropWireContext.Default)!;
-            Assert.Equal(42, decoded2.Id);
-            Assert.Equal("direct-sg-core", decoded2.Label);
+            decoded2.Id.ShouldBe(42);
+            decoded2.Label.ShouldBe("direct-sg-core");
         }
         using (var trailingSgReader = InteropWireContext.Default.Options.CreateReader(new StringReader("<InteropWireModel><Id>1</Id></InteropWireModel><Extra/>")))
         {
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(trailingSgReader, InteropWireContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(trailingSgReader, InteropWireContext.Default));
         }
 
         // 5. CoreXmlReader & CoreXmlWriter contract parity regressions:
@@ -611,7 +611,7 @@ public sealed partial class WcfBclInteropContractsTests
             var col = useSg
                 ? S.Deserialize<InteropCollectionModel>(r, InteropWireContext.Default)!
                 : S.Deserialize<InteropCollectionModel>(r, options)!;
-            Assert.Equal([10, 20], col.Numbers);
+            col.Numbers.ShouldBe([10, 20]);
         }
 
         const string unmappedScalarAttrXml = "<InteropWireModel><Id xml:lang=\"en\" custom=\"1\">9</Id><Label xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" custom=\"2\" /></InteropWireModel>";
@@ -621,8 +621,8 @@ public sealed partial class WcfBclInteropContractsTests
             var m = useSg
                 ? S.Deserialize<InteropWireModel>(r, InteropWireContext.Default)!
                 : S.Deserialize<InteropWireModel>(r, options)!;
-            Assert.Equal(9, m.Id);
-            Assert.Null(m.Label);
+            m.Id.ShouldBe(9);
+            m.Label.ShouldBeNull();
         }
 
         //    (b) Custom XmlSerializerOptions with TypeInfoResolver = ctx must NOT be shadowed by ctx.Options
@@ -634,12 +634,12 @@ public sealed partial class WcfBclInteropContractsTests
             S.Serialize(w, wireModel, customIndented);
             w.Flush();
         }
-        Assert.Contains("\n  <Id>", Encoding.UTF8.GetString(indentedBuf.WrittenSpan), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(indentedBuf.WrittenSpan).ShouldContain("\n  <Id>",Shouldly.Case.Sensitive);
 
         var customDisallow = new XmlSerializerOptions { TypeInfoResolver = InteropWireContext.Default, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         using (var rDisallow = customDisallow.CreateReader(new StringReader("<InteropWireModel><Id>1</Id><Extra>bad</Extra></InteropWireModel>")))
         {
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(rDisallow, customDisallow));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(rDisallow, customDisallow));
         }
 
         //    (c) xsi:nil="true" on non-nullable value type throws XmlProcessingException (not InvalidOperationException)
@@ -647,7 +647,7 @@ public sealed partial class WcfBclInteropContractsTests
         foreach (bool useSg in new[] { false, true })
         {
             using var r = options.CreateReader(new StringReader(nilIntXml));
-            Assert.Throws<XmlProcessingException>(() => useSg
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => _ = useSg
                 ? S.Deserialize<InteropWireModel>(r, InteropWireContext.Default)
                 : S.Deserialize<InteropWireModel>(r, options));
         }
@@ -658,32 +658,32 @@ public sealed partial class WcfBclInteropContractsTests
         var ordBuf = new System.Buffers.ArrayBufferWriter<byte>();
         using (var w = CoreXml.Internal.Writer.CoreUtf8XmlWriter.Create(ordBuf, defaultIgnoreCtx.Options))
         {
-            Assert.True(defaultIgnoreCtx.TrySerialize(typeof(InteropOrderedRequiredModel), orderedObj, w));
+            defaultIgnoreCtx.TrySerialize(typeof(InteropOrderedRequiredModel), orderedObj, w).ShouldBeTrue();
             w.Flush();
         }
         string ordXml = Encoding.UTF8.GetString(ordBuf.WrittenSpan);
-        Assert.True(ordXml.IndexOf("attrA=\"a\"", StringComparison.Ordinal) < ordXml.IndexOf("attrB=\"b\"", StringComparison.Ordinal));
-        Assert.True(ordXml.IndexOf("<First>0</First>", StringComparison.Ordinal) < ordXml.IndexOf("<Second>2</Second>", StringComparison.Ordinal));
-        Assert.DoesNotContain("<OptZero>", ordXml, StringComparison.Ordinal);
+        (ordXml.IndexOf("attrA=\"a\"", StringComparison.Ordinal) < ordXml.IndexOf("attrB=\"b\"", StringComparison.Ordinal)).ShouldBeTrue();
+        (ordXml.IndexOf("<First>0</First>", StringComparison.Ordinal) < ordXml.IndexOf("<Second>2</Second>", StringComparison.Ordinal)).ShouldBeTrue();
+        ordXml.ShouldNotContain("<OptZero>",Shouldly.Case.Sensitive);
 
         // Required attribute null throws XmlProcessingException on CoreXmlWriter
         var nullReqAttrBuf = new System.Buffers.ArrayBufferWriter<byte>();
         using (var w = CoreXml.Internal.Writer.CoreUtf8XmlWriter.Create(nullReqAttrBuf, defaultIgnoreCtx.Options))
         {
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 defaultIgnoreCtx.TrySerialize(typeof(InteropOrderedRequiredModel), new InteropOrderedRequiredModel { AttrA = null! }, w));
         }
 
         // Missing required member throws XmlProcessingException on CoreXmlReader
         using (var rMissing = defaultIgnoreCtx.Options.CreateReader(new StringReader("<InteropOrderedRequiredModel attrB=\"b\"><Second>2</Second></InteropOrderedRequiredModel>")))
         {
-            Assert.Equal(CoreXmlNodeType.Element, rMissing.MoveToContent());
-            Assert.Throws<XmlProcessingException>(() => defaultIgnoreCtx.TryDeserialize(typeof(InteropOrderedRequiredModel), rMissing, out _));
+            rMissing.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => defaultIgnoreCtx.TryDeserialize(typeof(InteropOrderedRequiredModel), rMissing, out _));
         }
         using (var rEmpty = defaultIgnoreCtx.Options.CreateReader(new StringReader("<InteropOrderedRequiredModel />")))
         {
-            Assert.Equal(CoreXmlNodeType.Element, rEmpty.MoveToContent());
-            Assert.Throws<XmlProcessingException>(() => defaultIgnoreCtx.TryDeserialize(typeof(InteropOrderedRequiredModel), rEmpty, out _));
+            rEmpty.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => defaultIgnoreCtx.TryDeserialize(typeof(InteropOrderedRequiredModel), rEmpty, out _));
         }
     }
 
@@ -848,7 +848,7 @@ public sealed partial class WcfBclInteropContractsTests
         public List<int>? NullList { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void XmlArrayItem_supports_ConcurrentQueue_ImmutableArray_arrays_and_preserves_null_items_under_WhenWritingNull()
     {
         var model = new MultiCollectionArrayItemModel
@@ -868,18 +868,18 @@ public sealed partial class WcfBclInteropContractsTests
         {
             string xml = S.Serialize(model, options);
             var doc = XDocument.Parse(xml);
-            Assert.Null(doc.Root!.Element("NullList"));
-            Assert.Equal("true", doc.Root.Element("Queue")!.Elements("QItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value);
-            Assert.Equal("true", doc.Root.Element("Imm")!.Elements("IItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value);
-            Assert.Equal(new[] { "10", "20" }, doc.Root.Element("Arr")!.Elements("AItem").Select(e => e.Value), StringComparer.Ordinal);
-            Assert.Equal("true", doc.Root.Element("List")!.Elements("LItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value);
+            doc.Root!.Element("NullList").ShouldBeNull();
+            (doc.Root.Element("Queue")!.Elements("QItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value).ShouldBe("true");
+            (doc.Root.Element("Imm")!.Elements("IItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value).ShouldBe("true");
+            NUnit.Framework.Assert.That(doc.Root.Element("Arr")!.Elements("AItem").Select(e => e.Value), Is.EqualTo(new[] { "10", "20" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            (doc.Root.Element("List")!.Elements("LItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value).ShouldBe("true");
 
             var copy = S.Deserialize<MultiCollectionArrayItemModel>(xml, options)!;
-            Assert.Equal(new string?[] { "q1", null, "q2" }, copy.Queue.ToArray());
-            Assert.Equal(new string?[] { "i1", null, "i2" }, copy.Imm, StringComparer.Ordinal);
-            Assert.Equal(new[] { 10, 20 }, copy.Arr);
-            Assert.Equal(new string?[] { "l1", null }, copy.List, StringComparer.Ordinal);
-            Assert.Null(copy.NullList);
+            copy.Queue.ToArray().ShouldBe(new string?[] { "q1", null, "q2" });
+            NUnit.Framework.Assert.That(copy.Imm, Is.EqualTo(new string?[] { "i1", null, "i2" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+            copy.Arr.ShouldBe(new[] { 10, 20 });
+            NUnit.Framework.Assert.That(copy.List, Is.EqualTo(new string?[] { "l1", null }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+            copy.NullList.ShouldBeNull();
         }
     }
 
@@ -897,7 +897,7 @@ public sealed partial class WcfBclInteropContractsTests
         public List<int> OnlyNs { get; set; } = [];
     }
 
-    [Fact]
+    [Test]
     public void UseCollectionPropertyNameAsItemName_handles_explicit_empty_namespace_unbind_and_namespace_override()
     {
         var options = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
@@ -910,15 +910,15 @@ public sealed partial class WcfBclInteropContractsTests
 
         string xml = S.Serialize(model, options);
         var doc = XDocument.Parse(xml);
-        Assert.Equal(new[] { "1", "2" }, doc.Root!.Element(XName.Get("Inherited", "urn:outer"))!.Elements(XName.Get("Inherited", "urn:outer")).Select(e => e.Value), StringComparer.Ordinal);
-        Assert.Equal(new[] { "3", "4" }, doc.Root.Element(XName.Get("Unbound", "urn:outer"))!.Elements(XName.Get("UnboundItem", "")).Select(e => e.Value), StringComparer.Ordinal);
-        Assert.Contains("<UnboundItem xmlns=\"\">3</UnboundItem>", xml, StringComparison.Ordinal);
-        Assert.Equal(new[] { "5" }, doc.Root.Element(XName.Get("OnlyNs", "urn:outer"))!.Elements(XName.Get("OnlyNs", "urn:inner")).Select(e => e.Value), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(doc.Root!.Element(XName.Get("Inherited", "urn:outer"))!.Elements(XName.Get("Inherited", "urn:outer")).Select(e => e.Value), Is.EqualTo(new[] { "1", "2" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(doc.Root.Element(XName.Get("Unbound", "urn:outer"))!.Elements(XName.Get("UnboundItem", "")).Select(e => e.Value), Is.EqualTo(new[] { "3", "4" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        xml.ShouldContain("<UnboundItem xmlns=\"\">3</UnboundItem>",Shouldly.Case.Sensitive);
+        NUnit.Framework.Assert.That(doc.Root.Element(XName.Get("OnlyNs", "urn:outer"))!.Elements(XName.Get("OnlyNs", "urn:inner")).Select(e => e.Value), Is.EqualTo(new[] { "5" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         var copy = S.Deserialize<UnbindNamespaceCollectionModel>(xml, options)!;
-        Assert.Equal(new[] { 1, 2 }, copy.Inherited);
-        Assert.Equal(new[] { 3, 4 }, copy.Unbound);
-        Assert.Equal(new[] { 5 }, copy.OnlyNs);
+        copy.Inherited.ShouldBe(new[] { 1, 2 });
+        copy.Unbound.ShouldBe(new[] { 3, 4 });
+        copy.OnlyNs.ShouldBe(new[] { 5 });
     }
 
     public sealed class PopulateNamespaceCollectionModel
@@ -933,14 +933,14 @@ public sealed partial class WcfBclInteropContractsTests
         public List<int> Named { get; } = [1];
     }
 
-    [Fact]
+    [Test]
     public void Populate_combines_with_UseCollectionPropertyNameAsItemName_and_XmlArrayItem_namespace()
     {
         var options = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
         const string xml = "<PopulateNamespaceCollectionModel><Items xmlns=\"urn:outer\"><Items>20</Items></Items><Named xmlns=\"urn:outer\"><Row xmlns=\"urn:row\">30</Row></Named></PopulateNamespaceCollectionModel>";
         var copy = S.Deserialize<PopulateNamespaceCollectionModel>(xml, options)!;
-        Assert.Equal(new[] { 10, 20 }, copy.Items);
-        Assert.Equal(new[] { 1, 30 }, copy.Named);
+        copy.Items.ShouldBe(new[] { 10, 20 });
+        copy.Named.ShouldBe(new[] { 1, 30 });
     }
 
     public sealed class PlainCollectionHost
@@ -948,7 +948,7 @@ public sealed partial class WcfBclInteropContractsTests
         public List<int> Items { get; set; } = [];
     }
 
-    [Fact]
+    [Test]
     public void XmlEdition_Fourth_rejects_fifth_edition_only_CollectionItemName_on_serialize_and_deserialize()
     {
         var prop = new XmlPropertyInfo("Items", typeof(List<int>), o => ((PlainCollectionHost)o).Items, (o, v) => ((PlainCollectionHost)o).Items = (List<int>)v!)
@@ -957,14 +957,14 @@ public sealed partial class WcfBclInteropContractsTests
 
         var fifth = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth };
         string xml = S.Serialize(new PlainCollectionHost { Items = [7] }, fifth, typeInfo);
-        Assert.Equal(new[] { 7 }, ((PlainCollectionHost)S.Deserialize(xml, fifth, typeInfo)!).Items);
+        ((PlainCollectionHost)S.Deserialize(xml, fifth, typeInfo)!).Items.ShouldBe(new[] { 7 });
 
         var fourth = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new PlainCollectionHost { Items = [7] }, fourth, typeInfo));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, fourth, typeInfo));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new PlainCollectionHost { Items = [7] }, fourth, typeInfo));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(xml, fourth, typeInfo));
     }
 
-    [Fact]
+    [Test]
     public void WithAddedModifier_WithCollectionItem_overrides_reflection_item_name()
     {
         var resolver = XmlTypeInfoResolver.WithAddedModifier(ReflectionXmlTypeInfoResolver.Instance, info =>
@@ -975,12 +975,12 @@ public sealed partial class WcfBclInteropContractsTests
         });
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         string xml = S.Serialize(new PlainCollectionHost { Items = [3, 4] }, options);
-        Assert.Contains("<ModifiedItem xmlns=\"urn:mod\">3</ModifiedItem>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<ModifiedItem xmlns=\"urn:mod\">3</ModifiedItem>",Shouldly.Case.Sensitive);
         var copy = S.Deserialize<PlainCollectionHost>(xml, options)!;
-        Assert.Equal(new[] { 3, 4 }, copy.Items);
+        copy.Items.ShouldBe(new[] { 3, 4 });
     }
 
-    [Fact]
+    [Test]
     public void XmlSerializerContext_TrySerialize_and_TryDeserialize_honor_UseCollectionPropertyNameAsItemName()
     {
         var ctx = new InteropWireContext(new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true });
@@ -993,14 +993,14 @@ public sealed partial class WcfBclInteropContractsTests
         }
         string writerXml = sw.ToString();
         string bytesXml = Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(model, ctx));
-        Assert.Equal(writerXml, bytesXml);
+        bytesXml.ShouldBe(writerXml);
 
         byte[] itemBytes = "<InteropCollectionModel><Numbers><Item>1</Item><Item>2</Item></Numbers></InteropCollectionModel>"u8.ToArray();
         using var sr = new StringReader(Encoding.UTF8.GetString(itemBytes));
         using var reader = ctx.Options.CreateReader(sr);
         var fromReader = S.Deserialize<InteropCollectionModel>(reader, ctx)!;
         var fromBytes = S.Deserialize<InteropCollectionModel>(itemBytes, ctx)!;
-        Assert.Equal(fromReader.Numbers, fromBytes.Numbers);
+        fromBytes.Numbers.ShouldBe(fromReader.Numbers);
     }
 
     [XmlInclude(typeof(SelfIncludeInvalid))]
@@ -1035,16 +1035,16 @@ public sealed partial class WcfBclInteropContractsTests
 
     public abstract class AbstractMidWithoutIncludes : AbstractRootWithAbstractOnlyInclude;
 
-    [Fact]
+    [Test]
     public void XmlInclude_rejects_self_non_derived_duplicate_type_duplicate_token_null_and_empty_abstract_chain()
     {
-        Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(SelfIncludeInvalid)));
-        Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(NonDerivedIncludeInvalid)));
-        Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DupIncludeInvalid)));
-        Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DupTokenIncludeInvalid)));
-        Assert.Throws<ArgumentNullException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(NullIncludeInvalid)));
-        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AbstractRootWithAbstractOnlyInclude)));
-        Assert.Throws<ArgumentException>(() => new XmlTypeInfo(typeof(InterpVehicle), "InterpVehicle", () => new InterpVehicle(), [])
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(SelfIncludeInvalid)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(NonDerivedIncludeInvalid)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DupIncludeInvalid)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DupTokenIncludeInvalid)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(NullIncludeInvalid)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AbstractRootWithAbstractOnlyInclude)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlTypeInfo(typeof(InterpVehicle), "InterpVehicle", () => new InterpVehicle(), [])
             .WithDerivedTypes([new("Unrelated", new XmlTypeInfo(typeof(UnrelatedTarget), "UnrelatedTarget", () => new UnrelatedTarget(), []))]));
     }
 
@@ -1056,7 +1056,7 @@ public sealed partial class WcfBclInteropContractsTests
 
     public sealed class MultiLevelGrandChild : MultiLevelChild { public int C { get; set; } }
 
-    [Fact]
+    [Test]
     public void Multi_level_XmlInclude_hierarchy_round_trips_base_child_and_grandchild()
     {
         var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1066,17 +1066,17 @@ public sealed partial class WcfBclInteropContractsTests
         MultiLevelBase asGrand = new MultiLevelGrandChild { A = 4, B = 5, C = 6 };
 
         var rBase = S.Deserialize<MultiLevelBase>(S.Serialize(asBase, options), options)!;
-        Assert.Equal(typeof(MultiLevelBase), rBase.GetType());
-        Assert.Equal(1, rBase.A);
+        rBase.GetType().ShouldBe(typeof(MultiLevelBase));
+        rBase.A.ShouldBe(1);
 
-        var rChild = Assert.IsType<MultiLevelChild>(S.Deserialize<MultiLevelBase>(S.Serialize(asChild, options), options));
-        Assert.Equal(2, rChild.A);
-        Assert.Equal(3, rChild.B);
+        var rChild = S.Deserialize<MultiLevelBase>(S.Serialize(asChild, options), options).ShouldBeOfType<MultiLevelChild>();
+        rChild.A.ShouldBe(2);
+        rChild.B.ShouldBe(3);
 
-        var rGrand = Assert.IsType<MultiLevelGrandChild>(S.Deserialize<MultiLevelBase>(S.Serialize(asGrand, options), options));
-        Assert.Equal(4, rGrand.A);
-        Assert.Equal(5, rGrand.B);
-        Assert.Equal(6, rGrand.C);
+        var rGrand = S.Deserialize<MultiLevelBase>(S.Serialize(asGrand, options), options).ShouldBeOfType<MultiLevelGrandChild>();
+        rGrand.A.ShouldBe(4);
+        rGrand.B.ShouldBe(5);
+        rGrand.C.ShouldBe(6);
     }
 
     public class ManualPolyBase { public int X { get; set; } }
@@ -1088,7 +1088,7 @@ public sealed partial class WcfBclInteropContractsTests
         public XmlTypeInfo? GetTypeInfo(Type type) => map.GetValueOrDefault(type);
     }
 
-    [Fact]
+    [Test]
     public void Manual_WithDerivedTypes_supports_UseXsiTypeDiscriminator_true_and_preserves_false_rejection_for_nested()
     {
         var baseInfo = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(ManualPolyBase))!;
@@ -1106,17 +1106,17 @@ public sealed partial class WcfBclInteropContractsTests
 
         var falseOpts = new XmlSerializerOptions { TypeInfoResolver = resolver, UseXsiTypeDiscriminator = false };
         string rootStx = S.Serialize<ManualPolyBase>(new ManualPolySub { X = 1, Y = 2 }, falseOpts);
-        Assert.Contains("urn:system-text-xml:polymorphism:v1", rootStx, StringComparison.Ordinal);
-        Assert.IsType<ManualPolySub>(S.Deserialize<ManualPolyBase>(rootStx, falseOpts));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new ManualPolyHolder { Item = new ManualPolySub { X = 1, Y = 2 } }, falseOpts));
+        rootStx.ShouldContain("urn:system-text-xml:polymorphism:v1",Shouldly.Case.Sensitive);
+        S.Deserialize<ManualPolyBase>(rootStx, falseOpts).ShouldBeOfType<ManualPolySub>();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(new ManualPolyHolder { Item = new ManualPolySub { X = 1, Y = 2 } }, falseOpts));
 
         var trueOpts = new XmlSerializerOptions { TypeInfoResolver = resolver, UseXsiTypeDiscriminator = true };
         string nestedXsi = S.Serialize(new ManualPolyHolder { Item = new ManualPolySub { X = 10, Y = 20 } }, trueOpts);
-        Assert.Contains("xsi:type=\"ManualPolySub\"", nestedXsi, StringComparison.Ordinal);
+        nestedXsi.ShouldContain("xsi:type=\"ManualPolySub\"",Shouldly.Case.Sensitive);
         var back = S.Deserialize<ManualPolyHolder>(nestedXsi, trueOpts)!;
-        var sub = Assert.IsType<ManualPolySub>(back.Item);
-        Assert.Equal(10, sub.X);
-        Assert.Equal(20, sub.Y);
+        var sub = back.Item.ShouldBeOfType<ManualPolySub>();
+        sub.X.ShouldBe(10);
+        sub.Y.ShouldBe(20);
     }
 
     public sealed class PolySpecialCollectionContainer
@@ -1126,7 +1126,7 @@ public sealed partial class WcfBclInteropContractsTests
         public List<InterpVehicle?> Vehicles { get; set; } = [];
     }
 
-    [Fact]
+    [Test]
     public void Polymorphic_ConcurrentQueue_ImmutableArray_and_concrete_base_collections_round_trip()
     {
         var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1141,34 +1141,34 @@ public sealed partial class WcfBclInteropContractsTests
         var copy = S.Deserialize<PolySpecialCollectionContainer>(xml, options)!;
 
         var q = copy.Queue.ToArray();
-        Assert.Equal(3, q.Length);
-        Assert.IsType<InterpDog>(q[0]);
-        Assert.Null(q[1]);
-        Assert.IsType<InterpCat>(q[2]);
+        q.Length.ShouldBe(3);
+        q[0].ShouldBeOfType<InterpDog>();
+        q[1].ShouldBeNull();
+        q[2].ShouldBeOfType<InterpCat>();
 
-        Assert.Equal(3, copy.Imm.Length);
-        Assert.IsType<InterpCat>(copy.Imm[0]);
-        Assert.Null(copy.Imm[1]);
-        Assert.IsType<InterpDog>(copy.Imm[2]);
+        copy.Imm.Length.ShouldBe(3);
+        copy.Imm[0].ShouldBeOfType<InterpCat>();
+        copy.Imm[1].ShouldBeNull();
+        copy.Imm[2].ShouldBeOfType<InterpDog>();
 
-        Assert.Equal(3, copy.Vehicles.Count);
-        Assert.Equal(typeof(InterpVehicle), copy.Vehicles[0]!.GetType());
-        Assert.Equal(2, copy.Vehicles[0]!.Wheels);
-        Assert.Null(copy.Vehicles[1]);
-        Assert.True(Assert.IsType<InterpCar>(copy.Vehicles[2]).Electric);
+        copy.Vehicles.Count.ShouldBe(3);
+        copy.Vehicles[0]!.GetType().ShouldBe(typeof(InterpVehicle));
+        copy.Vehicles[0]!.Wheels.ShouldBe(2);
+        copy.Vehicles[1].ShouldBeNull();
+        copy.Vehicles[2].ShouldBeOfType<InterpCar>().Electric.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Non_polymorphic_element_with_UseXsiTypeDiscriminator_accepts_own_type_and_rejects_invalid_or_unknown()
     {
         var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
         var matched = S.Deserialize<InteropWireModel>("<InteropWireModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"InteropWireModel\"><Id>5</Id><Label>ok</Label></InteropWireModel>", options)!;
-        Assert.Equal(5, matched.Id);
-        Assert.Equal("ok", matched.Label);
+        matched.Id.ShouldBe(5);
+        matched.Label.ShouldBe("ok");
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>("<InteropWireModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"WrongType\" />", options));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>("<InteropWireModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"\" />", options));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>("<InteropWireModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"123bad\" />", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>("<InteropWireModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"WrongType\" />", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>("<InteropWireModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"\" />", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>("<InteropWireModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"123bad\" />", options));
     }
 
     [XmlInclude(typeof(CaseInsensitiveConflictDerived))]
@@ -1189,14 +1189,14 @@ public sealed partial class WcfBclInteropContractsTests
         public string? TypeAttr { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void XsiType_discriminator_rejects_exact_and_case_insensitive_mapped_xsi_type_attribute_conflicts()
     {
         var exactOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
-        Assert.Throws<ArgumentException>(() => S.Serialize<ExactConflictBase>(new ExactConflictDerived { TypeAttr = "x" }, exactOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize<ExactConflictBase>(new ExactConflictDerived { TypeAttr = "x" }, exactOpts));
 
         var ciOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true, PropertyNameCaseInsensitive = true };
-        Assert.Throws<InvalidOperationException>(() => S.Serialize<CaseInsensitiveConflictBase>(new CaseInsensitiveConflictDerived { TypeAttr = "x" }, ciOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize<CaseInsensitiveConflictBase>(new CaseInsensitiveConflictDerived { TypeAttr = "x" }, ciOpts));
     }
 
     [XmlInclude(typeof(PolyCycleNode))]
@@ -1206,7 +1206,7 @@ public sealed partial class WcfBclInteropContractsTests
 
     public sealed class PolyCycleContainer { public PolyCycleNodeBase? Head { get; set; } }
 
-    [Fact]
+    [Test]
     public void Polymorphic_cycle_with_UseXsiTypeDiscriminator_and_IgnoreReferenceCycles_round_trips_without_nil_type_conflict()
     {
         var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true, IgnoreReferenceCycles = true };
@@ -1216,9 +1216,9 @@ public sealed partial class WcfBclInteropContractsTests
 
         string xml = S.Serialize(container, options);
         var copy = S.Deserialize<PolyCycleContainer>(xml, options)!;
-        var head = Assert.IsType<PolyCycleNode>(copy.Head);
-        Assert.Equal("root", head.Name);
-        Assert.Null(head.Next);
+        var head = copy.Head.ShouldBeOfType<PolyCycleNode>();
+        head.Name.ShouldBe("root");
+        head.Next.ShouldBeNull();
     }
 
     public sealed class RequiredAndDefaultModel
@@ -1244,35 +1244,35 @@ public sealed partial class WcfBclInteropContractsTests
         public string NonNull { get; set; } = "";
     }
 
-    [Fact]
+    [Test]
     public void IgnoreNullValues_preserves_required_nullable_members_rejects_missing_and_preserves_defaults_on_omitted_elements()
     {
         var options = new XmlSerializerOptions { IgnoreNullValues = true };
         var model = new RequiredAndDefaultModel { RequiredNullable = null, WithDefault = null, WithoutDefault = null };
 
         string xml = S.Serialize(model, options);
-        Assert.Contains("<RequiredNullable xsi:nil=\"true\"", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<WithDefault", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<WithoutDefault", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<RequiredNullable xsi:nil=\"true\"",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("<WithDefault",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("<WithoutDefault",Shouldly.Case.Sensitive);
 
         // Omitted optional elements preserve CLR initializer defaults; explicit xsi:nil restores null.
         var fromOmitted = S.Deserialize<RequiredAndDefaultModel>(xml, options)!;
-        Assert.Null(fromOmitted.RequiredNullable);
-        Assert.Equal("default-value", fromOmitted.WithDefault);
-        Assert.Null(fromOmitted.WithoutDefault);
+        fromOmitted.RequiredNullable.ShouldBeNull();
+        fromOmitted.WithDefault.ShouldBe("default-value");
+        fromOmitted.WithoutDefault.ShouldBeNull();
 
         string defaultXml = S.Serialize(model);
         var fromNil = S.Deserialize<RequiredAndDefaultModel>(defaultXml, options)!;
-        Assert.Null(fromNil.WithDefault);
+        fromNil.WithDefault.ShouldBeNull();
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<RequiredAndDefaultModel>("<RequiredAndDefaultModel />", options));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new RequiredNullableAttrModel { ReqAttr = null }, options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<RequiredAndDefaultModel>("<RequiredAndDefaultModel />", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new RequiredNullableAttrModel { ReqAttr = null }, options));
 
         var strictNullableOpts = new XmlSerializerOptions { IgnoreNullValues = true, RespectNullableAnnotations = true };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new RequiredNonNullableAnnotationsModel { NonNull = null! }, strictNullableOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new RequiredNonNullableAnnotationsModel { NonNull = null! }, strictNullableOpts));
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_inherits_default_namespace_reuses_prefix_and_resets_empty_namespace()
     {
         var options = new XmlSerializerOptions();
@@ -1286,9 +1286,7 @@ public sealed partial class WcfBclInteropContractsTests
             S.Serialize(writer, new InteropWireModel { Id = 9, Label = "reset" }, options);
             writer.WriteEndElement();
         }
-        Assert.Equal(
-            "<Outer xmlns=\"http://tempuri.org/\"><GetIntResult><Leaf>inherited</Leaf></GetIntResult><InteropWireModel xmlns=\"\"><Id>9</Id><Label>reset</Label></InteropWireModel></Outer>",
-            sw1.ToString());
+        sw1.ToString().ShouldBe(            "<Outer xmlns=\"http://tempuri.org/\"><GetIntResult><Leaf>inherited</Leaf></GetIntResult><InteropWireModel xmlns=\"\"><Id>9</Id><Label>reset</Label></InteropWireModel></Outer>");
 
         // Prefixed parent namespace reuse without redundant xmlns
         using var sw2 = new StringWriter();
@@ -1298,12 +1296,10 @@ public sealed partial class WcfBclInteropContractsTests
             S.Serialize(writer, new SameNsChild { Leaf = "prefixed" }, options);
             writer.WriteEndElement();
         }
-        Assert.Equal(
-            "<p:Outer xmlns:p=\"http://tempuri.org/\"><p:GetIntResult><p:Leaf>prefixed</p:Leaf></p:GetIntResult></p:Outer>",
-            sw2.ToString());
+        sw2.ToString().ShouldBe(            "<p:Outer xmlns:p=\"http://tempuri.org/\"><p:GetIntResult><p:Leaf>prefixed</p:Leaf></p:GetIntResult></p:Outer>");
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_and_CoreXmlReader_support_fragment_roots_indented_siblings_positioned_depth0_trailing_and_quotas()
     {
         var options = new XmlSerializerOptions();
@@ -1315,11 +1311,11 @@ public sealed partial class WcfBclInteropContractsTests
             var cw = new XmlWriterAdapter(xw);
             S.Serialize(cw, new InteropWireModel { Id = 1, Label = "a" }, options);
             S.Serialize(cw, new InteropWireModel { Id = 2, Label = "b" }, options);
-            Assert.False(cw.Closed);
-            Assert.False(cw.Disposed);
+            cw.Closed.ShouldBeFalse();
+            cw.Disposed.ShouldBeFalse();
             cw.Flush();
         }
-        Assert.Equal("<InteropWireModel><Id>1</Id><Label>a</Label></InteropWireModel><InteropWireModel><Id>2</Id><Label>b</Label></InteropWireModel>", fragSw.ToString());
+        fragSw.ToString().ShouldBe("<InteropWireModel><Id>1</Id><Label>a</Label></InteropWireModel><InteropWireModel><Id>2</Id><Label>b</Label></InteropWireModel>");
 
         // Indented sequential siblings at Depth > 0
         const string indentedEnvelope = "<Envelope xmlns=\"urn:env\">\n  <InteropWireModel xmlns=\"\"><Id>1</Id><Label>x</Label></InteropWireModel>\n  <InteropCtorRecord xmlns=\"\"><Id>2</Id><Label>y</Label></InteropCtorRecord>\n</Envelope>";
@@ -1329,8 +1325,8 @@ public sealed partial class WcfBclInteropContractsTests
             reader.ReadStartElement("Envelope", "urn:env");
             var m1 = S.Deserialize<InteropWireModel>(reader, options)!;
             var m2 = S.Deserialize<InteropCtorRecord>(reader, options)!;
-            Assert.Equal(1, m1.Id);
-            Assert.Equal(2, m2.Id);
+            m1.Id.ShouldBe(1);
+            m2.Id.ShouldBe(2);
             reader.ReadEndElement();
         }
 
@@ -1338,9 +1334,9 @@ public sealed partial class WcfBclInteropContractsTests
         using (var sr = new StringReader("<InteropWireModel><Id>1</Id></InteropWireModel><Extra/>"))
         using (var reader = options.CreateReader(sr))
         {
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal(0, reader.Depth);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(reader, options));
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.Depth.ShouldBe(0);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(reader, options));
         }
 
         // DepthLimitedXmlReader MaxCharactersInDocument and MaxDepth wrap as XmlProcessingException
@@ -1348,18 +1344,18 @@ public sealed partial class WcfBclInteropContractsTests
         using (var sr = new StringReader("<InteropWireModel><Label>" + new string('a', 9000) + "</Label></InteropWireModel>"))
         using (var reader = maxCharOpts.CreateReader(sr))
         {
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(reader, maxCharOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(reader, maxCharOpts));
         }
 
         var maxDepthOpts = new XmlSerializerOptions { MaxDepth = 1 };
         using (var sr = new StringReader("<InteropWireModel><Id>1</Id></InteropWireModel>"))
         using (var reader = maxDepthOpts.CreateReader(sr))
         {
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(reader, maxDepthOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(reader, maxDepthOpts));
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_and_CoreXmlReader_context_overloads_match_TrySerialize_and_TryDeserialize()
     {
         var context = new InteropWireContext();
@@ -1371,17 +1367,17 @@ public sealed partial class WcfBclInteropContractsTests
         {
             S.Serialize(writer, model, context);
         }
-        Assert.Equal(Encoding.UTF8.GetString(fastBytes), Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(Encoding.UTF8.GetString(fastBytes));
 
         var fromBytes = S.Deserialize<InteropWireModel>(fastBytes, context)!;
         using var sr = new StringReader(Encoding.UTF8.GetString(fastBytes));
         using var reader = context.Options.CreateReader(sr);
         var fromReader = S.Deserialize<InteropWireModel>(reader, context)!;
-        Assert.Equal(fromBytes.Id, fromReader.Id);
-        Assert.Equal(fromBytes.Label, fromReader.Label);
+        fromReader.Id.ShouldBe(fromBytes.Id);
+        fromReader.Label.ShouldBe(fromBytes.Label);
     }
 
-    [Fact]
+    [Test]
     public async Task CoreXmlReader_mid_stream_ReadState_Error_fails_without_hanging()
     {
         var options = new XmlSerializerOptions();
@@ -1408,28 +1404,28 @@ public sealed partial class WcfBclInteropContractsTests
         faulty.AbortLoop();
         await done.Task;
         thread.Join();
-        Assert.Same(done.Task, completed);
-        Assert.IsType<XmlProcessingException>(observed);
+        completed.ShouldBeSameAs(done.Task);
+        observed.ShouldBeOfType<XmlProcessingException>();
     }
 
-    [Fact]
+    [Test]
     public void XmlSerializerContext_UseXsiTypeDiscriminator_rejects_unknown_discriminator_on_attributed_model_and_falls_back_for_WithDerivedTypes()
     {
         var attrCtx = new InteropWireAttrContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
         string wrongXml = """<AttrWireBase xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" Code="a" xsi:type="WrongType"><Id>1</Id></AttrWireBase>""";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AttrWireBase>(wrongXml, attrCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AttrWireBase>(Encoding.UTF8.GetBytes(wrongXml).AsSpan(), attrCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AttrWireBase>(wrongXml, attrCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AttrWireBase>(Encoding.UTF8.GetBytes(wrongXml).AsSpan(), attrCtx));
 
         var polyCtx = new InteropWirePolyOverrideContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
         var host = new AttrWireHost { Item = new AttrWireDerived { Code = "k", Id = 42, Extra = "ok" } };
         byte[] bytes = S.SerializeToUtf8Bytes(host, polyCtx);
         string xml = Encoding.UTF8.GetString(bytes);
-        Assert.Contains("xsi:type=\"AttrWireDerived\"", xml, StringComparison.Ordinal);
+        xml.ShouldContain("xsi:type=\"AttrWireDerived\"",Shouldly.Case.Sensitive);
         var round = S.Deserialize<AttrWireHost>(bytes.AsSpan(), polyCtx)!;
-        var derived = Assert.IsType<AttrWireDerived>(round.Item);
-        Assert.Equal("k", derived.Code);
-        Assert.Equal(42, derived.Id);
-        Assert.Equal("ok", derived.Extra);
+        var derived = round.Item.ShouldBeOfType<AttrWireDerived>();
+        derived.Code.ShouldBe("k");
+        derived.Id.ShouldBe(42);
+        derived.Extra.ShouldBe("ok");
     }
 
     private sealed class MidStreamErrorCoreXmlReader(CoreXmlReader inner, int failAfterReads) : CoreXmlReader

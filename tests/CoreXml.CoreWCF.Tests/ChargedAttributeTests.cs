@@ -4,7 +4,9 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -32,11 +34,9 @@ public sealed class ChargedAttributeTests
         reader.MoveToContent();
         return reader;
     }
-
-    [Theory]
-    [InlineData("text")]
-    [InlineData("wrapped")]
-    [InlineData("binary")]
+    [TestCase("text")]
+    [TestCase("wrapped")]
+    [TestCase("binary")]
     public void Charges_all_decoded_attributes_on_entry_even_outside_the_reused_slots(string transport)
     {
         string longValue = new('x', 257);
@@ -44,89 +44,85 @@ public sealed class ChargedAttributeTests
         int limit = "α&🌲".Length + longValue.Length + "34extraurn:q6".Length;
         var reader = new XmlDictionaryCoreXmlReader();
         using var tooMuch = Open(xml, transport);
-        Assert.Throws<XmlException>(() => reader.Reset(tooMuch,
+        ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.Reset(tooMuch,
             new XmlSerializerOptions { MaxCharactersInDocument = limit - 1 }));
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.Equal(string.Empty, reader.Value);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.Value.ShouldBe(string.Empty);
         using var source = Open(xml, transport);
         reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = limit });
-        Assert.Equal(7, reader.AttributeCount);
-        Assert.True(reader.MoveToFirstAttribute());
+        reader.AttributeCount.ShouldBe(7);
+        reader.MoveToFirstAttribute().ShouldBeTrue();
         for (int i = 0; i < reader.AttributeCount; i++)
         {
-            if (i > 0) Assert.True(reader.MoveToNextAttribute());
-            Assert.Equal(source.GetAttribute(i), reader.Value);
-            Assert.Equal(reader.GetAttribute(reader.LocalName, reader.NamespaceURI), reader.Value);
+            if (i > 0) reader.MoveToNextAttribute().ShouldBeTrue();
+            reader.Value.ShouldBe(source.GetAttribute(i));
+            reader.Value.ShouldBe(reader.GetAttribute(reader.LocalName, reader.NamespaceURI));
         }
-        Assert.False(reader.MoveToNextAttribute());
-        Assert.Equal(source.Value, reader.Value);
-        Assert.True(reader.MoveToElement());
+        reader.MoveToNextAttribute().ShouldBeFalse();
+        reader.Value.ShouldBe(source.Value);
+        reader.MoveToElement().ShouldBeTrue();
         if (!reader.IsEmptyElement)
         {
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-            Assert.Equal("part", reader.LocalName);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+            reader.LocalName.ShouldBe("part");
         }
-        Assert.False(reader.Read());
-        Assert.True(reader.EOF);
+        reader.Read().ShouldBeFalse();
+        reader.EOF.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("text")]
-    [InlineData("wrapped")]
-    [InlineData("binary")]
+    [TestCase("text")]
+    [TestCase("wrapped")]
+    [TestCase("binary")]
     public void Repositioning_and_siblings_do_not_share_values(string transport)
     {
         const string xml = "<r><a x='first' y='second' z='third'/><b x='next'/><c x='after'/></r>";
         using var source = Open(xml, transport);
         var reader = new XmlDictionaryCoreXmlReader();
         reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = 25 });
-        Assert.True(reader.Read());
-        Assert.True(reader.MoveToFirstAttribute());
-        Assert.Equal("first", reader.Value);
-        Assert.True(reader.MoveToNextAttribute());
-        Assert.Equal("second", reader.Value);
-        Assert.True(reader.MoveToFirstAttribute());
-        Assert.False(reader.MoveToAttribute("absent"));
-        Assert.Equal("first", reader.Value);
-        Assert.True(reader.MoveToAttribute("y"));
-        Assert.Equal("second", reader.Value);
-        Assert.True(reader.MoveToNextAttribute());
-        Assert.Equal("third", reader.Value);
-        Assert.True(reader.MoveToAttribute("x", ""));
-        Assert.Equal("first", reader.Value);
+        reader.Read().ShouldBeTrue();
+        reader.MoveToFirstAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe("first");
+        reader.MoveToNextAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe("second");
+        reader.MoveToFirstAttribute().ShouldBeTrue();
+        reader.MoveToAttribute("absent").ShouldBeFalse();
+        reader.Value.ShouldBe("first");
+        reader.MoveToAttribute("y").ShouldBeTrue();
+        reader.Value.ShouldBe("second");
+        reader.MoveToNextAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe("third");
+        reader.MoveToAttribute("x", "").ShouldBeTrue();
+        reader.Value.ShouldBe("first");
         reader.MoveToAttribute(2);
-        Assert.Equal("third", reader.Value);
-        Assert.True(reader.ReadAttributeValue());
-        Assert.Equal("third", reader.Value);
-        Assert.True(reader.MoveToElement());
+        reader.Value.ShouldBe("third");
+        reader.ReadAttributeValue().ShouldBeTrue();
+        reader.Value.ShouldBe("third");
+        reader.MoveToElement().ShouldBeTrue();
         reader.Skip();
-        Assert.True(reader.MoveToFirstAttribute());
-        Assert.Equal("next", reader.Value);
-        Assert.True(reader.Read());
+        reader.MoveToFirstAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe("next");
+        reader.Read().ShouldBeTrue();
         if (reader.NodeType == CoreXmlNodeType.EndElement)
         {
-            Assert.Equal("b", reader.LocalName);
-            Assert.True(reader.Read());
+            reader.LocalName.ShouldBe("b");
+            reader.Read().ShouldBeTrue();
         }
-        Assert.Equal("c", reader.LocalName);
-        Assert.True(reader.MoveToFirstAttribute());
-        Assert.Equal("after", reader.Value);
+        reader.LocalName.ShouldBe("c");
+        reader.MoveToFirstAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe("after");
         reader.Detach();
-        Assert.Equal(string.Empty, reader.Value);
+        reader.Value.ShouldBe(string.Empty);
         using var replacement = Open("<d x='fresh'/>", transport);
         reader.Reset(replacement);
-        Assert.True(reader.MoveToFirstAttribute());
-        Assert.Equal("fresh", reader.Value);
+        reader.MoveToFirstAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe("fresh");
     }
-
-    [Theory]
-    [InlineData("text", false)]
-    [InlineData("text", true)]
-    [InlineData("binary", false)]
-    [InlineData("binary", true)]
-    [InlineData("wrapped", false)]
-    [InlineData("wrapped", true)]
+    [TestCase("text",false)]
+    [TestCase("text",true)]
+    [TestCase("binary",false)]
+    [TestCase("binary",true)]
+    [TestCase("wrapped",false)]
+    [TestCase("wrapped",true)]
     public void Chunk_and_revisit_follow_the_underlying_cursor(string transport, bool inspectFirst)
     {
         const string xml = "<part id='abcdef' other='more'/>";
@@ -134,26 +130,24 @@ public sealed class ChargedAttributeTests
         using var source = Open(xml, transport);
         var reader = new XmlDictionaryCoreXmlReader();
         reader.Reset(source, new XmlSerializerOptions { MaxCharactersInDocument = 10 });
-        Assert.True(reference.MoveToFirstAttribute());
-        Assert.True(reader.MoveToFirstAttribute());
-        if (inspectFirst) Assert.Equal(reference.Value, reader.Value);
+        reference.MoveToFirstAttribute().ShouldBeTrue();
+        reader.MoveToFirstAttribute().ShouldBeTrue();
+        if (inspectFirst) reader.Value.ShouldBe(reference.Value);
         char[] expected = new char[2], actual = new char[2];
-        Assert.Equal(reference.ReadValueChunk(expected, 0, 2), reader.ReadValueChunk(actual, 0, 2));
-        Assert.Equal(expected, actual);
-        Assert.Equal(reference.Value, reader.Value);
-        Assert.True(reference.MoveToElement());
-        Assert.True(reader.MoveToElement());
-        Assert.True(reference.MoveToFirstAttribute());
-        Assert.True(reader.MoveToFirstAttribute());
-        Assert.Equal(reference.Value, reader.Value);
-        Assert.True(reader.MoveToNextAttribute());
-        Assert.Equal("more", reader.Value);
+        reader.ReadValueChunk(actual, 0, 2).ShouldBe(reference.ReadValueChunk(expected, 0, 2));
+        actual.ShouldBe(expected);
+        reader.Value.ShouldBe(reference.Value);
+        reference.MoveToElement().ShouldBeTrue();
+        reader.MoveToElement().ShouldBeTrue();
+        reference.MoveToFirstAttribute().ShouldBeTrue();
+        reader.MoveToFirstAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe(reference.Value);
+        reader.MoveToNextAttribute().ShouldBeTrue();
+        reader.Value.ShouldBe("more");
     }
-
-    [Theory]
-    [InlineData("text")]
-    [InlineData("wrapped")]
-    [InlineData("binary")]
+    [TestCase("text")]
+    [TestCase("wrapped")]
+    [TestCase("binary")]
     public void Failed_scalar_leaves_the_child_owning_its_attributes(string transport)
     {
         const string xml = "<n a='outer'>1<child a='inner'/>2</n>";
@@ -168,14 +162,14 @@ public sealed class ChargedAttributeTests
             using var source = Open(xml, transport);
             var reader = new XmlDictionaryCoreXmlReader();
             reader.Reset(source, new XmlSerializerOptions());
-            Assert.Throws<XmlException>(() => read(reader));
-            Assert.True(source.IsStartElement("child"));
-            Assert.True(reader.MoveToFirstAttribute());
-            Assert.Equal("inner", reader.Value);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => read(reader));
+            source.IsStartElement("child").ShouldBeTrue();
+            reader.MoveToFirstAttribute().ShouldBeTrue();
+            reader.Value.ShouldBe("inner");
         }
     }
 
-    [Fact]
+    [Test]
     public void Detach_releases_decoded_values_even_on_an_incomplete_scan()
     {
         var reader = new XmlDictionaryCoreXmlReader();
@@ -183,7 +177,7 @@ public sealed class ChargedAttributeTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
-        Assert.False(decoded.IsAlive);
+        decoded.IsAlive.ShouldBeFalse();
         GC.KeepAlive(reader);
     }
 
@@ -192,7 +186,7 @@ public sealed class ChargedAttributeTests
     {
         using var source = Open("<part id='decoded-text-for-one-request-only'/>", "text");
         reader.Reset(source, new XmlSerializerOptions());
-        Assert.True(reader.MoveToFirstAttribute());
+        reader.MoveToFirstAttribute().ShouldBeTrue();
         var value = new WeakReference(reader.Value);
         reader.Detach();
         return value;

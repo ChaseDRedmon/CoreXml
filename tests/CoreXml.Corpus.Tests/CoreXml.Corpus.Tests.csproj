@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../NUnitMtp.props" />
+  <!-- Debug-only conformance seam (issue #287): the reader-injectable corpus walk compiles only
+       in DEBUG builds. Release excludes this file and defines no seam symbol, so production test
+       assemblies never carry debug development scaffolding. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <DefineConstants>$(DefineConstants);STX_NO_CONFORMANCE_SEAM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="W3cCorpusReaderConformanceTests.cs" />
+    <Compile Remove="ConformanceAdaptersTests.cs" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
+    <ProjectReference Include="../../tools/XmlConformance/XmlConformance.csproj" />
+    <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <Compile Include="../CoreXml.Tests/BorrowedIoHelpers.cs" Link="Shared/BorrowedIoHelpers.cs" />
+    <Compile Include="../CoreXml.Tests/OwnedReaderFailureAssertions.cs" Link="Shared/OwnedReaderFailureAssertions.cs" />
+    <Compile Include="../CoreXml.Tests/PullTokenTestHelper.cs" Link="Shared/PullTokenTestHelper.cs" />
+    <Compile Include="../CoreXml.Tests/RecordingReader.cs" Link="Shared/RecordingReader.cs" />
+    <!-- Original corpus remains a local, untracked fixture pending redistribution review. -->
+    <EmbeddedResource Include="../../artifacts/w3c-20130923.zip" LogicalName="W3cCorpus.Original.zip"
+                      Condition="Exists('../../artifacts/w3c-20130923.zip')" />
+  </ItemGroup>
+</Project>

@@ -1,18 +1,18 @@
 using System.Buffers;
 using System.Text;
-using CoreXml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed partial class MemoryBackedStreamsTests
 {
-    [Theory]
-    [InlineData(false, 4)]
-    [InlineData(true, 4)]
-    [InlineData(false, 250)]
-    [InlineData(true, 250)]
+    [TestCase(false,4)]
+    [TestCase(true,4)]
+    [TestCase(false,250)]
+    [TestCase(true,250)]
     public async Task Net11_ReadOnlyMemoryStream_round_trips_sync_async_with_slices_and_preserves_borrowed_buffer(bool useSourceGen, int itemCount)
     {
         P7BOrder expected = CreateSampleOrder(itemCount);
@@ -31,8 +31,8 @@ public sealed partial class MemoryBackedStreamsTests
             ? Serializer.Deserialize<P7BOrder>(stream, P7BOrderContext.Default)
             : Serializer.Deserialize<P7BOrder>(stream);
         AssertOrderEqual(expected, syncActual);
-        Assert.True(stream.CanRead);
-        Assert.Equal(payload.Length, stream.Position);
+        stream.CanRead.ShouldBeTrue();
+        stream.Position.ShouldBe(payload.Length);
 
         // Async (reuse same stream from Position = 0)
         stream.Position = 0;
@@ -40,18 +40,16 @@ public sealed partial class MemoryBackedStreamsTests
             ? await Serializer.DeserializeAsync<P7BOrder>(stream, P7BOrderContext.Default)
             : await Serializer.DeserializeAsync<P7BOrder>(stream);
         AssertOrderEqual(expected, asyncActual);
-        Assert.True(stream.CanRead);
-        Assert.Equal(payload.Length, stream.Position);
+        stream.CanRead.ShouldBeTrue();
+        stream.Position.ShouldBe(payload.Length);
 
         // Mutate caller's backing buffer after deserialization to prove no retained references.
         Array.Fill(backing, (byte)'!');
         AssertOrderEqual(expected, syncActual);
         AssertOrderEqual(expected, asyncActual);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Net11_ReadOnlyMemoryStream_honors_nonzero_position_and_rejects_position_past_length(bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(3);
@@ -67,31 +65,29 @@ public sealed partial class MemoryBackedStreamsTests
             ? Serializer.Deserialize<P7BOrder>(stream, P7BOrderContext.Default)
             : Serializer.Deserialize<P7BOrder>(stream);
         AssertOrderEqual(expected, syncActual);
-        Assert.Equal(prefixed.Length, stream.Position);
+        stream.Position.ShouldBe(prefixed.Length);
 
         stream.Position = 12;
         P7BOrder? asyncActual = useSourceGen
             ? await Serializer.DeserializeAsync<P7BOrder>(stream, P7BOrderContext.Default)
             : await Serializer.DeserializeAsync<P7BOrder>(stream);
         AssertOrderEqual(expected, asyncActual);
-        Assert.Equal(prefixed.Length, stream.Position);
+        stream.Position.ShouldBe(prefixed.Length);
 
         // Setting Position past Length is permitted by ReadOnlyMemoryStream; both sync & async must report EOF error.
         stream.Position = prefixed.Length + 10;
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             _ = useSourceGen
                 ? Serializer.Deserialize<P7BOrder>(stream, P7BOrderContext.Default)
                 : Serializer.Deserialize<P7BOrder>(stream));
         stream.Position = prefixed.Length + 10;
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             _ = useSourceGen
                 ? await Serializer.DeserializeAsync<P7BOrder>(stream, P7BOrderContext.Default)
                 : await Serializer.DeserializeAsync<P7BOrder>(stream));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Net11_ReadOnlyMemoryStream_utf16_bom_and_bomless_xml_decl_work_sync_and_async(bool bigEndian)
     {
         P7BOrder expected = CreateSampleOrder(3);
@@ -107,7 +103,7 @@ public sealed partial class MemoryBackedStreamsTests
         AssertOrderEqual(expected, await Serializer.DeserializeAsync<P7BOrder>(s1, P7BOrderContext.Default));
 
         byte[] preamble = encNoBom.GetPreamble();
-        Assert.Empty(preamble);
+        preamble.ShouldBeEmpty();
         var encBom = new UnicodeEncoding(bigEndian: bigEndian, byteOrderMark: true, throwOnInvalidBytes: true);
         byte[] bom = encBom.GetPreamble();
         byte[] genericBytes = encNoBom.GetBytes(genericDecl);
@@ -121,7 +117,7 @@ public sealed partial class MemoryBackedStreamsTests
         AssertOrderEqual(expected, await Serializer.DeserializeAsync<P7BOrder>(s2, P7BOrderContext.Default));
     }
 
-    [Fact]
+    [Test]
     public async Task Net11_ReadOnlyMemoryStream_supports_scalar_async_enumerable_and_reader_apis()
     {
         byte[] listBytes = Serializer.SerializeToUtf8Bytes(new List<int> { 10, 20, 30 });
@@ -132,23 +128,21 @@ public sealed partial class MemoryBackedStreamsTests
             items.Add(v);
         }
 
-        Assert.Equal([10, 20, 30], items);
+        items.ShouldBe([10, 20, 30]);
 
         byte[] dtdXml = Encoding.UTF8.GetBytes("<!DOCTYPE root [<!ELEMENT root (#PCDATA)>]><root>ok</root>");
         using var dtdStream = new ReadOnlyMemoryStream(dtdXml);
         var dtdOptions = new XmlSerializerOptions { AllowDtd = true };
         XmlDtdValidationResult dtdResult = dtdOptions.ValidateInternalDtd(dtdStream);
-        Assert.Equal(XmlDtdValidity.Valid, dtdResult.Validity);
+        dtdResult.Validity.ShouldBe(XmlDtdValidity.Valid);
 
         using var readerStream = new ReadOnlyMemoryStream(listBytes);
         using CoreXmlReader reader = XmlSerializerOptions.Default.CreateReader(readerStream);
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Net11_ReadOnlyMemoryStream_enforces_unsupported_write_cancellation_and_disposal(bool useSourceGen)
     {
         P7BOrder order = CreateSampleOrder(2);
@@ -156,7 +150,7 @@ public sealed partial class MemoryBackedStreamsTests
         byte[] originalCopy = (byte[])payload.Clone();
 
         using var ro = new ReadOnlyMemoryStream(payload);
-        Assert.Throws<NotSupportedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
         {
             if (useSourceGen)
             {
@@ -167,7 +161,7 @@ public sealed partial class MemoryBackedStreamsTests
                 Serializer.Serialize(ro, order);
             }
         });
-        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
         {
             if (useSourceGen)
             {
@@ -178,36 +172,34 @@ public sealed partial class MemoryBackedStreamsTests
                 await Serializer.SerializeAsync(ro, order);
             }
         });
-        Assert.Equal(originalCopy, payload);
+        payload.ShouldBe(originalCopy);
 
         // Pre-canceled token leaves Position untouched.
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
         {
             _ = useSourceGen
                 ? await Serializer.DeserializeAsync<P7BOrder>(ro, P7BOrderContext.Default, cts.Token)
                 : await Serializer.DeserializeAsync<P7BOrder>(ro, cancellationToken: cts.Token);
         });
-        Assert.Equal(0, ro.Position);
+        ro.Position.ShouldBe(0);
 
         // Disposed stream throws ObjectDisposedException on sync & async read.
         ro.Dispose();
-        Assert.Throws<ObjectDisposedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() =>
             _ = useSourceGen
                 ? Serializer.Deserialize<P7BOrder>(ro, P7BOrderContext.Default)
                 : Serializer.Deserialize<P7BOrder>(ro));
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () =>
             _ = useSourceGen
                 ? await Serializer.DeserializeAsync<P7BOrder>(ro, P7BOrderContext.Default)
                 : await Serializer.DeserializeAsync<P7BOrder>(ro));
     }
-
-    [Theory]
-    [InlineData(false, 4)]
-    [InlineData(true, 4)]
-    [InlineData(false, 250)]
-    [InlineData(true, 250)]
+    [TestCase(false,4)]
+    [TestCase(true,4)]
+    [TestCase(false,250)]
+    [TestCase(true,250)]
     public async Task Net11_WritableMemoryStream_round_trips_sync_async_with_slices_and_exact_capacity(bool useSourceGen, int itemCount)
     {
         P7BOrder expected = CreateSampleOrder(itemCount);
@@ -229,8 +221,8 @@ public sealed partial class MemoryBackedStreamsTests
                 Serializer.Serialize(wms, expected);
             }
 
-            Assert.True(wms.CanWrite);
-            Assert.Equal(expectedBytes.Length, wms.Position);
+            wms.CanWrite.ShouldBeTrue();
+            wms.Position.ShouldBe(expectedBytes.Length);
             wms.Position = 0;
             AssertOrderEqual(expected, useSourceGen
                 ? Serializer.Deserialize<P7BOrder>(wms, P7BOrderContext.Default)
@@ -240,8 +232,8 @@ public sealed partial class MemoryBackedStreamsTests
         // Guard bytes untouched
         for (int i = 0; i < 16; i++)
         {
-            Assert.Equal((byte)0xA5, backing[i]);
-            Assert.Equal((byte)0xA5, backing[backing.Length - 1 - i]);
+            backing[i].ShouldBe((byte)0xA5);
+            backing[backing.Length - 1 - i].ShouldBe((byte)0xA5);
         }
 
         // Async serialize into larger slice, then SetLength + seek back to 0 to round-trip
@@ -257,12 +249,12 @@ public sealed partial class MemoryBackedStreamsTests
                 await Serializer.SerializeAsync(wms, expected);
             }
 
-            Assert.Equal(expectedBytes.Length, wms.Position);
+            wms.Position.ShouldBe(expectedBytes.Length);
 
             // Explicit XML 1.0 contract: WritableMemoryStream initializes Length == buffer.Length,
             // so reading back without SetLength(written) sees trailing NUL (0x00) bytes which XML 1.0 rejects.
             wms.Position = 0;
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 _ = await Serializer.DeserializeAsync<P7BOrder>(wms, P7BOrderContext.Default));
 
             // Truncating to written byte count makes the buffer a clean XML document.
@@ -274,10 +266,8 @@ public sealed partial class MemoryBackedStreamsTests
             AssertOrderEqual(expected, roundTripped);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Net11_WritableMemoryStream_enforces_atomic_overflow_cancellation_and_disposal(bool useSourceGen)
     {
         P7BOrder order = CreateSampleOrder(4);
@@ -288,7 +278,7 @@ public sealed partial class MemoryBackedStreamsTests
         // Sync overflow: NotSupportedException without corrupting buffer or advancing Position.
         using (var wms = new WritableMemoryStream(tooSmall))
         {
-            Assert.Throws<NotSupportedException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
             {
                 if (useSourceGen)
                 {
@@ -299,14 +289,14 @@ public sealed partial class MemoryBackedStreamsTests
                     Serializer.Serialize(wms, order);
                 }
             });
-            Assert.Equal(0, wms.Position);
-            Assert.All(tooSmall, b => Assert.Equal((byte)0xCC, b));
+            wms.Position.ShouldBe(0);
+            tooSmall.ShouldAllMatch(b => b.ShouldBe((byte)0xCC));
         }
 
         // Async overflow: NotSupportedException without corrupting buffer or advancing Position.
         using (var wms = new WritableMemoryStream(tooSmall))
         {
-            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
             {
                 if (useSourceGen)
                 {
@@ -317,8 +307,8 @@ public sealed partial class MemoryBackedStreamsTests
                     await Serializer.SerializeAsync(wms, order);
                 }
             });
-            Assert.Equal(0, wms.Position);
-            Assert.All(tooSmall, b => Assert.Equal((byte)0xCC, b));
+            wms.Position.ShouldBe(0);
+            tooSmall.ShouldAllMatch(b => b.ShouldBe((byte)0xCC));
         }
 
         // Pre-canceled token leaves buffer untouched.
@@ -328,7 +318,7 @@ public sealed partial class MemoryBackedStreamsTests
         using (var cts = new CancellationTokenSource())
         {
             cts.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await Should.ThrowAsync<OperationCanceledException>(async () =>
             {
                 if (useSourceGen)
                 {
@@ -339,14 +329,14 @@ public sealed partial class MemoryBackedStreamsTests
                     await Serializer.SerializeAsync(wms, order, cancellationToken: cts.Token);
                 }
             });
-            Assert.Equal(0, wms.Position);
-            Assert.All(enough, b => Assert.Equal((byte)0xDD, b));
+            wms.Position.ShouldBe(0);
+            enough.ShouldAllMatch(b => b.ShouldBe((byte)0xDD));
         }
 
         // Disposed WritableMemoryStream throws ObjectDisposedException on sync & async write and read.
         var disposed = new WritableMemoryStream(enough);
         disposed.Dispose();
-        Assert.Throws<ObjectDisposedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() =>
         {
             if (useSourceGen)
             {
@@ -357,7 +347,7 @@ public sealed partial class MemoryBackedStreamsTests
                 Serializer.Serialize(disposed, order);
             }
         });
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () =>
         {
             if (useSourceGen)
             {
@@ -368,29 +358,27 @@ public sealed partial class MemoryBackedStreamsTests
                 await Serializer.SerializeAsync(disposed, order);
             }
         });
-        Assert.Throws<ObjectDisposedException>(() => Serializer.Deserialize<P7BOrder>(disposed, P7BOrderContext.Default));
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await Serializer.DeserializeAsync<P7BOrder>(disposed, P7BOrderContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => Serializer.Deserialize<P7BOrder>(disposed, P7BOrderContext.Default));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () => await Serializer.DeserializeAsync<P7BOrder>(disposed, P7BOrderContext.Default));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Net11_ReadOnlySequenceStream_handles_segmented_multibyte_sliced_and_large_inputs(bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(12);
         byte[] payload = Serializer.SerializeToUtf8Bytes(expected, P7BOrderContext.Default);
         ReadOnlySequence<byte> segmented = BuildSegmentedSequence(payload, [1, 2, 3, 1, 7], includeEmptySegments: true, slicePrefix: 5, sliceSuffix: 6);
-        Assert.False(segmented.IsSingleSegment);
+        segmented.IsSingleSegment.ShouldBeFalse();
 
         // Sync
         using (var s = new ReadOnlySequenceStream(segmented))
         {
-            Assert.False(s.CanSeek);
+            s.CanSeek.ShouldBeFalse();
             P7BOrder? actual = useSourceGen
                 ? Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default)
                 : Serializer.Deserialize<P7BOrder>(s);
             AssertOrderEqual(expected, actual);
-            Assert.True(s.CanRead);
+            s.CanRead.ShouldBeTrue();
         }
 
         // Async
@@ -400,23 +388,23 @@ public sealed partial class MemoryBackedStreamsTests
                 ? await Serializer.DeserializeAsync<P7BOrder>(s, P7BOrderContext.Default)
                 : await Serializer.DeserializeAsync<P7BOrder>(s);
             AssertOrderEqual(expected, actual);
-            Assert.True(s.CanRead);
+            s.CanRead.ShouldBeTrue();
         }
 
         // Unsupported write, cancellation, and disposal
         using (var s = new ReadOnlySequenceStream(segmented))
         {
-            Assert.Throws<NotSupportedException>(() => Serializer.Serialize(s, expected, P7BOrderContext.Default));
-            await Assert.ThrowsAsync<NotSupportedException>(async () => await Serializer.SerializeAsync(s, expected, P7BOrderContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Serialize(s, expected, P7BOrderContext.Default));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () => await Serializer.SerializeAsync(s, expected, P7BOrderContext.Default));
 
             using var cts = new CancellationTokenSource();
             cts.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await Should.ThrowAsync<OperationCanceledException>(async () =>
                 await Serializer.DeserializeAsync<P7BOrder>(s, P7BOrderContext.Default, cts.Token));
 
             s.Dispose();
-            Assert.Throws<ObjectDisposedException>(() => Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default));
-            await Assert.ThrowsAsync<ObjectDisposedException>(async () => await Serializer.DeserializeAsync<P7BOrder>(s, P7BOrderContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () => await Serializer.DeserializeAsync<P7BOrder>(s, P7BOrderContext.Default));
         }
 
         // Large segmented sequence (>150 KiB across 3 KiB segments) streams cleanly without flattening.
@@ -431,10 +419,8 @@ public sealed partial class MemoryBackedStreamsTests
             AssertOrderEqual(largeExpected, actual);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Net11_StringStream_utf8_ascii_and_memory_slice_work_sync_and_async(bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(5);
@@ -443,12 +429,12 @@ public sealed partial class MemoryBackedStreamsTests
         // UTF-8 from string (includes multibyte é/€/漢/🚀)
         using (var s = new StringStream(xml, Encoding.UTF8))
         {
-            Assert.Equal(Encoding.UTF8, s.Encoding);
-            Assert.False(s.CanSeek);
+            s.Encoding.ShouldBe(Encoding.UTF8);
+            s.CanSeek.ShouldBeFalse();
             AssertOrderEqual(expected, useSourceGen
                 ? Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default)
                 : Serializer.Deserialize<P7BOrder>(s));
-            Assert.True(s.CanRead);
+            s.CanRead.ShouldBeTrue();
         }
 
         using (var s = new StringStream(xml, Encoding.UTF8))
@@ -485,12 +471,10 @@ public sealed partial class MemoryBackedStreamsTests
                 : await Serializer.DeserializeAsync<P7BOrder>(s));
         }
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task Net11_StringStream_utf16_encoding_follows_xml10_bom_and_appendix_f1_contract(bool bigEndian, bool useSourceGen)
     {
         P7BOrder expected = CreateSampleOrder(4);
@@ -533,7 +517,7 @@ public sealed partial class MemoryBackedStreamsTests
         string withGenericDecl = "<?xml version=\"1.0\" encoding=\"utf-16\"?>" + body;
         using (var s = new StringStream(withGenericDecl, encoding))
         {
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 _ = useSourceGen
                     ? Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default)
                     : Serializer.Deserialize<P7BOrder>(s));
@@ -541,7 +525,7 @@ public sealed partial class MemoryBackedStreamsTests
 
         using (var s = new StringStream(withGenericDecl, encoding))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 _ = useSourceGen
                     ? await Serializer.DeserializeAsync<P7BOrder>(s, P7BOrderContext.Default)
                     : await Serializer.DeserializeAsync<P7BOrder>(s));
@@ -550,7 +534,7 @@ public sealed partial class MemoryBackedStreamsTests
         // 4. Bare UTF-16 without BOM or <?xml declaration is rejected per XML 1.0 §4.3.3.
         using (var s = new StringStream(body, encoding))
         {
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 _ = useSourceGen
                     ? Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default)
                     : Serializer.Deserialize<P7BOrder>(s));
@@ -558,14 +542,14 @@ public sealed partial class MemoryBackedStreamsTests
 
         using (var s = new StringStream(body, encoding))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 _ = useSourceGen
                     ? await Serializer.DeserializeAsync<P7BOrder>(s, P7BOrderContext.Default)
                     : await Serializer.DeserializeAsync<P7BOrder>(s));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Net11_StringStream_latin1_utf32_write_cancellation_and_disposal_enforce_contract()
     {
         var latin1Order = new P7BOrder { Id = 7, Customer = "Café", Items = ["naïve"] };
@@ -581,34 +565,34 @@ public sealed partial class MemoryBackedStreamsTests
         // Default strict UTF-8/UTF-16 profile rejects Latin-1.
         using (var s = new StringStream(latin1Xml, Encoding.Latin1))
         {
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<P7BOrder>(s));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<P7BOrder>(s));
         }
 
         // UTF-32 is rejected under the strict UTF-8/UTF-16 profile on both sync & async.
         string utf32Xml = "<?xml version=\"1.0\" encoding=\"utf-32\"?><p7b-order xmlns=\"urn:p7b\" id=\"1\"><customer>a</customer></p7b-order>";
         using (var s = new StringStream(utf32Xml, Encoding.UTF32))
         {
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<P7BOrder>(s, P7BOrderContext.Default));
         }
 
         using (var s = new StringStream(utf32Xml, Encoding.UTF32))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await Serializer.DeserializeAsync<P7BOrder>(s, P7BOrderContext.Default));
         }
 
         // Unsupported write, cancellation, and disposal.
         using var ss = new StringStream(Serializer.Serialize(latin1Order, P7BOrderContext.Default), Encoding.UTF8);
-        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(ss, latin1Order, P7BOrderContext.Default));
-        await Assert.ThrowsAsync<NotSupportedException>(async () => await Serializer.SerializeAsync(ss, latin1Order, P7BOrderContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Serialize(ss, latin1Order, P7BOrderContext.Default));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () => await Serializer.SerializeAsync(ss, latin1Order, P7BOrderContext.Default));
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await Serializer.DeserializeAsync<P7BOrder>(ss, P7BOrderContext.Default, cts.Token));
 
         ss.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => Serializer.Deserialize<P7BOrder>(ss, P7BOrderContext.Default));
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await Serializer.DeserializeAsync<P7BOrder>(ss, P7BOrderContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => Serializer.Deserialize<P7BOrder>(ss, P7BOrderContext.Default));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () => await Serializer.DeserializeAsync<P7BOrder>(ss, P7BOrderContext.Default));
     }
 }

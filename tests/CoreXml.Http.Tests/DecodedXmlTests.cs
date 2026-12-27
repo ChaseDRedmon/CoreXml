@@ -1,17 +1,17 @@
 using System.Net.Http.Headers;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Http.Tests;
 
 public sealed class DecodedXmlTests
 {
-    [Theory]
-    [InlineData("US-ASCII", true)]
-    [InlineData("ascii", true)]
-    [InlineData("ISO-8859-1", false)]
-    [InlineData("latin1", false)]
+    [TestCase("US-ASCII",true)]
+    [TestCase("ascii",true)]
+    [TestCase("ISO-8859-1",false)]
+    [TestCase("latin1",false)]
     public async Task Built_in_labels_keep_strict_input_and_bom_precedence(string charset, bool ascii)
     {
         byte[] bytes = Encoding.Latin1.GetBytes(Order("René"));
@@ -20,23 +20,21 @@ public sealed class DecodedXmlTests
         {
             var ex = await Assert.ThrowsAsync<DecoderFallbackException>(
                 () => content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default));
-            Assert.Equal(Array.IndexOf(bytes, (byte)0xE9), ex.Index);
+            ex.Index.ShouldBe(Array.IndexOf(bytes, (byte)0xE9));
         }
         else
         {
-            Assert.Equal("René", (await content.ReadFromXmlAsync<HttpOrderDto>())?.Customer);
+            ((await content.ReadFromXmlAsync<HttpOrderDto>())?.Customer).ShouldBe("René");
         }
 
         byte[] utf8 = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(Order("René €"))];
         using var labelled = Content(new FragmentedStream(utf8, 2), charset);
-        Assert.Equal("René €", (await labelled.ReadFromXmlAsync<HttpOrderDto>())?.Customer);
+        ((await labelled.ReadFromXmlAsync<HttpOrderDto>())?.Customer).ShouldBe("René €");
     }
-
-    [Theory]
-    [InlineData("utf-16", true, true)]
-    [InlineData("utf-16", false, false)]
-    [InlineData("utf-16le", false, true)]
-    [InlineData("utf-16be", true, false)]
+    [TestCase("utf-16",true,true)]
+    [TestCase("utf-16",false,false)]
+    [TestCase("utf-16le",false,true)]
+    [TestCase("utf-16be",true,false)]
     public async Task Split_bom_and_surrogate_reach_each_object_overload(string charset, bool bigEndian, bool bom)
     {
         var encoding = new UnicodeEncoding(bigEndian, bom, throwOnInvalidBytes: true);
@@ -54,18 +52,16 @@ public sealed class DecodedXmlTests
                 2 => await content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default),
                 _ => (HttpOrderDto?)await content.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default)
             };
-            Assert.Equal(Customer, model?.Customer);
-            Assert.Equal("17", model?.Id);
-            Assert.True(stream.Eof);
-            Assert.True(stream.Disposed);
+            (model?.Customer).ShouldBe(Customer);
+            (model?.Id).ShouldBe("17");
+            stream.Eof.ShouldBeTrue();
+            stream.Disposed.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", "Café", 997)]
-    [InlineData("windows-1252", "€ – Hôtel", 17)]
-    [InlineData("utf-16be", "漢字🏥", 4095)]
-    [InlineData("utf-16le", "漢字🏥", 8191)]
+    [TestCase("iso-8859-1","Café",997)]
+    [TestCase("windows-1252","€ – Hôtel",17)]
+    [TestCase("utf-16be","漢字🏥",4095)]
+    [TestCase("utf-16le","漢字🏥",8191)]
     public async Task Grow_decoded_text_without_truncation_or_stale_content(string charset, string label, int size)
     {
         var encoding = charset is "windows-1252"
@@ -78,17 +74,15 @@ public sealed class DecodedXmlTests
             var stream = new FragmentedStream(xml, size);
             using var content = Content(stream, charset);
             HttpOrderDto? result = await content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
-            Assert.Equal(customer, result?.Customer);
-            Assert.True(stream.Disposed);
+            (result?.Customer).ShouldBe(customer);
+            stream.Disposed.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("utf-16be", "utf-16be", "🏥ö")]
-    [InlineData("utf-16le", "utf-16", "🐱漢")]
-    [InlineData("iso-8859-1", "iso-8859-1", "Café")]
-    [InlineData("iso-8859-1", "L1", "Café")]
-    [InlineData("iso-8859-1", "utf-8", "Café")]
+    [TestCase("utf-16be","utf-16be","🏥ö")]
+    [TestCase("utf-16le","utf-16","🐱漢")]
+    [TestCase("iso-8859-1","iso-8859-1","Café")]
+    [TestCase("iso-8859-1","L1","Café")]
+    [TestCase("iso-8859-1","utf-8","Café")]
     public async Task Enumeration_honors_the_transport_and_reads_to_eof_on_completion(
         string charset, string declaration, string item)
     {
@@ -100,33 +94,29 @@ public sealed class DecodedXmlTests
         var stream = new FragmentedStream(encoding.GetBytes(prefix + expected + Suffix), 509);
         using var content = Content(stream, charset);
         await using var items = content.ReadFromXmlAsAsyncEnumerable<string>().GetAsyncEnumerator();
-        Assert.Equal(0, stream.ReadCount);
-        Assert.True(await items.MoveNextAsync());
-        Assert.False(stream.Eof);
-        Assert.False(stream.Disposed);
-        Assert.Equal(expected, items.Current);
-        Assert.True(await items.MoveNextAsync());
-        Assert.Equal("tail", items.Current);
-        Assert.False(await items.MoveNextAsync());
-        Assert.True(stream.Eof);
-        Assert.True(stream.Disposed);
+        stream.ReadCount.ShouldBe(0);
+        (await items.MoveNextAsync()).ShouldBeTrue();
+        stream.Eof.ShouldBeFalse();
+        stream.Disposed.ShouldBeFalse();
+        items.Current.ShouldBe(expected);
+        (await items.MoveNextAsync()).ShouldBeTrue();
+        items.Current.ShouldBe("tail");
+        (await items.MoveNextAsync()).ShouldBeFalse();
+        stream.Eof.ShouldBeTrue();
+        stream.Disposed.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("utf-16le")]
-    [InlineData("utf-16be")]
+    [TestCase("utf-16le")]
+    [TestCase("utf-16be")]
     public async Task Explicit_endian_utf16_transport_charset_rejects_conflicting_utf8_bom(string charset)
     {
         byte[] utf8WithBom = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(Order("Alice"))];
         using var content = Content(new FragmentedStream(utf8WithBom, 2), charset);
-        await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
     }
-
-    [Theory]
-    [InlineData("utf-16", true)]
-    [InlineData("utf-16le", false)]
-    [InlineData("utf-16be", false)]
-    [InlineData("us-ascii", false)]
+    [TestCase("utf-16",true)]
+    [TestCase("utf-16le",false)]
+    [TestCase("utf-16be",false)]
+    [TestCase("us-ascii",false)]
     public async Task Strict_decoder_failure_in_a_later_block_is_reported_after_an_early_item(string charset, bool bom)
     {
         Encoding encoding = Encoding.GetEncoding(charset);
@@ -142,22 +132,20 @@ public sealed class DecodedXmlTests
         var stream = new FragmentedStream([.. prefix, .. body, .. tail], 1);
         using var content = Content(stream, charset);
         await using var items = content.ReadFromXmlAsAsyncEnumerable<int>().GetAsyncEnumerator();
-        Assert.True(await items.MoveNextAsync());
-        Assert.Equal(1, items.Current);
-        Assert.False(stream.Eof);
-        await Assert.ThrowsAsync<DecoderFallbackException>(async () =>
+        (await items.MoveNextAsync()).ShouldBeTrue();
+        items.Current.ShouldBe(1);
+        stream.Eof.ShouldBeFalse();
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<DecoderFallbackException>(async () =>
         {
-            while (await items.MoveNextAsync()) Assert.Equal(2, items.Current);
+            while (await items.MoveNextAsync()) items.Current.ShouldBe(2);
         });
-        Assert.Equal(charset is not "us-ascii", stream.Eof);
-        Assert.True(stream.Disposed);
+        stream.Eof.ShouldBe(charset is not "us-ascii");
+        stream.Disposed.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("utf-16", 8191, 16384)]
-    [InlineData("utf-16le", 8192, 4095)]
-    [InlineData("utf-16be", 8193, 997)]
-    [InlineData("us-ascii", 16385, 997)]
+    [TestCase("utf-16",8191,16384)]
+    [TestCase("utf-16le",8192,4095)]
+    [TestCase("utf-16be",8193,997)]
+    [TestCase("us-ascii",16385,997)]
     public async Task Decoder_error_position_counts_bytes_after_the_preamble(string charset, int count, int chunk)
     {
         Encoding encoding = Encoding.GetEncoding(charset, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
@@ -171,19 +159,17 @@ public sealed class DecodedXmlTests
         // Keep the prefix well-formed until the invalid sequence.
         string prefix = Order("ok").PadRight(count);
         byte[] payload = [.. encoding.GetBytes(prefix), .. tail];
-        var expected = Assert.Throws<DecoderFallbackException>(() => encoding.GetString(payload));
+        var expected = ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() => encoding.GetString(payload));
         var stream = new FragmentedStream([.. preamble, .. payload], chunk);
         using var content = Content(stream, charset);
-        var actual = await Assert.ThrowsAsync<DecoderFallbackException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
-        Assert.Equal(expected.Index, actual.Index);
-        Assert.Equal(expected.BytesUnknown, actual.BytesUnknown);
-        Assert.Equal(charset is not "us-ascii", stream.Eof);
-        Assert.True(stream.Disposed);
+        var actual = await ShouldlyTestExtensions.ShouldThrowExactAsync<DecoderFallbackException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+        actual.Index.ShouldBe(expected.Index);
+        actual.BytesUnknown.ShouldBe(expected.BytesUnknown);
+        stream.Eof.ShouldBe(charset is not "us-ascii");
+        stream.Disposed.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Xml_quota_errors_still_dispose_the_source(bool enumerate)
     {
         var options = new XmlSerializerOptions { MaxCharactersInDocument = 31 };
@@ -193,46 +179,44 @@ public sealed class DecodedXmlTests
         if (enumerate)
         {
             await using var items = content.ReadFromXmlAsAsyncEnumerable<string>(options).GetAsyncEnumerator();
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await items.MoveNextAsync());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await items.MoveNextAsync());
         }
         else
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>(options));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>(options));
         }
-        Assert.True(stream.Disposed);
+        stream.Disposed.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Opposite_endian_bom_is_rejected_even_when_fragmented()
     {
         var stream = new FragmentedStream([0xFE, 0xFF, 0x00, 0x3C], 1);
         using var content = Content(stream, "utf-16le");
         await using var items = content.ReadFromXmlAsAsyncEnumerable<int>().GetAsyncEnumerator();
-        var error = await Assert.ThrowsAsync<XmlProcessingException>(async () => await items.MoveNextAsync());
-        Assert.Contains("BOM conflicts", error.Message, StringComparison.Ordinal);
-        Assert.False(stream.Eof);
-        Assert.True(stream.Disposed);
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await items.MoveNextAsync());
+        error.Message.ShouldContain("BOM conflicts",Case.Sensitive);
+        stream.Eof.ShouldBeFalse();
+        stream.Disposed.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task First_failure_wins_without_draining_an_invalid_transport()
     {
         var failure = new IOException("synthetic read failure");
         var stream = new FragmentedStream([0xFF, 0x30, 0x31, 0x32], 2) { Failure = failure };
         using var content = Content(stream, "us-ascii");
-        var error = await Assert.ThrowsAsync<DecoderFallbackException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
-        Assert.Equal(0, error.Index);
-        Assert.False(stream.Eof);
-        Assert.True(stream.Disposed);
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<DecoderFallbackException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+        error.Index.ShouldBe(0);
+        stream.Eof.ShouldBeFalse();
+        stream.Disposed.ShouldBeTrue();
         var valid = new FragmentedStream(Encoding.ASCII.GetBytes(Order("ok")), 2) { Failure = failure };
         using var later = Content(valid, "us-ascii");
-        Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => later.ReadFromXmlAsync<HttpOrderDto>()));
-        Assert.True(valid.Disposed);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => later.ReadFromXmlAsync<HttpOrderDto>())).ShouldBeSameAs(failure);
+        valid.Disposed.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Cancellation_while_suspended_is_honored_from_either_token(bool cancelEnumeration)
     {
         using var method = new CancellationTokenSource();
@@ -244,16 +228,14 @@ public sealed class DecodedXmlTests
         using var content = Content(stream, "utf-16le");
         await using var items = content.ReadFromXmlAsAsyncEnumerable<int>(cancellationToken: method.Token)
             .GetAsyncEnumerator(enumeration.Token);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await items.MoveNextAsync());
-        Assert.False(stream.Eof);
-        Assert.True(stream.Disposed);
+        await Should.ThrowAsync<OperationCanceledException>(async () => await items.MoveNextAsync());
+        stream.Eof.ShouldBeFalse();
+        stream.Disposed.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("utf-8", true)]
-    [InlineData("utf-8", false)]
-    [InlineData("iso-8859-1", true)]
-    [InlineData("iso-8859-1", false)]
+    [TestCase("utf-8",true)]
+    [TestCase("utf-8",false)]
+    [TestCase("iso-8859-1",true)]
+    [TestCase("iso-8859-1",false)]
     public async Task Either_token_can_cancel_after_the_first_item(string charset, bool cancelEnumeration)
     {
         using var method = new CancellationTokenSource();
@@ -262,34 +244,32 @@ public sealed class DecodedXmlTests
         using var content = Content(stream, charset);
         await using var items = content.ReadFromXmlAsAsyncEnumerable<int>(cancellationToken: method.Token)
             .GetAsyncEnumerator(enumeration.Token);
-        Assert.True(await items.MoveNextAsync());
-        Assert.Equal(1, items.Current);
+        (await items.MoveNextAsync()).ShouldBeTrue();
+        items.Current.ShouldBe(1);
         await (cancelEnumeration ? enumeration : method).CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await items.MoveNextAsync());
-        Assert.True(stream.Disposed);
+        await Should.ThrowAsync<OperationCanceledException>(async () => await items.MoveNextAsync());
+        stream.Disposed.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Early_disposal_releases_input_and_does_not_validate_remaining_xml()
     {
         var stream = new FragmentedStream(Encoding.Latin1.GetBytes("<List><Item>1</Item><Item>broken</Item></List>"), 7);
         using var content = Content(stream, "iso-8859-1");
         await using (var items = content.ReadFromXmlAsAsyncEnumerable<int>().GetAsyncEnumerator())
         {
-            Assert.True(await items.MoveNextAsync());
-            Assert.False(stream.Eof);
-            Assert.Equal(1, items.Current);
+            (await items.MoveNextAsync()).ShouldBeTrue();
+            stream.Eof.ShouldBeFalse();
+            items.Current.ShouldBe(1);
         }
-        Assert.True(stream.Disposed);
+        stream.Disposed.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", 1201)]
-    [InlineData("windows-1252", 1200)]
-    [InlineData("cp1252", 65001)]
-    [InlineData("us-ascii", 65001)]
-    [InlineData("us-ascii", 1201)]
-    [InlineData("utf-16", 65001)]
+    [TestCase("iso-8859-1",1201)]
+    [TestCase("windows-1252",1200)]
+    [TestCase("cp1252",65001)]
+    [TestCase("us-ascii",65001)]
+    [TestCase("us-ascii",1201)]
+    [TestCase("utf-16",65001)]
     public async Task A_fragmented_transport_BOM_precedes_the_MIME_charset(string charset, int codePage)
     {
         var encoding = Encoding.GetEncoding(codePage);
@@ -308,27 +288,25 @@ public sealed class DecodedXmlTests
                 2 => await content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default),
                 _ => (HttpOrderDto?)await content.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default)
             };
-            Assert.Equal(Customer, order?.Customer);
-            Assert.True(source.Eof);
-            Assert.True(source.Disposed);
+            (order?.Customer).ShouldBe(Customer);
+            source.Eof.ShouldBeTrue();
+            source.Disposed.ShouldBeTrue();
         }
 
         var list = new FragmentedStream(Encode($"<List><Item>{Customer}</Item></List>"), 1);
         using var items = Content(list, charset);
         var values = new List<string?>();
         await foreach (var item in items.ReadFromXmlAsAsyncEnumerable<string>()) values.Add(item);
-        Assert.Equal(Customer, Assert.Single(values));
-        Assert.True(list.Eof);
-        Assert.True(list.Disposed);
+        values.ShouldHaveSingleItem().ShouldBe(Customer);
+        list.Eof.ShouldBeTrue();
+        list.Disposed.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("iso-8859-1")]
-    [InlineData("windows-1252")]
-    [InlineData("utf-16")]
-    [InlineData("utf-16le")]
-    [InlineData("utf-16be")]
-    [InlineData("us-ascii")]
+    [TestCase("iso-8859-1")]
+    [TestCase("windows-1252")]
+    [TestCase("utf-16")]
+    [TestCase("utf-16le")]
+    [TestCase("utf-16be")]
+    [TestCase("us-ascii")]
     public async Task First_item_precedes_most_of_an_unknown_length_body_and_early_disposal_stops_reads(string charset)
     {
         string value = charset is "windows-1252" ? "€" : "first";
@@ -340,25 +318,23 @@ public sealed class DecodedXmlTests
         int consumed;
         await using (var iterator = content.ReadFromXmlAsAsyncEnumerable<string>().GetAsyncEnumerator())
         {
-            Assert.True(await iterator.MoveNextAsync());
-            Assert.Equal(value, iterator.Current);
+            (await iterator.MoveNextAsync()).ShouldBeTrue();
+            iterator.Current.ShouldBe(value);
             consumed = source.BytesRead;
-            Assert.InRange(consumed, 1, 4096);
+            consumed.ShouldBeInRange(1,4096);
         }
-        Assert.True(source.Disposed);
-        Assert.Equal(consumed, source.BytesRead);
+        source.Disposed.ShouldBeTrue();
+        source.BytesRead.ShouldBe(consumed);
     }
-
-    [Theory]
-    [InlineData("windows-1252", "€–")]
-    [InlineData("Cp1252", "€–")]
-    [InlineData("iso-8859-1", "\u0080\u0096")]
+    [TestCase("windows-1252","€–")]
+    [TestCase("Cp1252","€–")]
+    [TestCase("iso-8859-1","\u0080\u0096")]
     public async Task Code_page_aliases_preserve_literal_windows_bytes_without_global_registration(string charset, string expected)
     {
         byte[] bytes = Encoding.Latin1.GetBytes(Order("\u0080\u0096"));
         var source = new FragmentedStream(bytes, 1);
         using var content = Content(source, charset);
-        Assert.Equal(expected, (await content.ReadFromXmlAsync<HttpOrderDto>())?.Customer);
+        ((await content.ReadFromXmlAsync<HttpOrderDto>())?.Customer).ShouldBe(expected);
         foreach (bool generated in new[] { true, false })
         foreach (bool asynchronous in new[] { true, false })
         {
@@ -368,15 +344,13 @@ public sealed class DecodedXmlTests
             using var wire = new MemoryStream();
             if (asynchronous) await output.CopyToAsync(wire);
             else output.CopyTo(wire, null, CancellationToken.None);
-            Assert.True(wire.ToArray().AsSpan().IndexOf(new byte[] { 0x80, 0x96 }) >= 0);
+            (wire.ToArray().AsSpan().IndexOf(new byte[] { 0x80, 0x96 }) >= 0).ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("us-ascii", "é")]
-    [InlineData("iso-8859-1", "€")]
-    [InlineData("windows-1252", "漢")]
-    [InlineData("cp1252", "🏥")]
+    [TestCase("us-ascii","é")]
+    [TestCase("iso-8859-1","€")]
+    [TestCase("windows-1252","漢")]
+    [TestCase("cp1252","🏥")]
     public async Task Unrepresentable_text_and_attributes_fail_strict_output(string charset, string value)
     {
         foreach (bool attribute in new[] { false, true })
@@ -387,29 +361,26 @@ public sealed class DecodedXmlTests
             var header = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
             using var output = generated ? XmlContent.Create(dto, HttpXmlTestContext.Default, header) : XmlContent.Create(dto, header);
             using var wire = new MemoryStream();
-            if (asynchronous) await Assert.ThrowsAsync<EncoderFallbackException>(() => output.CopyToAsync(wire));
-            else Assert.Throws<EncoderFallbackException>(() => output.CopyTo(wire, null, CancellationToken.None));
-            Assert.True(wire.CanWrite);
+            if (asynchronous) await ShouldlyTestExtensions.ShouldThrowExactAsync<EncoderFallbackException>(() => output.CopyToAsync(wire));
+            else ShouldlyTestExtensions.ShouldThrowExact<EncoderFallbackException>(() => output.CopyTo(wire, null, CancellationToken.None));
+            wire.CanWrite.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Transcoding_cannot_bypass_async_profile_or_declaration_validation()
     {
         using var disallowed = Content(new FragmentedStream(Encoding.Latin1.GetBytes(Order("ok")), 1), "latin1");
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() =>
             disallowed.ReadFromXmlAsync<HttpOrderDto>(new XmlSerializerOptions { AllowDtd = true }));
         using var invalid = Content(new FragmentedStream(Encoding.Latin1.GetBytes(
             "<?xml version='1.0' encoding='x space'?>" + Order("ok")), 1), "latin1");
-        await Assert.ThrowsAsync<XmlProcessingException>(() => invalid.ReadFromXmlAsync<HttpOrderDto>());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => invalid.ReadFromXmlAsync<HttpOrderDto>());
     }
-
-
-    [Theory]
-    [InlineData("latin1")]
-    [InlineData("windows-1252")]
-    [InlineData("utf-16le")]
-    [InlineData("utf-16be")]
+    [TestCase("latin1")]
+    [TestCase("windows-1252")]
+    [TestCase("utf-16le")]
+    [TestCase("utf-16be")]
     public async Task Explicit_UTF8_cannot_be_reinterpreted_by_BOMless_XML_streams(string declaration)
     {
         bool utf16 = declaration.StartsWith("utf-16", StringComparison.Ordinal);
@@ -429,31 +400,31 @@ public sealed class DecodedXmlTests
 
             // Without a MIME label the XML profile is authoritative.
             using var unlabelled = Input(null, codec.GetBytes(order));
-            Assert.Equal("Café", (await unlabelled.ReadFromXmlAsync<HttpOrderDto>(options))?.Customer);
+            ((await unlabelled.ReadFromXmlAsync<HttpOrderDto>(options))?.Customer).ShouldBe("Café");
 
             using var wrong = Input("UTF-8", codec.GetBytes(order));
-            await Assert.ThrowsAsync<XmlProcessingException>(() => wrong.ReadFromXmlAsync<HttpOrderDto>(context));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => wrong.ReadFromXmlAsync<HttpOrderDto>(context));
             using var alternate = Input("utf8", codec.GetBytes(order));
-            await Assert.ThrowsAsync<XmlProcessingException>(() => alternate.ReadFromXmlAsync(typeof(HttpOrderDto), options));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => alternate.ReadFromXmlAsync(typeof(HttpOrderDto), options));
             if (!utf16)
             {
                 // Valid UTF-8 must never silently turn Café into mojibake.
                 using var conflict = Input("utf-8", Encoding.UTF8.GetBytes(order));
-                await Assert.ThrowsAsync<XmlProcessingException>(() => conflict.ReadFromXmlAsync<HttpOrderDto>(options));
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => conflict.ReadFromXmlAsync<HttpOrderDto>(options));
             }
 
             using var scalar = Input("utf-8", codec.GetBytes(prefix + "<String>Café</String>"));
-            await Assert.ThrowsAsync<XmlProcessingException>(() => scalar.ReadFromXmlAsync<string>(options));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => scalar.ReadFromXmlAsync<string>(options));
             using var list = Input("utf8", codec.GetBytes(prefix + "<List><Item>Café</Item></List>"));
             await using var items = list.ReadFromXmlAsAsyncEnumerable<string>(options).GetAsyncEnumerator();
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await items.MoveNextAsync());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await items.MoveNextAsync());
 
             using var matching = Input("utf-8", Encoding.UTF8.GetBytes("<?xml version='1.0' encoding='UTF-8'?>" + Order("Café")));
-            Assert.Equal("Café", (await matching.ReadFromXmlAsync<HttpOrderDto>(context))?.Customer);
+            ((await matching.ReadFromXmlAsync<HttpOrderDto>(context))?.Customer).ShouldBe("Café");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Concurrent_explicit_UTF8_reads_do_not_share_content_and_preserve_a_UTF16_BOM()
     {
         await Task.WhenAll(Enumerable.Range(0, 32).Select(async index =>
@@ -464,8 +435,8 @@ public sealed class DecodedXmlTests
                 [.. Encoding.BigEndianUnicode.GetPreamble(), .. Encoding.BigEndianUnicode.GetBytes(xml)];
             var source = new FragmentedStream(wire, 1);
             using var content = Content(source, "utf-8");
-            Assert.Equal(text, (await content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default))?.Customer);
-            Assert.True(source.Disposed);
+            ((await content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default))?.Customer).ShouldBe(text);
+            source.Disposed.ShouldBeTrue();
         }));
     }
 

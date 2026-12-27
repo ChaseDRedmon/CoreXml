@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace CoreXml.Localization;
 
 /// <summary>Categorizes fail-closed security rejections raised by <see cref="ResxSafeReader"/> and <see cref="ResxSafeWriter"/>.</summary>
@@ -117,9 +115,7 @@ internal static class LocalizationPathContainment
             requireExists: false);
         if (!rootResult.IsValid)
         {
-            diagnostic = string.Create(
-                CultureInfo.InvariantCulture,
-                $"ResXFileRef repository root failed confinement validation ({rootResult.Status}).");
+            diagnostic = $"ResXFileRef repository root failed confinement validation ({rootResult.Status}).";
             normalizedRelative = null;
             return false;
         }
@@ -142,9 +138,7 @@ internal static class LocalizationPathContainment
                 XmlPathConfinementStatus.SymlinkDetected or
                 XmlPathConfinementStatus.ReparsePointDetected or
                 XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded or
-                XmlPathConfinementStatus.AccessDenied => string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"ResXFileRef path '{path}' traverses a symlink or reparse point at '{resolved.OffendingSegment ?? string.Empty}'."),
+                XmlPathConfinementStatus.AccessDenied => $"ResXFileRef path '{path}' traverses a symlink or reparse point at '{resolved.OffendingSegment ?? string.Empty}'.",
                 XmlPathConfinementStatus.EscapesRoot => $"ResXFileRef path '{path}' escapes repository root.",
                 _ => $"ResXFileRef path '{path}' failed containment validation ({resolved.Status}).",
             };

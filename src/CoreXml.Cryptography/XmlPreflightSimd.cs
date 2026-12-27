@@ -115,7 +115,7 @@ internal static class XmlPreflightSimd
         }
 
         CountCharsAndCanonicalTextTailScalar(validUtf8, ref utf16Delta, ref extraBytes);
-        canonicalBytes = (long)len + extraBytes;
+        canonicalBytes = len + extraBytes;
         return len + utf16Delta;
     }
 
@@ -247,7 +247,7 @@ internal static class XmlPreflightSimd
         }
 
         CountCharsAndCanonicalAttrTailScalar(validUtf8, ref utf16Delta, ref extraBytes);
-        canonicalBytes = (long)len + extraBytes;
+        canonicalBytes = len + extraBytes;
         return len + utf16Delta;
     }
 

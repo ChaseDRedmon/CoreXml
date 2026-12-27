@@ -1,12 +1,12 @@
 using System.Text;
-using CoreXml.Packaging.Zip;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Packaging.Zip.Tests;
 
 public sealed class Crc32Tests
 {
-    [Fact]
+    [Test]
     public void KnownIeee8023Vectors_MatchAllPaths()
     {
         (byte[] Data, uint Expected)[] vectors =
@@ -22,14 +22,14 @@ public sealed class Crc32Tests
 
         foreach ((byte[] data, uint expected) in vectors)
         {
-            Assert.Equal(expected, Crc32Helper.UpdateScalar(0, data));
-            Assert.Equal(expected, Crc32Helper.UpdateSlicingBy8(0, data));
-            Assert.Equal(expected, Crc32Helper.Update(0, data));
-            Assert.Equal(expected, Crc32Helper.Compute(data));
+            Crc32Helper.UpdateScalar(0, data).ShouldBe(expected);
+            Crc32Helper.UpdateSlicingBy8(0, data).ShouldBe(expected);
+            Crc32Helper.Update(0, data).ShouldBe(expected);
+            Crc32Helper.Compute(data).ShouldBe(expected);
         }
     }
 
-    [Fact]
+    [Test]
     public void Scalar_SlicingBy8_And_Accelerated_MatchAcrossLengthsAndAlignments()
     {
         var rng = new Random(0x5A1B_C320);
@@ -54,7 +54,7 @@ public sealed class Crc32Tests
         }
     }
 
-    [Fact]
+    [Test]
     public void IncrementalChunking_MatchesOneShot()
     {
         var rng = new Random(12345);
@@ -62,7 +62,7 @@ public sealed class Crc32Tests
         rng.NextBytes(data);
 
         uint expected = Crc32Helper.UpdateScalar(0, data);
-        Assert.Equal(expected, Crc32Helper.Update(0, data));
+        Crc32Helper.Update(0, data).ShouldBe(expected);
 
         int[] chunkSizes = [1, 3, 7, 8, 13, 16, 63, 64, 65, 257, 1024];
         foreach (int chunkSize in chunkSizes)
@@ -79,13 +79,13 @@ public sealed class Crc32Tests
                 crcScalar = Crc32Helper.UpdateScalar(crcScalar, slice);
             }
 
-            Assert.Equal(expected, crcScalar);
-            Assert.Equal(expected, crcSlice);
-            Assert.Equal(expected, crcAccel);
+            crcScalar.ShouldBe(expected);
+            crcSlice.ShouldBe(expected);
+            crcAccel.ShouldBe(expected);
         }
     }
 
-    [Fact]
+    [Test]
     public void LargeBuffer_64KiBAndOddTail_MatchesScalar()
     {
         var rng = new Random(99);
@@ -93,19 +93,19 @@ public sealed class Crc32Tests
         rng.NextBytes(data);
 
         uint expected = Crc32Helper.UpdateScalar(0x12345678u, data);
-        Assert.Equal(expected, Crc32Helper.UpdateSlicingBy8(0x12345678u, data));
-        Assert.Equal(expected, Crc32Helper.Update(0x12345678u, data));
+        Crc32Helper.UpdateSlicingBy8(0x12345678u, data).ShouldBe(expected);
+        Crc32Helper.Update(0x12345678u, data).ShouldBe(expected);
     }
 
     private static void VerifySlice(ReadOnlySpan<byte> slice)
     {
         uint expected0 = Crc32Helper.UpdateScalar(0u, slice);
-        Assert.Equal(expected0, Crc32Helper.UpdateSlicingBy8(0u, slice));
-        Assert.Equal(expected0, Crc32Helper.Update(0u, slice));
+        Crc32Helper.UpdateSlicingBy8(0u, slice).ShouldBe(expected0);
+        Crc32Helper.Update(0u, slice).ShouldBe(expected0);
 
         const uint seed = 0xDEADBEEFu;
         uint expectedSeed = Crc32Helper.UpdateScalar(seed, slice);
-        Assert.Equal(expectedSeed, Crc32Helper.UpdateSlicingBy8(seed, slice));
-        Assert.Equal(expectedSeed, Crc32Helper.Update(seed, slice));
+        Crc32Helper.UpdateSlicingBy8(seed, slice).ShouldBe(expectedSeed);
+        Crc32Helper.Update(seed, slice).ShouldBe(expectedSeed);
     }
 }

@@ -622,7 +622,7 @@ public sealed class OnixFeedReader : IDisposable
                 "ONIX <ProductIdentifier> is missing a non-empty <IDValue> element.");
         }
 
-        ids ??= new List<OnixProductIdentifier>(2);
+        ids ??= [with(2)];
         if (ids.Count < _options.MaxItemsPerProduct)
             ids.Add(new OnixProductIdentifier(idType, idValue));
     }
@@ -742,7 +742,7 @@ public sealed class OnixFeedReader : IDisposable
                 "ONIX <ProductFormFeature> is missing a non-empty <ProductFormFeatureType> element.");
         }
 
-        features ??= new List<OnixProductFormFeature>(4);
+        features ??= [with(4)];
         if (features.Count < _options.MaxItemsPerProduct)
             features.Add(new OnixProductFormFeature(fType, fVal, fDesc));
     }
@@ -845,12 +845,12 @@ public sealed class OnixFeedReader : IDisposable
                 continue;
 
             string code = f.FeatureValue ?? string.Empty;
-            codes ??= new List<string>(4);
+            codes ??= [with(4)];
             codes.Add(code);
 
             if (!s_knownList196Codes.Contains(code))
             {
-                issues ??= new List<string>(2);
+                issues ??= [with(2)];
                 issues.Add($"Unknown ONIX Codelist 196 code '{code}'.");
             }
 
@@ -879,12 +879,12 @@ public sealed class OnixFeedReader : IDisposable
 
         if (inaccessible)
         {
-            issues ??= new List<string>(2);
+            issues ??= [with(2)];
             issues.Add("Product is marked inaccessible (Codelist 196 code '09').");
         }
         else if (!hasConformance)
         {
-            issues ??= new List<string>(2);
+            issues ??= [with(2)];
             issues.Add("Missing Codelist 196 accessibility conformance code (e.g., '02', '03', '04', '75'-'77', '80'-'82').");
         }
 

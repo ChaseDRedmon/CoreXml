@@ -1,5 +1,4 @@
 using System.Collections.Frozen;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using CoreXml.Trivia;
 
@@ -348,7 +347,7 @@ public static class ResxSafeReader
                 ResxSecurityFailureKind.InvalidHeader,
                 name,
                 value,
-                string.Create(CultureInfo.InvariantCulture, $"Unsupported .resx resmimetype '{value}'. Expected '{ResxMimeType}'."));
+                $"Unsupported .resx resmimetype '{value}'. Expected '{ResxMimeType}'.");
         }
     }
 

@@ -194,8 +194,7 @@ internal static class WsSecurityXmlHelpers
         XmlPooledBufferWriter? overflowText = null;
         StackBuffer512<byte> stackBytesStorage = default;
         Span<byte> stackBytes = stackBytesStorage.AsSpan();
-        byte[]? rentedBytes = null;
-        ReadOnlySpan<byte> tsSpan = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
+        ReadOnlySpan<byte> tsSpan = CopySelectionUtf8(selection, stackBytes, out byte[]? rentedBytes);
         try
         {
             var reader = new Utf8XmlReader(tsSpan, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -443,8 +442,7 @@ internal static class WsSecurityXmlHelpers
         char[]? rentedChars = null;
         StackBuffer512<byte> stackBytesStorage = default;
         Span<byte> stackBytes = stackBytesStorage.AsSpan();
-        byte[]? rentedBytes = null;
-        ReadOnlySpan<byte> bytes = CopySelectionUtf8(selection, stackBytes, out rentedBytes);
+        ReadOnlySpan<byte> bytes = CopySelectionUtf8(selection, stackBytes, out byte[]? rentedBytes);
         try
         {
             var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions

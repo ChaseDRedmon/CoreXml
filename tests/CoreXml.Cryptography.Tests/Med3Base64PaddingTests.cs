@@ -1,15 +1,14 @@
-using System.Security.Cryptography;
 using System.Text;
-using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
 public sealed class Med3Base64PaddingTests
 {
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AAB=")]
+    [TestCase("AB==")]
+    [TestCase("AAB=")]
     public void Issue1315_XmlSecurityPreflight_RejectsNonCanonicalBase64PaddingInSignatureAndCert(string badB64)
     {
         string xml = $"""
@@ -32,20 +31,18 @@ public sealed class Med3Base64PaddingTests
             </Root>
             """;
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(Encoding.UTF8.GetBytes(xml), XmlTargetSelector.WholeDocument));
-        Assert.Equal("CXML_SEC_INVALID_BASE64", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_SEC_INVALID_BASE64");
     }
-
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AAB=")]
+    [TestCase("AB==")]
+    [TestCase("AAB=")]
     public void Issue1315_XmlKeyInfoMatcher_DecodeBoundedBase64_AndParseKeyInfo_RejectNonCanonicalPadding(string badB64)
     {
         int total = 0;
-        XmlSecurityException boundedEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException boundedEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlKeyInfoMatcher.DecodeBoundedBase64(badB64, ref total, 1024));
-        Assert.Equal("CXML_SEC_INVALID_BASE64", boundedEx.FailureCode);
+        boundedEx.FailureCode.ShouldBe("CXML_SEC_INVALID_BASE64");
 
         string keyInfoXml = $"""
             <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
@@ -54,14 +51,12 @@ public sealed class Med3Base64PaddingTests
               </ds:X509Data>
             </ds:KeyInfo>
             """;
-        XmlSecurityException parseEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException parseEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlKeyInfoMatcher.ParseKeyInfo(Encoding.UTF8.GetBytes(keyInfoXml), XmlSecurityLimits.Default));
-        Assert.Equal("CXML_SEC_INVALID_BASE64", parseEx.FailureCode);
+        parseEx.FailureCode.ShouldBe("CXML_SEC_INVALID_BASE64");
     }
-
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AAB=")]
+    [TestCase("AB==")]
+    [TestCase("AAB=")]
     public void Issue1315_XmlEncryption_ParseDetachedEncryptedDataDescriptors_RejectsNonCanonicalPadding(string badB64)
     {
         string soap = $"""
@@ -100,23 +95,23 @@ public sealed class Med3Base64PaddingTests
             Encoding.UTF8.GetBytes(validSoap),
             securityPath,
             new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 });
-        Assert.Single(ok);
+        ok.ShouldHaveSingleItem();
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.ParseDetachedEncryptedDataDescriptors(
                 Encoding.UTF8.GetBytes(soap),
                 securityPath,
                 new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 }));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
-        Assert.Equal("CXML_SEC_DECRYPTION_FAILED", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
+        ex.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
     }
 
-    [Fact]
+    [Test]
     public void Issue1315_XmlKeyInfoMatcher_DecodeBoundedBase64_AcceptsCanonicalPadding()
     {
         int total = 0;
-        Assert.Equal(new byte[] { 0x00 }, XmlKeyInfoMatcher.DecodeBoundedBase64("AA==", ref total, 1024));
-        Assert.Equal(new byte[] { 0x00, 0x00 }, XmlKeyInfoMatcher.DecodeBoundedBase64("AAA=", ref total, 1024));
-        Assert.Equal(3, total);
+        XmlKeyInfoMatcher.DecodeBoundedBase64("AA==", ref total, 1024).ShouldBe(new byte[] { 0x00 });
+        XmlKeyInfoMatcher.DecodeBoundedBase64("AAA=", ref total, 1024).ShouldBe(new byte[] { 0x00, 0x00 });
+        total.ShouldBe(3);
     }
 }

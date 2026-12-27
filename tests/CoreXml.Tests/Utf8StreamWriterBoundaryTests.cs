@@ -1,6 +1,6 @@
-using System.IO;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,16 +18,14 @@ public sealed class Utf8StreamWriterBoundaryTests
     // <é plus /> = 1+2+2; the retained attribute adds 48 = 53.
     private const int PendingBytes = 53;
     private const string EmptyTagWire = "<é" + AttributeWire + "/>";
-
-    [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, false)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(true, true, true)]
+    [TestCase(false,false,false)]
+    [TestCase(false,false,true)]
+    [TestCase(false,true,false)]
+    [TestCase(false,true,true)]
+    [TestCase(true,false,false)]
+    [TestCase(true,false,true)]
+    [TestCase(true,true,false)]
+    [TestCase(true,true,true)]
     public async Task Ordinary_operation_exact_fit_or_one_byte_short(
         bool attribute, bool documentQuota, bool oneByteShort)
     {
@@ -37,7 +35,7 @@ public sealed class Utf8StreamWriterBoundaryTests
         var writer = Writer(stream, documentQuota ? 128 : limit,
             documentQuota ? 2 + limit : 4096);
         await writer.StartElementAsync("r");
-        Assert.Equal("<r"u8.ToArray(), stream.ToArray());
+        stream.ToArray().ShouldBe("<r"u8.ToArray());
 
         Task Operation() => attribute
             ? writer.AttributeAsync("a", Value).AsTask()
@@ -46,26 +44,24 @@ public sealed class Utf8StreamWriterBoundaryTests
         if (oneByteShort)
         {
             if (documentQuota)
-                await Assert.ThrowsAsync<XmlProcessingException>(Operation);
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(Operation);
             else
-                await Assert.ThrowsAsync<InvalidOperationException>(Operation);
-            Assert.Equal("<r"u8.ToArray(), stream.ToArray());
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(Operation);
+            stream.ToArray().ShouldBe("<r"u8.ToArray());
         }
         else
         {
             await Operation();
             byte[] expected = System.Text.Encoding.UTF8.GetBytes("<r" + (attribute ? AttributeWire : TextWire));
-            Assert.Equal(2 + cost, expected.Length);
-            Assert.Equal(expected, stream.ToArray());
-            Assert.Equal((long)expected.Length, writer.BytesWritten);
+            expected.Length.ShouldBe(2 + cost);
+            stream.ToArray().ShouldBe(expected);
+            writer.BytesWritten.ShouldBe((long)expected.Length);
         }
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task Retained_namespace_tag_exact_fit_or_one_byte_short(
         bool documentQuota, bool oneByteShort)
     {
@@ -76,33 +72,31 @@ public sealed class Utf8StreamWriterBoundaryTests
         await writer.StartElementAsync("r");
         await writer.TextAsync("");
         await writer.StartElementAsync("é");
-        Assert.Equal("<r>"u8.ToArray(), stream.ToArray());
-        Assert.Equal(3L, writer.BytesWritten); // Retained bytes are not emitted bytes.
+        stream.ToArray().ShouldBe("<r>"u8.ToArray());
+        writer.BytesWritten.ShouldBe(3L); // Retained bytes are not emitted bytes.
 
         if (oneByteShort)
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(() => writer.AttributeAsync("a", Value).AsTask());
-            Assert.Equal("<r>"u8.ToArray(), stream.ToArray());
-            Assert.Equal(3L, writer.BytesWritten);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => writer.AttributeAsync("a", Value).AsTask());
+            stream.ToArray().ShouldBe("<r>"u8.ToArray());
+            writer.BytesWritten.ShouldBe(3L);
         }
         else
         {
             await writer.AttributeAsync("a", Value);
-            Assert.Equal("<r>"u8.ToArray(), stream.ToArray());
-            Assert.Equal(3L, writer.BytesWritten);
+            stream.ToArray().ShouldBe("<r>"u8.ToArray());
+            writer.BytesWritten.ShouldBe(3L);
             await writer.EndElementAsync();
             byte[] expected = System.Text.Encoding.UTF8.GetBytes("<r>" + EmptyTagWire);
-            Assert.Equal(3 + PendingBytes, expected.Length);
-            Assert.Equal(expected, stream.ToArray());
-            Assert.Equal((long)expected.Length, writer.BytesWritten);
+            expected.Length.ShouldBe(3 + PendingBytes);
+            stream.ToArray().ShouldBe(expected);
+            writer.BytesWritten.ShouldBe((long)expected.Length);
         }
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task Pending_tag_and_next_operation_share_stage_and_document_remaining(
         bool documentQuota, bool oneByteShort)
     {
@@ -117,24 +111,24 @@ public sealed class Utf8StreamWriterBoundaryTests
         await writer.TextAsync("");
         await writer.StartElementAsync("é");
         await writer.AttributeAsync("a", Value);
-        Assert.Equal("<r>"u8.ToArray(), stream.ToArray());
-        Assert.Equal(3L, writer.BytesWritten);
+        stream.ToArray().ShouldBe("<r>"u8.ToArray());
+        writer.BytesWritten.ShouldBe(3L);
 
         if (oneByteShort)
         {
             if (documentQuota)
-                await Assert.ThrowsAsync<XmlProcessingException>(() => writer.TextAsync("é").AsTask());
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => writer.TextAsync("é").AsTask());
             else
-                await Assert.ThrowsAsync<InvalidOperationException>(() => writer.TextAsync("é").AsTask());
-            Assert.Equal("<r>"u8.ToArray(), stream.ToArray());
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.TextAsync("é").AsTask());
+            stream.ToArray().ShouldBe("<r>"u8.ToArray());
         }
         else
         {
             await writer.TextAsync("é");
             byte[] expected = System.Text.Encoding.UTF8.GetBytes("<r><é" + AttributeWire + ">é");
-            Assert.Equal(3 + combinedBytes, expected.Length);
-            Assert.Equal(expected, stream.ToArray());
-            Assert.Equal((long)expected.Length, writer.BytesWritten);
+            expected.Length.ShouldBe(3 + combinedBytes);
+            stream.ToArray().ShouldBe(expected);
+            writer.BytesWritten.ShouldBe((long)expected.Length);
         }
     }
 

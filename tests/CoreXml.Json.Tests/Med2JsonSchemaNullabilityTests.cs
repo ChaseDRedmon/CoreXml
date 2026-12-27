@@ -1,20 +1,18 @@
 using System.Text.Json;
-using CoreXml;
-using CoreXml.Json;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Json.Tests;
 
 public sealed class Med2JsonSchemaNullabilityTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
-
-    [Theory]
-    [InlineData("context")]
-    [InlineData("reflection")]
-    [InlineData("metadata")]
+    [TestCase("context")]
+    [TestCase("reflection")]
+    [TestCase("metadata")]
     public void NonNullable_reference_scalar_collection_and_nested_object_reject_null_in_both_directions(string path)
     {
         XmlJsonTranscoder map = path switch
@@ -35,7 +33,7 @@ public sealed class Med2JsonSchemaNullabilityTests
             $"<Med2NullabilityRecord xmlns:xsi='{Xsi}'><Child xsi:nil='true'/></Med2NullabilityRecord>",
         ];
         foreach (string xml in rejectedXml)
-            Assert.Throws<InvalidDataException>(() => Wire.ToJson(map, xml));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(map, xml));
 
         string[] rejectedJson =
         [
@@ -45,7 +43,7 @@ public sealed class Med2JsonSchemaNullabilityTests
             """{"Med2NullabilityRecord":{"Child":null}}""",
         ];
         foreach (string json in rejectedJson)
-            Assert.Throws<InvalidDataException>(() => Wire.ToXml(map, json));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(map, json));
 
         // Explicitly nullable reference members still allow xsi:nil="true" and JSON null.
         string validXml =
@@ -62,18 +60,16 @@ public sealed class Med2JsonSchemaNullabilityTests
         using (var doc = JsonDocument.Parse(roundTrippedJson))
         {
             JsonElement root = doc.RootElement.GetProperty("Med2NullabilityRecord");
-            Assert.Equal("ok", root.GetProperty("RequiredName").GetString());
-            Assert.Equal(JsonValueKind.Null, root.GetProperty("OptionalName").ValueKind);
-            Assert.Equal(JsonValueKind.Null, root.GetProperty("OptionalItems").ValueKind);
-            Assert.Equal(JsonValueKind.Null, root.GetProperty("OptionalChild").ValueKind);
+            root.GetProperty("RequiredName").GetString().ShouldBe("ok");
+            root.GetProperty("OptionalName").ValueKind.ShouldBe(JsonValueKind.Null);
+            root.GetProperty("OptionalItems").ValueKind.ShouldBe(JsonValueKind.Null);
+            root.GetProperty("OptionalChild").ValueKind.ShouldBe(JsonValueKind.Null);
         }
         string roundTrippedXml = Wire.ToXml(map, roundTrippedJson);
-        Assert.Equal(roundTrippedJson, Wire.ToJson(map, roundTrippedXml));
+        Wire.ToJson(map, roundTrippedXml).ShouldBe(roundTrippedJson);
     }
-
-    [Theory]
-    [InlineData("context")]
-    [InlineData("reflection")]
+    [TestCase("context")]
+    [TestCase("reflection")]
     public void Closed_generic_inheritance_and_generic_type_enforce_nullability_in_schema(string path)
     {
         bool useContext = string.Equals(path, "context", StringComparison.Ordinal);
@@ -88,24 +84,24 @@ public sealed class Med2JsonSchemaNullabilityTests
             : XmlJsonTranscoder.FromOptions<Med2JsonGenericBase<string>>(new XmlSerializerOptions());
 
         // Med2JsonStringBox : Med2JsonGenericBase<string> -> both Value and Label are non-nullable.
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(stringBoxMap, $"<Med2JsonStringBox xmlns:xsi='{Xsi}'><Value xsi:nil='true'/></Med2JsonStringBox>"));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(stringBoxMap, """{"Med2JsonStringBox":{"Value":null}}"""));
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(stringBoxMap, $"<Med2JsonStringBox xmlns:xsi='{Xsi}'><Label xsi:nil='true'/></Med2JsonStringBox>"));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(stringBoxMap, """{"Med2JsonStringBox":{"Label":null}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(stringBoxMap, $"<Med2JsonStringBox xmlns:xsi='{Xsi}'><Value xsi:nil='true'/></Med2JsonStringBox>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(stringBoxMap, """{"Med2JsonStringBox":{"Value":null}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(stringBoxMap, $"<Med2JsonStringBox xmlns:xsi='{Xsi}'><Label xsi:nil='true'/></Med2JsonStringBox>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(stringBoxMap, """{"Med2JsonStringBox":{"Label":null}}"""));
 
         // Med2JsonNullableStringBox : Med2JsonGenericBase<string?> -> Value is nullable, Label is non-nullable.
         string nullableJson = Wire.ToJson(nullableStringBoxMap, $"<Med2JsonNullableStringBox xmlns:xsi='{Xsi}'><Value xsi:nil='true'/><Label>ok</Label></Med2JsonNullableStringBox>");
-        Assert.Equal("""{"Med2JsonNullableStringBox":{"Value":null,"Label":"ok"}}""", nullableJson);
-        Assert.Equal(nullableJson, Wire.ToJson(nullableStringBoxMap, Wire.ToXml(nullableStringBoxMap, nullableJson)));
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(nullableStringBoxMap, $"<Med2JsonNullableStringBox xmlns:xsi='{Xsi}'><Label xsi:nil='true'/></Med2JsonNullableStringBox>"));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(nullableStringBoxMap, """{"Med2JsonNullableStringBox":{"Label":null}}"""));
+        nullableJson.ShouldBe("""{"Med2JsonNullableStringBox":{"Value":null,"Label":"ok"}}""");
+        Wire.ToJson(nullableStringBoxMap, Wire.ToXml(nullableStringBoxMap, nullableJson)).ShouldBe(nullableJson);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(nullableStringBoxMap, $"<Med2JsonNullableStringBox xmlns:xsi='{Xsi}'><Label xsi:nil='true'/></Med2JsonNullableStringBox>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(nullableStringBoxMap, """{"Med2JsonNullableStringBox":{"Label":null}}"""));
 
         // Direct closed generic Med2JsonGenericBase<string>: non-generic-parameter string Label is enforced non-null.
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(directGenericMap, $"<Med2JsonGenericBase xmlns:xsi='{Xsi}'><Label xsi:nil='true'/></Med2JsonGenericBase>"));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(directGenericMap, """{"Med2JsonGenericBase":{"Label":null}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(directGenericMap, $"<Med2JsonGenericBase xmlns:xsi='{Xsi}'><Label xsi:nil='true'/></Med2JsonGenericBase>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(directGenericMap, """{"Med2JsonGenericBase":{"Label":null}}"""));
     }
 
-    [Fact]
+    [Test]
     public void Manual_XmlPropertyInfo_respects_explicit_nullability_and_preserves_legacy_default()
     {
         var legacyContract = new XmlTypeInfo<Med2NullabilityChild>("Manual", null,
@@ -113,8 +109,8 @@ public sealed class Med2JsonSchemaNullabilityTests
             new XmlPropertyInfo("Title", typeof(string), _ => throw new InvalidOperationException(), null),
         ]);
         var legacyMap = XmlJsonTranscoder.FromMetadata(legacyContract);
-        Assert.Equal("""{"Manual":{"Title":null}}""", Wire.ToJson(legacyMap, $"<Manual xmlns:xsi='{Xsi}'><Title xsi:nil='true'/></Manual>"));
-        Assert.Equal("""{"Manual":{"Title":null}}""", Wire.ToJson(legacyMap, Wire.ToXml(legacyMap, """{"Manual":{"Title":null}}""")));
+        Wire.ToJson(legacyMap, $"<Manual xmlns:xsi='{Xsi}'><Title xsi:nil='true'/></Manual>").ShouldBe("""{"Manual":{"Title":null}}""");
+        Wire.ToJson(legacyMap, Wire.ToXml(legacyMap, """{"Manual":{"Title":null}}""")).ShouldBe("""{"Manual":{"Title":null}}""");
 
         var nonNullContract = new XmlTypeInfo<Med2NullabilityChild>("Manual", null,
         [
@@ -123,8 +119,8 @@ public sealed class Med2JsonSchemaNullabilityTests
                 isGetNullable: false, isSetNullable: false),
         ]);
         var nonNullMap = XmlJsonTranscoder.FromMetadata(nonNullContract);
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(nonNullMap, $"<Manual xmlns:xsi='{Xsi}'><Title xsi:nil='true'/></Manual>"));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(nonNullMap, """{"Manual":{"Title":null}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(nonNullMap, $"<Manual xmlns:xsi='{Xsi}'><Title xsi:nil='true'/></Manual>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(nonNullMap, """{"Manual":{"Title":null}}"""));
     }
 }
 

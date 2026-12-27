@@ -1,10 +1,11 @@
 using System.Text;
 using CoreXml.Catalogs;
-using CoreXml.Wsdl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Wsdl.Tests;
 
@@ -116,30 +117,30 @@ public sealed class WsdlTests
         return new CatalogRestrictedResolver(catalog, key => files.TryGetValue(key, out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null);
     }
 
-    [Fact]
+    [Test]
     public void Wsdl11_offline_catalog_parses_compiles_xsd_and_emits_compilable_csharp()
     {
         CatalogRestrictedResolver resolver = CreateVirtualResolver();
         Wsdl11Document doc = Wsdl11Document.Parse(RootWsdl11, new WsdlParseOptions { Resolver = resolver });
 
-        Assert.Equal("OrderService", doc.Name);
-        Assert.Equal("urn:contoso:orders:service", doc.TargetNamespace);
-        Assert.Single(doc.PortTypes);
-        Assert.Single(doc.Bindings);
-        Assert.Equal(WsdlBindingStyle.Document, doc.Bindings[0].Style);
-        Assert.Equal(WsdlSoapVersion.Soap11, doc.Bindings[0].SoapVersion);
-        Assert.NotNull(doc.CompiledSchema);
+        doc.Name.ShouldBe("OrderService");
+        doc.TargetNamespace.ShouldBe("urn:contoso:orders:service");
+        doc.PortTypes.ShouldHaveSingleItem();
+        doc.Bindings.ShouldHaveSingleItem();
+        doc.Bindings[0].Style.ShouldBe(WsdlBindingStyle.Document);
+        doc.Bindings[0].SoapVersion.ShouldBe(WsdlSoapVersion.Soap11);
+        doc.CompiledSchema.ShouldNotBeNull();
 
         WsdlGeneratedSource generated = WsdlCodeGenerator.Generate(doc, new WsdlCodeGenerationOptions { Namespace = "Contoso.Orders.Client" });
-        Assert.Contains("XmlSerializerContext", generated.SourceCode, StringComparison.Ordinal);
-        Assert.Contains("public partial class OrderRequest", generated.SourceCode, StringComparison.Ordinal);
-        Assert.Contains("ClassValue", generated.SourceCode, StringComparison.Ordinal); // sanitized keyword enum member
-        Assert.Contains("SubmitOrderAsync", generated.SourceCode, StringComparison.Ordinal);
+        generated.SourceCode.ShouldContain("XmlSerializerContext",Shouldly.Case.Sensitive);
+        generated.SourceCode.ShouldContain("public partial class OrderRequest",Shouldly.Case.Sensitive);
+        generated.SourceCode.ShouldContain("ClassValue",Shouldly.Case.Sensitive); // sanitized keyword enum member
+        generated.SourceCode.ShouldContain("SubmitOrderAsync",Shouldly.Case.Sensitive);
 
         AssertCompilesWithoutWarnings(generated);
     }
 
-    [Fact]
+    [Test]
     public void Wsdl11_rejects_rpc_encoded_and_rpc_literal_and_missing_resolver_and_dtd()
     {
         const string rpcEncoded = """
@@ -159,8 +160,8 @@ public sealed class WsdlTests
             </wsdl:definitions>
             """;
 
-        WsdlException encEx = Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(rpcEncoded));
-        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, encEx.FailureKind);
+        WsdlException encEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(rpcEncoded));
+        encEx.FailureKind.ShouldBe(WsdlFailureKind.RpcEncodedProhibited);
 
         const string docEncoded = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
@@ -176,20 +177,19 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        WsdlException docEncEx = Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(docEncoded));
-        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, docEncEx.FailureKind);
+        WsdlException docEncEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(docEncoded));
+        docEncEx.FailureKind.ShouldBe(WsdlFailureKind.RpcEncodedProhibited);
 
         // No resolver -> external import refused fail-closed
-        WsdlException extEx = Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(RootWsdl11));
-        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, extEx.FailureKind);
+        WsdlException extEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(RootWsdl11));
+        extEx.FailureKind.ShouldBe(WsdlFailureKind.ExternalResolutionFailed);
 
         // DTD refused
-        WsdlException dtdEx = Assert.Throws<WsdlException>(
-            () => Wsdl11Document.Parse("<!DOCTYPE defs [<!ENTITY x 'boom'>]><wsdl:definitions xmlns:wsdl=\"http://schemas.xmlsoap.org/wsdl/\"/>"));
-        Assert.Equal(WsdlFailureKind.DtdProhibited, dtdEx.FailureKind);
+        WsdlException dtdEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(            () => Wsdl11Document.Parse("<!DOCTYPE defs [<!ENTITY x 'boom'>]><wsdl:definitions xmlns:wsdl=\"http://schemas.xmlsoap.org/wsdl/\"/>"));
+        dtdEx.FailureKind.ShouldBe(WsdlFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void Wsdl11_detects_cyclic_imports()
     {
         const string cycleWsdl = """
@@ -203,12 +203,11 @@ public sealed class WsdlTests
             ["wsdl/messages.wsdl"] = Encoding.UTF8.GetBytes(cycleWsdl),
         });
 
-        WsdlException ex = Assert.Throws<WsdlException>(
-            () => Wsdl11Document.Parse(cycleWsdl, new WsdlParseOptions { Resolver = resolver }, "http://example.invalid/wsdl/messages.wsdl"));
-        Assert.Equal(WsdlFailureKind.CyclicImport, ex.FailureKind);
+        WsdlException ex = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(            () => Wsdl11Document.Parse(cycleWsdl, new WsdlParseOptions { Resolver = resolver }, "http://example.invalid/wsdl/messages.wsdl"));
+        ex.FailureKind.ShouldBe(WsdlFailureKind.CyclicImport);
     }
 
-    [Fact]
+    [Test]
     public void Wsdl20_parses_document_literal_and_rejects_rpc_style_and_emits_compilable_csharp()
     {
         const string wsdl20 = """
@@ -251,8 +250,8 @@ public sealed class WsdlTests
             """;
 
         Wsdl20Document doc = Wsdl20Document.Parse(wsdl20);
-        Assert.Single(doc.Interfaces);
-        Assert.Equal(WsdlSoapVersion.Soap12, doc.Bindings[0].SoapVersion);
+        doc.Interfaces.ShouldHaveSingleItem();
+        doc.Bindings[0].SoapVersion.ShouldBe(WsdlSoapVersion.Soap12);
         WsdlGeneratedSource generated = WsdlCodeGenerator.Generate(doc);
         AssertCompilesWithoutWarnings(generated);
 
@@ -263,22 +262,22 @@ public sealed class WsdlTests
               </wsdl:interface>
             </wsdl:description>
             """;
-        WsdlException ex = Assert.Throws<WsdlException>(() => Wsdl20Document.Parse(rpcWsdl20));
-        Assert.Equal(WsdlFailureKind.UnsupportedBindingStyle, ex.FailureKind);
+        WsdlException ex = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl20Document.Parse(rpcWsdl20));
+        ex.FailureKind.ShouldBe(WsdlFailureKind.UnsupportedBindingStyle);
     }
 
-    [Fact]
+    [Test]
     public void Identifier_sanitizer_blocks_code_injection_and_handles_collisions()
     {
-        Assert.Equal("ClassValue", WsdlIdentifierSanitizer.SanitizePascalCase("class"));
-        Assert.Equal("_123Name", WsdlIdentifierSanitizer.SanitizePascalCase("123-name"));
-        Assert.Equal("EvilSystemDiagnosticsProcessStartCalc", WsdlIdentifierSanitizer.SanitizePascalCase("evil\"); System.Diagnostics.Process.Start(\"calc\"); //"));
-        Assert.Equal("\"a\\\"b\\nc\\u202E\"", WsdlIdentifierSanitizer.EscapeStringLiteral("a\"b\nc\u202E"));
+        WsdlIdentifierSanitizer.SanitizePascalCase("class").ShouldBe("ClassValue");
+        WsdlIdentifierSanitizer.SanitizePascalCase("123-name").ShouldBe("_123Name");
+        WsdlIdentifierSanitizer.SanitizePascalCase("evil\"); System.Diagnostics.Process.Start(\"calc\"); //").ShouldBe("EvilSystemDiagnosticsProcessStartCalc");
+        WsdlIdentifierSanitizer.EscapeStringLiteral("a\"b\nc\u202E").ShouldBe("\"a\\\"b\\nc\\u202E\"");
 
         var used = new HashSet<string>(StringComparer.Ordinal);
-        Assert.Equal("Item", WsdlIdentifierSanitizer.MakeUnique("Item", used));
-        Assert.Equal("Item_2", WsdlIdentifierSanitizer.MakeUnique("Item", used));
-        Assert.Equal("OrderMember", WsdlIdentifierSanitizer.MakeUnique("Order", used, enclosingTypeName: "Order"));
+        WsdlIdentifierSanitizer.MakeUnique("Item", used).ShouldBe("Item");
+        WsdlIdentifierSanitizer.MakeUnique("Item", used).ShouldBe("Item_2");
+        WsdlIdentifierSanitizer.MakeUnique("Order", used, enclosingTypeName: "Order").ShouldBe("OrderMember");
 
         // Verify adversarial WSDL with injection payloads still emits clean, warning-free C#
         const string hostileWsdl = """
@@ -347,18 +346,10 @@ public sealed class WsdlTests
             contextStub,
             new CSharpParseOptions(LanguageVersion.Latest));
 
-        var refs = new List<MetadataReference>();
-        string trusted = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
-        foreach (string path in trusted.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (File.Exists(path))
-                refs.Add(MetadataReference.CreateFromFile(path));
-        }
-
         var compilation = CSharpCompilation.Create(
             "WsdlGeneratedProbe",
             [tree, stubTree],
-            refs,
+            RoslynTestReferences.Full,
             new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable,
@@ -366,14 +357,12 @@ public sealed class WsdlTests
 
         using var ms = new MemoryStream();
         EmitResult result = compilation.Emit(ms);
-        Assert.True(
-            result.Success,
-            "Generated WSDL C# failed clean compilation:" + Environment.NewLine +
+        result.Success.ShouldBeTrue(            "Generated WSDL C# failed clean compilation:" + Environment.NewLine +
             string.Join(Environment.NewLine, result.Diagnostics) + Environment.NewLine +
             "--- SOURCE ---" + Environment.NewLine + generated.SourceCode);
     }
 
-    [Fact]
+    [Test]
     public void Wsdl11_blocks_duplicate_soap_elements_header_encoding_fault_encoding_and_late_rpc_binding()
     {
         const string dupBinding = """
@@ -385,7 +374,7 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        Assert.Equal(WsdlFailureKind.InvalidDocument, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(dupBinding)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(dupBinding)).FailureKind.ShouldBe(WsdlFailureKind.InvalidDocument);
 
         const string dupOpOverride = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
@@ -399,7 +388,7 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        Assert.Equal(WsdlFailureKind.InvalidDocument, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(dupOpOverride)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(dupOpOverride)).FailureKind.ShouldBe(WsdlFailureKind.InvalidDocument);
 
         const string opRpcLiteral = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
@@ -412,7 +401,7 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        Assert.Equal(WsdlFailureKind.UnsupportedBindingStyle, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(opRpcLiteral)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(opRpcLiteral)).FailureKind.ShouldBe(WsdlFailureKind.UnsupportedBindingStyle);
 
         const string dupBodyOverride = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
@@ -428,7 +417,7 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(dupBodyOverride)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(dupBodyOverride)).FailureKind.ShouldBe(WsdlFailureKind.RpcEncodedProhibited);
 
         const string headerEncoded = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
@@ -444,7 +433,7 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(headerEncoded)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(headerEncoded)).FailureKind.ShouldBe(WsdlFailureKind.RpcEncodedProhibited);
 
         const string faultEncodingStyle = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
@@ -459,7 +448,7 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        Assert.Equal(WsdlFailureKind.RpcEncodedProhibited, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(faultEncodingStyle)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(faultEncodingStyle)).FailureKind.ShouldBe(WsdlFailureKind.RpcEncodedProhibited);
 
         const string lateRpcBinding = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:tns="urn:t" targetNamespace="urn:t">
@@ -470,10 +459,10 @@ public sealed class WsdlTests
               </wsdl:binding>
             </wsdl:definitions>
             """;
-        Assert.Equal(WsdlFailureKind.UnsupportedBindingStyle, Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(lateRpcBinding)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(lateRpcBinding)).FailureKind.ShouldBe(WsdlFailureKind.UnsupportedBindingStyle);
     }
 
-    [Fact]
+    [Test]
     public void Wsdl_preserves_shadowed_inner_namespaces_skips_extensions_and_dedups_relative_paths()
     {
         // Shadowed namespace prefix: inner binding on <wsdl:types> must win over outer binding on <wsdl:definitions>.
@@ -494,9 +483,9 @@ public sealed class WsdlTests
             </wsdl:definitions>
             """;
         Wsdl11Document shadowed = Wsdl11Document.Parse(shadowedNsWsdl);
-        Assert.NotNull(shadowed.CompiledSchema);
-        Assert.Single(shadowed.PortTypes);
-        Assert.Equal("RealPT", shadowed.PortTypes[0].Name);
+        shadowed.CompiledSchema.ShouldNotBeNull();
+        shadowed.PortTypes.ShouldHaveSingleItem();
+        shadowed.PortTypes[0].Name.ShouldBe("RealPT");
 
         // Two WSDLs in different directories importing relative sibling 'common.xsd' must both load distinctly.
         const string xsdA = "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\" targetNamespace=\"urn:a\"><xs:element name=\"A\" type=\"xs:string\"/></xs:schema>";
@@ -520,12 +509,10 @@ public sealed class WsdlTests
         };
         var resolver = new CatalogRestrictedResolver(XmlCatalog.Empty, key => vfs.TryGetValue(key, out byte[]? b) ? (ReadOnlyMemory<byte>?)b : null);
         Wsdl11Document multi = Wsdl11Document.Parse(wsdlA, new WsdlParseOptions { Resolver = resolver }, "a/service.wsdl");
-        Assert.Equal(4, multi.Schemas.Count);
+        multi.Schemas.Count.ShouldBe(4);
 
         // WSDL 2.0 DTD refusal and unknown child skipping.
-        Assert.Equal(
-            WsdlFailureKind.DtdProhibited,
-            Assert.Throws<WsdlException>(() => Wsdl20Document.Parse("<!DOCTYPE d [<!ENTITY x 'y'>]><wsdl:description xmlns:wsdl=\"http://www.w3.org/ns/wsdl\"/>")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl20Document.Parse("<!DOCTYPE d [<!ENTITY x 'y'>]><wsdl:description xmlns:wsdl=\"http://www.w3.org/ns/wsdl\"/>")).FailureKind.ShouldBe(            WsdlFailureKind.DtdProhibited);
 
         const string wsdl20WithExt = """
             <wsdl:description xmlns:wsdl="http://www.w3.org/ns/wsdl" xmlns:ext="urn:ext" targetNamespace="urn:v2">
@@ -534,11 +521,11 @@ public sealed class WsdlTests
             </wsdl:description>
             """;
         Wsdl20Document w2 = Wsdl20Document.Parse(wsdl20WithExt);
-        Assert.Single(w2.Interfaces);
-        Assert.Equal("Real", w2.Interfaces[0].Name);
+        w2.Interfaces.ShouldHaveSingleItem();
+        w2.Interfaces[0].Name.ShouldBe("Real");
     }
 
-    [Fact]
+    [Test]
     public void Wsdl_MappedNotFound_FailsClosed_WithoutSystemOrDirectFallback()
     {
         const string emptyWsdl11 = """
@@ -587,34 +574,34 @@ public sealed class WsdlTests
 
         // WSDL 1.1 ParseFromCatalog: MappedNotFound fails closed without <system> or direct ResolveResource fallback
         requestedKeys.Clear();
-        WsdlException ex11 = Assert.Throws<WsdlException>(() => Wsdl11Document.ParseFromCatalog("service11.wsdl", resolver));
-        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, ex11.FailureKind);
-        Assert.Equal(["missing/s11.wsdl"], requestedKeys);
+        WsdlException ex11 = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.ParseFromCatalog("service11.wsdl", resolver));
+        ex11.FailureKind.ShouldBe(WsdlFailureKind.ExternalResolutionFailed);
+        requestedKeys.ShouldBe(["missing/s11.wsdl"]);
 
         // WSDL 1.1 ParseFromCatalog: NotMapped falls through to <system>
         requestedKeys.Clear();
         Wsdl11Document ok11 = Wsdl11Document.ParseFromCatalog("sys-only11.wsdl", resolver);
-        Assert.Equal("urn:ok11", ok11.TargetNamespace);
-        Assert.Equal(["fallback/ok11.wsdl"], requestedKeys);
+        ok11.TargetNamespace.ShouldBe("urn:ok11");
+        requestedKeys.ShouldBe(["fallback/ok11.wsdl"]);
 
         // WSDL 2.0 ParseFromCatalog: MappedNotFound fails closed without <system> or direct ResolveResource fallback
         requestedKeys.Clear();
-        WsdlException ex20 = Assert.Throws<WsdlException>(() => Wsdl20Document.ParseFromCatalog("service20.wsdl", resolver));
-        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, ex20.FailureKind);
-        Assert.Equal(["missing/s20.wsdl"], requestedKeys);
+        WsdlException ex20 = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl20Document.ParseFromCatalog("service20.wsdl", resolver));
+        ex20.FailureKind.ShouldBe(WsdlFailureKind.ExternalResolutionFailed);
+        requestedKeys.ShouldBe(["missing/s20.wsdl"]);
 
         // WSDL 2.0 ParseFromCatalog: NotMapped falls through to <system>
         requestedKeys.Clear();
         Wsdl20Document ok20 = Wsdl20Document.ParseFromCatalog("sys-only20.wsdl", resolver);
-        Assert.Equal("urn:ok20", ok20.TargetNamespace);
-        Assert.Equal(["fallback/ok20.wsdl"], requestedKeys);
+        ok20.TargetNamespace.ShouldBe("urn:ok20");
+        requestedKeys.ShouldBe(["fallback/ok20.wsdl"]);
 
         // WSDL 1.1 <wsdl:import>: MappedNotFound fails closed without <system> or direct ResolveResource fallback
         requestedKeys.Clear();
-        WsdlException impEx = Assert.Throws<WsdlException>(() =>
+        WsdlException impEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() =>
             Wsdl11Document.Parse(rootWithImport, new WsdlParseOptions { Resolver = resolver }, "base/root.wsdl"));
-        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, impEx.FailureKind);
-        Assert.Equal(["missing/imp.wsdl"], requestedKeys);
+        impEx.FailureKind.ShouldBe(WsdlFailureKind.ExternalResolutionFailed);
+        requestedKeys.ShouldBe(["missing/imp.wsdl"]);
 
         // WSDL 1.1 inline <xs:import schemaLocation>: MappedNotFound fails closed across CollectReferencedSchemas and CompileSchemas
         const string rootWithMissingSchema = """
@@ -650,14 +637,14 @@ public sealed class WsdlTests
                 xsdRequested.Add(key);
                 return string.Equals(key, "fallback/x.xsd", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)Encoding.UTF8.GetBytes(fallbackXsd) : null;
             });
-        WsdlException xsdEx = Assert.Throws<WsdlException>(() =>
+        WsdlException xsdEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() =>
             Wsdl11Document.Parse(rootWithMissingSchema, new WsdlParseOptions { Resolver = xsdResolver }));
-        Assert.Equal(WsdlFailureKind.SchemaCompilationFailed, xsdEx.FailureKind);
-        Assert.DoesNotContain("fallback/x.xsd", xsdRequested, StringComparer.Ordinal);
-        Assert.Contains("missing/x.xsd", xsdRequested, StringComparer.Ordinal);
+        xsdEx.FailureKind.ShouldBe(WsdlFailureKind.SchemaCompilationFailed);
+        xsdRequested.Contains("fallback/x.xsd", StringComparer.Ordinal).ShouldBeFalse();
+        xsdRequested.Contains("missing/x.xsd", StringComparer.Ordinal).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Wsdl_SchemaPathTraversal_And_XsRedefine_FailClosedEvenWhenCompileSchemasFalse()
     {
         const string wsdlWithTraversal = """
@@ -674,9 +661,9 @@ public sealed class WsdlTests
         var emptyCatalog = XmlCatalog.Empty;
         var virtualResolver = new CatalogRestrictedResolver(emptyCatalog, static _ => null);
 
-        WsdlException travEx = Assert.Throws<WsdlException>(() =>
+        WsdlException travEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() =>
             Wsdl11Document.Parse(wsdlWithTraversal, new WsdlParseOptions { Resolver = virtualResolver, CompileSchemas = false }, "sub/service.wsdl"));
-        Assert.Equal(WsdlFailureKind.ExternalResolutionFailed, travEx.FailureKind);
+        travEx.FailureKind.ShouldBe(WsdlFailureKind.ExternalResolutionFailed);
 
         const string wsdlWithRedefine = """
             <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
@@ -689,17 +676,13 @@ public sealed class WsdlTests
               </wsdl:types>
             </wsdl:definitions>
             """;
-        WsdlException redefEx = Assert.Throws<WsdlException>(() =>
+        WsdlException redefEx = ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() =>
             Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { Resolver = virtualResolver, CompileSchemas = false }));
-        Assert.Equal(WsdlFailureKind.SchemaCompilationFailed, redefEx.FailureKind);
+        redefEx.FailureKind.ShouldBe(WsdlFailureKind.SchemaCompilationFailed);
 
         // Also rejected when Resolver is null (default) or MaxImportDepth == 1, across WSDL 1.1 and WSDL 2.0
-        Assert.Equal(
-            WsdlFailureKind.SchemaCompilationFailed,
-            Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { CompileSchemas = false })).FailureKind);
-        Assert.Equal(
-            WsdlFailureKind.SchemaCompilationFailed,
-            Assert.Throws<WsdlException>(() => Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { Resolver = virtualResolver, CompileSchemas = false, MaxImportDepth = 1 })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { CompileSchemas = false })).FailureKind.ShouldBe(            WsdlFailureKind.SchemaCompilationFailed);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl11Document.Parse(wsdlWithRedefine, new WsdlParseOptions { Resolver = virtualResolver, CompileSchemas = false, MaxImportDepth = 1 })).FailureKind.ShouldBe(            WsdlFailureKind.SchemaCompilationFailed);
 
         const string wsdl20WithRedefine = """
             <wsdl:description xmlns:wsdl="http://www.w3.org/ns/wsdl"
@@ -712,8 +695,6 @@ public sealed class WsdlTests
               </wsdl:types>
             </wsdl:description>
             """;
-        Assert.Equal(
-            WsdlFailureKind.SchemaCompilationFailed,
-            Assert.Throws<WsdlException>(() => Wsdl20Document.Parse(wsdl20WithRedefine, new WsdlParseOptions { CompileSchemas = false })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsdlException>(() => Wsdl20Document.Parse(wsdl20WithRedefine, new WsdlParseOptions { CompileSchemas = false })).FailureKind.ShouldBe(            WsdlFailureKind.SchemaCompilationFailed);
     }
 }

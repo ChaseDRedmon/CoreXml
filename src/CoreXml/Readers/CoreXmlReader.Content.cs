@@ -203,7 +203,7 @@ public abstract partial class CoreXmlReader
         {
             ThrowHelper.ThrowXmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
                 error, LineNumber, LinePosition, BaseURI);
-            return default!;
+            return default;
         }
     }
 
@@ -379,7 +379,7 @@ public abstract partial class CoreXmlReader
     private XmlExpandedName ParseExpandedName(ReadOnlySpan<char> name, ICoreXmlNamespaceResolver? namespaceResolver)
     {
         int colon = name.IndexOf(':');
-        ReadOnlySpan<char> prefix = colon < 0 ? ReadOnlySpan<char>.Empty : name[..colon];
+        ReadOnlySpan<char> prefix = colon < 0 ? [] : name[..colon];
         ReadOnlySpan<char> local = name[(colon + 1)..];
         bool fourth = Settings?.XmlEdition == Xml10Edition.Fourth;
         if (!Internal.XmlNameCharacters.IsNCName(local, fourth) ||
@@ -391,6 +391,6 @@ public abstract partial class CoreXmlReader
         ThrowIfReaderFailed();
         if (ns is null || (prefix.Length != 0 && ns.Length == 0))
             ThrowHelper.ThrowInvalidCastException("The QName has no namespace binding in the supplied context.");
-        return new XmlExpandedName(local.ToString(), ns!);
+        return new XmlExpandedName(local.ToString(), ns);
     }
 }

@@ -265,10 +265,7 @@ public static class DashMpdPatcher
             if (!string.Equals(periodName, "Period", StringComparison.Ordinal))
                 throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
 
-            DashPeriod? period = FindPeriod(mpd.Periods, periodId, periodIdx);
-            if (period is null)
-                throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Period not found for '{sel}'.");
-
+            DashPeriod? period = FindPeriod(mpd.Periods, periodId, periodIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Period not found for '{sel}'.");
             if (afterPeriod.StartsWith("/@", StringComparison.Ordinal))
             {
                 ApplyPeriodAttribute(period, afterPeriod[2..], op);
@@ -287,10 +284,7 @@ public static class DashMpdPatcher
                 if (!string.Equals(setName, "AdaptationSet", StringComparison.Ordinal))
                     throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
 
-                DashAdaptationSet? set = FindAdaptationSet(period.AdaptationSets, setId, setIdx);
-                if (set is null)
-                    throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target AdaptationSet not found for '{sel}'.");
-
+                DashAdaptationSet? set = FindAdaptationSet(period.AdaptationSets, setId, setIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target AdaptationSet not found for '{sel}'.");
                 if (afterSet.StartsWith("/SegmentTemplate/SegmentTimeline", StringComparison.Ordinal) &&
                     (afterSet.Length == "/SegmentTemplate/SegmentTimeline".Length || afterSet["/SegmentTemplate/SegmentTimeline".Length] == '/'))
                 {
@@ -305,10 +299,7 @@ public static class DashMpdPatcher
                     if (!string.Equals(repName, "Representation", StringComparison.Ordinal))
                         throw new DashException("DASH_PATCH_SELECTOR_UNSUPPORTED", $"Unsupported patch selector '{sel}'.");
 
-                    DashRepresentation? rep = FindRepresentation(set.Representations, repId, repIdx);
-                    if (rep is null)
-                        throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Representation not found for '{sel}'.");
-
+                    DashRepresentation? rep = FindRepresentation(set.Representations, repId, repIdx) ?? throw new DashException("DASH_PATCH_TARGET_NOT_FOUND", $"Patch target Representation not found for '{sel}'.");
                     if (afterRep.StartsWith("/@", StringComparison.Ordinal))
                     {
                         ApplyRepresentationAttribute(rep, afterRep[2..], op);

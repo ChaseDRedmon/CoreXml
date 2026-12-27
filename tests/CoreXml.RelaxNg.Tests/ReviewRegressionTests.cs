@@ -2,16 +2,16 @@ using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.RelaxNg.Tests;
 
 public sealed class ReviewRegressionTests
 {
-    [Fact]
+    [Test]
     public void Defect1_UnreachableExponentialDefines_DoNotHang_AndReachableMemoizes()
     {
         var sb = new StringBuilder("start = element ok { empty }\n");
@@ -20,7 +20,7 @@ public sealed class ReviewRegressionTests
         sb.Append("d28 = empty\n");
 
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact(sb.ToString());
-        Assert.True(schema.Validate("<ok/>").IsValid);
+        schema.Validate("<ok/>").IsValid.ShouldBeTrue();
 
         // Reachable diamond DAG (non-element refs) must compile cleanly in linear time via memoization.
         var reachableSb = new StringBuilder("start = element ok { d0 }\n");
@@ -28,16 +28,16 @@ public sealed class ReviewRegressionTests
             reachableSb.Append(CultureInfo.InvariantCulture, $"d{i} = d{i + 1} | d{i + 1}\n");
         reachableSb.Append("d24 = text\n");
         RelaxNgSchema reachableSchema = RelaxNgSchema.CompileCompact(reachableSb.ToString(), new RelaxNgCompilationOptions { MaxRecursionDepth = 64 });
-        Assert.True(reachableSchema.Validate("<ok>hello</ok>").IsValid);
+        reachableSchema.Validate("<ok>hello</ok>").IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Defect2_DeeplyNestedSchemas_ThrowLimitExceeded_NotStackOverflow()
     {
         string deepRnc = new string('(', 80) + "element a { empty }" + new string(')', 80);
-        RelaxNgException rncEx = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException rncEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact(deepRnc, new RelaxNgCompilationOptions { MaxRecursionDepth = 16 }));
-        Assert.Equal(RelaxNgErrorCode.LimitExceeded, rncEx.ErrorCode);
+        rncEx.ErrorCode.ShouldBe(RelaxNgErrorCode.LimitExceeded);
 
         var deepRng = new StringBuilder("<grammar xmlns=\"http://relaxng.org/ns/structure/1.0\"><start>");
         for (int i = 0; i < 40; i++)
@@ -46,20 +46,20 @@ public sealed class ReviewRegressionTests
         for (int i = 0; i < 40; i++)
             deepRng.Append("</group>");
         deepRng.Append("</start></grammar>");
-        RelaxNgException rngEx = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException rngEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileXml(deepRng.ToString(), new RelaxNgCompilationOptions { MaxRecursionDepth = 16 }));
-        Assert.Equal(RelaxNgErrorCode.LimitExceeded, rngEx.ErrorCode);
+        rngEx.ErrorCode.ShouldBe(RelaxNgErrorCode.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Defect3_ReaderEnforcesMaxDocumentBytes_AndChoiceDagDoesNotBlowUp()
     {
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact("start = element r { element item { text }+ }");
         byte[] bytes = Encoding.UTF8.GetBytes("<r><item>abcdefghij</item><item>klmnopqrst</item></r>");
         var reader = new Utf8XmlReader(bytes, isFinalBlock: true);
         RelaxNgValidationResult res = schema.Validate(ref reader, new RelaxNgValidationOptions { MaxDocumentBytes = 10 });
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded);
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.LimitExceeded).ShouldBeTrue();
 
         // Build balanced choice DAG sharing refs; Validate must terminate cleanly under step budget.
         var sb = new StringBuilder("start = element r { c0 }\n");
@@ -67,10 +67,10 @@ public sealed class ReviewRegressionTests
             sb.Append(CultureInfo.InvariantCulture, $"c{i} = c{i + 1} | c{i + 1}\n");
         sb.Append("c14 = element x { empty } | element y { empty }\n");
         RelaxNgSchema dag = RelaxNgSchema.CompileCompact(sb.ToString(), new RelaxNgCompilationOptions { DetectAmbiguity = false });
-        Assert.True(dag.Validate("<r><x/></r>", new RelaxNgValidationOptions { MaxDerivativeSteps = 1_000 }).IsValid);
+        dag.Validate("<r><x/></r>", new RelaxNgValidationOptions { MaxDerivativeSteps = 1_000 }).IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Defect4_NvdlNamespaceScoping_AttachedDescendantPrefix_AndUnwrapWithValidate()
     {
         // (b) Prefixed parent <h:div xmlns:h="urn:h"> containing unprefixed <p xmlns="urn:h"> must keep urn:h.
@@ -121,10 +121,10 @@ public sealed class ReviewRegressionTests
             """;
 
         NvdlValidationResult res = nvdl.Validate(doc);
-        Assert.True(res.IsValid, string.Join(" | ", res.Diagnostics));
+        res.IsValid.ShouldBeTrue(string.Join(" | ", res.Diagnostics));
     }
 
-    [Fact]
+    [Test]
     public void Defect5_NestedIncludeUsesDeclaringBaseUri_AndExternalRefInheritsNs()
     {
         var resolver = new DictionaryRelaxNgResourceResolver()
@@ -148,7 +148,7 @@ public sealed class ReviewRegressionTests
             """;
 
         RelaxNgSchema nested = RelaxNgSchema.CompileXml(entry, new RelaxNgCompilationOptions { BaseUri = "a.rng", ResourceResolver = resolver });
-        Assert.True(nested.Validate("<root><ok/></root>").IsValid);
+        nested.Validate("<root><ok/></root>").IsValid.ShouldBeTrue();
 
         const string extEntry = """
             <element xmlns="http://relaxng.org/ns/structure/1.0" ns="urn:inherited" name="box">
@@ -156,41 +156,41 @@ public sealed class ReviewRegressionTests
             </element>
             """;
         RelaxNgSchema ext = RelaxNgSchema.CompileXml(extEntry, new RelaxNgCompilationOptions { ResourceResolver = resolver });
-        Assert.True(ext.Validate("<box xmlns=\"urn:inherited\"><item>v</item></box>").IsValid);
-        Assert.False(ext.Validate("<box xmlns=\"urn:inherited\"><item xmlns=\"\">v</item></box>").IsValid);
+        ext.Validate("<box xmlns=\"urn:inherited\"><item>v</item></box>").IsValid.ShouldBeTrue();
+        ext.Validate("<box xmlns=\"urn:inherited\"><item xmlns=\"\">v</item></box>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Defect6_AttributeRestriction73_CatchesWildcardOverlapAndMixedChoiceInOneOrMore()
     {
-        Assert.Throws<RelaxNgException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact("start = element r { attribute * { text }, attribute foo { text } }"));
 
-        Assert.Throws<RelaxNgException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileCompact("start = element r { attribute (foo | *) { text }+ }"));
 
         RelaxNgSchema allowed = RelaxNgSchema.CompileCompact("start = element r { attribute (* - foo) { text }+ }");
-        Assert.True(allowed.Validate("<r bar=\"1\" baz=\"2\"/>").IsValid);
-        Assert.False(allowed.Validate("<r foo=\"1\"/>").IsValid);
+        allowed.Validate("<r bar=\"1\" baz=\"2\"/>").IsValid.ShouldBeTrue();
+        allowed.Validate("<r foo=\"1\"/>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Defect7_XsdDatatypeEdgeCases_Date_DateTime_EnumWhitespace_DecimalBound_AndFacetKeyCollision()
     {
         RelaxNgSchema dtSchema = RelaxNgSchema.CompileCompact("element d { xsd:dateTime }");
-        Assert.True(dtSchema.Validate("<d>0001-01-01T00:00:00+14:00</d>").IsValid);
-        Assert.True(dtSchema.Validate("<d>9999-12-31T24:00:00Z</d>").IsValid);
-        Assert.True(dtSchema.Validate("<d>2026-12-19T24:00:00Z</d>").IsValid);
+        dtSchema.Validate("<d>0001-01-01T00:00:00+14:00</d>").IsValid.ShouldBeTrue();
+        dtSchema.Validate("<d>9999-12-31T24:00:00Z</d>").IsValid.ShouldBeTrue();
+        dtSchema.Validate("<d>2026-12-19T24:00:00Z</d>").IsValid.ShouldBeTrue();
 
         RelaxNgSchema dateSchema = RelaxNgSchema.CompileCompact("element d { xsd:date }");
-        Assert.False(dateSchema.Validate("<d>0000-01-01</d>").IsValid);
-        Assert.True(dateSchema.Validate("<d>10000-01-01</d>").IsValid);
+        dateSchema.Validate("<d>0000-01-01</d>").IsValid.ShouldBeFalse();
+        dateSchema.Validate("<d>10000-01-01</d>").IsValid.ShouldBeTrue();
 
         RelaxNgSchema enumSchema = RelaxNgSchema.CompileCompact("element t { xsd:token { enumeration = \"  hello   world  \" } }");
-        Assert.True(enumSchema.Validate("<t>hello world</t>").IsValid);
+        enumSchema.Validate("<t>hello world</t>").IsValid.ShouldBeTrue();
 
         RelaxNgSchema decSchema = RelaxNgSchema.CompileCompact("element n { xsd:decimal }");
-        Assert.False(decSchema.Validate("<n>" + new string('9', 2_000) + ".1</n>").IsValid);
+        decSchema.Validate("<n>" + new string('9', 2_000) + ".1</n>").IsValid.ShouldBeFalse();
 
         // Parameter values containing delimiters must not collide in datatype interning.
         RelaxNgSchema distinct = RelaxNgSchema.CompileCompact("""
@@ -199,10 +199,10 @@ public sealed class ReviewRegressionTests
               element b { xsd:string { pattern = "a" pattern = "b=c" } }
             }
             """);
-        Assert.False(distinct.Validate("<r><a>a</a><b>b=c</b></r>").IsValid);
+        distinct.Validate("<r><a>a</a><b>b=c</b></r>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Defect8_CompactAttributeExceptUsesEmptyDefaultNamespace()
     {
         const string rnc = """
@@ -211,11 +211,11 @@ public sealed class ReviewRegressionTests
             """;
 
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact(rnc);
-        Assert.False(schema.Validate("<root xmlns=\"urn:doc\" foo=\"1\"/>").IsValid);
-        Assert.True(schema.Validate("<root xmlns=\"urn:doc\" xmlns:d=\"urn:doc\" d:foo=\"1\"/>").IsValid);
+        schema.Validate("<root xmlns=\"urn:doc\" foo=\"1\"/>").IsValid.ShouldBeFalse();
+        schema.Validate("<root xmlns=\"urn:doc\" xmlns:d=\"urn:doc\" d:foo=\"1\"/>").IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Defect9_NvdlCumulativeMaxSchemaBytes_RejectXslt_AndInlineChildNamespace()
     {
         var bigResolver = new DictionaryRelaxNgResourceResolver()
@@ -229,12 +229,12 @@ public sealed class ReviewRegressionTests
             </rules>
             """;
         // Entry NVDL is ~210B; adding a.rnc (~107B) + b.rnc (~107B) exceeds 380B cumulatively.
-        RelaxNgException quotaEx = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException quotaEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             NvdlSchema.Compile(twoSchemas, new NvdlCompilationOptions { ResourceResolver = bigResolver, MaxSchemaBytes = 380 }));
-        Assert.Equal(RelaxNgErrorCode.LimitExceeded, quotaEx.ErrorCode);
+        quotaEx.ErrorCode.ShouldBe(RelaxNgErrorCode.LimitExceeded);
 
         // application/xslt+xml must NOT map to Schematron.
-        Assert.Throws<RelaxNgException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             NvdlSchema.Compile("""
                 <rules xmlns="http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0">
                   <namespace ns="urn:a"><validate schema="a.rnc" schemaType="application/xslt+xml"/></namespace>
@@ -256,10 +256,10 @@ public sealed class ReviewRegressionTests
               <namespace ns="urn:child"><attach/></namespace>
             </rules>
             """);
-        Assert.True(inlineNs.Validate("<root xmlns=\"urn:host\"><item xmlns=\"urn:child\"/></root>").IsValid);
+        inlineNs.Validate("<root xmlns=\"urn:host\"><item xmlns=\"urn:child\"/></root>").IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Defect10_DefaultValueBranchDiscrimination_Utf16TextLimit_AndMultiSegmentLineInfo()
     {
         // (a) Default value must only emit from the surviving attribute choice branch.
@@ -272,14 +272,14 @@ public sealed class ReviewRegressionTests
             """;
         RelaxNgSchema branchSchema = RelaxNgSchema.CompileCompact(branchRnc);
         RelaxNgValidationResult resA = branchSchema.Validate("<item kind=\"A\"/>", new RelaxNgValidationOptions { CollectInfosetAnnotations = true });
-        Assert.True(resA.IsValid);
-        Assert.Contains(resA.DefaultedAttributes, d => string.Equals(d.LocalName, "defA", StringComparison.Ordinal));
-        Assert.DoesNotContain(resA.DefaultedAttributes, d => string.Equals(d.LocalName, "defB", StringComparison.Ordinal));
+        resA.IsValid.ShouldBeTrue();
+        resA.DefaultedAttributes.Any(d => string.Equals(d.LocalName, "defA", StringComparison.Ordinal)).ShouldBeTrue();
+        resA.DefaultedAttributes.Any(d => string.Equals(d.LocalName, "defB", StringComparison.Ordinal)).ShouldBeFalse();
 
         // (b) 4 UTF-16 chars encoded as 8 UTF-8 bytes must pass MaxElementTextChars = 4.
         RelaxNgSchema textSchema = RelaxNgSchema.CompileCompact("start = element t { text }");
         RelaxNgValidationResult utf8Res = textSchema.Validate("<t>éééé</t>", new RelaxNgValidationOptions { MaxElementTextChars = 4 });
-        Assert.True(utf8Res.IsValid);
+        utf8Res.IsValid.ShouldBeTrue();
 
         // (d) Multi-segment ReadOnlySequence<byte> preserves intra-chunk line/column info.
         byte[] part1 = Encoding.UTF8.GetBytes("<r>\n  <ok/>\n");
@@ -290,11 +290,11 @@ public sealed class ReviewRegressionTests
         PipeReader reader = PipeReader.Create(seq);
         RelaxNgSchema strict = RelaxNgSchema.CompileCompact("start = element r { element ok { empty } }");
         RelaxNgValidationResult pipeRes = await strict.ValidateAsync(reader);
-        Assert.False(pipeRes.IsValid);
-        Assert.True(pipeRes.Diagnostics[0].Line >= 3, $"Expected line >= 3, got {pipeRes.Diagnostics[0].Line}");
+        pipeRes.IsValid.ShouldBeFalse();
+        (pipeRes.Diagnostics[0].Line >= 3).ShouldBeTrue($"Expected line >= 3, got {pipeRes.Diagnostics[0].Line}");
     }
 
-    [Fact]
+    [Test]
     public void Review2_ManyCombineOverrides_AndManyExceptNames_DoNotOverflowStack()
     {
         var rnc = new StringBuilder("start = element r { item }\n");
@@ -305,8 +305,8 @@ public sealed class ReviewRegressionTests
             rnc.ToString(),
             new RelaxNgCompilationOptions { MaxPatterns = 65_536, DetectAmbiguity = false });
         RelaxNgValidationResult manyRes = manyOverrides.Validate("<r><e5004/></r>");
-        Assert.True(manyRes.IsValid, string.Join(" | ", manyRes.Diagnostics));
-        Assert.False(manyOverrides.Validate("<r><missing/></r>").IsValid);
+        manyRes.IsValid.ShouldBeTrue(string.Join(" | ", manyRes.Diagnostics));
+        manyOverrides.Validate("<r><missing/></r>").IsValid.ShouldBeFalse();
 
         var rng = new StringBuilder("<element xmlns=\"http://relaxng.org/ns/structure/1.0\" name=\"r\"><zeroOrMore><attribute><anyName><except>");
         for (int i = 0; i < 5_005; i++)
@@ -314,13 +314,11 @@ public sealed class ReviewRegressionTests
         rng.Append("</except></anyName><text/></attribute></zeroOrMore></element>");
 
         RelaxNgSchema manyExcepts = RelaxNgSchema.CompileXml(rng.ToString());
-        Assert.True(manyExcepts.Validate("<r ok=\"1\"/>").IsValid);
-        Assert.False(manyExcepts.Validate("<r x5004=\"1\"/>").IsValid);
+        manyExcepts.Validate("<r ok=\"1\"/>").IsValid.ShouldBeTrue();
+        manyExcepts.Validate("<r x5004=\"1\"/>").IsValid.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("<validate schema=\"wrap.rng\"/><unwrap/>")]
-    [InlineData("<unwrap/><validate schema=\"wrap.rng\"/>")]
+    [TestCase("<validate schema=\"wrap.rng\"/><unwrap/>")]
+    [TestCase("<unwrap/><validate schema=\"wrap.rng\"/>")]
     public void Review2_UnwrapPlusValidateDispatchesForeignDescendants_AndSmallMaxDocumentBytesWorks(string wrapActions)
     {
         string nvdlXml = string.Create(
@@ -348,9 +346,9 @@ public sealed class ReviewRegressionTests
 
         NvdlSchema nvdl = NvdlSchema.Compile(nvdlXml, new NvdlCompilationOptions { ResourceResolver = resolver });
         NvdlValidationResult res = nvdl.Validate("<div xmlns=\"urn:h\"><w xmlns=\"urn:wrap\"><p xmlns=\"urn:h\" xmlns:ba=\"urn:badattr\" ba:x=\"1\"><bad xmlns=\"urn:rejected\"/></p></w></div>");
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.NamespaceUri, "urn:rejected", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject", StringComparison.Ordinal));
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.NamespaceUri, "urn:badattr", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject-attribute", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.NamespaceUri, "urn:rejected", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject", StringComparison.Ordinal)).ShouldBeTrue();
+        res.Diagnostics.Any(d => string.Equals(d.NamespaceUri, "urn:badattr", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject-attribute", StringComparison.Ordinal)).ShouldBeTrue();
 
         // MaxDocumentBytes < 256 must not fail spuriously on ProjectedBufferWriter's default sizeHint.
         NvdlSchema tiny = NvdlSchema.Compile("""
@@ -363,7 +361,7 @@ public sealed class ReviewRegressionTests
             </rules>
             """);
         NvdlValidationResult tinyRes = tiny.Validate("<a xmlns=\"urn:a\"/>", new NvdlValidationOptions { MaxDocumentBytes = 64 });
-        Assert.True(tinyRes.IsValid, string.Join(" | ", tinyRes.Diagnostics));
+        tinyRes.IsValid.ShouldBeTrue(string.Join(" | ", tinyRes.Diagnostics));
     }
 
     private sealed class BufferSeg : ReadOnlySequenceSegment<byte>

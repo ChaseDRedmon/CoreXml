@@ -1,39 +1,38 @@
 using System.Text;
 using CoreXml.Internal.Reader;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class CandidateSourceReadCountTests
 {
     private const string Declaration = "<?xml version='1.0' encoding='utf-8'?>";
-
-    [Theory]
-    [InlineData(false, false)] [InlineData(false, true)]
-    [InlineData(true, false)] [InlineData(true, true)]
+    [TestCase(false,false)] [TestCase(false,true)]
+    [TestCase(true,false)] [TestCase(true,true)]
     public void Invalid_source_byte_counts_fault_before_decode_and_stop_later_IO(bool afterDeclaration, bool oversized)
     {
         foreach (int buffer in new[] { 1, 64 })
         {
             using var source = new BadCountStream(afterDeclaration, oversized);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.Equal(0, source.ReadCalls);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            source.ReadCalls.ShouldBe(0);
             if (afterDeclaration)
             {
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
-                Assert.Equal(Declaration.Length, source.Position);
-                Assert.Equal(Declaration.Length, reader.Input.Budget.DocumentCharacters);
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
+                source.Position.ShouldBe(Declaration.Length);
+                reader.Input.Budget.DocumentCharacters.ShouldBe(Declaration.Length);
             }
-            Assert.Throws<IOException>(() => reader.Read());
-            Assert.Equal(1, source.BadReads);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
-            Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
-            Assert.Equal(0, reader.Input.EntityDepth);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => reader.Read());
+            source.BadReads.ShouldBe(1);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.EOF.ShouldBeFalse();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.None); reader.Value.ShouldBeEmpty(); reader.AttributeCount.ShouldBe(0);
+            reader.Input.EntityDepth.ShouldBe(0);
             int calls = source.ReadCalls;
-            Assert.False(reader.Read()); Assert.False(reader.Read()); reader.Close(); reader.Close();
-            Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.False(reader.Read());
-            Assert.Equal(calls, source.ReadCalls); Assert.True(source.CanRead);
+            reader.Read().ShouldBeFalse(); reader.Read().ShouldBeFalse(); reader.Close(); reader.Close();
+            reader.ReadState.ShouldBe(CoreXmlReadState.Closed); reader.Read().ShouldBeFalse();
+            source.ReadCalls.ShouldBe(calls); source.CanRead.ShouldBeTrue();
         }
     }
 

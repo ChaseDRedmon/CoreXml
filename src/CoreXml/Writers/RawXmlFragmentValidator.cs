@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
 using System.Runtime.CompilerServices;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
@@ -105,7 +104,7 @@ internal sealed class RawXmlFragmentValidator : IDisposable
 
         var closingOrigin = ClosingOrigin(input.AsSpan(0, inputLength - "</r>".Length), xml11);
         using var source = new StringReader(input);
-        using var reader = new StandardXmlReader(source, allowDtd: false,
+        using var reader = new Utf16ConformanceXmlReader(source, allowDtd: false,
             documentLimit: inputLength, entityLimit: inputLength, elementDepthLimit: depthLimit,
             xml11: xml11, fourthEdition: !xml11 && fourthEdition);
         if (xml11 && (!reader.Read() || reader.NodeType != CoreXmlNodeType.XmlDeclaration))
@@ -144,7 +143,7 @@ internal sealed class RawXmlFragmentValidator : IDisposable
         if (!closed || reader.ReadState != CoreXmlReadState.EndOfFile) InvalidFragment();
     }
 
-    private static bool IsWrapper(StandardXmlReader reader, CoreXmlNodeType type, string uri) =>
+    private static bool IsWrapper(Utf16ConformanceXmlReader reader, CoreXmlNodeType type, string uri) =>
         reader.NodeType == type && reader.Depth == 0 && string.Equals(reader.Name, "r", StringComparison.Ordinal) &&
 string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.Length == 0 && string.Equals(reader.NamespaceURI, uri, StringComparison.Ordinal);
 
@@ -211,7 +210,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         }
     }
 
-    // Match ParserInput's one-based physical UTF-16 coordinates. CRLF (and CR+NEL in XML 1.1) counts once.
+    // Match Utf16ParserInput's one-based physical UTF-16 coordinates. CRLF (and CR+NEL in XML 1.1) counts once.
     private static SourceLocation ClosingOrigin(ReadOnlySpan<char> input, bool xml11)
     {
         if (!xml11)
@@ -329,7 +328,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
 
             // Utf8XmlReader measures MaxNameLength in UTF-8 bytes, while Utf8XmlWriter enforces UTF-16 code units.
             // A valid XML Name char takes at most 3 UTF-8 bytes per UTF-16 code unit (BMP <= 3 B; astral = 4 B / 2 chars).
-            int readerMaxNameBytes = (int)Math.Min(int.MaxValue, (long)maxNameLength * 3L);
+            int readerMaxNameBytes = (int)Math.Min(int.MaxValue, maxNameLength * 3L);
             var readerOptions = new Utf8XmlReaderOptions
             {
                 Version = xmlVersion,

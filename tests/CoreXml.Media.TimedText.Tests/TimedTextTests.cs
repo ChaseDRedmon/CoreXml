@@ -1,88 +1,87 @@
 using System.Buffers;
 using System.Text;
-using CoreXml.Media.TimedText;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Media.TimedText.Tests;
 
 public sealed class TimedTextTests
 {
-    [Fact]
+    [Test]
     public void Timecode_23976_ExactRationalRoundTrip()
     {
         TtmlTimecodeContext ctx = TtmlTimecodeContext.Ntsc23976;
         TtmlTimecode tc = TtmlTimecode.FromFrames(24000, ctx);
-        Assert.Equal((Int128)1001, tc.Numerator);
-        Assert.Equal((Int128)1, tc.Denominator);
-        Assert.Equal("00:16:40:00", tc.FormatClockTime(ctx));
-        Assert.Equal(tc, TtmlTimecode.Parse("00:16:40:00", ctx));
+        tc.Numerator.ShouldBe((Int128)1001);
+        tc.Denominator.ShouldBe((Int128)1);
+        tc.FormatClockTime(ctx).ShouldBe("00:16:40:00");
+        TtmlTimecode.Parse("00:16:40:00", ctx).ShouldBe(tc);
 
         TtmlTimecode oneFrame = TtmlTimecode.FromFrames(1, ctx);
-        Assert.Equal((Int128)1001, oneFrame.Numerator);
-        Assert.Equal((Int128)24000, oneFrame.Denominator);
+        oneFrame.Numerator.ShouldBe((Int128)1001);
+        oneFrame.Denominator.ShouldBe((Int128)24000);
 
         TtmlTimecode acc = TtmlTimecode.Zero;
         for (int i = 0; i < 2400; i++)
             acc += oneFrame;
-        Assert.Equal((Int128)1001, acc.Numerator);
-        Assert.Equal((Int128)10, acc.Denominator);
+        acc.Numerator.ShouldBe((Int128)1001);
+        acc.Denominator.ShouldBe((Int128)10);
     }
-
-    [Theory]
-    [InlineData("00:00:00:00", 0)]
-    [InlineData("00:00:59:29", 1799)]
-    [InlineData("00:01:00:02", 1800)]
-    [InlineData("00:09:59:29", 17981)]
-    [InlineData("00:10:00:00", 17982)]
-    [InlineData("01:00:00:00", 107892)]
+    [TestCase("00:00:00:00",0)]
+    [TestCase("00:00:59:29",1799)]
+    [TestCase("00:01:00:02",1800)]
+    [TestCase("00:09:59:29",17981)]
+    [TestCase("00:10:00:00",17982)]
+    [TestCase("01:00:00:00",107892)]
     public void Timecode_2997_DropNtsc_ExactFramesAndFormat(string label, long expectedFrames)
     {
         TtmlTimecodeContext ctx = TtmlTimecodeContext.Ntsc2997Drop;
         TtmlTimecode parsed = TtmlTimecode.Parse(label, ctx);
-        Assert.Equal(expectedFrames, parsed.ToExactFrameNumber(ctx));
-        Assert.Equal(label, parsed.FormatClockTime(ctx));
-        Assert.Equal(label.Remove(8, 1).Insert(8, ";"), parsed.FormatClockTime(ctx, useSemicolonForDrop: true));
-        Assert.Equal(parsed, TtmlTimecode.Parse(label.Remove(8, 1).Insert(8, ";"), ctx));
+        parsed.ToExactFrameNumber(ctx).ShouldBe(expectedFrames);
+        parsed.FormatClockTime(ctx).ShouldBe(label);
+        parsed.FormatClockTime(ctx, useSemicolonForDrop: true).ShouldBe(label.Remove(8, 1).Insert(8, ";"));
+        TtmlTimecode.Parse(label.Remove(8, 1).Insert(8, ";"), ctx).ShouldBe(parsed);
     }
 
-    [Fact]
+    [Test]
     public void Timecode_2997_NonDrop_And_5994_Drop_And_NonDrop()
     {
         TtmlTimecodeContext nd2997 = TtmlTimecodeContext.Ntsc2997NonDrop;
         TtmlTimecode t1 = TtmlTimecode.Parse("00:01:00:00", nd2997);
-        Assert.Equal(1800, t1.ToExactFrameNumber(nd2997));
-        Assert.Equal("00:01:00:00", t1.FormatClockTime(nd2997));
+        t1.ToExactFrameNumber(nd2997).ShouldBe(1800);
+        t1.FormatClockTime(nd2997).ShouldBe("00:01:00:00");
 
         TtmlTimecodeContext nd5994 = TtmlTimecodeContext.Ntsc5994NonDrop;
-        Assert.Equal(3600, TtmlTimecode.Parse("00:01:00:00", nd5994).ToExactFrameNumber(nd5994));
+        TtmlTimecode.Parse("00:01:00:00", nd5994).ToExactFrameNumber(nd5994).ShouldBe(3600);
 
         TtmlTimecodeContext d5994 = TtmlTimecodeContext.Ntsc5994Drop;
-        Assert.Equal(3599, TtmlTimecode.Parse("00:00:59:59", d5994).ToExactFrameNumber(d5994));
-        Assert.Equal(3600, TtmlTimecode.Parse("00:01:00:04", d5994).ToExactFrameNumber(d5994));
-        Assert.Equal("00:01:00:04", TtmlTimecode.FromFrames(3600, d5994).FormatClockTime(d5994));
-        Assert.Equal(35964, TtmlTimecode.Parse("00:10:00:00", d5994).ToExactFrameNumber(d5994));
-        Assert.Throws<TtmlFormatException>(() => TtmlTimecode.Parse("00:01:00:03", d5994));
-        Assert.Throws<TtmlFormatException>(() => TtmlTimecode.Parse("00:01:00:00", TtmlTimecodeContext.Ntsc2997Drop));
+        TtmlTimecode.Parse("00:00:59:59", d5994).ToExactFrameNumber(d5994).ShouldBe(3599);
+        TtmlTimecode.Parse("00:01:00:04", d5994).ToExactFrameNumber(d5994).ShouldBe(3600);
+        TtmlTimecode.FromFrames(3600, d5994).FormatClockTime(d5994).ShouldBe("00:01:00:04");
+        TtmlTimecode.Parse("00:10:00:00", d5994).ToExactFrameNumber(d5994).ShouldBe(35964);
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlTimecode.Parse("00:01:00:03", d5994));
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlTimecode.Parse("00:01:00:00", TtmlTimecodeContext.Ntsc2997Drop));
     }
 
-    [Fact]
+    [Test]
     public void Timecode_DropPal_W3cRule_And_TickRate()
     {
         TtmlTimecodeContext palDrop = TtmlTimecodeContext.Pal25Drop;
-        Assert.Equal(2999, TtmlTimecode.Parse("00:01:59:24", palDrop).ToExactFrameNumber(palDrop));
-        Assert.Equal(3000, TtmlTimecode.Parse("00:02:00:04", palDrop).ToExactFrameNumber(palDrop));
-        Assert.Equal("00:02:00:04", TtmlTimecode.FromFrames(3000, palDrop).FormatClockTime(palDrop));
-        Assert.Equal("00:20:00:00", TtmlTimecode.FromFrames(29964, palDrop).FormatClockTime(palDrop));
-        Assert.Throws<TtmlFormatException>(() => TtmlTimecode.Parse("00:02:00:02", palDrop));
+        TtmlTimecode.Parse("00:01:59:24", palDrop).ToExactFrameNumber(palDrop).ShouldBe(2999);
+        TtmlTimecode.Parse("00:02:00:04", palDrop).ToExactFrameNumber(palDrop).ShouldBe(3000);
+        TtmlTimecode.FromFrames(3000, palDrop).FormatClockTime(palDrop).ShouldBe("00:02:00:04");
+        TtmlTimecode.FromFrames(29964, palDrop).FormatClockTime(palDrop).ShouldBe("00:20:00:00");
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlTimecode.Parse("00:02:00:02", palDrop));
 
         var tickCtx = new TtmlTimecodeContext { TickRate = 10_000_000 };
         TtmlTimecode tick = TtmlTimecode.Parse("123456789t", tickCtx);
-        Assert.True(tick.TryToExactTicks(10_000_000, out long ticks));
-        Assert.Equal(123456789, ticks);
-        Assert.Equal("123456789t", tick.FormatTicks(10_000_000));
+        tick.TryToExactTicks(10_000_000, out long ticks).ShouldBeTrue();
+        ticks.ShouldBe(123456789);
+        tick.FormatTicks(10_000_000).ShouldBe("123456789t");
     }
 
-    [Fact]
+    [Test]
     public void TtmlDocument_PreservesXmlSpace_AndCascadesStyles()
     {
         const string xml = """
@@ -111,31 +110,31 @@ public sealed class TimedTextTests
             """;
 
         TtmlDocument doc = TtmlDocument.Parse(xml);
-        Assert.Equal(2, doc.Cues.Count);
+        doc.Cues.Count.ShouldBe(2);
 
         TtmlCue p1 = doc.Cues[0];
-        Assert.True(p1.PreserveSpace);
-        Assert.Equal("  Keep   spaces  here!", p1.Text);
-        Assert.Equal("yellow", p1.ComputedStyles["color"]);
-        Assert.Equal("bold", p1.ComputedStyles["fontWeight"]);
-        Assert.Equal("center", p1.ComputedStyles["textAlign"]);
-        Assert.Equal("80% 20%", p1.ComputedStyles["extent"]);
-        Assert.Contains(p1.Spans, s => string.Equals(s.Text, "here", StringComparison.Ordinal) && string.Equals(s.ComputedStyles["fontStyle"], "italic", StringComparison.Ordinal) && string.Equals(s.ComputedStyles["color"], "yellow", StringComparison.Ordinal));
+        p1.PreserveSpace.ShouldBeTrue();
+        p1.Text.ShouldBe("  Keep   spaces  here!");
+        p1.ComputedStyles["color"].ShouldBe("yellow");
+        p1.ComputedStyles["fontWeight"].ShouldBe("bold");
+        p1.ComputedStyles["textAlign"].ShouldBe("center");
+        p1.ComputedStyles["extent"].ShouldBe("80% 20%");
+        p1.Spans.Any(s => string.Equals(s.Text, "here", StringComparison.Ordinal) && string.Equals(s.ComputedStyles["fontStyle"], "italic", StringComparison.Ordinal) && string.Equals(s.ComputedStyles["color"], "yellow", StringComparison.Ordinal)).ShouldBeTrue();
 
         TtmlCue p2 = doc.Cues[1];
-        Assert.False(p2.PreserveSpace);
-        Assert.Equal("Collapse whitespace now", p2.Text);
-        Assert.Equal(TtmlTimecode.FromSeconds(4), p2.Begin);
-        Assert.Equal(TtmlTimecode.FromMilliseconds(6500), p2.End);
+        p2.PreserveSpace.ShouldBeFalse();
+        p2.Text.ShouldBe("Collapse whitespace now");
+        p2.Begin.ShouldBe(TtmlTimecode.FromSeconds(4));
+        p2.End.ShouldBe(TtmlTimecode.FromMilliseconds(6500));
 
         var writerBuf = new ArrayBufferWriter<byte>();
         doc.WriteUtf8(writerBuf);
         TtmlDocument roundTripped = TtmlDocument.Parse(writerBuf.WrittenSpan);
-        Assert.Equal(2, roundTripped.Cues.Count);
-        Assert.Equal("  Keep   spaces  here!", roundTripped.Cues[0].Text);
+        roundTripped.Cues.Count.ShouldBe(2);
+        roundTripped.Cues[0].Text.ShouldBe("  Keep   spaces  here!");
     }
 
-    [Fact]
+    [Test]
     public void TtmlDocument_DetectsStyleCycles()
     {
         const string xml = """
@@ -150,11 +149,11 @@ public sealed class TimedTextTests
             </tt>
             """;
 
-        TtmlFormatException ex = Assert.Throws<TtmlFormatException>(() => TtmlDocument.Parse(xml));
-        Assert.Equal("TTML_STYLE_CYCLE", ex.ErrorCode);
+        TtmlFormatException ex = ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlDocument.Parse(xml));
+        ex.ErrorCode.ShouldBe("TTML_STYLE_CYCLE");
     }
 
-    [Fact]
+    [Test]
     public void ImscValidator_EnforcesZeroExternalFontFetches_AndProfileRules()
     {
         const string fontAttack = """
@@ -174,8 +173,8 @@ public sealed class TimedTextTests
             """;
 
         TtmlValidationResult res = ImscProfileValidator.Validate(Encoding.UTF8.GetBytes(fontAttack), ImscProfile.Imsc11Text);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "IMSC_EXTERNAL_FONT_FORBIDDEN", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Issues.Any(i => string.Equals(i.Code, "IMSC_EXTERNAL_FONT_FORBIDDEN", StringComparison.Ordinal)).ShouldBeTrue();
 
         const string validImsc12 = """
             <tt xmlns="http://www.w3.org/ns/ttml"
@@ -187,13 +186,13 @@ public sealed class TimedTextTests
               <body><div><p tts:ruby="container" begin="0s" end="2s">hello</p></div></body>
             </tt>
             """;
-        Assert.True(ImscProfileValidator.Validate(Encoding.UTF8.GetBytes(validImsc12), ImscProfile.Imsc12Text).IsValid);
+        ImscProfileValidator.Validate(Encoding.UTF8.GetBytes(validImsc12), ImscProfile.Imsc12Text).IsValid.ShouldBeTrue();
         TtmlValidationResult wrongProfile = ImscProfileValidator.Validate(Encoding.UTF8.GetBytes(validImsc12), ImscProfile.Imsc11Text);
-        Assert.False(wrongProfile.IsValid);
-        Assert.Contains(wrongProfile.Issues, i => string.Equals(i.Code, "IMSC11_UNSUPPORTED_FEATURE", StringComparison.Ordinal));
+        wrongProfile.IsValid.ShouldBeFalse();
+        wrongProfile.Issues.Any(i => string.Equals(i.Code, "IMSC11_UNSUPPORTED_FEATURE", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void EbuTtdValidator_AcceptsValidAndRejectsViolations()
     {
         const string valid = """
@@ -205,7 +204,7 @@ public sealed class TimedTextTests
               <body><div><p xml:id="c1" begin="00:00:00.000" end="00:00:02.000">Subtitle</p></div></body>
             </tt>
             """;
-        Assert.True(EbuTtdValidator.Validate(Encoding.UTF8.GetBytes(valid)).IsValid);
+        EbuTtdValidator.Validate(Encoding.UTF8.GetBytes(valid)).IsValid.ShouldBeTrue();
 
         const string invalid = """
             <tt xmlns="http://www.w3.org/ns/ttml"
@@ -218,16 +217,16 @@ public sealed class TimedTextTests
             </tt>
             """;
         TtmlValidationResult res = EbuTtdValidator.Validate(Encoding.UTF8.GetBytes(invalid));
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "EBUTTD_TIMEBASE_MEDIA_REQUIRED", StringComparison.Ordinal));
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "EBUTTD_LANG_REQUIRED", StringComparison.Ordinal));
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "EBUTTD_DROPMODE_FORBIDDEN", StringComparison.Ordinal));
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "EBUTTD_TICKRATE_FORBIDDEN", StringComparison.Ordinal));
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "EBUTTD_NESTED_DIV_FORBIDDEN", StringComparison.Ordinal));
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "EBUTTD_INVALID_CELL_RESOLUTION", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Issues.Any(i => string.Equals(i.Code, "EBUTTD_TIMEBASE_MEDIA_REQUIRED", StringComparison.Ordinal)).ShouldBeTrue();
+        res.Issues.Any(i => string.Equals(i.Code, "EBUTTD_LANG_REQUIRED", StringComparison.Ordinal)).ShouldBeTrue();
+        res.Issues.Any(i => string.Equals(i.Code, "EBUTTD_DROPMODE_FORBIDDEN", StringComparison.Ordinal)).ShouldBeTrue();
+        res.Issues.Any(i => string.Equals(i.Code, "EBUTTD_TICKRATE_FORBIDDEN", StringComparison.Ordinal)).ShouldBeTrue();
+        res.Issues.Any(i => string.Equals(i.Code, "EBUTTD_NESTED_DIV_FORBIDDEN", StringComparison.Ordinal)).ShouldBeTrue();
+        res.Issues.Any(i => string.Equals(i.Code, "EBUTTD_INVALID_CELL_RESOLUTION", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void SmpteTtReader_DecodesBoundedBase64Images_AndRejectsOversized()
     {
         byte[] payload = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
@@ -248,18 +247,18 @@ public sealed class TimedTextTests
             """;
 
         SmpteTtDocument doc = SmpteTtReader.Read(xml, new TtmlOptions { MaxBase64Bytes = 64 });
-        Assert.Single(doc.Images);
-        Assert.Equal("img1", doc.Images[0].Id);
-        Assert.True(doc.Images[0].DecodedBytes.Span.SequenceEqual(payload));
-        Assert.True(ImscProfileValidator.Validate(doc.Ttml, ImscProfile.Imsc11Image).IsValid);
-        Assert.False(ImscProfileValidator.Validate(doc.Ttml, ImscProfile.Imsc11Text).IsValid);
+        doc.Images.ShouldHaveSingleItem();
+        doc.Images[0].Id.ShouldBe("img1");
+        doc.Images[0].DecodedBytes.Span.SequenceEqual(payload).ShouldBeTrue();
+        ImscProfileValidator.Validate(doc.Ttml, ImscProfile.Imsc11Image).IsValid.ShouldBeTrue();
+        ImscProfileValidator.Validate(doc.Ttml, ImscProfile.Imsc11Text).IsValid.ShouldBeFalse();
 
-        TtmlFormatException ex = Assert.Throws<TtmlFormatException>(() =>
+        TtmlFormatException ex = ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() =>
             SmpteTtReader.Read(xml, new TtmlOptions { MaxBase64Bytes = 4 }));
-        Assert.Equal("SMPTE_IMAGE_TOO_LARGE", ex.ErrorCode);
+        ex.ErrorCode.ShouldBe("SMPTE_IMAGE_TOO_LARGE");
     }
 
-    [Fact]
+    [Test]
     public void Regression_ResourcesFont_Overflow_SpanLeak_LongHours_AndDtd()
     {
         // #1: <head><resources><font><source src="..."/></font></resources></head>
@@ -277,19 +276,19 @@ public sealed class TimedTextTests
             </tt>
             """;
         TtmlValidationResult imscRes = ImscProfileValidator.Validate(Encoding.UTF8.GetBytes(resourcesFontXml), ImscProfile.Imsc12Text);
-        Assert.False(imscRes.IsValid);
-        Assert.Contains(imscRes.Issues, i => string.Equals(i.Code, "IMSC_FONT_ELEMENT_FORBIDDEN", StringComparison.Ordinal));
-        Assert.Contains(imscRes.Issues, i => string.Equals(i.Code, "IMSC_EXTERNAL_FONT_FORBIDDEN", StringComparison.Ordinal));
-        Assert.False(EbuTtdValidator.Validate(Encoding.UTF8.GetBytes(resourcesFontXml)).IsValid);
+        imscRes.IsValid.ShouldBeFalse();
+        imscRes.Issues.Any(i => string.Equals(i.Code, "IMSC_FONT_ELEMENT_FORBIDDEN", StringComparison.Ordinal)).ShouldBeTrue();
+        imscRes.Issues.Any(i => string.Equals(i.Code, "IMSC_EXTERNAL_FONT_FORBIDDEN", StringComparison.Ordinal)).ShouldBeTrue();
+        EbuTtdValidator.Validate(Encoding.UTF8.GetBytes(resourcesFontXml)).IsValid.ShouldBeFalse();
 
         // #4: Overflow returns false from TryParse, throws TtmlFormatException from Parse, and CompareTo never wraps.
         string huge = new string('9', 45) + "s";
-        Assert.False(TtmlTimecode.TryParse(huge, out _));
-        Assert.Equal("TTML_TIMECODE_OVERFLOW", Assert.Throws<TtmlFormatException>(() => TtmlTimecode.Parse(huge)).ErrorCode);
+        TtmlTimecode.TryParse(huge, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlTimecode.Parse(huge)).ErrorCode.ShouldBe("TTML_TIMECODE_OVERFLOW");
         TtmlTimecode bigA = TtmlTimecode.FromRational(Int128.MaxValue, 3);
         TtmlTimecode bigB = TtmlTimecode.FromRational(Int128.MaxValue, 2);
-        Assert.True(bigA < bigB);
-        Assert.True(-bigB < -bigA);
+        (bigA < bigB).ShouldBeTrue();
+        (-bigB < -bigA).ShouldBeTrue();
 
         // #5: Nested unknown element around <span> must not leak style/xml:space to following siblings.
         const string nestedSpanXml = """
@@ -303,18 +302,18 @@ public sealed class TimedTextTests
             """;
         TtmlDocument nestedDoc = TtmlDocument.Parse(nestedSpanXml);
         TtmlSpan afterSpan = nestedDoc.Cues[0].Spans[^1];
-        Assert.Equal("after", afterSpan.Text);
-        Assert.False(afterSpan.PreserveSpace);
-        Assert.False(afterSpan.ComputedStyles.ContainsKey("color"));
+        afterSpan.Text.ShouldBe("after");
+        afterSpan.PreserveSpace.ShouldBeFalse();
+        afterSpan.ComputedStyles.ContainsKey("color").ShouldBeFalse();
 
         // #9: 3+ digit hours parse consistently.
         TtmlTimecode h100 = TtmlTimecode.Parse("100:00:00", TtmlTimecodeContext.Pal25);
-        Assert.Equal(TimeSpan.FromHours(100).TotalSeconds, (double)h100.Numerator / (double)h100.Denominator);
+        ((double)h100.Numerator / (double)h100.Denominator).ShouldBe(TimeSpan.FromHours(100).TotalSeconds);
         TtmlTimecode h1234 = TtmlTimecode.Parse("1234:59:59:24", TtmlTimecodeContext.Pal25);
-        Assert.Equal("1234:59:59:24", h1234.FormatClockTime(TtmlTimecodeContext.Pal25));
+        h1234.FormatClockTime(TtmlTimecodeContext.Pal25).ShouldBe("1234:59:59:24");
 
         // #10: DTD/XXE refused fail-closed.
         const string dtdXml = "<!DOCTYPE tt [<!ENTITY x \"boom\">]><tt xmlns=\"http://www.w3.org/ns/ttml\"><body/></tt>";
-        Assert.Throws<TtmlFormatException>(() => TtmlDocument.Parse(dtdXml));
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlDocument.Parse(dtdXml));
     }
 }

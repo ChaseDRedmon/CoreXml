@@ -2,37 +2,37 @@ using System.Buffers;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Text;
-using CoreXml.Json;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Json.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class BoundaryTests
 {
-    [Theory]
-    [InlineData("<r>&amp;&amp;</r>")]
-    [InlineData("<r><!--123456--></r>")]
-    [InlineData("<r><?x 123456?></r>")]
+    [TestCase("<r>&amp;&amp;</r>")]
+    [TestCase("<r><!--123456--></r>")]
+    [TestCase("<r><?x 123456?></r>")]
     public async Task Raw_token_limits_are_independent_of_read_boundaries(string xml)
     {
         var map = new XmlJsonTranscoder(new() { MaxTokenBytes = 5 });
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(map, xml));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(map, xml));
         await using var source = new ByteStream(Encoding.UTF8.GetBytes(xml));
         await using var sink = new MemoryStream();
-        await Assert.ThrowsAsync<InvalidDataException>(() => map.XmlToJsonAsync(source, sink));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => map.XmlToJsonAsync(source, sink));
     }
 
-    [Fact]
+    [Test]
     public void Quota_is_inclusive_and_intervening_markup_ends_a_lexical_text_run()
     {
         var map = new XmlJsonTranscoder(new() { MaxTokenBytes = 5 });
-        Assert.Equal("""{"r":"\u0026\u0026"}""", Wire.ToJson(map, "<r>&amp;<!--12345-->&amp;</r>"));
+        Wire.ToJson(map, "<r>&amp;<!--12345-->&amp;</r>").ShouldBe("""{"r":"\u0026\u0026"}""");
     }
 
-    [Fact]
+    [Test]
     public async Task A_complete_long_string_flows_without_waiting_for_EOF()
     {
         var map = new XmlJsonTranscoder();
@@ -44,9 +44,9 @@ public sealed class BoundaryTests
         byte[] bytes = Encoding.UTF8.GetBytes("{\"r\":\"" + text + "\"}");
         await input.Writer.WriteAsync(bytes, timeout.Token);
         ReadResult result = await output.Reader.ReadAtLeastAsync(40_007, timeout.Token);
-        Assert.Equal("<r>" + text + "</r>", Encoding.UTF8.GetString(result.Buffer.ToArray()));
+        Encoding.UTF8.GetString(result.Buffer.ToArray()).ShouldBe("<r>" + text + "</r>");
         output.Reader.AdvanceTo(result.Buffer.End);
-        Assert.False(pump.IsCompleted);
+        pump.IsCompleted.ShouldBeFalse();
         await input.Writer.CompleteAsync();
         await pump;
         await input.Reader.CompleteAsync();
@@ -54,12 +54,12 @@ public sealed class BoundaryTests
         await output.Reader.CompleteAsync();
     }
 
-    [Fact]
+    [Test]
     public void Decimal_exponents_are_normalized_for_all_XML_member_kinds()
     {
         var map = XmlJsonTranscoder.FromContext<Order>(WireContext.Default);
         string emitted = Wire.ToXml(map, """{"Order":{"Amount":1e2}}""");
-        Assert.Equal("100", XElement.Parse(emitted).Element("Amount")!.Value);
+        XElement.Parse(emitted).Element("Amount")!.Value.ShouldBe("100");
         var metadata = new XmlTypeInfo<Forbidden>("R", null,
         [
             new XmlPropertyInfo("attr", typeof(decimal), _ => throw new InvalidOperationException(), null, XmlMemberKind.Attribute),
@@ -67,11 +67,11 @@ public sealed class BoundaryTests
         ]);
         var text = XmlJsonTranscoder.FromMetadata(metadata);
         XElement root = XElement.Parse(Wire.ToXml(text, """{"R":{"@attr":1e-8,"#text":2e2}}"""));
-        Assert.Equal("0.00000001", root.Attribute("attr")!.Value);
-        Assert.Equal("200", root.Value);
+        root.Attribute("attr")!.Value.ShouldBe("0.00000001");
+        root.Value.ShouldBe("200");
     }
 
-    [Fact]
+    [Test]
     public void Reserved_XML_namespace_uses_its_builtin_prefix()
     {
         const string Uri = "http://www.w3.org/XML/1998/namespace";
@@ -79,64 +79,62 @@ public sealed class BoundaryTests
             [new XmlPropertyInfo("N", typeof(int), _ => throw new InvalidOperationException(), null)], Uri);
         var map = XmlJsonTranscoder.FromMetadata(metadata);
         string emitted = Wire.ToXml(map, Wire.ToJson(map, "<xml:R><N>1</N></xml:R>"));
-        Assert.Equal("<xml:R><N>1</N></xml:R>", emitted);
+        emitted.ShouldBe("<xml:R><N>1</N></xml:R>");
     }
 
-    [Fact]
+    [Test]
     public void Empty_required_unwrapped_array_cannot_produce_a_missing_member()
     {
         var metadata = new XmlTypeInfo<Forbidden>("R", null,
             [new XmlPropertyInfo("Tag", typeof(List<int>), _ => throw new InvalidOperationException(), null,
                 isRequired: true).WithUnwrappedCollection()]);
         var map = XmlJsonTranscoder.FromMetadata(metadata);
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map, """{"R":{"Tag":[]}}"""));
-        Assert.Equal("<R><Tag>1</Tag></R>", Wire.ToXml(map, """{"R":{"Tag":[1]}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(map, """{"R":{"Tag":[]}}"""));
+        Wire.ToXml(map, """{"R":{"Tag":[1]}}""").ShouldBe("<R><Tag>1</Tag></R>");
     }
 
-    [Fact]
+    [Test]
     public void Failed_sink_advance_is_not_retried_by_disposal()
     {
         var map = new XmlJsonTranscoder();
         var sink = new FaultingWriter();
-        var error = Assert.Throws<IOException>(() => map.XmlToJson("<r><a>value</a></r>"u8, sink));
-        Assert.Same(sink.Error, error);
-        Assert.Equal(1, sink.Attempts);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => map.XmlToJson("<r><a>value</a></r>"u8, sink));
+        error.ShouldBeSameAs(sink.Error);
+        sink.Attempts.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public async Task Long_separators_have_the_same_lookahead_bound_on_both_paths()
     {
         var map = new XmlJsonTranscoder(new() { MaxTokenBytes = 5 });
         string spaces = new(' ', 17_000);
         string xml = "<r" + spaces + "/>";
         string json = "{\"r\"" + spaces + ":0}";
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(map, xml));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map, json));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(map, xml));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(map, json));
         await using var xmlInput = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         await using var jsonInput = new MemoryStream(Encoding.UTF8.GetBytes(json));
         await using var sink = new MemoryStream();
-        await Assert.ThrowsAsync<InvalidDataException>(() => map.XmlToJsonAsync(xmlInput, sink));
-        await Assert.ThrowsAsync<InvalidDataException>(() => map.JsonToXmlAsync(jsonInput, sink));
-        Assert.Equal(Wire.ToJson(map, "<r/>"), Wire.ToJson(map, "<r" + spaces[..10_000] + "/>"));
-        Assert.Equal("<r>0</r>", Wire.ToXml(map, json.Replace(spaces, spaces[..10_000], StringComparison.Ordinal)));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => map.XmlToJsonAsync(xmlInput, sink));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => map.JsonToXmlAsync(jsonInput, sink));
+        Wire.ToJson(map, "<r" + spaces[..10_000] + "/>").ShouldBe(Wire.ToJson(map, "<r/>"));
+        Wire.ToXml(map, json.Replace(spaces, spaces[..10_000], StringComparison.Ordinal)).ShouldBe("<r>0</r>");
     }
-
-    [Theory]
-    [InlineData("+1")]
-    [InlineData("01")]
-    [InlineData("-01")]
-    [InlineData("1.")]
-    [InlineData(".5")]
-    [InlineData("1e")]
-    [InlineData("1e+")]
+    [TestCase("+1")]
+    [TestCase("01")]
+    [TestCase("-01")]
+    [TestCase("1.")]
+    [TestCase(".5")]
+    [TestCase("1e")]
+    [TestCase("1e+")]
     public void Fhir_numeric_validation_rejects_non_json_numbers(string badNumber)
     {
         var fhir = XmlJsonTranscoder.ForFhirR4Directory();
         string xml = $"<Organization xmlns=\"http://hl7.org/fhir\"><extension url=\"https://example.org/n\"><valueInteger value=\"{badNumber}\"/></extension><name value=\"Org\"/></Organization>";
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(fhir, xml));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(fhir, xml));
     }
 
-    [Fact]
+    [Test]
     public void Fhir_bundle_with_narratives_and_extensions_reuses_writers_with_bounded_allocations()
     {
         var fhir = XmlJsonTranscoder.ForFhirR4Directory();
@@ -156,8 +154,7 @@ public sealed class BoundaryTests
         buffer.Clear();
         fhir.JsonToXml(jsonBytes, buffer);
         byte[] roundtripXml = buffer.WrittenSpan.ToArray();
-        Assert.Equal(XDocument.Parse(sb.ToString()).ToString(SaveOptions.DisableFormatting),
-            XDocument.Parse(Encoding.UTF8.GetString(roundtripXml)).ToString(SaveOptions.DisableFormatting));
+        XDocument.Parse(Encoding.UTF8.GetString(roundtripXml)).ToString(SaveOptions.DisableFormatting).ShouldBe(XDocument.Parse(sb.ToString()).ToString(SaveOptions.DisableFormatting));
 
         long allocXmlToJson = MeasureWarm(() =>
         {
@@ -170,33 +167,31 @@ public sealed class BoundaryTests
             fhir.JsonToXml(jsonBytes, buffer);
         });
 
-        Assert.True(allocXmlToJson < 24_576, $"Expected XmlToJson warm allocation < 24 KiB, got {allocXmlToJson} B.");
-        Assert.True(allocJsonToXml < 24_576, $"Expected JsonToXml warm allocation < 24 KiB, got {allocJsonToXml} B.");
+        (allocXmlToJson < 24_576).ShouldBeTrue($"Expected XmlToJson warm allocation < 24 KiB, got {allocXmlToJson} B.");
+        (allocJsonToXml < 24_576).ShouldBeTrue($"Expected JsonToXml warm allocation < 24 KiB, got {allocJsonToXml} B.");
     }
-
-    [Theory]
-    [InlineData(int.MaxValue, int.MaxValue)]
-    [InlineData(536_870_912, int.MaxValue)]
-    [InlineData(4096, 16_388)]
-    [InlineData(64, 260)]
-    [InlineData(0, 4)]
-    [InlineData(-100, 1)]
+    [TestCase(int.MaxValue,int.MaxValue)]
+    [TestCase(536_870_912,int.MaxValue)]
+    [TestCase(4096,16_388)]
+    [TestCase(64,260)]
+    [TestCase(0,4)]
+    [TestCase(-100,1)]
     public void MaxDepth_BoundaryValues_ComputeJsonDepthWithoutOverflow_AndEnforceRange(int maxDepth, int expectedJsonDepth)
     {
         var options = new XmlJsonTranscodeOptions { MaxDepth = maxDepth };
         PropertyInfo? jsonDepthProp = typeof(XmlJsonTranscodeOptions).GetProperty("JsonDepth", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(jsonDepthProp);
-        int actualJsonDepth = Assert.IsType<int>(jsonDepthProp!.GetValue(options));
-        Assert.Equal(expectedJsonDepth, actualJsonDepth);
+        jsonDepthProp.ShouldNotBeNull();
+        int actualJsonDepth = jsonDepthProp!.GetValue(options).ShouldBeOfType<int>();
+        actualJsonDepth.ShouldBe(expectedJsonDepth);
 
         if (maxDepth is <= 0 or > 4096)
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => new XmlJsonTranscoder(options));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlJsonTranscoder(options));
         }
         else
         {
             var transcoder = new XmlJsonTranscoder(options);
-            Assert.Equal("""{"r":"ok"}""", Wire.ToJson(transcoder, "<r>ok</r>"));
+            Wire.ToJson(transcoder, "<r>ok</r>").ShouldBe("""{"r":"ok"}""");
         }
     }
 

@@ -2,24 +2,20 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class Med3FastXmlAndBase64Tests
 {
-    // -----------------------------------------------------------------------
-    // Issue #1315: FastXmlReader prefix hash index (promotion, LIFO pop, scale)
-    // -----------------------------------------------------------------------
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(16)]
-    [InlineData(17)]
-    [InlineData(64)]
-    [InlineData(200)]
+    [TestCase(1)]
+    [TestCase(16)]
+    [TestCase(17)]
+    [TestCase(64)]
+    [TestCase(200)]
     public void Issue1315_FastXmlReader_PrefixResolution_ShadowingAndScopePop_AcrossLinearAndBucketedThresholds(int prefixCount)
     {
         var sb = new StringBuilder();
@@ -48,67 +44,67 @@ public sealed class Med3FastXmlAndBase64Tests
         byte[] utf8 = Encoding.UTF8.GetBytes(sb.ToString());
         var reader = new FastXmlReader(utf8, maxDepth: 64);
         ReadOnlySpan<byte> rootRaw = reader.SkipRootOpenTag();
-        Assert.True(reader.TryResolveElementTag(rootRaw, out ReadOnlySpan<byte> rootLocal, out string? rootNs));
-        Assert.True(rootLocal.SequenceEqual("Root"u8));
-        Assert.Equal("urn:ns:0", rootNs);
-        Assert.False(reader.StructuralError);
+        reader.TryResolveElementTag(rootRaw, out ReadOnlySpan<byte> rootLocal, out string? rootNs).ShouldBeTrue();
+        rootLocal.SequenceEqual("Root"u8).ShouldBeTrue();
+        rootNs.ShouldBe("urn:ns:0");
+        reader.StructuralError.ShouldBeFalse();
 
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> innerRaw));
-        Assert.True(reader.TryResolveElementTag(innerRaw, out ReadOnlySpan<byte> innerLocal, out string? innerNs));
-        Assert.True(innerLocal.SequenceEqual("Inner"u8));
-        Assert.Equal("urn:default:inner", innerNs);
+        reader.NextTag(out ReadOnlySpan<byte> innerRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(innerRaw, out ReadOnlySpan<byte> innerLocal, out string? innerNs).ShouldBeTrue();
+        innerLocal.SequenceEqual("Inner"u8).ShouldBeTrue();
+        innerNs.ShouldBe("urn:default:inner");
 
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> shadowedRaw));
-        Assert.True(reader.TryResolveElementTag(shadowedRaw, out ReadOnlySpan<byte> shadowedLocal, out string? shadowedNs));
-        Assert.True(shadowedLocal.SequenceEqual("Shadowed"u8));
-        Assert.Equal("urn:ns:shadow0", shadowedNs);
+        reader.NextTag(out ReadOnlySpan<byte> shadowedRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(shadowedRaw, out ReadOnlySpan<byte> shadowedLocal, out string? shadowedNs).ShouldBeTrue();
+        shadowedLocal.SequenceEqual("Shadowed"u8).ShouldBeTrue();
+        shadowedNs.ShouldBe("urn:ns:shadow0");
 
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> onlyHereRaw));
-        Assert.True(reader.TryResolveElementTag(onlyHereRaw, out ReadOnlySpan<byte> onlyHereLocal, out string? onlyHereNs));
-        Assert.True(onlyHereLocal.SequenceEqual("OnlyHere"u8));
-        Assert.Equal("urn:ns:inner", onlyHereNs);
+        reader.NextTag(out ReadOnlySpan<byte> onlyHereRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(onlyHereRaw, out ReadOnlySpan<byte> onlyHereLocal, out string? onlyHereNs).ShouldBeTrue();
+        onlyHereLocal.SequenceEqual("OnlyHere"u8).ShouldBeTrue();
+        onlyHereNs.ShouldBe("urn:ns:inner");
 
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> defChildRaw));
-        Assert.True(reader.TryResolveElementTag(defChildRaw, out ReadOnlySpan<byte> defChildLocal, out string? defChildNs));
-        Assert.True(defChildLocal.SequenceEqual("DefaultChild"u8));
-        Assert.Equal("urn:default:inner", defChildNs);
+        reader.NextTag(out ReadOnlySpan<byte> defChildRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(defChildRaw, out ReadOnlySpan<byte> defChildLocal, out string? defChildNs).ShouldBeTrue();
+        defChildLocal.SequenceEqual("DefaultChild"u8).ShouldBeTrue();
+        defChildNs.ShouldBe("urn:default:inner");
 
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> attrHostRaw));
-        Assert.True(reader.TryResolveElementTag(attrHostRaw, out ReadOnlySpan<byte> attrHostLocal, out string? attrHostNs));
-        Assert.True(attrHostLocal.SequenceEqual("AttrHost"u8));
-        Assert.Equal("urn:default:inner", attrHostNs);
-        Assert.False(reader.StructuralError);
+        reader.NextTag(out ReadOnlySpan<byte> attrHostRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(attrHostRaw, out ReadOnlySpan<byte> attrHostLocal, out string? attrHostNs).ShouldBeTrue();
+        attrHostLocal.SequenceEqual("AttrHost"u8).ShouldBeTrue();
+        attrHostNs.ShouldBe("urn:default:inner");
+        reader.StructuralError.ShouldBeFalse();
 
         // Closing </Inner>
-        Assert.False(reader.NextTag(out ReadOnlySpan<byte> closeInner));
-        Assert.True(closeInner.SequenceEqual("Inner"u8));
+        reader.NextTag(out ReadOnlySpan<byte> closeInner).ShouldBeFalse();
+        closeInner.SequenceEqual("Inner"u8).ShouldBeTrue();
 
         // Outer p0 restored!
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> restoredRaw));
-        Assert.True(reader.TryResolveElementTag(restoredRaw, out ReadOnlySpan<byte> restoredLocal, out string? restoredNs));
-        Assert.True(restoredLocal.SequenceEqual("Restored"u8));
-        Assert.Equal("urn:ns:0", restoredNs);
+        reader.NextTag(out ReadOnlySpan<byte> restoredRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(restoredRaw, out ReadOnlySpan<byte> restoredLocal, out string? restoredNs).ShouldBeTrue();
+        restoredLocal.SequenceEqual("Restored"u8).ShouldBeTrue();
+        restoredNs.ShouldBe("urn:ns:0");
 
         // Last outer prefix still resolves!
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> lastRaw));
-        Assert.True(reader.TryResolveElementTag(lastRaw, out ReadOnlySpan<byte> lastLocal, out string? lastNs));
-        Assert.True(lastLocal.SequenceEqual("LastPrefix"u8));
-        Assert.Equal($"urn:ns:{prefixCount - 1}", lastNs);
+        reader.NextTag(out ReadOnlySpan<byte> lastRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(lastRaw, out ReadOnlySpan<byte> lastLocal, out string? lastNs).ShouldBeTrue();
+        lastLocal.SequenceEqual("LastPrefix"u8).ShouldBeTrue();
+        lastNs.ShouldBe($"urn:ns:{prefixCount - 1}");
 
         // Default namespace restored!
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> defRestoredRaw));
-        Assert.True(reader.TryResolveElementTag(defRestoredRaw, out ReadOnlySpan<byte> defRestoredLocal, out string? defRestoredNs));
-        Assert.True(defRestoredLocal.SequenceEqual("DefaultRestored"u8));
-        Assert.Equal("urn:default:outer", defRestoredNs);
+        reader.NextTag(out ReadOnlySpan<byte> defRestoredRaw).ShouldBeTrue();
+        reader.TryResolveElementTag(defRestoredRaw, out ReadOnlySpan<byte> defRestoredLocal, out string? defRestoredNs).ShouldBeTrue();
+        defRestoredLocal.SequenceEqual("DefaultRestored"u8).ShouldBeTrue();
+        defRestoredNs.ShouldBe("urn:default:outer");
 
         // Closing </p0:Root>
-        Assert.False(reader.NextTag(out ReadOnlySpan<byte> closeRoot));
-        Assert.True(closeRoot.SequenceEqual("p0:Root"u8));
-        Assert.True(reader.AtDocumentEnd());
-        Assert.False(reader.StructuralError);
+        reader.NextTag(out ReadOnlySpan<byte> closeRoot).ShouldBeFalse();
+        closeRoot.SequenceEqual("p0:Root"u8).ShouldBeTrue();
+        reader.AtDocumentEnd().ShouldBeTrue();
+        reader.StructuralError.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Issue1315_FastXmlReader_LargeNestedPrefixBindings_ResolveQuicklyWithoutLinearScan()
     {
         const int levels = 12;
@@ -145,27 +141,27 @@ public sealed class Med3FastXmlAndBase64Tests
         var reader = new FastXmlReader(utf8, maxDepth: 64);
         _ = reader.SkipRootOpenTag();
         for (int lvl = 1; lvl < levels; lvl++)
-            Assert.True(reader.NextTag(out _));
+            reader.NextTag(out _).ShouldBeTrue();
 
         for (int k = 0; k < lookups; k++)
         {
-            Assert.True(reader.NextTag(out ReadOnlySpan<byte> raw));
-            Assert.True(reader.TryResolveElementTag(raw, out ReadOnlySpan<byte> local, out string? uri));
-            Assert.True(local.SequenceEqual("e"u8));
+            reader.NextTag(out ReadOnlySpan<byte> raw).ShouldBeTrue();
+            reader.TryResolveElementTag(raw, out ReadOnlySpan<byte> local, out string? uri).ShouldBeTrue();
+            local.SequenceEqual("e"u8).ShouldBeTrue();
             int expected = k % (levels * perLevel);
-            Assert.Equal($"urn:b:{expected}", uri);
+            uri.ShouldBe($"urn:b:{expected}");
         }
 
         for (int lvl = levels - 1; lvl >= 0; lvl--)
-            Assert.False(reader.NextTag(out _));
+            reader.NextTag(out _).ShouldBeFalse();
 
-        Assert.True(reader.AtDocumentEnd());
-        Assert.False(reader.StructuralError);
+        reader.AtDocumentEnd().ShouldBeTrue();
+        reader.StructuralError.ShouldBeFalse();
         sw.Stop();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"FastXmlReader 2,400-binding lookup loop took {sw.Elapsed}.");
+        (sw.Elapsed < TimeSpan.FromSeconds(10)).ShouldBeTrue($"FastXmlReader 2,400-binding lookup loop took {sw.Elapsed}.");
     }
 
-    [Fact]
+    [Test]
     public void Issue1315_FastXmlReader_PoppedInnerPrefix_NoLongerResolves()
     {
         var sb = new StringBuilder("<Root");
@@ -176,30 +172,24 @@ public sealed class Med3FastXmlAndBase64Tests
         byte[] utf8 = Encoding.UTF8.GetBytes(sb.ToString());
         var reader = new FastXmlReader(utf8, maxDepth: 64);
         _ = reader.SkipRootOpenTag();
-        Assert.True(reader.NextTag(out _)); // <Child>
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> okRaw)); // <temp:ok/>
-        Assert.True(reader.TryResolveElementTag(okRaw, out _, out string? okUri));
-        Assert.Equal("urn:temp", okUri);
-        Assert.False(reader.NextTag(out _)); // </Child>
+        reader.NextTag(out _).ShouldBeTrue(); // <Child>
+        reader.NextTag(out ReadOnlySpan<byte> okRaw).ShouldBeTrue(); // <temp:ok/>
+        reader.TryResolveElementTag(okRaw, out _, out string? okUri).ShouldBeTrue();
+        okUri.ShouldBe("urn:temp");
+        reader.NextTag(out _).ShouldBeFalse(); // </Child>
 
-        Assert.True(reader.NextTag(out ReadOnlySpan<byte> staleRaw)); // <temp:stale/>
-        Assert.False(reader.TryResolveElementTag(staleRaw, out _, out _));
+        reader.NextTag(out ReadOnlySpan<byte> staleRaw).ShouldBeTrue(); // <temp:stale/>
+        reader.TryResolveElementTag(staleRaw, out _, out _).ShouldBeFalse();
     }
-
-    // -----------------------------------------------------------------------
-    // Issue #1315: Canonical trailing Base64 padding bits in Utf8XmlBase64Decoder
-    // -----------------------------------------------------------------------
-
-    [Theory]
-    [InlineData("AA==", new byte[] { 0x00 })]
-    [InlineData("AQ==", new byte[] { 0x01 })]
-    [InlineData("Ag==", new byte[] { 0x02 })]
-    [InlineData("Aw==", new byte[] { 0x03 })]
-    [InlineData("AAA=", new byte[] { 0x00, 0x00 })]
-    [InlineData("AAE=", new byte[] { 0x00, 0x01 })]
-    [InlineData("AAI=", new byte[] { 0x00, 0x02 })]
-    [InlineData("AA8=", new byte[] { 0x00, 0x0F })]
-    [InlineData(" A Q = \r\n = ", new byte[] { 0x01 })]
+    [TestCase("AA==",new byte[] { 0x00 })]
+    [TestCase("AQ==",new byte[] { 0x01 })]
+    [TestCase("Ag==",new byte[] { 0x02 })]
+    [TestCase("Aw==",new byte[] { 0x03 })]
+    [TestCase("AAA=",new byte[] { 0x00, 0x00 })]
+    [TestCase("AAE=",new byte[] { 0x00, 0x01 })]
+    [TestCase("AAI=",new byte[] { 0x00, 0x02 })]
+    [TestCase("AA8=",new byte[] { 0x00, 0x0F })]
+    [TestCase(" A Q = \r\n = ",new byte[] { 0x01 })]
     public void Issue1315_Utf8XmlBase64Decoder_AcceptsCanonicalPaddingBits(string canonicalB64, byte[] expected)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(canonicalB64);
@@ -212,28 +202,26 @@ public sealed class Med3FastXmlAndBase64Tests
             decoder.Complete(requireNonEmpty: true);
         }
 
-        Assert.Equal(expected, writer.WrittenSpan.ToArray());
+        writer.WrittenSpan.ToArray().ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AC==")]
-    [InlineData("AP==")]
-    [InlineData("AR==")]
-    [InlineData("Ah==")]
-    [InlineData("Ax==")]
-    [InlineData("A/==")]
-    [InlineData("AAB=")]
-    [InlineData("AAC=")]
-    [InlineData("AAD=")]
-    [InlineData("AAF=")]
-    [InlineData("AA9=")]
-    [InlineData("AA+=")]
-    [InlineData("AA/=")]
-    [InlineData("AAAAAB==")]
-    [InlineData("AAAAAAB=")]
-    [InlineData(" A B = \n = ")]
-    [InlineData(" A A B \t = ")]
+    [TestCase("AB==")]
+    [TestCase("AC==")]
+    [TestCase("AP==")]
+    [TestCase("AR==")]
+    [TestCase("Ah==")]
+    [TestCase("Ax==")]
+    [TestCase("A/==")]
+    [TestCase("AAB=")]
+    [TestCase("AAC=")]
+    [TestCase("AAD=")]
+    [TestCase("AAF=")]
+    [TestCase("AA9=")]
+    [TestCase("AA+=")]
+    [TestCase("AA/=")]
+    [TestCase("AAAAAB==")]
+    [TestCase("AAAAAAB=")]
+    [TestCase(" A B = \n = ")]
+    [TestCase(" A A B \t = ")]
     public async Task Issue1315_Utf8XmlBase64Decoder_RejectsNonCanonicalPaddingBits(string nonCanonicalB64)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(nonCanonicalB64);
@@ -242,7 +230,7 @@ public sealed class Med3FastXmlAndBase64Tests
         using (var dec = new Utf8XmlBase64Decoder())
         {
             var writer = new ArrayBufferWriter<byte>();
-            Assert.Throws<FormatException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
             {
                 for (int i = 0; i < utf8.Length; i++)
                     dec.Decode(utf8.AsSpan(i, 1), writer);
@@ -253,7 +241,7 @@ public sealed class Med3FastXmlAndBase64Tests
         // 2. Sync callback path (whole span)
         using (var dec = new Utf8XmlBase64Decoder())
         {
-            Assert.Throws<FormatException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
             {
                 dec.Decode(utf8, _ => { });
                 dec.Complete();
@@ -263,7 +251,7 @@ public sealed class Med3FastXmlAndBase64Tests
         // 3. Async path
         using (var dec = new Utf8XmlBase64Decoder())
         {
-            await Assert.ThrowsAsync<FormatException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(async () =>
             {
                 await dec.DecodeAsync(utf8, _ => ValueTask.CompletedTask);
                 dec.Complete();

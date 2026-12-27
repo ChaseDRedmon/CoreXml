@@ -50,7 +50,7 @@ public sealed class GmlCoordinateOptions
 }
 
 /// <summary>
-/// Zero-string incremental UTF-8 <c>double</c> decoder for GML <c>&lt;gml:posList&gt;</c> text content.
+/// Zero-string incremental UTF-8 <see langword="double"/> decoder for GML <c>&lt;gml:posList&gt;</c> text content.
 /// Uses <see cref="Utf8Parser.TryParse(ReadOnlySpan{byte}, out double, out int, char)"/> with a fixed-size
 /// carry-over buffer so tokens split across arbitrary chunk boundaries parse with O(1) heap scratch.
 /// </summary>
@@ -260,7 +260,7 @@ public sealed class GmlCoordinateStreamReader : IDisposable
     private readonly Utf8XmlNamespaceResolver _namespaces;
     private readonly GmlPosListChunkDecoder _decoder;
     private readonly Stack<GmlSrsMetadata> _srsStack = new(8);
-    private readonly List<PendingAttr> _pendingAttrs = new(8);
+    private readonly List<PendingAttr> _pendingAttrs = [with(8)];
 
     private Utf8XmlReaderState _state;
 

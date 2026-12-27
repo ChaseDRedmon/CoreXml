@@ -1,21 +1,19 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.IO;
-using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
-using System.Threading.Tasks;
 using System.Xml;
 using global::CoreWCF;
 using global::CoreWCF.Channels;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class M8CoreWcfZeroCopyTests
 {
     private static XmlDictionaryReader OpenElement(string xml, string transport)
@@ -46,12 +44,10 @@ public sealed class M8CoreWcfZeroCopyTests
         reader.MoveToContent();
         return reader;
     }
-
-    [Theory]
-    [InlineData("text")]
-    [InlineData("wrapped")]
-    [InlineData("binary")]
-    [InlineData("dom")]
+    [TestCase("text")]
+    [TestCase("wrapped")]
+    [TestCase("binary")]
+    [TestCase("dom")]
     public void ReadElementContentAsBoolean_MatchesXmlConvertParityAcrossTransports(string transport)
     {
         var coreReader = new XmlDictionaryCoreXmlReader();
@@ -69,7 +65,7 @@ public sealed class M8CoreWcfZeroCopyTests
             refReader.ReadStartElement("r");
             string text = refReader.ReadElementContentAsString();
 
-            Exception expectedErr = Record.Exception(() => XmlConvert.ToBoolean(text));
+            Exception expectedErr = TestRecord.Exception(() => XmlConvert.ToBoolean(text));
             bool expectedVal = expectedErr is null && XmlConvert.ToBoolean(text);
 
             using var srcReader = OpenElement(xml, transport);
@@ -77,16 +73,16 @@ public sealed class M8CoreWcfZeroCopyTests
             coreReader.Reset(srcReader, new XmlSerializerOptions { MaxCharactersInDocument = Math.Max(16, text.Length + 32) });
 
             bool actualVal = false;
-            Exception actualErr = Record.Exception(() => actualVal = coreReader.ReadElementContentAsBoolean());
-            Assert.Equal(expectedErr?.GetType(), actualErr?.GetType());
+            Exception actualErr = TestRecord.Exception(() => actualVal = coreReader.ReadElementContentAsBoolean());
+            (actualErr?.GetType()).ShouldBe(expectedErr?.GetType());
             if (expectedErr is null)
-                Assert.Equal(expectedVal, actualVal);
-            Assert.True(srcReader.IsStartElement("sibling"));
+                actualVal.ShouldBe(expectedVal);
+            srcReader.IsStartElement("sibling").ShouldBeTrue();
             coreReader.Detach();
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlDictionaryCoreXmlReader_QuotaScalarReads_AllocateZeroBytes()
     {
         byte[] intBytes = Encoding.UTF8.GetBytes("<n>123456</n>");
@@ -139,13 +135,11 @@ public sealed class M8CoreWcfZeroCopyTests
         reader.Detach();
         long allocBool = GC.GetAllocatedBytesForCurrentThread() - beforeBool;
 
-        Assert.Equal(123456, i);
-        Assert.Equal(987654321L, l);
-        Assert.Equal(-42.125m, d);
-        Assert.True(b);
-        Assert.True(
-            allocInt == 0 && allocLong == 0 && allocDec == 0 && allocBool == 0,
-            $"Expected 0 allocations, got int={allocInt}, long={allocLong}, dec={allocDec}, bool={allocBool}.");
+        i.ShouldBe(123456);
+        l.ShouldBe(987654321L);
+        d.ShouldBe(-42.125m);
+        b.ShouldBeTrue();
+        (allocInt == 0 && allocLong == 0 && allocDec == 0 && allocBool == 0).ShouldBeTrue(            $"Expected 0 allocations, got int={allocInt}, long={allocLong}, dec={allocDec}, bool={allocBool}.");
 
         void ReadOnce<T>(byte[] xml, Func<XmlDictionaryCoreXmlReader, T> read)
         {
@@ -157,7 +151,7 @@ public sealed class M8CoreWcfZeroCopyTests
         }
     }
 
-    [Fact]
+    [Test]
     public void StxMtomXmlDictionaryWriter_WriteBase64_PoolsAttachmentBuffer_WithoutLargeHeapCopy()
     {
         const int payloadSize = 64 * 1024;
@@ -184,11 +178,11 @@ public sealed class M8CoreWcfZeroCopyTests
             mtom.Flush();
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-            string cid = Assert.Single(resolver.ContentIds);
-            Assert.True(resolver.TryReadAttachmentBytes(cid, out ReadOnlyMemory<byte> stored));
-            Assert.Equal(expected, stored.ToArray());
+            string cid = resolver.ContentIds.ShouldHaveSingleItem();
+            resolver.TryReadAttachmentBytes(cid, out ReadOnlyMemory<byte> stored).ShouldBeTrue();
+            stored.ToArray().ShouldBe(expected);
             // Must not allocate a 64 KiB byte[] copy.
-            Assert.True(allocated < 4096, $"Expected pooled WriteBase64 without 64 KiB array copy, allocated {allocated} bytes.");
+            (allocated < 4096).ShouldBeTrue($"Expected pooled WriteBase64 without 64 KiB array copy, allocated {allocated} bytes.");
         }
         finally
         {
@@ -215,7 +209,7 @@ public sealed class M8CoreWcfZeroCopyTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task StxMtomEncoder_WriteMessageAndAsync_KeepPooledAttachmentsValidUntilComplete()
     {
         var binding = new CoreXmlMtomMessageEncodingBindingElement(MessageVersion.Soap12WSAddressing10, Encoding.UTF8)
@@ -240,11 +234,11 @@ public sealed class M8CoreWcfZeroCopyTests
             using var syncStream = new MemoryStream(syncWire.Array!, syncWire.Offset, syncWire.Count, writable: false);
             using XmlMtomPackageReader syncPkg = XmlMtomPackageReader.Read(syncStream, encoder.ContentType, binding.Limits);
             string[] syncCids = [.. syncPkg.AttachmentContentIds];
-            Assert.Equal(2, syncCids.Length);
-            Assert.True(syncPkg.Resolver.TryReadAttachmentBytes(syncCids[0], out ReadOnlyMemory<byte> s1));
-            Assert.True(syncPkg.Resolver.TryReadAttachmentBytes(syncCids[1], out ReadOnlyMemory<byte> s2));
-            Assert.Equal(part1, s1.ToArray());
-            Assert.Equal(part2, s2.ToArray());
+            syncCids.Length.ShouldBe(2);
+            syncPkg.Resolver.TryReadAttachmentBytes(syncCids[0], out ReadOnlyMemory<byte> s1).ShouldBeTrue();
+            syncPkg.Resolver.TryReadAttachmentBytes(syncCids[1], out ReadOnlyMemory<byte> s2).ShouldBeTrue();
+            s1.ToArray().ShouldBe(part1);
+            s2.ToArray().ShouldBe(part2);
         }
         finally
         {
@@ -260,18 +254,18 @@ public sealed class M8CoreWcfZeroCopyTests
         asyncStream.Position = 0;
         using XmlMtomPackageReader asyncPkg = await XmlMtomPackageReader.ReadAsync(asyncStream, encoder.ContentType, binding.Limits);
         string[] asyncCids = [.. asyncPkg.AttachmentContentIds];
-        Assert.Equal(2, asyncCids.Length);
-        Assert.True(asyncPkg.Resolver.TryReadAttachmentBytes(asyncCids[0], out ReadOnlyMemory<byte> a1));
-        Assert.True(asyncPkg.Resolver.TryReadAttachmentBytes(asyncCids[1], out ReadOnlyMemory<byte> a2));
-        Assert.Equal(part1, a1.ToArray());
-        Assert.Equal(part2, a2.ToArray());
+        asyncCids.Length.ShouldBe(2);
+        asyncPkg.Resolver.TryReadAttachmentBytes(asyncCids[0], out ReadOnlyMemory<byte> a1).ShouldBeTrue();
+        asyncPkg.Resolver.TryReadAttachmentBytes(asyncCids[1], out ReadOnlyMemory<byte> a2).ShouldBeTrue();
+        a1.ToArray().ShouldBe(part1);
+        a2.ToArray().ShouldBe(part2);
 
         // Zero maxMessageSize fails closed with QuotaExceededException.
         using Message zeroMsg = Message.CreateMessage(MessageVersion.Soap12WSAddressing10, "urn:test", new MutatingMultiAttachmentBodyWriter(part1, part2));
-        Assert.Throws<QuotaExceededException>(() => encoder.WriteMessage(zeroMsg, maxMessageSize: 0, bufferManager, messageOffset: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<QuotaExceededException>(() => encoder.WriteMessage(zeroMsg, maxMessageSize: 0, bufferManager, messageOffset: 0));
     }
 
-    [Fact]
+    [Test]
     public async Task StxMtomEncoder_NonMtomReadMessage_ZeroCopy_And_DefersBufferReturnUntilClose()
     {
         var binding = new CoreXmlMtomMessageEncodingBindingElement(MessageVersion.Soap12WSAddressing10, Encoding.UTF8);
@@ -298,23 +292,23 @@ public sealed class M8CoreWcfZeroCopyTests
         long syncAllocated = GC.GetAllocatedBytesForCurrentThread() - beforeSync;
 
         // Buffer must NOT be returned until Message is closed.
-        Assert.Equal(0, bufferManager.ReturnCount);
-        Assert.True(syncAllocated < 16 * 1024, $"Expected zero-copy ReadMessage without 64 KiB buffer copy, allocated {syncAllocated} bytes.");
+        bufferManager.ReturnCount.ShouldBe(0);
+        (syncAllocated < 16 * 1024).ShouldBeTrue($"Expected zero-copy ReadMessage without 64 KiB buffer copy, allocated {syncAllocated} bytes.");
         using (msg)
         {
             using XmlDictionaryReader bodyReader = msg.GetReaderAtBodyContents();
-            Assert.Equal("Echo", bodyReader.LocalName);
-            Assert.Equal(pad, bodyReader.ReadElementContentAsString());
+            bodyReader.LocalName.ShouldBe("Echo");
+            bodyReader.ReadElementContentAsString().ShouldBe(pad);
         }
-        Assert.Equal(1, bufferManager.ReturnCount);
+        bufferManager.ReturnCount.ShouldBe(1);
 
         // Non-MTOM ReadMessageAsync uses bounded XmlPooledBufferWriter without MemoryStream double-buffering.
         using var stream = new MemoryStream(soapBytes, writable: false);
         using Message asyncMsg = await encoder.ReadMessageAsync(stream, maxSizeOfHeaders: 4096, contentType: "application/soap+xml; charset=utf-8");
         using (XmlDictionaryReader bodyReader = asyncMsg.GetReaderAtBodyContents())
         {
-            Assert.Equal("Echo", bodyReader.LocalName);
-            Assert.Equal(pad, bodyReader.ReadElementContentAsString());
+            bodyReader.LocalName.ShouldBe("Echo");
+            bodyReader.ReadElementContentAsString().ShouldBe(pad);
         }
 
         Message RunSyncRead(byte[] payload, BufferManager manager)
@@ -325,7 +319,7 @@ public sealed class M8CoreWcfZeroCopyTests
         }
     }
 
-    [Fact]
+    [Test]
     public void StxXmlSerializer_ReusesFrozenContextOptionsWhenInvariantsMatch_AndZeroAllocEmptyParts()
     {
         // 1. Context already configured with SOAP invariants: GetContextPartOptions reuses context.Options directly.
@@ -347,16 +341,16 @@ public sealed class M8CoreWcfZeroCopyTests
         XmlSerializerOptions resolvedMatching = CoreXmlWcfSerializer.GetContextPartOptions(matchingContext);
         long optsAllocated = GC.GetAllocatedBytesForCurrentThread() - beforeOpts;
 
-        Assert.Same(matchingContext.Options, resolvedMatching);
-        Assert.Equal(0, optsAllocated);
+        resolvedMatching.ShouldBeSameAs(matchingContext.Options);
+        optsAllocated.ShouldBe(0);
 
         // 2. Context with non-matching defaults does NOT mutate caller options and enforces SOAP invariants on clone.
         var defaultContext = new P23CoreWcfTestContext();
-        Assert.False(defaultContext.Options.UseXsiTypeDiscriminator);
+        defaultContext.Options.UseXsiTypeDiscriminator.ShouldBeFalse();
         XmlSerializerOptions resolvedDefault = CoreXmlWcfSerializer.GetContextPartOptions(defaultContext);
-        Assert.NotSame(defaultContext.Options, resolvedDefault);
-        Assert.True(resolvedDefault.UseXsiTypeDiscriminator);
-        Assert.False(defaultContext.Options.UseXsiTypeDiscriminator);
+        resolvedDefault.ShouldNotBeSameAs(defaultContext.Options);
+        resolvedDefault.UseXsiTypeDiscriminator.ShouldBeTrue();
+        defaultContext.Options.UseXsiTypeDiscriminator.ShouldBeFalse();
 
         // 3. Empty body/headers deserialization uses cached empty arrays (0-byte allocation for results array).
         var serializer = new CoreXmlWcfSerializer(
@@ -373,15 +367,15 @@ public sealed class M8CoreWcfZeroCopyTests
 
         using var bodyReader = XmlDictionaryReader.CreateTextReader(emptyBodyXml, XmlDictionaryReaderQuotas.Max);
         bodyReader.MoveToContent();
-        Assert.Null(serializer.DeserializeBody(bodyReader, []));
+        serializer.DeserializeBody(bodyReader, []).ShouldBeNull();
 
         using var hdrReader = XmlDictionaryReader.CreateTextReader(emptyHdrXml, XmlDictionaryReaderQuotas.Max);
         hdrReader.MoveToContent();
         object[] headers = serializer.DeserializeHeaders(hdrReader);
-        Assert.Same(Array.Empty<object>(), headers);
+        headers.ShouldBeSameAs(Array.Empty<object>());
     }
 
-    [Fact]
+    [Test]
     public void DataContractDateTimeOffsetConverter_RoundTripsUtcUnspecifiedAndOffsetForms()
     {
         var dto = new DateTimeOffset(2026, 8, 20, 9, 45, 12, 345, TimeSpan.FromHours(-5));
@@ -406,8 +400,8 @@ public sealed class M8CoreWcfZeroCopyTests
             using var cr = new XmlDictionaryCoreXmlReader();
             cr.Reset(xr);
             DateTimeOffset roundTrip = DataContractDateTimeOffsetConverter.Instance.Read(cr, new XmlSerializerOptions());
-            Assert.Equal(dto, roundTrip);
-            Assert.Equal(dto.Offset, roundTrip.Offset);
+            roundTrip.ShouldBe(dto);
+            roundTrip.Offset.ShouldBe(dto.Offset);
         }
 
         // Also test unspecified DateTime and explicit +02:00 offset inside <DateTime> element.
@@ -424,7 +418,7 @@ public sealed class M8CoreWcfZeroCopyTests
             using var cr = new XmlDictionaryCoreXmlReader();
             cr.Reset(xr);
             DateTimeOffset parsed = DataContractDateTimeOffsetConverter.Instance.Read(cr, new XmlSerializerOptions());
-            Assert.Equal(new DateTimeOffset(2026, 8, 20, 16, 45, 0, TimeSpan.FromHours(2)), parsed);
+            parsed.ShouldBe(new DateTimeOffset(2026, 8, 20, 16, 45, 0, TimeSpan.FromHours(2)));
         }
     }
 

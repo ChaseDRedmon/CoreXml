@@ -1448,7 +1448,7 @@ public static class Utf8Canonicalizer
             // Normalize a single omitted ancestor's xml:base (strips fragment, resolves dot segments, normalizes trailing "..").
             ReadOnlySpan<byte> accSpan = arena.GetSpan(accumulatedBase);
             ChargeWork(Math.Max(1, (accSpan.Length + 63) / 64), ref workUnits, ref nextCancelCheck, workLimit, cancellationToken);
-            resolvedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, ReadOnlySpan<byte>.Empty, ref arena);
+            resolvedBase = C14n11XmlBaseResolver.JoinUriReferences(accSpan, [], ref arena);
         }
         else
         {

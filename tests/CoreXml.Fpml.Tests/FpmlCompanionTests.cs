@@ -1,9 +1,10 @@
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
-using CoreXml.Fpml;
 using CoreXml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Fpml.Tests;
 
@@ -83,33 +84,33 @@ public sealed class FpmlCompanionTests
         </requestConfirmation>
         """;
 
-    [Fact]
+    [Test]
     public void EnvelopeReader_Parses514_WithExactDecimals_And_SkipsUnknownElements()
     {
         FpmlMessage msg = FpmlEnvelopeReader.Parse(ValidSwap514);
-        Assert.Equal("requestConfirmation", msg.MessageType);
-        Assert.Equal(FpmlVersion.V514, msg.Version);
-        Assert.Equal("MSG-001", msg.Header?.MessageId);
-        Assert.Equal(2, msg.Parties.Count);
-        Assert.Single(msg.Trades);
+        msg.MessageType.ShouldBe("requestConfirmation");
+        msg.Version.ShouldBe(FpmlVersion.V514);
+        (msg.Header?.MessageId).ShouldBe("MSG-001");
+        msg.Parties.Count.ShouldBe(2);
+        msg.Trades.ShouldHaveSingleItem();
 
         FpmlTrade trade = msg.Trades[0];
-        Assert.Equal("swap", trade.ProductType);
-        Assert.Equal(2, trade.SwapStreams.Count);
-        Assert.Equal("100000000000000000.12345678", trade.Notional?.RawAmount);
-        Assert.Equal(100000000000000000.12345678m, trade.Notional?.Amount);
-        Assert.Equal(0.0425123456789m, trade.SwapStreams[0].FixedRate);
-        Assert.Equal("USD-SOFR", trade.SwapStreams[1].FloatingRateIndex);
+        trade.ProductType.ShouldBe("swap");
+        trade.SwapStreams.Count.ShouldBe(2);
+        (trade.Notional?.RawAmount).ShouldBe("100000000000000000.12345678");
+        (trade.Notional?.Amount).ShouldBe(100000000000000000.12345678m);
+        trade.SwapStreams[0].FixedRate.ShouldBe(0.0425123456789m);
+        trade.SwapStreams[1].FloatingRateIndex.ShouldBe("USD-SOFR");
     }
 
-    [Fact]
+    [Test]
     public void EnvelopeReader_DtdAndDuplicatePolicyElements_Rejected()
     {
         const string dtd = """
             <!DOCTYPE requestConfirmation [ <!ENTITY x "boom"> ]>
             <requestConfirmation xmlns="http://www.fpml.org/FpML-5/confirmation" fpmlVersion="5-13"/>
             """;
-        Assert.Equal(FpmlFailureKind.DtdProhibited, Assert.Throws<FpmlException>(() => FpmlEnvelopeReader.Parse(dtd)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlEnvelopeReader.Parse(dtd)).FailureKind.ShouldBe(FpmlFailureKind.DtdProhibited);
 
         const string dupHeader = """
             <dataDocument xmlns="http://www.fpml.org/FpML-5/recordkeeping" fpmlVersion="5-13">
@@ -117,7 +118,7 @@ public sealed class FpmlCompanionTests
               <header><messageId>M2</messageId><sentBy>B</sentBy><creationTimestamp>2025-01-01T00:00:00Z</creationTimestamp></header>
             </dataDocument>
             """;
-        Assert.Equal(FpmlFailureKind.DuplicateId, Assert.Throws<FpmlException>(() => FpmlEnvelopeReader.Parse(dupHeader)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlEnvelopeReader.Parse(dupHeader)).FailureKind.ShouldBe(FpmlFailureKind.DuplicateId);
 
         const string dupId = """
             <dataDocument xmlns="http://www.fpml.org/FpML-5/recordkeeping" fpmlVersion="5-13">
@@ -125,18 +126,18 @@ public sealed class FpmlCompanionTests
               <party id="p1"><partyId>B</partyId></party>
             </dataDocument>
             """;
-        Assert.Equal(FpmlFailureKind.DuplicateId, Assert.Throws<FpmlException>(() => FpmlEnvelopeReader.Parse(dupId)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlEnvelopeReader.Parse(dupId)).FailureKind.ShouldBe(FpmlFailureKind.DuplicateId);
     }
 
-    [Fact]
+    [Test]
     public void ReferenceGraph_ValidSharedRefs_And_SecurityGuards()
     {
         using (XmlDocument okDoc = XmlDocument.Parse(ValidSwap514))
         {
             FpmlReferenceGraph graph = FpmlReferenceGraph.Build(okDoc);
-            Assert.Equal(7, graph.IdCount);
-            Assert.Equal("party", graph.Resolve("#party1").LocalName);
-            Assert.Equal("party", graph.Resolve("#party2").LocalName);
+            graph.IdCount.ShouldBe(7);
+            graph.Resolve("#party1").LocalName.ShouldBe("party");
+            graph.Resolve("#party2").LocalName.ShouldBe("party");
         }
 
         // External SSRF href rejected.
@@ -148,7 +149,7 @@ public sealed class FpmlCompanionTests
             """;
         using (XmlDocument doc = XmlDocument.Parse(extHref))
         {
-            Assert.Equal(FpmlFailureKind.ExternalReferenceProhibited, Assert.Throws<FpmlException>(() => FpmlReferenceGraph.Build(doc)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlReferenceGraph.Build(doc)).FailureKind.ShouldBe(FpmlFailureKind.ExternalReferenceProhibited);
         }
 
         // Cycle rejected.
@@ -160,7 +161,7 @@ public sealed class FpmlCompanionTests
             """;
         using (XmlDocument doc = XmlDocument.Parse(cycle))
         {
-            Assert.Equal(FpmlFailureKind.ReferenceCycle, Assert.Throws<FpmlException>(() => FpmlReferenceGraph.Build(doc)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlReferenceGraph.Build(doc)).FailureKind.ShouldBe(FpmlFailureKind.ReferenceCycle);
         }
 
         // Depth cap rejected.
@@ -175,7 +176,7 @@ public sealed class FpmlCompanionTests
         using (XmlDocument doc = XmlDocument.Parse(deepChain))
         {
             var limits = new FpmlLimits { MaxReferenceDepth = 2 };
-            Assert.Equal(FpmlFailureKind.ReferenceDepthExceeded, Assert.Throws<FpmlException>(() => FpmlReferenceGraph.Build(doc, limits)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlReferenceGraph.Build(doc, limits)).FailureKind.ShouldBe(FpmlFailureKind.ReferenceDepthExceeded);
         }
 
         // Diamond DAG expansion limit rejected.
@@ -187,21 +188,21 @@ public sealed class FpmlCompanionTests
         using (XmlDocument doc = XmlDocument.Parse(sb.ToString()))
         {
             var limits = new FpmlLimits { MaxReferenceDepth = 20, MaxExpandedReferences = 100 };
-            Assert.Equal(FpmlFailureKind.DiamondDagLimitExceeded, Assert.Throws<FpmlException>(() => FpmlReferenceGraph.Build(doc, limits)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlReferenceGraph.Build(doc, limits)).FailureKind.ShouldBe(FpmlFailureKind.DiamondDagLimitExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void RulePacks_513And514_ValidateExpectedRulesAndDtd()
     {
         FpmlRulePack pack514 = FpmlRulePack.CreateCore514Pack();
         FpmlRuleValidationResult ok514 = pack514.Validate(Encoding.UTF8.GetBytes(ValidSwap514));
-        Assert.True(ok514.IsValid);
-        Assert.Empty(ok514.Violations);
+        ok514.IsValid.ShouldBeTrue();
+        ok514.Violations.ShouldBeEmpty();
 
         string swap513 = ValidSwap514.Replace("fpmlVersion=\"5-14\"", "fpmlVersion=\"5-13\"", StringComparison.Ordinal);
         FpmlRulePack pack513 = FpmlRulePack.CreateCore513Pack();
-        Assert.True(pack513.Validate(Encoding.UTF8.GetBytes(swap513)).IsValid);
+        pack513.Validate(Encoding.UTF8.GetBytes(swap513)).IsValid.ShouldBeTrue();
 
         // Trigger multiple violations: wrong version, negative notional, bad currency, bad LEI, same payer/receiver, inverted dates.
         string bad514 = ValidSwap514
@@ -213,20 +214,20 @@ public sealed class FpmlCompanionTests
             .Replace("<terminationDate><unadjustedDate>2030-06-03</unadjustedDate></terminationDate>", "<terminationDate><unadjustedDate>2020-01-01</unadjustedDate></terminationDate>", StringComparison.Ordinal);
 
         FpmlRuleValidationResult badRes = pack514.Validate(Encoding.UTF8.GetBytes(bad514));
-        Assert.False(badRes.IsValid);
-        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-VER-1", StringComparison.Ordinal));
-        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-NOT-1", StringComparison.Ordinal));
-        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-CCY-1", StringComparison.Ordinal));
-        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-514-LEI-1", StringComparison.Ordinal));
-        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-STR-1", StringComparison.Ordinal));
-        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-DT-1", StringComparison.Ordinal));
+        badRes.IsValid.ShouldBeFalse();
+        badRes.Violations.Any(v => string.Equals(v.RuleId, "FPML-VER-1", StringComparison.Ordinal)).ShouldBeTrue();
+        badRes.Violations.Any(v => string.Equals(v.RuleId, "FPML-NOT-1", StringComparison.Ordinal)).ShouldBeTrue();
+        badRes.Violations.Any(v => string.Equals(v.RuleId, "FPML-CCY-1", StringComparison.Ordinal)).ShouldBeTrue();
+        badRes.Violations.Any(v => string.Equals(v.RuleId, "FPML-514-LEI-1", StringComparison.Ordinal)).ShouldBeTrue();
+        badRes.Violations.Any(v => string.Equals(v.RuleId, "FPML-STR-1", StringComparison.Ordinal)).ShouldBeTrue();
+        badRes.Violations.Any(v => string.Equals(v.RuleId, "FPML-DT-1", StringComparison.Ordinal)).ShouldBeTrue();
 
         // DTD refused via RulePack.Validate.
         byte[] dtdBytes = "<!DOCTYPE requestConfirmation><requestConfirmation xmlns=\"http://www.fpml.org/FpML-5/confirmation\"/>"u8.ToArray();
-        Assert.Equal(FpmlFailureKind.DtdProhibited, Assert.Throws<FpmlException>(() => pack514.Validate(dtdBytes)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => pack514.Validate(dtdBytes)).FailureKind.ShouldBe(FpmlFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void EnvelopeReader_OfflineCompiledSchema_ValidatesWithoutNetwork()
     {
         const string xsd = """
@@ -244,23 +245,23 @@ public sealed class FpmlCompanionTests
         FpmlMessage ok = FpmlEnvelopeReader.Parse(
             "<dataDocument xmlns=\"http://www.fpml.org/FpML-5/recordkeeping\" fpmlVersion=\"5-14\"/>",
             compiledSchema: compiled);
-        Assert.Equal(FpmlVersion.V514, ok.Version);
+        ok.Version.ShouldBe(FpmlVersion.V514);
     }
 
-    [Fact]
+    [Test]
     public void Regression_SubMaxDecimal_NonNumericNotional_LargeSharedPartyPortfolio_And_DupHeaderFields()
     {
         // 1. >28-digit notional below decimal.MaxValue keeps RawAmount with null Amount (no silent rounding).
         string highPrec = ValidSwap514.Replace("100000000000000000.12345678", "1.00000000000000000000000000009", StringComparison.Ordinal);
         FpmlMessage hpMsg = FpmlEnvelopeReader.Parse(highPrec);
-        Assert.Null(hpMsg.Trades[0].Notional?.Amount);
-        Assert.Equal("1.00000000000000000000000000009", hpMsg.Trades[0].Notional?.RawAmount);
+        (hpMsg.Trades[0].Notional?.Amount).ShouldBeNull();
+        (hpMsg.Trades[0].Notional?.RawAmount).ShouldBe("1.00000000000000000000000000009");
 
         // 2. Non-numeric notional triggers FPML-NOT-1 violation instead of throwing XPath cast exception.
         string badNotional = ValidSwap514.Replace("100000000000000000.12345678", "NOT-A-NUMBER", StringComparison.Ordinal);
         FpmlRuleValidationResult badRes = FpmlRulePack.CreateCore514Pack().Validate(Encoding.UTF8.GetBytes(badNotional));
-        Assert.False(badRes.IsValid);
-        Assert.Contains(badRes.Violations, v => string.Equals(v.RuleId, "FPML-NOT-1", StringComparison.Ordinal));
+        badRes.IsValid.ShouldBeFalse();
+        badRes.Violations.Any(v => string.Equals(v.RuleId, "FPML-NOT-1", StringComparison.Ordinal)).ShouldBeTrue();
 
         // 3. Large non-diamond shared-party portfolio (6,000 trades, 12,000 leaf refs > default MaxExpandedReferences=10,000) succeeds.
         var sb = new StringBuilder(6_000 * 120);
@@ -272,8 +273,8 @@ public sealed class FpmlCompanionTests
         using (XmlDocument portfolio = XmlDocument.Parse(sb.ToString()))
         {
             FpmlReferenceGraph graph = FpmlReferenceGraph.Build(portfolio);
-            Assert.Equal(6_002, graph.IdCount);
-            Assert.Equal(12_000, graph.Summary.ReferenceCount);
+            graph.IdCount.ShouldBe(6_002);
+            graph.Summary.ReferenceCount.ShouldBe(12_000);
         }
 
         // 4. Duplicate correlationId rejected, malformed XML wrapped in FpmlException.
@@ -282,7 +283,7 @@ public sealed class FpmlCompanionTests
               <header><messageId>M1</messageId><sentBy>A</sentBy><creationTimestamp>2025-01-01T00:00:00Z</creationTimestamp><correlationId>C1</correlationId><correlationId>C2</correlationId></header>
             </dataDocument>
             """;
-        Assert.Equal(FpmlFailureKind.DuplicateId, Assert.Throws<FpmlException>(() => FpmlEnvelopeReader.Parse(dupCorr)).FailureKind);
-        Assert.Equal(FpmlFailureKind.InvalidEnvelope, Assert.Throws<FpmlException>(() => FpmlRulePack.CreateCore514Pack().Validate("<broken"u8)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlEnvelopeReader.Parse(dupCorr)).FailureKind.ShouldBe(FpmlFailureKind.DuplicateId);
+        ShouldlyTestExtensions.ShouldThrowExact<FpmlException>(() => FpmlRulePack.CreateCore514Pack().Validate("<broken"u8)).FailureKind.ShouldBe(FpmlFailureKind.InvalidEnvelope);
     }
 }

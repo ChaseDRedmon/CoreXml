@@ -16,8 +16,8 @@ public sealed class XmlSerializerNamespaces : IReadOnlyCollection<KeyValuePair<s
     private const string XmlnsNamespace = Utf8XmlNamespaceScope.XmlnsNamespace;
 
     private List<KeyValuePair<string, string>>? _entries;
-    private KeyValuePair<string, string>[]? _frozenEntries;
-    private bool _isReadOnly;
+    private readonly KeyValuePair<string, string>[]? _frozenEntries;
+    private readonly bool _isReadOnly;
 
     /// <summary>Initializes an empty <see cref="XmlSerializerNamespaces"/> collection.</summary>
     public XmlSerializerNamespaces()
@@ -64,7 +64,7 @@ public sealed class XmlSerializerNamespaces : IReadOnlyCollection<KeyValuePair<s
     {
         VerifyMutable();
         ValidateBinding(prefix, ns, Xml10Edition.Fifth);
-        _entries ??= new List<KeyValuePair<string, string>>(4);
+        _entries ??= [with(4)];
         for (int i = 0; i < _entries.Count; i++)
         {
             if (string.Equals(_entries[i].Key, prefix, StringComparison.Ordinal))
@@ -153,7 +153,7 @@ public sealed class XmlSerializerNamespaces : IReadOnlyCollection<KeyValuePair<s
     public XmlQualifiedName[] ToArray()
     {
         ReadOnlySpan<KeyValuePair<string, string>> entries = AsSpan();
-        if (entries.Length == 0) return Array.Empty<XmlQualifiedName>();
+        if (entries.Length == 0) return [];
         var result = new XmlQualifiedName[entries.Length];
         for (int i = 0; i < entries.Length; i++)
         {
@@ -181,7 +181,7 @@ public sealed class XmlSerializerNamespaces : IReadOnlyCollection<KeyValuePair<s
         ReadOnlySpan<KeyValuePair<string, string>> entries = AsSpan();
         if (entries.Length > 0)
         {
-            copy._entries = new List<KeyValuePair<string, string>>(entries.Length);
+            copy._entries = [with(entries.Length)];
             for (int i = 0; i < entries.Length; i++)
             {
                 copy._entries.Add(entries[i]);
@@ -194,8 +194,10 @@ public sealed class XmlSerializerNamespaces : IReadOnlyCollection<KeyValuePair<s
     {
         if (_isReadOnly && _frozenEntries is not null) return this;
         ReadOnlySpan<KeyValuePair<string, string>> entries = AsSpan();
-        if (entries.Length == 0) return new XmlSerializerNamespaces(Array.Empty<KeyValuePair<string, string>>());
+#pragma warning disable IDE0028 // Preserve explicit private freezing constructor call for readability
+        if (entries.Length == 0) return new XmlSerializerNamespaces([]);
         return new XmlSerializerNamespaces(entries.ToArray());
+#pragma warning restore IDE0028
     }
 
     internal ReadOnlySpan<KeyValuePair<string, string>> AsSpan() =>

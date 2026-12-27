@@ -1,8 +1,6 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
-using System.Text;
-
 namespace CoreXml.Internal.Reader;
 
 internal sealed partial class InternalSubsetReader

@@ -3,9 +3,9 @@ using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -32,7 +32,7 @@ public sealed class SyncDetachedVerificationTests : IDisposable
         _rsa.Dispose();
     }
 
-    [Fact]
+    [Test]
     public async Task ComputeDigest_SyncMatchesAsync_ForMemorySequenceAndStream_AndTeeHashers()
     {
         byte[] binary = Encoding.UTF8.GetBytes("binary-payload-0123456789");
@@ -43,49 +43,49 @@ public sealed class SyncDetachedVerificationTests : IDisposable
         using var teeSync = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         XmlDetachedDigestResult binMemSync = XmlDetachedResource.FromBinary("urn:bin", binary).ComputeDigest(XmlDigestAlgorithm.Sha256, teeHashers: [teeSync]);
         XmlDetachedDigestResult binMemAsync = await XmlDetachedResource.FromBinary("urn:bin", binary).ComputeDigestAsync(XmlDigestAlgorithm.Sha256);
-        Assert.Equal(binMemAsync.Digest, binMemSync.Digest);
-        Assert.Equal(binMemAsync.ConsumedBytes, binMemSync.ConsumedBytes);
-        Assert.Equal(binMemSync.Digest, teeSync.GetHashAndReset());
+        binMemSync.Digest.ShouldBe(binMemAsync.Digest);
+        binMemSync.ConsumedBytes.ShouldBe(binMemAsync.ConsumedBytes);
+        teeSync.GetHashAndReset().ShouldBe(binMemSync.Digest);
 
         using var binStreamSync = new MemoryStream(binary);
         using var binStreamAsync = new MemoryStream(binary);
         XmlDetachedDigestResult binStrSync = XmlDetachedResource.FromBinary("urn:bin", binStreamSync).ComputeDigest(XmlDigestAlgorithm.Sha256);
         XmlDetachedDigestResult binStrAsync = await XmlDetachedResource.FromBinary("urn:bin", binStreamAsync).ComputeDigestAsync(XmlDigestAlgorithm.Sha256);
-        Assert.Equal(binStrAsync.Digest, binStrSync.Digest);
-        Assert.Equal(binary.Length, binStrSync.ConsumedBytes);
+        binStrSync.Digest.ShouldBe(binStrAsync.Digest);
+        binStrSync.ConsumedBytes.ShouldBe(binary.Length);
 
         // Base64 (memory & stream) + tee hasher
         using var b64Tee = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         XmlDetachedDigestResult b64MemSync = XmlDetachedResource.FromBase64("urn:b64", base64).ComputeDigest(XmlDigestAlgorithm.Sha256, teeHashers: [b64Tee]);
         XmlDetachedDigestResult b64MemAsync = await XmlDetachedResource.FromBase64("urn:b64", base64).ComputeDigestAsync(XmlDigestAlgorithm.Sha256);
-        Assert.Equal(b64MemAsync.Digest, b64MemSync.Digest);
-        Assert.Equal(b64MemSync.Digest, b64Tee.GetHashAndReset());
+        b64MemSync.Digest.ShouldBe(b64MemAsync.Digest);
+        b64Tee.GetHashAndReset().ShouldBe(b64MemSync.Digest);
 
         using var b64StreamSync = new MemoryStream(base64);
         using var b64StreamAsync = new MemoryStream(base64);
         XmlDetachedDigestResult b64StrSync = XmlDetachedResource.FromBase64("urn:b64", b64StreamSync).ComputeDigest(XmlDigestAlgorithm.Sha256);
         XmlDetachedDigestResult b64StrAsync = await XmlDetachedResource.FromBase64("urn:b64", b64StreamAsync).ComputeDigestAsync(XmlDigestAlgorithm.Sha256);
-        Assert.Equal(b64StrAsync.Digest, b64StrSync.Digest);
+        b64StrSync.Digest.ShouldBe(b64StrAsync.Digest);
 
         // XML (memory, multi-segment sequence, stream) + tee hasher
         using var xmlTee = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         XmlDetachedDigestResult xmlMemSync = XmlDetachedResource.FromXml("urn:xml", xml).ComputeDigest(XmlDigestAlgorithm.Sha256, teeHashers: [xmlTee]);
         XmlDetachedDigestResult xmlMemAsync = await XmlDetachedResource.FromXml("urn:xml", xml).ComputeDigestAsync(XmlDigestAlgorithm.Sha256);
-        Assert.Equal(xmlMemAsync.Digest, xmlMemSync.Digest);
-        Assert.Equal(xmlMemSync.Digest, xmlTee.GetHashAndReset());
+        xmlMemSync.Digest.ShouldBe(xmlMemAsync.Digest);
+        xmlTee.GetHashAndReset().ShouldBe(xmlMemSync.Digest);
 
         ReadOnlySequence<byte> seq = CreateTwoSegmentSequence(xml, xml.Length / 2);
         XmlDetachedDigestResult xmlSeqSync = XmlDetachedResource.FromXml("urn:xml", seq).ComputeDigest(XmlDigestAlgorithm.Sha256);
-        Assert.Equal(xmlMemAsync.Digest, xmlSeqSync.Digest);
+        xmlSeqSync.Digest.ShouldBe(xmlMemAsync.Digest);
 
         using var xmlStreamSync = new MemoryStream(xml);
         using var xmlTeeStream = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         XmlDetachedDigestResult xmlStrSync = XmlDetachedResource.FromXml("urn:xml", xmlStreamSync).ComputeDigest(XmlDigestAlgorithm.Sha256, teeHashers: [xmlTeeStream]);
-        Assert.Equal(xmlMemAsync.Digest, xmlStrSync.Digest);
-        Assert.Equal(xmlStrSync.Digest, xmlTeeStream.GetHashAndReset());
+        xmlStrSync.Digest.ShouldBe(xmlMemAsync.Digest);
+        xmlTeeStream.GetHashAndReset().ShouldBe(xmlStrSync.Digest);
     }
 
-    [Fact]
+    [Test]
     public async Task ComputeDigest_PipeReader_ThrowsNotSupportedWithoutConsuming()
     {
         byte[] payload = Encoding.UTF8.GetBytes("pipe-backed-payload");
@@ -94,37 +94,34 @@ public sealed class SyncDetachedVerificationTests : IDisposable
         await pipe.Writer.CompleteAsync();
 
         XmlDetachedResource resource = XmlDetachedResource.FromBinary("urn:pipe", pipe.Reader);
-        Assert.Throws<NotSupportedException>(() => resource.ComputeDigest(XmlDigestAlgorithm.Sha256));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => resource.ComputeDigest(XmlDigestAlgorithm.Sha256));
 
         // Resource must remain unconsumed and still usable via ComputeDigestAsync.
         XmlDetachedDigestResult asyncResult = await resource.ComputeDigestAsync(XmlDigestAlgorithm.Sha256);
-        Assert.Equal(payload.Length, asyncResult.ConsumedBytes);
-        Assert.Equal(SHA256.HashData(payload), asyncResult.Digest);
+        asyncResult.ConsumedBytes.ShouldBe(payload.Length);
+        asyncResult.Digest.ShouldBe(SHA256.HashData(payload));
     }
 
-    [Fact]
+    [Test]
     public void ComputeDigest_EnforcesInputAndDecodedBase64Limits()
     {
         byte[] payload = Encoding.UTF8.GetBytes("0123456789ABCDEF");
         var tightLimits = new XmlSecurityLimits { MaxInputBytes = payload.Length - 1 };
 
-        XmlSecurityException binEx = Assert.Throws<XmlSecurityException>(
-            () => XmlDetachedResource.FromBinary("urn:bin", payload).ComputeDigest(XmlDigestAlgorithm.Sha256, tightLimits));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, binEx.FailureKind);
+        XmlSecurityException binEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(            () => XmlDetachedResource.FromBinary("urn:bin", payload).ComputeDigest(XmlDigestAlgorithm.Sha256, tightLimits));
+        binEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         using var binStream = new MemoryStream(payload);
-        XmlSecurityException streamEx = Assert.Throws<XmlSecurityException>(
-            () => XmlDetachedResource.FromBinary("urn:bin", binStream).ComputeDigest(XmlDigestAlgorithm.Sha256, tightLimits));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, streamEx.FailureKind);
+        XmlSecurityException streamEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(            () => XmlDetachedResource.FromBinary("urn:bin", binStream).ComputeDigest(XmlDigestAlgorithm.Sha256, tightLimits));
+        streamEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         byte[] base64 = Encoding.UTF8.GetBytes(Convert.ToBase64String(payload));
         var tightB64 = new XmlSecurityLimits { MaxDecodedBase64Bytes = payload.Length - 1 };
-        XmlSecurityException b64Ex = Assert.Throws<XmlSecurityException>(
-            () => XmlDetachedResource.FromBase64("urn:b64", base64).ComputeDigest(XmlDigestAlgorithm.Sha256, tightB64));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, b64Ex.FailureKind);
+        XmlSecurityException b64Ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(            () => XmlDetachedResource.FromBase64("urn:b64", base64).ComputeDigest(XmlDigestAlgorithm.Sha256, tightB64));
+        b64Ex.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public async Task VerifyDetached_AndVerifyMultiReference_SyncRoundTripAndHoldback()
     {
         byte[] binary = Encoding.UTF8.GetBytes("detached-binary-data");
@@ -148,13 +145,13 @@ public sealed class SyncDetachedVerificationTests : IDisposable
             ],
             _trustPolicy))
         {
-            Assert.Equal(3, bundle.References.Count);
+            bundle.References.Count.ShouldBe(3);
         }
 
         // Tampered detached resource rejects fail-closed.
         byte[] tampered = (byte[])binary.Clone();
         tampered[0] ^= 0xFF;
-        XmlSecurityException mismatch = Assert.Throws<XmlSecurityException>(() => XmlStreamingSignature.VerifyDetached(
+        XmlSecurityException mismatch = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlStreamingSignature.VerifyDetached(
             sig,
             [
                 XmlDetachedResource.FromBinary("part.bin", tampered),
@@ -162,7 +159,7 @@ public sealed class SyncDetachedVerificationTests : IDisposable
                 XmlDetachedResource.FromXml("part.xml", xml),
             ],
             _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, mismatch.FailureKind);
+        mismatch.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
         // Input size limit enforced on signature XML itself.
         var sigLimits = new XmlVerificationOptions
@@ -170,7 +167,7 @@ public sealed class SyncDetachedVerificationTests : IDisposable
             Profile = XmlSignatureProfile.DetachedRsaSha256V1,
             Limits = new XmlSecurityLimits { MaxInputBytes = sig.Length - 1 },
         };
-        XmlSecurityException limitEx = Assert.Throws<XmlSecurityException>(() => XmlStreamingSignature.VerifyDetached(
+        XmlSecurityException limitEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlStreamingSignature.VerifyDetached(
             sig,
             [
                 XmlDetachedResource.FromBinary("part.bin", binary),
@@ -179,7 +176,7 @@ public sealed class SyncDetachedVerificationTests : IDisposable
             ],
             _trustPolicy,
             sigLimits));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, limitEx.FailureKind);
+        limitEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         // VerifyMultiReference sync path with mixed same-document XML + detached binary.
         byte[] hostDoc = Encoding.UTF8.GetBytes("<Envelope xmlns=\"urn:env\"><Body Id=\"b1\"><Item>val</Item></Body><Header Id=\"h1\"/></Envelope>");
@@ -218,11 +215,11 @@ public sealed class SyncDetachedVerificationTests : IDisposable
             _trustPolicy,
             multiVerifyOpts))
         {
-            Assert.Equal(2, multiBundle.References.Count);
+            multiBundle.References.Count.ShouldBe(2);
         }
 
         // Holdback: second reference (detached) fails -> entire VerifyMultiReference call fails with AuthenticationFailed.
-        XmlSecurityException holdbackEx = Assert.Throws<XmlSecurityException>(() => XmlStreamingSignature.VerifyMultiReference(
+        XmlSecurityException holdbackEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlStreamingSignature.VerifyMultiReference(
             multiSigned,
             [
                 XmlExpectedReference.ForIdentifiedElement(bodySel),
@@ -231,10 +228,10 @@ public sealed class SyncDetachedVerificationTests : IDisposable
             headerSel,
             _trustPolicy,
             multiVerifyOpts));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, holdbackEx.FailureKind);
+        holdbackEx.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
     }
 
-    [Fact]
+    [Test]
     public void ComputeDigest_HonorsCancellationToken_ForBinaryBase64AndXmlStreams()
     {
         byte[] binary = Encoding.UTF8.GetBytes("cancellation-payload-0123456789");
@@ -245,17 +242,17 @@ public sealed class SyncDetachedVerificationTests : IDisposable
         cts.Cancel();
 
         using var binStream = new MemoryStream(binary);
-        Assert.ThrowsAny<OperationCanceledException>(() =>
+        Should.Throw<OperationCanceledException>(() =>
             XmlDetachedResource.FromBinary("urn:bin", binStream)
                 .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: cts.Token));
 
         using var b64Stream = new MemoryStream(base64);
-        Assert.ThrowsAny<OperationCanceledException>(() =>
+        Should.Throw<OperationCanceledException>(() =>
             XmlDetachedResource.FromBase64("urn:b64", b64Stream)
                 .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: cts.Token));
 
         using var xmlStream = new MemoryStream(xml);
-        Assert.ThrowsAny<OperationCanceledException>(() =>
+        Should.Throw<OperationCanceledException>(() =>
             XmlDetachedResource.FromXml("urn:xml", xmlStream)
                 .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: cts.Token));
 
@@ -263,14 +260,14 @@ public sealed class SyncDetachedVerificationTests : IDisposable
         byte[] large = new byte[32 * 1024];
         using var midCts = new CancellationTokenSource();
         using var binMidStream = new CancelAfterFirstReadStream(large, midCts);
-        Assert.ThrowsAny<OperationCanceledException>(() =>
+        Should.Throw<OperationCanceledException>(() =>
             XmlDetachedResource.FromBinary("urn:bin-mid", binMidStream)
                 .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: midCts.Token));
 
         using var xmlMidCts = new CancellationTokenSource();
         byte[] largeXml = Encoding.UTF8.GetBytes("<doc>" + new string('a', 16 * 1024) + "</doc>");
         using var xmlMidStream = new CancelAfterFirstReadStream(largeXml, xmlMidCts);
-        Assert.ThrowsAny<OperationCanceledException>(() =>
+        Should.Throw<OperationCanceledException>(() =>
             XmlDetachedResource.FromXml("urn:xml-mid", xmlMidStream)
                 .ComputeDigest(XmlDigestAlgorithm.Sha256, cancellationToken: xmlMidCts.Token));
 
@@ -282,21 +279,21 @@ public sealed class SyncDetachedVerificationTests : IDisposable
         using var underStream = new MemoryStream(smallXml);
         XmlDetachedDigestResult underRes = XmlDetachedResource.FromXml("urn:xml-under", underStream)
             .ComputeDigest(XmlDigestAlgorithm.Sha256, underLimits, cancellationToken: activeCts.Token);
-        Assert.Equal(smallXml.Length, underRes.ConsumedBytes);
+        underRes.ConsumedBytes.ShouldBe(smallXml.Length);
 
         var exactLimits = new XmlSecurityLimits { MaxInputBytes = smallXml.Length };
         using var exactStream = new MemoryStream(smallXml);
         XmlDetachedDigestResult exactRes = XmlDetachedResource.FromXml("urn:xml-exact", exactStream)
             .ComputeDigest(XmlDigestAlgorithm.Sha256, exactLimits, cancellationToken: activeCts.Token);
-        Assert.Equal(smallXml.Length, exactRes.ConsumedBytes);
+        exactRes.ConsumedBytes.ShouldBe(smallXml.Length);
 
         var overLimits = new XmlSecurityLimits { MaxInputBytes = smallXml.Length - 1 };
         using var overStream = new MemoryStream(smallXml);
-        XmlSecurityException overEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException overEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDetachedResource.FromXml("urn:xml-over", overStream)
                 .ComputeDigest(XmlDigestAlgorithm.Sha256, overLimits, cancellationToken: activeCts.Token));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, overEx.FailureKind);
-        Assert.Equal("CXML_SEC_LIMIT_INPUT_BYTES", overEx.FailureCode);
+        overEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+        overEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_INPUT_BYTES");
     }
 
     private sealed class CancelAfterFirstReadStream(byte[] data, CancellationTokenSource cts) : Stream

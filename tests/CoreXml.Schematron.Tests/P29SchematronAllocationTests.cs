@@ -1,13 +1,12 @@
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
-using CoreXml.Schematron;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Schematron.Tests;
 
-public sealed class P29SchematronAllocationTests(ITestOutputHelper output)
+public sealed class P29SchematronAllocationTests
 {
     private const string BenchSchematron = """
         <schema xmlns="http://purl.oclc.org/dsdl/schematron">
@@ -44,7 +43,7 @@ public sealed class P29SchematronAllocationTests(ITestOutputHelper output)
         return sb.ToString();
     }
 
-    [Fact]
+    [Test]
     public void SchematronValidation_Allocations_AreBounded()
     {
         SchematronSchema schema = SchematronSchema.Compile(BenchSchematron);
@@ -52,24 +51,24 @@ public sealed class P29SchematronAllocationTests(ITestOutputHelper output)
 
         // Warmup
         SchematronReport warm = schema.Validate(doc);
-        Assert.False(warm.IsValid);
-        Assert.Single(warm.Findings);
+        warm.IsValid.ShouldBeFalse();
+        warm.Findings.ShouldHaveSingleItem();
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         SchematronReport report = schema.Validate(doc);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.False(report.IsValid);
-        Assert.Single(report.Findings);
-        Assert.Equal("Item SKU-0 has invalid qty 0. | Diagnostic for Item", report.Findings[0].Message);
-        Assert.Equal("/*[local-name()='Order' and namespace-uri()='urn:p29:sch'][1]/*[local-name()='Item' and namespace-uri()='urn:p29:sch'][1]", report.Findings[0].Location);
+        report.IsValid.ShouldBeFalse();
+        report.Findings.ShouldHaveSingleItem();
+        report.Findings[0].Message.ShouldBe("Item SKU-0 has invalid qty 0. | Diagnostic for Item");
+        report.Findings[0].Location.ShouldBe("/*[local-name()='Order' and namespace-uri()='urn:p29:sch'][1]/*[local-name()='Item' and namespace-uri()='urn:p29:sch'][1]");
 
-        output.WriteLine($"Schematron Validate (25 items, 1 finding) allocated: {allocated} bytes (baseline: 87896)");
+        TestContext.Out.WriteLine($"Schematron Validate (25 items, 1 finding) allocated: {allocated} bytes (baseline: 87896)");
         // Baseline: 87,896 bytes
-        Assert.True(allocated < 60_000, $"Schematron Validate allocated {allocated} bytes (expected < 60,000).");
+        (allocated < 60_000).ShouldBeTrue($"Schematron Validate allocated {allocated} bytes (expected < 60,000).");
     }
 
-    [Fact]
+    [Test]
     public void Schematron_PositionalContext_And_Current_WorkWithoutChildScopeAllocations()
     {
         const string sch = """
@@ -85,9 +84,9 @@ public sealed class P29SchematronAllocationTests(ITestOutputHelper output)
         SchematronSchema compiled = SchematronSchema.Compile(sch);
         const string xml = "<Root><Group><Item id=\"1\" first=\"true\"/><Item id=\"2\"/></Group><Group><Item id=\"3\" first=\"false\"/><Item id=\"4\"/></Group></Root>";
         SchematronReport report = compiled.Validate(xml);
-        Assert.False(report.IsValid);
-        Assert.Single(report.Findings);
-        Assert.Contains("self=3", report.Findings[0].Message, StringComparison.Ordinal);
-        Assert.Equal("/Root[1]/Group[2]/Item[1]", report.Findings[0].Location);
+        report.IsValid.ShouldBeFalse();
+        report.Findings.ShouldHaveSingleItem();
+        report.Findings[0].Message.ShouldContain("self=3",Shouldly.Case.Sensitive);
+        report.Findings[0].Location.ShouldBe("/Root[1]/Group[2]/Item[1]");
     }
 }

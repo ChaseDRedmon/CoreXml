@@ -2,11 +2,10 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.CoreWCF;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -110,7 +109,7 @@ public sealed class WsTrustAndSamlConfirmationTests
         return Encoding.UTF8.GetBytes(soap);
     }
 
-    [Fact]
+    [Test]
     public void WsTrust13And14_RstRstrAndRstrc_RoundTripAndPreserveIssuedSamlSignature()
     {
         using X509Certificate2 stsCert = CreateCertificate("HealthSts");
@@ -138,20 +137,20 @@ public sealed class WsTrustAndSamlConfirmationTests
         byte[] rstBytes = WsTrustSerializer.SerializeRst(rst);
         WsTrustRequestSecurityToken parsedRst = WsTrustSerializer.DeserializeRst(rstBytes);
 
-        Assert.Equal(WsTrustVersion.WsTrust14, parsedRst.Version);
-        Assert.Equal("ctx-xua-001", parsedRst.Context);
-        Assert.Equal(WsTrustConstants.IssueRequestType, parsedRst.RequestType);
-        Assert.Equal(WsTrustConstants.Saml2TokenType, parsedRst.TokenType);
-        Assert.Equal(Audience, parsedRst.AppliesTo?.Address);
-        Assert.Single(parsedRst.AppliesTo!.ReferenceParameters);
-        Assert.Equal("urn:oid:2.16.840.1.113883.3.1", parsedRst.AppliesTo.ReferenceParameters[0].InnerText);
-        Assert.Equal(WsTrustConstants.PublicKeyKeyType, parsedRst.KeyType);
-        Assert.Equal(2048, parsedRst.KeySize);
-        Assert.True(CryptographicOperations.FixedTimeEquals(parsedRst.UseKeyCertificateDer.Span, holderCert.RawData));
-        Assert.Contains("delegate-clinician", Encoding.UTF8.GetString(parsedRst.ActAsRawXmlUtf8.Span), StringComparison.Ordinal);
-        Assert.Equal(2, parsedRst.Claims.Count);
-        Assert.False(parsedRst.Claims[0].IsOptional);
-        Assert.True(parsedRst.Claims[1].IsOptional);
+        parsedRst.Version.ShouldBe(WsTrustVersion.WsTrust14);
+        parsedRst.Context.ShouldBe("ctx-xua-001");
+        parsedRst.RequestType.ShouldBe(WsTrustConstants.IssueRequestType);
+        parsedRst.TokenType.ShouldBe(WsTrustConstants.Saml2TokenType);
+        (parsedRst.AppliesTo?.Address).ShouldBe(Audience);
+        parsedRst.AppliesTo!.ReferenceParameters.ShouldHaveSingleItem();
+        parsedRst.AppliesTo.ReferenceParameters[0].InnerText.ShouldBe("urn:oid:2.16.840.1.113883.3.1");
+        parsedRst.KeyType.ShouldBe(WsTrustConstants.PublicKeyKeyType);
+        parsedRst.KeySize.ShouldBe(2048);
+        CryptographicOperations.FixedTimeEquals(parsedRst.UseKeyCertificateDer.Span, holderCert.RawData).ShouldBeTrue();
+        Encoding.UTF8.GetString(parsedRst.ActAsRawXmlUtf8.Span).ShouldContain("delegate-clinician",Case.Sensitive);
+        parsedRst.Claims.Count.ShouldBe(2);
+        parsedRst.Claims[0].IsOptional.ShouldBeFalse();
+        parsedRst.Claims[1].IsOptional.ShouldBeTrue();
 
         // Issue a real signed SAML 2.0 HoK assertion, wrap in RSTRC, round-trip, extract, and verify XMLDSig!
         byte[] signedAssertion = BuildSignedSamlAssertion(
@@ -175,12 +174,12 @@ public sealed class WsTrustAndSamlConfirmationTests
 
         byte[] rstrcBytes = WsTrustSerializer.SerializeRstrCollection(rstrc);
         WsTrustRequestSecurityTokenResponseCollection parsedRstrc = WsTrustSerializer.DeserializeRstrCollection(rstrcBytes);
-        Assert.Single(parsedRstrc.Responses);
-        Assert.Equal("_sts_issued_hok_1", parsedRstrc.Responses[0].RequestedAttachedReferenceId);
-        Assert.Equal(signedAssertion, parsedRstrc.Responses[0].RequestedSecurityTokenUtf8.ToArray());
+        parsedRstrc.Responses.ShouldHaveSingleItem();
+        parsedRstrc.Responses[0].RequestedAttachedReferenceId.ShouldBe("_sts_issued_hok_1");
+        parsedRstrc.Responses[0].RequestedSecurityTokenUtf8.ToArray().ShouldBe(signedAssertion);
 
         byte[] extractedAssertion = WsTrustSerializer.ExtractIssuedSaml2AssertionUtf8(rstrcBytes);
-        Assert.Equal(signedAssertion, extractedAssertion);
+        extractedAssertion.ShouldBe(signedAssertion);
 
         // Verify the extracted HoK assertion directly through XuaSamlAssertionValidator with TLS client cert proof!
         byte[] soapEnvelope = WrapAssertionInSoap12(extractedAssertion);
@@ -196,11 +195,11 @@ public sealed class WsTrustAndSamlConfirmationTests
         AuthenticatedXuaContext auth = validator.Validate(
             soapEnvelope,
             new XuaProofOfPossession { TlsClientCertificate = holderCert });
-        Assert.Equal("_sts_issued_hok_1", auth.AssertionId);
-        Assert.Equal(Saml2SubjectConfirmationMethods.HolderOfKey, auth.ConfirmationMethod);
+        auth.AssertionId.ShouldBe("_sts_issued_hok_1");
+        auth.ConfirmationMethod.ShouldBe(Saml2SubjectConfirmationMethods.HolderOfKey);
     }
 
-    [Fact]
+    [Test]
     public async Task Saml2HolderOfKey_VerifiedViaWsSecuritySoapSignature_RejectsWrongOrMissingProof()
     {
         using X509Certificate2 idpCert = CreateCertificate("HokIdp");
@@ -224,12 +223,12 @@ public sealed class WsTrustAndSamlConfirmationTests
             AllowedSubjectConfirmationMethods = Saml2SubjectConfirmationMethods.HolderOfKey,
         });
 
-        XmlSecurityException missingEx = Assert.Throws<XmlSecurityException>(() => directValidator.Validate(soapWithHok));
-        Assert.Equal("CXML_XUA_HOK_MISSING_PROOF", missingEx.FailureCode);
+        XmlSecurityException missingEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => directValidator.Validate(soapWithHok));
+        missingEx.FailureCode.ShouldBe("CXML_XUA_HOK_MISSING_PROOF");
 
-        XmlSecurityException mismatchEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException mismatchEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             directValidator.Validate(soapWithHok, new XuaProofOfPossession { TlsClientCertificate = imposterCert }));
-        Assert.Equal("CXML_XUA_HOK_PROOF_MISMATCH", mismatchEx.FailureCode);
+        mismatchEx.FailureCode.ShouldBe("CXML_XUA_HOK_PROOF_MISMATCH");
 
         // 2. End-to-end WS-Security SOAP 1.2 signature signed by holderCert satisfies HoK proof automatically!
         byte[] signedSoap = await WsSecuritySoapProtector.ProtectAsync(
@@ -252,9 +251,9 @@ public sealed class WsTrustAndSamlConfirmationTests
                 RequireXuaAssertion = true,
             });
 
-        Assert.NotNull(validated.Context.XuaContext);
-        Assert.Equal(Saml2SubjectConfirmationMethods.HolderOfKey, validated.Context.XuaContext!.ConfirmationMethod);
-        Assert.Equal("_hok_soap_1", validated.Context.XuaContext.AssertionId);
+        validated.Context.XuaContext.ShouldNotBeNull();
+        validated.Context.XuaContext!.ConfirmationMethod.ShouldBe(Saml2SubjectConfirmationMethods.HolderOfKey);
+        validated.Context.XuaContext.AssertionId.ShouldBe("_hok_soap_1");
 
         // 3. Signed by an imposter (even if trusted at transport/WS-Security layer) MUST fail HoK proof!
         byte[] imposterSignedSoap = await WsSecuritySoapProtector.ProtectAsync(
@@ -266,7 +265,7 @@ public sealed class WsTrustAndSamlConfirmationTests
                 TimeProvider = new FixedTimeProvider(FixedNow),
             });
 
-        XmlSecurityException imposterEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException imposterEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(
                 imposterSignedSoap,
                 new WsSecuritySoapValidationOptions
@@ -284,10 +283,10 @@ public sealed class WsTrustAndSamlConfirmationTests
                     }),
                     RequireXuaAssertion = true,
                 }));
-        Assert.Equal("CXML_XUA_HOK_PROOF_MISMATCH", imposterEx.FailureCode);
+        imposterEx.FailureCode.ShouldBe("CXML_XUA_HOK_PROOF_MISMATCH");
     }
 
-    [Fact]
+    [Test]
     public async Task Saml2SenderVouches_SignedByAttestingGateway_SucceedsAndRejectsUnsigned()
     {
         using X509Certificate2 gatewayCert = CreateCertificate("AttestingGateway");
@@ -310,8 +309,8 @@ public sealed class WsTrustAndSamlConfirmationTests
         });
 
         // 1. Unsigned direct call fails closed!
-        XmlSecurityException unsignedEx = Assert.Throws<XmlSecurityException>(() => xuaValidator.Validate(soapWithSv));
-        Assert.Equal("CXML_XUA_SV_MISSING_MESSAGE_SIGNATURE", unsignedEx.FailureCode);
+        XmlSecurityException unsignedEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => xuaValidator.Validate(soapWithSv));
+        unsignedEx.FailureCode.ShouldBe("CXML_XUA_SV_MISSING_MESSAGE_SIGNATURE");
 
         // 2. Protected with SignSamlAssertionWhenPresent = true -> SOAP signature covers #_sv_assertion_1 directly!
         WsSecuritySoapProfile svProfile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1
@@ -337,13 +336,13 @@ public sealed class WsTrustAndSamlConfirmationTests
                 RequireXuaAssertion = true,
             });
 
-        Assert.NotNull(validated.Context.XuaContext);
-        Assert.Equal(Saml2SubjectConfirmationMethods.SenderVouches, validated.Context.XuaContext!.ConfirmationMethod);
-        Assert.Equal("_sv_assertion_1", validated.Context.XuaContext.AssertionId);
+        validated.Context.XuaContext.ShouldNotBeNull();
+        validated.Context.XuaContext!.ConfirmationMethod.ShouldBe(Saml2SubjectConfirmationMethods.SenderVouches);
+        validated.Context.XuaContext.AssertionId.ShouldBe("_sv_assertion_1");
 
         // 3. Tampering with the Sender-Vouches assertion invalidates the SOAP signature!
         string tampered = Encoding.UTF8.GetString(protectedSoap).Replace("dr.sara@hospital.example", "dr.evil@hospital.example", StringComparison.Ordinal);
-        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(
                 Encoding.UTF8.GetBytes(tampered),
                 new WsSecuritySoapValidationOptions
@@ -356,7 +355,7 @@ public sealed class WsTrustAndSamlConfirmationTests
                 }));
     }
 
-    [Fact]
+    [Test]
     public async Task WsSecurityExtendedAddressingProtection_SignsReplyToFaultToFromAndReferenceParameters_DetectsTampering()
     {
         using X509Certificate2 senderCert = CreateCertificate("AddressingSender");
@@ -406,14 +405,14 @@ public sealed class WsTrustAndSamlConfirmationTests
                 Limits = limits,
             });
 
-        Assert.Equal("https://callback.example.invalid/reply", validated.Context.VerifiedReplyToAddress);
-        Assert.Equal("https://callback.example.invalid/fault", validated.Context.VerifiedFaultToAddress);
-        Assert.Equal("https://sender.example.invalid/node", validated.Context.VerifiedFromAddress);
+        validated.Context.VerifiedReplyToAddress.ShouldBe("https://callback.example.invalid/reply");
+        validated.Context.VerifiedFaultToAddress.ShouldBe("https://callback.example.invalid/fault");
+        validated.Context.VerifiedFromAddress.ShouldBe("https://sender.example.invalid/node");
 
         // Tampering with ReplyTo or ReferenceParameter MUST fail verification!
         string tamperedReplyTo = Encoding.UTF8.GetString(protectedBytes)
             .Replace("https://callback.example.invalid/reply", "https://attacker.invalid/reply", StringComparison.Ordinal);
-        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(
                 Encoding.UTF8.GetBytes(tamperedReplyTo),
                 new WsSecuritySoapValidationOptions
@@ -426,7 +425,7 @@ public sealed class WsTrustAndSamlConfirmationTests
 
         string tamperedRefParam = Encoding.UTF8.GetString(protectedBytes)
             .Replace("hospital-west", "hospital-evil", StringComparison.Ordinal);
-        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(
                 Encoding.UTF8.GetBytes(tamperedRefParam),
                 new WsSecuritySoapValidationOptions
@@ -438,7 +437,7 @@ public sealed class WsTrustAndSamlConfirmationTests
                 }));
     }
 
-    [Fact]
+    [Test]
     public void P30_M05c_WsTrustSerializer_AlignsNameTableQuota_WrapsXmlException_AndRejectsDuplicates()
     {
         // 1. >16 KiB of distinct element names in <wsa:ReferenceParameters> succeeds when MaxDecodedCharacters permits it.
@@ -452,55 +451,55 @@ public sealed class WsTrustAndSamlConfirmationTests
 
         var limits = new XmlSecurityLimits { MaxDecodedCharacters = 512 * 1024, MaxInputBytes = 512 * 1024, MaxAggregateWorkUnits = 20_000 };
         WsTrustRequestSecurityToken parsed = WsTrustSerializer.DeserializeRst(Encoding.UTF8.GetBytes(sb.ToString()), limits);
-        Assert.Equal("https://rp.example.invalid/", parsed.AppliesTo?.Address);
-        Assert.Equal(650, parsed.AppliesTo!.ReferenceParameters.Count);
+        (parsed.AppliesTo?.Address).ShouldBe("https://rp.example.invalid/");
+        parsed.AppliesTo!.ReferenceParameters.Count.ShouldBe(650);
 
         // 2. Duplicate <wst:RequestType>, <wsp:AppliesTo>, and <wst:UseKey> rejected with XmlSecurityException.
         byte[] dupReqType = Encoding.UTF8.GetBytes(
             """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Renew</wst:RequestType></wst:RequestSecurityToken>""");
-        Assert.Equal("CXML_WST_DUPLICATE_REQUEST_TYPE", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupReqType)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupReqType)).FailureCode.ShouldBe("CXML_WST_DUPLICATE_REQUEST_TYPE");
 
         byte[] dupAppliesTo = Encoding.UTF8.GetBytes(
             """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://a.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://b.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo></wst:RequestSecurityToken>""");
-        Assert.Equal("CXML_WST_DUPLICATE_APPLIES_TO", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupAppliesTo)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupAppliesTo)).FailureCode.ShouldBe("CXML_WST_DUPLICATE_APPLIES_TO");
 
         using X509Certificate2 cert = CreateCertificate("DupUseKey");
         string certB64 = Convert.ToBase64String(cert.RawData);
         byte[] dupUseKey = Encoding.UTF8.GetBytes(
             $$"""<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wst:UseKey><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{{certB64}}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></wst:UseKey><wst:UseKey><CustomKey/></wst:UseKey></wst:RequestSecurityToken>""");
-        Assert.Equal("CXML_WST_DUPLICATE_USE_KEY", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupUseKey)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => WsTrustSerializer.DeserializeRst(dupUseKey)).FailureCode.ShouldBe("CXML_WST_DUPLICATE_USE_KEY");
 
         byte[] dupRstrAppliesTo = Encoding.UTF8.GetBytes(
             """<wst:RequestSecurityTokenResponse xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing"><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://a.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://b.invalid/</wsa:Address></wsa:EndpointReference></wsp:AppliesTo></wst:RequestSecurityTokenResponse>""");
-        Assert.Equal("CXML_WST_DUPLICATE_APPLIES_TO", Assert.Throws<XmlSecurityException>(() => WsTrustSerializer.DeserializeRstr(dupRstrAppliesTo)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => WsTrustSerializer.DeserializeRstr(dupRstrAppliesTo)).FailureCode.ShouldBe("CXML_WST_DUPLICATE_APPLIES_TO");
 
         // 3. Tight MaxDecodedCharacters causes XmlDictionaryReader quota XmlException -> mapped to XmlSecurityException (never raw XmlException).
         byte[] tightEprRst = Encoding.UTF8.GetBytes(
             """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://a.invalid/</wsa:Address><wsa:ReferenceParameters><LongElementNameExceedingTinyNameTable xmlns="urn:x">v</LongElementNameExceedingTinyNameTable></wsa:ReferenceParameters></wsa:EndpointReference></wsp:AppliesTo></wst:RequestSecurityToken>""");
-        Assert.Throws<XmlSecurityException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             WsTrustSerializer.DeserializeRst(tightEprRst, new XmlSecurityLimits { MaxDecodedCharacters = 16 }));
     }
 
-    [Fact]
+    [Test]
     public void WsTrustSerializer_InheritedNamespacesWithSpecialXmlChars_PreservedViaUtf8XmlWriter()
     {
         byte[] rstBytes = Encoding.UTF8.GetBytes(
             """<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512" xmlns:wsp="http://schemas.xmlsoap.org/ws/2004/09/policy" xmlns:wsa="http://www.w3.org/2005/08/addressing" xmlns:ext="urn:example:a&amp;b&gt;c"><wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType><wsp:AppliesTo><wsa:EndpointReference><wsa:Address>https://rp.example.invalid/</wsa:Address><wsa:ReferenceParameters><ext:Tenant>t1</ext:Tenant></wsa:ReferenceParameters></wsa:EndpointReference></wsp:AppliesTo><wst:UseKey><ext:CustomKey>k1</ext:CustomKey></wst:UseKey></wst:RequestSecurityToken>""");
 
         WsTrustRequestSecurityToken parsed = WsTrustSerializer.DeserializeRst(rstBytes);
-        Assert.Equal("https://rp.example.invalid/", parsed.AppliesTo?.Address);
-        Assert.Single(parsed.AppliesTo!.ReferenceParameters);
-        Assert.Equal("urn:example:a&b>c", parsed.AppliesTo.ReferenceParameters[0].NamespaceURI);
-        Assert.Equal("Tenant", parsed.AppliesTo.ReferenceParameters[0].LocalName);
-        Assert.False(parsed.UseKeyRawXmlUtf8.IsEmpty);
+        (parsed.AppliesTo?.Address).ShouldBe("https://rp.example.invalid/");
+        parsed.AppliesTo!.ReferenceParameters.ShouldHaveSingleItem();
+        parsed.AppliesTo.ReferenceParameters[0].NamespaceURI.ShouldBe("urn:example:a&b>c");
+        parsed.AppliesTo.ReferenceParameters[0].LocalName.ShouldBe("Tenant");
+        parsed.UseKeyRawXmlUtf8.IsEmpty.ShouldBeFalse();
 
         string useKeyXml = Encoding.UTF8.GetString(parsed.UseKeyRawXmlUtf8.Span);
-        Assert.Contains("xmlns:ext=\"urn:example:a&amp;b&gt;c\"", useKeyXml, StringComparison.Ordinal);
+        useKeyXml.ShouldContain("xmlns:ext=\"urn:example:a&amp;b&gt;c\"",Case.Sensitive);
         using var doc = CoreXml.Dom.XmlDocument.Parse(parsed.UseKeyRawXmlUtf8.Span);
-        Assert.Equal("urn:example:a&b>c", doc.RootElement.NamespaceUri);
+        doc.RootElement.NamespaceUri.ShouldBe("urn:example:a&b>c");
     }
 
-    [Fact]
+    [Test]
     public void XuaSamlAssertionValidator_HolderOfKey_InheritedNamespacesWithSpecialChars_ValidatedViaUtf8XmlWriter()
     {
         using X509Certificate2 idpCert = CreateCertificate("HokInheritedNsIdp");
@@ -560,7 +559,7 @@ public sealed class WsTrustAndSamlConfirmationTests
         AuthenticatedXuaContext auth = validator.Validate(
             WrapAssertionInSoap12(signedAssertion),
             new XuaProofOfPossession { TlsClientCertificate = holderCert });
-        Assert.Equal("_hok_inherited_ns_1", auth.AssertionId);
-        Assert.Equal(Saml2SubjectConfirmationMethods.HolderOfKey, auth.ConfirmationMethod);
+        auth.AssertionId.ShouldBe("_hok_inherited_ns_1");
+        auth.ConfirmationMethod.ShouldBe(Saml2SubjectConfirmationMethods.HolderOfKey);
     }
 }

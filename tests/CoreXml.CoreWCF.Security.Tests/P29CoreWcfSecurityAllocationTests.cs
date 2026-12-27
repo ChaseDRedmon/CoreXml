@@ -2,15 +2,13 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.CoreWCF;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class P29CoreWcfSecurityAllocationTests
 {
     private const string Issuer = "https://sts.example.invalid/xua";
@@ -44,7 +42,7 @@ public sealed class P29CoreWcfSecurityAllocationTests
             "<s:Body><Echo xmlns=\"urn:example:echo\">hello-p29</Echo></s:Body>" +
             "</s:Envelope>");
 
-    [Fact]
+    [Test]
     public async Task WsSecuritySoapProtector_SignedOnly_And_SignThenEncrypt_LowAllocationAndRoundTrip()
     {
         using X509Certificate2 clientCert = CreateCertificate("p29-wssec-client");
@@ -86,15 +84,15 @@ public sealed class P29CoreWcfSecurityAllocationTests
         byte[] warmSigned = await WsSecuritySoapProtector.ProtectAsync(warmupEnv, signOpts);
         using (ValidatedSoapEnvelope v = await WsSecuritySoapProtector.ValidateAsync(warmSigned, signValOpts))
         {
-            Assert.Equal(EchoAction, v.Context.VerifiedAction);
-            Assert.Equal(Audience, v.Context.VerifiedTo);
+            v.Context.VerifiedAction.ShouldBe(EchoAction);
+            v.Context.VerifiedTo.ShouldBe(Audience);
         }
 
         byte[] warmEncrypted = await WsSecuritySoapProtector.ProtectAsync(warmupEnv, encOpts);
         using (ValidatedSoapEnvelope v = await WsSecuritySoapProtector.ValidateAsync(warmEncrypted, encValOpts))
         {
-            Assert.Equal(EchoAction, v.Context.VerifiedAction);
-            Assert.Equal(Audience, v.Context.VerifiedTo);
+            v.Context.VerifiedAction.ShouldBe(EchoAction);
+            v.Context.VerifiedTo.ShouldBe(Audience);
         }
 
         // Measure single-iteration allocations for SignedOnly protect + validate
@@ -107,10 +105,10 @@ public sealed class P29CoreWcfSecurityAllocationTests
         using (ValidatedSoapEnvelope validated = await WsSecuritySoapProtector.ValidateAsync(signed, signValOpts))
         {
             long vAlloc = GC.GetAllocatedBytesForCurrentThread() - v0;
-            Assert.Equal("urn:uuid:p29-alloc-1", validated.Context.VerifiedMessageId);
-            Assert.Equal(EchoAction, validated.Context.VerifiedAction);
-            Assert.InRange(pAlloc, 1, 160 * 1024);
-            Assert.InRange(vAlloc, 1, 160 * 1024);
+            validated.Context.VerifiedMessageId.ShouldBe("urn:uuid:p29-alloc-1");
+            validated.Context.VerifiedAction.ShouldBe(EchoAction);
+            pAlloc.ShouldBeInRange(1,160 * 1024);
+            vAlloc.ShouldBeInRange(1,160 * 1024);
         }
 
         // Also verify pre-signed SAML assertion inside existing <wsse:Security> preserves offset shifting + XUA validation
@@ -137,11 +135,11 @@ public sealed class P29CoreWcfSecurityAllocationTests
             RequireXuaAssertion = true,
         };
         using ValidatedSoapEnvelope validatedSaml = await WsSecuritySoapProtector.ValidateAsync(protectedSamlSoap, samlValOpts);
-        Assert.Equal("urn:uuid:p29-saml-1", validatedSaml.Context.VerifiedMessageId);
-        Assert.Equal("_p29_saml_1", validatedSaml.Context.XuaContext?.AssertionId);
+        validatedSaml.Context.VerifiedMessageId.ShouldBe("urn:uuid:p29-saml-1");
+        (validatedSaml.Context.XuaContext?.AssertionId).ShouldBe("_p29_saml_1");
     }
 
-    [Fact]
+    [Test]
     public async Task XuaSamlAssertionValidator_SingleAndDualVerify_And_HoK_MultiKeyInfo_ParityAndAlloc()
     {
         using X509Certificate2 idpCert = CreateCertificate("p29-xua-idp");
@@ -182,8 +180,8 @@ public sealed class P29CoreWcfSecurityAllocationTests
         long s0 = GC.GetAllocatedBytesForCurrentThread();
         AuthenticatedXuaContext singleRes = singleValidator.Validate(bearerSoap);
         long sAlloc = GC.GetAllocatedBytesForCurrentThread() - s0;
-        Assert.Equal("_p29_xua_bearer", singleRes.AssertionId);
-        Assert.InRange(sAlloc, 1, 192 * 1024);
+        singleRes.AssertionId.ShouldBe("_p29_xua_bearer");
+        sAlloc.ShouldBeInRange(1,192 * 1024);
 
         byte[] bearerSoap2 = WrapAssertionInSoap12(
             BuildSignedSamlAssertion("_p29_xua_bearer_2", idpCert, "urn:oasis:names:tc:SAML:2.0:cm:bearer"),
@@ -191,8 +189,8 @@ public sealed class P29CoreWcfSecurityAllocationTests
         long d0 = GC.GetAllocatedBytesForCurrentThread();
         AuthenticatedXuaContext dualRes = dualValidator.Validate(bearerSoap2);
         long dAlloc = GC.GetAllocatedBytesForCurrentThread() - d0;
-        Assert.Equal("_p29_xua_bearer_2", dualRes.AssertionId);
-        Assert.InRange(dAlloc, 1, 256 * 1024);
+        dualRes.AssertionId.ShouldBe("_p29_xua_bearer_2");
+        dAlloc.ShouldBeInRange(1,256 * 1024);
 
         // Multi-KeyInfo Holder-of-Key validation (exercises streaming Utf8XmlReader + BuildKeyInfoWithInheritedNamespaces on 2nd KeyInfo)
         byte[] multiKeyInfoHok = BuildMultiKeyInfoHokAssertion("_p29_hok_multi", idpCert, otherHolder, matchingHolder);
@@ -210,13 +208,13 @@ public sealed class P29CoreWcfSecurityAllocationTests
         {
             TlsClientCertificate = matchingHolder,
         });
-        Assert.Equal("_p29_hok_multi", hokCtx.AssertionId);
-        Assert.True(hokCtx.Principal.Identity?.IsAuthenticated);
+        hokCtx.AssertionId.ShouldBe("_p29_hok_multi");
+        (hokCtx.Principal.Identity?.IsAuthenticated).ShouldBe(true);
 
         await Task.CompletedTask;
     }
 
-    [Fact]
+    [Test]
     public void WsTrustSerializer_RstRstrRstrc_RoundTrip_And_LowAllocation()
     {
         using X509Certificate2 stsCert = CreateCertificate("p29-sts");
@@ -250,12 +248,12 @@ public sealed class P29CoreWcfSecurityAllocationTests
         WsTrustRequestSecurityToken parsedSimple = WsTrustSerializer.DeserializeRst(rstBytes);
         long dAlloc = GC.GetAllocatedBytesForCurrentThread() - d0;
 
-        Assert.Equal(Audience, parsedSimple.AppliesTo?.Address);
-        Assert.Empty(parsedSimple.AppliesTo!.ReferenceParameters);
-        Assert.Equal(2048, parsedSimple.KeySize);
-        Assert.True(CryptographicOperations.FixedTimeEquals(parsedSimple.UseKeyCertificateDer.Span, holderCert.RawData));
-        Assert.InRange(sAlloc, 1, 24 * 1024);
-        Assert.InRange(dAlloc, 1, 24 * 1024);
+        (parsedSimple.AppliesTo?.Address).ShouldBe(Audience);
+        parsedSimple.AppliesTo!.ReferenceParameters.ShouldBeEmpty();
+        parsedSimple.KeySize.ShouldBe(2048);
+        CryptographicOperations.FixedTimeEquals(parsedSimple.UseKeyCertificateDer.Span, holderCert.RawData).ShouldBeTrue();
+        sAlloc.ShouldBeInRange(1,24 * 1024);
+        dAlloc.ShouldBeInRange(1,24 * 1024);
 
         // RSTR / RSTRC single-pass extract + low alloc
         byte[] assertion = BuildSignedSamlAssertion("_p29_sts_1", stsCert, "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key");
@@ -278,11 +276,11 @@ public sealed class P29CoreWcfSecurityAllocationTests
         byte[] extracted = WsTrustSerializer.ExtractIssuedSaml2AssertionUtf8(rstrcBytes);
         long eAlloc = GC.GetAllocatedBytesForCurrentThread() - e0;
 
-        Assert.Equal(assertion, extracted);
-        Assert.InRange(eAlloc, 1, 16 * 1024);
+        extracted.ShouldBe(assertion);
+        eAlloc.ShouldBeInRange(1,16 * 1024);
     }
 
-    [Fact]
+    [Test]
     public async Task SoapAttachmentProcessor_DiskSpill_And_SwaEncrypted_ParityAndCleanup()
     {
         using X509Certificate2 senderCert = CreateCertificate("p29-att-sender");
@@ -332,11 +330,11 @@ public sealed class P29CoreWcfSecurityAllocationTests
                     },
                 }))
             {
-                Assert.Single(spillPkg.Attachments);
-                Assert.True(spillPkg.Attachments[0].WasSpilledToDisk);
-                Assert.Equal(docPayload, spillPkg.Attachments[0].ToArray());
+                spillPkg.Attachments.ShouldHaveSingleItem();
+                spillPkg.Attachments[0].WasSpilledToDisk.ShouldBeTrue();
+                spillPkg.Attachments[0].ToArray().ShouldBe(docPayload);
             }
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // SwA Encrypted multipart exercises SoapAttachmentProcessor.Encryption zero-copy / pooled paths
             byte[] swaSoap = Encoding.UTF8.GetBytes(
@@ -371,10 +369,10 @@ public sealed class P29CoreWcfSecurityAllocationTests
                     Limits = new SoapAttachmentLimits { StagingDirectory = stagingDir },
                 }))
             {
-                Assert.Single(swaPkg.Attachments);
-                Assert.Equal(docPayload, swaPkg.Attachments[0].ToArray());
+                swaPkg.Attachments.ShouldHaveSingleItem();
+                swaPkg.Attachments[0].ToArray().ShouldBe(docPayload);
             }
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
         }
         finally
         {

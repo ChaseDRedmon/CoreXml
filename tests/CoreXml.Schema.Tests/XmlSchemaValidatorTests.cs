@@ -1,19 +1,19 @@
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.Schema;
 using System.Xml;
 using System.Xml.Schema;
-using Xunit;
 using StxSchemaSet = CoreXml.Schema.XmlSchemaSet;
 using BclSchemaSet = System.Xml.Schema.XmlSchemaSet;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schema.Tests;
 
 public sealed class XmlSchemaValidatorTests
 {
-    [Fact]
+    [Test]
     public void BuiltIn_SimpleTypes_Facets_List_And_Union_Match_Bcl_Oracle()
     {
         const string xsd = """
@@ -108,11 +108,11 @@ public sealed class XmlSchemaValidatorTests
         AssertParityWithBcl(xsd, compiled, validXml.Replace("0A1B2C", "0A1", StringComparison.Ordinal), expectedValid: false); // odd hexBinary
 
         // W3C XSD 1.0 2e §3.2.7.1: 24:00:00 is valid (rolls to next day 00:00:00), whereas 24:01:00 is invalid
-        Assert.True(compiled.Validate(validXml.Replace("2026-06-15T12:30:00Z", "2026-06-15T24:00:00Z", StringComparison.Ordinal)).IsValid);
-        Assert.False(compiled.Validate(validXml.Replace("2026-06-15T12:30:00Z", "2026-06-15T24:01:00Z", StringComparison.Ordinal)).IsValid);
+        compiled.Validate(validXml.Replace("2026-06-15T12:30:00Z", "2026-06-15T24:00:00Z", StringComparison.Ordinal)).IsValid.ShouldBeTrue();
+        compiled.Validate(validXml.Replace("2026-06-15T12:30:00Z", "2026-06-15T24:01:00Z", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ComplexTypes_All_Choice_Group_AttributeGroup_Extension_XsiType_XsiNil_SubstitutionGroup()
     {
         const string xsd = """
@@ -200,31 +200,31 @@ public sealed class XmlSchemaValidatorTests
 
         // Abstract type without xsi:type fails
         XmlSchemaValidationResult noXsiType = schema.Validate(valid.Replace(" xsi:type=\"c:BookItem\"", string.Empty, StringComparison.Ordinal));
-        Assert.False(noXsiType.IsValid);
-        Assert.Contains(noXsiType.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.AbstractTypeOrElement);
+        noXsiType.IsValid.ShouldBeFalse();
+        noXsiType.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.AbstractTypeOrElement).ShouldBeTrue();
 
         // Nilled element with text fails
         XmlSchemaValidationResult badNil = schema.Validate(valid.Replace("<c:Comment xsi:nil=\"true\"/>", "<c:Comment xsi:nil=\"true\">text</c:Comment>", StringComparison.Ordinal));
-        Assert.False(badNil.IsValid);
-        Assert.Contains(badNil.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.NilViolation);
+        badNil.IsValid.ShouldBeFalse();
+        badNil.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.NilViolation).ShouldBeTrue();
 
         // Prohibited attribute fails
         XmlSchemaValidationResult prohibited = schema.Validate(valid.Replace("version=\"1\"", "version=\"1\" legacy=\"x\"", StringComparison.Ordinal));
-        Assert.False(prohibited.IsValid);
-        Assert.Contains(prohibited.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.ProhibitedAttribute);
+        prohibited.IsValid.ShouldBeFalse();
+        prohibited.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.ProhibitedAttribute).ShouldBeTrue();
 
         // Fixed attribute mismatch fails
         XmlSchemaValidationResult fixedMismatch = schema.Validate(valid.Replace("version=\"1\"", "version=\"2\"", StringComparison.Ordinal));
-        Assert.False(fixedMismatch.IsValid);
-        Assert.Contains(fixedMismatch.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.FixedValueMismatch);
+        fixedMismatch.IsValid.ShouldBeFalse();
+        fixedMismatch.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.FixedValueMismatch).ShouldBeTrue();
 
         // Unresolved IDREF fails
         XmlSchemaValidationResult badIdRef = schema.Validate(valid.Replace("<c:Ref>cat1</c:Ref>", "<c:Ref>missingId</c:Ref>", StringComparison.Ordinal));
-        Assert.False(badIdRef.IsValid);
-        Assert.Contains(badIdRef.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.UnresolvedIdRef);
+        badIdRef.IsValid.ShouldBeFalse();
+        badIdRef.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.UnresolvedIdRef).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void IdentityConstraints_Key_Unique_And_KeyRef_Enforced()
     {
         const string xsd = """
@@ -277,21 +277,21 @@ public sealed class XmlSchemaValidatorTests
 
         // Duplicate key
         XmlSchemaValidationResult dupKey = schema.Validate(valid.Replace("id=\"P2\"", "id=\"P1\"", StringComparison.Ordinal));
-        Assert.False(dupKey.IsValid);
-        Assert.Contains(dupKey.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.KeyConstraintViolation);
+        dupKey.IsValid.ShouldBeFalse();
+        dupKey.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.KeyConstraintViolation).ShouldBeTrue();
 
         // Duplicate unique
         XmlSchemaValidationResult dupUnique = schema.Validate(valid.Replace("M200", "M100", StringComparison.Ordinal));
-        Assert.False(dupUnique.IsValid);
-        Assert.Contains(dupUnique.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation);
+        dupUnique.IsValid.ShouldBeFalse();
+        dupUnique.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation).ShouldBeTrue();
 
         // Dangling keyref
         XmlSchemaValidationResult badRef = schema.Validate(valid.Replace("patientRef=\"P2\"", "patientRef=\"P999\"", StringComparison.Ordinal));
-        Assert.False(badRef.IsValid);
-        Assert.Contains(badRef.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.KeyRefConstraintViolation);
+        badRef.IsValid.ShouldBeFalse();
+        badRef.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.KeyRefConstraintViolation).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Streaming_Validation_Works_Across_Soap_EbXml_Ccda_Fhir_And_Async_Channels()
     {
         // Multi-schema catalog: SOAP 1.2 + C-CDA / ebXML / FHIR subsets loaded with ZERO network access
@@ -387,19 +387,19 @@ public sealed class XmlSchemaValidatorTests
         byte[] utf8 = Encoding.UTF8.GetBytes(soapCcdaXml);
 
         // 1. Span & Memory & String
-        Assert.True(compiled.Validate(utf8.AsSpan()).IsValid);
-        Assert.True(compiled.Validate(utf8.AsMemory()).IsValid);
-        Assert.True(compiled.Validate(soapCcdaXml).IsValid);
+        compiled.Validate(utf8.AsSpan()).IsValid.ShouldBeTrue();
+        compiled.Validate(utf8.AsMemory()).IsValid.ShouldBeTrue();
+        compiled.Validate(soapCcdaXml).IsValid.ShouldBeTrue();
 
         // 2. Direct ref Utf8XmlReader
         var directReader = new Utf8XmlReader(utf8);
-        Assert.True(compiled.Validate(ref directReader).IsValid);
+        compiled.Validate(ref directReader).IsValid.ShouldBeTrue();
 
         // 3. Sync & Async tiny-chunk Stream (13 bytes per Read!)
         using (var syncChunked = new ChunkedReadStream(utf8, chunkSize: 13))
-            Assert.True(compiled.Validate(syncChunked).IsValid);
+            compiled.Validate(syncChunked).IsValid.ShouldBeTrue();
         using (var asyncChunked = new ChunkedReadStream(utf8, chunkSize: 13))
-            Assert.True((await compiled.ValidateAsync(asyncChunked)).IsValid);
+            (await compiled.ValidateAsync(asyncChunked)).IsValid.ShouldBeTrue();
 
         // 4. Async PipeReader with multi-segment writes
         var pipe = new Pipe();
@@ -415,17 +415,17 @@ public sealed class XmlSchemaValidatorTests
         XmlSchemaValidationResult pipeResult = await compiled.ValidateAsync(pipe.Reader);
         await writerTask;
         await pipe.Reader.CompleteAsync();
-        Assert.True(pipeResult.IsValid);
+        pipeResult.IsValid.ShouldBeTrue();
 
         // 5. FHIR R4 valid & invalid date
-        Assert.True(compiled.Validate("<Patient xmlns=\"http://hl7.org/fhir\"><active value=\"true\"/><birthDate value=\"1985-04-12\"/></Patient>").IsValid);
+        compiled.Validate("<Patient xmlns=\"http://hl7.org/fhir\"><active value=\"true\"/><birthDate value=\"1985-04-12\"/></Patient>").IsValid.ShouldBeTrue();
         XmlSchemaValidationResult badFhir = compiled.Validate("<Patient xmlns=\"http://hl7.org/fhir\">\n  <active value=\"true\"/>\n  <birthDate value=\"1985-13-40\"/>\n</Patient>");
-        Assert.False(badFhir.IsValid);
-        Assert.Equal(3, badFhir.Diagnostics[0].Line);
-        Assert.Contains("/Patient[1]/birthDate[1]/@value", badFhir.Diagnostics[0].Path, StringComparison.Ordinal);
+        badFhir.IsValid.ShouldBeFalse();
+        badFhir.Diagnostics[0].Line.ShouldBe(3);
+        badFhir.Diagnostics[0].Path.ShouldContain("/Patient[1]/birthDate[1]/@value",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Security_ZeroNetwork_Resolver_MaxOccursDoS_ReDoS_And_Upa()
     {
         // 1. Remote schemaLocation is NEVER fetched when Resolver is null (default)
@@ -436,7 +436,7 @@ public sealed class XmlSchemaValidatorTests
             </xs:schema>
             """;
         XmlCompiledSchema noNet = XmlCompiledSchema.Compile(xsdWithRemoteImport);
-        Assert.True(noNet.Validate("<Ping xmlns=\"urn:sec:main\">ok</Ping>").IsValid);
+        noNet.Validate("<Ping xmlns=\"urn:sec:main\">ok</Ping>").IsValid.ShouldBeTrue();
 
         // 2. Explicit DictionaryXmlSchemaResolver resolves local imports cleanly
         const string importedXsd = """
@@ -454,8 +454,8 @@ public sealed class XmlSchemaValidatorTests
             """;
         var catalog = new DictionaryXmlSchemaResolver().Add("sub.xsd", importedXsd, "urn:sec:sub");
         XmlCompiledSchema resolved = XmlCompiledSchema.Compile(mainWithImport, new XmlSchemaCompilationOptions { Resolver = catalog });
-        Assert.True(resolved.Validate("<Wrapper xmlns=\"urn:sec:main\">abc</Wrapper>").IsValid);
-        Assert.False(resolved.Validate("<Wrapper xmlns=\"urn:sec:main\">a</Wrapper>").IsValid);
+        resolved.Validate("<Wrapper xmlns=\"urn:sec:main\">abc</Wrapper>").IsValid.ShouldBeTrue();
+        resolved.Validate("<Wrapper xmlns=\"urn:sec:main\">a</Wrapper>").IsValid.ShouldBeFalse();
 
         // 3. Adversarial maxOccurs="99999999" compiles & validates in O(1) memory without state explosion!
         const string hugeMaxOccursXsd = """
@@ -471,8 +471,8 @@ public sealed class XmlSchemaValidatorTests
             """;
         var sw = Stopwatch.StartNew();
         XmlCompiledSchema hugeSchema = XmlCompiledSchema.Compile(hugeMaxOccursXsd);
-        Assert.True(hugeSchema.Validate("<Root><Item>1</Item><Item>2</Item></Root>").IsValid);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"maxOccurs compilation/validation took {sw.Elapsed}");
+        hugeSchema.Validate("<Root><Item>1</Item><Item>2</Item></Root>").IsValid.ShouldBeTrue();
+        (sw.Elapsed < TimeSpan.FromSeconds(5)).ShouldBeTrue($"maxOccurs compilation/validation took {sw.Elapsed}");
 
         // 4. Adversarial ReDoS pattern runs in linear time via RegexOptions.NonBacktracking
         const string redosXsd = """
@@ -490,9 +490,9 @@ public sealed class XmlSchemaValidatorTests
         string evilInput = "<Token>" + new string('a', 5_000) + "c</Token>";
         sw.Restart();
         XmlSchemaValidationResult redosResult = redosSchema.Validate(evilInput);
-        Assert.False(redosResult.IsValid);
-        Assert.Equal(XmlSchemaErrorCode.PatternMismatch, redosResult.Diagnostics[0].ErrorCode);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"NonBacktracking regex took {sw.Elapsed}");
+        redosResult.IsValid.ShouldBeFalse();
+        redosResult.Diagnostics[0].ErrorCode.ShouldBe(XmlSchemaErrorCode.PatternMismatch);
+        (sw.Elapsed < TimeSpan.FromSeconds(2)).ShouldBeTrue($"NonBacktracking regex took {sw.Elapsed}");
 
         // 5. UPA violation rejected at compile time
         const string upaXsd = """
@@ -507,7 +507,7 @@ public sealed class XmlSchemaValidatorTests
               </xs:element>
             </xs:schema>
             """;
-        Assert.Throws<CoreXml.Schema.XmlSchemaException>(() => XmlCompiledSchema.Compile(upaXsd));
+        ShouldlyTestExtensions.ShouldThrowExact<CoreXml.Schema.XmlSchemaException>(() => XmlCompiledSchema.Compile(upaXsd));
 
         // 6. Circular complexType inheritance rejected cleanly at compile time
         const string circularXsd = """
@@ -516,23 +516,23 @@ public sealed class XmlSchemaValidatorTests
               <xs:complexType name="B"><xs:complexContent><xs:extension base="c:A"/></xs:complexContent></xs:complexType>
             </xs:schema>
             """;
-        Assert.Throws<CoreXml.Schema.XmlSchemaException>(() => XmlCompiledSchema.Compile(circularXsd));
+        ShouldlyTestExtensions.ShouldThrowExact<CoreXml.Schema.XmlSchemaException>(() => XmlCompiledSchema.Compile(circularXsd));
 
         // 7. Malformed chunked stream stops cleanly with single syntax error (no spin) and unbound prefix rejected
         using var malformed = new ChunkedReadStream(Encoding.UTF8.GetBytes("<Ping xmlns=\"urn:sec:main\"><broken"), chunkSize: 7);
         XmlSchemaValidationResult badSyntax = noNet.Validate(malformed);
-        Assert.False(badSyntax.IsValid);
-        Assert.Contains(badSyntax.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError);
+        badSyntax.IsValid.ShouldBeFalse();
+        badSyntax.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError).ShouldBeTrue();
 
         XmlSchemaValidationResult unbound = noNet.Validate("<u:Ping>hi</u:Ping>");
-        Assert.False(unbound.IsValid);
-        Assert.Contains(unbound.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError);
+        unbound.IsValid.ShouldBeFalse();
+        unbound.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError).ShouldBeTrue();
     }
 
     private static void AssertParityWithBcl(string xsd, XmlCompiledSchema stxSchema, string xml, bool expectedValid)
     {
         XmlSchemaValidationResult stxResult = stxSchema.Validate(xml);
-        Assert.Equal(expectedValid, stxResult.IsValid);
+        stxResult.IsValid.ShouldBe(expectedValid);
 
         // Verify exact parity with BCL System.Xml.Schema.XmlSchemaSet
         var bclSet = new BclSchemaSet { XmlResolver = null };
@@ -559,7 +559,7 @@ public sealed class XmlSchemaValidatorTests
         using var xmlXr = XmlReader.Create(xmlSr, settings);
         while (xmlXr.Read()) { }
 
-        Assert.Equal(bclValid, stxResult.IsValid);
+        stxResult.IsValid.ShouldBe(bclValid);
     }
 
     private sealed class ChunkedReadStream(byte[] data, int chunkSize) : Stream
@@ -594,7 +594,7 @@ public sealed class XmlSchemaValidatorTests
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlSchemaSet_AddStream_EnforcesBoundedLimitWithoutFullBuffering()
     {
         const string xsd = """
@@ -610,7 +610,7 @@ public sealed class XmlSchemaValidatorTests
             XmlCompiledSchema compiled = new CoreXml.Schema.XmlSchemaSet { MaxSchemaBytes = xsdBytes.Length }
                 .Add(null, seekableOk, "exact-seekable.xsd")
                 .Compile();
-            Assert.True(compiled.Validate("<root>ok</root>").IsValid);
+            compiled.Validate("<root>ok</root>").IsValid.ShouldBeTrue();
         }
 
         using (var nonSeekableOk = new ChunkedReadStream(xsdBytes, chunkSize: 13))
@@ -618,35 +618,35 @@ public sealed class XmlSchemaValidatorTests
             XmlCompiledSchema compiled = new CoreXml.Schema.XmlSchemaSet()
                 .Add(null, nonSeekableOk, "exact-nonseekable.xsd", maxBytes: xsdBytes.Length)
                 .Compile();
-            Assert.True(compiled.Validate("<root>ok</root>").IsValid);
+            compiled.Validate("<root>ok</root>").IsValid.ShouldBeTrue();
         }
 
         // Boundary + 1 rejects seekable stream immediately without buffering
         using (var seekableTooBig = new MemoryStream(xsdBytes))
         {
-            var ex = Assert.Throws<CoreXml.Schema.XmlSchemaException>(() =>
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<CoreXml.Schema.XmlSchemaException>(() =>
                 new CoreXml.Schema.XmlSchemaSet { MaxSchemaBytes = xsdBytes.Length - 1 }.Add(null, seekableTooBig, "big-seekable.xsd"));
-            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
-            Assert.Equal("big-seekable.xsd", ex.SchemaUri);
-            Assert.Equal(0, seekableTooBig.Position);
+            ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
+            ex.SchemaUri.ShouldBe("big-seekable.xsd");
+            seekableTooBig.Position.ShouldBe(0);
         }
 
         // Non-seekable stream exceeding cap fails closed without reading the rest of a huge/unbounded stream
         using (var infiniteStream = new CountingRepeatingStream(totalBytes: 100L * 1024 * 1024))
         {
             const int cap = 512;
-            var ex = Assert.Throws<CoreXml.Schema.XmlSchemaException>(() =>
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<CoreXml.Schema.XmlSchemaException>(() =>
                 new CoreXml.Schema.XmlSchemaSet().Add(null, infiniteStream, "unbounded.xsd", maxBytes: cap));
-            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
-            Assert.Equal("unbounded.xsd", ex.SchemaUri);
-            Assert.True(infiniteStream.BytesRead <= cap + 1, $"Expected fail-closed read <= {cap + 1} bytes, got {infiniteStream.BytesRead}.");
+            ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
+            ex.SchemaUri.ShouldBe("unbounded.xsd");
+            (infiniteStream.BytesRead <= cap + 1).ShouldBeTrue($"Expected fail-closed read <= {cap + 1} bytes, got {infiniteStream.BytesRead}.");
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new CoreXml.Schema.XmlSchemaSet { MaxSchemaBytes = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new CoreXml.Schema.XmlSchemaSet().Add(null, new MemoryStream(), null, maxBytes: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new CoreXml.Schema.XmlSchemaSet { MaxSchemaBytes = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new CoreXml.Schema.XmlSchemaSet().Add(null, new MemoryStream(), null, maxBytes: 0));
     }
 
-    [Fact]
+    [Test]
     public void StreamingValidation_RejectsDuplicateExpandedAttributes()
     {
         const string xsd = """
@@ -662,29 +662,29 @@ public sealed class XmlSchemaValidatorTests
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
 
         XmlSchemaValidationResult distinctOk = schema.Validate("<root xmlns:a=\"urn:one\" xmlns:b=\"urn:two\" a:k=\"1\" b:k=\"2\"/>");
-        Assert.True(distinctOk.IsValid);
+        distinctOk.IsValid.ShouldBeTrue();
 
         XmlSchemaValidationResult dupExpanded = schema.Validate("<root xmlns:a=\"urn:same\" xmlns:b=\"urn:same\" a:k=\"1\" b:k=\"2\"/>");
-        Assert.False(dupExpanded.IsValid);
-        Assert.Contains(dupExpanded.Diagnostics, d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError && string.Equals(d.SchemaRule, "xml-ns-unique-attr", StringComparison.Ordinal));
+        dupExpanded.IsValid.ShouldBeFalse();
+        dupExpanded.Diagnostics.Any(d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError && string.Equals(d.SchemaRule, "xml-ns-unique-attr", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ValidationResult_FailsClosed_WhenTruncatedWithoutErrors()
     {
         var truncatedEmpty = new XmlSchemaValidationResult(Array.Empty<XmlSchemaValidationDiagnostic>(), truncated: true);
-        Assert.True(truncatedEmpty.Truncated);
-        Assert.False(truncatedEmpty.IsValid);
+        truncatedEmpty.Truncated.ShouldBeTrue();
+        truncatedEmpty.IsValid.ShouldBeFalse();
 
         var warningOnly = new XmlSchemaValidationResult(
             [new XmlSchemaValidationDiagnostic(XmlSchemaSeverity.Warning, XmlSchemaErrorCode.UnexpectedElement, "w", 1, 1, 0, "/root", "rule")],
             truncated: false);
-        Assert.True(warningOnly.IsValid);
+        warningOnly.IsValid.ShouldBeTrue();
 
         var truncatedWarningOnly = new XmlSchemaValidationResult(
             [new XmlSchemaValidationDiagnostic(XmlSchemaSeverity.Warning, XmlSchemaErrorCode.UnexpectedElement, "w", 1, 1, 0, "/root", "rule")],
             truncated: true);
-        Assert.False(truncatedWarningOnly.IsValid);
+        truncatedWarningOnly.IsValid.ShouldBeFalse();
     }
 
     private sealed class CountingRepeatingStream(long totalBytes) : Stream

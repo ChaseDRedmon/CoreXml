@@ -3,13 +3,10 @@
 
 #nullable enable
 
-using System;
 using System.Globalization;
-using System.Linq;
 using System.Net;
 using System.ServiceModel;
 using CoreXml.Serialization;
-using System.Threading.Tasks;
 using global::CoreWCF.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -17,10 +14,11 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using NativeXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;
 using NativeXmlElement = System.Xml.Serialization.XmlElementAttribute;
 using NativeXmlRoot = System.Xml.Serialization.XmlRootAttribute;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -208,11 +206,10 @@ namespace CoreXml.CoreWCF.Tests
     /// </summary>
     public sealed class TwoHostCoreWcfIntegrationTests
     {
-        [Theory]
-        [InlineData(false, false)]
-        [InlineData(true, true)]
-        [InlineData(true, false)]
-        [InlineData(false, true)]
+        [TestCase(false,false)]
+        [TestCase(true,true)]
+        [TestCase(true,false)]
+        [TestCase(false,true)]
         public async Task Two_corewcf_hosts_pipe_soap_xml_back_and_forth_with_full_round_trip_fidelity(
             bool gatewaySourceGen, bool backendSourceGen)
         {
@@ -254,12 +251,12 @@ namespace CoreXml.CoreWCF.Tests
                 TwoHostServer.GatewayRelayHelper.CloseClientObject(factory);
             }
 
-            Assert.NotNull(result);
-            Assert.Equal(input.Id, result.Id);
-            Assert.Equal(3, result.HopCount);
-            Assert.Equal(input.Payload, result.Payload);
-            Assert.Equal(135.75m, result.Amount);
-            Assert.Equal("client->gateway-in->backend->gateway-out", result.Trail);
+            result.ShouldNotBeNull();
+            result.Id.ShouldBe(input.Id);
+            result.HopCount.ShouldBe(3);
+            result.Payload.ShouldBe(input.Payload);
+            result.Amount.ShouldBe(135.75m);
+            result.Trail.ShouldBe("client->gateway-in->backend->gateway-out");
         }
 
         private static async Task<WebApplication> StartBackendHostAsync(bool useSourceGen)

@@ -1,8 +1,10 @@
 using System.Net.Http.Headers;
 using System.Text;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Http.Tests;
 
@@ -21,7 +23,7 @@ public sealed partial class XmlContentEncodingTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Inherited_registrations_do_not_hide_a_handwritten_override()
     {
         using var content = XmlContent.Create(42, new DerivedStringContext(),
@@ -30,7 +32,7 @@ public sealed partial class XmlContentEncodingTests
         {
             using var sink = new ProbeStream(asyncCopy);
             await Copy(content, sink, asyncCopy, CancellationToken.None);
-            Assert.Equal(Encoding.Latin1.GetBytes("<custom>café</custom>"), sink.ToArray());
+            sink.ToArray().ShouldBe(Encoding.Latin1.GetBytes("<custom>café</custom>"));
         }
     }
 
@@ -47,15 +49,13 @@ public sealed partial class XmlContentEncodingTests
         var header = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
         return generated ? XmlContent.Create(model, HttpXmlTestContext.Default, header) : XmlContent.Create(model, header);
     }
-
-    [Theory]
-    [InlineData("utf-16", 1200, "🚀é")]
-    [InlineData("utf-16le", 1200, "🚀é")]
-    [InlineData("utf-16be", 1201, "🚀é")]
-    [InlineData("us-ascii", 20127, "America")]
-    [InlineData("iso-8859-1", 28591, "José")]
-    [InlineData("windows-1252", 1252, "–€")]
-    [InlineData("iso-2022-jp", 50220, "漢字")]
+    [TestCase("utf-16",1200,"🚀é")]
+    [TestCase("utf-16le",1200,"🚀é")]
+    [TestCase("utf-16be",1201,"🚀é")]
+    [TestCase("us-ascii",20127,"America")]
+    [TestCase("iso-8859-1",28591,"José")]
+    [TestCase("windows-1252",1252,"–€")]
+    [TestCase("iso-2022-jp",50220,"漢字")]
     public async Task Both_producers_preserve_exact_bytes_through_suspension(string charset, int codePage, string item)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -69,16 +69,14 @@ public sealed partial class XmlContentEncodingTests
             using var content = EncodedOrder(model, charset, generated);
             using var sink = new ProbeStream(asynchronous);
             await Copy(content, sink, asynchronous, CancellationToken.None);
-            Assert.True(sink.Writes > 2);
-            Assert.True(sink.CanWrite);
-            Assert.Equal(expected, sink.ToArray());
+            (sink.Writes > 2).ShouldBeTrue();
+            sink.CanWrite.ShouldBeTrue();
+            sink.ToArray().ShouldBe(expected);
         }
     }
-
-    [Theory]
-    [InlineData("utf-16")]
-    [InlineData("utf-16be")]
-    [InlineData("iso-8859-1")]
+    [TestCase("utf-16")]
+    [TestCase("utf-16be")]
+    [TestCase("iso-8859-1")]
     public async Task Incremental_failure_and_cancellation_leave_only_a_valid_prefix(string charset)
     {
         var model = LargeOrder("é");
@@ -89,29 +87,27 @@ public sealed partial class XmlContentEncodingTests
             using var content = EncodedOrder(model, charset, generated);
             using var stop = new CancellationTokenSource();
             using var canceled = new ProbeStream(asynchronous, cancelAfterWrite: stop);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Copy(content, canceled, asynchronous, stop.Token));
-            Assert.Equal(1, canceled.Writes);
+            await Should.ThrowAsync<OperationCanceledException>(() => Copy(content, canceled, asynchronous, stop.Token));
+            canceled.Writes.ShouldBe(1);
             Check(canceled);
 
             using var failed = new ProbeStream(asynchronous, rejectWrite: 3);
-            var error = await Assert.ThrowsAsync<HttpRequestException>(() => Copy(content, failed, asynchronous, CancellationToken.None));
-            Assert.IsType<IOException>(error.InnerException);
-            Assert.Equal(3, failed.Writes);
+            var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<HttpRequestException>(() => Copy(content, failed, asynchronous, CancellationToken.None));
+            error.InnerException.ShouldBeOfType<IOException>();
+            failed.Writes.ShouldBe(3);
             Check(failed);
         }
 
         void Check(ProbeStream sink)
         {
-            Assert.True(sink.CanWrite);
-            Assert.InRange(sink.Length, 1, expected.Length - 1);
-            Assert.Equal(expected[..(int)sink.Length], sink.ToArray());
+            sink.CanWrite.ShouldBeTrue();
+            sink.Length.ShouldBeInRange(1,expected.Length - 1);
+            sink.ToArray().ShouldBe(expected[..(int)sink.Length]);
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", "€")]
-    [InlineData("windows-1252", "💊")]
-    [InlineData("us-ascii", "é")]
+    [TestCase("iso-8859-1","€")]
+    [TestCase("windows-1252","💊")]
+    [TestCase("us-ascii","é")]
     public async Task Late_unrepresentable_text_fails_after_committed_chunks(string charset, string invalid)
     {
         var model = LargeOrder("Test");
@@ -122,14 +118,14 @@ public sealed partial class XmlContentEncodingTests
         {
             using var content = EncodedOrder(model, charset, generated);
             using var sink = new ProbeStream(asynchronous);
-            await Assert.ThrowsAsync<EncoderFallbackException>(() => Copy(content, sink, asynchronous, CancellationToken.None));
-            Assert.True(sink.CanWrite);
-            Assert.InRange(sink.Length, 1, prefix.Length);
-            Assert.Equal(prefix[..(int)sink.Length], sink.ToArray());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<EncoderFallbackException>(() => Copy(content, sink, asynchronous, CancellationToken.None));
+            sink.CanWrite.ShouldBeTrue();
+            sink.Length.ShouldBeInRange(1,prefix.Length);
+            sink.ToArray().ShouldBe(prefix[..(int)sink.Length]);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Canceled_pending_async_write_releases_the_encoder_and_content_can_be_reused()
     {
         var model = LargeOrder("Dvořák");
@@ -138,13 +134,13 @@ public sealed partial class XmlContentEncodingTests
         using var pending = new ProbeStream(true, resume.Task);
         using var stop = new CancellationTokenSource();
         Task task = content.CopyToAsync(pending, stop.Token);
-        Assert.False(task.IsCompleted);
+        task.IsCompleted.ShouldBeFalse();
         stop.Cancel();
         resume.SetResult();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task);
-        Assert.Empty(pending.ToArray());
+        await Should.ThrowAsync<OperationCanceledException>(() => task);
+        pending.ToArray().ShouldBeEmpty();
         using var retry = new ProbeStream(true);
         await content.CopyToAsync(retry);
-        Assert.Equal(Encoding.BigEndianUnicode.GetBytes(Serializer.Serialize(model)), retry.ToArray());
+        retry.ToArray().ShouldBe(Encoding.BigEndianUnicode.GetBytes(Serializer.Serialize(model)));
     }
 }

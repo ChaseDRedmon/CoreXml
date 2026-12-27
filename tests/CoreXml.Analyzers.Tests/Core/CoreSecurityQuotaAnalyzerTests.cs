@@ -1,12 +1,12 @@
 using CoreXml.Analyzers.Core;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Core;
 
 public sealed class CoreSecurityQuotaAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task CXML1013_DetectsExcessiveSerializerOptionsQuotas_AndAllowsBoundedOrOutOfRangeForCxml1001()
     {
         const string Source = """
@@ -62,7 +62,7 @@ public sealed class CoreSecurityQuotaAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreSecurityQuotaAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task CXML1013_DetectsExcessiveSourceGenOptionsQuotas_AndAllowsSafeOrOutOfRangeForCxmlg005()
     {
         const string Source = """
@@ -106,7 +106,7 @@ public sealed class CoreSecurityQuotaAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreSecurityQuotaAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task CXML1013_DetectsExcessiveReaderAndWriterOptions_IncludingWithExpressions()
     {
         const string Source = """
@@ -178,7 +178,7 @@ public sealed class CoreSecurityQuotaAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreSecurityQuotaAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task CXML1013_DetectsExcessiveDomDtdIncludeAndMtomLimits()
     {
         const string Source = """
@@ -278,7 +278,7 @@ public sealed class CoreSecurityQuotaAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreSecurityQuotaAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task CXML1013_DetectsExplicitUnboundedConstructorAndResetArguments_AndIgnoresOmittedDefaults()
     {
         const string Source = """
@@ -338,7 +338,7 @@ public sealed class CoreSecurityQuotaAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreSecurityQuotaAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task CXML1014_DetectsDisabledBufferZeroingOptOuts_AndAllowsDefaultsTrueOrRuntimeValues()
     {
         const string Source = """
@@ -397,7 +397,7 @@ public sealed class CoreSecurityQuotaAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreSecurityQuotaAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task CoreSecurityQuotaAnalyzer_DoesNothingWhenCoreXmlNotReferenced()
     {
         const string Source = """

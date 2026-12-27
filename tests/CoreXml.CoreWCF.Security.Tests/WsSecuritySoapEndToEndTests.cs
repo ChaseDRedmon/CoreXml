@@ -2,17 +2,12 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.CoreWCF;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
 using CoreXml.Healthcare.Contracts.Carequality;
 using CoreXml.Healthcare.Contracts.Tefca;
-using System.Xml.Linq;
 using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Configuration;
@@ -21,7 +16,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -157,9 +154,8 @@ public sealed class WsSecDispatchService(IHttpContextAccessor accessor, WsSecRec
 
 public sealed class WsSecuritySoapEndToEndTests
 {
-    [Theory]
-    [InlineData(WsSecurityProtectionMode.SignedOnly)]
-    [InlineData(WsSecurityProtectionMode.SignThenEncrypt)]
+    [TestCase(WsSecurityProtectionMode.SignedOnly)]
+    [TestCase(WsSecurityProtectionMode.SignThenEncrypt)]
     public async Task StockReflectionAndGenerated_Bidirectional_SignedAndEncrypted_IncludingFaults(WsSecurityProtectionMode mode)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -243,43 +239,43 @@ public sealed class WsSecuritySoapEndToEndTests
             string wireReqStr = Encoding.UTF8.GetString(protectedRequest);
             if (mode == WsSecurityProtectionMode.SignThenEncrypt)
             {
-                Assert.Contains("EncryptedData", wireReqStr, StringComparison.Ordinal);
-                Assert.DoesNotContain(expectedExt, wireReqStr, StringComparison.Ordinal);
+                wireReqStr.ShouldContain("EncryptedData",Case.Sensitive);
+                wireReqStr.ShouldNotContain(expectedExt,Case.Sensitive);
             }
             else
             {
-                Assert.DoesNotContain("EncryptedData", wireReqStr, StringComparison.Ordinal);
-                Assert.Contains(expectedExt, wireReqStr, StringComparison.Ordinal);
+                wireReqStr.ShouldNotContain("EncryptedData",Case.Sensitive);
+                wireReqStr.ShouldContain(expectedExt,Case.Sensitive);
             }
 
             using HttpResponseMessage response = await SendSoap12BytesAsync(http, endpoint, WsSecTestNames.EchoAction, protectedRequest);
             string respTextForDiag = await response.Content.ReadAsStringAsync();
-            Assert.True(response.StatusCode == HttpStatusCode.OK, $"dispatchMode={dispatchMode}, status={response.StatusCode}, body={respTextForDiag}");
-            Assert.Equal(1, recorder.Calls);
-            Assert.Equal(clientThumb, recorder.LastSignerThumbprint);
-            Assert.Equal(WsSecTestNames.EchoAction, recorder.LastVerifiedAction);
-            Assert.Equal(endpoint.AbsoluteUri, recorder.LastVerifiedTo);
-            Assert.Equal(msgId, recorder.LastVerifiedMessageId);
-            Assert.Equal(expectedExt, recorder.LastBodyIdExtension);
-            Assert.True(recorder.LastBodyWasProtected);
-            Assert.Equal(mode == WsSecurityProtectionMode.SignThenEncrypt, recorder.LastWasEncrypted);
+            (response.StatusCode == HttpStatusCode.OK).ShouldBeTrue($"dispatchMode={dispatchMode}, status={response.StatusCode}, body={respTextForDiag}");
+            recorder.Calls.ShouldBe(1);
+            recorder.LastSignerThumbprint.ShouldBe(clientThumb);
+            recorder.LastVerifiedAction.ShouldBe(WsSecTestNames.EchoAction);
+            recorder.LastVerifiedTo.ShouldBe(endpoint.AbsoluteUri);
+            recorder.LastVerifiedMessageId.ShouldBe(msgId);
+            recorder.LastBodyIdExtension.ShouldBe(expectedExt);
+            recorder.LastBodyWasProtected.ShouldBe(true);
+            recorder.LastWasEncrypted.ShouldBe(mode == WsSecurityProtectionMode.SignThenEncrypt);
 
             byte[] protectedReplyBytes = await response.Content.ReadAsByteArrayAsync();
             string wireReplyStr = Encoding.UTF8.GetString(protectedReplyBytes);
             if (mode == WsSecurityProtectionMode.SignThenEncrypt)
             {
-                Assert.Contains("EncryptedData", wireReplyStr, StringComparison.Ordinal);
-                Assert.DoesNotContain(expectedExt, wireReplyStr, StringComparison.Ordinal);
+                wireReplyStr.ShouldContain("EncryptedData",Case.Sensitive);
+                wireReplyStr.ShouldNotContain(expectedExt,Case.Sensitive);
             }
 
             using ValidatedSoapEnvelope validatedReply = await WsSecuritySoapProtector.ValidateAsync(protectedReplyBytes, clientReplyValidationOptions);
-            Assert.Equal(serverThumb, validatedReply.Context.Signer.ThumbprintSha256);
-            Assert.Equal(WsSecTestNames.EchoReplyAction, validatedReply.Context.VerifiedAction);
-            Assert.Equal(msgId, validatedReply.Context.VerifiedRelatesTo);
-            Assert.True(validatedReply.Context.SoapBodyIsProtected);
-            Assert.Equal(mode == WsSecurityProtectionMode.SignThenEncrypt, validatedReply.Context.WasEncrypted);
+            validatedReply.Context.Signer.ThumbprintSha256.ShouldBe(serverThumb);
+            validatedReply.Context.VerifiedAction.ShouldBe(WsSecTestNames.EchoReplyAction);
+            validatedReply.Context.VerifiedRelatesTo.ShouldBe(msgId);
+            validatedReply.Context.SoapBodyIsProtected.ShouldBeTrue();
+            validatedReply.Context.WasEncrypted.ShouldBe(mode == WsSecurityProtectionMode.SignThenEncrypt);
             string decryptedReplyBody = Encoding.UTF8.GetString(validatedReply.VerifiedBodyUtf8.Span);
-            Assert.Contains($"{expectedExt}|{clientThumb[..12]}|enc={mode == WsSecurityProtectionMode.SignThenEncrypt}", decryptedReplyBody, StringComparison.Ordinal);
+            decryptedReplyBody.ShouldContain($"{expectedExt}|{clientThumb[..12]}|enc={mode == WsSecurityProtectionMode.SignThenEncrypt}",Case.Sensitive);
         }
 
         // Also test a protected SOAP 1.2 Fault response over /generated!
@@ -291,23 +287,23 @@ public sealed class WsSecuritySoapEndToEndTests
             clientProtectOptions);
 
         using HttpResponseMessage faultResp = await SendSoap12BytesAsync(http, faultEndpoint, WsSecTestNames.FaultAction, faultReq);
-        Assert.Equal(HttpStatusCode.InternalServerError, faultResp.StatusCode);
-        Assert.Equal(1, recorder.Calls);
+        faultResp.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+        recorder.Calls.ShouldBe(1);
         byte[] faultBytes = await faultResp.Content.ReadAsByteArrayAsync();
         if (mode == WsSecurityProtectionMode.SignThenEncrypt)
         {
-            Assert.Contains("EncryptedData", Encoding.UTF8.GetString(faultBytes), StringComparison.Ordinal);
-            Assert.DoesNotContain("Synthetic protected business fault", Encoding.UTF8.GetString(faultBytes), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(faultBytes).ShouldContain("EncryptedData",Case.Sensitive);
+            Encoding.UTF8.GetString(faultBytes).ShouldNotContain("Synthetic protected business fault",Case.Sensitive);
         }
 
         using ValidatedSoapEnvelope validatedFault = await WsSecuritySoapProtector.ValidateAsync(faultBytes, clientReplyValidationOptions);
-        Assert.Equal(serverThumb, validatedFault.Context.Signer.ThumbprintSha256);
-        Assert.Equal(faultMsgId, validatedFault.Context.VerifiedRelatesTo);
+        validatedFault.Context.Signer.ThumbprintSha256.ShouldBe(serverThumb);
+        validatedFault.Context.VerifiedRelatesTo.ShouldBe(faultMsgId);
         string faultBody = Encoding.UTF8.GetString(validatedFault.VerifiedBodyUtf8.Span);
-        Assert.Contains("Synthetic protected business fault", faultBody, StringComparison.Ordinal);
+        faultBody.ShouldContain("Synthetic protected business fault",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task P30_M05a_ResponseProtectionOverflow_WritesPrivacySafeSoap12FaultAndAudit()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -364,14 +360,14 @@ public sealed class WsSecuritySoapEndToEndTests
 
         await middleware.InvokeAsync(httpCtx);
 
-        Assert.Equal(StatusCodes.Status413PayloadTooLarge, httpCtx.Response.StatusCode);
+        httpCtx.Response.StatusCode.ShouldBe(StatusCodes.Status413PayloadTooLarge);
         string faultXml = Encoding.UTF8.GetString(respBody.ToArray());
-        Assert.Contains("s:Fault", faultXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("XXXX", faultXml, StringComparison.Ordinal);
-        Assert.Contains(audits, a => !a.Succeeded && string.Equals(a.Stage, "response-protection", StringComparison.Ordinal) && a.FailureKind == XmlSecurityFailureKind.LimitExceeded);
+        faultXml.ShouldContain("s:Fault",Case.Sensitive);
+        faultXml.ShouldNotContain("XXXX",Case.Sensitive);
+        audits.Any(a => !a.Succeeded && string.Equals(a.Stage, "response-protection", StringComparison.Ordinal) && a.FailureKind == XmlSecurityFailureKind.LimitExceeded).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task ResponseProtection_DoesNotMisclassifyUnrelatedDownstreamMaxSizeExceeded()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -417,12 +413,12 @@ public sealed class WsSecuritySoapEndToEndTests
         httpCtx.Request.Body = new MemoryStream(protectedRequest);
         httpCtx.Response.Body = new MemoryStream();
 
-        XmlProcessingException propagated = await Assert.ThrowsAsync<XmlProcessingException>(() => middleware.InvokeAsync(httpCtx));
-        Assert.Equal("Unrelated downstream XML limit.", propagated.Message);
-        Assert.DoesNotContain(audits, a => string.Equals(a.Stage, "response-protection", StringComparison.Ordinal));
+        XmlProcessingException propagated = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => middleware.InvokeAsync(httpCtx));
+        propagated.Message.ShouldBe("Unrelated downstream XML limit.");
+        audits.Any(a => string.Equals(a.Stage, "response-protection", StringComparison.Ordinal)).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task P30_M06_SignedOnly_CreateDispatchEnvelope_StripsUntrustedEnvelopeXmlnsAndComments()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -466,23 +462,23 @@ public sealed class WsSecuritySoapEndToEndTests
             });
 
         string stripped = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: true));
-        Assert.DoesNotContain("urn:attacker-hijack", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("xmlns:ext", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-body", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-hdr", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("<!--", stripped, StringComparison.Ordinal);
-        Assert.Contains("hello", stripped, StringComparison.Ordinal);
+        stripped.ShouldNotContain("urn:attacker-hijack",Case.Sensitive);
+        stripped.ShouldNotContain("xmlns:ext",Case.Sensitive);
+        stripped.ShouldNotContain("smuggled-body",Case.Sensitive);
+        stripped.ShouldNotContain("smuggled-hdr",Case.Sensitive);
+        stripped.ShouldNotContain("<!--",Case.Sensitive);
+        stripped.ShouldContain("hello",Case.Sensitive);
 
         string withSec = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: false));
-        Assert.DoesNotContain("urn:attacker-hijack", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("xmlns:ext", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-body", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-hdr", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("<!--", withSec, StringComparison.Ordinal);
-        Assert.Contains("wsse:Security", withSec, StringComparison.Ordinal);
+        withSec.ShouldNotContain("urn:attacker-hijack",Case.Sensitive);
+        withSec.ShouldNotContain("xmlns:ext",Case.Sensitive);
+        withSec.ShouldNotContain("smuggled-body",Case.Sensitive);
+        withSec.ShouldNotContain("smuggled-hdr",Case.Sensitive);
+        withSec.ShouldNotContain("<!--",Case.Sensitive);
+        withSec.ShouldContain("wsse:Security",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task CombinedXuaAndWsSecurity_TamperedBodyUnderIntactSamlAssertion_IsRejectedBeforeDispatch()
     {
         DateTimeOffset now = XuaTestNames.HistoricalClock;
@@ -531,10 +527,10 @@ public sealed class WsSecuritySoapEndToEndTests
         byte[] signedCombined = await WsSecuritySoapProtector.ProtectAsync(plainWithXua, clientProtect);
 
         using HttpResponseMessage okResp = await SendSoap12BytesAsync(http, endpoint, WsSecTestNames.EchoAction, signedCombined);
-        Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
-        Assert.Equal(1, recorder.Calls);
-        Assert.True(recorder.LastBodyWasProtected);
-        Assert.False(string.IsNullOrEmpty(recorder.LastXuaAssertionId));
+        okResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        recorder.Calls.ShouldBe(1);
+        recorder.LastBodyWasProtected.ShouldBe(true);
+        string.IsNullOrEmpty(recorder.LastXuaAssertionId).ShouldBeFalse();
 
         // 2. Tamper <s:Body> under an INTACT signed SAML assertion -> MUST be rejected BEFORE dispatch!
         recorder.Reset();
@@ -542,21 +538,21 @@ public sealed class WsSecuritySoapEndToEndTests
             BuildPlainSoap12(endpoint, WsSecTestNames.EchoAction, "urn:uuid:xua-tamper-2", bodyXml, intactAssertion),
             clientProtect);
         string tamperedStr = Encoding.UTF8.GetString(signedCombined2).Replace("extension=\"", "extension=\"TAMPERED-", StringComparison.Ordinal);
-        Assert.NotEqual(Encoding.UTF8.GetString(signedCombined2), tamperedStr, StringComparer.Ordinal);
+        Assert.That(tamperedStr, Is.Not.EqualTo(Encoding.UTF8.GetString(signedCombined2)));
 
         using HttpResponseMessage tamperResp = await SendSoap12BytesAsync(http, endpoint, WsSecTestNames.EchoAction, Encoding.UTF8.GetBytes(tamperedStr));
-        Assert.Equal(HttpStatusCode.Unauthorized, tamperResp.StatusCode);
-        Assert.Equal(0, recorder.Calls);
+        tamperResp.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        recorder.Calls.ShouldBe(0);
 
         // 3. Intact signed SAML assertion ALONE (no WS-Security body signature) -> rejected BEFORE dispatch!
         recorder.Reset();
         byte[] assertionOnly = BuildPlainSoap12(endpoint, WsSecTestNames.EchoAction, "urn:uuid:xua-only-3", bodyXml, intactAssertion);
         using HttpResponseMessage onlyResp = await SendSoap12BytesAsync(http, endpoint, WsSecTestNames.EchoAction, assertionOnly);
-        Assert.Equal(HttpStatusCode.BadRequest, onlyResp.StatusCode);
-        Assert.Equal(0, recorder.Calls);
+        onlyResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        recorder.Calls.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task NegativeMatrix_RejectsAllViolationsBeforeDispatch_WithSafeFaultsAndZeroProtectedCalls()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -737,9 +733,9 @@ public sealed class WsSecuritySoapEndToEndTests
         HttpResponseMessage[] results = await Task.WhenAll(race);
         try
         {
-            Assert.Equal(1, results.Count(r => r.StatusCode == HttpStatusCode.OK));
-            Assert.Equal(7, results.Count(r => r.StatusCode == HttpStatusCode.Unauthorized));
-            Assert.Equal(1, signedRecorder.Calls);
+            results.Count(r => r.StatusCode == HttpStatusCode.OK).ShouldBe(1);
+            results.Count(r => r.StatusCode == HttpStatusCode.Unauthorized).ShouldBe(7);
+            signedRecorder.Calls.ShouldBe(1);
         }
         finally
         {
@@ -747,10 +743,10 @@ public sealed class WsSecuritySoapEndToEndTests
         }
 
         // Verify all audits are privacy-safe (no raw MessageID URNs leaked!)
-        Assert.All(signedAudits.Concat(encAudits), a =>
+        signedAudits.Concat(encAudits).ShouldAllMatch(a =>
         {
             if (a.ReplayKeyHashSha256 is not null)
-                Assert.DoesNotContain("urn:uuid:", a.ReplayKeyHashSha256, StringComparison.Ordinal);
+                a.ReplayKeyHashSha256.ShouldNotContain("urn:uuid:",Case.Sensitive);
         });
 
         // 14. HTTP Content-Type smuggling: duplicate action, explicit empty action="", and malformed Content-Type fail closed
@@ -768,8 +764,8 @@ public sealed class WsSecuritySoapEndToEndTests
             using var req = new HttpRequestMessage(HttpMethod.Post, signedEp) { Content = new ByteArrayContent(ctSmugMsg) };
             req.Content.Headers.TryAddWithoutValidation("Content-Type", badCt);
             using HttpResponseMessage badCtResp = await http.SendAsync(req);
-            Assert.True(badCtResp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest, $"Expected 400/401 for '{badCt}', got {badCtResp.StatusCode}");
-            Assert.Equal(0, signedRecorder.Calls);
+            (badCtResp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.BadRequest).ShouldBeTrue($"Expected 400/401 for '{badCt}', got {badCtResp.StatusCode}");
+            signedRecorder.Calls.ShouldBe(0);
         }
 
         // 15. Exact MaxAttributesPerElement enforcement in InspectSoapEnvelope (CXML_SEC_LIMIT_ATTRIBUTES)
@@ -783,9 +779,9 @@ public sealed class WsSecuritySoapEndToEndTests
         };
         byte[] threeAttrEnv = Encoding.UTF8.GetBytes(
             "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" a=\"1\" b=\"2\"><s:Header/><s:Body/></s:Envelope>");
-        XmlSecurityException attrEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException attrEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(threeAttrEnv, tightAttrOpts));
-        Assert.Equal("CXML_SEC_LIMIT_ATTRIBUTES", attrEx.FailureCode);
+        attrEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_ATTRIBUTES");
 
         // 16. Non-colliding WSU prefix selection when <s:Envelope> already binds xmlns:wsu to a different namespace
         byte[] collidingWsuEnv = Encoding.UTF8.GetBytes(
@@ -795,7 +791,7 @@ public sealed class WsSecuritySoapEndToEndTests
             "<a:MessageID>urn:uuid:neg-wsu-collision</a:MessageID></env:Header>" +
             "<env:Body><Ping xmlns=\"urn:example:p\">ok</Ping></env:Body></env:Envelope>");
         byte[] protectedColliding = await WsSecuritySoapProtector.ProtectAsync(collidingWsuEnv, clientSignOpts);
-        Assert.Contains("xmlns:stxwsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"", Encoding.UTF8.GetString(protectedColliding), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(protectedColliding).ShouldContain("xmlns:stxwsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"",Case.Sensitive);
         using ValidatedSoapEnvelope validatedColliding = await WsSecuritySoapProtector.ValidateAsync(protectedColliding, new WsSecuritySoapValidationOptions
         {
             Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
@@ -803,7 +799,7 @@ public sealed class WsSecuritySoapEndToEndTests
             ReplayCache = new BoundedMemoryReplayCache(8),
             TimeProvider = clock,
         });
-        Assert.Equal("urn:uuid:neg-wsu-collision", validatedColliding.Context.VerifiedMessageId);
+        validatedColliding.Context.VerifiedMessageId.ShouldBe("urn:uuid:neg-wsu-collision");
 
         // 17. Utf8Canonicalizer with XmlTargetSelector.ForElement(...) works for unique match and fails closed on ambiguous duplicate
         XmlTargetSelector bodyElemSel = XmlTargetSelector.ForElement(
@@ -812,15 +808,15 @@ public sealed class WsSecuritySoapEndToEndTests
         byte[] canonBody = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
             Encoding.UTF8.GetBytes("<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><X>1</X></s:Body></s:Envelope>"),
             new XmlCanonicalizationOptions { TargetSelector = bodyElemSel });
-        Assert.Equal("<s:Body xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><X>1</X></s:Body>", Encoding.UTF8.GetString(canonBody));
+        Encoding.UTF8.GetString(canonBody).ShouldBe("<s:Body xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><X>1</X></s:Body>");
 
-        XmlSecurityException dupBodyCanonEx = Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+        XmlSecurityException dupBodyCanonEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
             Encoding.UTF8.GetBytes("<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body/><s:Body/></s:Envelope>"),
             new XmlCanonicalizationOptions { TargetSelector = bodyElemSel }));
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, dupBodyCanonEx.FailureKind);
+        dupBodyCanonEx.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
     }
 
-    [Fact]
+    [Test]
     public async Task IndependentPeerInterop_PythonSignXmlAndCryptography_Bidirectional()
     {
         const string pythonExe = "/tmp/stx-p16-venv/bin/python";
@@ -1012,8 +1008,8 @@ print("PY_INTEROP_OK")
             string stdout = await proc.StandardOutput.ReadToEndAsync();
             string stderr = await proc.StandardError.ReadToEndAsync();
             await proc.WaitForExitAsync();
-            Assert.True(proc.ExitCode == 0, $"Python interop failed ({proc.ExitCode}): {stderr}\n{stdout}");
-            Assert.Contains("PY_INTEROP_OK", stdout, StringComparison.Ordinal);
+            (proc.ExitCode == 0).ShouldBeTrue($"Python interop failed ({proc.ExitCode}): {stderr}\n{stdout}");
+            stdout.ShouldContain("PY_INTEROP_OK",Case.Sensitive);
 
             // Direction 2: STX verifies Python-produced SignedOnly and SignThenEncrypt envelopes!
             byte[] pySigned = await File.ReadAllBytesAsync(pySignedOutPath);
@@ -1027,11 +1023,11 @@ print("PY_INTEROP_OK")
                 ReplayCache = new BoundedMemoryReplayCache(16),
                 TimeProvider = clock,
             });
-            Assert.Equal(peerThumb, valPySigned.Context.Signer.ThumbprintSha256);
-            Assert.Equal(WsSecTestNames.EchoAction, valPySigned.Context.VerifiedAction);
-            Assert.Equal("https://stx.example.invalid/wssec", valPySigned.Context.VerifiedTo);
-            Assert.Equal("urn:uuid:py-to-stx-1", valPySigned.Context.VerifiedMessageId);
-            Assert.Contains("PY-688-77", Encoding.UTF8.GetString(valPySigned.VerifiedBodyUtf8.Span), StringComparison.Ordinal);
+            valPySigned.Context.Signer.ThumbprintSha256.ShouldBe(peerThumb);
+            valPySigned.Context.VerifiedAction.ShouldBe(WsSecTestNames.EchoAction);
+            valPySigned.Context.VerifiedTo.ShouldBe("https://stx.example.invalid/wssec");
+            valPySigned.Context.VerifiedMessageId.ShouldBe("urn:uuid:py-to-stx-1");
+            Encoding.UTF8.GetString(valPySigned.VerifiedBodyUtf8.Span).ShouldContain("PY-688-77",Case.Sensitive);
 
             using ValidatedSoapEnvelope valPyEnc = await WsSecuritySoapProtector.ValidateAsync(pyEnc, new WsSecuritySoapValidationOptions
             {
@@ -1041,9 +1037,9 @@ print("PY_INTEROP_OK")
                 ReplayCache = new BoundedMemoryReplayCache(16),
                 TimeProvider = clock,
             });
-            Assert.Equal(peerThumb, valPyEnc.Context.Signer.ThumbprintSha256);
-            Assert.True(valPyEnc.Context.WasEncrypted);
-            Assert.Contains("PY-688-77", Encoding.UTF8.GetString(valPyEnc.VerifiedBodyUtf8.Span), StringComparison.Ordinal);
+            valPyEnc.Context.Signer.ThumbprintSha256.ShouldBe(peerThumb);
+            valPyEnc.Context.WasEncrypted.ShouldBeTrue();
+            Encoding.UTF8.GetString(valPyEnc.VerifiedBodyUtf8.Span).ShouldContain("PY-688-77",Case.Sensitive);
         }
         finally
         {
@@ -1090,7 +1086,7 @@ print("PY_INTEROP_OK")
     {
         string s = Encoding.UTF8.GetString(encryptedXml);
         int lastStart = s.LastIndexOf("<xenc:CipherValue>", StringComparison.Ordinal);
-        Assert.True(lastStart >= 0);
+        (lastStart >= 0).ShouldBeTrue();
         int contentStart = lastStart + "<xenc:CipherValue>".Length;
         int contentEnd = s.IndexOf("</xenc:CipherValue>", contentStart, StringComparison.Ordinal);
         byte[] raw = Convert.FromBase64String(s[contentStart..contentEnd]);
@@ -1109,10 +1105,10 @@ print("PY_INTEROP_OK")
     {
         recorder.Reset();
         using HttpResponseMessage resp = await SendSoap12BytesAsync(http, endpoint, action, payload);
-        Assert.Equal(expectedStatus, resp.StatusCode);
-        Assert.Equal(0, recorder.Calls);
+        resp.StatusCode.ShouldBe(expectedStatus);
+        recorder.Calls.ShouldBe(0);
         string body = await resp.Content.ReadAsStringAsync();
-        Assert.Contains("s:Fault", body, StringComparison.Ordinal);
+        body.ShouldContain("s:Fault",Case.Sensitive);
     }
 
     private static async Task<WebApplication> StartHostAsync(WsSecuritySoapValidationOptions options, WsSecRecorder recorder)

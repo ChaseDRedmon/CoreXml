@@ -1,13 +1,13 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
-using System.Text.Unicode;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlWriterS1bPerfTests
 {
     private sealed class CountingBufferWriter : IBufferWriter<byte>
@@ -48,7 +48,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
         public Span<byte> GetSpan(int sizeHint = 0) => _tiny;
     }
 
-    [Fact]
+    [Test]
     public void NonNamespace_AttributeUtf8_UpTo8Attrs_AllocatesZeroBytes()
     {
         var sink = new ArrayBufferWriter<byte>(4096);
@@ -85,11 +85,11 @@ public sealed class Utf8XmlWriterS1bPerfTests
             WriteBatch(writer, sink);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.Equal(0, allocated);
-        Assert.Contains("é7=\"w&amp;7\"", Encoding.UTF8.GetString(sink.WrittenSpan));
+        allocated.ShouldBe(0);
+        Encoding.UTF8.GetString(sink.WrittenSpan).ShouldContain("é7=\"w&amp;7\"",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void NonNamespace_DuplicateDetection_AllCombinations()
     {
         // UTF-8 + UTF-8 (ASCII)
@@ -157,12 +157,10 @@ public sealed class Utf8XmlWriterS1bPerfTests
             w.Attribute(longName, "2");
         }, maxNameLength: 256);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(7)]
-    [InlineData(8)]
-    [InlineData(19)]
+    [TestCase(0)]
+    [TestCase(7)]
+    [TestCase(8)]
+    [TestCase(19)]
     public void NonNamespace_SpillPast8_DetectsDuplicatesAtIndex(int duplicateTargetIndex)
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -177,7 +175,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
         }
 
         byte[] dup = Encoding.UTF8.GetBytes($"a{duplicateTargetIndex}");
-        Assert.Throws<ArgumentException>(() => writer.AttributeUtf8(dup, "again"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.AttributeUtf8(dup, "again"u8));
 
         // Reset after fault allows reusing the same names on a new document.
         sink.Clear();
@@ -186,10 +184,10 @@ public sealed class Utf8XmlWriterS1bPerfTests
         writer.AttributeUtf8(dup, "ok"u8);
         writer.EndElement();
         writer.Complete();
-        Assert.Equal($"<r a{duplicateTargetIndex}=\"ok\"/>", Encoding.UTF8.GetString(sink.WrittenSpan));
+        Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe($"<r a{duplicateTargetIndex}=\"ok\"/>");
     }
 
-    [Fact]
+    [Test]
     public void NonNamespace_SpillAt9th_Utf8ThenDuplicateStringAt8th_AndQuotaEnforcement()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -199,7 +197,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
             writer.AttributeUtf8(Encoding.UTF8.GetBytes($"k{i}"), "v"u8);
 
         // Quota enforced before spill.
-        Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8("k8"u8, "v"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.AttributeUtf8("k8"u8, "v"u8));
 
         // Consecutive element resets small list and arena cleanly.
         var sink2 = new ArrayBufferWriter<byte>();
@@ -214,7 +212,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
         writer2.EndElement();
         writer2.EndElement();
         writer2.Complete();
-        Assert.Equal("<r><c k0=\"1\"/><c k0=\"2\" k1=\"3\"/></r>", Encoding.UTF8.GetString(sink2.WrittenSpan));
+        Encoding.UTF8.GetString(sink2.WrittenSpan).ShouldBe("<r><c k0=\"1\"/><c k0=\"2\" k1=\"3\"/></r>");
 
         // 8 UTF-8 attrs, then 9th is duplicate string of index 0.
         var sink3 = new ArrayBufferWriter<byte>();
@@ -222,12 +220,10 @@ public sealed class Utf8XmlWriterS1bPerfTests
         writer3.StartElementUtf8("r"u8);
         for (int i = 0; i < 8; i++)
             writer3.AttributeUtf8(Encoding.UTF8.GetBytes($"k{i}"), "v"u8);
-        Assert.Throws<ArgumentException>(() => writer3.Attribute("k0", "dup"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer3.Attribute("k0", "dup"));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void AttributeUtf8_XmlEncodedText_CoversValuesEscapingAndNonAscii(bool namespaceMode)
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -244,12 +240,10 @@ public sealed class Utf8XmlWriterS1bPerfTests
         writer.EndElement();
         writer.Complete();
 
-        Assert.Equal(
-            "<root empty=\"\" esc=\"&lt;&gt;&amp;&quot;&#xD;&#xA;&#x9;\" café=\"αβγ\"/>",
-            Encoding.UTF8.GetString(sink.WrittenSpan));
+        Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe(            "<root empty=\"\" esc=\"&lt;&gt;&amp;&quot;&#xD;&#xA;&#x9;\" café=\"αβγ\"/>");
     }
 
-    [Fact]
+    [Test]
     public void AttributeUtf8_XmlEncodedText_NamespaceDeclarationsAndGuards()
     {
         // xmlns rejected on ns=false
@@ -257,14 +251,14 @@ public sealed class Utf8XmlWriterS1bPerfTests
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024, namespaceMode: false);
             writer.StartElement("root");
-            Assert.Throws<ArgumentException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("xmlns"), "urn:x"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("xmlns"), "urn:x"u8));
         }
         // xmlns:p rejected on ns=false
         {
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024, namespaceMode: false);
             writer.StartElement("root");
-            Assert.Throws<ArgumentException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeQName("xmlns:p"), "urn:x"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeQName("xmlns:p"), "urn:x"u8));
         }
         // xmlns and xmlns:p accepted on ns=true
         {
@@ -279,21 +273,21 @@ public sealed class Utf8XmlWriterS1bPerfTests
             writer.AttributeUtf8(pAttr, "v"u8);
             writer.EndElement();
             writer.Complete();
-            Assert.Equal("<root xmlns=\"urn:def\" xmlns:p=\"urn:p\" p:k=\"v\"/>", Encoding.UTF8.GetString(sink.WrittenSpan));
+            Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe("<root xmlns=\"urn:def\" xmlns:p=\"urn:p\" p:k=\"v\"/>");
         }
         // default(XmlEncodedText) guard
         {
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024, namespaceMode: false);
             writer.StartElement("root");
-            Assert.Throws<ArgumentException>(() => writer.AttributeUtf8(default(XmlEncodedText), "v"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.AttributeUtf8(default(XmlEncodedText), "v"u8));
         }
         // maxNameLength guard
         {
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 3, maxAttributes: 8, maxDocumentBytes: 1024, namespaceMode: false);
             writer.StartElement("r");
-            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("abcd"), "v"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("abcd"), "v"u8));
         }
         // maxAttributes guard
         {
@@ -301,14 +295,14 @@ public sealed class Utf8XmlWriterS1bPerfTests
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 1, maxDocumentBytes: 1024, namespaceMode: true);
             writer.StartElement("r");
             writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), "1"u8);
-            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("b"), "2"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("b"), "2"u8));
         }
         // maxDocumentBytes guard
         {
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 8, namespaceMode: false);
             writer.StartElement("r");
-            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), "123456"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), "123456"u8));
         }
         // maxPendingTagBytes guard
         {
@@ -316,7 +310,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
             using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024,
                 namespaceMode: true, lexicalMode: false, maxPendingTagBytes: 10);
             writer.StartElement("r");
-            Assert.Throws<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("attr"), "12345"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.AttributeUtf8(XmlEncodedText.EncodeName("attr"), "12345"u8));
         }
         // Fourth Edition rejects Fifth-only name (e.g. U+02C2 / U+037F / U+10000)
         {
@@ -324,7 +318,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
             var sink = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink, Xml10Edition.Fourth, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024);
             writer.StartElement("r");
-            Assert.Throws<ArgumentException>(() => writer.AttributeUtf8(fifthOnly, "v"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.AttributeUtf8(fifthOnly, "v"u8));
         }
         // XML 1.1 escapes restricted chars and NEL/LS
         {
@@ -343,7 +337,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
             writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), new byte[] { 0x01, 0xC2, 0x85, 0xE2, 0x80, 0xA8 });
             writer.EndElement();
             writer.Complete();
-            Assert.Equal("<r a=\"&#x1;&#x85;&#x2028;\"/>", Encoding.UTF8.GetString(sink.WrittenSpan));
+            Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe("<r a=\"&#x1;&#x85;&#x2028;\"/>");
         }
         // Deferred automatic declarations ordering preserved
         {
@@ -355,14 +349,12 @@ public sealed class Utf8XmlWriterS1bPerfTests
             writer.AttributeUtf8(XmlEncodedText.EncodeName("a"), "1"u8);
             writer.EndElement();
             writer.Complete();
-            Assert.Equal("<p:r a=\"1\" xmlns:p=\"urn:p\"/>", Encoding.UTF8.GetString(sink.WrittenSpan));
+            Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe("<p:r a=\"1\" xmlns:p=\"urn:p\"/>");
         }
     }
-
-    [Theory]
-    [InlineData(2)]
-    [InlineData(4)]
-    [InlineData(10)]
+    [TestCase(2)]
+    [TestCase(4)]
+    [TestCase(10)]
     public void NamespaceMode_MultipleUnprefixedRegularAttrs_FastPathPreservesInvariants(int attrCount)
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -380,7 +372,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
         for (int i = 0; i < attrCount; i++)
             expected.Append(CultureInfo.InvariantCulture, $" a{i}=\"v{i}\"");
         expected.Append("/></root>");
-        Assert.Equal(expected.ToString(), Encoding.UTF8.GetString(sink.WrittenSpan));
+        Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe(expected.ToString());
 
         // Reserved xmlns element prefix still rejected even with unprefixed regular attributes.
         var sink2 = new ArrayBufferWriter<byte>();
@@ -388,7 +380,7 @@ public sealed class Utf8XmlWriterS1bPerfTests
         writer2.StartElement("xmlns:bad");
         writer2.AttributeUtf8("a"u8, "1"u8);
         writer2.AttributeUtf8("b"u8, "2"u8);
-        Assert.Throws<FormatException>(() => writer2.EndElement());
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => writer2.EndElement());
 
         // Prefixed attributes bound to same URI still catch duplicate expanded attribute.
         var sink3 = new ArrayBufferWriter<byte>();
@@ -398,10 +390,10 @@ public sealed class Utf8XmlWriterS1bPerfTests
         writer3.Attribute("xmlns:p2", "urn:same");
         writer3.AttributeUtf8("p1:a"u8, "1"u8);
         writer3.AttributeUtf8("p2:a"u8, "2"u8);
-        Assert.Throws<FormatException>(() => writer3.EndElement());
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => writer3.EndElement());
     }
 
-    [Fact]
+    [Test]
     public void NamespaceMode_MixedUtf16AndUtf8_ColdComparisonWorksForLongNonAscii()
     {
         string longName = new string('é', 140); // 280 UTF-8 bytes
@@ -411,19 +403,17 @@ public sealed class Utf8XmlWriterS1bPerfTests
         using var w1 = new Utf8XmlWriter(sink1, maxDepth: 8, maxNameLength: 256, maxAttributes: 8, maxDocumentBytes: 4096, namespaceMode: true);
         w1.StartElement("r");
         w1.Attribute(longName, "1");
-        Assert.Throws<ArgumentException>(() => w1.AttributeUtf8(longNameUtf8, "2"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w1.AttributeUtf8(longNameUtf8, "2"u8));
 
         var sink2 = new ArrayBufferWriter<byte>();
         using var w2 = new Utf8XmlWriter(sink2, maxDepth: 8, maxNameLength: 256, maxAttributes: 8, maxDocumentBytes: 4096, namespaceMode: true);
         w2.StartElement("r");
         w2.AttributeUtf8(longNameUtf8, "1"u8);
-        Assert.Throws<ArgumentException>(() => w2.Attribute(longName, "2"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w2.Attribute(longName, "2"));
     }
-
-    [Theory]
-    [InlineData(1022)]
-    [InlineData(1023)]
-    [InlineData(1024)]
+    [TestCase(1022)]
+    [TestCase(1023)]
+    [TestCase(1024)]
     public void WriteStartTagUtf8_Boundary1023_ExactOutputAndFusedCalls(int nameLen)
     {
         var sink = new CountingBufferWriter();
@@ -431,20 +421,18 @@ public sealed class Utf8XmlWriterS1bPerfTests
         using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 2048, maxAttributes: 8, maxDocumentBytes: 8192, namespaceMode: false);
 
         writer.StartElementUtf8(name);
-        Assert.Equal(nameLen <= 1023 ? 1 : 2, sink.GetSpanCalls);
-        Assert.Equal("<" + new string('a', nameLen), sink.WrittenText);
+        sink.GetSpanCalls.ShouldBe(nameLen <= 1023 ? 1 : 2);
+        sink.WrittenText.ShouldBe("<" + new string('a', nameLen));
 
         writer.EndElement();
         writer.Complete();
-        Assert.Equal("<" + new string('a', nameLen) + "/>", sink.WrittenText);
+        sink.WrittenText.ShouldBe("<" + new string('a', nameLen) + "/>");
     }
-
-    [Theory]
-    [InlineData(1018, 1, false, 1)] // 4 + 1018 + 1 = 1023 (fused)
-    [InlineData(1019, 1, false, 1)] // 4 + 1019 + 1 = 1024 (fused)
-    [InlineData(1020, 1, false, 5)] // 4 + 1020 + 1 = 1025 (fallback)
-    [InlineData(1015, 1, true, 1)]  // 4 + 1015 + 5 (&amp;) = 1024 (fused)
-    [InlineData(1016, 1, true, 5)]  // 4 + 1016 + 5 (&amp;) = 1025 (fallback)
+    [TestCase(1018,1,false,1)] // 4 + 1018 + 1 = 1023 (fused)
+    [TestCase(1019,1,false,1)] // 4 + 1019 + 1 = 1024 (fused)
+    [TestCase(1020,1,false,5)] // 4 + 1020 + 1 = 1025 (fallback)
+    [TestCase(1015,1,true,1)]  // 4 + 1015 + 5 (&amp;) = 1024 (fused)
+    [TestCase(1016,1,true,5)]  // 4 + 1016 + 5 (&amp;) = 1025 (fallback)
     public void NonNamespace_AttributeUtf8_FusedWriteBoundary1024(int nameLen, int plainTailLen, bool includeAmp, int expectedGetSpanCalls)
     {
         var sink = new CountingBufferWriter();
@@ -457,72 +445,68 @@ public sealed class Utf8XmlWriterS1bPerfTests
         sink.Reset();
 
         writer.AttributeUtf8(name, val);
-        Assert.Equal(expectedGetSpanCalls, sink.GetSpanCalls);
+        sink.GetSpanCalls.ShouldBe(expectedGetSpanCalls);
         string expectedVal = rawVal.Replace("&", "&amp;", StringComparison.Ordinal);
-        Assert.Equal($" {new string('n', nameLen)}=\"{expectedVal}\"", sink.WrittenText);
+        sink.WrittenText.ShouldBe($" {new string('n', nameLen)}=\"{expectedVal}\"");
 
         writer.EndElement();
         writer.Complete();
     }
 
-    [Fact]
+    [Test]
     public void FusedPaths_RespectUndersizedSinkAndQuota()
     {
         using var w1 = new Utf8XmlWriter(new UndersizedBufferWriter(), maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024);
-        Assert.Throws<InvalidOperationException>(() => w1.StartElementUtf8("root"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w1.StartElementUtf8("root"u8));
 
         using var w2 = new Utf8XmlWriter(new UndersizedBufferWriter(), maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 1024);
         w2.StartElementUtf8("r"u8);
-        Assert.Throws<InvalidOperationException>(() => w2.AttributeUtf8("a"u8, "b"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w2.AttributeUtf8("a"u8, "b"u8));
 
         var sink = new ArrayBufferWriter<byte>();
         using var w3 = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: 64, maxAttributes: 8, maxDocumentBytes: 5);
         w3.StartElementUtf8("r"u8); // 2 bytes
-        Assert.Throws<XmlProcessingException>(() => w3.AttributeUtf8("a"u8, ""u8)); // needs 5 more bytes
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => w3.AttributeUtf8("a"u8, ""u8)); // needs 5 more bytes
     }
-
-    [Theory]
-    [InlineData("a", true, true)]
-    [InlineData("abc_123-x.y", true, true)]
-    [InlineData("café", true, false)]
-    [InlineData("日本語", true, false)]
-    [InlineData("1abc", false, true)]
-    [InlineData("a:b", false, true)]
-    [InlineData("a!é", false, false)]
-    [InlineData("é!a", false, false)]
-    [InlineData("", false, true)]
+    [TestCase("a",true,true)]
+    [TestCase("abc_123-x.y",true,true)]
+    [TestCase("café",true,false)]
+    [TestCase("日本語",true,false)]
+    [TestCase("1abc",false,true)]
+    [TestCase("a:b",false,true)]
+    [TestCase("a!é",false,false)]
+    [TestCase("é!a",false,false)]
+    [TestCase("",false,true)]
     public void XmlNameCharacters_IsUtf8NCName_OutIsAsciiMatchesAsciiIsValid(string input, bool expectedValid, bool expectedAscii)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(input);
         bool valid = XmlNameCharacters.IsUtf8NCName(bytes, fourthEdition: false, out bool isAscii);
-        Assert.Equal(expectedValid, valid);
-        Assert.Equal(expectedAscii, isAscii);
-        Assert.Equal(Ascii.IsValid(bytes), isAscii);
+        valid.ShouldBe(expectedValid);
+        isAscii.ShouldBe(expectedAscii);
+        isAscii.ShouldBe(Ascii.IsValid(bytes));
     }
-
-    [Theory]
-    [InlineData("p:local", true, 1, true)]
-    [InlineData("local", true, -1, true)]
-    [InlineData("p:café", true, 1, false)]
-    [InlineData("é:local", true, 2, false)]
-    [InlineData(":local", false, -1, true)]
-    [InlineData(":café", false, -1, false)]
-    [InlineData("p:", false, -1, true)]
-    [InlineData("é:", false, -1, false)]
-    [InlineData("1:local", false, -1, true)]
-    [InlineData("1:café", false, -1, false)]
-    [InlineData("p:1", false, -1, true)]
-    [InlineData("p:1é", false, -1, false)]
-    [InlineData("é:1", false, -1, false)]
+    [TestCase("p:local",true,1,true)]
+    [TestCase("local",true,-1,true)]
+    [TestCase("p:café",true,1,false)]
+    [TestCase("é:local",true,2,false)]
+    [TestCase(":local",false,-1,true)]
+    [TestCase(":café",false,-1,false)]
+    [TestCase("p:",false,-1,true)]
+    [TestCase("é:",false,-1,false)]
+    [TestCase("1:local",false,-1,true)]
+    [TestCase("1:café",false,-1,false)]
+    [TestCase("p:1",false,-1,true)]
+    [TestCase("p:1é",false,-1,false)]
+    [TestCase("é:1",false,-1,false)]
     public void XmlNameCharacters_TryValidateUtf8QName_OutIsAsciiMatchesAsciiIsValid(
         string input, bool expectedValid, int expectedColon, bool expectedAscii)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(input);
         bool valid = XmlNameCharacters.TryValidateUtf8QName(bytes, fourthEdition: false, out int colon, out bool isAscii);
-        Assert.Equal(expectedValid, valid);
-        Assert.Equal(expectedColon, colon);
-        Assert.Equal(expectedAscii, isAscii);
-        Assert.Equal(Ascii.IsValid(bytes), isAscii);
+        valid.ShouldBe(expectedValid);
+        colon.ShouldBe(expectedColon);
+        isAscii.ShouldBe(expectedAscii);
+        isAscii.ShouldBe(Ascii.IsValid(bytes));
     }
 
     private static void AssertDuplicate(Action<Utf8XmlWriter> action, int maxNameLength = 64)
@@ -530,6 +514,6 @@ public sealed class Utf8XmlWriterS1bPerfTests
         var sink = new ArrayBufferWriter<byte>();
         using var writer = new Utf8XmlWriter(sink, maxDepth: 8, maxNameLength: maxNameLength, maxAttributes: 16, maxDocumentBytes: 8192, namespaceMode: false);
         writer.StartElement("r");
-        Assert.Throws<ArgumentException>(() => action(writer));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => action(writer));
     }
 }

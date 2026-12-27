@@ -1,13 +1,14 @@
 using System.Buffers;
-using System.IO;
 using System.IO.Pipelines;
 using System.Text;
 using CoreXml.XInclude;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class P29PrimitivesTests
 {
     private sealed class MultiSegmentBuffer : ReadOnlySequenceSegment<byte>
@@ -86,7 +87,7 @@ public sealed class P29PrimitivesTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlReader_NameLengthAndCopyHelpers_WorkSingleAndMultiSegment_ZeroAlloc()
     {
         byte[] xml = "<ns:Envelope attr=\"1\" p:item=\"2\"><ns:Empty/></ns:Envelope>"u8.ToArray();
@@ -96,70 +97,70 @@ public sealed class P29PrimitivesTests
 
         // Single-segment verification
         var single = new Utf8XmlReader(xml);
-        Assert.True(single.Read()); // <ns:Envelope
-        Assert.Equal(11, single.NameByteLength);
-        Assert.Equal(2, single.PrefixByteLength);
-        Assert.Equal(8, single.LocalNameByteLength);
-        Assert.False(single.TryCopyNameTo(buf[..10], out int written));
-        Assert.Equal(0, written);
-        Assert.True(single.TryCopyNameTo(buf, out written));
-        Assert.Equal("ns:Envelope", Encoding.UTF8.GetString(buf[..written]));
-        Assert.False(single.TryCopyPrefixTo(buf[..1], out written));
-        Assert.Equal(0, written);
-        Assert.True(single.TryCopyPrefixTo(buf, out written));
-        Assert.Equal("ns", Encoding.UTF8.GetString(buf[..written]));
-        Assert.False(single.TryCopyLocalNameTo(buf[..7], out written));
-        Assert.Equal(0, written);
-        Assert.True(single.TryCopyLocalNameTo(buf, out written));
-        Assert.Equal("Envelope", Encoding.UTF8.GetString(buf[..written]));
+        single.Read().ShouldBeTrue(); // <ns:Envelope
+        single.NameByteLength.ShouldBe(11);
+        single.PrefixByteLength.ShouldBe(2);
+        single.LocalNameByteLength.ShouldBe(8);
+        single.TryCopyNameTo(buf[..10], out int written).ShouldBeFalse();
+        written.ShouldBe(0);
+        single.TryCopyNameTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("ns:Envelope");
+        single.TryCopyPrefixTo(buf[..1], out written).ShouldBeFalse();
+        written.ShouldBe(0);
+        single.TryCopyPrefixTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("ns");
+        single.TryCopyLocalNameTo(buf[..7], out written).ShouldBeFalse();
+        written.ShouldBe(0);
+        single.TryCopyLocalNameTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("Envelope");
 
-        Assert.True(single.Read()); // attr="1"
-        Assert.Equal(4, single.NameByteLength);
-        Assert.Equal(0, single.PrefixByteLength);
-        Assert.Equal(4, single.LocalNameByteLength);
-        Assert.True(single.TryCopyPrefixTo(Span<byte>.Empty, out written));
-        Assert.Equal(0, written);
-        Assert.True(single.TryCopyLocalNameTo(buf, out written));
-        Assert.Equal("attr", Encoding.UTF8.GetString(buf[..written]));
+        single.Read().ShouldBeTrue(); // attr="1"
+        single.NameByteLength.ShouldBe(4);
+        single.PrefixByteLength.ShouldBe(0);
+        single.LocalNameByteLength.ShouldBe(4);
+        single.TryCopyPrefixTo(Span<byte>.Empty, out written).ShouldBeTrue();
+        written.ShouldBe(0);
+        single.TryCopyLocalNameTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("attr");
 
         // Multi-segment verification
         var multi = new Utf8XmlReader(seq);
-        Assert.True(multi.Read()); // <ns:Envelope
-        Assert.True(multi.HasNameSequence);
-        Assert.Equal(11, multi.NameByteLength);
-        Assert.Equal(2, multi.PrefixByteLength);
-        Assert.Equal(8, multi.LocalNameByteLength);
-        Assert.False(multi.TryCopyNameTo(buf[..10], out written));
-        Assert.Equal(0, written);
-        Assert.True(multi.TryCopyNameTo(buf, out written));
-        Assert.Equal("ns:Envelope", Encoding.UTF8.GetString(buf[..written]));
-        Assert.True(multi.TryCopyPrefixTo(buf, out written));
-        Assert.Equal("ns", Encoding.UTF8.GetString(buf[..written]));
-        Assert.True(multi.TryCopyLocalNameTo(buf, out written));
-        Assert.Equal("Envelope", Encoding.UTF8.GetString(buf[..written]));
+        multi.Read().ShouldBeTrue(); // <ns:Envelope
+        multi.HasNameSequence.ShouldBeTrue();
+        multi.NameByteLength.ShouldBe(11);
+        multi.PrefixByteLength.ShouldBe(2);
+        multi.LocalNameByteLength.ShouldBe(8);
+        multi.TryCopyNameTo(buf[..10], out written).ShouldBeFalse();
+        written.ShouldBe(0);
+        multi.TryCopyNameTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("ns:Envelope");
+        multi.TryCopyPrefixTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("ns");
+        multi.TryCopyLocalNameTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("Envelope");
 
-        Assert.True(multi.Read()); // attr="1"
-        Assert.Equal(4, multi.NameByteLength);
-        Assert.Equal(0, multi.PrefixByteLength);
-        Assert.Equal(4, multi.LocalNameByteLength);
+        multi.Read().ShouldBeTrue(); // attr="1"
+        multi.NameByteLength.ShouldBe(4);
+        multi.PrefixByteLength.ShouldBe(0);
+        multi.LocalNameByteLength.ShouldBe(4);
 
-        Assert.True(multi.Read()); // p:item="2"
-        Assert.Equal(6, multi.NameByteLength);
-        Assert.Equal(1, multi.PrefixByteLength);
-        Assert.Equal(4, multi.LocalNameByteLength);
-        Assert.True(multi.TryCopyPrefixTo(buf, out written));
-        Assert.Equal("p", Encoding.UTF8.GetString(buf[..written]));
-        Assert.True(multi.TryCopyLocalNameTo(buf, out written));
-        Assert.Equal("item", Encoding.UTF8.GetString(buf[..written]));
+        multi.Read().ShouldBeTrue(); // p:item="2"
+        multi.NameByteLength.ShouldBe(6);
+        multi.PrefixByteLength.ShouldBe(1);
+        multi.LocalNameByteLength.ShouldBe(4);
+        multi.TryCopyPrefixTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("p");
+        multi.TryCopyLocalNameTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("item");
 
-        Assert.True(multi.Read()); // <ns:Empty
-        Assert.True(multi.Read()); // synthetic </ns:Empty>
-        Assert.Equal(XmlTokenType.EndElement, multi.TokenType);
-        Assert.Equal(8, multi.NameByteLength);
-        Assert.Equal(2, multi.PrefixByteLength);
-        Assert.Equal(5, multi.LocalNameByteLength);
-        Assert.True(multi.TryCopyNameTo(buf, out written));
-        Assert.Equal("ns:Empty", Encoding.UTF8.GetString(buf[..written]));
+        multi.Read().ShouldBeTrue(); // <ns:Empty
+        multi.Read().ShouldBeTrue(); // synthetic </ns:Empty>
+        multi.TokenType.ShouldBe(XmlTokenType.EndElement);
+        multi.NameByteLength.ShouldBe(8);
+        multi.PrefixByteLength.ShouldBe(2);
+        multi.LocalNameByteLength.ShouldBe(5);
+        multi.TryCopyNameTo(buf, out written).ShouldBeTrue();
+        Encoding.UTF8.GetString(buf[..written]).ShouldBe("ns:Empty");
 
         // Zero-alloc check across multi-segment iteration
         for (int i = 0; i < 40; i++)
@@ -187,73 +188,73 @@ public sealed class P29PrimitivesTests
             _ = loopReader.TryCopyLocalNameTo(buf, out _);
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0, allocated);
+        allocated.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlStartTag_Preconditions_And_Staging_And_ZeroAllocReuse()
     {
         using var tag = new Utf8XmlStartTag(initialByteCapacity: 512, initialAttributeCapacity: 8, zeroBuffersOnDispose: true);
-        Assert.True(tag.ZeroBuffersOnDispose);
-        Assert.Equal(int.MaxValue, tag.MaxBytes);
-        Assert.False(tag.HasElement);
+        tag.ZeroBuffersOnDispose.ShouldBeTrue();
+        tag.MaxBytes.ShouldBe(int.MaxValue);
+        tag.HasElement.ShouldBeFalse();
 
         byte[] xml = "<s:Header xmlns:s=\"urn:soap\" xmlns:wsu=\"urn:wsu\" s:mustUnderstand=\"1\" wsu:Id=\"a&amp;b&#x31;\" flag=\"x\">hi</s:Header>"u8.ToArray();
         ReadOnlySequence<byte> seq = SplitIntoSegments(xml, 3);
         var reader = new Utf8XmlReader(seq);
 
-        try { tag.SetElement(in reader); Assert.Fail("Expected InvalidOperationException"); }
+        try { tag.SetElement(in reader); NUnit.Framework.Assert.Fail("Expected InvalidOperationException"); }
         catch (InvalidOperationException) { }
 
-        try { tag.AddAttribute(in reader); Assert.Fail("Expected InvalidOperationException"); }
+        try { tag.AddAttribute(in reader); NUnit.Framework.Assert.Fail("Expected InvalidOperationException"); }
         catch (InvalidOperationException) { }
 
-        try { tag.TryReadStartTag(ref reader); Assert.Fail("Expected InvalidOperationException"); }
+        try { tag.TryReadStartTag(ref reader); NUnit.Framework.Assert.Fail("Expected InvalidOperationException"); }
         catch (InvalidOperationException) { }
 
         using var resolver = new Utf8XmlNamespaceResolver();
-        Assert.Throws<InvalidOperationException>(() => tag.ResolveNamespaces(resolver));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => tag.ResolveNamespaces(resolver));
 
-        Assert.True(reader.Read()); // <s:Header
-        try { tag.AddAttribute(in reader); Assert.Fail("Expected InvalidOperationException"); }
+        reader.Read().ShouldBeTrue(); // <s:Header
+        try { tag.AddAttribute(in reader); NUnit.Framework.Assert.Fail("Expected InvalidOperationException"); }
         catch (InvalidOperationException) { }
 
-        Assert.True(tag.TryReadStartTag(ref reader, resolver, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true));
-        Assert.Equal(XmlTokenType.Text, reader.TokenType);
-        Assert.True(tag.HasElement);
-        Assert.Equal(1, tag.ElementDepth);
-        Assert.Equal(0L, tag.ElementTokenStartIndex);
-        Assert.Equal("s:Header", Encoding.UTF8.GetString(tag.ElementNameUtf8));
-        Assert.Equal("s", Encoding.UTF8.GetString(tag.ElementPrefixUtf8));
-        Assert.Equal("Header", Encoding.UTF8.GetString(tag.ElementLocalNameUtf8));
-        Assert.Equal("urn:soap", Encoding.UTF8.GetString(tag.ElementNamespaceUriUtf8));
-        Assert.Equal(9L, tag.ElementTokenStartIndex + 1 + tag.ElementNameUtf8.Length);
+        tag.TryReadStartTag(ref reader, resolver, stageNamespaceDeclarations: false, checkDuplicateExpandedAttributes: true).ShouldBeTrue();
+        reader.TokenType.ShouldBe(XmlTokenType.Text);
+        tag.HasElement.ShouldBeTrue();
+        tag.ElementDepth.ShouldBe(1);
+        tag.ElementTokenStartIndex.ShouldBe(0L);
+        Encoding.UTF8.GetString(tag.ElementNameUtf8).ShouldBe("s:Header");
+        Encoding.UTF8.GetString(tag.ElementPrefixUtf8).ShouldBe("s");
+        Encoding.UTF8.GetString(tag.ElementLocalNameUtf8).ShouldBe("Header");
+        Encoding.UTF8.GetString(tag.ElementNamespaceUriUtf8).ShouldBe("urn:soap");
+        (tag.ElementTokenStartIndex + 1 + tag.ElementNameUtf8.Length).ShouldBe(9L);
 
-        Assert.Equal(3, tag.AttributeCount);
-        Assert.Equal("s:mustUnderstand", Encoding.UTF8.GetString(tag.GetAttributeNameUtf8(0)));
-        Assert.Equal("s", Encoding.UTF8.GetString(tag.GetAttributePrefixUtf8(0)));
-        Assert.Equal("mustUnderstand", Encoding.UTF8.GetString(tag.GetAttributeLocalNameUtf8(0)));
-        Assert.Equal("urn:soap", Encoding.UTF8.GetString(tag.GetAttributeNamespaceUriUtf8(0)));
-        Assert.Equal("1", Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(0)));
-        Assert.False(tag.GetAttributeValueIsEscaped(0));
-        Assert.False(tag.GetAttributeIsNamespaceDeclaration(0));
+        tag.AttributeCount.ShouldBe(3);
+        Encoding.UTF8.GetString(tag.GetAttributeNameUtf8(0)).ShouldBe("s:mustUnderstand");
+        Encoding.UTF8.GetString(tag.GetAttributePrefixUtf8(0)).ShouldBe("s");
+        Encoding.UTF8.GetString(tag.GetAttributeLocalNameUtf8(0)).ShouldBe("mustUnderstand");
+        Encoding.UTF8.GetString(tag.GetAttributeNamespaceUriUtf8(0)).ShouldBe("urn:soap");
+        Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(0)).ShouldBe("1");
+        tag.GetAttributeValueIsEscaped(0).ShouldBeFalse();
+        tag.GetAttributeIsNamespaceDeclaration(0).ShouldBeFalse();
 
-        Assert.True(tag.GetAttributeValueIsEscaped(1));
-        Assert.Equal("a&b1", Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(1)));
-        Assert.True(tag.TryGetAttributeValue("urn:wsu"u8, "Id"u8, out ReadOnlySpan<byte> idVal));
-        Assert.Equal("a&b1", Encoding.UTF8.GetString(idVal));
-        Assert.True(tag.TryGetAttributeValue("flag"u8, out ReadOnlySpan<byte> flagVal));
-        Assert.Equal("x", Encoding.UTF8.GetString(flagVal));
-        Assert.False(tag.TryGetAttributeValue("urn:soap"u8, "flag"u8, out _));
+        tag.GetAttributeValueIsEscaped(1).ShouldBeTrue();
+        Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(1)).ShouldBe("a&b1");
+        tag.TryGetAttributeValue("urn:wsu"u8, "Id"u8, out ReadOnlySpan<byte> idVal).ShouldBeTrue();
+        Encoding.UTF8.GetString(idVal).ShouldBe("a&b1");
+        tag.TryGetAttributeValue("flag"u8, out ReadOnlySpan<byte> flagVal).ShouldBeTrue();
+        Encoding.UTF8.GetString(flagVal).ShouldBe("x");
+        tag.TryGetAttributeValue("urn:soap"u8, "flag"u8, out _).ShouldBeFalse();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => tag.GetAttributeNameUtf8(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => tag.GetAttributeNameUtf8(3));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => tag.GetAttributeNameUtf8(-1));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => tag.GetAttributeNameUtf8(3));
 
         // Pop scope on EndElement
-        Assert.True(reader.Read());
-        Assert.Equal(XmlTokenType.EndElement, reader.TokenType);
+        reader.Read().ShouldBeTrue();
+        reader.TokenType.ShouldBe(XmlTokenType.EndElement);
         resolver.PopScope();
-        Assert.Equal(0, resolver.CurrentDepth);
+        resolver.CurrentDepth.ShouldBe(0);
 
         // Zero-alloc reuse on single-segment buffer
         byte[] simple = "<p:Node xmlns:p=\"urn:p\" p:k=\"v\"/>"u8.ToArray();
@@ -261,8 +262,8 @@ public sealed class P29PrimitivesTests
         for (int i = 0; i < 40; i++)
         {
             var warm = new Utf8XmlReader(simple);
-            Assert.True(warm.Read());
-            Assert.True(tag.TryReadStartTag(ref warm, resolver));
+            warm.Read().ShouldBeTrue();
+            tag.TryReadStartTag(ref warm, resolver).ShouldBeTrue();
             resolver.PopScope();
             tag.Clear();
         }
@@ -277,72 +278,72 @@ public sealed class P29PrimitivesTests
             tag.Clear();
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(0, allocated);
+        allocated.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlStartTag_Rollback_And_Quota_And_Dispose()
     {
         using var resolver = new Utf8XmlNamespaceResolver();
         using var tag = new Utf8XmlStartTag(initialByteCapacity: 32, initialAttributeCapacity: 4, zeroBuffersOnDispose: true, maxBytes: 16);
-        Assert.Equal(16, tag.MaxBytes);
+        tag.MaxBytes.ShouldBe(16);
 
         // 1. Truncated chunk mid-tag returns false and rolls back resolver scope
         byte[] partial = "<a xmlns:p=\"urn:1\" p:x=\"1"u8.ToArray();
         var partialReader = new Utf8XmlReader(partial, isFinalBlock: false);
-        Assert.True(partialReader.Read());
-        Assert.False(tag.TryReadStartTag(ref partialReader, resolver));
-        Assert.Equal(0, resolver.CurrentDepth);
-        Assert.False(tag.HasElement);
+        partialReader.Read().ShouldBeTrue();
+        tag.TryReadStartTag(ref partialReader, resolver).ShouldBeFalse();
+        resolver.CurrentDepth.ShouldBe(0);
+        tag.HasElement.ShouldBeFalse();
 
         // 2. Duplicate expanded attribute throws FormatException and rolls back resolver scope
         byte[] dupXml = "<e xmlns:a=\"urn:1\" xmlns:b=\"urn:1\" a:x=\"1\" b:x=\"2\"/>"u8.ToArray();
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
         {
             var r = new Utf8XmlReader(dupXml);
             r.Read();
             tag.TryReadStartTag(ref r, resolver, checkDuplicateExpandedAttributes: true);
         });
-        Assert.Equal(0, resolver.CurrentDepth);
-        Assert.False(tag.HasElement);
+        resolver.CurrentDepth.ShouldBe(0);
+        tag.HasElement.ShouldBeFalse();
 
         // 3. Unbound prefix throws FormatException and rolls back resolver scope
         byte[] unboundXml = "<missing:e/>"u8.ToArray();
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
         {
             var r = new Utf8XmlReader(unboundXml);
             r.Read();
             tag.TryReadStartTag(ref r, resolver);
         });
-        Assert.Equal(0, resolver.CurrentDepth);
-        Assert.False(tag.HasElement);
+        resolver.CurrentDepth.ShouldBe(0);
+        tag.HasElement.ShouldBeFalse();
 
         // 4. MaxBytes exceeded throws XmlProcessingException(MaxSizeExceeded) and rolls back
         byte[] bigXml = "<root attr=\"0123456789abcdef\"/>"u8.ToArray();
-        var ex = Assert.Throws<XmlProcessingException>(() =>
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader(bigXml);
             r.Read();
             tag.TryReadStartTag(ref r, resolver);
         });
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
-        Assert.Equal(0, resolver.CurrentDepth);
-        Assert.False(tag.HasElement);
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+        resolver.CurrentDepth.ShouldBe(0);
+        tag.HasElement.ShouldBeFalse();
 
         // 5. Escaped value that unescapes within MaxBytes (root=4 + a=1 + "<<"=2 => 7 <= 16; raw=13)
         byte[] escapedFits = "<root a=\"&lt;&lt;&lt;\"/>"u8.ToArray();
         var fitReader = new Utf8XmlReader(escapedFits);
-        Assert.True(fitReader.Read());
-        Assert.True(tag.TryReadStartTag(ref fitReader, resolver));
-        Assert.Equal("<<<", Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(0)));
+        fitReader.Read().ShouldBeTrue();
+        tag.TryReadStartTag(ref fitReader, resolver).ShouldBeTrue();
+        Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(0)).ShouldBe("<<<");
         resolver.PopScope();
 
         tag.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => tag.Clear());
-        Assert.Throws<ObjectDisposedException>(() => tag.HasElement);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => tag.Clear());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=tag.HasElement);
     }
 
-    [Fact]
+    [Test]
     public void L07_Utf8XmlStartTag_HugeEscapedAttribute_RejectsWithoutHugePoolRent()
     {
         // 10 MiB escaped attribute against maxBytes = 1024 must fail closed without renting 10 MiB.
@@ -352,7 +353,7 @@ public sealed class P29PrimitivesTests
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         var reader = new Utf8XmlReader(hugeXml);
-        Assert.True(reader.Read());
+        reader.Read().ShouldBeTrue();
         XmlProcessingException? ex = null;
         try
         {
@@ -364,9 +365,9 @@ public sealed class P29PrimitivesTests
         }
         long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.NotNull(ex);
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
-        Assert.True(alloc < 1024 * 1024, $"Huge escaped attribute allocated {alloc:N0} bytes (expected < 1 MiB)");
+        ex.ShouldNotBeNull();
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+        (alloc < 1024 * 1024).ShouldBeTrue($"Huge escaped attribute allocated {alloc:N0} bytes (expected < 1 MiB)");
 
         // Multi-segment escaped attribute shrinking within maxBytes succeeds cleanly.
         byte[] p1 = "<r a=\"&lt;&lt;&lt;"u8.ToArray();
@@ -375,9 +376,9 @@ public sealed class P29PrimitivesTests
         var tail = head.Append(p2);
         var seg = new System.Buffers.ReadOnlySequence<byte>(head, 0, tail, tail.Memory.Length);
         var segReader = new Utf8XmlReader(seg, isFinalBlock: true);
-        Assert.True(segReader.Read());
-        Assert.True(tag.TryReadStartTag(ref segReader, resolver));
-        Assert.Equal("<<<>>>", Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(0)));
+        segReader.Read().ShouldBeTrue();
+        tag.TryReadStartTag(ref segReader, resolver).ShouldBeTrue();
+        Encoding.UTF8.GetString(tag.GetAttributeValueUtf8(0)).ShouldBe("<<<>>>");
         resolver.PopScope();
     }
 
@@ -397,7 +398,7 @@ public sealed class P29PrimitivesTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task FragmentMode_Writer_And_StreamWriter_And_InheritedNamespaces()
     {
         var writerBuf = new XmlPooledBufferWriter();
@@ -414,11 +415,11 @@ public sealed class P29PrimitivesTests
 
         // Empty fragment completes cleanly
         writer.Complete();
-        Assert.Equal(0, writerBuf.WrittenCount);
+        writerBuf.WrittenCount.ShouldBe(0);
 
         // Reset clears inherited bindings
         writer.Reset();
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
         {
             writer.StartElement("wsu:Timestamp");
             writer.EndElement();
@@ -426,7 +427,7 @@ public sealed class P29PrimitivesTests
 
         // Re-seed after Reset and emit full mixed fragment (no XML decl allowed)
         writer.Reset();
-        Assert.Throws<InvalidOperationException>(() => writer.XmlDeclaration(includeEncoding: false, standalone: null));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.XmlDeclaration(includeEncoding: false, standalone: null));
 
         writer.Reset();
         writer.AddInheritedNamespace("wsu", "urn:wsu");
@@ -445,26 +446,26 @@ public sealed class P29PrimitivesTests
         writer.Complete();
 
         string xml = Encoding.UTF8.GetString(writerBuf.WrittenSpan);
-        Assert.Equal("lead <!--c--><?pi data?><![CDATA[raw<>]]><wsu:Timestamp wsu:Id=\"ts1\"><soap:Body>ok</soap:Body></wsu:Timestamp><wsu:Second/>42", xml);
+        xml.ShouldBe("lead <!--c--><?pi data?><![CDATA[raw<>]]><wsu:Timestamp wsu:Id=\"ts1\"><soap:Body>ok</soap:Body></wsu:Timestamp><wsu:Second/>42");
 
         // Cannot register inherited namespace after content started
         writer.Reset();
         writer.Text("x");
-        Assert.Throws<InvalidOperationException>(() => writer.AddInheritedNamespace("p", "urn:p"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.AddInheritedNamespace("p", "urn:p"));
 
         // Non-namespace mode rejects AddInheritedNamespace
         writer.Reset(writerBuf, new XmlWriterOptions { NamespaceMode = false, FragmentMode = true });
-        Assert.Throws<InvalidOperationException>(() => writer.AddInheritedNamespace("p", "urn:p"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.AddInheritedNamespace("p", "urn:p"));
 
         // Invalid prefix / reserved binding rejections
         writer.Reset(writerBuf, options);
-        Assert.Throws<ArgumentException>(() => writer.AddInheritedNamespace("bad:prefix", "urn:p"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.AddInheritedNamespace("bad:prefix", "urn:p"));
         writer.Reset(writerBuf, options);
-        Assert.Throws<FormatException>(() => writer.AddInheritedNamespace("xmlns", "urn:p"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => writer.AddInheritedNamespace("xmlns", "urn:p"));
         writer.Reset(writerBuf, options);
-        Assert.Throws<FormatException>(() => writer.AddInheritedNamespace("p", ""));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => writer.AddInheritedNamespace("p", ""));
         writer.Reset(writerBuf, options);
-        Assert.Throws<FormatException>(() => writer.AddInheritedNamespace("xml", "urn:evil"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => writer.AddInheritedNamespace("xml", "urn:evil"));
 
         // StreamWriter parity
         using var ms = new MemoryStream();
@@ -478,30 +479,30 @@ public sealed class P29PrimitivesTests
         await sw.StartElementAsync("p:y");
         await sw.EndElementAsync();
         await sw.CompleteAsync();
-        Assert.Equal("a<p:x q:k=\"v\"/><p:y/>", Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe("a<p:x q:k=\"v\"/><p:y/>");
 
         // StreamWriter Reset clears inherited bindings and forwards FragmentMode
         ms.SetLength(0);
         sw.Reset(ms, options);
-        await Assert.ThrowsAsync<FormatException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(async () =>
         {
             await sw.StartElementAsync("p:x");
             await sw.EndElementAsync();
         });
     }
 
-    [Fact]
+    [Test]
     public void FragmentMode_Reader_And_RawXmlFragmentValidator()
     {
         var optsDefault = new Utf8XmlReaderOptions();
         var optsFrag = new Utf8XmlReaderOptions { FragmentMode = true };
-        Assert.NotEqual(optsDefault, optsFrag);
-        Assert.NotEqual(optsDefault.GetHashCode(), optsFrag.GetHashCode());
-        Assert.Equal(optsFrag, new Utf8XmlReaderOptions { FragmentMode = true });
+        optsFrag.ShouldNotBe(optsDefault);
+        optsFrag.GetHashCode().ShouldNotBe(optsDefault.GetHashCode());
+        new Utf8XmlReaderOptions { FragmentMode = true }.ShouldBe(optsFrag);
 
         // Empty input valid
         var emptyReader = new Utf8XmlReader(ReadOnlySpan<byte>.Empty, isFinalBlock: true, new Utf8XmlReaderState(optsFrag));
-        Assert.False(emptyReader.Read());
+        emptyReader.Read().ShouldBeFalse();
 
         // Depth-0 text, CDATA, multiple roots (single and multi-segment)
         byte[] fragBytes = "hello <![CDATA[world]]><a/><b/>  tail"u8.ToArray();
@@ -509,40 +510,40 @@ public sealed class P29PrimitivesTests
         int count = 0;
         while (multi.Read())
             count++;
-        Assert.Equal(7, count); // Text, CData, Start(a), End(a), Start(b), End(b), Text
+        count.ShouldBe(7); // Text, CData, Start(a), End(a), Start(b), End(b), Text
 
         // XML declaration rejected in fragment mode (single & multi-segment)
         byte[] xmlDeclFrag = "<?xml version=\"1.0\"?><a/>"u8.ToArray();
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
         {
             var r = new Utf8XmlReader(xmlDeclFrag, isFinalBlock: true, new Utf8XmlReaderState(optsFrag));
             while (r.Read()) { }
         });
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
         {
             var r = new Utf8XmlReader(SplitIntoSegments(xmlDeclFrag, 3), isFinalBlock: true, new Utf8XmlReaderState(optsFrag));
             while (r.Read()) { }
         });
 
         // DTD rejected in fragment mode
-        var dtdEx = Assert.Throws<XmlProcessingException>(() =>
+        var dtdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<!DOCTYPE a><a/>"u8, isFinalBlock: true, new Utf8XmlReaderState(optsFrag));
             while (r.Read()) { }
         });
-        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, dtdEx.FailureKind);
+        dtdEx.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
 
         // MaxDepth applies directly without wrapper inflation
         var depth1Opts = new Utf8XmlReaderOptions { FragmentMode = true, MaxDepth = 1 };
         var okDepth1 = new Utf8XmlReader("<a/><b/>"u8, isFinalBlock: true, new Utf8XmlReaderState(depth1Opts));
         while (okDepth1.Read()) { }
 
-        var overDepth1 = Assert.Throws<XmlProcessingException>(() =>
+        var overDepth1 = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<a><b/></a>"u8, isFinalBlock: true, new Utf8XmlReaderState(depth1Opts));
             while (r.Read()) { }
         });
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, overDepth1.FailureKind);
+        overDepth1.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
 
         // RawXmlFragmentValidator via WriteRawUtf8: split ]]> detection & MaxDepth parity
         using var outBuf = new XmlPooledBufferWriter();
@@ -550,41 +551,41 @@ public sealed class P29PrimitivesTests
         writer.StartElement("r");
         writer.Attribute("xmlns:p", "urn:p");
         writer.Text("]]");
-        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8(">"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8(">"u8));
 
         writer.Reset();
         writer.StartElement("r");
         writer.Attribute("xmlns:p", "urn:p");
         writer.StartElement("inner"); // depth == MaxDepth (2), remainingDepth == 0
         writer.WriteRawUtf8("text-only-allowed"u8);
-        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("<child/>"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8("<child/>"u8));
 
         writer.Reset();
         writer.StartElement("r");
         writer.Attribute("xmlns:p", "urn:p");
         writer.WriteRawUtf8("<p:ok p:a=\"1\"/>"u8);
-        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("<p:tooDeep><p:leaf/></p:tooDeep>"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8("<p:tooDeep><p:leaf/></p:tooDeep>"u8));
     }
 
-    [Fact]
+    [Test]
     public async Task XmlPooledBufferWriter_MaxBytes_And_TryReadFrom_Contracts()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlPooledBufferWriter(16, false, 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlPooledBufferWriter(16, false, -5));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlPooledBufferWriter(16, false, 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlPooledBufferWriter(16, false, -5));
 
         using var writer = new XmlPooledBufferWriter(16, zeroBuffersOnDispose: true, maxBytes: 10);
-        Assert.Equal(10, writer.MaxBytes);
+        writer.MaxBytes.ShouldBe(10);
 
         // EnsureCapacity throws MaxSizeExceeded when exceeding MaxBytes
-        var capEx = Assert.Throws<XmlProcessingException>(() => writer.GetSpan(11));
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, capEx.FailureKind);
+        var capEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.GetSpan(11));
+        capEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
 
         // Pre-existing bytes + stream boundary == MaxBytes succeeds
         writer.WritePrefix("abc"u8);
         using (var sExact = new NonSeekableTrackingStream("defghij"u8.ToArray()))
         {
-            Assert.True(writer.TryReadFrom(sExact));
-            Assert.Equal("abcdefghij", Encoding.UTF8.GetString(writer.WrittenSpan));
+            writer.TryReadFrom(sExact).ShouldBeTrue();
+            Encoding.UTF8.GetString(writer.WrittenSpan).ShouldBe("abcdefghij");
         }
 
         // Pre-existing bytes + stream > MaxBytes resets writer and returns false
@@ -592,24 +593,24 @@ public sealed class P29PrimitivesTests
         writer.WritePrefix("abc"u8);
         using (var sOver = new NonSeekableTrackingStream("defghijk"u8.ToArray()))
         {
-            Assert.False(writer.TryReadFrom(sOver));
-            Assert.Equal(0, writer.WrittenCount);
+            writer.TryReadFrom(sOver).ShouldBeFalse();
+            writer.WrittenCount.ShouldBe(0);
         }
 
         // Seekable stream fast-reject resets writer and returns false
         writer.WritePrefix("abc"u8);
         using (var seekOver = new SeekableTrackingStream("defghijk"u8.ToArray()))
         {
-            Assert.False(await writer.TryReadFromAsync(seekOver));
-            Assert.Equal(0, writer.WrittenCount);
+            (await writer.TryReadFromAsync(seekOver)).ShouldBeFalse();
+            writer.WrittenCount.ShouldBe(0);
         }
 
         // Async stream exact boundary succeeds
         writer.WritePrefix("abc"u8);
         using (var sAsyncOk = new NonSeekableTrackingStream("1234567"u8.ToArray()))
         {
-            Assert.True(await writer.TryReadFromAsync(sAsyncOk));
-            Assert.Equal("abc1234567", Encoding.UTF8.GetString(writer.WrittenSpan));
+            (await writer.TryReadFromAsync(sAsyncOk)).ShouldBeTrue();
+            Encoding.UTF8.GetString(writer.WrittenSpan).ShouldBe("abc1234567");
         }
 
         // PipeReader multi-segment within MaxBytes succeeds
@@ -620,8 +621,8 @@ public sealed class P29PrimitivesTests
         await pipeOk.Writer.FlushAsync();
         await pipeOk.Writer.WriteAsync("5678"u8.ToArray());
         await pipeOk.Writer.CompleteAsync();
-        Assert.True(await writer.TryReadFromAsync(pipeOk.Reader));
-        Assert.Equal("ab12345678", Encoding.UTF8.GetString(writer.WrittenSpan));
+        (await writer.TryReadFromAsync(pipeOk.Reader)).ShouldBeTrue();
+        Encoding.UTF8.GetString(writer.WrittenSpan).ShouldBe("ab12345678");
 
         // PipeReader overflow resets writer and returns false
         writer.Reset();
@@ -629,11 +630,11 @@ public sealed class P29PrimitivesTests
         var pipeOver = new Pipe();
         await pipeOver.Writer.WriteAsync("123456789"u8.ToArray());
         await pipeOver.Writer.CompleteAsync();
-        Assert.False(await writer.TryReadFromAsync(pipeOver.Reader));
-        Assert.Equal(0, writer.WrittenCount);
+        (await writer.TryReadFromAsync(pipeOver.Reader)).ShouldBeFalse();
+        writer.WrittenCount.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task XmlPrefixedReadStream_And_XmlWhitespace_And_XIncludeCatch()
     {
         byte[] prefix = "hello "u8.ToArray();
@@ -643,21 +644,21 @@ public sealed class P29PrimitivesTests
         using var innerKeep = new SeekableTrackingStream(tail);
         using (var prefixed = new XmlPrefixedReadStream(prefix.AsMemory(), innerKeep, leaveOpen: true))
         {
-            Assert.True(prefixed.CanRead);
-            Assert.False(prefixed.CanSeek);
-            Assert.False(prefixed.CanWrite);
+            prefixed.CanRead.ShouldBeTrue();
+            prefixed.CanSeek.ShouldBeFalse();
+            prefixed.CanWrite.ShouldBeFalse();
             byte[] buf = new byte[4];
             int r1 = prefixed.Read(buf, 0, 4);
-            Assert.Equal("hell", Encoding.UTF8.GetString(buf, 0, r1));
-            Assert.Equal((byte)'o', prefixed.ReadByte());
-            Assert.Equal((byte)' ', prefixed.ReadByte());
+            Encoding.UTF8.GetString(buf, 0, r1).ShouldBe("hell");
+            prefixed.ReadByte().ShouldBe((byte)'o');
+            prefixed.ReadByte().ShouldBe((byte)' ');
             int r2 = prefixed.Read(buf.AsSpan());
-            Assert.Equal("worl", Encoding.UTF8.GetString(buf, 0, r2));
+            Encoding.UTF8.GetString(buf, 0, r2).ShouldBe("worl");
             int r3 = prefixed.Read(buf.AsSpan());
-            Assert.Equal("d!", Encoding.UTF8.GetString(buf, 0, r3));
-            Assert.Equal(0, prefixed.Read(buf.AsSpan()));
+            Encoding.UTF8.GetString(buf, 0, r3).ShouldBe("d!");
+            prefixed.Read(buf.AsSpan()).ShouldBe(0);
         }
-        Assert.False(innerKeep.Disposed);
+        innerKeep.Disposed.ShouldBeFalse();
 
         // Async + byte[] ctor + leaveOpen: false + DisposeAsync
         var innerClose = new SeekableTrackingStream(tail);
@@ -670,29 +671,29 @@ public sealed class P29PrimitivesTests
             if (n == 0) break;
             total += n;
         }
-        Assert.Equal("ello world!", Encoding.UTF8.GetString(all, 0, total));
+        Encoding.UTF8.GetString(all, 0, total).ShouldBe("ello world!");
         await asyncPrefixed.DisposeAsync();
-        Assert.True(innerClose.AsyncDisposed);
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => _ = await asyncPrefixed.ReadAsync(all.AsMemory()));
+        innerClose.AsyncDisposed.ShouldBeTrue();
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () => _ = await asyncPrefixed.ReadAsync(all.AsMemory()));
 
         // XmlWhitespace helpers
-        Assert.True(XmlWhitespace.IsAllXmlWhitespace(ReadOnlySpan<byte>.Empty));
-        Assert.True(XmlWhitespace.IsAllXmlWhitespace(ReadOnlySpan<char>.Empty));
-        Assert.True(XmlWhitespace.IsAllXmlWhitespace(" \t\r\n"u8));
-        Assert.True(XmlWhitespace.IsAllXmlWhitespace(" \t\r\n".AsSpan()));
-        Assert.False(XmlWhitespace.IsAllXmlWhitespace(" \t a \n"u8));
-        Assert.False(XmlWhitespace.IsAllXmlWhitespace(" \t a \n".AsSpan()));
-        Assert.Equal(4, "  \t\nab".AsSpan().IndexOfAnyExcept(XmlWhitespace.CharSearchValues));
-        Assert.Equal(4, "  \t\nab"u8.IndexOfAnyExcept(XmlWhitespace.Utf8SearchValues));
+        XmlWhitespace.IsAllXmlWhitespace(ReadOnlySpan<byte>.Empty).ShouldBeTrue();
+        XmlWhitespace.IsAllXmlWhitespace(ReadOnlySpan<char>.Empty).ShouldBeTrue();
+        XmlWhitespace.IsAllXmlWhitespace(" \t\r\n"u8).ShouldBeTrue();
+        XmlWhitespace.IsAllXmlWhitespace(" \t\r\n".AsSpan()).ShouldBeTrue();
+        XmlWhitespace.IsAllXmlWhitespace(" \t a \n"u8).ShouldBeFalse();
+        XmlWhitespace.IsAllXmlWhitespace(" \t a \n".AsSpan()).ShouldBeFalse();
+        "  \t\nab".AsSpan().IndexOfAnyExcept(XmlWhitespace.CharSearchValues).ShouldBe(4);
+        "  \t\nab"u8.IndexOfAnyExcept(XmlWhitespace.Utf8SearchValues).ShouldBe(4);
 
         // XmlIncludeProcessor preserves XmlProcessingFailureKind from XmlDocument.Parse
-        var depthEx = Assert.Throws<XmlProcessingException>(() =>
+        var depthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlIncludeProcessor.Process("<a><b><c/></b></a>", new XmlIncludeOptions { MaxElementDepth = 2 }));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, depthEx.FailureKind);
+        depthEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
 
-        var dtdEx = Assert.Throws<XmlProcessingException>(() =>
+        var dtdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlIncludeProcessor.Process("<!DOCTYPE a><a/>", new XmlIncludeOptions()));
-        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, dtdEx.FailureKind);
+        dtdEx.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
     }
 }
 

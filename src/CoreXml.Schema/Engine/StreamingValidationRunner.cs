@@ -50,15 +50,15 @@ internal static class StreamingValidationRunner
         try
         {
             if (reader.TokenType != XmlTokenType.None)
-                state.ConsumeToken(ref reader, ReadOnlySpan<byte>.Empty, baseOffset: 0);
+                state.ConsumeToken(ref reader, [], baseOffset: 0);
 
             while (!state.ShouldStopEarly && reader.Read())
-                state.ConsumeToken(ref reader, ReadOnlySpan<byte>.Empty, baseOffset: 0);
+                state.ConsumeToken(ref reader, [], baseOffset: 0);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
-            state.RecordFatalSyntaxOrLimitError(code, ex.Message, reader.BytesConsumed, rule, ReadOnlySpan<byte>.Empty);
+            state.RecordFatalSyntaxOrLimitError(code, ex.Message, reader.BytesConsumed, rule, []);
         }
 
         return state.Complete();
@@ -258,7 +258,7 @@ internal static class StreamingValidationRunner
                         string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
                         totalConsumed + buffer.Length,
                         "stx-limit-max-document-bytes",
-                        ReadOnlySpan<byte>.Empty);
+                        []);
                     break;
                 }
 
@@ -324,7 +324,7 @@ internal static class StreamingValidationRunner
         ref Utf8XmlReaderState readerState,
         StreamingValidationState state)
     {
-        ReadOnlySpan<byte> singleSpan = sequence.IsSingleSegment ? sequence.FirstSpan : ReadOnlySpan<byte>.Empty;
+        ReadOnlySpan<byte> singleSpan = sequence.IsSingleSegment ? sequence.FirstSpan : [];
         var reader = new Utf8XmlReader(sequence, isFinal, readerState);
         try
         {

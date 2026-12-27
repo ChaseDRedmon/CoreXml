@@ -1,9 +1,9 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
-using CoreXml;
-using CoreXml.Trivia;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Trivia.Tests;
 
@@ -27,43 +27,43 @@ public sealed class XmlTriviaTests
         "<!-- epilog comment -->\n" +
         "<?end-pi?>\n";
 
-    [Fact]
+    [Test]
     public void RoundTrip_WithoutBom_IsByteForByteIdentical()
     {
         byte[] input = Encoding.UTF8.GetBytes(RichDocument);
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(input);
 
-        Assert.False(doc.HasUtf8Bom);
-        Assert.True(doc.BomSpan.IsEmpty);
-        Assert.Equal(input, doc.ToUtf8Bytes());
-        Assert.Equal(RichDocument, doc.ToXmlString());
+        doc.HasUtf8Bom.ShouldBeFalse();
+        doc.BomSpan.IsEmpty.ShouldBeTrue();
+        doc.ToUtf8Bytes().ShouldBe(input);
+        doc.ToXmlString().ShouldBe(RichDocument);
 
         var buffer = new ArrayBufferWriter<byte>();
         doc.Save(buffer);
-        Assert.Equal(input, buffer.WrittenSpan.ToArray());
+        buffer.WrittenSpan.ToArray().ShouldBe(input);
 
         // Patcher with zero edits must also be byte-for-byte identical.
-        Assert.Equal(input, new XmlSpanPatcher(doc).ToUtf8Bytes());
+        new XmlSpanPatcher(doc).ToUtf8Bytes().ShouldBe(input);
     }
 
-    [Fact]
+    [Test]
     public void RoundTrip_WithUtf8Bom_PreservesBomBytes()
     {
         byte[] body = Encoding.UTF8.GetBytes(RichDocument);
         byte[] input = [0xEF, 0xBB, 0xBF, .. body];
 
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(input);
-        Assert.True(doc.HasUtf8Bom);
-        Assert.Equal(new XmlTriviaSpan(0, 3), doc.BomSpan);
-        Assert.Equal(input, doc.ToUtf8Bytes());
-        Assert.Equal(RichDocument, doc.ToXmlString());
+        doc.HasUtf8Bom.ShouldBeTrue();
+        doc.BomSpan.ShouldBe(new XmlTriviaSpan(0, 3));
+        doc.ToUtf8Bytes().ShouldBe(input);
+        doc.ToXmlString().ShouldBe(RichDocument);
 
         byte[] patched = new XmlSpanPatcher(doc).ToUtf8Bytes();
-        Assert.Equal(input, patched);
-        Assert.Equal([0xEF, 0xBB, 0xBF], patched[..3]);
+        patched.ShouldBe(input);
+        patched[..3].ShouldBe([0xEF, 0xBB, 0xBF]);
     }
 
-    [Fact]
+    [Test]
     public void RoundTrip_ParseFromStringAndReadOnlyMemory_IsImmutableAndExact()
     {
         byte[] mutable = Encoding.UTF8.GetBytes("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Version>1.0.0</Version></PropertyGroup></Project>");
@@ -71,13 +71,13 @@ public sealed class XmlTriviaTests
 
         XmlTriviaDocument fromMemory = XmlTriviaDocument.Parse(mutable.AsMemory());
         mutable[0] = (byte)'X'; // Caller mutation after Parse must not corrupt document.
-        Assert.Equal(snapshot, fromMemory.ToUtf8Bytes());
+        fromMemory.ToUtf8Bytes().ShouldBe(snapshot);
 
         XmlTriviaDocument fromString = XmlTriviaDocument.Parse(RichDocument);
-        Assert.Equal(Encoding.UTF8.GetBytes(RichDocument), fromString.ToUtf8Bytes());
+        fromString.ToUtf8Bytes().ShouldBe(Encoding.UTF8.GetBytes(RichDocument));
     }
 
-    [Fact]
+    [Test]
     public void NodeSpans_CoverEveryInputByteWithoutGapsOrOverlaps()
     {
         byte[] body = Encoding.UTF8.GetBytes(RichDocument);
@@ -85,65 +85,65 @@ public sealed class XmlTriviaTests
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(input);
 
         int cursor = 0;
-        Assert.Equal(cursor, doc.BomSpan.Start);
+        doc.BomSpan.Start.ShouldBe(cursor);
         cursor = doc.BomSpan.End;
 
         foreach (XmlTriviaNode node in doc.PrologNodes)
         {
-            Assert.Equal(cursor, node.FullSpan.Start);
+            node.FullSpan.Start.ShouldBe(cursor);
             cursor = node.FullSpan.End;
         }
 
-        Assert.Equal(cursor, doc.Root.FullSpan.Start);
+        doc.Root.FullSpan.Start.ShouldBe(cursor);
         VerifyElementPartition(doc.Root);
         cursor = doc.Root.FullSpan.End;
 
         foreach (XmlTriviaNode node in doc.EpilogNodes)
         {
-            Assert.Equal(cursor, node.FullSpan.Start);
+            node.FullSpan.Start.ShouldBe(cursor);
             cursor = node.FullSpan.End;
         }
 
-        Assert.Equal(input.Length, cursor);
+        cursor.ShouldBe(input.Length);
     }
 
     private static void VerifyElementPartition(XmlTriviaElement element)
     {
         int openCursor = element.OpenTagSpan.Start + 1; // skip '<'
-        Assert.Equal(openCursor, element.NameSpan.Start);
+        element.NameSpan.Start.ShouldBe(openCursor);
         openCursor = element.NameSpan.End;
 
         foreach (XmlTriviaAttribute attr in element.Attributes)
         {
-            Assert.Equal(openCursor, attr.FullSpan.Start);
-            Assert.Equal(attr.FullSpan.Start, attr.LeadingTriviaSpan.Start);
-            Assert.Equal(attr.LeadingTriviaSpan.End, attr.NameSpan.Start);
-            Assert.Equal(attr.NameSpan.End, attr.EqualsTriviaSpan.Start);
-            Assert.Equal(attr.EqualsTriviaSpan.End, attr.ValueWithQuotesSpan.Start);
-            Assert.Equal(attr.ValueWithQuotesSpan.Start + 1, attr.RawValueSpan.Start);
-            Assert.Equal(attr.ValueWithQuotesSpan.End - 1, attr.RawValueSpan.End);
-            Assert.Equal(attr.ValueWithQuotesSpan.End, attr.FullSpan.End);
+            attr.FullSpan.Start.ShouldBe(openCursor);
+            attr.LeadingTriviaSpan.Start.ShouldBe(attr.FullSpan.Start);
+            attr.NameSpan.Start.ShouldBe(attr.LeadingTriviaSpan.End);
+            attr.EqualsTriviaSpan.Start.ShouldBe(attr.NameSpan.End);
+            attr.ValueWithQuotesSpan.Start.ShouldBe(attr.EqualsTriviaSpan.End);
+            attr.RawValueSpan.Start.ShouldBe(attr.ValueWithQuotesSpan.Start + 1);
+            attr.RawValueSpan.End.ShouldBe(attr.ValueWithQuotesSpan.End - 1);
+            attr.FullSpan.End.ShouldBe(attr.ValueWithQuotesSpan.End);
             openCursor = attr.FullSpan.End;
         }
 
-        Assert.Equal(openCursor, element.OpenTagClosingTriviaSpan.Start);
+        element.OpenTagClosingTriviaSpan.Start.ShouldBe(openCursor);
         int closeMarkerLen = element.IsSelfClosing ? 2 : 1;
-        Assert.Equal(element.OpenTagSpan.End - closeMarkerLen, element.OpenTagClosingTriviaSpan.End);
+        element.OpenTagClosingTriviaSpan.End.ShouldBe(element.OpenTagSpan.End - closeMarkerLen);
 
         if (element.IsSelfClosing)
         {
-            Assert.True(element.ContentSpan.IsEmpty);
-            Assert.True(element.CloseTagSpan.IsEmpty);
-            Assert.Empty(element.Children);
-            Assert.Equal(element.OpenTagSpan, element.FullSpan);
+            element.ContentSpan.IsEmpty.ShouldBeTrue();
+            element.CloseTagSpan.IsEmpty.ShouldBeTrue();
+            element.Children.ShouldBeEmpty();
+            element.FullSpan.ShouldBe(element.OpenTagSpan);
             return;
         }
 
         int childCursor = element.OpenTagSpan.End;
-        Assert.Equal(childCursor, element.ContentSpan.Start);
+        element.ContentSpan.Start.ShouldBe(childCursor);
         foreach (XmlTriviaNode child in element.Children)
         {
-            Assert.Equal(childCursor, child.FullSpan.Start);
+            child.FullSpan.Start.ShouldBe(childCursor);
             if (child is XmlTriviaElement childElement)
             {
                 VerifyElementPartition(childElement);
@@ -152,59 +152,59 @@ public sealed class XmlTriviaTests
             childCursor = child.FullSpan.End;
         }
 
-        Assert.Equal(childCursor, element.ContentSpan.End);
-        Assert.Equal(element.ContentSpan.End, element.CloseTagSpan.Start);
-        Assert.Equal(element.CloseTagSpan.End, element.FullSpan.End);
+        element.ContentSpan.End.ShouldBe(childCursor);
+        element.CloseTagSpan.Start.ShouldBe(element.ContentSpan.End);
+        element.FullSpan.End.ShouldBe(element.CloseTagSpan.End);
     }
 
-    [Fact]
+    [Test]
     public void Metadata_DeclarationAttributesEntitiesAndSelfClosingAreAccurate()
     {
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(RichDocument);
 
-        Assert.NotNull(doc.Declaration);
-        Assert.Equal("1.0", doc.Declaration!.Version);
-        Assert.Equal('\'', doc.Declaration.VersionQuoteChar);
-        Assert.Equal("UTF-8", doc.Declaration.Encoding);
-        Assert.Equal('"', doc.Declaration.EncodingQuoteChar);
-        Assert.Equal("yes", doc.Declaration.Standalone);
-        Assert.Equal('\'', doc.Declaration.StandaloneQuoteChar);
+        doc.Declaration.ShouldNotBeNull();
+        doc.Declaration!.Version.ShouldBe("1.0");
+        doc.Declaration.VersionQuoteChar.ShouldBe('\'');
+        doc.Declaration.Encoding.ShouldBe("UTF-8");
+        doc.Declaration.EncodingQuoteChar.ShouldBe('"');
+        doc.Declaration.Standalone.ShouldBe("yes");
+        doc.Declaration.StandaloneQuoteChar.ShouldBe('\'');
 
         XmlTriviaAttribute attrA = doc.Root.GetAttribute("a")!;
-        Assert.Equal('\'', attrA.QuoteChar);
-        Assert.Equal("single &amp; &#38; &#x26; &lt; &gt; &quot; &apos;", attrA.RawValue);
-        Assert.Equal("single & & & < > \" '", attrA.DecodedValue);
-        Assert.Equal(" = ", attrA.EqualsTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("\r\n      ", attrA.LeadingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        attrA.QuoteChar.ShouldBe('\'');
+        attrA.RawValue.ShouldBe("single &amp; &#38; &#x26; &lt; &gt; &quot; &apos;");
+        attrA.DecodedValue.ShouldBe("single & & & < > \" '");
+        attrA.EqualsTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe(" = ");
+        attrA.LeadingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("\r\n      ");
 
         XmlTriviaAttribute attrB = doc.Root.GetAttribute("p:b"u8)!;
-        Assert.Equal("p", attrB.Prefix);
-        Assert.Equal("b", attrB.LocalName);
-        Assert.Equal('"', attrB.QuoteChar);
-        Assert.Equal("double\r\nline\ttab", attrB.RawValue);
-        Assert.Equal("double line tab", attrB.DecodedValue);
+        attrB.Prefix.ShouldBe("p");
+        attrB.LocalName.ShouldBe("b");
+        attrB.QuoteChar.ShouldBe('"');
+        attrB.RawValue.ShouldBe("double\r\nline\ttab");
+        attrB.DecodedValue.ShouldBe("double line tab");
 
         XmlTriviaElement empty = doc.Root.Element("empty")!;
         XmlTriviaElement explicitEmpty = doc.Root.Element("explicit-empty")!;
-        Assert.True(empty.IsSelfClosing);
-        Assert.False(explicitEmpty.IsSelfClosing);
-        Assert.Equal("<empty/>", empty.GetRawXml());
-        Assert.Equal("<explicit-empty></explicit-empty>", explicitEmpty.GetRawXml());
+        empty.IsSelfClosing.ShouldBeTrue();
+        explicitEmpty.IsSelfClosing.ShouldBeFalse();
+        empty.GetRawXml().ShouldBe("<empty/>");
+        explicitEmpty.GetRawXml().ShouldBe("<explicit-empty></explicit-empty>");
 
         XmlTriviaElement textEl = doc.Root.Element("text")!;
-        var textNode = Assert.IsType<XmlTriviaText>(Assert.Single(textEl.Children));
-        Assert.Equal("hello &amp; &#38; &#x26; &lt;world&gt;\r\nsecond line", textNode.RawValue);
-        Assert.Equal("hello & & & <world>\nsecond line", textNode.DecodedValue);
+        var textNode = textEl.Children.ShouldHaveSingleItem().ShouldBeOfType<XmlTriviaText>();
+        textNode.RawValue.ShouldBe("hello &amp; &#38; &#x26; &lt;world&gt;\r\nsecond line");
+        textNode.DecodedValue.ShouldBe("hello & & & <world>\nsecond line");
 
         XmlTriviaComment comment = doc.PrologNodes.OfType<XmlTriviaComment>().Single();
-        Assert.Equal(" prolog comment ", comment.Value);
+        comment.Value.ShouldBe(" prolog comment ");
 
         XmlTriviaProcessingInstruction pi = doc.PrologNodes.OfType<XmlTriviaProcessingInstruction>().Single();
-        Assert.Equal("xml-stylesheet", pi.Target);
-        Assert.Equal("type=\"text/xsl\" href=\"style.xsl\"", pi.Data);
+        pi.Target.ShouldBe("xml-stylesheet");
+        pi.Data.ShouldBe("type=\"text/xsl\" href=\"style.xsl\"");
     }
 
-    [Fact]
+    [Test]
     public void Patch_ReplaceAttributeValue_IsMinimalDiffPreservingQuoteAndTrivia()
     {
         const string input =
@@ -227,15 +227,15 @@ public sealed class XmlTriviaTests
             .ToUtf8Bytes();
 
         string expected = input.Replace("Version='2.0.0'", "Version='2.1.0 &amp; &apos;quoted&apos;'", StringComparison.Ordinal);
-        Assert.Equal(expected, Encoding.UTF8.GetString(patchedBytes));
+        Encoding.UTF8.GetString(patchedBytes).ShouldBe(expected);
 
         // Verify exact prefix and suffix byte identity around RawValueSpan.
-        Assert.True(originalBytes.AsSpan(0, version.RawValueSpan.Start).SequenceEqual(patchedBytes.AsSpan(0, version.RawValueSpan.Start)));
+        originalBytes.AsSpan(0, version.RawValueSpan.Start).SequenceEqual(patchedBytes.AsSpan(0, version.RawValueSpan.Start)).ShouldBeTrue();
         int origTailLen = originalBytes.Length - version.RawValueSpan.End;
-        Assert.True(originalBytes.AsSpan(version.RawValueSpan.End, origTailLen).SequenceEqual(patchedBytes.AsSpan(patchedBytes.Length - origTailLen, origTailLen)));
+        originalBytes.AsSpan(version.RawValueSpan.End, origTailLen).SequenceEqual(patchedBytes.AsSpan(patchedBytes.Length - origTailLen, origTailLen)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Patch_SetAttribute_ReplacesExistingOrAppendsNew()
     {
         const string input = "<root>\n  <a x='1' />\n  <b/>\n</root>";
@@ -248,10 +248,10 @@ public sealed class XmlTriviaTests
             .SetAttribute(b, "y", "a<b&\"c\"")
             .ToXmlString();
 
-        Assert.Equal("<root>\n  <a x='2' />\n  <b y=\"a&lt;b&amp;&quot;c&quot;\"/>\n</root>", patched);
+        patched.ShouldBe("<root>\n  <a x='2' />\n  <b y=\"a&lt;b&amp;&quot;c&quot;\"/>\n</root>");
     }
 
-    [Fact]
+    [Test]
     public void Patch_RemoveAttribute_PreservesSurroundingFormatting()
     {
         const string input = "<root a=\"1\" b='2' c=\"3\" />";
@@ -262,10 +262,10 @@ public sealed class XmlTriviaTests
             .RemoveAttribute(b)
             .ToXmlString();
 
-        Assert.Equal("<root a=\"1\" c=\"3\" />", patched);
+        patched.ShouldBe("<root a=\"1\" c=\"3\" />");
     }
 
-    [Fact]
+    [Test]
     public void Patch_ReplaceElementText_HandlesNormalAndSelfClosingElements()
     {
         const string input = "<root>\r\n  <v>1.0.0</v>\r\n  <e attr='x'/>\r\n</root>";
@@ -278,10 +278,10 @@ public sealed class XmlTriviaTests
             .ReplaceElementText(e, "filled")
             .ToXmlString();
 
-        Assert.Equal("<root>\r\n  <v>1.0.1 &amp; &lt;beta&gt;</v>\r\n  <e attr='x'>filled</e>\r\n</root>", patched);
+        patched.ShouldBe("<root>\r\n  <v>1.0.1 &amp; &lt;beta&gt;</v>\r\n  <e attr='x'>filled</e>\r\n</root>");
     }
 
-    [Fact]
+    [Test]
     public void Patch_InsertBeforeAfterAndRemoveElement_WorkWithExactTrivia()
     {
         const string input = "<root>\n  <a/>\n  <b>text</b>\n  <c/>\n</root>";
@@ -296,60 +296,60 @@ public sealed class XmlTriviaTests
             .RemoveElement(c)
             .ToXmlString();
 
-        Assert.Equal("<root>\n  <first/><a/>\n  <b>text</b><after-b>ok</after-b>\n  \n</root>", patched);
+        patched.ShouldBe("<root>\n  <first/><a/>\n  <b>text</b><after-b>ok</after-b>\n  \n</root>");
     }
 
-    [Fact]
+    [Test]
     public void Security_AllowDtdIsAlwaysFalse_AndDtdIsRejected()
     {
         XmlTriviaOptions options = default;
-        Assert.False(options.AllowDtd);
+        options.AllowDtd.ShouldBeFalse();
 
         const string dtdXml = "<!DOCTYPE root [ <!ENTITY xxe \"boom\"> ]><root>&xxe;</root>";
-        XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() => XmlTriviaDocument.Parse(dtdXml));
-        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, ex.FailureKind);
+        XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlTriviaDocument.Parse(dtdXml));
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
 
         // DTD injection via InsertElementAfter / InsertElementBefore must also fail closed.
         XmlTriviaDocument doc = XmlTriviaDocument.Parse("<root><item/></root>");
         XmlTriviaElement item = doc.Root.Element("item")!;
         var patcher = new XmlSpanPatcher(doc);
-        XmlProcessingException fragEx = Assert.Throws<XmlProcessingException>(() => patcher.InsertElementAfter(item, dtdXml));
-        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, fragEx.FailureKind);
+        XmlProcessingException fragEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => patcher.InsertElementAfter(item, dtdXml));
+        fragEx.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void Security_Quotas_EnforceMaxDepthMaxAttributesAndMaxInputBytes()
     {
-        XmlProcessingException depthEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException depthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlTriviaDocument.Parse("<a><b><c/></b></a>", new XmlTriviaOptions { MaxDepth = 2 }));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, depthEx.FailureKind);
+        depthEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
 
-        XmlProcessingException attrEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException attrEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlTriviaDocument.Parse("<a x='1' y='2' z='3'/>", new XmlTriviaOptions { MaxAttributes = 2 }));
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, attrEx.FailureKind);
+        attrEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
 
-        XmlProcessingException sizeEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException sizeEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlTriviaDocument.Parse("<root>0123456789</root>"u8, new XmlTriviaOptions { MaxInputBytes = 10 }));
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, sizeEx.FailureKind);
+        sizeEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
     }
 
-    [Fact]
+    [Test]
     public void FailClosed_InvalidUtf8AndBomMismatch_AreRejected()
     {
         byte[] invalidUtf8 = [(byte)'<', (byte)'r', (byte)'>', 0xFF, 0xFE, (byte)'<', (byte)'/', (byte)'r', (byte)'>'];
-        Assert.ThrowsAny<Exception>(() => XmlTriviaDocument.Parse(invalidUtf8));
+        Should.Throw<Exception>(() => XmlTriviaDocument.Parse(invalidUtf8));
 
         byte[] utf16Bom = [0xFF, 0xFE, (byte)'<', 0x00, (byte)'r', 0x00, (byte)'/', 0x00, (byte)'>', 0x00];
-        Assert.Throws<NotSupportedException>(() => XmlTriviaDocument.Parse(utf16Bom));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlTriviaDocument.Parse(utf16Bom));
 
         byte[] utf8BomWithUtf16Decl = [0xEF, 0xBB, 0xBF, .. "<?xml version=\"1.0\" encoding=\"UTF-16\"?><r/>"u8];
-        Assert.Throws<NotSupportedException>(() => XmlTriviaDocument.Parse(utf8BomWithUtf16Decl));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlTriviaDocument.Parse(utf8BomWithUtf16Decl));
     }
 
-    [Fact]
+    [Test]
     public void FailClosed_DuplicateAttributeMalformedFragmentAndOverlappingEdits_AreRejected()
     {
-        Assert.Throws<FormatException>(() => XmlTriviaDocument.Parse("<root a='1' a='2'/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlTriviaDocument.Parse("<root a='1' a='2'/>"));
 
         XmlTriviaDocument doc = XmlTriviaDocument.Parse("<root><item a='1'>hello</item><other/></root>");
         XmlTriviaElement item = doc.Root.Element("item")!;
@@ -357,40 +357,40 @@ public sealed class XmlTriviaTests
 
         // Overlapping edits must throw immediately.
         var p1 = new XmlSpanPatcher(doc).ReplaceAttributeValue(attrA, "2");
-        Assert.Throws<InvalidOperationException>(() => p1.ReplaceAttributeValue(attrA, "3"));
-        Assert.Throws<InvalidOperationException>(() => p1.RemoveAttribute(attrA));
-        Assert.Throws<InvalidOperationException>(() => p1.RemoveElement(item));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => p1.ReplaceAttributeValue(attrA, "3"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => p1.RemoveAttribute(attrA));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => p1.RemoveElement(item));
 
         var p2 = new XmlSpanPatcher(doc).ReplaceElementText(item, "new");
-        Assert.Throws<InvalidOperationException>(() => p2.RemoveElement(item));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => p2.RemoveElement(item));
 
         // Duplicate new attribute name via SetAttribute must throw.
         var p3 = new XmlSpanPatcher(doc).SetAttribute(item, "newAttr", "1");
-        Assert.Throws<InvalidOperationException>(() => p3.SetAttribute(item, "newAttr", "2"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => p3.SetAttribute(item, "newAttr", "2"));
 
         // Invalid attribute name / markup injection in SetAttribute must throw.
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).SetAttribute(item, "bad\" name", "1"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).SetAttribute(item, "bad\" name", "1"));
 
         // Malformed fragment / XML declaration / whitespace-only fragment / root sibling must throw.
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "<unclosed>"));
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "<?xml version='1.0'?><x/>"));
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "   "));
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "just text"));
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "<x a='1' a='2'/>"));
-        Assert.Throws<InvalidOperationException>(() => new XmlSpanPatcher(doc).InsertElementAfter(doc.Root, "<x/>"));
-        Assert.Throws<InvalidOperationException>(() => new XmlSpanPatcher(doc).InsertElementBefore(doc.Root, "<x/>"));
-        Assert.Throws<InvalidOperationException>(() => new XmlSpanPatcher(doc).RemoveElement(doc.Root));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "<unclosed>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "<?xml version='1.0'?><x/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "   "));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "just text"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).InsertElementAfter(item, "<x a='1' a='2'/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new XmlSpanPatcher(doc).InsertElementAfter(doc.Root, "<x/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new XmlSpanPatcher(doc).InsertElementBefore(doc.Root, "<x/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new XmlSpanPatcher(doc).RemoveElement(doc.Root));
 
         // Cross-document node rejection.
         XmlTriviaDocument otherDoc = XmlTriviaDocument.Parse("<root><item/></root>");
-        Assert.Throws<ArgumentException>(() => new XmlSpanPatcher(doc).RemoveElement(otherDoc.Root.Element("item")!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlSpanPatcher(doc).RemoveElement(otherDoc.Root.Element("item")!));
 
         // Invalid XML control character in replacement value must throw.
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).ReplaceElementText(item, "bad\0text"));
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc).ReplaceAttributeValue(attrA, "bad\u0007value"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).ReplaceElementText(item, "bad\0text"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc).ReplaceAttributeValue(attrA, "bad\u0007value"));
     }
 
-    [Fact]
+    [Test]
     public void Patch_SetAttributeAndReplaceElementTextOnSameSelfClosingElement_ProducesValidXml()
     {
         XmlTriviaDocument doc = XmlTriviaDocument.Parse("<root><item/></root>");
@@ -401,30 +401,30 @@ public sealed class XmlTriviaTests
             .ReplaceElementText(item, "hello")
             .ToXmlString();
 
-        Assert.Equal("<root><item id=\"42\">hello</item></root>", patched);
-        Assert.Equal("hello", XmlTriviaDocument.Parse(patched).Root.Element("item")!.GetInnerText());
+        patched.ShouldBe("<root><item id=\"42\">hello</item></root>");
+        XmlTriviaDocument.Parse(patched).Root.Element("item")!.GetInnerText().ShouldBe("hello");
     }
 
-    [Fact]
+    [Test]
     public void RoundTrip_UnicodeAndEmoji_PreservesExactUtf8ByteSpans()
     {
         const string input = "<root label=\"日本語 🚀 café\"><!-- Ω --><item>Привет мир 🎉</item></root>";
         byte[] utf8 = Encoding.UTF8.GetBytes(input);
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8);
 
-        Assert.Equal(utf8, doc.ToUtf8Bytes());
-        Assert.Equal("日本語 🚀 café", doc.Root.GetAttribute("label")!.DecodedValue);
-        Assert.Equal("Привет мир 🎉", doc.Root.Element("item")!.GetInnerText());
-        Assert.Equal(" Ω ", doc.Root.Children.OfType<XmlTriviaComment>().Single().Value);
+        doc.ToUtf8Bytes().ShouldBe(utf8);
+        doc.Root.GetAttribute("label")!.DecodedValue.ShouldBe("日本語 🚀 café");
+        doc.Root.Element("item")!.GetInnerText().ShouldBe("Привет мир 🎉");
+        doc.Root.Children.OfType<XmlTriviaComment>().Single().Value.ShouldBe(" Ω ");
     }
 
-    [Fact]
+    [Test]
     public void Xml11_NelAndLsWhitespaceAndRestrictedCharEscaping_RoundTripCleanly()
     {
         // U+0085 (NEL, C2 85) and U+2028 (LS, E2 80 A8) as XML 1.1 line-end separators in content, tags, and PI.
         // XML declarations themselves only permit ASCII XML whitespace per XML 1.1 §2.11.
         var options = new XmlTriviaOptions { XmlVersion = XmlVersion.Xml11 };
-        Assert.Throws<FormatException>(() => XmlTriviaDocument.Parse("<?xml\u0085version='1.1'?><r/>", options));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlTriviaDocument.Parse("<?xml\u0085version='1.1'?><r/>", options));
 
         string xml11 =
             "<?xml version='1.1' encoding='UTF-8'?>\u0085" +
@@ -435,12 +435,12 @@ public sealed class XmlTriviaTests
         byte[] utf8 = Encoding.UTF8.GetBytes(xml11);
 
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8, options);
-        Assert.Equal(utf8, doc.ToUtf8Bytes());
-        Assert.Equal("1.1", doc.Declaration!.Version);
-        Assert.Equal("1", doc.Root.GetAttribute("a")!.DecodedValue);
-        Assert.Equal("2", doc.Root.GetAttribute("b")!.DecodedValue);
-        Assert.Equal("payload", doc.Root.Children.OfType<XmlTriviaProcessingInstruction>().Single().Data);
-        Assert.Equal("\u0001", doc.Root.Element("v")!.GetInnerText());
+        doc.ToUtf8Bytes().ShouldBe(utf8);
+        doc.Declaration!.Version.ShouldBe("1.1");
+        doc.Root.GetAttribute("a")!.DecodedValue.ShouldBe("1");
+        doc.Root.GetAttribute("b")!.DecodedValue.ShouldBe("2");
+        doc.Root.Children.OfType<XmlTriviaProcessingInstruction>().Single().Data.ShouldBe("payload");
+        doc.Root.Element("v")!.GetInnerText().ShouldBe("\u0001");
 
         // Patching with XML 1.1 RestrictedChar + U+0085 + U+2028 must escape them as numeric char refs.
         string patched = new XmlSpanPatcher(doc)
@@ -448,48 +448,48 @@ public sealed class XmlTriviaTests
             .ReplaceElementText(doc.Root.Element("v")!, "t\u0008\u000B\u0085\u2028z")
             .ToXmlString();
 
-        Assert.Contains("a='x&#x1;&#x1F;&#x7F;&#x85;&#x2028;y'", patched, StringComparison.Ordinal);
-        Assert.Contains("<v>t&#x8;&#xB;&#x85;&#x2028;z</v>", patched, StringComparison.Ordinal);
+        patched.ShouldContain("a='x&#x1;&#x1F;&#x7F;&#x85;&#x2028;y'",Shouldly.Case.Sensitive);
+        patched.ShouldContain("<v>t&#x8;&#xB;&#x85;&#x2028;z</v>",Shouldly.Case.Sensitive);
 
         // Re-parsing patched XML 1.1 must succeed and decode back to the exact unescaped values.
         XmlTriviaDocument reparsed = XmlTriviaDocument.Parse(patched, options);
-        Assert.Equal("x\u0001\u001F\u007F\u0085\u2028y", reparsed.Root.GetAttribute("a")!.DecodedValue);
-        Assert.Equal("t\u0008\u000B\u0085\u2028z", reparsed.Root.Element("v")!.GetInnerText());
+        reparsed.Root.GetAttribute("a")!.DecodedValue.ShouldBe("x\u0001\u001F\u007F\u0085\u2028y");
+        reparsed.Root.Element("v")!.GetInnerText().ShouldBe("t\u0008\u000B\u0085\u2028z");
     }
 
-    [Fact]
+    [Test]
     public void Patch_SetAttributeAndInsertFragment_EnforceMaxAttributesAndMaxDepth()
     {
         // MaxAttributes quota on SetAttribute, plus freeing a slot via RemoveAttribute.
         var attrOptions = new XmlTriviaOptions { MaxAttributes = 2 };
         XmlTriviaDocument attrDoc = XmlTriviaDocument.Parse("<root a='1' b='2'/>", attrOptions);
-        XmlProcessingException attrEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException attrEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             new XmlSpanPatcher(attrDoc).SetAttribute(attrDoc.Root, "c", "3"));
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, attrEx.FailureKind);
+        attrEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
 
         string replacedSlot = new XmlSpanPatcher(attrDoc)
             .RemoveAttribute(attrDoc.Root.GetAttribute("a")!)
             .SetAttribute(attrDoc.Root, "c", "3")
             .ToXmlString();
-        Assert.Equal("<root b='2' c=\"3\"/>", replacedSlot);
+        replacedSlot.ShouldBe("<root b='2' c=\"3\"/>");
 
         // MaxDepth quota on InsertElementAfter / InsertElementBefore (parentDepth + fragmentDepth <= MaxDepth).
         var depthOptions = new XmlTriviaOptions { MaxDepth = 3 };
         XmlTriviaDocument depthDoc = XmlTriviaDocument.Parse("<a><b><c/></b></a>", depthOptions);
         XmlTriviaElement leaf = depthDoc.Root.Element("b")!.Element("c")!; // parentDepth = 2, remaining = 1
 
-        Assert.Equal("<d/>", new XmlSpanPatcher(depthDoc).InsertElementAfter(leaf, "<d/>").ToXmlString().Substring("<a><b><c/>".Length, 4));
+        new XmlSpanPatcher(depthDoc).InsertElementAfter(leaf, "<d/>").ToXmlString().Substring("<a><b><c/>".Length, 4).ShouldBe("<d/>");
 
-        XmlProcessingException depthEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException depthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             new XmlSpanPatcher(depthDoc).InsertElementAfter(leaf, "<d><e/></d>"));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, depthEx.FailureKind);
+        depthEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
 
-        XmlProcessingException depthBeforeEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException depthBeforeEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             new XmlSpanPatcher(depthDoc).InsertElementBefore(leaf, "<d><e/></d>"));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, depthBeforeEx.FailureKind);
+        depthBeforeEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Patch_BulkNonOverlappingEdits_AppliesCorrectlyAndRejectsConflicts()
     {
         var sb = new StringBuilder("<root>");
@@ -510,16 +510,16 @@ public sealed class XmlTriviaTests
             patcher.ReplaceAttributeValue(items[i].GetAttribute("v")!, string.Create(CultureInfo.InvariantCulture, $"{i + 1}"));
         }
 
-        Assert.Equal(count, patcher.EditCount);
-        Assert.Throws<InvalidOperationException>(() => patcher.RemoveElement(items[count / 2]));
-        Assert.Throws<InvalidOperationException>(() => patcher.ReplaceAttributeValue(items[0].GetAttribute("v")!, "dup"));
+        patcher.EditCount.ShouldBe(count);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => patcher.RemoveElement(items[count / 2]));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => patcher.ReplaceAttributeValue(items[0].GetAttribute("v")!, "dup"));
 
         XmlTriviaDocument patched = XmlTriviaDocument.Parse(patcher.ToUtf8Bytes());
-        Assert.Equal("1", patched.Root.Elements("i").First().GetAttribute("v")!.DecodedValue);
-        Assert.Equal(count.ToString(System.Globalization.CultureInfo.InvariantCulture), patched.Root.Elements("i").Last().GetAttribute("v")!.DecodedValue);
+        patched.Root.Elements("i").First().GetAttribute("v")!.DecodedValue.ShouldBe("1");
+        patched.Root.Elements("i").Last().GetAttribute("v")!.DecodedValue.ShouldBe(count.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    [Fact]
+    [Test]
     public void StructStorage_LazyWrappersAndRareTrivia_PreserveExactSpansAndIdentity()
     {
         const string input =
@@ -545,52 +545,52 @@ public sealed class XmlTriviaTests
         byte[] utf8 = Encoding.UTF8.GetBytes(validInput);
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(utf8);
 
-        Assert.True(doc.HasUtf8Bom);
-        Assert.Equal(utf8, doc.ToUtf8Bytes());
-        Assert.Same(doc.Root, doc.Root);
-        Assert.Same(doc.Declaration, doc.PrologNodes[0]);
-        Assert.Same(doc.Root, doc.Root.Element("empty0")!.Parent);
-        Assert.Same(doc.Root, doc.Root.Children[0].Parent);
-        Assert.Null(doc.Declaration!.Parent);
-        Assert.Null(doc.Root.Parent);
+        doc.HasUtf8Bom.ShouldBeTrue();
+        doc.ToUtf8Bytes().ShouldBe(utf8);
+        doc.Root.ShouldBeSameAs(doc.Root);
+        doc.PrologNodes[0].ShouldBeSameAs(doc.Declaration);
+        doc.Root.Element("empty0")!.Parent.ShouldBeSameAs(doc.Root);
+        doc.Root.Children[0].Parent.ShouldBeSameAs(doc.Root);
+        doc.Declaration!.Parent.ShouldBeNull();
+        doc.Root.Parent.ShouldBeNull();
 
         int cursor = doc.BomSpan.End;
         foreach (XmlTriviaNode node in doc.PrologNodes)
         {
-            Assert.Equal(cursor, node.FullSpan.Start);
+            node.FullSpan.Start.ShouldBe(cursor);
             cursor = node.FullSpan.End;
         }
 
-        Assert.Equal(cursor, doc.Root.FullSpan.Start);
+        doc.Root.FullSpan.Start.ShouldBe(cursor);
         VerifyElementPartition(doc.Root);
         cursor = doc.Root.FullSpan.End;
 
         foreach (XmlTriviaNode node in doc.EpilogNodes)
         {
-            Assert.Equal(cursor, node.FullSpan.Start);
+            node.FullSpan.Start.ShouldBe(cursor);
             cursor = node.FullSpan.End;
         }
 
-        Assert.Equal(utf8.Length, cursor);
+        cursor.ShouldBe(utf8.Length);
 
-        Assert.Equal("   ", doc.Root.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("</root   >", doc.Root.CloseTagSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("root", doc.Root.CloseTagNameSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("", doc.Root.Element("empty0")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal(" ", doc.Root.Element("empty1")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("   ", doc.Root.Element("empty2")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("", doc.Root.Element("attr0")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal(" ", doc.Root.Element("attr1")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("   ", doc.Root.Element("attr2")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("</attrEmpty   >", doc.Root.Element("attrEmpty")!.CloseTagSpan.DecodeUtf8(doc.SourceUtf8.Span));
-        Assert.Equal("attrEmpty", doc.Root.Element("attrEmpty")!.CloseTagNameSpan.DecodeUtf8(doc.SourceUtf8.Span));
+        doc.Root.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("   ");
+        doc.Root.CloseTagSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("</root   >");
+        doc.Root.CloseTagNameSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("root");
+        doc.Root.Element("empty0")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("");
+        doc.Root.Element("empty1")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe(" ");
+        doc.Root.Element("empty2")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("   ");
+        doc.Root.Element("attr0")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("");
+        doc.Root.Element("attr1")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe(" ");
+        doc.Root.Element("attr2")!.OpenTagClosingTriviaSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("   ");
+        doc.Root.Element("attrEmpty")!.CloseTagSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("</attrEmpty   >");
+        doc.Root.Element("attrEmpty")!.CloseTagNameSpan.DecodeUtf8(doc.SourceUtf8.Span).ShouldBe("attrEmpty");
 
         XmlTriviaProcessingInstruction piEmpty = doc.Root.Children.OfType<XmlTriviaProcessingInstruction>().Single();
-        Assert.Equal("pi-empty", piEmpty.Target);
-        Assert.Equal(string.Empty, piEmpty.Data);
+        piEmpty.Target.ShouldBe("pi-empty");
+        piEmpty.Data.ShouldBe(string.Empty);
     }
 
-    [Fact]
+    [Test]
     public void StructStorage_ChildCountOverflowSentinel_PreservesAllChildren()
     {
         const int childCount = 65_540; // Exceeds ushort.MaxValue (65,535)
@@ -603,12 +603,12 @@ public sealed class XmlTriviaTests
 
         sb.Append("</r>");
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(sb.ToString());
-        Assert.Equal(childCount, doc.Root.Children.Count);
-        Assert.Equal("a", ((XmlTriviaElement)doc.Root.Children[0]).Name);
-        Assert.Equal("a", ((XmlTriviaElement)doc.Root.Children[childCount - 1]).Name);
+        doc.Root.Children.Count.ShouldBe(childCount);
+        ((XmlTriviaElement)doc.Root.Children[0]).Name.ShouldBe("a");
+        ((XmlTriviaElement)doc.Root.Children[childCount - 1]).Name.ShouldBe("a");
     }
 
-    [Fact]
+    [Test]
     public void S1b1Adoptions_Xml10EditionsAndLargeUnescapeFallback_WorkAccurately()
     {
         // XML 1.0 Fifth Edition permits U+0132 in names; Fourth Edition rejects it.
@@ -617,34 +617,34 @@ public sealed class XmlTriviaTests
 
         XmlTriviaDocument doc5 = XmlTriviaDocument.Parse("<root/>", fifth);
         string patched5 = new XmlSpanPatcher(doc5).SetAttribute(doc5.Root, "\u0132", "ok").ToXmlString();
-        Assert.Contains("\u0132=\"ok\"", patched5, StringComparison.Ordinal);
+        patched5.ShouldContain("\u0132=\"ok\"",Shouldly.Case.Sensitive);
 
         XmlTriviaDocument doc4 = XmlTriviaDocument.Parse("<root/>", fourth);
-        Assert.Throws<FormatException>(() => new XmlSpanPatcher(doc4).SetAttribute(doc4.Root, "\u0132", "no"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => new XmlSpanPatcher(doc4).SetAttribute(doc4.Root, "\u0132", "no"));
 
         // Over-512-byte attribute and text values with entities exercise the ArrayPool fallback in TryUnescapeUtf8.
         string prefix = new('x', 600);
         string xml = $"<root a=\"{prefix} &amp; &#x2028; &#x26;\">{prefix}\r\n&lt;end&gt;</root>";
         XmlTriviaDocument largeDoc = XmlTriviaDocument.Parse(xml, fifth);
-        Assert.Equal($"{prefix} & \u2028 &", largeDoc.Root.GetAttribute("a")!.DecodedValue);
-        Assert.Equal($"{prefix}\n<end>", largeDoc.Root.GetInnerText());
+        largeDoc.Root.GetAttribute("a")!.DecodedValue.ShouldBe($"{prefix} & \u2028 &");
+        largeDoc.Root.GetInnerText().ShouldBe($"{prefix}\n<end>");
 
         // ValidateXmlChars rejects unpaired surrogates and U+0000 in both XML 1.0 and XML 1.1.
         var patcher = new XmlSpanPatcher(largeDoc);
-        Assert.Throws<FormatException>(() => patcher.ReplaceElementText(largeDoc.Root, "bad\uD800pair"));
-        Assert.Throws<FormatException>(() => patcher.ReplaceAttributeValue(largeDoc.Root.GetAttribute("a")!, "bad\0nul"));
-        Assert.Throws<FormatException>(() => patcher.ReplaceElementText(largeDoc.Root, "bad\uFFFE"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => patcher.ReplaceElementText(largeDoc.Root, "bad\uD800pair"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => patcher.ReplaceAttributeValue(largeDoc.Root.GetAttribute("a")!, "bad\0nul"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => patcher.ReplaceElementText(largeDoc.Root, "bad\uFFFE"));
 
         // XML 1.1 permits RestrictedChar references (&#x1;..&#x1F;) while rejecting &#x0;.
         var xml11Opts = new XmlTriviaOptions { XmlVersion = XmlVersion.Xml11 };
         string xml11 = $"<?xml version=\"1.1\"?><r a=\"{prefix}&#x1;\">{prefix}\r\u0085&#x1F;</r>";
         XmlTriviaDocument doc11 = XmlTriviaDocument.Parse(xml11, xml11Opts);
-        Assert.Equal($"{prefix}\u0001", doc11.Root.GetAttribute("a")!.DecodedValue);
-        Assert.Equal($"{prefix}\n\u001F", doc11.Root.GetInnerText());
-        Assert.Throws<FormatException>(() => XmlTriviaDocument.Parse("<?xml version=\"1.1\"?><r>&#x0;</r>", xml11Opts));
+        doc11.Root.GetAttribute("a")!.DecodedValue.ShouldBe($"{prefix}\u0001");
+        doc11.Root.GetInnerText().ShouldBe($"{prefix}\n\u001F");
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlTriviaDocument.Parse("<?xml version=\"1.1\"?><r>&#x0;</r>", xml11Opts));
     }
 
-    [Fact]
+    [Test]
     public void PatcherArena_MultipleInsertionsEmptySpanConflictsAndRepeatedOutputs_WorkAccurately()
     {
         const string input = "<root><e a=\"\"></e><m/></root>";
@@ -655,14 +655,14 @@ public sealed class XmlTriviaTests
         // Separate lazy wrappers for the same element must still detect duplicate SetAttribute.
         var dupPatcher = new XmlSpanPatcher(doc);
         dupPatcher.SetAttribute(doc.Root.Element("m")!, "k", "1");
-        Assert.Throws<InvalidOperationException>(() => dupPatcher.SetAttribute(doc.Root.Element("m")!, "k", "2"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => dupPatcher.SetAttribute(doc.Root.Element("m")!, "k", "2"));
 
         // Empty-span replacement conflict (both empty attribute value and empty element content).
         var emptyPatcher = new XmlSpanPatcher(doc);
         emptyPatcher.ReplaceAttributeValue(empty.GetAttribute("a")!, "filled");
-        Assert.Throws<InvalidOperationException>(() => emptyPatcher.ReplaceAttributeValue(empty.GetAttribute("a")!, "again"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => emptyPatcher.ReplaceAttributeValue(empty.GetAttribute("a")!, "again"));
         emptyPatcher.ReplaceElementText(empty, "body");
-        Assert.Throws<InvalidOperationException>(() => emptyPatcher.ReplaceElementText(empty, "again"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => emptyPatcher.ReplaceElementText(empty, "again"));
 
         // Multiple insertions at the exact same offset preserve FIFO order via InsertionChain.
         emptyPatcher
@@ -672,31 +672,31 @@ public sealed class XmlTriviaTests
             .InsertElementAfter(marker, "<a2/>");
 
         const string expected = "<root><e a=\"filled\">body</e><b1/><b2/><m/><a1/><a2/></root>";
-        Assert.Equal(expected, emptyPatcher.ToXmlString());
-        Assert.Equal(Encoding.UTF8.GetBytes(expected), emptyPatcher.ToUtf8Bytes());
+        emptyPatcher.ToXmlString().ShouldBe(expected);
+        emptyPatcher.ToUtf8Bytes().ShouldBe(Encoding.UTF8.GetBytes(expected));
 
         var buffer = new ArrayBufferWriter<byte>();
         emptyPatcher.SaveMinimalDiff(buffer);
-        Assert.Equal(expected, Encoding.UTF8.GetString(buffer.WrittenSpan));
+        Encoding.UTF8.GetString(buffer.WrittenSpan).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void RareCloseTagTriviaOnAttributeFreeElement_PreservesOpenTagClosingTriviaAndSetAttribute()
     {
         // Regression test: <a></a   > without open-tag whitespace must not record ClosingTriviaStart = 0.
         XmlTriviaDocument rootDoc = XmlTriviaDocument.Parse("<a></a   >");
-        Assert.Equal(new XmlTriviaSpan(2, 0), rootDoc.Root.OpenTagClosingTriviaSpan);
-        Assert.Equal("<a k=\"v\"></a   >", new XmlSpanPatcher(rootDoc).SetAttribute(rootDoc.Root, "k", "v").ToXmlString());
+        rootDoc.Root.OpenTagClosingTriviaSpan.ShouldBe(new XmlTriviaSpan(2, 0));
+        new XmlSpanPatcher(rootDoc).SetAttribute(rootDoc.Root, "k", "v").ToXmlString().ShouldBe("<a k=\"v\"></a   >");
 
         XmlTriviaDocument nestedDoc = XmlTriviaDocument.Parse("<doc><a></a   ></doc>");
         XmlTriviaElement inner = nestedDoc.Root.Element("a")!;
-        Assert.Equal(new XmlTriviaSpan(7, 0), inner.OpenTagClosingTriviaSpan);
+        inner.OpenTagClosingTriviaSpan.ShouldBe(new XmlTriviaSpan(7, 0));
         string nestedPatched = new XmlSpanPatcher(nestedDoc).SetAttribute(inner, "k", "v").ToXmlString();
-        Assert.Equal("<doc><a k=\"v\"></a   ></doc>", nestedPatched);
-        Assert.Equal("v", XmlTriviaDocument.Parse(nestedPatched).Root.Element("a")!.GetAttribute("k")!.DecodedValue);
+        nestedPatched.ShouldBe("<doc><a k=\"v\"></a   ></doc>");
+        XmlTriviaDocument.Parse(nestedPatched).Root.Element("a")!.GetAttribute("k")!.DecodedValue.ShouldBe("v");
     }
 
-    [Fact]
+    [Test]
     public void Patch_StructuredInsertBeforeAndAfter_AutoEscapesResistsInjectionAndPreservesUntouchedBytes()
     {
         const string input =
@@ -733,25 +733,25 @@ public sealed class XmlTriviaTests
             .ToXmlString();
 
         // Untouched prefix/suffix and elements preserved verbatim.
-        Assert.StartsWith("<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep me -->\r\n<root xmlns='urn:default' xmlns:p=\"urn:pref\" keep='1' >\r\n  ", patched, StringComparison.Ordinal);
-        Assert.Contains("<p:item id='a' />", patched, StringComparison.Ordinal);
-        Assert.Contains("<p:item id='b'>keep &amp; verbatim</p:item>", patched, StringComparison.Ordinal);
-        Assert.EndsWith("\r\n</root>\r\n", patched, StringComparison.Ordinal);
+        patched.ShouldStartWith("<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep me -->\r\n<root xmlns='urn:default' xmlns:p=\"urn:pref\" keep='1' >\r\n  ",Shouldly.Case.Sensitive);
+        patched.ShouldContain("<p:item id='a' />",Shouldly.Case.Sensitive);
+        patched.ShouldContain("<p:item id='b'>keep &amp; verbatim</p:item>",Shouldly.Case.Sensitive);
+        patched.ShouldEndWith("\r\n</root>\r\n",Shouldly.Case.Sensitive);
 
         // No redundant xmlns declarations synthesized for inherited default or prefixed namespaces.
-        Assert.DoesNotContain("xmlns=\"urn:default\"", patched, StringComparison.Ordinal);
-        Assert.Single(patched.Split("xmlns:p=\"urn:pref\"", StringSplitOptions.None).Skip(1));
+        patched.ShouldNotContain("xmlns=\"urn:default\"",Shouldly.Case.Sensitive);
+        patched.Split("xmlns:p=\"urn:pref\"", StringSplitOptions.None).Skip(1).ShouldHaveSingleItem();
 
         // Re-parsed tree contains zero injected nodes/attributes and round-trips exact literals.
         XmlTriviaDocument reparsed = XmlTriviaDocument.Parse(patched);
-        Assert.Equal(4, reparsed.Root.Elements().Count());
+        reparsed.Root.Elements().Count().ShouldBe(4);
         XmlTriviaElement before = reparsed.Root.Element("before")!;
-        Assert.Equal(evilAttr, before.GetAttribute("v")!.DecodedValue);
-        Assert.Single(before.Attributes);
-        Assert.Equal(evilText, before.GetInnerText());
+        before.GetAttribute("v")!.DecodedValue.ShouldBe(evilAttr);
+        before.Attributes.ShouldHaveSingleItem();
+        before.GetInnerText().ShouldBe(evilText);
         XmlTriviaElement after = reparsed.Root.Element("p:after")!;
-        Assert.Equal("line1\nline2\t\"q\"", after.GetAttribute("k")!.DecodedValue);
-        Assert.Equal("ok", after.GetInnerText());
+        after.GetAttribute("k")!.DecodedValue.ShouldBe("line1\nline2\t\"q\"");
+        after.GetInnerText().ShouldBe("ok");
 
         // FIFO ordering across multiple structured insertions at the same offset.
         string fifo = new XmlSpanPatcher(doc)
@@ -760,11 +760,11 @@ public sealed class XmlTriviaTests
             .InsertElementAfter(b, w => { w.StartElement("g1"); w.EndElement(); })
             .InsertElementAfter(b, w => { w.StartElement("g2"); w.EndElement(); })
             .ToXmlString();
-        Assert.Contains("<f1/><f2/><p:item id='a' />", fifo, StringComparison.Ordinal);
-        Assert.Contains("<p:item id='b'>keep &amp; verbatim</p:item><g1/><g2/>", fifo, StringComparison.Ordinal);
+        fifo.ShouldContain("<f1/><f2/><p:item id='a' />",Shouldly.Case.Sensitive);
+        fifo.ShouldContain("<p:item id='b'>keep &amp; verbatim</p:item><g1/><g2/>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Patch_StructuredInsert_EnforcesDepthNamespacesAndFailClosedValidation()
     {
         var depthOptions = new XmlTriviaOptions { MaxDepth = 3 };
@@ -774,9 +774,9 @@ public sealed class XmlTriviaTests
         string okDepth = new XmlSpanPatcher(depthDoc)
             .InsertElementAfter(leaf, w => { w.StartElement("d"); w.EndElement(); })
             .ToXmlString();
-        Assert.Equal("<a><b><c/><d/></b></a>", okDepth);
+        okDepth.ShouldBe("<a><b><c/><d/></b></a>");
 
-        XmlProcessingException afterDepthEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException afterDepthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             new XmlSpanPatcher(depthDoc).InsertElementAfter(leaf, w =>
             {
                 w.StartElement("d");
@@ -784,9 +784,9 @@ public sealed class XmlTriviaTests
                 w.EndElement();
                 w.EndElement();
             }));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, afterDepthEx.FailureKind);
+        afterDepthEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
 
-        XmlProcessingException beforeDepthEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException beforeDepthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             new XmlSpanPatcher(depthDoc).InsertElementBefore(leaf, w =>
             {
                 w.StartElement("d");
@@ -794,25 +794,25 @@ public sealed class XmlTriviaTests
                 w.EndElement();
                 w.EndElement();
             }));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, beforeDepthEx.FailureKind);
+        beforeDepthEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
 
         // Fail closed on empty, text-only, unclosed, null, root-sibling, cross-doc, and unbound-prefix fragments.
         var patcher = new XmlSpanPatcher(depthDoc);
-        Assert.Throws<ArgumentNullException>(() => patcher.InsertElementAfter(leaf, (Action<Utf8XmlWriter>)null!));
-        Assert.Throws<ArgumentNullException>(() => patcher.InsertElementBefore(leaf, (Action<Utf8XmlWriter>)null!));
-        Assert.Throws<FormatException>(() => patcher.InsertElementAfter(leaf, static _ => { }));
-        Assert.Throws<FormatException>(() => patcher.InsertElementAfter(leaf, static w => w.Text("only text")));
-        Assert.Throws<InvalidOperationException>(() => patcher.InsertElementAfter(leaf, static w => w.StartElement("unclosed")));
-        Assert.Throws<InvalidOperationException>(() => patcher.InsertElementAfter(depthDoc.Root, static w => { w.StartElement("x"); w.EndElement(); }));
-        Assert.Throws<InvalidOperationException>(() => patcher.InsertElementBefore(depthDoc.Root, static w => { w.StartElement("x"); w.EndElement(); }));
-        Assert.Throws<FormatException>(() => patcher.InsertElementAfter(leaf, static w => { w.StartElement("missing:x"); w.EndElement(); }));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => patcher.InsertElementAfter(leaf, (Action<Utf8XmlWriter>)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => patcher.InsertElementBefore(leaf, (Action<Utf8XmlWriter>)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => patcher.InsertElementAfter(leaf, static _ => { }));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => patcher.InsertElementAfter(leaf, static w => w.Text("only text")));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => patcher.InsertElementAfter(leaf, static w => w.StartElement("unclosed")));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => patcher.InsertElementAfter(depthDoc.Root, static w => { w.StartElement("x"); w.EndElement(); }));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => patcher.InsertElementBefore(depthDoc.Root, static w => { w.StartElement("x"); w.EndElement(); }));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => patcher.InsertElementAfter(leaf, static w => { w.StartElement("missing:x"); w.EndElement(); }));
 
         XmlTriviaDocument otherDoc = XmlTriviaDocument.Parse("<a><b/></a>");
-        Assert.Throws<ArgumentException>(() => patcher.InsertElementAfter(otherDoc.Root.Element("b")!, static w => { w.StartElement("x"); w.EndElement(); }));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => patcher.InsertElementAfter(otherDoc.Root.Element("b")!, static w => { w.StartElement("x"); w.EndElement(); }));
 
         // Control char rejected without mutating patcher state.
-        Assert.Throws<ArgumentException>(() => patcher.InsertElementAfter(leaf, static w => { w.StartElement("x"); w.Text("bad\u0001text"); w.EndElement(); }));
-        Assert.Equal(0, patcher.EditCount);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => patcher.InsertElementAfter(leaf, static w => { w.StartElement("x"); w.Text("bad\u0001text"); w.EndElement(); }));
+        patcher.EditCount.ShouldBe(0);
 
         // Default namespace undeclaration & prefix shadowing propagate cleanly.
         XmlTriviaDocument nsDoc = XmlTriviaDocument.Parse("<r xmlns='urn:outer' xmlns:p='urn:p1'><m xmlns=''><x/></m></r>");
@@ -820,7 +820,7 @@ public sealed class XmlTriviaTests
         string nsPatched = new XmlSpanPatcher(nsDoc)
             .InsertElementAfter(inner, static w => { w.StartElement("y"); w.EndElement(); })
             .ToXmlString();
-        Assert.Equal("<r xmlns='urn:outer' xmlns:p='urn:p1'><m xmlns=''><x/><y/></m></r>", nsPatched);
+        nsPatched.ShouldBe("<r xmlns='urn:outer' xmlns:p='urn:p1'><m xmlns=''><x/><y/></m></r>");
 
         // XML 1.1 RestrictedChar escapes properly when emitted via structured writer.
         var xml11Opts = new XmlTriviaOptions { XmlVersion = XmlVersion.Xml11 };
@@ -834,21 +834,21 @@ public sealed class XmlTriviaTests
             })
             .ToXmlString();
         XmlTriviaDocument reparsed11 = XmlTriviaDocument.Parse(patched11, xml11Opts);
-        Assert.Equal("t\u0001\u001F\u0085\u2028z", reparsed11.Root.Element("b")!.GetInnerText());
+        reparsed11.Root.Element("b")!.GetInnerText().ShouldBe("t\u0001\u001F\u0085\u2028z");
     }
 
-    [Fact]
+    [Test]
     public void Issue1278_MaxDepthUpperClamp_AndLazyStackGrowth_WorkSafely()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = -1 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = 4097 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = int.MaxValue });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = -1 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = 4097 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlTriviaOptions { MaxDepth = int.MaxValue });
 
         // MaxDepth = 4096 on a shallow document must succeed with lazy stack allocation (zero upfront 4096-slot rental).
         var maxOpts = new XmlTriviaOptions { MaxDepth = 4096 };
         XmlTriviaDocument shallow = XmlTriviaDocument.Parse("<root><leaf>ok</leaf></root>", maxOpts);
-        Assert.Equal("ok", shallow.Root.Element("leaf")!.GetInnerText());
+        shallow.Root.Element("leaf")!.GetInnerText().ShouldBe("ok");
 
         // Nesting beyond 64 stack slots (depth 200) grows the pooled ElementFrame stack lazily and preserves full fidelity.
         const int depth = 200;
@@ -860,6 +860,6 @@ public sealed class XmlTriviaTests
         XmlTriviaDocument deep = XmlTriviaDocument.Parse(sb.ToString(), new XmlTriviaOptions { MaxDepth = 256 });
         XmlTriviaElement cursor = deep.Root;
         for (int i = 1; i < depth; i++) cursor = cursor.Element("n")!;
-        Assert.Equal("deep-leaf", cursor.GetInnerText());
+        cursor.GetInnerText().ShouldBe("deep-leaf");
     }
 }

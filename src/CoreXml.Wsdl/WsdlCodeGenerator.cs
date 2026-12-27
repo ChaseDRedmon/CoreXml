@@ -365,9 +365,9 @@ public static class WsdlCodeGenerator
 
             sb.AppendLine(CultureInfo.InvariantCulture, $"public interface {ifaceName}");
             sb.AppendLine("{");
-            foreach (var op in resolvedOps)
+            foreach (var (MethodName, _, ReqType, RespType) in resolvedOps)
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    Task<{op.RespType}> {op.MethodName}({op.ReqType} request, CancellationToken cancellationToken = default);");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    Task<{RespType}> {MethodName}({ReqType} request, CancellationToken cancellationToken = default);");
             }
             sb.AppendLine("}");
             sb.AppendLine();
@@ -392,9 +392,9 @@ public static class WsdlCodeGenerator
             sb.AppendLine("    }");
             sb.AppendLine();
 
-            foreach (var op in resolvedOps)
+            foreach (var (MethodName, SoapAction, ReqType, RespType) in resolvedOps)
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"    public async Task<{op.RespType}> {op.MethodName}({op.ReqType} request, CancellationToken cancellationToken = default)");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"    public async Task<{RespType}> {MethodName}({ReqType} request, CancellationToken cancellationToken = default)");
                 sb.AppendLine("    {");
                 sb.AppendLine("        ArgumentNullException.ThrowIfNull(request);");
                 sb.AppendLine("        byte[] bodyBytes = CoreXml.XmlSerializer.SerializeToUtf8Bytes(request, _context);");
@@ -403,14 +403,14 @@ public static class WsdlCodeGenerator
                 sb.AppendLine("        message.Content = new ByteArrayContent(envelope);");
                 sb.AppendLine(CultureInfo.InvariantCulture, $"        message.Content.Headers.ContentType = new MediaTypeHeaderValue({WsdlIdentifierSanitizer.EscapeStringLiteral(mediaType)}) {{ CharSet = \"utf-8\" }};");
                 if (soapVersion == WsdlSoapVersion.Soap11)
-                    sb.AppendLine(CultureInfo.InvariantCulture, $"        message.Headers.TryAddWithoutValidation(\"SOAPAction\", {WsdlIdentifierSanitizer.EscapeStringLiteral("\"" + op.SoapAction + "\"")});");
-                else if (!string.IsNullOrEmpty(op.SoapAction))
-                    sb.AppendLine(CultureInfo.InvariantCulture, $"        message.Content.Headers.ContentType.Parameters.Add(new NameValueHeaderValue(\"action\", {WsdlIdentifierSanitizer.EscapeStringLiteral("\"" + op.SoapAction + "\"")}));");
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"        message.Headers.TryAddWithoutValidation(\"SOAPAction\", {WsdlIdentifierSanitizer.EscapeStringLiteral("\"" + SoapAction + "\"")});");
+                else if (!string.IsNullOrEmpty(SoapAction))
+                    sb.AppendLine(CultureInfo.InvariantCulture, $"        message.Content.Headers.ContentType.Parameters.Add(new NameValueHeaderValue(\"action\", {WsdlIdentifierSanitizer.EscapeStringLiteral("\"" + SoapAction + "\"")}));");
                 sb.AppendLine("        using HttpResponseMessage response = await _httpClient.SendAsync(message, cancellationToken).ConfigureAwait(false);");
                 sb.AppendLine("        response.EnsureSuccessStatusCode();");
                 sb.AppendLine("        byte[] responseBytes = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);");
                 sb.AppendLine("        ReadOnlySpan<byte> payload = ExtractSoapBodyPayload(responseBytes);");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"        return CoreXml.XmlSerializer.Deserialize<{op.RespType}>(payload, _context) ?? throw new InvalidOperationException(\"Empty SOAP response body.\");");
+                sb.AppendLine(CultureInfo.InvariantCulture, $"        return CoreXml.XmlSerializer.Deserialize<{RespType}>(payload, _context) ?? throw new InvalidOperationException(\"Empty SOAP response body.\");");
                 sb.AppendLine("    }");
                 sb.AppendLine();
             }
@@ -469,7 +469,7 @@ public static class WsdlCodeGenerator
             sb.AppendLine("}");
         }
 
-        return new WsdlGeneratedSource(sb.ToString(), targetNs, contextName, generatedTypes.ToArray(), warnings.ToArray());
+        return new WsdlGeneratedSource(sb.ToString(), targetNs, contextName, [.. generatedTypes], [.. warnings]);
     }
 
     private static string ResolveElementCsType(

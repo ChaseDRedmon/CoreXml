@@ -407,7 +407,7 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
         {
             _keyBytes += bytes;
             if (_keyBytes > limit) throw new InvalidDataException("Too many distinct sibling names.");
-            _names ??= new(StringComparer.Ordinal);
+            _names ??= [with(StringComparer.Ordinal)];
             if (!_names.Add(name)) throw new InvalidDataException("Duplicate JSON property.");
         }
     }

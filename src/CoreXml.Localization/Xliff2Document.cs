@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Collections.Frozen;
 using CoreXml.Trivia;
-using System.Text;
 
 namespace CoreXml.Localization;
 

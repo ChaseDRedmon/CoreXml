@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Xml;
 
@@ -19,7 +18,7 @@ namespace CoreXml.CoreWCF
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void ThrowNullCannotRepresent(Type type) =>
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Null cannot represent '{type}'."));
+            throw new InvalidOperationException($"Null cannot represent '{type}'.");
 
         [DoesNotReturn]
         [MethodImpl(MethodImplOptions.NoInlining)]

@@ -5,7 +5,8 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests.Verticals;
 
@@ -825,7 +826,7 @@ public sealed class IndustryVerticalsAnalyzerTests
         }
         """;
 
-    [Fact]
+    [Test]
     public async Task NoVerticalReferences_ProducesZeroDiagnostics()
     {
         const string source = """
@@ -841,24 +842,22 @@ public sealed class IndustryVerticalsAnalyzerTests
             [],
             includeSystemTextXml: true);
     }
-
-    [Theory]
-    [InlineData("var r = CoreXml.EInvoicing.En16931Validator.Validate(bytes);", "Check 'IsValid' and 'Truncated'")]
-    [InlineData("var r = CoreXml.TaxFiling.CbcV2Validator.Validate(bytes);", "Check 'IsValid' and 'Truncated'")]
-    [InlineData("var r = CoreXml.Fpml.FpmlRuleValidationResult.Create();", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.Xbrl.XdtValidationResult.Create();", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.CodeLists.CvaCompiler.Compile(\"\", new System.Collections.Generic.Dictionary<string, CoreXml.CodeLists.CodeListTable>()); var vr = new CoreXml.CodeLists.CvaValidator(r).Validate(bytes);", "Check 'IsValid' and 'Truncated'")]
-    [InlineData("var r = CoreXml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.LegalDocML.AkomaNtosoDocument.Parse(bytes);", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.Publishing.DocBookAssemblyProcessor.Process(bytes);", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.Publishing.PublishingProfileValidator.Validate(bytes);", "Check 'IsValid'")]
-    [InlineData("var r = new CoreXml.S1000D.CsdbPackageReader().ValidateBrex();", "Check 'IsValid' and 'Truncated'")]
-    [InlineData("var r = CoreXml.Geospatial.Metadata.Iso19115MetadataValidator.Validate(bytes);", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.Geospatial.Metadata.Iso19115MetadataReader.Read(bytes).BoundingBox;", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.Media.TimedText.EbuTtdValidator.Validate(new CoreXml.Media.TimedText.TtmlDocument());", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.Media.Imf.ImfIntegrityVerifier.VerifyPackingListAsset();", "Check 'IsValid'")]
-    [InlineData("var r = CoreXml.Media.Imf.ImfIntegrityVerifier.VerifyPackingList();", "Check 'AllValid'")]
-    [InlineData("var r = CoreXml.BuildTools.BuildPathContainmentPolicy.ValidateLexical(\"a\");", "Check 'IsAllowed'")]
+    [TestCase("var r = CoreXml.EInvoicing.En16931Validator.Validate(bytes);","Check 'IsValid' and 'Truncated'")]
+    [TestCase("var r = CoreXml.TaxFiling.CbcV2Validator.Validate(bytes);","Check 'IsValid' and 'Truncated'")]
+    [TestCase("var r = CoreXml.Fpml.FpmlRuleValidationResult.Create();","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.Xbrl.XdtValidationResult.Create();","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.CodeLists.CvaCompiler.Compile(\"\", new System.Collections.Generic.Dictionary<string, CoreXml.CodeLists.CodeListTable>()); var vr = new CoreXml.CodeLists.CvaValidator(r).Validate(bytes);","Check 'IsValid' and 'Truncated'")]
+    [TestCase("var r = CoreXml.Niem.NiemConformanceTargetValidator.ValidateSchema(bytes);","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.LegalDocML.AkomaNtosoDocument.Parse(bytes);","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.Publishing.DocBookAssemblyProcessor.Process(bytes);","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.Publishing.PublishingProfileValidator.Validate(bytes);","Check 'IsValid'")]
+    [TestCase("var r = new CoreXml.S1000D.CsdbPackageReader().ValidateBrex();","Check 'IsValid' and 'Truncated'")]
+    [TestCase("var r = CoreXml.Geospatial.Metadata.Iso19115MetadataValidator.Validate(bytes);","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.Geospatial.Metadata.Iso19115MetadataReader.Read(bytes).BoundingBox;","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.Media.TimedText.EbuTtdValidator.Validate(new CoreXml.Media.TimedText.TtmlDocument());","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.Media.Imf.ImfIntegrityVerifier.VerifyPackingListAsset();","Check 'IsValid'")]
+    [TestCase("var r = CoreXml.Media.Imf.ImfIntegrityVerifier.VerifyPackingList();","Check 'AllValid'")]
+    [TestCase("var r = CoreXml.BuildTools.BuildPathContainmentPolicy.ValidateLexical(\"a\");","Check 'IsAllowed'")]
     public async Task STX8200_UncheckedLocalResult_ReportsDiagnostic(string statement, string expectedMessage)
     {
         string source = AllVerticalStubs + $$"""
@@ -877,7 +876,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8200_CheckedWithIsValidAndTruncated_AndPatternMatching_IsClean()
     {
         string source = AllVerticalStubs + """
@@ -921,7 +920,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8200_TruncatedMissing_AndDiscardedReturns_AndForeachFormula_ReportsDiagnostics()
     {
         string source = AllVerticalStubs + """
@@ -955,7 +954,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8200_CountZeroComparison_CodeFixAndFixAll_RewritesToIsValid()
     {
         string source = AllVerticalStubs + """
@@ -992,82 +991,80 @@ public sealed class IndustryVerticalsAnalyzerTests
             equivalenceKey: "VerticalUsePassMember_IsValid",
             includeSystemTextXml: false);
     }
-
-    [Theory]
     // 1. Wsdl
-    [InlineData("var o = new CoreXml.Wsdl.WsdlParseOptions { AllowRpcEncoded = true };", "AllowRpcEncoded")]
-    [InlineData("var o = new CoreXml.Wsdl.WsdlParseOptions { MaxDepth = 0 };", "MaxDepth")]
-    [InlineData("var o = new CoreXml.Wsdl.WsdlParseOptions { Resolver = new CoreXml.Catalogs.CatalogRestrictedResolver(new CoreXml.Catalogs.XmlCatalog(), u => System.IO.File.ReadAllBytes(u)) };", "direct filesystem or network I/O")]
+    [TestCase("var o = new CoreXml.Wsdl.WsdlParseOptions { AllowRpcEncoded = true };","AllowRpcEncoded")]
+    [TestCase("var o = new CoreXml.Wsdl.WsdlParseOptions { MaxDepth = 0 };","MaxDepth")]
+    [TestCase("var o = new CoreXml.Wsdl.WsdlParseOptions { Resolver = new CoreXml.Catalogs.CatalogRestrictedResolver(new CoreXml.Catalogs.XmlCatalog(), u => System.IO.File.ReadAllBytes(u)) };","direct filesystem or network I/O")]
     // 2. ReliableMessaging
-    [InlineData("var h = new CoreXml.ReliableMessaging.WsRmSequenceHeader(\"s\", 1, mustUnderstand: false);", "mustUnderstand: false")]
-    [InlineData("var a = new CoreXml.ReliableMessaging.WsRmAckRequested(\"s\", MustUnderstand: false);", "MustUnderstand: false")]
-    [InlineData("var l = new CoreXml.ReliableMessaging.WsRmLimits { MaxActiveSequences = int.MaxValue };", "MaxActiveSequences")]
+    [TestCase("var h = new CoreXml.ReliableMessaging.WsRmSequenceHeader(\"s\", 1, mustUnderstand: false);","mustUnderstand: false")]
+    [TestCase("var a = new CoreXml.ReliableMessaging.WsRmAckRequested(\"s\", MustUnderstand: false);","MustUnderstand: false")]
+    [TestCase("var l = new CoreXml.ReliableMessaging.WsRmLimits { MaxActiveSequences = int.MaxValue };","MaxActiveSequences")]
     // 3. Xbrl
-    [InlineData("var x = CoreXml.Xbrl.InlineXbrlExtractor.Extract(bytes, requireLanguageOnNonNumeric: false);", "requireLanguageOnNonNumeric: false")]
-    [InlineData("var xl = new CoreXml.Xbrl.XbrlLimits { MaxCompressionRatio = double.PositiveInfinity };", "MaxCompressionRatio")]
+    [TestCase("var x = CoreXml.Xbrl.InlineXbrlExtractor.Extract(bytes, requireLanguageOnNonNumeric: false);","requireLanguageOnNonNumeric: false")]
+    [TestCase("var xl = new CoreXml.Xbrl.XbrlLimits { MaxCompressionRatio = double.PositiveInfinity };","MaxCompressionRatio")]
     // 4. Fpml
-    [InlineData("var fl = new CoreXml.Fpml.FpmlLimits { MaxTrades = 0 };", "MaxTrades")]
+    [TestCase("var fl = new CoreXml.Fpml.FpmlLimits { MaxTrades = 0 };","MaxTrades")]
     // 5. EInvoicing
-    [InlineData("var eo = new CoreXml.EInvoicing.EInvoicingValidationOptions { ValidateSchematron = false };", "ValidateSchematron")]
+    [TestCase("var eo = new CoreXml.EInvoicing.EInvoicingValidationOptions { ValidateSchematron = false };","ValidateSchematron")]
     // 6. TaxFiling
-    [InlineData("var to = new CoreXml.TaxFiling.TaxFilingValidationOptions { MaxZipCompressionRatio = double.NaN };", "MaxZipCompressionRatio")]
+    [TestCase("var to = new CoreXml.TaxFiling.TaxFilingValidationOptions { MaxZipCompressionRatio = double.NaN };","MaxZipCompressionRatio")]
     // 7. LegalDocML
-    [InlineData("var lo = new CoreXml.LegalDocML.AkomaNtosoOptions { ValidateFrbrUris = false };", "ValidateFrbrUris")]
+    [TestCase("var lo = new CoreXml.LegalDocML.AkomaNtosoOptions { ValidateFrbrUris = false };","ValidateFrbrUris")]
     // 8. Niem
-    [InlineData("var no = new CoreXml.Niem.NiemIepdOptions { MaxEntries = int.MaxValue };", "MaxEntries")]
+    [TestCase("var no = new CoreXml.Niem.NiemIepdOptions { MaxEntries = int.MaxValue };","MaxEntries")]
     // 9. CodeLists
-    [InlineData("var co = new CoreXml.CodeLists.CodeListOptions { PrivacySafeDiagnostics = false };", "PrivacySafeDiagnostics")]
+    [TestCase("var co = new CoreXml.CodeLists.CodeListOptions { PrivacySafeDiagnostics = false };","PrivacySafeDiagnostics")]
     // 10. Epub
-    [InlineData("var ep = new CoreXml.Epub.EpubValidationOptions { SanitizeEmbeddedSvg = false };", "SanitizeEmbeddedSvg")]
-    [InlineData("var ep = new CoreXml.Epub.EpubValidationOptions { ValidateContentDocuments = false };", "ValidateContentDocuments")]
-    [InlineData("var ep = new CoreXml.Epub.EpubValidationOptions { SignerTrustPolicy = null };", "SignerTrustPolicy")]
-    [InlineData("var ep = new CoreXml.Epub.EpubValidationOptions { SignatureProfile = new CoreXml.Cryptography.XmlSignatureProfile() };", "SignatureProfile")]
+    [TestCase("var ep = new CoreXml.Epub.EpubValidationOptions { SanitizeEmbeddedSvg = false };","SanitizeEmbeddedSvg")]
+    [TestCase("var ep = new CoreXml.Epub.EpubValidationOptions { ValidateContentDocuments = false };","ValidateContentDocuments")]
+    [TestCase("var ep = new CoreXml.Epub.EpubValidationOptions { SignerTrustPolicy = null };","SignerTrustPolicy")]
+    [TestCase("var ep = new CoreXml.Epub.EpubValidationOptions { SignatureProfile = new CoreXml.Cryptography.XmlSignatureProfile() };","SignatureProfile")]
     // 11. Publishing
-    [InlineData("var do1 = new CoreXml.Publishing.DitaMapOptions { AllowInternalSubset = true };", "AllowInternalSubset")]
-    [InlineData("var dr = new CoreXml.Publishing.DitaMapResolver(u => null);", "raw 'Func")]
-    [InlineData("var db = new CoreXml.Publishing.DocBookProcessOptions { ValidateAssemblyReferences = false };", "ValidateAssemblyReferences")]
+    [TestCase("var do1 = new CoreXml.Publishing.DitaMapOptions { AllowInternalSubset = true };","AllowInternalSubset")]
+    [TestCase("var dr = new CoreXml.Publishing.DitaMapResolver(u => null);","raw 'Func")]
+    [TestCase("var db = new CoreXml.Publishing.DocBookProcessOptions { ValidateAssemblyReferences = false };","ValidateAssemblyReferences")]
     // 12. S1000D
-    [InlineData("var s1 = new CoreXml.S1000D.CsdbPackageOptions { EnableDtdInfosetForUnparsedEntities = true };", "EnableDtdInfosetForUnparsedEntities")]
-    [InlineData("var s2 = new CoreXml.S1000D.CsdbPackageOptions { PrivacySafeDiagnostics = false };", "PrivacySafeDiagnostics")]
-    [InlineData("var s3 = new CoreXml.S1000D.CsdbPackageReader().ReadAssetBytes(\"graphics/ICN-001.svg\", 1024);", "ReadAndSanitizeSvgIcn")]
-    [InlineData("var s4 = CoreXml.S1000D.BrexDocument.Parse(bytes, privacySafeDiagnostics: false);", "privacySafeDiagnostics: false")]
+    [TestCase("var s1 = new CoreXml.S1000D.CsdbPackageOptions { EnableDtdInfosetForUnparsedEntities = true };","EnableDtdInfosetForUnparsedEntities")]
+    [TestCase("var s2 = new CoreXml.S1000D.CsdbPackageOptions { PrivacySafeDiagnostics = false };","PrivacySafeDiagnostics")]
+    [TestCase("var s3 = new CoreXml.S1000D.CsdbPackageReader().ReadAssetBytes(\"graphics/ICN-001.svg\", 1024);","ReadAndSanitizeSvgIcn")]
+    [TestCase("var s4 = CoreXml.S1000D.BrexDocument.Parse(bytes, privacySafeDiagnostics: false);","privacySafeDiagnostics: false")]
     // 13. Manufacturing
-    [InlineData("var m1 = new CoreXml.Manufacturing.StepXmlReaderOptions { PrivacySafeDiagnostics = false };", "PrivacySafeDiagnostics")]
-    [InlineData("var m2 = new CoreXml.Manufacturing.StepXmlReaderOptions { MaxSpillBytes = long.MaxValue };", "MaxSpillBytes")]
-    [InlineData("var m3 = new CoreXml.Manufacturing.StepXmlIndex().TraverseReferences(\"id\", maxDepth: int.MaxValue);", "maxDepth")]
+    [TestCase("var m1 = new CoreXml.Manufacturing.StepXmlReaderOptions { PrivacySafeDiagnostics = false };","PrivacySafeDiagnostics")]
+    [TestCase("var m2 = new CoreXml.Manufacturing.StepXmlReaderOptions { MaxSpillBytes = long.MaxValue };","MaxSpillBytes")]
+    [TestCase("var m3 = new CoreXml.Manufacturing.StepXmlIndex().TraverseReferences(\"id\", maxDepth: int.MaxValue);","maxDepth")]
     // 14. Geospatial.Gpx
-    [InlineData("var g1 = new CoreXml.Geospatial.Gpx.GpxOptions { RequireGpx11Namespace = false };", "RequireGpx11Namespace")]
-    [InlineData("var g2 = new CoreXml.Geospatial.Gpx.GpxOptions { RequireVersion11 = false };", "RequireVersion11")]
+    [TestCase("var g1 = new CoreXml.Geospatial.Gpx.GpxOptions { RequireGpx11Namespace = false };","RequireGpx11Namespace")]
+    [TestCase("var g2 = new CoreXml.Geospatial.Gpx.GpxOptions { RequireVersion11 = false };","RequireVersion11")]
     // 15. Geospatial.Kml
-    [InlineData("var k1 = new CoreXml.Geospatial.Kml.KmlOptions { RequireKmlNamespace = false };", "RequireKmlNamespace")]
-    [InlineData("var k2 = new CoreXml.Geospatial.Kml.KmzPackageOptions { AllowFallbackRootKml = true };", "AllowFallbackRootKml")]
-    [InlineData("var k3 = new CoreXml.Geospatial.Kml.KmlLinkPolicy(customResolver, allowExternalNetworkLinks: true);", "AllowlistedLinkResolverPolicy")]
+    [TestCase("var k1 = new CoreXml.Geospatial.Kml.KmlOptions { RequireKmlNamespace = false };","RequireKmlNamespace")]
+    [TestCase("var k2 = new CoreXml.Geospatial.Kml.KmzPackageOptions { AllowFallbackRootKml = true };","AllowFallbackRootKml")]
+    [TestCase("var k3 = new CoreXml.Geospatial.Kml.KmlLinkPolicy(customResolver, allowExternalNetworkLinks: true);","AllowlistedLinkResolverPolicy")]
     // 16. Geospatial.Gml
-    [InlineData("var gm1 = new CoreXml.Geospatial.Gml.GmlCoordinateOptions { AllowNonFinite = true };", "AllowNonFinite")]
-    [InlineData("var gm2 = new CoreXml.Geospatial.Gml.GmlCoordinateOptions { RequireGmlNamespace = false };", "RequireGmlNamespace")]
-    [InlineData("var gm3 = new CoreXml.Geospatial.Gml.GmlReferenceOptions { RejectDuplicateIds = false };", "RejectDuplicateIds")]
+    [TestCase("var gm1 = new CoreXml.Geospatial.Gml.GmlCoordinateOptions { AllowNonFinite = true };","AllowNonFinite")]
+    [TestCase("var gm2 = new CoreXml.Geospatial.Gml.GmlCoordinateOptions { RequireGmlNamespace = false };","RequireGmlNamespace")]
+    [TestCase("var gm3 = new CoreXml.Geospatial.Gml.GmlReferenceOptions { RejectDuplicateIds = false };","RejectDuplicateIds")]
     // 17. Geospatial.Metadata
-    [InlineData("var md1 = new CoreXml.Geospatial.Metadata.Iso19115ValidationOptions { RunInspireSchematron = false };", "RunInspireSchematron")]
-    [InlineData("var md2 = new CoreXml.Geospatial.Metadata.Iso19115ValidationOptions { RequireReferenceSystem = false };", "RequireReferenceSystem")]
+    [TestCase("var md1 = new CoreXml.Geospatial.Metadata.Iso19115ValidationOptions { RunInspireSchematron = false };","RunInspireSchematron")]
+    [TestCase("var md2 = new CoreXml.Geospatial.Metadata.Iso19115ValidationOptions { RequireReferenceSystem = false };","RequireReferenceSystem")]
     // 18. Media.TimedText
-    [InlineData("var tt = new CoreXml.Media.TimedText.TtmlOptions { MaxCues = 0 };", "MaxCues")]
+    [TestCase("var tt = new CoreXml.Media.TimedText.TtmlOptions { MaxCues = 0 };","MaxCues")]
     // 19. Media.Dash
-    [InlineData("var d1 = new CoreXml.Media.Dash.DashDuration().ToTimeSpanTruncated();", "ToTimeSpanTruncated")]
-    [InlineData("var d2 = new CoreXml.Media.Dash.DashXLinkPolicy(customResolver, allowExternalLinks: true);", "AllowlistedLinkResolverPolicy")]
+    [TestCase("var d1 = new CoreXml.Media.Dash.DashDuration().ToTimeSpanTruncated();","ToTimeSpanTruncated")]
+    [TestCase("var d2 = new CoreXml.Media.Dash.DashXLinkPolicy(customResolver, allowExternalLinks: true);","AllowlistedLinkResolverPolicy")]
     // 20. Media.Imf
-    [InlineData("var i1 = new CoreXml.Media.Imf.ImfOptions { AllowLegacySha1BitRotCheck = true };", "AllowLegacySha1BitRotCheck")]
-    [InlineData("var i2 = new CoreXml.Media.Imf.SmpteSt4302TrustPolicy(certs, enforceValidityWindow: false);", "enforceValidityWindow: false")]
-    [InlineData("var i3 = CoreXml.Media.Imf.SmpteSt4302TrustPolicy.CreateStrictClassical(certs, requireDigitalSignatureKeyUsage: false);", "requireDigitalSignatureKeyUsage: false")]
+    [TestCase("var i1 = new CoreXml.Media.Imf.ImfOptions { AllowLegacySha1BitRotCheck = true };","AllowLegacySha1BitRotCheck")]
+    [TestCase("var i2 = new CoreXml.Media.Imf.SmpteSt4302TrustPolicy(certs, enforceValidityWindow: false);","enforceValidityWindow: false")]
+    [TestCase("var i3 = CoreXml.Media.Imf.SmpteSt4302TrustPolicy.CreateStrictClassical(certs, requireDigitalSignatureKeyUsage: false);","requireDigitalSignatureKeyUsage: false")]
     // 21. Media.Broadcast
-    [InlineData("var b1 = new CoreXml.Media.Broadcast.BroadcastOptions { MaxItems = -1 };", "MaxItems")]
+    [TestCase("var b1 = new CoreXml.Media.Broadcast.BroadcastOptions { MaxItems = -1 };","MaxItems")]
     // 22. BuildTools
-    [InlineData("var bt1 = new CoreXml.BuildTools.MavenInterpolationOptions { FailOnUnresolved = false };", "FailOnUnresolved")]
-    [InlineData("var bt2 = new CoreXml.BuildTools.BuildPathContainmentPolicy(\".\", checkFilesystemSymlinks: false);", "checkFilesystemSymlinks: false")]
+    [TestCase("var bt1 = new CoreXml.BuildTools.MavenInterpolationOptions { FailOnUnresolved = false };","FailOnUnresolved")]
+    [TestCase("var bt2 = new CoreXml.BuildTools.BuildPathContainmentPolicy(\".\", checkFilesystemSymlinks: false);","checkFilesystemSymlinks: false")]
     // 23. Localization
-    [InlineData("var lc1 = new CoreXml.Localization.ResxReaderOptions { AllowFileRefs = true };", "AllowFileRefs")]
-    [InlineData("var lc2 = new CoreXml.Localization.ResxReaderOptions { AllowPrimitives = true };", "AllowPrimitives")]
-    [InlineData("var lc3 = new CoreXml.Localization.ResxReaderOptions { CheckFilesystemSymlinks = false };", "CheckFilesystemSymlinks")]
-    [InlineData("var lc4 = CoreXml.Localization.ResxSafeReader.ParseAndValidateFileRef(\"a\", \"b\", checkFilesystemSymlinks: false);", "checkFilesystemSymlinks: false")]
+    [TestCase("var lc1 = new CoreXml.Localization.ResxReaderOptions { AllowFileRefs = true };","AllowFileRefs")]
+    [TestCase("var lc2 = new CoreXml.Localization.ResxReaderOptions { AllowPrimitives = true };","AllowPrimitives")]
+    [TestCase("var lc3 = new CoreXml.Localization.ResxReaderOptions { CheckFilesystemSymlinks = false };","CheckFilesystemSymlinks")]
+    [TestCase("var lc4 = CoreXml.Localization.ResxSafeReader.ParseAndValidateFileRef(\"a\", \"b\", checkFilesystemSymlinks: false);","checkFilesystemSymlinks: false")]
     public async Task STX8201_All23Verticals_SecurityOptIns_ReportDiagnostic(string statement, string expectedMessage)
     {
         string source = AllVerticalStubs + $$"""
@@ -1086,7 +1083,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8201_PerRequestWsRm_EpubCsp_AndCompliantResolvers()
     {
         string source = AllVerticalStubs + """
@@ -1127,7 +1124,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8202_BuildToolsContainment_ReportsAndAllowsValidated()
     {
         string source = AllVerticalStubs + """
@@ -1189,7 +1186,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8203_LoopCompilation_AndHoistCodeFix()
     {
         string source = AllVerticalStubs + """
@@ -1232,7 +1229,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8203_HoistFpmlRulePack_CodeFix()
     {
         string source = AllVerticalStubs + """
@@ -1273,23 +1270,21 @@ public sealed class IndustryVerticalsAnalyzerTests
             equivalenceKey: "VerticalHoistCompiledAsset",
             includeSystemTextXml: false);
     }
-
-    [Theory]
-    [InlineData("CoreXml.Wsdl.Wsdl11Document.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Wsdl.Wsdl11Document.Parse(bytes)")]
-    [InlineData("CoreXml.ReliableMessaging.WsRmHeaderCodec.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.ReliableMessaging.WsRmHeaderCodec.Parse(bytes)")]
-    [InlineData("CoreXml.Xbrl.XbrlInstanceReader.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Xbrl.XbrlInstanceReader.Parse(bytes)")]
-    [InlineData("CoreXml.Fpml.FpmlEnvelopeReader.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Fpml.FpmlEnvelopeReader.Parse(bytes)")]
-    [InlineData("CoreXml.TaxFiling.Fatca201Validator.Validate(System.Text.Encoding.UTF8.GetString(bytes)).IsValid", "CoreXml.TaxFiling.Fatca201Validator.Validate(bytes).IsValid")]
-    [InlineData("CoreXml.CodeLists.GenericodeReader.Read(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.CodeLists.GenericodeReader.Read(bytes)")]
-    [InlineData("CoreXml.Publishing.DitavalFilter.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Publishing.DitavalFilter.Parse(bytes)")]
-    [InlineData("CoreXml.Geospatial.Gpx.GpxReader.Read(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Geospatial.Gpx.GpxReader.Read(bytes)")]
-    [InlineData("CoreXml.Geospatial.Kml.KmlReader.Read(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Geospatial.Kml.KmlReader.Read(bytes)")]
-    [InlineData("CoreXml.Geospatial.Metadata.Iso19115MetadataReader.Read(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Geospatial.Metadata.Iso19115MetadataReader.Read(bytes)")]
-    [InlineData("CoreXml.Media.TimedText.TtmlDocument.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Media.TimedText.TtmlDocument.Parse(bytes)")]
-    [InlineData("CoreXml.Media.Dash.DashMpdReader.Read(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Media.Dash.DashMpdReader.Read(bytes)")]
-    [InlineData("CoreXml.Media.Broadcast.BxfCodec.Read(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Media.Broadcast.BxfCodec.Read(bytes)")]
-    [InlineData("CoreXml.BuildTools.SlnxDocument.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.BuildTools.SlnxDocument.Parse(bytes)")]
-    [InlineData("CoreXml.Localization.Xliff2Document.Parse(System.Text.Encoding.UTF8.GetString(bytes))", "CoreXml.Localization.Xliff2Document.Parse(bytes)")]
+    [TestCase("CoreXml.Wsdl.Wsdl11Document.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Wsdl.Wsdl11Document.Parse(bytes)")]
+    [TestCase("CoreXml.ReliableMessaging.WsRmHeaderCodec.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.ReliableMessaging.WsRmHeaderCodec.Parse(bytes)")]
+    [TestCase("CoreXml.Xbrl.XbrlInstanceReader.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Xbrl.XbrlInstanceReader.Parse(bytes)")]
+    [TestCase("CoreXml.Fpml.FpmlEnvelopeReader.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Fpml.FpmlEnvelopeReader.Parse(bytes)")]
+    [TestCase("CoreXml.TaxFiling.Fatca201Validator.Validate(System.Text.Encoding.UTF8.GetString(bytes)).IsValid","CoreXml.TaxFiling.Fatca201Validator.Validate(bytes).IsValid")]
+    [TestCase("CoreXml.CodeLists.GenericodeReader.Read(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.CodeLists.GenericodeReader.Read(bytes)")]
+    [TestCase("CoreXml.Publishing.DitavalFilter.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Publishing.DitavalFilter.Parse(bytes)")]
+    [TestCase("CoreXml.Geospatial.Gpx.GpxReader.Read(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Geospatial.Gpx.GpxReader.Read(bytes)")]
+    [TestCase("CoreXml.Geospatial.Kml.KmlReader.Read(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Geospatial.Kml.KmlReader.Read(bytes)")]
+    [TestCase("CoreXml.Geospatial.Metadata.Iso19115MetadataReader.Read(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Geospatial.Metadata.Iso19115MetadataReader.Read(bytes)")]
+    [TestCase("CoreXml.Media.TimedText.TtmlDocument.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Media.TimedText.TtmlDocument.Parse(bytes)")]
+    [TestCase("CoreXml.Media.Dash.DashMpdReader.Read(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Media.Dash.DashMpdReader.Read(bytes)")]
+    [TestCase("CoreXml.Media.Broadcast.BxfCodec.Read(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Media.Broadcast.BxfCodec.Read(bytes)")]
+    [TestCase("CoreXml.BuildTools.SlnxDocument.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.BuildTools.SlnxDocument.Parse(bytes)")]
+    [TestCase("CoreXml.Localization.Xliff2Document.Parse(System.Text.Encoding.UTF8.GetString(bytes))","CoreXml.Localization.Xliff2Document.Parse(bytes)")]
     public async Task STX8203_UnwrapUtf8GetString_CodeFix(string expr, string fixedExpr)
     {
         string source = AllVerticalStubs + $$"""
@@ -1313,15 +1308,13 @@ public sealed class IndustryVerticalsAnalyzerTests
             equivalenceKey: "VerticalPassUtf8BytesDirectly",
             includeSystemTextXml: false);
     }
-
-    [Theory]
-    [InlineData("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Broadcast.BxfCodec.WriteToString(bxf))", "CoreXml.Media.Broadcast.BxfCodec.WriteToUtf8Bytes(bxf)", "WriteToUtf8Bytes")]
-    [InlineData("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Broadcast.EbuCoreCodec.WriteToString(ebu))", "CoreXml.Media.Broadcast.EbuCoreCodec.WriteToUtf8Bytes(ebu)", "WriteToUtf8Bytes")]
-    [InlineData("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Broadcast.Scte224Codec.WriteToString(scte))", "CoreXml.Media.Broadcast.Scte224Codec.WriteToUtf8Bytes(scte)", "WriteToUtf8Bytes")]
-    [InlineData("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Dash.DashMpdWriter.WriteToString(mpd))", "CoreXml.Media.Dash.DashMpdWriter.WriteToUtf8Bytes(mpd)", "WriteToUtf8Bytes")]
-    [InlineData("System.Text.Encoding.UTF8.GetBytes(CoreXml.Xbrl.OimConverter.ToJsonString(xbrl))", "CoreXml.Xbrl.OimConverter.ToJsonUtf8Bytes(xbrl)", "ToJsonUtf8Bytes")]
-    [InlineData("System.Text.Encoding.UTF8.GetBytes(msbuild.ToXmlString())", "msbuild.ToUtf8Bytes()", "ToUtf8Bytes")]
-    [InlineData("System.Text.Encoding.UTF8.GetBytes(xliff.ToXmlString())", "xliff.ToUtf8Bytes()", "ToUtf8Bytes")]
+    [TestCase("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Broadcast.BxfCodec.WriteToString(bxf))","CoreXml.Media.Broadcast.BxfCodec.WriteToUtf8Bytes(bxf)","WriteToUtf8Bytes")]
+    [TestCase("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Broadcast.EbuCoreCodec.WriteToString(ebu))","CoreXml.Media.Broadcast.EbuCoreCodec.WriteToUtf8Bytes(ebu)","WriteToUtf8Bytes")]
+    [TestCase("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Broadcast.Scte224Codec.WriteToString(scte))","CoreXml.Media.Broadcast.Scte224Codec.WriteToUtf8Bytes(scte)","WriteToUtf8Bytes")]
+    [TestCase("System.Text.Encoding.UTF8.GetBytes(CoreXml.Media.Dash.DashMpdWriter.WriteToString(mpd))","CoreXml.Media.Dash.DashMpdWriter.WriteToUtf8Bytes(mpd)","WriteToUtf8Bytes")]
+    [TestCase("System.Text.Encoding.UTF8.GetBytes(CoreXml.Xbrl.OimConverter.ToJsonString(xbrl))","CoreXml.Xbrl.OimConverter.ToJsonUtf8Bytes(xbrl)","ToJsonUtf8Bytes")]
+    [TestCase("System.Text.Encoding.UTF8.GetBytes(msbuild.ToXmlString())","msbuild.ToUtf8Bytes()","ToUtf8Bytes")]
+    [TestCase("System.Text.Encoding.UTF8.GetBytes(xliff.ToXmlString())","xliff.ToUtf8Bytes()","ToUtf8Bytes")]
     public async Task STX8203_WriteToStringGetBytes_CodeFix(string expr, string fixedExpr, string expectedMessage)
     {
         string source = AllVerticalStubs + $$"""
@@ -1360,7 +1353,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8200_CountZeroComparison_MemberAccessZeroAndParens_CodeFix()
     {
         string source = AllVerticalStubs + """
@@ -1421,7 +1414,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8203_HoistTwoFpmlRulePacks_FixAll_NoFieldNameCollision()
     {
         string source = AllVerticalStubs + """
@@ -1480,9 +1473,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             equivalenceKey: "VerticalHoistCompiledAsset",
             includeSystemTextXml: false);
     }
-
-    [Theory]
-    [InlineData("""
+    [TestCase("""
         class Test
         {
             void Run(byte[][] payloads)
@@ -1494,8 +1485,8 @@ public sealed class IndustryVerticalsAnalyzerTests
                 }
             }
         }
-        """, "ReadFromDirectory")]
-    [InlineData("""
+        ""","ReadFromDirectory")]
+    [TestCase("""
         class Test
         {
             void Run(byte[][] payloads)
@@ -1507,8 +1498,8 @@ public sealed class IndustryVerticalsAnalyzerTests
                 }
             }
         }
-        """, "CompileFromCatalogDirectory")]
-    [InlineData("""
+        ""","CompileFromCatalogDirectory")]
+    [TestCase("""
         class Test
         {
             void Run(byte[][] payloads)
@@ -1522,8 +1513,8 @@ public sealed class IndustryVerticalsAnalyzerTests
                 }
             }
         }
-        """, "CreateCore514Pack")]
-    [InlineData("""
+        ""","CreateCore514Pack")]
+    [TestCase("""
         class Test
         {
             void Run(byte[][] payloads)
@@ -1535,8 +1526,8 @@ public sealed class IndustryVerticalsAnalyzerTests
                 }
             }
         }
-        """, "CvaCompiler.Compile")]
-    [InlineData("""
+        ""","CvaCompiler.Compile")]
+    [TestCase("""
         interface ITest
         {
             void Run(byte[][] payloads)
@@ -1549,7 +1540,7 @@ public sealed class IndustryVerticalsAnalyzerTests
                 }
             }
         }
-        """, "CreateCore514Pack")]
+        ""","CreateCore514Pack")]
     public async Task STX8203_UnsafeHoistCandidates_OfferNoCodeAction(string body, string expectedMessage)
     {
         string source = AllVerticalStubs + "\n" + body;
@@ -1558,7 +1549,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             [new ExpectedDiagnostic("CXML8203", MessageContains: expectedMessage)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8200_STX8201_DiscardedAsyncEpubValidate_ReportsBothDiagnostics()
     {
         string source = AllVerticalStubs + """
@@ -1586,7 +1577,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8200_NonZeroCountComparison_IsNotSuppressed()
     {
         string source = AllVerticalStubs + """
@@ -1612,7 +1603,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8203_NamedArgUnwrap_RenamesParamToUtf8Xml()
     {
         string source = AllVerticalStubs + """
@@ -1638,10 +1629,8 @@ public sealed class IndustryVerticalsAnalyzerTests
             equivalenceKey: "VerticalPassUtf8BytesDirectly",
             includeSystemTextXml: false);
     }
-
-    [Theory]
-    [InlineData("CoreXml.EInvoicing.En16931Validator.Validate(System.Text.Encoding.UTF8.GetString(nullableBytes)).IsValid")]
-    [InlineData("CoreXml.EInvoicing.En16931Validator.Validate(System.Text.Encoding.UTF8.GetString(nullableBytes!)).IsValid")]
+    [TestCase("CoreXml.EInvoicing.En16931Validator.Validate(System.Text.Encoding.UTF8.GetString(nullableBytes)).IsValid")]
+    [TestCase("CoreXml.EInvoicing.En16931Validator.Validate(System.Text.Encoding.UTF8.GetString(nullableBytes!)).IsValid")]
     public async Task STX8203_NullableByteArray_AndNullForgiving_OfferNoCodeAction(string expr)
     {
         string source = AllVerticalStubs + $$"""
@@ -1673,7 +1662,7 @@ public sealed class IndustryVerticalsAnalyzerTests
             metadataReferences: AnalyzerTestHarness.GetReferences(includeSystemTextXml: false));
         Document document = workspace.AddProject(projectInfo).AddDocument("Test0.cs", source);
         Compilation compilation = (await document.Project.GetCompilationAsync().ConfigureAwait(false))!;
-        Assert.DoesNotContain(compilation.GetDiagnostics(), static d => d.Severity == DiagnosticSeverity.Error);
+        compilation.GetDiagnostics().Any(static d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
 
         var analyzer = new IndustryVerticalsAnalyzer();
         ImmutableArray<Diagnostic> diagnostics = await compilation
@@ -1681,13 +1670,13 @@ public sealed class IndustryVerticalsAnalyzerTests
             .GetAnalyzerDiagnosticsAsync()
             .ConfigureAwait(false);
         diagnostics = [.. diagnostics.OrderBy(static d => d.Location.SourceSpan.Start).ThenBy(static d => d.Id, StringComparer.Ordinal)];
-        Assert.Equal(expectedDiagnostics.Length, diagnostics.Length);
+        diagnostics.Length.ShouldBe(expectedDiagnostics.Length);
         for (int i = 0; i < expectedDiagnostics.Length; i++)
         {
-            Assert.Equal(expectedDiagnostics[i].Id, diagnostics[i].Id);
+            diagnostics[i].Id.ShouldBe(expectedDiagnostics[i].Id);
             if (expectedDiagnostics[i].MessageContains is { } fragment)
             {
-                Assert.Contains(fragment, diagnostics[i].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                diagnostics[i].GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain(fragment,Case.Sensitive);
             }
         }
 
@@ -1703,6 +1692,6 @@ public sealed class IndustryVerticalsAnalyzerTests
             await provider.RegisterCodeFixesAsync(context).ConfigureAwait(false);
         }
 
-        Assert.Empty(actions);
+        actions.ShouldBeEmpty();
     }
 }

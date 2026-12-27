@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
@@ -173,12 +172,12 @@ public static partial class XmlSerializer
             internal StreamingDeserializer Parser;
             internal Pipe? DecodedInput;
             internal ReadFrame[] Frames = new ReadFrame[16];
-            internal readonly List<(int PropIndex, CollectionShape Shape, object Builder)> Unwrapped = new(8);
-            internal readonly List<(byte[] PrefixUtf8, byte[] UriUtf8, int PrevIndex)> Bindings = new(8);
-            internal readonly List<int> Watermarks = new(16);
-            internal readonly List<PendingAttrSlice> Attributes = new(8);
+            internal readonly List<(int PropIndex, CollectionShape Shape, object Builder)> Unwrapped = [with(8)];
+            internal readonly List<(byte[] PrefixUtf8, byte[] UriUtf8, int PrevIndex)> Bindings = [with(8)];
+            internal readonly List<int> Watermarks = [with(16)];
+            internal readonly List<PendingAttrSlice> Attributes = [with(8)];
             internal readonly Dictionary<string, int> PrefixIndex = new(8, StringComparer.Ordinal);
-            internal readonly List<(byte[] NsUri, int AttrIndex)> ResolvedAttrs = new(16);
+            internal readonly List<(byte[] NsUri, int AttrIndex)> ResolvedAttrs = [with(16)];
             internal HashSet<(string Ns, string Local)>? DuplicateAttributeSet;
 
             internal static ReadWorkspace Rent(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo,
@@ -792,7 +791,7 @@ public static partial class XmlSerializer
                 found = parentPlan.Utf8Members!.TryGetElement(localUtf8, nsUtf8, out index, out needsFallback);
                 if (!found && _defaultElementNsUtf8 is not null && nsUtf8.SequenceEqual(_defaultElementNsUtf8))
                 {
-                    found = parentPlan.Utf8Members!.TryGetElement(localUtf8, ReadOnlySpan<byte>.Empty, out index, out bool defaultFallback);
+                    found = parentPlan.Utf8Members!.TryGetElement(localUtf8, [], out index, out bool defaultFallback);
                     needsFallback |= defaultFallback;
                 }
                 if (needsFallback && !found)
@@ -946,7 +945,7 @@ public static partial class XmlSerializer
                 ReadOnlySpan<byte> expectedItemName = parent.CollectionItemNameUtf8 ?? s_defaultItemUtf8;
                 ReadOnlySpan<byte> expectedItemNs = parent.CollectionItemNsUtf8 is not null
                     ? parent.CollectionItemNsUtf8
-                    : (_defaultElementNsUtf8 is not null ? _defaultElementNsUtf8 : ReadOnlySpan<byte>.Empty);
+                    : (_defaultElementNsUtf8 is not null ? _defaultElementNsUtf8 : []);
                 if (!localUtf8.SequenceEqual(expectedItemName) || !nsUtf8.SequenceEqual(expectedItemNs))
                 {
                     if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
@@ -999,7 +998,7 @@ public static partial class XmlSerializer
                 skip.SkipDepth = 1;
                 return;
             }
-            if (!TryFindAttributeUtf8("key"u8, ReadOnlySpan<byte>.Empty, out ReadOnlySpan<byte> keyUtf8))
+            if (!TryFindAttributeUtf8("key"u8, [], out ReadOnlySpan<byte> keyUtf8))
                 ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs a key attribute.");
             ValidateSimpleAttributes(allowKey: true, allowNil: false);
             string key = Encoding.UTF8.GetString(keyUtf8);

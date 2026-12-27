@@ -1,15 +1,15 @@
 using System.Text;
-using CoreXml.Manufacturing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Manufacturing.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Theory]
-    [InlineData("2026-01-01")]
-    [InlineData("2026-01-01T12:00:00z")]
-    [InlineData("not-a-timestamp")]
+    [TestCase("2026-01-01")]
+    [TestCase("2026-01-01T12:00:00z")]
+    [TestCase("not-a-timestamp")]
     public void StepXmlReader_RejectsInvalidHeaderTimestamp(string timestamp)
     {
         string xml = $"""
@@ -20,11 +20,11 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        ManufacturingException ex = Assert.Throws<ManufacturingException>(() => StepXmlReader.ReadStpx(ms));
-        Assert.Equal("MFG_STEP_INVALID_TIMESTAMP", ex.FailureCode);
+        ManufacturingException ex = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => StepXmlReader.ReadStpx(ms));
+        ex.FailureCode.ShouldBe("MFG_STEP_INVALID_TIMESTAMP");
     }
 
-    [Fact]
+    [Test]
     public void StepXmlReader_AcceptsValidUtcAndNaiveTimestamps()
     {
         const string xml = """
@@ -36,10 +36,10 @@ public sealed class TemporalVerticalHardeningTests
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using StepXmlIndex idx = StepXmlReader.ReadStpx(ms);
-        Assert.Equal("2026-01-01T12:00:00Z", idx.Header!.TimeStamp);
+        idx.Header!.TimeStamp.ShouldBe("2026-01-01T12:00:00Z");
     }
 
-    [Fact]
+    [Test]
     public void QifDocumentReader_UsesUtcZeroDefaultOffsetForNaiveDate()
     {
         const string qif = """
@@ -50,6 +50,6 @@ public sealed class TemporalVerticalHardeningTests
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(qif));
         QifDocumentSummary doc = QifDocumentReader.Read(ms);
-        Assert.Equal(TimeSpan.Zero, doc.Header!.CreationDate!.Value.Offset);
+        doc.Header!.CreationDate!.Value.Offset.ShouldBe(TimeSpan.Zero);
     }
 }

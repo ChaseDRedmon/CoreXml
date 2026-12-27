@@ -1,7 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Text;
 using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
@@ -26,7 +29,7 @@ internal static partial class ReflectionFastWrite
             return null;
 
         if (ignoreMode == FastMemberIgnoreMode.AlwaysOmit)
-            return static (object _, byte[] _, ref FastUtf8Buffer _, bool _) => { };
+            return static (_, _, ref _, _) => { };
 
         if (memberType == typeof(string))
         {
@@ -76,7 +79,7 @@ internal static partial class ReflectionFastWrite
 
         if (ignoreMode == FastMemberIgnoreMode.AlwaysOmit)
         {
-            return static (object _, ref FastUtf8Buffer output) =>
+            return static (_, ref output) =>
             {
                 output.Write(" />"u8);
                 return false;
@@ -140,7 +143,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class
     {
         Func<TOwner, string?> read = CreateDirectMemberReader<TOwner, string?>(autoProp, clrField);
-        return (object instance, byte[] prefix, ref FastUtf8Buffer output, bool _) =>
+        return (instance, prefix, ref output, _) =>
         {
             string? s = read((TOwner)instance);
             if (s is null) return;
@@ -155,7 +158,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T?> read = CreateDirectMemberReader<TOwner, T?>(autoProp, clrField);
-        return (object instance, byte[] prefix, ref FastUtf8Buffer output, bool _) =>
+        return (instance, prefix, ref output, _) =>
         {
             T? nullable = read((TOwner)instance);
             if (!nullable.HasValue) return;
@@ -169,7 +172,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T> read = CreateDirectMemberReader<TOwner, T>(autoProp, clrField);
-        return (object instance, byte[] prefix, ref FastUtf8Buffer output, bool optIgnoreDefault) =>
+        return (instance, prefix, ref output, optIgnoreDefault) =>
         {
             T value = read((TOwner)instance);
             bool effIgnoreDefault = ignoreMode switch
@@ -191,7 +194,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class
     {
         Func<TOwner, string?> read = CreateDirectMemberReader<TOwner, string?>(autoProp, clrField);
-        return (object instance, ref FastUtf8Buffer output) =>
+        return (instance, ref output) =>
         {
             string? s = read((TOwner)instance);
             if (s is null)
@@ -207,7 +210,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T> read = CreateDirectMemberReader<TOwner, T>(autoProp, clrField);
-        return (object instance, ref FastUtf8Buffer output) =>
+        return (instance, ref output) =>
         {
             T value = read((TOwner)instance);
             output.WriteByte((byte)'>');
@@ -220,7 +223,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T?> read = CreateDirectMemberReader<TOwner, T?>(autoProp, clrField);
-        return (object instance, ref FastUtf8Buffer output) =>
+        return (instance, ref output) =>
         {
             T? nullable = read((TOwner)instance);
             if (!nullable.HasValue)
@@ -243,7 +246,20 @@ internal static partial class ReflectionFastWrite
     private static bool IsDefaultUnboxedValue<T>(T value) where T : struct
     {
         if (typeof(T) == typeof(Half))
-            return (Half)(object)value == default(Half);
+            return (Half)(object)value == default;
+        if (typeof(T) == typeof(BigInteger))
+            return ((BigInteger)(object)value).IsZero;
+        if (typeof(T) == typeof(Rune))
+            return ((Rune)(object)value).Value == 0;
+        if (typeof(T) == typeof(IPNetwork))
+            return ((IPNetwork)(object)value).Equals(default);
+        if (typeof(T) == typeof(Complex))
+        {
+            Complex cx = (Complex)(object)value;
+            return cx.Real == 0.0 && cx.Imaginary == 0.0;
+        }
+        if (typeof(T) == typeof(ArraySegment<byte>))
+            return ((ArraySegment<byte>)(object)value).Array is null;
         if (NumericCompat.IsExtendedNumeric(typeof(T)))
             return NumericCompat.IsDefaultValue(value);
         return EqualityComparer<T>.Default.Equals(value, default);
@@ -278,6 +294,11 @@ internal static partial class ReflectionFastWrite
         else if (typeof(T) == typeof(XmlHexBinary)) output.WriteHex(((XmlHexBinary)(object)value).Bytes);
         else if (typeof(T) == typeof(Memory<byte>)) output.WriteBase64((ReadOnlyMemory<byte>)(Memory<byte>)(object)value);
         else if (typeof(T) == typeof(ReadOnlyMemory<byte>)) output.WriteBase64((ReadOnlyMemory<byte>)(object)value);
+        else if (typeof(T) == typeof(BigInteger)) output.WriteFormat((BigInteger)(object)value);
+        else if (typeof(T) == typeof(Rune)) output.WriteFormat((Rune)(object)value, isAttribute);
+        else if (typeof(T) == typeof(IPNetwork)) output.WriteFormat((IPNetwork)(object)value);
+        else if (typeof(T) == typeof(Complex)) output.WriteFormat((Complex)(object)value);
+        else if (typeof(T) == typeof(ArraySegment<byte>)) output.WriteBase64((ArraySegment<byte>)(object)value);
         else if (typeof(T).IsEnum) Scalar.WriteAllEnumUtf8(ref output, value, isAttribute);
         else if (!NumericCompat.TryWriteUtf8(ref output, value))
             throw new InvalidOperationException("Unsupported XML attribute or text scalar.");

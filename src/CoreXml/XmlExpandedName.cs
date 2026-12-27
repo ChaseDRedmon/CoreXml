@@ -29,7 +29,7 @@ public sealed record XmlExpandedName
             if (close < 1 || close == expandedName.Length - 1)
                 throw new ArgumentException($"Invalid expanded XML name '{expandedName}'. Expected '{{namespace}}localName'.", nameof(expandedName));
             ReadOnlySpan<char> span = expandedName.AsSpan();
-            return new XmlExpandedName(span[(close + 1)..].ToString(), close == 1 ? string.Empty : span.Slice(1, close - 1).ToString());
+            return new XmlExpandedName(span[(close + 1)..].ToString(), close == 1 ? string.Empty : span[1..close].ToString());
         }
         return new XmlExpandedName(expandedName, string.Empty);
     }
@@ -45,7 +45,6 @@ public sealed record XmlExpandedName
     /// <summary>
     /// Implicitly converts an unqualified local name or Clark-notation (<c>"{namespace}local"</c>) string to an <see cref="XmlExpandedName"/>.
     /// </summary>
-    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate XmlExpandedName.Get(string) is provided.")]
     [return: NotNullIfNotNull(nameof(expandedName))]
     public static implicit operator XmlExpandedName?(string? expandedName) =>
         expandedName is null ? null : Get(expandedName);

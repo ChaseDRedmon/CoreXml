@@ -13,8 +13,10 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using Native = System.Xml.Serialization.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -96,11 +98,11 @@ public sealed class XuaValueTests
         </w:Security>
         """;
 
-    [Fact]
+    [Test]
     public void Repeated_values_keep_statement_attribute_and_value_boundaries()
     {
         Inspect(XElement.Parse(Header));
-        Assert.NotNull(CarequalityXmlContext.Default.GetTypeInfo(typeof(SamlAttributeValue)));
+        CarequalityXmlContext.Default.GetTypeInfo(typeof(SamlAttributeValue)).ShouldNotBeNull();
         var stock = new Native(typeof(WsseSecurityHeader));
         using var input = new StringReader(Header);
         using var output = new StringWriter();
@@ -111,43 +113,40 @@ public sealed class XuaValueTests
         foreach (var header in new[] { bcl, reflection, generated })
         {
             var statements = header.Assertion.AttributeStatements;
-            Assert.Equal(2, statements.Count);
+            statements.Count.ShouldBe(2);
             var first = statements[0].Attributes;
             var second = statements[1].Attributes;
-            Assert.Equal(new[] { Subject, Organization, Organization, Role }, first.Select(a => a.Name), StringComparer.Ordinal);
-            Assert.Equal(new[] { Role, Purpose }, second.Select(a => a.Name), StringComparer.Ordinal);
-            Assert.Equal(new[] { "Zoë & 李", "46255001" }, first[0].AttributeValues.Select(v => v.StringValue), StringComparer.Ordinal);
-            Assert.All(first[0].AttributeValues, v => Assert.Null(v.Role));
+            NUnit.Framework.Assert.That(first.Select(a => a.Name), Is.EqualTo(new[] { Subject, Organization, Organization, Role }).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+            NUnit.Framework.Assert.That(second.Select(a => a.Name), Is.EqualTo(new[] { Role, Purpose }).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+            NUnit.Framework.Assert.That(first[0].AttributeValues.Select(v => v.StringValue), Is.EqualTo(new[] { "Zoë & 李", "46255001" }).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+            first[0].AttributeValues.ShouldAllMatch(v => v.Role.ShouldBeNull());
             foreach (var attribute in new[] { first[3], second[0] })
             {
-                var v = Assert.Single(attribute.AttributeValues);
-                Assert.Null(v.StringValue);
-                Assert.Equal(("46255001", "2.16.840.1.113883.6.96", "SNOMED_CT", "Pharmacist"),
-                    (v.Role.Code, v.Role.CodeSystem, v.Role.CodeSystemName, v.Role.DisplayName));
-                Assert.Equal(new XmlQualifiedName("CE", Hl7.NamespaceName), v.Role.ExplicitType);
+                var v = attribute.AttributeValues.ShouldHaveSingleItem();
+                v.StringValue.ShouldBeNull();
+                ((v.Role.Code, v.Role.CodeSystem, v.Role.CodeSystemName, v.Role.DisplayName)).ShouldBe(("46255001", "2.16.840.1.113883.6.96", "SNOMED_CT", "Pharmacist"));
+                v.Role.ExplicitType.ShouldBe(new XmlQualifiedName("CE", Hl7.NamespaceName));
             }
-            Assert.Equal("12", Assert.Single(second[1].AttributeValues).PurposeOfUse.Code);
+            second[1].AttributeValues.ShouldHaveSingleItem().PurposeOfUse.Code.ShouldBe("12");
         }
         Inspect(XElement.Parse(output.ToString()));
         Inspect(XElement.Parse(XmlSerializer.Serialize(reflection, Reflection)));
         Inspect(XElement.Parse(XmlSerializer.Serialize(generated, CarequalityXmlContext.Default)));
     }
-
-    [Theory]
-    [InlineData("v:CE", "s:CE")]
-    [InlineData("v:CE", "unknown:CE")]
-    [InlineData("v:CE", "v:Other")]
-    [InlineData("Zoë &amp; 李", "<s:Value>nested</s:Value>")]
-    [InlineData("<v:Role", "extra<v:Role")]
+    [TestCase("v:CE","s:CE")]
+    [TestCase("v:CE","unknown:CE")]
+    [TestCase("v:CE","v:Other")]
+    [TestCase("Zoë &amp; 李","<s:Value>nested</s:Value>")]
+    [TestCase("<v:Role","extra<v:Role")]
     public void Choice_rejects_unknown_qnames_and_unsupported_content(string oldValue, string replacement)
     {
         string input = Header.Replace(oldValue, replacement, StringComparison.Ordinal);
-        Assert.NotEqual(Header, input, StringComparer.Ordinal);
-        Assert.Throws<XmlException>(() => XmlSerializer.Deserialize<WsseSecurityHeader>(input, Reflection));
-        Assert.Throws<XmlException>(() => XmlSerializer.Deserialize<WsseSecurityHeader>(input, CarequalityXmlContext.Default));
+        Assert.That(input, Is.Not.EqualTo(Header));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => XmlSerializer.Deserialize<WsseSecurityHeader>(input, Reflection));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => XmlSerializer.Deserialize<WsseSecurityHeader>(input, CarequalityXmlContext.Default));
     }
 
-    [Fact]
+    [Test]
     public async Task Known_security_header_survives_public_soap_dispatch()
     {
         using IWebHost host = new WebHostBuilder()
@@ -187,65 +186,65 @@ public sealed class XuaValueTests
             content.Headers.ContentType.Parameters.Add(new NameValueHeaderValue("action", "\"urn:example:xua:read\""));
             using var reply = await client.PostAsync(endpoint, content);
             string xml = await reply.Content.ReadAsStringAsync();
-            Assert.True(reply.IsSuccessStatusCode, mode + " " + xml);
+            reply.IsSuccessStatusCode.ShouldBeTrue(mode + " " + xml);
             XElement root = XElement.Parse(xml);
-            Assert.Equal(env + "Envelope", root.Name);
-            Inspect(Assert.Single(root.Element(env + "Header").Elements(Wsse + "Security")));
-            Assert.Equal(Hl7 + "PRPA_IN201305UV02", Assert.Single(root.Element(env + "Body").Elements()).Name);
+            root.Name.ShouldBe(env + "Envelope");
+            Inspect(root.Element(env + "Header").Elements(Wsse + "Security").ShouldHaveSingleItem());
+            root.Element(env + "Body").Elements().ShouldHaveSingleItem().Name.ShouldBe(Hl7 + "PRPA_IN201305UV02");
         }
     }
 
     private static void Inspect(XElement header)
     {
-        Assert.Equal(Wsse + "Security", header.Name);
-        var assertion = Assert.Single(header.Elements(Saml + "Assertion"));
-        Assert.Equal("_synthetic_40", (string)assertion.Attribute("ID"));
-        Assert.Empty(assertion.Descendants(Saml + "Value"));
+        header.Name.ShouldBe(Wsse + "Security");
+        var assertion = header.Elements(Saml + "Assertion").ShouldHaveSingleItem();
+        ((string)assertion.Attribute("ID")).ShouldBe("_synthetic_40");
+        assertion.Descendants(Saml + "Value").ShouldBeEmpty();
         var statements = assertion.Elements(Saml + "AttributeStatement").ToArray();
-        Assert.Equal(2, statements.Length);
+        statements.Length.ShouldBe(2);
         var first = Attributes(statements[0], [Subject, Organization, Organization, Role]);
         var second = Attributes(statements[1], [Role, Purpose]);
-        Assert.Equal(2, first[0].Length);
+        first[0].Length.ShouldBe(2);
         Text(first[0][0], "Zoë & 李");
         Text(first[0][1], "46255001");
-        Text(Assert.Single(first[1]), "North <A>");
-        Text(Assert.Single(first[2]), "South");
-        foreach (var role in new[] { Assert.Single(first[3]), Assert.Single(second[0]) })
+        Text(first[1].ShouldHaveSingleItem(), "North <A>");
+        Text(first[2].ShouldHaveSingleItem(), "South");
+        foreach (var role in new[] { first[3].ShouldHaveSingleItem(), second[0].ShouldHaveSingleItem() })
             Code(role, "Role", "46255001", "2.16.840.1.113883.6.96", "SNOMED_CT", "Pharmacist");
-        Code(Assert.Single(second[1]), "PurposeOfUse", "12", "1.0.14265.1", "ISO 14265", "Law Enforcement");
+        Code(second[1].ShouldHaveSingleItem(), "PurposeOfUse", "12", "1.0.14265.1", "ISO 14265", "Law Enforcement");
 
         static XElement[][] Attributes(XElement statement, string[] names)
         {
             var attributes = statement.Elements().ToArray();
-            Assert.All(attributes, e => Assert.Equal(Saml + "Attribute", e.Name));
-            Assert.Equal(names, attributes.Select(e => (string)e.Attribute("Name")), StringComparer.Ordinal);
+            attributes.ShouldAllMatch(e => e.Name.ShouldBe(Saml + "Attribute"));
+            NUnit.Framework.Assert.That(attributes.Select(e => (string)e.Attribute("Name")), Is.EqualTo(names).Using((IEqualityComparer<string>)StringComparer.Ordinal));
             return attributes.Select(a =>
             {
                 var values = a.Elements().ToArray();
-                Assert.All(values, e => Assert.Equal(Saml + "AttributeValue", e.Name));
+                values.ShouldAllMatch(e => e.Name.ShouldBe(Saml + "AttributeValue"));
                 return values;
             }).ToArray();
         }
 
         static void Text(XElement element, string text)
         {
-            Assert.Empty(element.Elements());
-            Assert.Equal(text, element.Value);
+            element.Elements().ShouldBeEmpty();
+            element.Value.ShouldBe(text);
         }
 
         static void Code(XElement value, string name, string code, string system, string label, string display)
         {
-            var element = Assert.Single(value.Elements());
-            Assert.True(string.IsNullOrWhiteSpace(value.Value));
-            Assert.Equal(Hl7 + name, element.Name);
-            Assert.Equal((code, system, label, display), ((string)element.Attribute("code"),
+            var element = value.Elements().ShouldHaveSingleItem();
+            string.IsNullOrWhiteSpace(value.Value).ShouldBeTrue();
+            element.Name.ShouldBe(Hl7 + name);
+            (((string)element.Attribute("code"),
                 (string)element.Attribute("codeSystem"), (string)element.Attribute("codeSystemName"),
-                (string)element.Attribute("displayName")));
-            var type = Assert.IsType<XAttribute>(element.Attribute(Xsi + "type")).Value;
+                (string)element.Attribute("displayName"))).ShouldBe((code, system, label, display));
+            var type = element.Attribute(Xsi + "type").ShouldBeOfType<XAttribute>().Value;
             int i = type.IndexOf(':');
             XNamespace resolved = i < 0 ? element.GetDefaultNamespace() : element.GetNamespaceOfPrefix(type[..i]);
-            Assert.Equal(Hl7, resolved);
-            Assert.Equal("CE", type[(i + 1)..]);
+            resolved.ShouldBe(Hl7);
+            type[(i + 1)..].ShouldBe("CE");
         }
     }
 }

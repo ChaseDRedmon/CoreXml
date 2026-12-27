@@ -1,9 +1,9 @@
 using System.Globalization;
 using CoreXml.Serialization;
-using Xunit;
 using NativeXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;
 using NativeXmlElement = System.Xml.Serialization.XmlElementAttribute;
 using NativeXmlRoot = System.Xml.Serialization.XmlRootAttribute;
+using Shouldly;
 
 namespace CoreXml.Integration.Tests;
 
@@ -200,46 +200,46 @@ internal static class IntegrationFixtures
 
     public static void AssertInvoiceEqual(InvoiceDocument expected, InvoiceDocument? actual)
     {
-        Assert.NotNull(actual);
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.Version, actual.Version);
-        Assert.Equal(expected.CorrelationId, actual.CorrelationId);
-        Assert.Equal(expected.Status, actual.Status);
-        Assert.Equal(expected.IssuedAt, actual.IssuedAt);
-        Assert.Equal(expected.DueDate, actual.DueDate);
-        Assert.Equal(expected.CutoffTime, actual.CutoffTime);
-        Assert.Equal(expected.ProcessingWindow, actual.ProcessingWindow);
-        Assert.Equal(expected.CustomerName, actual.CustomerName);
-        Assert.Equal(expected.Notes, actual.Notes);
-        Assert.Equal(expected.DiscountRate, actual.DiscountRate);
-        Assert.Equal(expected.TotalAmount, actual.TotalAmount);
-        Assert.Equal(expected.Expedited, actual.Expedited);
-        Assert.Equal(expected.Checksum, actual.Checksum);
+        actual.ShouldNotBeNull();
+        actual.Id.ShouldBe(expected.Id);
+        actual.Version.ShouldBe(expected.Version);
+        actual.CorrelationId.ShouldBe(expected.CorrelationId);
+        actual.Status.ShouldBe(expected.Status);
+        actual.IssuedAt.ShouldBe(expected.IssuedAt);
+        actual.DueDate.ShouldBe(expected.DueDate);
+        actual.CutoffTime.ShouldBe(expected.CutoffTime);
+        actual.ProcessingWindow.ShouldBe(expected.ProcessingWindow);
+        actual.CustomerName.ShouldBe(expected.CustomerName);
+        actual.Notes.ShouldBe(expected.Notes);
+        actual.DiscountRate.ShouldBe(expected.DiscountRate);
+        actual.TotalAmount.ShouldBe(expected.TotalAmount);
+        actual.Expedited.ShouldBe(expected.Expedited);
+        actual.Checksum.ShouldBe(expected.Checksum);
 
-        Assert.NotNull(actual.BillingAddress);
-        Assert.Equal(expected.BillingAddress.Street, actual.BillingAddress.Street);
-        Assert.Equal(expected.BillingAddress.City, actual.BillingAddress.City);
-        Assert.Equal(expected.BillingAddress.CountryCode, actual.BillingAddress.CountryCode);
+        actual.BillingAddress.ShouldNotBeNull();
+        actual.BillingAddress.Street.ShouldBe(expected.BillingAddress.Street);
+        actual.BillingAddress.City.ShouldBe(expected.BillingAddress.City);
+        actual.BillingAddress.CountryCode.ShouldBe(expected.BillingAddress.CountryCode);
 
-        Assert.Equal(expected.Tags, actual.Tags);
-        Assert.Equal(expected.Metadata.Count, actual.Metadata.Count);
+        actual.Tags.ShouldBe(expected.Tags);
+        actual.Metadata.Count.ShouldBe(expected.Metadata.Count);
         foreach (KeyValuePair<string, string> kv in expected.Metadata)
         {
-            Assert.True(actual.Metadata.TryGetValue(kv.Key, out string? actualValue));
-            Assert.Equal(kv.Value, actualValue);
+            actual.Metadata.TryGetValue(kv.Key, out string? actualValue).ShouldBeTrue();
+            actualValue.ShouldBe(kv.Value);
         }
 
-        Assert.Equal(expected.Lines.Count, actual.Lines.Count);
+        actual.Lines.Count.ShouldBe(expected.Lines.Count);
         for (int i = 0; i < expected.Lines.Count; i++)
         {
             InvoiceLine el = expected.Lines[i];
             InvoiceLine al = actual.Lines[i];
-            Assert.Equal(el.LineNumber, al.LineNumber);
-            Assert.Equal(el.Sku, al.Sku);
-            Assert.Equal(el.Description, al.Description);
-            Assert.Equal(el.Quantity, al.Quantity);
-            Assert.Equal(el.UnitPrice, al.UnitPrice);
-            Assert.Equal(el.TaxExempt, al.TaxExempt);
+            al.LineNumber.ShouldBe(el.LineNumber);
+            al.Sku.ShouldBe(el.Sku);
+            al.Description.ShouldBe(el.Description);
+            al.Quantity.ShouldBe(el.Quantity);
+            al.UnitPrice.ShouldBe(el.UnitPrice);
+            al.TaxExempt.ShouldBe(el.TaxExempt);
         }
     }
 }

@@ -3,7 +3,6 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using CoreXml.CoreWCF;
 using CoreXml.Cryptography;
 using CoreXml.Internal;
 using System.Xml;
@@ -242,7 +241,7 @@ public static class WsTrustSerializer
                             Version = ns.SequenceEqual(WsTrust14NamespaceUtf8)
                                 ? WsTrustVersion.WsTrust14
                                 : WsTrustVersion.WsTrust13,
-                            Context = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Context"u8, out ReadOnlySpan<byte> ctx)
+                            Context = tag.TryGetAttributeValue([], "Context"u8, out ReadOnlySpan<byte> ctx)
                                 ? Encoding.UTF8.GetString(ctx)
                                 : null,
                         };
@@ -335,7 +334,7 @@ public static class WsTrustSerializer
                             else if (local.SequenceEqual("Claims"u8))
                             {
                                 slot2 = RstSlot.Claims;
-                                if (tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Dialect"u8, out ReadOnlySpan<byte> dialect))
+                                if (tag.TryGetAttributeValue([], "Dialect"u8, out ReadOnlySpan<byte> dialect))
                                     result!.ClaimsDialect = Encoding.UTF8.GetString(dialect);
                             }
                         }
@@ -400,7 +399,7 @@ public static class WsTrustSerializer
                         }
                         else if (slot2 == RstSlot.Claims && local.SequenceEqual("ClaimType"u8))
                         {
-                            if (!tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Uri"u8, out ReadOnlySpan<byte> uriUtf8) ||
+                            if (!tag.TryGetAttributeValue([], "Uri"u8, out ReadOnlySpan<byte> uriUtf8) ||
                                 XmlWhitespace.IsAllXmlWhitespace(uriUtf8))
                             {
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_WST_INVALID_CLAIM");
@@ -408,7 +407,7 @@ public static class WsTrustSerializer
                             string uri = Encoding.UTF8.GetString(uriUtf8);
                             if (string.IsNullOrWhiteSpace(uri))
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_WST_INVALID_CLAIM");
-                            bool isOptional = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Optional"u8, out ReadOnlySpan<byte> optUtf8) &&
+                            bool isOptional = tag.TryGetAttributeValue([], "Optional"u8, out ReadOnlySpan<byte> optUtf8) &&
                                 Ascii.EqualsIgnoreCase(optUtf8, "true"u8);
                             result!.Claims.Add(new WsTrustClaimType(uri, isOptional));
                         }
@@ -485,14 +484,14 @@ public static class WsTrustSerializer
                         if (slot2 == RstSlot.ActAs && actAsChildStart >= 0)
                         {
                             int actAsChildEnd = checked((int)reader.BytesConsumed);
-                            result!.ActAsRawXmlUtf8 = utf8Xml.Slice(actAsChildStart, actAsChildEnd - actAsChildStart).ToArray();
+                            result!.ActAsRawXmlUtf8 = utf8Xml[actAsChildStart..actAsChildEnd].ToArray();
                             actAsChildStart = -1;
                         }
                         else if (slot2 == RstSlot.UseKey && useKeyChildStart >= 0 && !useKeyDone)
                         {
                             int useKeyChildEnd = checked((int)reader.BytesConsumed);
                             ReadOnlySpan<byte> rawSlice = BuildSliceWithInheritedNamespaces(
-                                utf8Xml.Slice(useKeyChildStart, useKeyChildEnd - useKeyChildStart),
+                                utf8Xml[useKeyChildStart..useKeyChildEnd],
                                 useKeyChildNameEnd - useKeyChildStart,
                                 ancestorNs,
                                 useKeyBindingCount,
@@ -526,7 +525,7 @@ public static class WsTrustSerializer
                             {
                                 int eprEnd = checked((int)reader.BytesConsumed);
                                 ReadOnlySpan<byte> eprSlice = BuildSliceWithInheritedNamespaces(
-                                    utf8Xml.Slice(eprStart, eprEnd - eprStart),
+                                    utf8Xml[eprStart..eprEnd],
                                     eprNameEnd - eprStart,
                                     ancestorNs,
                                     eprBindingCount,
@@ -774,7 +773,7 @@ public static class WsTrustSerializer
         if (assertionCount != 1 || assertionStart < 0 || assertionEnd <= assertionStart)
             throw SecurityFailures.Create(XmlSecurityFailureKind.TargetNotFound, "CXML_WST_ISSUED_ASSERTION_NOT_FOUND");
 
-        return rstrOrRstrcUtf8.Slice(assertionStart, assertionEnd - assertionStart).ToArray();
+        return rstrOrRstrcUtf8[assertionStart..assertionEnd].ToArray();
     }
 
     private static void WriteBase64Text(Utf8XmlWriter writer, ReadOnlySpan<byte> derBytes)
@@ -1014,7 +1013,7 @@ public static class WsTrustSerializer
                                 Version = ns.SequenceEqual(WsTrust14NamespaceUtf8)
                                     ? WsTrustVersion.WsTrust14
                                     : WsTrustVersion.WsTrust13,
-                                Context = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Context"u8, out ReadOnlySpan<byte> ctx)
+                                Context = tag.TryGetAttributeValue([], "Context"u8, out ReadOnlySpan<byte> ctx)
                                     ? Encoding.UTF8.GetString(ctx)
                                     : null,
                             };
@@ -1226,7 +1225,7 @@ public static class WsTrustSerializer
                                 if (seenTokenRefValue)
                                     throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_WST_DUPLICATE_TOKEN_REFERENCE");
                                 seenTokenRefValue = true;
-                                if (tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "URI"u8, out ReadOnlySpan<byte> uriUtf8) && !uriUtf8.IsEmpty)
+                                if (tag.TryGetAttributeValue([], "URI"u8, out ReadOnlySpan<byte> uriUtf8) && !uriUtf8.IsEmpty)
                                 {
                                     if (uriUtf8[0] == (byte)'#')
                                         uriUtf8 = uriUtf8[1..];
@@ -1283,7 +1282,7 @@ public static class WsTrustSerializer
                         if (depth == tokenDepth && childSlot == RstrSlot.RequestedSecurityToken && activeTokenStart >= 0)
                         {
                             int end = checked((int)reader.BytesConsumed);
-                            activeRstr.RequestedSecurityTokenUtf8 = utf8Xml.Slice(activeTokenStart, end - activeTokenStart).ToArray();
+                            activeRstr.RequestedSecurityTokenUtf8 = utf8Xml[activeTokenStart..end].ToArray();
                             hasTokenForActiveRstr = true;
                             activeTokenStart = -1;
                         }
@@ -1299,7 +1298,7 @@ public static class WsTrustSerializer
                             {
                                 int eprEnd = checked((int)reader.BytesConsumed);
                                 ReadOnlySpan<byte> eprSlice = BuildSliceWithInheritedNamespaces(
-                                    utf8Xml.Slice(eprStart, eprEnd - eprStart),
+                                    utf8Xml[eprStart..eprEnd],
                                     eprNameEnd - eprStart,
                                     ancestorNs,
                                     eprBindingCount,
@@ -1437,7 +1436,7 @@ public static class WsTrustSerializer
             if (tag.GetAttributeIsNamespaceDeclaration(i))
             {
                 ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
-                    ? ReadOnlySpan<byte>.Empty
+                    ? []
                     : tag.GetAttributeLocalNameUtf8(i);
                 ancestorNs.Add((depth, declPrefix.ToArray(), tag.GetAttributeValueUtf8(i).ToArray()));
             }
@@ -1504,7 +1503,7 @@ public static class WsTrustSerializer
         if (pickedCount == 0)
             return slice;
 
-        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min(pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
         StackBuffer128<byte> stackNameBufStorage = default;
         Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
         using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions

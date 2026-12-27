@@ -14,8 +14,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -135,16 +136,14 @@ internal sealed class ProtocolFaultBehavior : IServiceBehavior, IErrorHandler
     public bool HandleError(Exception error) => false;
 }
 
-public sealed class TargetedHeaderTests(ITestOutputHelper output)
+public sealed class TargetedHeaderTests
 {
     private static readonly XNamespace App = TargetRoles.Ns;
     private static readonly XNamespace Wsa = TargetRoles.Addressing;
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public async Task Live_service_compares_header_targeting_faults_and_correlation(bool addressed, bool protocolFaults)
     {
         var observed = new HeaderObservations();
@@ -204,49 +203,48 @@ public sealed class TargetedHeaderTests(ITestOutputHelper output)
                 int before = Volatile.Read(ref observed.Invocations);
                 using HttpResponseMessage response = await client.SendAsync(request);
                 string wire = await response.Content.ReadAsStringAsync();
-                output.WriteLine($"{mode}/{label} {request.Content.Headers.ContentType} {request.Headers} {xml}");
-                output.WriteLine($"{(int)response.StatusCode} {response.Content.Headers.ContentType} {wire}");
-                Assert.Equal(expected.HasValue ? HttpStatusCode.OK : HttpStatusCode.InternalServerError, response.StatusCode);
-                Assert.Equal(before + (expected.HasValue ? 1 : 0), Volatile.Read(ref observed.Invocations));
+                TestContext.Out.WriteLine($"{mode}/{label} {request.Content.Headers.ContentType} {request.Headers} {xml}");
+                TestContext.Out.WriteLine($"{(int)response.StatusCode} {response.Content.Headers.ContentType} {wire}");
+                response.StatusCode.ShouldBe(expected.HasValue ? HttpStatusCode.OK : HttpStatusCode.InternalServerError);
+                Volatile.Read(ref observed.Invocations).ShouldBe(before + (expected.HasValue ? 1 : 0));
                 XElement root = XElement.Parse(wire);
-                Assert.Equal(env + "Envelope", root.Name);
+                root.Name.ShouldBe(env + "Envelope");
                 XElement head = root.Element(env + "Header");
                 XElement body = root.Element(env + "Body");
                 if (addressed)
                 {
                     string faultAction = string.Equals(label, "unknown-mandatory", StringComparison.Ordinal)
                         ? TargetRoles.Addressing + "/soap/fault" : TargetRoles.Dispatcher + "/fault";
-                    Assert.Equal(expected.HasValue ? TargetRoles.Reply : faultAction, head.Element(Wsa + "Action")?.Value);
-                    XElement relation = Assert.Single(head.Elements(Wsa + "RelatesTo"));
-                    Assert.Equal(id, relation.Value);
-                    Assert.Equal(TargetRoles.Addressing + "/reply",
-                        (string)relation.Attribute("RelationshipType") ?? TargetRoles.Addressing + "/reply");
-                    Assert.Equal(TargetRoles.Anonymous, head.Element(Wsa + "To")?.Value ?? TargetRoles.Anonymous);
+                    (head.Element(Wsa + "Action")?.Value).ShouldBe(expected.HasValue ? TargetRoles.Reply : faultAction);
+                    XElement relation = head.Elements(Wsa + "RelatesTo").ShouldHaveSingleItem();
+                    relation.Value.ShouldBe(id);
+                    ((string)relation.Attribute("RelationshipType") ?? TargetRoles.Addressing + "/reply").ShouldBe(TargetRoles.Addressing + "/reply");
+                    (head.Element(Wsa + "To")?.Value ?? TargetRoles.Anonymous).ShouldBe(TargetRoles.Anonymous);
                 }
-                else Assert.DoesNotContain(root.Descendants(), e => e.Name.Namespace == Wsa);
+                else root.Descendants().Any(e => e.Name.Namespace == Wsa).ShouldBeFalse();
 
                 if (expected.HasValue)
                 {
-                    Assert.Equal("round-trip", body.Element(App + "Receipt")?.Value);
-                    XElement selected = Assert.Single(head.Elements(App + "Route"));
-                    Assert.Equal(expected.Value, (int)selected.Element(App + "Code"));
+                    (body.Element(App + "Receipt")?.Value).ShouldBe("round-trip");
+                    XElement selected = head.Elements(App + "Route").ShouldHaveSingleItem();
+                    ((int)selected.Element(App + "Code")).ShouldBe(expected.Value);
                     CheckFlags(selected, env, addressed);
                     if (!stock)
                     {
-                        if (expected == -1) Assert.Empty(observed.Consumed);
-                        else Assert.Equal(TargetRoles.Actor, Assert.Single(observed.Consumed));
+                        if (expected == -1) observed.Consumed.ShouldBeEmpty();
+                        else observed.Consumed.ShouldHaveSingleItem().ShouldBe(TargetRoles.Actor);
                     }
                     if (addressed)
                     {
-                        Assert.Equal(TargetRoles.Call, observed.Action);
-                        Assert.Equal(endpoint.AbsoluteUri, observed.Destination);
-                        Assert.Equal(TargetRoles.Anonymous, observed.ReplyTo);
-                        Assert.Equal(id, observed.MessageId);
+                        observed.Action.ShouldBe(TargetRoles.Call);
+                        observed.Destination.ShouldBe(endpoint.AbsoluteUri);
+                        observed.ReplyTo.ShouldBe(TargetRoles.Anonymous);
+                        observed.MessageId.ShouldBe(id);
                     }
                     return;
                 }
 
-                XElement fault = Assert.Single(body.Elements(env + "Fault"));
+                XElement fault = body.Elements(env + "Fault").ShouldHaveSingleItem();
                 XElement code = addressed ? fault.Element(env + "Code").Element(env + "Value") : fault.Element("faultcode");
                 XName faultCode = Resolve(code, code.Value);
                 // A malformed declaration, a duplicate selected slot, and the unconfigured
@@ -254,25 +252,23 @@ public sealed class TargetedHeaderTests(ITestOutputHelper output)
                 if (!string.Equals(label, "unknown-mandatory", StringComparison.Ordinal))
                 {
                     XElement subcode = addressed ? fault.Element(env + "Code").Element(env + "Subcode").Element(env + "Value") : code;
-                    if (addressed) Assert.Equal(env + "Receiver", faultCode);
-                    Assert.Equal(XName.Get("InternalServiceFault", TargetRoles.Dispatcher), Resolve(subcode, subcode.Value));
+                    if (addressed) faultCode.ShouldBe(env + "Receiver");
+                    Resolve(subcode, subcode.Value).ShouldBe(XName.Get("InternalServiceFault", TargetRoles.Dispatcher));
                 }
                 else
                 {
-                    Assert.Equal(env + "MustUnderstand", faultCode);
+                    faultCode.ShouldBe(env + "MustUnderstand");
                     if (addressed)
                     {
-                        XElement note = Assert.Single(head.Elements(env + "NotUnderstood"));
-                        Assert.Equal(App + "Unrecognized", Resolve(note, (string)note.Attribute("qname")));
+                        XElement note = head.Elements(env + "NotUnderstood").ShouldHaveSingleItem();
+                        Resolve(note, (string)note.Attribute("qname")).ShouldBe(App + "Unrecognized");
                     }
                 }
             }
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Outgoing_request_carries_declaration_and_only_targeted_headers_are_consumed(bool soap12)
     {
         var contract = new ContractDescription("RouteProbe", TargetRoles.Ns) { ContractType = typeof(IGeneratedTarget) };
@@ -293,27 +289,25 @@ public sealed class TargetedHeaderTests(ITestOutputHelper output)
         XElement envelope = XElement.Parse(Encoding.UTF8.GetString(stream.ToArray()));
         XElement target = envelope.Element(env + "Header").Element(App + "Route");
         CheckFlags(target, env, soap12);
-        Assert.Equal(27, (int)target.Element(App + "Code"));
+        ((int)target.Element(App + "Code")).ShouldBe(27);
         var corrupt = new XElement(envelope);
         corrupt.Descendants(App + "Code").Single().Value = "NaN";
         using (var badReader = XmlDictionaryReader.CreateTextReader(Encoding.UTF8.GetBytes(corrupt.ToString()), XmlDictionaryReaderQuotas.Max))
         using (var bad = Message.CreateMessage(badReader, 65536, version))
         {
-            Assert.Throws<CommunicationException>(() => formatter.DeserializeRequest(bad, new object[1]));
-            Assert.DoesNotContain(bad.Headers.UnderstoodHeaders, h => string.Equals(h.Name, "Route", StringComparison.Ordinal));
+            ShouldlyTestExtensions.ShouldThrowExact<CommunicationException>(() => formatter.DeserializeRequest(bad, new object[1]));
+            bad.Headers.UnderstoodHeaders.Any(h => string.Equals(h.Name, "Route", StringComparison.Ordinal)).ShouldBeFalse();
         }
         target.SetAttributeValue(env + (soap12 ? "role" : "actor"), "urn:elsewhere");
         using var reader = XmlDictionaryReader.CreateTextReader(Encoding.UTF8.GetBytes(envelope.ToString()), XmlDictionaryReaderQuotas.Max);
         using var incoming = Message.CreateMessage(reader, 65536, version);
         object[] parameters = new object[1];
         formatter.DeserializeRequest(incoming, parameters);
-        Assert.Null(parameters[0]);
-        Assert.DoesNotContain(incoming.Headers.UnderstoodHeaders, h => string.Equals(h.Name, "Route", StringComparison.Ordinal));
+        parameters[0].ShouldBeNull();
+        incoming.Headers.UnderstoodHeaders.Any(h => string.Equals(h.Name, "Route", StringComparison.Ordinal)).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Default_target_prefers_ultimate_and_recognizes_next(bool soap12)
     {
         var part = new CoreXmlWcfSerializer.PartInfo("Route", typeof(string), 0, TargetRoles.Ns, TargetRoles.Ns);
@@ -322,22 +316,22 @@ public sealed class TargetedHeaderTests(ITestOutputHelper output)
         {
             MessageHeader.CreateHeader("Route", TargetRoles.Ns, "not ours", false, "urn:elsewhere"),
         };
-        Assert.Equal(-1, part.FindHeader(headers));
+        part.FindHeader(headers).ShouldBe(-1);
         headers.Add(MessageHeader.CreateHeader("Route", TargetRoles.Ns, "hop", true, version.Envelope.NextDestinationActorValue));
-        Assert.Equal(1, part.FindHeader(headers));
+        part.FindHeader(headers).ShouldBe(1);
         headers.Add(MessageHeader.CreateHeader("Route", TargetRoles.Ns, "final", true));
-        Assert.Equal(2, part.FindHeader(headers));
+        part.FindHeader(headers).ShouldBe(2);
         string ultimate = soap12 ? "http://www.w3.org/2003/05/soap-envelope/role/ultimateReceiver" : "";
         headers.Add(MessageHeader.CreateHeader("Route", TargetRoles.Ns, "again", true, ultimate));
-        Assert.Throws<MessageHeaderException>(() => part.FindHeader(headers));
+        ShouldlyTestExtensions.ShouldThrowExact<MessageHeaderException>(() => part.FindHeader(headers));
     }
 
     private static void CheckFlags(XElement route, XNamespace env, bool addressed)
     {
-        Assert.Equal(TargetRoles.Actor, (string)route.Attribute(env + (addressed ? "role" : "actor")));
-        Assert.Equal("1", (string)route.Attribute(env + "mustUnderstand"));
-        Assert.Equal(addressed ? "1" : null, (string)route.Attribute(env + "relay"));
-        Assert.Null(route.Attribute(env + (addressed ? "actor" : "role")));
+        ((string)route.Attribute(env + (addressed ? "role" : "actor"))).ShouldBe(TargetRoles.Actor);
+        ((string)route.Attribute(env + "mustUnderstand")).ShouldBe("1");
+        ((string)route.Attribute(env + "relay")).ShouldBe(addressed ? "1" : null);
+        route.Attribute(env + (addressed ? "actor" : "role")).ShouldBeNull();
     }
 
     private static XName Resolve(XElement context, string value)

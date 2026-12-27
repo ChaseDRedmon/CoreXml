@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
@@ -22,6 +23,8 @@ internal sealed class CollectionShape
     private static readonly MethodInfo s_buildImmutableArrayShape = typeof(CollectionShape).GetMethod(nameof(BuildImmutableArrayShape), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_buildListShape = typeof(CollectionShape).GetMethod(nameof(BuildListShape), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_buildObjectModelCollectionShape = typeof(CollectionShape).GetMethod(nameof(BuildObjectModelCollectionShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildReadOnlyCollectionShape = typeof(CollectionShape).GetMethod(nameof(BuildReadOnlyCollectionShape), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_buildFrozenSetShape = typeof(CollectionShape).GetMethod(nameof(BuildFrozenSetShape), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_buildHashSetShape = typeof(CollectionShape).GetMethod(nameof(BuildHashSetShape), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_buildSortedSetShape = typeof(CollectionShape).GetMethod(nameof(BuildSortedSetShape), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_buildQueueShape = typeof(CollectionShape).GetMethod(nameof(BuildQueueShape), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -48,7 +51,7 @@ internal sealed class CollectionShape
     internal Func<object, object>? Complete { get; private init; }
     internal Func<object, IEnumerable<DictionaryEntry>>? DictionaryEntries { get; private init; }
     internal RawStringDictionaryWriter? TryWriteRawStringKeyedDictionary { get; private init; }
-    internal Action<XmlByteReader, object>? ReadRawStringKeyedDictionaryEntries { get; private init; }
+    internal Action<Utf8CoreXmlReader, object>? ReadRawStringKeyedDictionaryEntries { get; private init; }
     internal TypedStringDictionaryEntryReader? TryReadTypedStringDictionaryEntry { get; private init; }
 
     [RequiresUnreferencedCode("Collection shape inspection reflects over collection constructors, methods, and interfaces.")]
@@ -76,7 +79,7 @@ internal sealed class CollectionShape
                 return InvokeGenericShapeBuilder(s_buildArrayShape, itemType);
 
             var listType = typeof(List<>).MakeGenericType(itemType);
-            var toArray = MethodInvoker.Create(listType.GetMethod(nameof(List<int>.ToArray))!);
+            var toArray = MethodInvoker.Create(listType.GetMethod(nameof(List<>.ToArray))!);
             return new()
             {
                 ItemType = itemType,
@@ -130,7 +133,7 @@ internal sealed class CollectionShape
             Type builderType = (sorted ? typeof(SortedDictionary<,>) : typeof(Dictionary<,>)).MakeGenericType(args);
             TryBindFastStringDictionaryHelpers(args[0], args[1], builderType,
                 out RawStringDictionaryWriter? rawWriter,
-                out Action<XmlByteReader, object>? rawReader,
+                out Action<Utf8CoreXmlReader, object>? rawReader,
                 out TypedStringDictionaryEntryReader? typedEntryReader);
             return new()
             {
@@ -145,12 +148,96 @@ internal sealed class CollectionShape
                 TryReadTypedStringDictionaryEntry = typedEntryReader,
             };
         }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(FrozenSet<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            if (RuntimeFeature.IsDynamicCodeSupported)
+                return InvokeGenericShapeBuilder(s_buildFrozenSetShape, itemType);
+
+            var factory = typeof(FrozenSet).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .Single(m => m.DeclaringType == typeof(FrozenSet) &&
+                    string.Equals(m.Name, nameof(FrozenSet.ToFrozenSet), StringComparison.Ordinal) &&
+                    m.IsGenericMethodDefinition && m.GetGenericArguments() is [var parameter] &&
+                    m.GetParameters() is [var items, var comparer] &&
+                    items.ParameterType == typeof(IEnumerable<>).MakeGenericType(parameter) &&
+                    comparer.ParameterType == typeof(IEqualityComparer<>).MakeGenericType(parameter) &&
+                    m.ReturnType == typeof(FrozenSet<>).MakeGenericType(parameter));
+            var invoker = MethodInvoker.Create(factory.MakeGenericMethod(itemType));
+            object emptyInstance = type.GetProperty(nameof(FrozenSet<>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+            return new()
+            {
+                ItemType = itemType,
+                Create = Factory(typeof(List<>).MakeGenericType(itemType)),
+                Complete = target => ((ICollection)target).Count == 0 ? emptyInstance : invoker.Invoke(null, target, null)!
+            };
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(FrozenDictionary<,>))
+        {
+            var args = type.GetGenericArguments();
+            if (!IsSupportedDictionaryKey(args[0])) throw new NotSupportedException("XML dictionary keys must be strings.");
+            Type builderType = typeof(Dictionary<,>).MakeGenericType(args);
+            Func<object> dictFactory;
+            Func<object, object> complete;
+            if (RuntimeFeature.IsDynamicCodeSupported)
+            {
+                dictFactory = CreateFastDictionaryFactory(args[0], args[1]);
+                complete = CreateFastFrozenDictionaryCompleter(args[0], args[1]);
+            }
+            else
+            {
+                var factory = typeof(FrozenDictionary).GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .Single(m => m.DeclaringType == typeof(FrozenDictionary) &&
+                        string.Equals(m.Name, nameof(FrozenDictionary.ToFrozenDictionary), StringComparison.Ordinal) &&
+                        m.IsGenericMethodDefinition && m.GetGenericArguments() is [var key, var value] &&
+                        m.GetParameters() is [var items, var comparer] &&
+                        items.ParameterType == typeof(IEnumerable<>).MakeGenericType(typeof(KeyValuePair<,>).MakeGenericType(key, value)) &&
+                        comparer.ParameterType == typeof(IEqualityComparer<>).MakeGenericType(key) &&
+                        m.ReturnType == typeof(FrozenDictionary<,>).MakeGenericType(key, value));
+                var invoker = MethodInvoker.Create(factory.MakeGenericMethod(args));
+                object emptyInstance = type.GetProperty(nameof(FrozenDictionary<,>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+                dictFactory = Factory(builderType);
+                complete = target => ((ICollection)target).Count == 0 ? emptyInstance : invoker.Invoke(null, target, null)!;
+            }
+            TryBindFastStringDictionaryHelpers(args[0], args[1], builderType,
+                out RawStringDictionaryWriter? rawWriter,
+                out Action<Utf8CoreXmlReader, object>? rawReader,
+                out TypedStringDictionaryEntryReader? typedEntryReader);
+            return new()
+            {
+                KeyType = args[0],
+                ItemType = args[1],
+                IsDictionary = true,
+                Create = dictFactory,
+                Complete = complete,
+                DictionaryEntries = CreateDictionaryEnumerator(args[0], args[1]),
+                TryWriteRawStringKeyedDictionary = rawWriter,
+                ReadRawStringKeyedDictionaryEntries = rawReader,
+                TryReadTypedStringDictionaryEntry = typedEntryReader,
+            };
+        }
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>))
+        {
+            var itemType = type.GetGenericArguments()[0];
+            if (RuntimeFeature.IsDynamicCodeSupported)
+                return InvokeGenericShapeBuilder(s_buildReadOnlyCollectionShape, itemType);
+
+            var listType = typeof(List<>).MakeGenericType(itemType);
+            var ctor = type.GetConstructor([typeof(IList<>).MakeGenericType(itemType)])!;
+            var ctorInvoker = ConstructorInvoker.Create(ctor);
+            object emptyInstance = type.GetProperty(nameof(System.Collections.ObjectModel.ReadOnlyCollection<>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+            return new()
+            {
+                ItemType = itemType,
+                Create = Factory(listType),
+                Complete = target => ((ICollection)target).Count == 0 ? emptyInstance : ctorInvoker.Invoke(target)!
+            };
+        }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LinkedList<>))
         {
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildLinkedListShape, itemType);
-            var add = MethodInvoker.Create(type.GetMethod(nameof(LinkedList<int>.AddLast), [itemType])!);
+            var add = MethodInvoker.Create(type.GetMethod(nameof(LinkedList<>.AddLast), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => add.Invoke(target, item) };
         }
         var interfaces = type.GetInterfaces().Prepend(type).ToArray();
@@ -171,7 +258,7 @@ internal sealed class CollectionShape
                 : Factory(concrete);
             TryBindFastStringDictionaryHelpers(args[0], args[1], concrete,
                 out RawStringDictionaryWriter? rawWriter,
-                out Action<XmlByteReader, object>? rawReader,
+                out Action<Utf8CoreXmlReader, object>? rawReader,
                 out TypedStringDictionaryEntryReader? typedEntryReader);
             return new()
             {
@@ -208,7 +295,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildQueueShape, itemType);
-            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(Queue<int>.Enqueue), [itemType])!);
+            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(Queue<>.Enqueue), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Stack<>))
@@ -216,7 +303,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildStackShape, itemType);
-            var push = MethodInvoker.Create(type.GetMethod(nameof(Stack<int>.Push), [itemType])!);
+            var push = MethodInvoker.Create(type.GetMethod(nameof(Stack<>.Push), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => push.Invoke(target, item) };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ConcurrentQueue<>))
@@ -224,7 +311,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildConcurrentQueueShape, itemType);
-            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentQueue<int>.Enqueue), [itemType])!);
+            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentQueue<>.Enqueue), [itemType])!);
             return new() { ItemType = itemType, IsConcurrentQueue = true, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ConcurrentStack<>))
@@ -232,7 +319,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildConcurrentStackShape, itemType);
-            var push = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentStack<int>.Push), [itemType])!);
+            var push = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentStack<>.Push), [itemType])!);
             return new() { ItemType = itemType, IsConcurrentStack = true, Create = Factory(type), Add = (target, item) => push.Invoke(target, item) };
         }
         var enumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
@@ -304,6 +391,32 @@ internal sealed class CollectionShape
         Add = static (builder, item) => ((System.Collections.ObjectModel.Collection<TItem>)builder).Add((TItem)item!),
     };
 
+    private static CollectionShape BuildReadOnlyCollectionShape<TItem>() => new()
+    {
+        ItemType = typeof(TItem),
+        Create = static () => new List<TItem>(),
+        Add = static (builder, item) => ((List<TItem>)builder).Add((TItem)item!),
+        Complete = static builder =>
+        {
+            var list = (List<TItem>)builder;
+            return list.Count == 0
+                ? System.Collections.ObjectModel.ReadOnlyCollection<TItem>.Empty
+                : new System.Collections.ObjectModel.ReadOnlyCollection<TItem>(list);
+        },
+    };
+
+    private static CollectionShape BuildFrozenSetShape<TItem>() => new()
+    {
+        ItemType = typeof(TItem),
+        Create = static () => new List<TItem>(),
+        Add = static (builder, item) => ((List<TItem>)builder).Add((TItem)item!),
+        Complete = static builder =>
+        {
+            var list = (List<TItem>)builder;
+            return list.Count == 0 ? FrozenSet<TItem>.Empty : FrozenSet.ToFrozenSet(list);
+        },
+    };
+
     private static CollectionShape BuildHashSetShape<TItem>() => new()
     {
         ItemType = typeof(TItem),
@@ -366,6 +479,20 @@ internal sealed class CollectionShape
     private static object CreateDictionaryInstance<TKey, TValue>() where TKey : notnull =>
         new Dictionary<TKey, TValue>();
 
+    [RequiresDynamicCode("Binds closed FrozenDictionary<TKey, TValue> completer.")]
+    private static Func<object, object> CreateFastFrozenDictionaryCompleter(Type keyType, Type valueType) =>
+        typeof(CollectionShape)
+            .GetMethod(nameof(CompleteFrozenDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(keyType, valueType)
+            .CreateDelegate<Func<object, object>>();
+
+    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Bound directly as Func<object, object> completion delegate.")]
+    private static object CompleteFrozenDictionary<TKey, TValue>(object builder) where TKey : notnull
+    {
+        var dict = (Dictionary<TKey, TValue>)builder;
+        return dict.Count == 0 ? FrozenDictionary<TKey, TValue>.Empty : FrozenDictionary.ToFrozenDictionary(dict);
+    }
+
     [RequiresDynamicCode("Binds closed string-keyed scalar dictionary read/write helpers.")]
     [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "TValue is verified as a value type before closing struct-constrained generic dictionary helpers, and guarded by RuntimeFeature.IsDynamicCodeSupported.")]
     private static void TryBindFastStringDictionaryHelpers(
@@ -373,7 +500,7 @@ internal sealed class CollectionShape
         Type valueType,
         Type builderConcreteType,
         out RawStringDictionaryWriter? rawWriter,
-        out Action<XmlByteReader, object>? rawReader,
+        out Action<Utf8CoreXmlReader, object>? rawReader,
         out TypedStringDictionaryEntryReader? typedEntryReader)
     {
         rawWriter = null;
@@ -427,7 +554,7 @@ internal sealed class CollectionShape
                 rawReader = typeof(CollectionShape)
                     .GetMethod(nameof(ReadRawStringNullableStructDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
-                    .CreateDelegate<Action<XmlByteReader, object>>();
+                    .CreateDelegate<Action<Utf8CoreXmlReader, object>>();
                 typedEntryReader = typeof(CollectionShape)
                     .GetMethod(nameof(TryReadTypedStringNullableStructEntry), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
@@ -445,7 +572,7 @@ internal sealed class CollectionShape
                 rawReader = typeof(CollectionShape)
                     .GetMethod(nameof(ReadRawStringStructDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
-                    .CreateDelegate<Action<XmlByteReader, object>>();
+                    .CreateDelegate<Action<Utf8CoreXmlReader, object>>();
                 typedEntryReader = typeof(CollectionShape)
                     .GetMethod(nameof(TryReadTypedStringStructEntry), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
@@ -456,9 +583,7 @@ internal sealed class CollectionShape
 
     private static void WriteRawKeyPrefix(ref FastUtf8Buffer sb, string key)
     {
-#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
         ArgumentNullException.ThrowIfNull(key);
-#pragma warning restore MA0015
         sb.Write("<Entry key=\""u8);
         if (key.Length != 0)
             FastXmlEscape.WriteValidatedAttribute(ref sb, key);
@@ -467,15 +592,32 @@ internal sealed class CollectionShape
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool IsKnownGenuineBclGenericDictionary(Type runtimeType)
     {
-        if (!runtimeType.IsGenericType)
+        if (runtimeType.IsGenericType)
+        {
+            Type def = runtimeType.GetGenericTypeDefinition();
+            if (def == typeof(Dictionary<,>) ||
+                def == typeof(SortedDictionary<,>) ||
+                def == typeof(SortedList<,>) ||
+                def == typeof(ConcurrentDictionary<,>) ||
+                def == typeof(ImmutableDictionary<,>) ||
+                def == typeof(ImmutableSortedDictionary<,>))
+            {
+                return true;
+            }
+        }
+        return IsGenuineBclFrozenDictionary(runtimeType);
+    }
+
+    private static bool IsGenuineBclFrozenDictionary(Type runtimeType)
+    {
+        if (runtimeType.Assembly != typeof(FrozenDictionary<,>).Assembly)
             return false;
-        Type def = runtimeType.GetGenericTypeDefinition();
-        return def == typeof(Dictionary<,>) ||
-               def == typeof(SortedDictionary<,>) ||
-               def == typeof(SortedList<,>) ||
-               def == typeof(ConcurrentDictionary<,>) ||
-               def == typeof(ImmutableDictionary<,>) ||
-               def == typeof(ImmutableSortedDictionary<,>);
+        for (Type? cur = runtimeType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType && cur.GetGenericTypeDefinition() == typeof(FrozenDictionary<,>))
+                return true;
+        }
+        return false;
     }
 
     private static bool WriteRawStringStringDictionary(CoreUtf8XmlWriter writer, object value, out bool wroteChild)
@@ -492,6 +634,21 @@ internal sealed class CollectionShape
             {
                 if (exact.Count == 0) return true;
                 foreach (KeyValuePair<string, string?> kvp in exact)
+                {
+                    WriteRawKeyPrefix(ref sb, kvp.Key);
+                    WriteRawStringValueClose(ref sb, kvp.Value);
+                    wroteChild = true;
+                    if (sb.Length >= 16384)
+                    {
+                        writer.CommitRawValidatedChildContent(sb.WrittenSpan);
+                        sb.Length = 0;
+                    }
+                }
+            }
+            else if (value is FrozenDictionary<string, string?> frozen)
+            {
+                if (frozen.Count == 0) return true;
+                foreach (KeyValuePair<string, string?> kvp in frozen)
                 {
                     WriteRawKeyPrefix(ref sb, kvp.Key);
                     WriteRawStringValueClose(ref sb, kvp.Value);
@@ -568,6 +725,20 @@ internal sealed class CollectionShape
                     }
                 }
             }
+            else if (value is FrozenDictionary<string, byte[]?> frozen)
+            {
+                if (frozen.Count == 0) return true;
+                foreach (KeyValuePair<string, byte[]?> kvp in frozen)
+                {
+                    WriteRawByteArrayEntry(ref sb, kvp.Key, kvp.Value);
+                    wroteChild = true;
+                    if (sb.Length >= 16384)
+                    {
+                        writer.CommitRawValidatedChildContent(sb.WrittenSpan);
+                        sb.Length = 0;
+                    }
+                }
+            }
             else
             {
                 foreach (KeyValuePair<string, byte[]?> kvp in (IEnumerable<KeyValuePair<string, byte[]?>>)value)
@@ -633,6 +804,21 @@ internal sealed class CollectionShape
                     }
                 }
             }
+            else if (value is FrozenDictionary<string, TValue> frozen)
+            {
+                if (frozen.Count == 0) return true;
+                foreach (KeyValuePair<string, TValue> kvp in frozen)
+                {
+                    WriteRawKeyPrefix(ref sb, kvp.Key);
+                    WriteRawStructValueClose(ref sb, kvp.Value);
+                    wroteChild = true;
+                    if (sb.Length >= 16384)
+                    {
+                        writer.CommitRawValidatedChildContent(sb.WrittenSpan);
+                        sb.Length = 0;
+                    }
+                }
+            }
             else
             {
                 foreach (KeyValuePair<string, TValue> kvp in (IEnumerable<KeyValuePair<string, TValue>>)value)
@@ -672,6 +858,24 @@ internal sealed class CollectionShape
             {
                 if (exact.Count == 0) return true;
                 foreach (KeyValuePair<string, TValue?> kvp in exact)
+                {
+                    WriteRawKeyPrefix(ref sb, kvp.Key);
+                    if (!kvp.Value.HasValue)
+                        sb.WriteBytes(s_nilValueCloseBytes);
+                    else
+                        WriteRawStructValueClose(ref sb, kvp.Value.Value);
+                    wroteChild = true;
+                    if (sb.Length >= 16384)
+                    {
+                        writer.CommitRawValidatedChildContent(sb.WrittenSpan);
+                        sb.Length = 0;
+                    }
+                }
+            }
+            else if (value is FrozenDictionary<string, TValue?> frozen)
+            {
+                if (frozen.Count == 0) return true;
+                foreach (KeyValuePair<string, TValue?> kvp in frozen)
                 {
                     WriteRawKeyPrefix(ref sb, kvp.Key);
                     if (!kvp.Value.HasValue)
@@ -738,7 +942,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringStringDictionary(XmlByteReader byteReader, object target)
+    private static void ReadRawStringStringDictionary(Utf8CoreXmlReader byteReader, object target)
     {
         var dict = (Dictionary<string, string?>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
@@ -763,7 +967,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringByteArrayDictionary(XmlByteReader byteReader, object target)
+    private static void ReadRawStringByteArrayDictionary(Utf8CoreXmlReader byteReader, object target)
     {
         var dict = (Dictionary<string, byte[]?>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
@@ -788,7 +992,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringStructDictionary<TValue>(XmlByteReader byteReader, object target)
+    private static void ReadRawStringStructDictionary<TValue>(Utf8CoreXmlReader byteReader, object target)
         where TValue : struct
     {
         var dict = (Dictionary<string, TValue>)target;
@@ -803,7 +1007,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringNullableStructDictionary<TValue>(XmlByteReader byteReader, object target)
+    private static void ReadRawStringNullableStructDictionary<TValue>(Utf8CoreXmlReader byteReader, object target)
         where TValue : struct
     {
         var dict = (Dictionary<string, TValue?>)target;
@@ -869,7 +1073,7 @@ internal sealed class CollectionShape
             }
             XmlSerializer.ValidateScalarElementAttributes(reader, options);
         }
-        else if (reader is XmlByteReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastVal))
+        else if (reader is Utf8CoreXmlReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastVal))
         {
             XmlSerializer.ThrowIfReaderFailed(reader);
             CompleteDictionaryEntry(reader);
@@ -1075,7 +1279,7 @@ internal sealed class CollectionShape
     [RequiresUnreferencedCode("Set collection inspection reflects over Add and parameterless constructor.")]
     private static CollectionShape SetShape(Type concrete, Type itemType)
     {
-        var add = concrete.GetMethod(nameof(HashSet<int>.Add), new[] { itemType })!;
+        var add = concrete.GetMethod(nameof(HashSet<>.Add), [itemType])!;
         var invoker = MethodInvoker.Create(add);
         return new() { ItemType = itemType, Create = Factory(concrete), Add = (target, item) => invoker.Invoke(target, item) };
     }
@@ -1130,8 +1334,8 @@ internal sealed class CollectionShape
         var getEnumeratorInfo = enumerable.GetMethod(nameof(IEnumerable.GetEnumerator))!;
         var getEnumerator = MethodInvoker.Create(getEnumeratorInfo);
         var current = MethodInvoker.Create(getEnumeratorInfo.ReturnType.GetProperty(nameof(IEnumerator.Current))!.GetMethod!);
-        var getKey = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Key))!.GetMethod!);
-        var getValue = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Value))!.GetMethod!);
+        var getKey = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<,>.Key))!.GetMethod!);
+        var getValue = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<,>.Value))!.GetMethod!);
         return value => Enumerate(value, getEnumerator, current, getKey, getValue);
 
         static IEnumerable<DictionaryEntry> Enumerate(object value, MethodInvoker getEnumerator,

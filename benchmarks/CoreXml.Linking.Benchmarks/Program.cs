@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
-using CoreXml.Linking;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
 using BclXmlDocument = System.Xml.XmlDocument;

@@ -3,35 +3,36 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
 public sealed class As4SecurityNegativeTests
 {
-    [Fact]
+    [Test]
     public void PMode_Rejects_Algorithm_Downgrade()
     {
         // RSA-SHA256 is disallowed under EU eDelivery AS4 2.0.
-        Assert.Throws<As4Exception>(() => new As4PMode(
+        ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() => new As4PMode(
             "bad-downgrade",
             As4Mep.OneWayPush,
             As4SecurityProfile.EDelivery20,
             XmlSignatureAlgorithm.RsaSha256));
 
         // Permanently banned URI checks.
-        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2000/09/xmldsig#rsa-sha1"));
-        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmlenc#aes128-cbc"));
-        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmlenc#rsa-1_5"));
-        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/TR/1999/REC-xpath-19991116"));
-        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/TR/1999/REC-xslt-19991116"));
-        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2002/06/xmldsig-filter2"));
-        Assert.True(As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmldsig-more#md5"));
+        As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2000/09/xmldsig#rsa-sha1").ShouldBeTrue();
+        As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmlenc#aes128-cbc").ShouldBeTrue();
+        As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmlenc#rsa-1_5").ShouldBeTrue();
+        As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/TR/1999/REC-xpath-19991116").ShouldBeTrue();
+        As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/TR/1999/REC-xslt-19991116").ShouldBeTrue();
+        As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2002/06/xmldsig-filter2").ShouldBeTrue();
+        As4SecurityProfile.IsPermanentlyBannedUri("http://www.w3.org/2001/04/xmldsig-more#md5").ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Validator_Rejects_Unsigned_And_Unencrypted_Downgrades()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -65,7 +66,7 @@ public sealed class As4SecurityNegativeTests
         }))
         using (var ms = new MemoryStream(await unsignedMsg.ToWireBytesAsync()))
         {
-            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(ms, unsignedMsg.ContentTypeHeader, new As4ValidationOptions
                 {
                     PMode = strictMode,
@@ -73,7 +74,7 @@ public sealed class As4SecurityNegativeTests
                     RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
                     TimeProvider = clock,
                 }));
-            Assert.Equal(As4FailureKind.SecurityDowngrade, ex.FailureKind);
+            ex.FailureKind.ShouldBe(As4FailureKind.SecurityDowngrade);
         }
 
         // Signed but unencrypted -> rejected by strict P-Mode requiring encryption.
@@ -87,7 +88,7 @@ public sealed class As4SecurityNegativeTests
         }))
         using (var ms = new MemoryStream(await signedOnlyMsg.ToWireBytesAsync()))
         {
-            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(ms, signedOnlyMsg.ContentTypeHeader, new As4ValidationOptions
                 {
                     PMode = strictMode,
@@ -95,11 +96,11 @@ public sealed class As4SecurityNegativeTests
                     RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
                     TimeProvider = clock,
                 }));
-            Assert.Equal(As4FailureKind.SecurityDowngrade, ex.FailureKind);
+            ex.FailureKind.ShouldBe(As4FailureKind.SecurityDowngrade);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Validator_Rejects_Unreferenced_Extra_Attachment_And_Mutated_Digest_And_Replay()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -129,7 +130,7 @@ public sealed class As4SecurityNegativeTests
         byte[] withExtra = [.. wire[..closePos], .. extraPart, .. wire[closePos..]];
         using (var ms = new MemoryStream(withExtra))
         {
-            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
                 {
                     PMode = pMode,
@@ -137,7 +138,7 @@ public sealed class As4SecurityNegativeTests
                     RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
                     TimeProvider = clock,
                 }));
-            Assert.Equal(As4FailureKind.UnreferencedAttachment, ex.FailureKind);
+            ex.FailureKind.ShouldBe(As4FailureKind.UnreferencedAttachment);
         }
 
         // 2. Tampered attachment ciphertext MUST NOT poison replay cache!
@@ -146,7 +147,7 @@ public sealed class As4SecurityNegativeTests
         var replay = new BoundedAs4ReplayCache();
         using (var ms = new MemoryStream(tampered))
         {
-            await Assert.ThrowsAsync<As4Exception>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
                 {
                     PMode = pMode,
@@ -156,7 +157,7 @@ public sealed class As4SecurityNegativeTests
                     TimeProvider = clock,
                 }));
         }
-        Assert.Equal(0, replay.Count); // Replay cache was NOT poisoned!
+        replay.Count.ShouldBe(0); // Replay cache was NOT poisoned!
 
         // 3. Valid message succeeds once, second replay fails with ReplayDetected!
         using (var ms1 = new MemoryStream(wire))
@@ -172,7 +173,7 @@ public sealed class As4SecurityNegativeTests
         }
         using (var ms2 = new MemoryStream(wire))
         {
-            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(ms2, sent.ContentTypeHeader, new As4ValidationOptions
                 {
                     PMode = pMode,
@@ -181,11 +182,11 @@ public sealed class As4SecurityNegativeTests
                     ReplayCache = replay,
                     TimeProvider = clock,
                 }));
-            Assert.Equal(As4FailureKind.ReplayDetected, ex.FailureKind);
+            ex.FailureKind.ShouldBe(As4FailureKind.ReplayDetected);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Validator_Rejects_Duplicate_Cid_Duplicate_WsuId_MimeCrlf_And_ExpiredTimestamp()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -197,7 +198,7 @@ public sealed class As4SecurityNegativeTests
         As4PMode pMode = As4PMode.CreateEDelivery115("misc");
 
         // 1. MIME CRLF injection in Content-ID.
-        await Assert.ThrowsAsync<As4Exception>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("crlf@tx.example.invalid", timestamp: now),
@@ -222,14 +223,14 @@ public sealed class As4SecurityNegativeTests
               <s:Body wsu:Id="dup"/>
             </s:Envelope>
             """;
-        As4Exception dupEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception dupEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(dupWsuXml), new As4ValidationOptions
             {
                 PMode = pMode,
                 TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.DuplicateElement, dupEx.FailureKind);
+        dupEx.FailureKind.ShouldBe(As4FailureKind.DuplicateElement);
 
         // 3. Expired timestamp.
         using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
@@ -241,17 +242,17 @@ public sealed class As4SecurityNegativeTests
             TimestampTtl = TimeSpan.FromMinutes(1),
         });
         clock.Advance(TimeSpan.FromMinutes(20));
-        As4Exception expEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception expEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(sent.SoapEnvelopeUtf8, new As4ValidationOptions
             {
                 PMode = pMode,
                 TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.TimestampInvalid, expEx.FailureKind);
+        expEx.FailureKind.ShouldBe(As4FailureKind.TimestampInvalid);
     }
 
-    [Fact]
+    [Test]
     public async Task Validator_Rejects_GzipBomb_Inside_Encrypted_Attachment()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -286,7 +287,7 @@ public sealed class As4SecurityNegativeTests
 
         byte[] wire = await sent.ToWireBytesAsync();
         using var ms = new MemoryStream(wire);
-        As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
             {
                 PMode = recvMode,
@@ -294,10 +295,10 @@ public sealed class As4SecurityNegativeTests
                 RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
                 TimeProvider = clock,
             }));
-        Assert.True(ex.FailureKind is As4FailureKind.CompressionLimitExceeded or As4FailureKind.CompressionRatioExceeded);
+        (ex.FailureKind is As4FailureKind.CompressionLimitExceeded or As4FailureKind.CompressionRatioExceeded).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ReceiptBuilder_Rejects_Tampered_Digest()
     {
         var expected = new[]
@@ -312,28 +313,28 @@ public sealed class As4SecurityNegativeTests
                 new EbMs3NonRepudiationReference("#body-1", XmlSecurityAlgorithmUris.Sha256, Convert.ToBase64String(tamperedBytes))
             ]));
 
-        As4Exception ex = Assert.Throws<As4Exception>(() =>
+        As4Exception ex = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4ReceiptBuilder.VerifyReceiptMatchesReferences(tamperedSignal, "m1", expected));
-        Assert.Equal(As4FailureKind.ReceiptMismatch, ex.FailureKind);
+        ex.FailureKind.ShouldBe(As4FailureKind.ReceiptMismatch);
     }
 
-    [Fact]
+    [Test]
     public void Assembly_Has_Zero_CoreWcf_Or_SystemXml_Dependencies()
     {
         var refs = typeof(As4MessageProtector).Assembly.GetReferencedAssemblies()
             .Select(a => a.Name ?? string.Empty)
             .ToArray();
 
-        Assert.Contains("CoreXml", refs, StringComparer.Ordinal);
-        Assert.Contains("CoreXml.Cryptography", refs, StringComparer.Ordinal);
-        Assert.DoesNotContain(refs, r => r.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => string.Equals(r, "System.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => string.Equals(r, "System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => string.Equals(r, "System.Xml.XDocument", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => string.Equals(r, "System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
+        refs.Contains("CoreXml", StringComparer.Ordinal).ShouldBeTrue();
+        refs.Contains("CoreXml.Cryptography", StringComparer.Ordinal).ShouldBeTrue();
+        refs.Any(r => r.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => string.Equals(r, "System.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => string.Equals(r, "System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => string.Equals(r, "System.Xml.XDocument", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => string.Equals(r, "System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Validator_Rejects_Mismatched_EncryptedData_Type_And_Signed_With_Null_TrustPolicy()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -364,7 +365,7 @@ public sealed class As4SecurityNegativeTests
             StringComparison.Ordinal));
         using (var ms = new MemoryStream(badTypeWire))
         {
-            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
                 {
                     PMode = pMode,
@@ -372,7 +373,7 @@ public sealed class As4SecurityNegativeTests
                     RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
                     TimeProvider = clock,
                 }));
-            Assert.Equal(As4FailureKind.InvalidMessage, ex.FailureKind);
+            ex.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
         }
 
         // 2. Signed incoming message with RequireSignature=false and TrustPolicy=null -> As4Exception, NOT NullReferenceException!
@@ -383,7 +384,7 @@ public sealed class As4SecurityNegativeTests
         };
         using (var ms = new MemoryStream(wire))
         {
-            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
                 {
                     PMode = optionalSigMode,
@@ -391,11 +392,11 @@ public sealed class As4SecurityNegativeTests
                     RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx"),
                     TimeProvider = clock,
                 }));
-            Assert.Equal(As4FailureKind.SignatureFailed, ex.FailureKind);
+            ex.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ReceiptSignature_Rejects_Wrapped_BadTransform_Duplicates_And_Comments()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -445,7 +446,7 @@ public sealed class As4SecurityNegativeTests
         string sigBlock = xml[sigStart..sigEnd];
         string withoutSig = xml.Remove(sigStart, sigEnd - sigStart);
         string wrapped = withoutSig.Replace("<wsse:Security ", $"<x:Wrap xmlns:x=\"urn:evil\">{sigBlock}</x:Wrap><wsse:Security ", StringComparison.Ordinal);
-        await Assert.ThrowsAsync<As4Exception>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(wrapped), opts));
 
         // 2. Non-allowlisted ds:Transform (xmldsig-filter2).
@@ -453,39 +454,39 @@ public sealed class As4SecurityNegativeTests
             "<ds:Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"",
             "<ds:Transform Algorithm=\"http://www.w3.org/2002/06/xmldsig-filter2\"",
             StringComparison.Ordinal);
-        As4Exception btEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception btEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(badTransform), opts));
-        Assert.Equal(As4FailureKind.AlgorithmNotAllowed, btEx.FailureKind);
+        btEx.FailureKind.ShouldBe(As4FailureKind.AlgorithmNotAllowed);
 
         // 3. Duplicate SignatureValue.
         string dupSigVal = xml.Replace(
             "</ds:SignatureValue>",
             "</ds:SignatureValue><ds:SignatureValue>AAAA</ds:SignatureValue>",
             StringComparison.Ordinal);
-        As4Exception dsvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception dsvEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(dupSigVal), opts));
-        Assert.Equal(As4FailureKind.DuplicateElement, dsvEx.FailureKind);
+        dsvEx.FailureKind.ShouldBe(As4FailureKind.DuplicateElement);
 
         // 4. Comment inside SignatureValue.
         string commentSigVal = xml.Replace(
             "<ds:SignatureValue>",
             "<ds:SignatureValue><!--inject-->",
             StringComparison.Ordinal);
-        As4Exception csvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception csvEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(commentSigVal), opts));
-        Assert.Equal(As4FailureKind.InvalidMessage, csvEx.FailureKind);
+        csvEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
 
         // 5. Comment inside DigestValue.
         string commentDigestVal = xml.Replace(
             "<ds:DigestValue>",
             "<ds:DigestValue><!--inject-->",
             StringComparison.Ordinal);
-        As4Exception cdvEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception cdvEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(commentDigestVal), opts));
-        Assert.Equal(As4FailureKind.InvalidMessage, cdvEx.FailureKind);
+        cdvEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
     }
 
-    [Fact]
+    [Test]
     public void Timestamp_Requires_Timezone_And_ReplayCache_Evicts_Shorter_Lived_Entry()
     {
         // Timezone-less and date-only timestamps must fail closed.
@@ -497,8 +498,8 @@ public sealed class As4SecurityNegativeTests
               </eb:SignalMessage>
             </eb:Messaging>
             """;
-        Assert.Equal(As4FailureKind.TimestampInvalid, Assert.Throws<As4Exception>(() =>
-            EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(naiveXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
+            EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(naiveXml))).FailureKind.ShouldBe(As4FailureKind.TimestampInvalid);
 
         string dateOnlyXml = """
             <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
@@ -508,37 +509,35 @@ public sealed class As4SecurityNegativeTests
               </eb:SignalMessage>
             </eb:Messaging>
             """;
-        Assert.Equal(As4FailureKind.TimestampInvalid, Assert.Throws<As4Exception>(() =>
-            EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(dateOnlyXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
+            EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(dateOnlyXml))).FailureKind.ShouldBe(As4FailureKind.TimestampInvalid);
 
         // PriorityQueue replay cache evicts shorter-lived entry even if inserted after a longer-lived entry.
         DateTimeOffset t0 = new(2026, 12, 19, 4, 0, 0, TimeSpan.Zero);
         var clock = new FixedTimeProvider(t0);
         var cache = new BoundedAs4ReplayCache(maxEntries: 2, timeProvider: clock);
-        Assert.True(cache.TryAccept("long-lived", t0, t0.AddMinutes(30)));
-        Assert.True(cache.TryAccept("short-lived", t0, t0.AddMinutes(2)));
-        Assert.False(cache.TryAccept("saturated", t0, t0.AddMinutes(5)));
+        cache.TryAccept("long-lived", t0, t0.AddMinutes(30)).ShouldBeTrue();
+        cache.TryAccept("short-lived", t0, t0.AddMinutes(2)).ShouldBeTrue();
+        cache.TryAccept("saturated", t0, t0.AddMinutes(5)).ShouldBeFalse();
 
         clock.Advance(TimeSpan.FromMinutes(3));
-        Assert.True(cache.TryAccept("after-short-evicted", t0.AddMinutes(3), t0.AddMinutes(10)));
-        Assert.Equal(2, cache.Count);
+        cache.TryAccept("after-short-evicted", t0.AddMinutes(3), t0.AddMinutes(10)).ShouldBeTrue();
+        cache.Count.ShouldBe(2);
     }
-
-    [Theory]
-    [InlineData("undeclared-elem", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><x:Header/></s:Envelope>""", "AS4_UNDECLARED_NAMESPACE")]
-    [InlineData("undeclared-attr", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" x:bad="1"/>""", "AS4_UNDECLARED_NAMESPACE")]
-    [InlineData("prefix-undeclare-xml10", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:p="urn:p"><s:Header xmlns:p=""/></s:Envelope>""", "AS4_MALFORMED_SOAP")]
-    [InlineData("bad-xml-prefix", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xml="http://wrong.invalid"/>""", "AS4_MALFORMED_SOAP")]
-    [InlineData("reserved-xmlns", """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""", "AS4_MALFORMED_SOAP")]
+    [TestCase("undeclared-elem","""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><x:Header/></s:Envelope>""","AS4_UNDECLARED_NAMESPACE")]
+    [TestCase("undeclared-attr","""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" x:bad="1"/>""","AS4_UNDECLARED_NAMESPACE")]
+    [TestCase("prefix-undeclare-xml10","""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:p="urn:p"><s:Header xmlns:p=""/></s:Envelope>""","AS4_MALFORMED_SOAP")]
+    [TestCase("bad-xml-prefix","""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xml="http://wrong.invalid"/>""","AS4_MALFORMED_SOAP")]
+    [TestCase("reserved-xmlns","""<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""","AS4_MALFORMED_SOAP")]
     public void SoapEnvelopeReader_Enforces_Namespaces10_Rules(string _, string xml, string expectedCode)
     {
-        As4Exception ex = Assert.Throws<As4Exception>(() =>
+        As4Exception ex = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4SoapEnvelopeReader.Inspect(Encoding.UTF8.GetBytes(xml), As4Limits.Default));
-        Assert.Equal(As4FailureKind.InvalidMessage, ex.FailureKind);
-        Assert.Equal(expectedCode, ex.FailureCode);
+        ex.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        ex.FailureCode.ShouldBe(expectedCode);
     }
 
-    [Fact]
+    [Test]
     public void ReceiptSignatureHelper_Enforces_Namespaces10_Rules()
     {
         byte[] undeclared = Encoding.UTF8.GetBytes(
@@ -555,31 +554,29 @@ public sealed class As4SecurityNegativeTests
         using X509Certificate2 cert = As4TestFixtures.CreateEcCert("CN=ns-receipt", ec, DateTimeOffset.UtcNow);
         var trust = new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false);
 
-        As4Exception ex1 = Assert.Throws<As4Exception>(() =>
+        As4Exception ex1 = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4ReceiptSignatureHelper.VerifyReceiptEnvelope(undeclared, envInfo, pMode, trust, customProvider: null));
-        Assert.Equal(As4FailureKind.InvalidMessage, ex1.FailureKind);
-        Assert.Equal("AS4_UNDECLARED_NAMESPACE", ex1.FailureCode);
+        ex1.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        ex1.FailureCode.ShouldBe("AS4_UNDECLARED_NAMESPACE");
 
         byte[] badXmlNs = Encoding.UTF8.GetBytes(
             """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:p="urn:p"><s:Header xmlns:p=""/></s:Envelope>""");
-        As4Exception ex2 = Assert.Throws<As4Exception>(() =>
+        As4Exception ex2 = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4ReceiptSignatureHelper.VerifyReceiptEnvelope(badXmlNs, envInfo, pMode, trust, customProvider: null));
-        Assert.Equal(As4FailureKind.SignatureFailed, ex2.FailureKind);
-        Assert.Equal("AS4_MALFORMED_RECEIPT_SIGNATURE", ex2.FailureCode);
+        ex2.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
+        ex2.FailureCode.ShouldBe("AS4_MALFORMED_RECEIPT_SIGNATURE");
 
         byte[] reservedXmlns = Encoding.UTF8.GetBytes(
             """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""");
-        As4Exception ex3 = Assert.Throws<As4Exception>(() =>
+        As4Exception ex3 = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4ReceiptSignatureHelper.VerifyReceiptEnvelope(reservedXmlns, envInfo, pMode, trust, customProvider: null));
-        Assert.Equal(As4FailureKind.SignatureFailed, ex3.FailureKind);
-        Assert.Equal("AS4_MALFORMED_RECEIPT_SIGNATURE", ex3.FailureCode);
+        ex3.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
+        ex3.FailureCode.ShouldBe("AS4_MALFORMED_RECEIPT_SIGNATURE");
     }
-
-    [Theory]
-    [InlineData(int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue, int.MaxValue)]
-    [InlineData(int.MaxValue - 1, int.MaxValue / 2 + 1, int.MaxValue, int.MaxValue, int.MaxValue)]
-    [InlineData(int.MaxValue - 3, 4 * 1024 * 1024, int.MaxValue, int.MaxValue - 1, 8 * 1024 * 1024)]
-    [InlineData(64, 4 * 1024 * 1024, 68, 66, 8 * 1024 * 1024)]
+    [TestCase(int.MaxValue,int.MaxValue,int.MaxValue,int.MaxValue,int.MaxValue)]
+    [TestCase(int.MaxValue - 1,int.MaxValue / 2 + 1,int.MaxValue,int.MaxValue,int.MaxValue)]
+    [TestCase(int.MaxValue - 3,4 * 1024 * 1024,int.MaxValue,int.MaxValue - 1,8 * 1024 * 1024)]
+    [TestCase(64,4 * 1024 * 1024,68,66,8 * 1024 * 1024)]
     public void As4Limits_ToXmlSecurityLimits_SaturatesWithoutOverflow(
         int maxAttachments,
         int maxEnvelopeBytes,
@@ -595,12 +592,12 @@ public sealed class As4SecurityNegativeTests
         limits.Validate();
 
         XmlSecurityLimits xmlLimits = limits.ToXmlSecurityLimits();
-        Assert.Equal(expectedMaxRefs, xmlLimits.MaxReferences);
-        Assert.Equal(expectedMaxEncNodes, xmlLimits.MaxEncryptedNodes);
-        Assert.Equal(expectedMaxExpanded, xmlLimits.MaxExpandedCanonicalBytes);
+        xmlLimits.MaxReferences.ShouldBe(expectedMaxRefs);
+        xmlLimits.MaxEncryptedNodes.ShouldBe(expectedMaxEncNodes);
+        xmlLimits.MaxExpandedCanonicalBytes.ShouldBe(expectedMaxExpanded);
     }
 
-    [Fact]
+    [Test]
     public async Task As4MimeCodec_ReadPackageAsync_MaxAttachmentsIntMaxValue_DoesNotOverflow()
     {
         const string boundary = "as4-boundary-overflow-test";
@@ -619,11 +616,11 @@ public sealed class As4SecurityNegativeTests
         string ct = $"multipart/related; boundary=\"{boundary}\"; type=\"application/soap+xml\"; start=\"<root@example.invalid>\"";
         using As4ParsedMimePackage pkg = await As4MimeCodec.ReadPackageAsync(ms, ct, limits, CancellationToken.None);
 
-        Assert.NotEmpty(pkg.SoapEnvelopeUtf8);
-        Assert.Empty(pkg.AttachmentsByCid);
+        pkg.SoapEnvelopeUtf8.ShouldNotBeEmpty();
+        pkg.AttachmentsByCid.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1260_SignedBodyElementUtf8_ReturnsVerifiedCanonicalBytesWithoutUntrustedComments_AndUnsignedInvalidWsuIdFailsClosed()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -661,7 +658,7 @@ public sealed class As4SecurityNegativeTests
             "<Payload xmlns=\"urn:example:as4\">",
             "<!--untrusted--><Payload xmlns=\"urn:example:as4\">",
             StringComparison.Ordinal);
-        Assert.Contains("<!--untrusted-->", injectedSoap, StringComparison.Ordinal);
+        injectedSoap.ShouldContain("<!--untrusted-->",Shouldly.Case.Sensitive);
 
         using As4ValidatedMessage validated = await As4MessageValidator.ValidateEnvelopeAsync(
             Encoding.UTF8.GetBytes(injectedSoap),
@@ -673,14 +670,12 @@ public sealed class As4SecurityNegativeTests
             });
 
         string verifiedBodyXml = Encoding.UTF8.GetString(validated.BodyElementUtf8.Span);
-        Assert.DoesNotContain("untrusted", verifiedBodyXml, StringComparison.Ordinal);
-        Assert.Contains("<Payload xmlns=\"urn:example:as4\">trusted-body</Payload>", verifiedBodyXml, StringComparison.Ordinal);
+        verifiedBodyXml.ShouldNotContain("untrusted",Shouldly.Case.Sensitive);
+        verifiedBodyXml.ShouldContain("<Payload xmlns=\"urn:example:as4\">trusted-body</Payload>",Shouldly.Case.Sensitive);
 
         // Exact Exc-C14N bytes of BodyElementUtf8 must hash directly to the verified ds:Reference digest for #Body!
         byte[] actualBodyHash = SHA256.HashData(validated.BodyElementUtf8.Span);
-        Assert.Contains(
-            validated.VerifiedReferences,
-            r => CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(r.DigestValueBase64), actualBodyHash));
+        validated.VerifiedReferences.Any(r => CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(r.DigestValueBase64), actualBodyHash)).ShouldBeTrue();
 
         // Unsigned AS4 envelopes carrying invalid-NCName wsu:Id values must fail closed in As4SoapEnvelopeReader / As4MessageValidator!
         As4PMode unsignedMode = new("as4-1260-unsigned", As4Mep.OneWayPull, As4SecurityProfile.EDelivery115)
@@ -706,12 +701,12 @@ public sealed class As4SecurityNegativeTests
                 </s:Envelope>
                 """;
 
-            As4Exception badIdEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception badIdEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageValidator.ValidateEnvelopeAsync(
                     Encoding.UTF8.GetBytes(unsignedBadIdXml),
                     new As4ValidationOptions { PMode = unsignedMode, TimeProvider = clock }));
-            Assert.Equal(As4FailureKind.InvalidMessage, badIdEx.FailureKind);
-            Assert.Equal("AS4_INVALID_WSU_ID", badIdEx.FailureCode);
+            badIdEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+            badIdEx.FailureCode.ShouldBe("AS4_INVALID_WSU_ID");
         }
 
         // Unsigned AS4 envelope exceeding MaxIdsInDocument (256) must fail closed with LimitExceeded / AS4_LIMIT_WSU_IDS.
@@ -734,11 +729,11 @@ public sealed class As4SecurityNegativeTests
         }
         manyIdsSb.Append("</s:Body></s:Envelope>");
 
-        As4Exception manyIdsEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception manyIdsEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(
                 Encoding.UTF8.GetBytes(manyIdsSb.ToString()),
                 new As4ValidationOptions { PMode = unsignedMode, TimeProvider = clock }));
-        Assert.Equal(As4FailureKind.LimitExceeded, manyIdsEx.FailureKind);
-        Assert.Equal("AS4_LIMIT_WSU_IDS", manyIdsEx.FailureCode);
+        manyIdsEx.FailureKind.ShouldBe(As4FailureKind.LimitExceeded);
+        manyIdsEx.FailureCode.ShouldBe("AS4_LIMIT_WSU_IDS");
     }
 }

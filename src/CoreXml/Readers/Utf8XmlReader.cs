@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -294,7 +293,7 @@ public readonly struct Utf8XmlReaderState
                 _inlineBytesUsed += name.Length;
                 return;
             }
-            (_overflow ??= new List<byte[]>()).Add(name.ToArray());
+            (_overflow ??= []).Add(name.ToArray());
         }
 
         public void PushOffset(int start, int length, ReadOnlySpan<byte> buffer)
@@ -302,10 +301,12 @@ public readonly struct Utf8XmlReaderState
             if (_overflow is null && _inlineCount < 32)
             {
                 long packed = ((long)length << 32) | (uint)start;
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as Span<byte>
                 MemoryMarshal.Cast<byte, long>((Span<byte>)_bytes)[_inlineCount++] = packed;
+#pragma warning restore IDE0004
                 return;
             }
-            (_overflow ??= new List<byte[]>()).Add(buffer.Slice(start, length).ToArray());
+            (_overflow ??= []).Add(buffer.Slice(start, length).ToArray());
         }
 
         public readonly bool TopEquals(ReadOnlySpan<byte> name, ReadOnlySpan<byte> buffer)
@@ -315,7 +316,9 @@ public readonly struct Utf8XmlReaderState
             if (_inlineCount == 0) return false;
             if (_inlineBytesUsed < 0)
             {
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as ReadOnlySpan<byte>
                 long packed = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes)[_inlineCount - 1];
+#pragma warning restore IDE0004
                 int start = (int)(uint)packed;
                 int len = (int)(packed >> 32);
                 return len == name.Length && buffer.Slice(start, len).SequenceEqual(name);
@@ -334,7 +337,9 @@ public readonly struct Utf8XmlReaderState
             if (_inlineCount == 0) return default;
             if (_inlineBytesUsed < 0)
             {
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as ReadOnlySpan<byte>
                 long packed = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes)[_inlineCount - 1];
+#pragma warning restore IDE0004
                 return buffer.Slice((int)(uint)packed, (int)(packed >> 32));
             }
             int len = _lengths[_inlineCount - 1];
@@ -391,7 +396,7 @@ public readonly struct Utf8XmlReaderState
         {
             if (_overflow is null) return this;
             InlineNameStack copy = this;
-            copy._overflow = new List<byte[]>(_overflow);
+            copy._overflow = [.. _overflow];
             return copy;
         }
 
@@ -399,7 +404,9 @@ public readonly struct Utf8XmlReaderState
         {
             if (_inlineBytesUsed >= 0) return CloneIfOverflow();
             InlineNameStack result = default;
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as ReadOnlySpan<byte>
             ReadOnlySpan<long> entries = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes);
+#pragma warning restore IDE0004
             for (int i = 0; i < _inlineCount; i++)
             {
                 long packed = entries[i];
@@ -548,7 +555,7 @@ public readonly struct Utf8XmlReaderState
             {
                 _slots = (Slot[])source._slots.Clone();
                 _count = source._count;
-                _pages = new List<byte[]>(source._pages);
+                _pages = [.. source._pages];
                 _used = source._used;
                 // Stored bytes are immutable. The original reader may append after
                 // _used. A saved state only needs a private tail if it appends too.
@@ -947,7 +954,7 @@ public ref partial struct Utf8XmlReader
         return true;
     }
 
-    /// <summary>Advances to the next XML token. Returns <c>false</c> at EOF or when more data is required (<see cref="IsFinalBlock"/> is <c>false</c>).</summary>
+    /// <summary>Advances to the next XML token. Returns <see langword="false"/> at EOF or when more data is required (<see cref="IsFinalBlock"/> is <see langword="false"/>).</summary>
     public bool Read()
     {
         while (true)
@@ -1340,10 +1347,7 @@ public ref partial struct Utf8XmlReader
     {
         SequencePosition afterLtPos = _sequence.GetPosition(_consumed + 1, _currentPosition);
         var seqReader = new SequenceReader<byte>(_sequence.Slice(afterLtPos));
-        long nameLen = 0;
-        byte term = 0;
-        bool isXml11SpaceTerm = false;
-        bool foundTerm = ScanTokenNameEndSequence(ref seqReader, _xml11, _isFinalBlock, _options.MaxNameLength, out nameLen, out term, out isXml11SpaceTerm, out bool needMoreStartTerm);
+        bool foundTerm = ScanTokenNameEndSequence(ref seqReader, _xml11, _isFinalBlock, _options.MaxNameLength, out long nameLen, out byte term, out bool isXml11SpaceTerm, out bool needMoreStartTerm);
         if (!foundTerm)
         {
             if (needMoreStartTerm || !_isFinalBlock) return false;
@@ -1591,7 +1595,7 @@ public ref partial struct Utf8XmlReader
                     if (!ValidateReferenceInSpan(afterQuote, ref scan, spanIsFinal, _xml11, out bool needMore))
                     {
                         if (needMore)
-                            return _isSingleSegment ? false : ReadAttributeOrCloseStartTagMultiSegment();
+                            return !_isSingleSegment && ReadAttributeOrCloseStartTagMultiSegment();
                         ThrowHelper.ThrowFormatException("Invalid entity or character reference in attribute value.");
                     }
                     continue;
@@ -1607,7 +1611,7 @@ public ref partial struct Utf8XmlReader
                 if (!ValidateUtf8ScalarInSpan(afterQuote, ref scan, spanIsFinal, _xml11, out bool isLineEnd, out bool needMoreUtf8))
                 {
                     if (needMoreUtf8)
-                        return _isSingleSegment ? false : ReadAttributeOrCloseStartTagMultiSegment();
+                        return !_isSingleSegment && ReadAttributeOrCloseStartTagMultiSegment();
                     ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in attribute value.");
                 }
                 if (isLineEnd) escaped = true;

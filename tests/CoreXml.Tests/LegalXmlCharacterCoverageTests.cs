@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -37,9 +37,7 @@ public sealed class LegalXmlCharacterCoverageTests
             }
         if (count != 0) yield return block.ToString();
     }
-
-    [Theory]
-    [MemberData(nameof(Routes))]
+    [TestCaseSource(nameof(Routes))]
     public void Every_legal_scalar_is_delivered_in_literal_and_reference_contexts(
         Xml10Edition edition, string transport, bool events)
     {
@@ -71,13 +69,13 @@ public sealed class LegalXmlCharacterCoverageTests
             // terminator; a separate small EOL control is in the first block.
             string xml = $"{declaration}<r a=\"{attribute}\" b=\"{references}\" q='\"'><l>{literal}</l><n>{references}</n>" +
                 (blocks == 0 ? "<e>\r\n\r&#xD;</e>" : "") + "</r>";
-            Assert.True(xml.Length <= options.MaxCharactersInDocument);
+            (xml.Length <= options.MaxCharactersInDocument).ShouldBeTrue();
             if (string.Equals(transport, "decoded", StringComparison.Ordinal))
             {
                 using var input = new StringReader(xml);
                 using (CoreXmlReader reader = events ? options.CreateEventReader(input) : options.CreateReader(input))
                     Check(reader, value, blocks == 0);
-                Assert.Equal(-1, input.Peek()); // Borrowed decoded input remains open.
+                input.Peek().ShouldBe(-1); // Borrowed decoded input remains open.
             }
             else
             {
@@ -91,49 +89,49 @@ public sealed class LegalXmlCharacterCoverageTests
                 using var input = new MemoryStream(encoding.GetPreamble().Concat(encoding.GetBytes(xml)).ToArray());
                 using (CoreXmlReader reader = events ? options.CreateEventReader(input) : options.CreateReader(input))
                     Check(reader, value, blocks == 0);
-                Assert.True(input.CanRead);
+                input.CanRead.ShouldBeTrue();
             }
             blocks++;
         }
-        Assert.Equal(272, blocks);
-        Assert.Equal(1_112_033, scalars);
-        Assert.Equal(2_160_609, units);
+        blocks.ShouldBe(272);
+        scalars.ShouldBe(1_112_033);
+        units.ShouldBe(2_160_609);
     }
 
     private static void Check(CoreXmlReader reader, string expected, bool eolControl)
     {
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-        Assert.Equal("r", reader.Name);
-        Assert.Equal(expected.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' '), reader.GetAttribute("a"));
-        Assert.Equal(expected, reader.GetAttribute("b"));
-        Assert.Equal("\"", reader.GetAttribute("q"));
-        Assert.Equal(expected.Replace('\r', '\n'), ReadContent(reader, "l"));
-        Assert.Equal(expected, ReadContent(reader, "n"));
-        if (eolControl) Assert.Equal("\n\n\r", ReadContent(reader, "e"));
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-        Assert.Equal("r", reader.Name);
-        Assert.False(reader.Read());
-        Assert.True(reader.EOF);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+        reader.Name.ShouldBe("r");
+        reader.GetAttribute("a").ShouldBe(expected.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' '));
+        reader.GetAttribute("b").ShouldBe(expected);
+        reader.GetAttribute("q").ShouldBe("\"");
+        ReadContent(reader, "l").ShouldBe(expected.Replace('\r', '\n'));
+        ReadContent(reader, "n").ShouldBe(expected);
+        if (eolControl) ReadContent(reader, "e").ShouldBe("\n\n\r");
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+        reader.Name.ShouldBe("r");
+        reader.Read().ShouldBeFalse();
+        reader.EOF.ShouldBeTrue();
     }
 
     private static string ReadContent(CoreXmlReader reader, string name)
     {
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-        Assert.Equal(name, reader.Name);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+        reader.Name.ShouldBe(name);
         var content = new StringBuilder();
         while (reader.Read() && reader.NodeType != CoreXmlNodeType.EndElement)
         {
-            Assert.True(reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or
-                CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace);
+            (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or
+                CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace).ShouldBeTrue();
             content.Append(reader.Value);
         }
-        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-        Assert.Equal(name, reader.Name);
+        reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+        reader.Name.ShouldBe(name);
         return content.ToString();
     }
 }

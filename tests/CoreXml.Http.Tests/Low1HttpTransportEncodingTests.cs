@@ -1,42 +1,39 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Http.Tests;
 
 public sealed class Low1HttpTransportEncodingTests
 {
     private const string SampleXml = "<HttpOrder xmlns=\"urn:stx:http:v1\" id=\"1320\"><Customer>Café 🚀</Customer></HttpOrder>";
-
-    [Theory]
-    [InlineData("unicode")]
-    [InlineData("UNICODE")]
-    [InlineData("unicodeFFFE")]
-    [InlineData("UNICODEFFFE")]
+    [TestCase("unicode")]
+    [TestCase("UNICODE")]
+    [TestCase("unicodeFFFE")]
+    [TestCase("UNICODEFFFE")]
     public async Task Issue1320_HttpReadAndWrite_RejectNonStandardBclCharsetAliases(string badCharset)
     {
         using var readContent = new ByteArrayContent(Encoding.Unicode.GetBytes(SampleXml));
         readContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = badCharset };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => readContent.ReadFromXmlAsync<HttpOrderDto>());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => readContent.ReadFromXmlAsync<HttpOrderDto>());
         await Assert.ThrowsAsync<InvalidOperationException>(() => readContent.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default));
 
         var order = new HttpOrderDto { Id = "1", Customer = "Alice" };
         using var writeContent = XmlContent.Create(order, new MediaTypeHeaderValue("application/xml") { CharSet = badCharset });
         using var sink = new MemoryStream();
-        Assert.Throws<InvalidOperationException>(() => writeContent.CopyTo(sink, context: null, CancellationToken.None));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writeContent.CopyToAsync(sink));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writeContent.CopyTo(sink, context: null, CancellationToken.None));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writeContent.CopyToAsync(sink));
     }
-
-    [Theory]
-    [InlineData("utf-32", false, true)]
-    [InlineData("utf-32", true, true)]
-    [InlineData("utf-32", false, false)]
-    [InlineData("utf-32le", false, false)]
-    [InlineData("utf-32le", false, true)]
-    [InlineData("utf-32be", true, false)]
-    [InlineData("utf-32be", true, true)]
+    [TestCase("utf-32",false,true)]
+    [TestCase("utf-32",true,true)]
+    [TestCase("utf-32",false,false)]
+    [TestCase("utf-32le",false,false)]
+    [TestCase("utf-32le",false,true)]
+    [TestCase("utf-32be",true,false)]
+    [TestCase("utf-32be",true,true)]
     public async Task Issue1320_Utf32TransportCharsets_HonorDeclaredEndianAndBom(string charset, bool bigEndian, bool includeBom)
     {
         var enc = new UTF32Encoding(bigEndian, byteOrderMark: includeBom, throwOnInvalidCharacters: true);
@@ -45,12 +42,12 @@ public sealed class Low1HttpTransportEncodingTests
         using var fixedContent = new ByteArrayContent(payload);
         fixedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
         HttpOrderDto? result = await fixedContent.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
-        Assert.NotNull(result);
-        Assert.Equal("1320", result!.Id);
-        Assert.Equal("Café 🚀", result.Customer);
+        result.ShouldNotBeNull();
+        result!.Id.ShouldBe("1320");
+        result.Customer.ShouldBe("Café 🚀");
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1320_Utf32TransportCharsets_RejectConflictingBomsAndWriteExpectedPreamble()
     {
         byte[] utf32LeBom = [0xFF, 0xFE, 0x00, 0x00, .. new UTF32Encoding(false, false).GetBytes(SampleXml)];
@@ -65,7 +62,7 @@ public sealed class Low1HttpTransportEncodingTests
         {
             using var content = new ByteArrayContent(bad);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-32le" };
-            await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
         }
 
         // utf-32be rejects UTF-32LE BOM, BOMless UTF-32LE, UTF-8 BOM, UTF-16 BOM
@@ -73,14 +70,14 @@ public sealed class Low1HttpTransportEncodingTests
         {
             using var content = new ByteArrayContent(bad);
             content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-32be" };
-            await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
         }
 
         // Generic utf-32 without BOM rejects BOMless UTF-32BE
         using (var beNoBomContent = new ByteArrayContent(utf32BeNoBom))
         {
             beNoBomContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-32" };
-            await Assert.ThrowsAsync<XmlProcessingException>(() => beNoBomContent.ReadFromXmlAsync<HttpOrderDto>());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => beNoBomContent.ReadFromXmlAsync<HttpOrderDto>());
         }
 
         // XmlContent emits UTF-32LE BOM for generic utf-32, and no BOM for explicit utf-32le / utf-32be
@@ -88,21 +85,21 @@ public sealed class Low1HttpTransportEncodingTests
         using (var c32 = XmlContent.Create(dto, HttpXmlTestContext.Default, new MediaTypeHeaderValue("application/xml") { CharSet = "utf-32" }))
         {
             byte[] wire = await c32.ReadAsByteArrayAsync();
-            Assert.True(wire.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE, 0x00, 0x00]));
+            wire.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE, 0x00, 0x00]).ShouldBeTrue();
             HttpOrderDto? back = await c32.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
-            Assert.Equal("Café 🚀", back?.Customer);
+            (back?.Customer).ShouldBe("Café 🚀");
         }
 
         using (var c32Be = XmlContent.Create(dto, HttpXmlTestContext.Default, new MediaTypeHeaderValue("application/xml") { CharSet = "utf-32be" }))
         {
             byte[] wire = await c32Be.ReadAsByteArrayAsync();
-            Assert.True(wire.AsSpan().StartsWith((ReadOnlySpan<byte>)[0x00, 0x00, 0x00, 0x3C]));
+            wire.AsSpan().StartsWith((ReadOnlySpan<byte>)[0x00, 0x00, 0x00, 0x3C]).ShouldBeTrue();
             HttpOrderDto? back = await c32Be.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
-            Assert.Equal("Café 🚀", back?.Customer);
+            (back?.Customer).ShouldBe("Café 🚀");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1320_ExplicitUtf8Charset_CannotBypassTransportConflictChecksViaContiguousFastPath()
     {
         var optIn = new XmlSerializerOptions
@@ -133,19 +130,19 @@ public sealed class Low1HttpTransportEncodingTests
         {
             using var fixedRefl = new ByteArrayContent(payload);
             fixedRefl.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-            await Assert.ThrowsAsync<XmlProcessingException>(() => fixedRefl.ReadFromXmlAsync<HttpOrderDto>(optIn));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => fixedRefl.ReadFromXmlAsync<HttpOrderDto>(optIn));
 
             using var fixedCtx = new ByteArrayContent(payload);
             fixedCtx.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-            await Assert.ThrowsAsync<XmlProcessingException>(() => fixedCtx.ReadFromXmlAsync<HttpOrderDto>(ctx));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => fixedCtx.ReadFromXmlAsync<HttpOrderDto>(ctx));
 
             using var chunkedRefl = new ChunkedByteContent(payload);
             chunkedRefl.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-            await Assert.ThrowsAsync<XmlProcessingException>(() => chunkedRefl.ReadFromXmlAsync<HttpOrderDto>(optIn));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => chunkedRefl.ReadFromXmlAsync<HttpOrderDto>(optIn));
 
             using var chunkedCtx = new ChunkedByteContent(payload);
             chunkedCtx.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-            await Assert.ThrowsAsync<XmlProcessingException>(() => chunkedCtx.ReadFromXmlAsync<HttpOrderDto>(ctx));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => chunkedCtx.ReadFromXmlAsync<HttpOrderDto>(ctx));
         }
     }
 

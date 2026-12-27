@@ -225,7 +225,7 @@ public static partial class XmlSerializer
             {
                 plan = cachedPlan;
             }
-            else if (_explicitRootInfo is not null && rootInfo is not null && rootInfo.Type == type)
+            else if (_explicitRootInfo is not null && rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == Nullable.GetUnderlyingType(type)))
             {
                 // Explicit metadata may differ on every call, even with the same
                 // CLR type and options. It stays local to this document.
@@ -302,8 +302,8 @@ public static partial class XmlSerializer
                     XmlTypeInfo info = plan.TypeInfo!;
                     if (info.Wildcards is not null && plan.Unmapped == XmlUnmappedMemberHandling.Disallow)
                         ThrowHelper.ThrowInvalidOperationException("XML wildcards cannot be combined with Disallow.");
-                    if (info.ConstructorParameterIndices is not null && !isOperationRoot)
-                        ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
+                    if (info.ConstructorParameterIndices is not null && info.HasOverflowMembers)
+                        ThrowHelper.ThrowNotSupportedException("Parameterized contracts do not support extension data, wildcards, namespace declarations, or mixed content.");
 
                     object? instance = null;
                     object?[]? gathered = null;
@@ -311,7 +311,7 @@ public static partial class XmlSerializer
                     if (info.ConstructorParameterIndices is not null)
                     {
                         gathered = new object?[info.PropertyArray.Length];
-                        assignmentOrder = new List<int>(info.PropertyArray.Length);
+                        assignmentOrder = [with(info.PropertyArray.Length)];
                     }
                     else
                     {
@@ -376,14 +376,14 @@ public static partial class XmlSerializer
                             string declUri = attr.ValLen == 0
                                 ? string.Empty
                                 : Encoding.UTF8.GetString(scratch.Slice(attr.ValOff, attr.ValLen));
-                            (frame.CapturedNamespaces ??= new List<KeyValuePair<string, string>>(4))
+                            (frame.CapturedNamespaces ??= [with(4)])
                                 .Add(new KeyValuePair<string, string>(declPrefix, declUri));
                         }
                     }
                     continue;
                 }
                 ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
-                    ? ReadOnlySpan<byte>.Empty
+                    ? []
                     : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
                 ReadOnlySpan<byte> attrLocal = scratch.Slice(attr.LocalOff, attr.LocalLen);
 
@@ -869,7 +869,7 @@ public static partial class XmlSerializer
                 {
                     rented = ArrayPool<byte>.Shared.Rent(utf8.Length);
                     utf8.CopyTo(rented);
-                    itemReader = new Internal.Reader.XmlByteReader(rented, utf8.Length, _options, normalizeParserFailures: true, validatedUtf8: true);
+                    itemReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8.Length, _options, normalizeParserFailures: true, validatedUtf8: true);
                 }
                 else
                 {

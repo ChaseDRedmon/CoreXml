@@ -1,16 +1,7 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Net;
-using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using CoreXml;
-using CoreXml.AspNetCore;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using Microsoft.AspNetCore.Builder;
@@ -22,7 +13,9 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.AspNetCore.Tests;
 
@@ -73,9 +66,7 @@ public class SystemTextXmlAdversarialTests
             yield return [t];
         }
     }
-
-    [Theory]
-    [MemberData(nameof(AllScalarParityTypes))]
+    [TestCaseSource(nameof(AllScalarParityTypes))]
     public async Task InputFormatter_CanRead_ParityWithDeserializeAsync(Type modelType)
     {
         var options = new XmlSerializerOptions();
@@ -85,20 +76,20 @@ public class SystemTextXmlAdversarialTests
         bool canRead = formatter.CanRead(context);
 
         bool deserializeSupported = await CanDeserializeAsyncDirectly(modelType, options);
-        Assert.Equal(deserializeSupported, canRead);
+        canRead.ShouldBe(deserializeSupported);
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_CanRead_DeclinesTypesMatchedByConverterFactory()
     {
         var options = new XmlSerializerOptions();
         options.Converters.Add(new ScalarIntConverterFactory());
         var formatter = new CoreXmlInputFormatter(new CoreXmlOptions(options));
 
-        Assert.False(formatter.CanRead(CreateInputContext(typeof(int), Stream.Null, "application/xml")));
-        Assert.False(await CanDeserializeAsyncDirectly(typeof(int), options));
-        Assert.True(formatter.CanRead(CreateInputContext(typeof(int?), Stream.Null, "application/xml")));
-        Assert.True(await CanDeserializeAsyncDirectly(typeof(int?), options));
+        formatter.CanRead(CreateInputContext(typeof(int), Stream.Null, "application/xml")).ShouldBeFalse();
+        (await CanDeserializeAsyncDirectly(typeof(int), options)).ShouldBeFalse();
+        formatter.CanRead(CreateInputContext(typeof(int?), Stream.Null, "application/xml")).ShouldBeTrue();
+        (await CanDeserializeAsyncDirectly(typeof(int?), options)).ShouldBeTrue();
     }
 
     public static IEnumerable<object[]> OutputParityTypes()
@@ -121,9 +112,7 @@ public class SystemTextXmlAdversarialTests
             yield return [t];
         }
     }
-
-    [Theory]
-    [MemberData(nameof(OutputParityTypes))]
+    [TestCaseSource(nameof(OutputParityTypes))]
     public async Task OutputFormatter_CanWriteResult_ParityWithSerializeAsync(Type objectType)
     {
         var options = new XmlSerializerOptions();
@@ -134,10 +123,10 @@ public class SystemTextXmlAdversarialTests
         bool canWrite = formatter.CanWriteResult(context);
         bool serializeSupported = await CanSerializeAsyncDirectly(objectType, options);
 
-        Assert.Equal(serializeSupported, canWrite);
+        canWrite.ShouldBe(serializeSupported);
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_CanWriteResult_AcceptsTypesMatchedByConverterFactory()
     {
         var rootFactoryOptions = new XmlSerializerOptions();
@@ -146,17 +135,17 @@ public class SystemTextXmlAdversarialTests
         var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel());
         context.ContentType = "application/xml";
 
-        Assert.True(await CanSerializeAsyncDirectly(typeof(EchoModel), rootFactoryOptions));
-        Assert.True(rootFormatter.CanWriteResult(context));
+        (await CanSerializeAsyncDirectly(typeof(EchoModel), rootFactoryOptions)).ShouldBeTrue();
+        rootFormatter.CanWriteResult(context).ShouldBeTrue();
 
         var memberFactoryOptions = new XmlSerializerOptions();
         memberFactoryOptions.Converters.Add(new StringConverterFactory());
         var memberFormatter = new CoreXmlOutputFormatter(new CoreXmlOptions(memberFactoryOptions));
-        Assert.True(await CanSerializeAsyncDirectly(typeof(EchoModel), memberFactoryOptions));
-        Assert.True(memberFormatter.CanWriteResult(context));
+        (await CanSerializeAsyncDirectly(typeof(EchoModel), memberFactoryOptions)).ShouldBeTrue();
+        memberFormatter.CanWriteResult(context).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_CanWriteResult_FourthEditionInvalidMemberAndTextNames_Parity()
     {
         var invalidAttrResolver = new SingleTypeResolver(new XmlTypeInfo<EchoModel>(
@@ -171,8 +160,8 @@ public class SystemTextXmlAdversarialTests
         var attrCtx = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel { Name = "x" });
         attrCtx.ContentType = "application/xml";
 
-        Assert.Equal(await CanSerializeAsyncDirectly(typeof(EchoModel), fourthAttrOptions), fourthAttrFormatter.CanWriteResult(attrCtx));
-        Assert.False(fourthAttrFormatter.CanWriteResult(attrCtx));
+        fourthAttrFormatter.CanWriteResult(attrCtx).ShouldBe(await CanSerializeAsyncDirectly(typeof(EchoModel), fourthAttrOptions));
+        fourthAttrFormatter.CanWriteResult(attrCtx).ShouldBeFalse();
 
         // XmlMemberKind.Text ignores property.Name in Fourth Edition checks
         var textResolver = new SingleTypeResolver(new XmlTypeInfo<EchoModel>(
@@ -184,11 +173,11 @@ public class SystemTextXmlAdversarialTests
         var fourthTextOptions = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, TypeInfoResolver = textResolver };
         var fourthTextFormatter = new CoreXmlOutputFormatter(new CoreXmlOptions(fourthTextOptions));
 
-        Assert.Equal(await CanSerializeAsyncDirectly(typeof(EchoModel), fourthTextOptions), fourthTextFormatter.CanWriteResult(attrCtx));
-        Assert.True(fourthTextFormatter.CanWriteResult(attrCtx));
+        fourthTextFormatter.CanWriteResult(attrCtx).ShouldBe(await CanSerializeAsyncDirectly(typeof(EchoModel), fourthTextOptions));
+        fourthTextFormatter.CanWriteResult(attrCtx).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_CanWriteResult_AcceptsPolymorphicBaseAndRegisteredDerived()
     {
         var baseInfo = new XmlTypeInfo<BaseFlatModel>(
@@ -213,8 +202,8 @@ public class SystemTextXmlAdversarialTests
         baseContext.ContentType = "application/xml";
 
         bool serializeSupported = await CanSerializeAsyncDirectly(typeof(BaseFlatModel), options);
-        Assert.True(serializeSupported);
-        Assert.True(formatter.CanWriteResult(baseContext));
+        serializeSupported.ShouldBeTrue();
+        formatter.CanWriteResult(baseContext).ShouldBeTrue();
 
         // Registered derived runtime instance is also accepted and writes discriminator
         var derivedBody = new MemoryStream();
@@ -223,18 +212,18 @@ public class SystemTextXmlAdversarialTests
         var derivedContext = new OutputFormatterWriteContext(
             derivedHttp, (_, _) => new StringWriter(), typeof(BaseFlatModel), new DerivedFlatModel { Title = "derived", Extra = 9 });
         derivedContext.ContentType = "application/xml";
-        Assert.True(formatter.CanWriteResult(derivedContext));
+        formatter.CanWriteResult(derivedContext).ShouldBeTrue();
         await formatter.WriteResponseBodyAsync(derivedContext, Encoding.UTF8);
         derivedBody.Position = 0;
         string xml = await new StreamReader(derivedBody, Encoding.UTF8).ReadToEndAsync();
-        Assert.Contains("derived", xml);
-        Assert.Contains("9", xml);
+        xml.ShouldContain("derived",Case.Sensitive);
+        xml.ShouldContain("9",Case.Sensitive);
     }
 
     // BUG REPRO 2: CoreXmlOutputFormatter does not override CanWriteResult to decline
     // when declared ObjectType differs from runtime Object.GetType() (e.g. ActionResult<Base> returning Derived),
     // causing WriteFlatRootAsync to throw NotSupportedException -> 500 Internal Server Error.
-    [Fact]
+    [Test]
     public void OutputFormatter_CanWriteResult_ObjectDeclaredTypeVsDerivedRuntimeValue()
     {
         var formatter = new CoreXmlOutputFormatter();
@@ -243,16 +232,16 @@ public class SystemTextXmlAdversarialTests
         var objectDeclaredContext = new OutputFormatterWriteContext(
             new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(object), new EchoModel { Name = "x" });
         objectDeclaredContext.ContentType = "application/xml";
-        Assert.False(formatter.CanWriteResult(objectDeclaredContext));
+        formatter.CanWriteResult(objectDeclaredContext).ShouldBeFalse();
 
         // Declared typeof(BaseFlatModel) with runtime DerivedFlatModel -> SerializeAsync rejects runtime type mismatch!
         var derivedRuntimeContext = new OutputFormatterWriteContext(
             new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(BaseFlatModel), new DerivedFlatModel { Title = "x", Extra = 5 });
         derivedRuntimeContext.ContentType = "application/xml";
-        Assert.False(formatter.CanWriteResult(derivedRuntimeContext));
+        formatter.CanWriteResult(derivedRuntimeContext).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Mvc_ObjectResult_DeclaredBaseWithDerivedRuntimeValue_DoesNotReturn500()
     {
         using var server = CreateServer(services =>
@@ -265,10 +254,10 @@ public class SystemTextXmlAdversarialTests
 
         var resp = await client.SendAsync(req);
 
-        Assert.NotEqual(HttpStatusCode.InternalServerError, resp.StatusCode);
+        resp.StatusCode.ShouldNotBe(HttpStatusCode.InternalServerError);
     }
 
-    [Fact]
+    [Test]
     public async Task Mvc_ObjectResult_DeclaredObjectWithRuntimeEchoModel_SerializesRuntimeTypeCleanly()
     {
         using var server = CreateServer(services =>
@@ -282,11 +271,11 @@ public class SystemTextXmlAdversarialTests
         var resp = await client.SendAsync(req);
 
         resp.EnsureSuccessStatusCode();
-        Assert.Equal("application/xml", resp.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("hello", await resp.Content.ReadAsStringAsync());
+        (resp.Content.Headers.ContentType?.MediaType).ShouldBe("application/xml");
+        (await resp.Content.ReadAsStringAsync()).ShouldContain("hello",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Mvc_BadRequestModelState_WithoutJsonFormatter_DoesNotReturn500()
     {
         using var server = CreateServer(services =>
@@ -303,18 +292,18 @@ public class SystemTextXmlAdversarialTests
         req.Content = new StringContent("<String>broken", Encoding.UTF8, "application/xml");
         var resp = await client.SendAsync(req);
 
-        Assert.NotEqual(HttpStatusCode.InternalServerError, resp.StatusCode);
-        Assert.True(resp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotAcceptable);
+        resp.StatusCode.ShouldNotBe(HttpStatusCode.InternalServerError);
+        (resp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotAcceptable).ShouldBeTrue();
 
         using var badModelReq = new HttpRequestMessage(HttpMethod.Get, "adv/bad-request-modelstate");
         badModelReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         var badModelResp = await client.SendAsync(badModelReq);
 
-        Assert.NotEqual(HttpStatusCode.InternalServerError, badModelResp.StatusCode);
-        Assert.True(badModelResp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotAcceptable);
+        badModelResp.StatusCode.ShouldNotBe(HttpStatusCode.InternalServerError);
+        (badModelResp.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotAcceptable).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Mvc_BadRequestModelState_WithJsonFormatter_Returns400ValidationProblemDetails()
     {
         using var server = CreateServer(services =>
@@ -328,18 +317,16 @@ public class SystemTextXmlAdversarialTests
         req.Content = new StringContent("<String>broken", Encoding.UTF8, "application/xml");
         var resp = await client.SendAsync(req);
 
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        resp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await resp.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("XmlProcessingException", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("ParserFailure", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("StackTrace", body, StringComparison.OrdinalIgnoreCase);
+        body.ShouldNotContain("XmlProcessingException",Case.Insensitive);
+        body.ShouldNotContain("ParserFailure",Case.Insensitive);
+        body.ShouldNotContain("StackTrace",Case.Insensitive);
     }
-
-    [Theory]
-    [InlineData("<!DOCTYPE foo><String>hello</String>")]
-    [InlineData("<String>unclosed")]
-    [InlineData("<String>ok</String><Extra/>")]
-    [InlineData("")]
+    [TestCase("<!DOCTYPE foo><String>hello</String>")]
+    [TestCase("<String>unclosed")]
+    [TestCase("<String>ok</String><Extra/>")]
+    [TestCase("")]
     public async Task Mvc_DtdMalformedAndEmptyXml_MapTo400WithoutLeakingInternalDetails(string payload)
     {
         using var server = CreateServer(services =>
@@ -353,14 +340,14 @@ public class SystemTextXmlAdversarialTests
         req.Content = new StringContent(payload, Encoding.UTF8, "application/xml");
         var resp = await client.SendAsync(req);
 
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        resp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await resp.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("ParserFailure", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("StackTrace", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("CoreXml.Internal", body, StringComparison.OrdinalIgnoreCase);
+        body.ShouldNotContain("ParserFailure",Case.Insensitive);
+        body.ShouldNotContain("StackTrace",Case.Insensitive);
+        body.ShouldNotContain("CoreXml.Internal",Case.Insensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Mvc_ScalarParseOverflowAndFormatErrors_MapTo400Cleanly()
     {
         using var server = CreateServer(services =>
@@ -370,13 +357,13 @@ public class SystemTextXmlAdversarialTests
         var client = server.CreateClient();
 
         var overflowResp = await client.PostAsync("adv/echo-int", new StringContent("<Int32>999999999999999999999</Int32>", Encoding.UTF8, "application/xml"));
-        Assert.Equal(HttpStatusCode.BadRequest, overflowResp.StatusCode);
+        overflowResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
         var guidResp = await client.PostAsync("adv/echo-guid", new StringContent("<Guid>not-a-guid</Guid>", Encoding.UTF8, "application/xml"));
-        Assert.Equal(HttpStatusCode.BadRequest, guidResp.StatusCode);
+        guidResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    [Fact]
+    [Test]
     public async Task Mvc_MaxCharactersInDocumentExceeded_MapsTo400WithoutLeakingInternalDetails()
     {
         using var server = CreateServer(services =>
@@ -391,15 +378,13 @@ public class SystemTextXmlAdversarialTests
         req.Content = new StringContent(payload, Encoding.UTF8, "application/xml");
         var resp = await client.SendAsync(req);
 
-        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+        resp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await resp.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("ParserFailure", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("StackTrace", body, StringComparison.OrdinalIgnoreCase);
+        body.ShouldNotContain("ParserFailure",Case.Insensitive);
+        body.ShouldNotContain("StackTrace",Case.Insensitive);
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task InputFormatter_MidStreamCancellation_PropagatesOperationCanceledException(bool useUtf16)
     {
         var encoding = useUtf16 ? Encoding.Unicode : Encoding.UTF8;
@@ -410,12 +395,10 @@ public class SystemTextXmlAdversarialTests
         var ctx = CreateInputContext(typeof(string), stream, "application/xml");
         ctx.HttpContext.RequestAborted = cts.Token;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => formatter.ReadRequestBodyAsync(ctx, encoding));
+        await Should.ThrowAsync<OperationCanceledException>(() => formatter.ReadRequestBodyAsync(ctx, encoding));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task OutputFormatter_MidStreamCancellation_PropagatesOperationCanceledException(bool useUtf16)
     {
         var encoding = useUtf16 ? Encoding.Unicode : Encoding.UTF8;
@@ -427,10 +410,10 @@ public class SystemTextXmlAdversarialTests
         var model = new EchoModel { Name = new string('b', 32_768), Enabled = true, Count = 1 };
         var ctx = new OutputFormatterWriteContext(httpContext, (_, _) => new StringWriter(), typeof(EchoModel), model);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => formatter.WriteResponseBodyAsync(ctx, encoding));
+        await Should.ThrowAsync<OperationCanceledException>(() => formatter.WriteResponseBodyAsync(ctx, encoding));
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_TransportIOException_IsNotSwallowedIntoModelState()
     {
         var formatter = new CoreXmlInputFormatter();
@@ -438,17 +421,17 @@ public class SystemTextXmlAdversarialTests
         // UTF-8 mid-stream IOException
         var utf8Stream = new ThrowingReadStream(Encoding.UTF8.GetBytes("<String>hello"), throwAfterBytes: 8);
         var utf8Ctx = CreateInputContext(typeof(string), utf8Stream, "application/xml");
-        await Assert.ThrowsAsync<IOException>(() => formatter.ReadRequestBodyAsync(utf8Ctx, Encoding.UTF8));
-        Assert.Equal(0, utf8Ctx.ModelState.ErrorCount);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => formatter.ReadRequestBodyAsync(utf8Ctx, Encoding.UTF8));
+        utf8Ctx.ModelState.ErrorCount.ShouldBe(0);
 
         // UTF-16 mid-stream IOException (inside CreateTranscodingStream)
         var utf16Stream = new ThrowingReadStream(Encoding.Unicode.GetBytes("<String>hello"), throwAfterBytes: 10);
         var utf16Ctx = CreateInputContext(typeof(string), utf16Stream, "application/xml");
-        await Assert.ThrowsAsync<IOException>(() => formatter.ReadRequestBodyAsync(utf16Ctx, Encoding.Unicode));
-        Assert.Equal(0, utf16Ctx.ModelState.ErrorCount);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => formatter.ReadRequestBodyAsync(utf16Ctx, Encoding.Unicode));
+        utf16Ctx.ModelState.ErrorCount.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_TransportIOException_PropagatesOnUtf8AndUtf16()
     {
         var formatter = new CoreXmlOutputFormatter();
@@ -457,17 +440,15 @@ public class SystemTextXmlAdversarialTests
         var utf8Http = new DefaultHttpContext();
         utf8Http.Response.Body = new ThrowingWriteStream(throwAfterBytes: 128);
         var utf8Ctx = new OutputFormatterWriteContext(utf8Http, (_, _) => new StringWriter(), typeof(EchoModel), model);
-        await Assert.ThrowsAsync<IOException>(() => formatter.WriteResponseBodyAsync(utf8Ctx, Encoding.UTF8));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => formatter.WriteResponseBodyAsync(utf8Ctx, Encoding.UTF8));
 
         var utf16Http = new DefaultHttpContext();
         utf16Http.Response.Body = new ThrowingWriteStream(throwAfterBytes: 128);
         var utf16Ctx = new OutputFormatterWriteContext(utf16Http, (_, _) => new StringWriter(), typeof(EchoModel), model);
-        await Assert.ThrowsAsync<IOException>(() => formatter.WriteResponseBodyAsync(utf16Ctx, Encoding.Unicode));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => formatter.WriteResponseBodyAsync(utf16Ctx, Encoding.Unicode));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task AsyncOnlyStream_LargeOver64Kb_RoundTripsWithoutSyncIO(bool useUtf16)
     {
         var encoding = useUtf16 ? Encoding.Unicode : Encoding.UTF8;
@@ -477,8 +458,8 @@ public class SystemTextXmlAdversarialTests
         var inStream = new AsyncOnlyStream(new MemoryStream(encoding.GetBytes($"<String>{big}</String>")));
         var inCtx = CreateInputContext(typeof(string), inStream, "application/xml");
         var inResult = await inputFormatter.ReadRequestBodyAsync(inCtx, encoding);
-        Assert.False(inResult.HasError);
-        Assert.Equal(big, inResult.Model);
+        inResult.HasError.ShouldBeFalse();
+        inResult.Model.ShouldBe(big);
 
         var outputFormatter = new CoreXmlOutputFormatter();
         var backing = new MemoryStream();
@@ -493,12 +474,10 @@ public class SystemTextXmlAdversarialTests
 
         backing.Position = 0;
         string xml = await new StreamReader(backing, encoding).ReadToEndAsync();
-        Assert.Contains(big, xml);
+        xml.ShouldContain(big,Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task InputFormatter_BomHandling_WithAsyncOnlyStream(bool withExplicitUtf16Charset)
     {
         var formatter = new CoreXmlInputFormatter();
@@ -507,21 +486,19 @@ public class SystemTextXmlAdversarialTests
         byte[] utf8Bom = [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes("<String>bom-utf8</String>")];
         var utf8Ctx = CreateInputContext(typeof(string), new AsyncOnlyStream(new MemoryStream(utf8Bom)), "application/xml");
         var utf8Res = await formatter.ReadRequestBodyAsync(utf8Ctx, Encoding.UTF8);
-        Assert.False(utf8Res.HasError);
-        Assert.Equal("bom-utf8", utf8Res.Model);
+        utf8Res.HasError.ShouldBeFalse();
+        utf8Res.Model.ShouldBe("bom-utf8");
 
         // UTF-16LE with BOM (with explicit charset=utf-16 via TranscodingStream, or auto-detected without charset)
         byte[] utf16Bom = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("<String>bom-utf16</String>")];
         var selectedEnc = withExplicitUtf16Charset ? Encoding.Unicode : Encoding.UTF8;
         var utf16Ctx = CreateInputContext(typeof(string), new AsyncOnlyStream(new MemoryStream(utf16Bom)), "application/xml");
         var utf16Res = await formatter.ReadRequestBodyAsync(utf16Ctx, selectedEnc);
-        Assert.False(utf16Res.HasError);
-        Assert.Equal("bom-utf16", utf16Res.Model);
+        utf16Res.HasError.ShouldBeFalse();
+        utf16Res.Model.ShouldBe("bom-utf16");
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Kestrel_AllowSynchronousIOFalse_LargeOver64Kb_Utf8AndUtf16_RoundTrips(bool useUtf16)
     {
         var encoding = useUtf16 ? Encoding.Unicode : Encoding.UTF8;
@@ -545,7 +522,7 @@ public class SystemTextXmlAdversarialTests
         // Large input
         var inResp = await client.PostAsync("adv/echo-string", new StringContent($"<String>{large}</String>", encoding, "application/xml"));
         inResp.EnsureSuccessStatusCode();
-        Assert.Equal($"got:{large}", await inResp.Content.ReadAsStringAsync());
+        (await inResp.Content.ReadAsStringAsync()).ShouldBe($"got:{large}");
 
         // Large output
         using var outReq = new HttpRequestMessage(HttpMethod.Get, "adv/large-out");
@@ -554,16 +531,14 @@ public class SystemTextXmlAdversarialTests
         var outResp = await client.SendAsync(outReq);
         outResp.EnsureSuccessStatusCode();
         var bytes = await outResp.Content.ReadAsByteArrayAsync();
-        Assert.True(bytes.Length > 65_536);
+        (bytes.Length > 65_536).ShouldBeTrue();
         string outXml = encoding.GetString(bytes);
-        Assert.Contains(large, outXml);
+        outXml.ShouldContain(large,Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("application/xml")]
-    [InlineData("text/xml")]
-    [InlineData("application/problem+xml")]
-    [InlineData("application/vnd.foo+xml")]
+    [TestCase("application/xml")]
+    [TestCase("text/xml")]
+    [TestCase("application/problem+xml")]
+    [TestCase("application/vnd.foo+xml")]
     public async Task MediaTypes_ContentNegotiation_InputAccepted_AndOutputExplicitOrWildcard(string mediaType)
     {
         using var server = CreateServer(services =>
@@ -575,7 +550,7 @@ public class SystemTextXmlAdversarialTests
         // Input accepts all XML and +xml media types
         var inResp = await client.PostAsync("adv/echo-string", new StringContent("<String>mt-ok</String>", Encoding.UTF8, mediaType));
         inResp.EnsureSuccessStatusCode();
-        Assert.Equal("got:mt-ok", await inResp.Content.ReadAsStringAsync());
+        (await inResp.Content.ReadAsStringAsync()).ShouldBe("got:mt-ok");
 
         // Output negotiates application/xml, text/xml, and explicit [Produces] +xml media types
         string endpoint = string.Equals(mediaType, "application/problem+xml", StringComparison.Ordinal) ? "adv/produces-problem-xml"
@@ -585,14 +560,12 @@ public class SystemTextXmlAdversarialTests
         outReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(mediaType));
         var outResp = await client.SendAsync(outReq);
         outResp.EnsureSuccessStatusCode();
-        Assert.Equal(mediaType, outResp.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("hello", await outResp.Content.ReadAsStringAsync());
+        (outResp.Content.Headers.ContentType?.MediaType).ShouldBe(mediaType);
+        (await outResp.Content.ReadAsStringAsync()).ShouldContain("hello",Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("windows-1252")]
-    [InlineData("iso-8859-1")]
-    [InlineData("invalid-charset")]
+    [TestCase("windows-1252")]
+    [TestCase("iso-8859-1")]
+    [TestCase("invalid-charset")]
     public async Task UnsupportedOrInvalidInputCharset_Returns415UnsupportedMediaType(string charset)
     {
         using var server = CreateServer(services =>
@@ -606,10 +579,10 @@ public class SystemTextXmlAdversarialTests
         raw.Headers.TryAddWithoutValidation("Content-Type", $"application/xml; charset={charset}");
         inReq.Content = raw;
         var inResp = await client.SendAsync(inReq);
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, inResp.StatusCode);
+        inResp.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
     }
 
-    [Fact]
+    [Test]
     public async Task ContextResolver_UsesSourceGeneratedTypeInfoWithoutReflectionFallback()
     {
         var spyResolver = new SpyTypeInfoResolver(TestAspNetCoreXmlContext.Default);
@@ -628,16 +601,16 @@ public class SystemTextXmlAdversarialTests
         okReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         var okResp = await client.SendAsync(okReq);
         okResp.EnsureSuccessStatusCode();
-        Assert.Contains("gen-title", await okResp.Content.ReadAsStringAsync());
-        Assert.Contains(typeof(GeneratedFlatModel), spyResolver.QueriedTypes);
+        (await okResp.Content.ReadAsStringAsync()).ShouldContain("gen-title",Case.Sensitive);
+        spyResolver.QueriedTypes.ShouldContain(typeof(GeneratedFlatModel));
 
         // Scalar input still works with context-configured formatter
         var scalarResp = await client.PostAsync("adv/echo-bytes", new StringContent("<Array>AQID</Array>", Encoding.UTF8, "application/xml"));
         scalarResp.EnsureSuccessStatusCode();
-        Assert.Equal("3", await scalarResp.Content.ReadAsStringAsync());
+        (await scalarResp.Content.ReadAsStringAsync()).ShouldBe("3");
     }
 
-    [Fact]
+    [Test]
     public async Task AttributedAndIgnoredFlatModels_RoundTripThroughOutputFormatter()
     {
         var formatter = new CoreXmlOutputFormatter();
@@ -647,13 +620,13 @@ public class SystemTextXmlAdversarialTests
 
         var attrModel = new AttributedFlatModel { Id = 7, Body = "content" };
         var ctx = new OutputFormatterWriteContext(httpContext, (_, _) => new StringWriter(), typeof(AttributedFlatModel), attrModel);
-        Assert.True(formatter.CanWriteResult(ctx));
+        formatter.CanWriteResult(ctx).ShouldBeTrue();
         await formatter.WriteResponseBodyAsync(ctx, Encoding.UTF8);
 
         backing.Position = 0;
         string xml = await new StreamReader(backing, Encoding.UTF8).ReadToEndAsync();
-        Assert.Contains("Id=\"7\"", xml);
-        Assert.Contains(">content<", xml);
+        xml.ShouldContain("Id=\"7\"",Case.Sensitive);
+        xml.ShouldContain(">content<",Case.Sensitive);
     }
 
     private static TestServer CreateServer(Action<IServiceCollection> configureServices)

@@ -1,12 +1,12 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -86,7 +86,7 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
     private PinnedCertificateTrustPolicy CreateTrustPolicy(params X509Certificate2[] certs) =>
         new(certs.Length == 0 ? [_trustedCert] : certs, requireDigitalSignatureKeyUsage: true);
 
-    [Fact]
+    [Test]
     public void WholeDocument_DefaultAndPrefixedNamespaces_EmptyElementsAndWhitespace_RoundTrips()
     {
         const string xml =
@@ -107,29 +107,29 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         byte[] signed = XmlEnvelopedSignature.Sign(input, selector, credentials);
 
         // Verify caller certificate was not disposed.
-        Assert.Equal(_trustedCert.Thumbprint, _trustedCert.Thumbprint);
+        _trustedCert.Thumbprint.ShouldBe(_trustedCert.Thumbprint);
 
         using VerifiedXmlSelection selection = XmlEnvelopedSignature.Verify(signed, selector, CreateTrustPolicy());
 
-        Assert.Equal(XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.Name, selection.ProfileName);
-        Assert.Equal("Order", selection.TargetName.Name);
-        Assert.Equal("urn:example:orders", selection.TargetName.Namespace);
-        Assert.Null(selection.TargetId);
-        Assert.Equal(_trustedCert.GetCertHashString(HashAlgorithmName.SHA256), selection.Signer.ThumbprintSha256);
+        selection.ProfileName.ShouldBe(XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.Name);
+        selection.TargetName.Name.ShouldBe("Order");
+        selection.TargetName.Namespace.ShouldBe("urn:example:orders");
+        selection.TargetId.ShouldBeNull();
+        selection.Signer.ThumbprintSha256.ShouldBe(_trustedCert.GetCertHashString(HashAlgorithmName.SHA256));
 
         string verifiedText = Encoding.UTF8.GetString(selection.ToUtf8Bytes());
-        Assert.Contains("  Alice &amp; Bob \n  Line 2\t ", verifiedText, StringComparison.Ordinal);
-        Assert.Contains("<EmptySelfClosing></EmptySelfClosing>", verifiedText, StringComparison.Ordinal);
-        Assert.Contains("<EmptyExplicit></EmptyExplicit>", verifiedText, StringComparison.Ordinal);
-        Assert.DoesNotContain("leading comment", verifiedText, StringComparison.Ordinal);
-        Assert.DoesNotContain("inner comment", verifiedText, StringComparison.Ordinal);
-        Assert.DoesNotContain("SignatureValue", verifiedText, StringComparison.Ordinal);
+        verifiedText.ShouldContain("  Alice &amp; Bob \n  Line 2\t ",Shouldly.Case.Sensitive);
+        verifiedText.ShouldContain("<EmptySelfClosing></EmptySelfClosing>",Shouldly.Case.Sensitive);
+        verifiedText.ShouldContain("<EmptyExplicit></EmptyExplicit>",Shouldly.Case.Sensitive);
+        verifiedText.ShouldNotContain("leading comment",Shouldly.Case.Sensitive);
+        verifiedText.ShouldNotContain("inner comment",Shouldly.Case.Sensitive);
+        verifiedText.ShouldNotContain("SignatureValue",Shouldly.Case.Sensitive);
 
         using StxDomDocument doc = selection.OpenVerifiedDocument();
-        Assert.Equal("Order", doc.RootElement.LocalName);
+        doc.RootElement.LocalName.ShouldBe("Order");
     }
 
-    [Fact]
+    [Test]
     public void WholeDocument_Utf8AndUtf16SourceEncodings_ProduceIdenticalCanonicalVerifiedBytes()
     {
         const string body =
@@ -157,16 +157,16 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
             if (expectedCanonical is null)
                 expectedCanonical = canonical;
             else
-                Assert.Equal(expectedCanonical, canonical);
+                canonical.ShouldBe(expectedCanonical);
         }
 
         // Verify UTF-16 output encoding was preserved for UTF-16 LE with BOM input.
         byte[] signedUtf16 = XmlEnvelopedSignature.Sign(utf16LeBom, selector, credentials);
-        Assert.Equal(0xFF, signedUtf16[0]);
-        Assert.Equal(0xFE, signedUtf16[1]);
+        signedUtf16[0].ShouldBe((byte)0xFF);
+        signedUtf16[1].ShouldBe((byte)0xFE);
     }
 
-    [Fact]
+    [Test]
     public void IdentifiedElement_WithInheritedAndShadowedNamespaces_AuthenticatesOnlyTarget()
     {
         const string xml =
@@ -200,21 +200,21 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
             selector,
             CreateTrustPolicy());
 
-        Assert.Equal("target-1", selection.TargetId);
-        Assert.Equal("Payload", selection.TargetName.Name);
-        Assert.Equal("urn:example:shared", selection.TargetName.Namespace);
-        Assert.Contains("Outer document elements", selection.UnsignedMetadataScope, StringComparison.Ordinal);
+        selection.TargetId.ShouldBe("target-1");
+        selection.TargetName.Name.ShouldBe("Payload");
+        selection.TargetName.Namespace.ShouldBe("urn:example:shared");
+        selection.UnsignedMetadataScope.ShouldContain("Outer document elements",Shouldly.Case.Sensitive);
 
         string verifiedXml = Encoding.UTF8.GetString(selection.ToUtf8Bytes());
-        Assert.Contains("xmlns:shared=\"urn:example:shared\"", verifiedXml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:p=\"urn:example:inner\"", verifiedXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("urn:example:unused", verifiedXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("ATTACKER_MODIFIED_SIBLING", verifiedXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("UntrustedSibling", verifiedXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("SignatureValue", verifiedXml, StringComparison.Ordinal);
+        verifiedXml.ShouldContain("xmlns:shared=\"urn:example:shared\"",Shouldly.Case.Sensitive);
+        verifiedXml.ShouldContain("xmlns:p=\"urn:example:inner\"",Shouldly.Case.Sensitive);
+        verifiedXml.ShouldNotContain("urn:example:unused",Shouldly.Case.Sensitive);
+        verifiedXml.ShouldNotContain("ATTACKER_MODIFIED_SIBLING",Shouldly.Case.Sensitive);
+        verifiedXml.ShouldNotContain("UntrustedSibling",Shouldly.Case.Sensitive);
+        verifiedXml.ShouldNotContain("SignatureValue",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void ReflectionAndSourceGenerated_WholeDocumentAndIdentifiedElement_RoundTrip()
     {
         var order = new SignedOrderDto
@@ -240,13 +240,13 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         {
             SignedOrderDto? roundTrippedGen = verifiedGen.Deserialize<SignedOrderDto>(SignedOrderXmlContext.Default);
             SignedOrderDto? roundTrippedRefl = verifiedGen.Deserialize<SignedOrderDto>();
-            Assert.NotNull(roundTrippedGen);
-            Assert.NotNull(roundTrippedRefl);
-            Assert.Equal(order.Id, roundTrippedGen.Id);
-            Assert.Equal(order.Customer, roundTrippedGen.Customer);
-            Assert.Equal(order.Amount, roundTrippedGen.Amount);
-            Assert.Equal(order.Notes, roundTrippedGen.Notes);
-            Assert.Equal(order.Customer, roundTrippedRefl.Customer);
+            roundTrippedGen.ShouldNotBeNull();
+            roundTrippedRefl.ShouldNotBeNull();
+            roundTrippedGen.Id.ShouldBe(order.Id);
+            roundTrippedGen.Customer.ShouldBe(order.Customer);
+            roundTrippedGen.Amount.ShouldBe(order.Amount);
+            roundTrippedGen.Notes.ShouldBe(order.Notes);
+            roundTrippedRefl.Customer.ShouldBe(order.Customer);
         }
 
         // 2. Whole-document via reflection
@@ -254,8 +254,8 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         using (VerifiedXmlSelection verifiedRefl = XmlEnvelopedSignature.Verify(signedReflWhole, wholeSelector, trust))
         {
             SignedOrderDto? roundTripped = verifiedRefl.Deserialize<SignedOrderDto>(SignedOrderXmlContext.Default);
-            Assert.NotNull(roundTripped);
-            Assert.Equal(order.Amount, roundTripped.Amount);
+            roundTripped.ShouldNotBeNull();
+            roundTripped.Amount.ShouldBe(order.Amount);
         }
 
         // 3. Identified element inside envelope via source-generated context & reflection
@@ -267,23 +267,23 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         byte[] signedGenElem = XmlEnvelopedSignature.SerializeAndSign(envelope, elemSelector, credentials, SignedOrderXmlContext.Default);
         using (VerifiedXmlSelection verifiedElem = XmlEnvelopedSignature.Verify(signedGenElem, elemSelector, trust))
         {
-            Assert.Equal("ord-42", verifiedElem.TargetId);
+            verifiedElem.TargetId.ShouldBe("ord-42");
             string verifiedText = Encoding.UTF8.GetString(verifiedElem.ToUtf8Bytes());
-            Assert.DoesNotContain("UNTRUSTED_OUTER_NOTE", verifiedText, StringComparison.Ordinal);
+            verifiedText.ShouldNotContain("UNTRUSTED_OUTER_NOTE",Shouldly.Case.Sensitive);
 
             using StxDomDocument dom = verifiedElem.OpenVerifiedDocument();
-            Assert.Equal("Order", dom.RootElement.LocalName);
-            Assert.Equal("urn:example:orders", dom.RootElement.NamespaceUri);
+            dom.RootElement.LocalName.ShouldBe("Order");
+            dom.RootElement.NamespaceUri.ShouldBe("urn:example:orders");
         }
 
         byte[] signedReflElem = XmlEnvelopedSignature.SerializeAndSign(envelope, elemSelector, credentials);
         using (VerifiedXmlSelection verifiedReflElem = XmlEnvelopedSignature.Verify(signedReflElem, elemSelector, trust))
         {
-            Assert.Equal("ord-42", verifiedReflElem.TargetId);
+            verifiedReflElem.TargetId.ShouldBe("ord-42");
         }
     }
 
-    [Fact]
+    [Test]
     public void NonExportingBorrowedRsaKey_SignsWithoutExportingOrDisposing()
     {
         using var nonExportable = new NonExportableRsa(_trustedRsa);
@@ -292,15 +292,15 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
 
         byte[] signed = XmlEnvelopedSignature.Sign(input, XmlTargetSelector.WholeDocument, credentials);
 
-        Assert.False(nonExportable.WasDisposed);
-        Assert.True(nonExportable.SignHashCalls > 0);
-        Assert.Equal(0, nonExportable.ExportAttempts);
+        nonExportable.WasDisposed.ShouldBeFalse();
+        (nonExportable.SignHashCalls > 0).ShouldBeTrue();
+        nonExportable.ExportAttempts.ShouldBe(0);
 
         using VerifiedXmlSelection selection = XmlEnvelopedSignature.Verify(signed, XmlTargetSelector.WholeDocument, CreateTrustPolicy());
-        Assert.Equal("Doc", selection.TargetName.Name);
+        selection.TargetName.Name.ShouldBe("Doc");
     }
 
-    [Fact]
+    [Test]
     public void StreamSigning_OnFailure_WritesZeroBytesToDestination()
     {
         byte[] duplicateIdXml = Encoding.UTF8.GetBytes("<Root><Item Id=\"dup\"/><Item Id=\"dup\"/></Root>");
@@ -312,14 +312,14 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         using var source = new MemoryStream(duplicateIdXml);
         using var destination = new MemoryStream();
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Sign(source, destination, selector, XmlSigningCredentials.FromCertificate(_trustedCert)));
 
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, ex.FailureKind);
-        Assert.Equal(0, destination.Length);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
+        destination.Length.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void StreamSigningAndVerification_RoundTrip()
     {
         byte[] input = Encoding.UTF8.GetBytes("<Root><Value>stream-ok</Value></Root>");
@@ -327,14 +327,14 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         using var signedStream = new MemoryStream();
 
         XmlEnvelopedSignature.Sign(src, signedStream, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert));
-        Assert.True(signedStream.Length > input.Length);
+        (signedStream.Length > input.Length).ShouldBeTrue();
 
         signedStream.Position = 0;
         using VerifiedXmlSelection selection = XmlEnvelopedSignature.Verify(signedStream, XmlTargetSelector.WholeDocument, CreateTrustPolicy());
-        Assert.Contains("stream-ok", Encoding.UTF8.GetString(selection.ToUtf8Bytes()), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(selection.ToUtf8Bytes()).ShouldContain("stream-ok",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void KeyRotation_TrustsBothOldAndNewCertificates()
     {
         byte[] input = Encoding.UTF8.GetBytes("<Doc><Val>rotated</Val></Doc>");
@@ -346,11 +346,11 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         using VerifiedXmlSelection v1 = XmlEnvelopedSignature.Verify(signedOld, XmlTargetSelector.WholeDocument, policy);
         using VerifiedXmlSelection v2 = XmlEnvelopedSignature.Verify(signedNew, XmlTargetSelector.WholeDocument, policy);
 
-        Assert.Equal(_trustedCert.GetCertHashString(HashAlgorithmName.SHA256), v1.Signer.ThumbprintSha256);
-        Assert.Equal(_rotatedCert.GetCertHashString(HashAlgorithmName.SHA256), v2.Signer.ThumbprintSha256);
+        v1.Signer.ThumbprintSha256.ShouldBe(_trustedCert.GetCertHashString(HashAlgorithmName.SHA256));
+        v2.Signer.ThumbprintSha256.ShouldBe(_rotatedCert.GetCertHashString(HashAlgorithmName.SHA256));
     }
 
-    [Fact]
+    [Test]
     public void SignedXuaFixtures_IndependentReceiveControl_AcceptsIntactAndRejectsTamperedUntrustedAndExpiredCert()
     {
         string fixturesDir = ResolveXuaFixturesDirectory();
@@ -378,38 +378,38 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         byte[] intactSoap = WrapInSoapEnvelope(File.ReadAllText(Path.Combine(fixturesDir, "intact.xml")));
         using (VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(intactSoap, selector, trustPolicy, verifyOptions))
         {
-            Assert.Equal("_example_intact", verified.TargetId);
-            Assert.Equal("Assertion", verified.TargetName.Name);
-            Assert.Equal("urn:oasis:names:tc:SAML:2.0:assertion", verified.TargetName.Namespace);
-            Assert.Equal(xuaTrusted.GetCertHashString(HashAlgorithmName.SHA256), verified.Signer.ThumbprintSha256);
+            verified.TargetId.ShouldBe("_example_intact");
+            verified.TargetName.Name.ShouldBe("Assertion");
+            verified.TargetName.Namespace.ShouldBe("urn:oasis:names:tc:SAML:2.0:assertion");
+            verified.Signer.ThumbprintSha256.ShouldBe(xuaTrusted.GetCertHashString(HashAlgorithmName.SHA256));
 
             string canonicalAssertion = Encoding.UTF8.GetString(verified.ToUtf8Bytes());
-            Assert.Contains("Zoë &amp; 李", canonicalAssertion, StringComparison.Ordinal);
-            Assert.DoesNotContain("UNTRUSTED_SOAP_BODY", canonicalAssertion, StringComparison.Ordinal);
-            Assert.DoesNotContain("SignatureValue", canonicalAssertion, StringComparison.Ordinal);
+            canonicalAssertion.ShouldContain("Zoë &amp; 李",Shouldly.Case.Sensitive);
+            canonicalAssertion.ShouldNotContain("UNTRUSTED_SOAP_BODY",Shouldly.Case.Sensitive);
+            canonicalAssertion.ShouldNotContain("SignatureValue",Shouldly.Case.Sensitive);
         }
 
         // 2. changed.xml -> fails closed with AuthenticationFailed.
         byte[] changedSoap = WrapInSoapEnvelope(File.ReadAllText(Path.Combine(fixturesDir, "changed.xml")));
-        XmlSecurityException changedEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException changedEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(changedSoap, selector, trustPolicy, verifyOptions));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, changedEx.FailureKind);
+        changedEx.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
         // 3. untrusted.xml -> fails closed with UntrustedSigner.
         byte[] untrustedSoap = WrapInSoapEnvelope(File.ReadAllText(Path.Combine(fixturesDir, "untrusted.xml")));
-        XmlSecurityException untrustedEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException untrustedEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(untrustedSoap, selector, trustPolicy, verifyOptions));
-        Assert.Equal(XmlSecurityFailureKind.UntrustedSigner, untrustedEx.FailureKind);
+        untrustedEx.FailureKind.ShouldBe(XmlSecurityFailureKind.UntrustedSigner);
 
         // 4. intact.xml after certificate NotAfter (2031) -> fails closed with UntrustedSigner.
         var futureClock = new FixedTimeProvider(new DateTimeOffset(2031, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var expiredPolicy = new PinnedCertificateTrustPolicy([xuaTrusted], timeProvider: futureClock);
-        XmlSecurityException expiredEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException expiredEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(intactSoap, selector, expiredPolicy, verifyOptions));
-        Assert.Equal(XmlSecurityFailureKind.UntrustedSigner, expiredEx.FailureKind);
+        expiredEx.FailureKind.ShouldBe(XmlSecurityFailureKind.UntrustedSigner);
     }
 
-    [Fact]
+    [Test]
     public void NegativeMatrix_RejectsTamperingUntrustedKeyXswTransformsDuplicateIdsAndMissingOrMultipleSignatures()
     {
         byte[] docBytes = Encoding.UTF8.GetBytes("<Order><Amount>100</Amount></Order>");
@@ -419,24 +419,20 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
 
         // 1. Modified content
         byte[] modifiedContent = Encoding.UTF8.GetBytes(signedXml.Replace("<Amount>100</Amount>", "<Amount>999</Amount>", StringComparison.Ordinal));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(modifiedContent, XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(modifiedContent, XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
         // 2. Invalid signature value (flip first Base64 char of SignatureValue)
         int sigValStart = signedXml.IndexOf("<SignatureValue>", StringComparison.Ordinal) + "<SignatureValue>".Length;
         char flipped = signedXml[sigValStart] == 'A' ? 'B' : 'A';
         string badSig = string.Concat(signedXml.AsSpan(0, sigValStart), flipped.ToString(), signedXml.AsSpan(sigValStart + 1));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(badSig), XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(badSig), XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
         // 3. Valid signature under untrusted key (with attacker cert embedded in KeyInfo)
         byte[] signedUntrusted = XmlEnvelopedSignature.Sign(docBytes, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_untrustedCert));
-        Assert.Equal(XmlSecurityFailureKind.UntrustedSigner,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(signedUntrusted, XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(signedUntrusted, XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.UntrustedSigner);
 
         // 4. Missing signature
-        Assert.Equal(XmlSecurityFailureKind.TargetNotFound,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(docBytes, XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(docBytes, XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.TargetNotFound);
 
         // 5. Duplicate IDs in document (XSW)
         const string wrappedXml = "<Envelope><Header><Item Id=\"id1\"><V>ok</V></Item></Header><Body/></Envelope>";
@@ -447,8 +443,7 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         byte[] signedId = XmlEnvelopedSignature.Sign(Encoding.UTF8.GetBytes(wrappedXml), idSelector, XmlSigningCredentials.FromCertificate(_trustedCert));
         string dupIdXml = Encoding.UTF8.GetString(signedId).Replace("<Body />", "<Body><Fake Id=\"id1\"/></Body>", StringComparison.Ordinal)
             .Replace("<Body/>", "<Body><Fake Id=\"id1\"/></Body>", StringComparison.Ordinal);
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupIdXml), idSelector, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupIdXml), idSelector, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
 
         // 6. Signed sibling at wrong location (valid signature over <Item Id="id1"> moved under <Body>, fake unsigned <Item Id="id2"> under <Header>)
         var sysDoc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
@@ -463,67 +458,57 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         unsignedDecoy.InnerText = "decoy";
         headerNode.AppendChild(unsignedDecoy);
         byte[] relocatedBytes = Encoding.UTF8.GetBytes(sysDoc.OuterXml);
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(relocatedBytes, idSelector, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(relocatedBytes, idSelector, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 7. Unexpected transform (swapped transform order)
         string swappedTransforms = signedXml.Replace(
             "<Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/><Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>",
             "<Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/><Transform Algorithm=\"http://www.w3.org/2000/09/xmldsig#enveloped-signature\"/>",
             StringComparison.Ordinal);
-        Assert.NotEqual(signedXml, swappedTransforms, StringComparer.Ordinal);
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(swappedTransforms), XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        string.Equals(signedXml, swappedTransforms, StringComparison.Ordinal).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(swappedTransforms), XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 8. Unexpected XPath transform
         string xpathTransform = signedXml.Replace(
             "http://www.w3.org/2001/10/xml-exc-c14n#",
             "http://www.w3.org/TR/1999/REC-xpath-19991116",
             StringComparison.Ordinal);
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(xpathTransform), XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(xpathTransform), XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // 9. Multiple signatures
         int sigStart = signedXml.IndexOf("<Signature ", StringComparison.Ordinal);
         int sigEnd = signedXml.IndexOf("</Signature>", StringComparison.Ordinal) + "</Signature>".Length;
         string sigBlock = signedXml[sigStart..sigEnd];
         string doubleSigned = signedXml.Insert(sigEnd, sigBlock);
-        XmlSecurityFailureKind multiKind = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityFailureKind multiKind = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(doubleSigned), XmlTargetSelector.WholeDocument, trust)).FailureKind;
-        Assert.True(multiKind is XmlSecurityFailureKind.AmbiguousTarget or XmlSecurityFailureKind.ProfileMismatch);
+        (multiKind is XmlSecurityFailureKind.AmbiguousTarget or XmlSecurityFailureKind.ProfileMismatch).ShouldBeTrue();
 
         // 10. SHA-1 digest / signature rejection
         string sha1Tampered = signedXml.Replace(XmlSecurityAlgorithmUris.Sha256, "http://www.w3.org/2000/09/xmldsig#sha1", StringComparison.Ordinal);
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(sha1Tampered), XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(sha1Tampered), XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // 11. Already signed input rejected on Sign
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(signed, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(signed, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 12. Weak 1024-bit RSA key rejected on Sign
         using var weakRsa = RSA.Create(1024);
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(docBytes, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromRsa(weakRsa))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(docBytes, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromRsa(weakRsa))).FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // 13. DTD rejected on Sign and Verify
         byte[] dtdInput = Encoding.UTF8.GetBytes("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>");
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(dtdInput, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind);
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(dtdInput, XmlTargetSelector.WholeDocument, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(dtdInput, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(dtdInput, XmlTargetSelector.WholeDocument, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
 
         // 14. Whole-document Sign/Verify preflight parity: duplicate and non-NCName profile IDs fail closed on Sign
         byte[] wholeDocDupId = Encoding.UTF8.GetBytes("<Root><A Id=\"dup\"/><B Id=\"dup\"/></Root>");
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(wholeDocDupId, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(wholeDocDupId, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
 
         byte[] wholeDocInvalidId = Encoding.UTF8.GetBytes("<Root><A Id=\"123-not-ncname\"/></Root>");
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(wholeDocInvalidId, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(wholeDocInvalidId, XmlTargetSelector.WholeDocument, XmlSigningCredentials.FromCertificate(_trustedCert))).FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
     }
 
-    [Fact]
+    [Test]
     public void InclusiveNamespacePrefixes_PreservedAcrossSignAndVerify()
     {
         const string xml =
@@ -547,14 +532,14 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
             XmlSigningCredentials.FromCertificate(_trustedCert),
             signOptions);
 
-        Assert.Contains("PrefixList=\"q\"", Encoding.UTF8.GetString(signed), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(signed).ShouldContain("PrefixList=\"q\"",Shouldly.Case.Sensitive);
 
         using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(signed, selector, CreateTrustPolicy());
         string canonical = Encoding.UTF8.GetString(verified.ToUtf8Bytes());
-        Assert.Contains("xmlns:q=\"urn:example:qname\"", canonical, StringComparison.Ordinal);
+        canonical.ShouldContain("xmlns:q=\"urn:example:qname\"",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void AdmissionGate_Saturated_FailsClosedOnVerify()
     {
         byte[] signed = XmlEnvelopedSignature.Sign(
@@ -566,9 +551,9 @@ public sealed class EnvelopedXmlSignatureTests : IDisposable
         using XmlSecurityAdmissionLease held = gate.AcquireImmediate();
 
         var verifyOptions = new XmlVerificationOptions { AdmissionGate = gate };
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(signed, XmlTargetSelector.WholeDocument, CreateTrustPolicy(), verifyOptions));
-        Assert.Equal(XmlSecurityFailureKind.ConcurrencyLimitExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.ConcurrencyLimitExceeded);
     }
 
     private static byte[] WrapInSoapEnvelope(string assertionXml) =>

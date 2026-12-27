@@ -40,13 +40,13 @@ internal struct XPathEvaluator
                 list.Capacity = minCapacity;
             return list;
         }
-        return new List<XmlXPathNode>(minCapacity);
+        return [with(minCapacity)];
     }
 
     private void ReturnScratchList(List<XmlXPathNode> list)
     {
         list.Clear();
-        _scratchLists ??= new List<List<XmlXPathNode>>(4);
+        _scratchLists ??= [with(4)];
         if (_scratchLists.Count < 16)
             _scratchLists.Add(list);
     }
@@ -483,7 +483,7 @@ internal struct XPathEvaluator
             for (int p = 0; p < filter.Predicates.Length && buf.Count > 0; p++)
             {
                 bool isLast = p == filter.Predicates.Length - 1 && !hasTrailing;
-                List<XmlXPathNode> next = isLast ? new List<XmlXPathNode>(buf.Count) : RentScratchList(buf.Count);
+                List<XmlXPathNode> next = isLast ? [with(buf.Count)] : RentScratchList(buf.Count);
                 ApplyPredicate(buf, filter.Predicates[p], next);
                 ReturnScratchList(buf);
                 buf = next;
@@ -493,7 +493,7 @@ internal struct XPathEvaluator
             {
                 if (hasTrailing)
                     ReturnScratchList(buf);
-                return XmlXPathValue.FromNodeSet(Array.Empty<XmlXPathNode>());
+                return XmlXPathValue.FromNodeSet([]);
             }
 
             if (hasTrailing)
@@ -523,9 +523,9 @@ internal struct XPathEvaluator
 
     private IReadOnlyList<XmlXPathNode> EvaluateStepsFromSingleNode(XmlXPathNode startNode, XPathStep[] steps)
     {
-        int startStep = 0;
         List<XmlXPathNode> current;
 
+        int startStep;
         if (steps.Length >= 2 &&
             steps[0].Axis == XPathAxis.DescendantOrSelf &&
             steps[0].NodeTest.Kind == XPathNodeTestKind.AnyNode &&
@@ -533,14 +533,14 @@ internal struct XPathEvaluator
             steps[1].Axis is XPathAxis.Child or XPathAxis.Attribute)
         {
             bool isFinal = steps.Length == 2;
-            current = isFinal ? new List<XmlXPathNode>(8) : RentScratchList(8);
+            current = isFinal ? [with(8)] : RentScratchList(8);
             EvaluateFusedDescendantStep(startNode, steps[1], current);
             startStep = 2;
         }
         else
         {
             bool isFinal = steps.Length == 1;
-            current = isFinal ? new List<XmlXPathNode>(8) : RentScratchList(8);
+            current = isFinal ? [with(8)] : RentScratchList(8);
             EvaluateSingleStepFromNode(startNode, steps[0], current);
             startStep = 1;
         }
@@ -555,7 +555,7 @@ internal struct XPathEvaluator
         for (int s = startStep; s < steps.Length; s++)
         {
             bool isFinal = s == steps.Length - 1;
-            List<XmlXPathNode> next = isFinal ? new List<XmlXPathNode>(Math.Max(4, current.Count)) : RentScratchList(Math.Max(4, current.Count));
+            List<XmlXPathNode> next = isFinal ? [with(Math.Max(4, current.Count))] : RentScratchList(Math.Max(4, current.Count));
             EvaluateSingleStep(current, steps[s], next);
             ReturnScratchList(current);
             current = next;
@@ -580,7 +580,7 @@ internal struct XPathEvaluator
         for (int s = 0; s < steps.Length; s++)
         {
             bool isFinal = s == steps.Length - 1;
-            List<XmlXPathNode> next = isFinal ? new List<XmlXPathNode>(Math.Max(4, current.Count)) : RentScratchList(Math.Max(4, current.Count));
+            List<XmlXPathNode> next = isFinal ? [with(Math.Max(4, current.Count))] : RentScratchList(Math.Max(4, current.Count));
             EvaluateSingleStep(current, steps[s], next);
             if (ownedScratch is not null)
                 ReturnScratchList(ownedScratch);
@@ -590,7 +590,7 @@ internal struct XPathEvaluator
             {
                 if (ownedScratch is not null)
                     ReturnScratchList(ownedScratch);
-                return Array.Empty<XmlXPathNode>();
+                return [];
             }
         }
         return current;
@@ -1520,7 +1520,7 @@ internal struct XPathEvaluator
     private XmlXPathValue[] EvaluateArgsArray(XPathExpr[] argExprs, XmlXPathNode contextNode, int position, int size)
     {
         if (argExprs.Length == 0)
-            return Array.Empty<XmlXPathValue>();
+            return [];
 
         var args = new XmlXPathValue[argExprs.Length];
         for (int i = 0; i < argExprs.Length; i++)
@@ -1543,7 +1543,7 @@ internal struct XPathEvaluator
         }
 
         if (matches.Count == 0)
-            return XmlXPathValue.FromNodeSet(Array.Empty<XmlXPathNode>());
+            return XmlXPathValue.FromNodeSet([]);
         if (matches.Count > 1)
             DeduplicateAndSortInPlace(matches);
         return XmlXPathValue.FromNodeSet(matches);
@@ -1757,7 +1757,7 @@ internal struct XPathEvaluator
             }
             else
             {
-                nonAsciiMap ??= new Dictionary<char, int>();
+                nonAsciiMap ??= [];
                 nonAsciiMap.TryAdd(fc, mapped);
             }
         }

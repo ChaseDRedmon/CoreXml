@@ -38,7 +38,7 @@ internal static class XmlCharacterScan
         {
             for (; units.Length - offset >= Vector512<ushort>.Count; offset += Vector512<ushort>.Count)
             {
-                int count = ValidLength(Vector512.Create(units.Slice(offset)));
+                int count = ValidLength(Vector512.Create(units[offset..]));
                 if (count != Vector512<ushort>.Count)
                 {
                     if (count == 0) return offset;
@@ -50,7 +50,7 @@ internal static class XmlCharacterScan
         {
             for (; units.Length - offset >= Vector256<ushort>.Count; offset += Vector256<ushort>.Count)
             {
-                int count = ValidLength(Vector256.Create(units.Slice(offset)));
+                int count = ValidLength(Vector256.Create(units[offset..]));
                 if (count != Vector256<ushort>.Count)
                 {
                     if (count == 0) return offset;
@@ -62,7 +62,7 @@ internal static class XmlCharacterScan
         {
             for (; units.Length - offset >= Vector128<ushort>.Count; offset += Vector128<ushort>.Count)
             {
-                int count = ValidLength(Vector128.Create(units.Slice(offset)));
+                int count = ValidLength(Vector128.Create(units[offset..]));
                 if (count != Vector128<ushort>.Count)
                 {
                     if (count == 0) return offset;
@@ -74,7 +74,7 @@ internal static class XmlCharacterScan
         {
             for (; units.Length - offset >= Vector64<ushort>.Count; offset += Vector64<ushort>.Count)
             {
-                int count = ValidLength(Vector64.Create(units.Slice(offset)));
+                int count = ValidLength(Vector64.Create(units[offset..]));
                 if (count != Vector64<ushort>.Count)
                 {
                     if (count == 0) return offset;
@@ -207,7 +207,7 @@ internal static class XmlCharacterScan
             var lfVec = Vector512.Create((ushort)'\n');
             for (; i <= units.Length - Vector512<ushort>.Count; i += Vector512<ushort>.Count)
             {
-                var block = Vector512.Create(units.Slice(i));
+                var block = Vector512.Create(units[i..]);
                 uint cr = (uint)Vector512.Equals(block, crVec).ExtractMostSignificantBits();
                 uint lf = (uint)Vector512.Equals(block, lfVec).ExtractMostSignificantBits();
                 count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
@@ -220,7 +220,7 @@ internal static class XmlCharacterScan
             var lfVec = Vector256.Create((ushort)'\n');
             for (; i <= units.Length - Vector256<ushort>.Count; i += Vector256<ushort>.Count)
             {
-                var block = Vector256.Create(units.Slice(i));
+                var block = Vector256.Create(units[i..]);
                 uint cr = Vector256.Equals(block, crVec).ExtractMostSignificantBits();
                 uint lf = Vector256.Equals(block, lfVec).ExtractMostSignificantBits();
                 count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
@@ -233,7 +233,7 @@ internal static class XmlCharacterScan
             var lfVec = Vector128.Create((ushort)'\n');
             for (; i <= units.Length - Vector128<ushort>.Count; i += Vector128<ushort>.Count)
             {
-                var block = Vector128.Create(units.Slice(i));
+                var block = Vector128.Create(units[i..]);
                 uint cr = Vector128.Equals(block, crVec).ExtractMostSignificantBits();
                 uint lf = Vector128.Equals(block, lfVec).ExtractMostSignificantBits();
                 count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);
@@ -246,7 +246,7 @@ internal static class XmlCharacterScan
             var lfVec = Vector64.Create((ushort)'\n');
             for (; i <= units.Length - Vector64<ushort>.Count; i += Vector64<ushort>.Count)
             {
-                var block = Vector64.Create(units.Slice(i));
+                var block = Vector64.Create(units[i..]);
                 uint cr = Vector64.Equals(block, crVec).ExtractMostSignificantBits();
                 uint lf = Vector64.Equals(block, lfVec).ExtractMostSignificantBits();
                 count += BitOperations.PopCount(((cr << 1) | prevCr) & lf);

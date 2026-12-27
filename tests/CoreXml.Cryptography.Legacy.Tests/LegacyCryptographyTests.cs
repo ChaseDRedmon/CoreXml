@@ -4,13 +4,11 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography.Xml;
 using System.Text;
-using CoreXml;
 using CoreXml.CoreWCF.Security;
-using CoreXml.Cryptography;
-using CoreXml.Cryptography.Legacy;
-using System.Xml;
-using Xunit;
 using StxXmlEnc = CoreXml.Cryptography.XmlEncryption;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Legacy.Tests;
 
@@ -76,26 +74,26 @@ public sealed class LegacyCryptographyTests
         return XmlEnvelopedSignature.Sign(Encoding.UTF8.GetBytes(envelope), target, XmlSigningCredentials.FromCertificate(cert), opts);
     }
 
-    [Fact]
+    [Test]
     public void ArchitectureGuard_CoreAndCoreWcf_HaveZeroLegacyOrSignedXmlReferences_And_FailClosed()
     {
         Assembly coreAsm = typeof(XmlEnvelopedSignature).Assembly;
         Assembly coreWcfSecAsm = typeof(XuaSamlAssertionValidator).Assembly;
         Assembly legacyAsm = typeof(XmlLegacyProfiles).Assembly;
 
-        Assert.DoesNotContain(coreAsm.GetReferencedAssemblies(), r => string.Equals(r.Name, "CoreXml.Cryptography.Legacy", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(coreWcfSecAsm.GetReferencedAssemblies(), r => string.Equals(r.Name, "CoreXml.Cryptography.Legacy", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(legacyAsm.GetReferencedAssemblies(), r => string.Equals(r.Name, "System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
+        coreAsm.GetReferencedAssemblies().Any(r => string.Equals(r.Name, "CoreXml.Cryptography.Legacy", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        coreWcfSecAsm.GetReferencedAssemblies().Any(r => string.Equals(r.Name, "CoreXml.Cryptography.Legacy", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        legacyAsm.GetReferencedAssemblies().Any(r => string.Equals(r.Name, "System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
 
         // Even with Legacy loaded in-process, core profiles MUST fail closed on every legacy URI.
-        Assert.False(XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.IsSignatureAlgorithmUriAllowed(XmlLegacyAlgorithmUris.RsaSha1));
-        Assert.False(XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.IsDigestAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Sha1));
-        Assert.False(XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Aes256Cbc));
-        Assert.False(XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsKeyManagementAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Rsa15));
-        Assert.False(XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsKeyManagementAlgorithmUriAllowed(XmlLegacyAlgorithmUris.RsaOaepMgf1p));
+        XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.IsSignatureAlgorithmUriAllowed(XmlLegacyAlgorithmUris.RsaSha1).ShouldBeFalse();
+        XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.IsDigestAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Sha1).ShouldBeFalse();
+        XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Aes256Cbc).ShouldBeFalse();
+        XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsKeyManagementAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Rsa15).ShouldBeFalse();
+        XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsKeyManagementAlgorithmUriAllowed(XmlLegacyAlgorithmUris.RsaOaepMgf1p).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Carequality_And_Tefca_Directional_Rules_Xua_And_Xsw_Defense()
     {
         using X509Certificate2 cert = CreateRsaCert("CN=cq-tefca.example.invalid", 2048);
@@ -105,12 +103,12 @@ public sealed class LegacyCryptographyTests
         // Carequality outbound emits RSA-SHA1 + SHA-1
         byte[] sha1Xua = BuildXuaEnvelope(cert, XmlLegacyProfiles.CarequalitySamlOutbound, "_cq_sha1");
         string sha1Text = Encoding.UTF8.GetString(sha1Xua);
-        Assert.Contains(XmlLegacyAlgorithmUris.RsaSha1, sha1Text, StringComparison.Ordinal);
-        Assert.Contains(XmlLegacyAlgorithmUris.Sha1, sha1Text, StringComparison.Ordinal);
+        sha1Text.ShouldContain(XmlLegacyAlgorithmUris.RsaSha1,Shouldly.Case.Sensitive);
+        sha1Text.ShouldContain(XmlLegacyAlgorithmUris.Sha1,Shouldly.Case.Sensitive);
 
         // TEFCA outbound emits RSA-SHA256 + SHA-256
         byte[] sha256Xua = BuildXuaEnvelope(cert, XmlLegacyProfiles.TefcaSamlOutbound, "_tf_sha256");
-        Assert.Contains(XmlSecurityAlgorithmUris.RsaSha256, Encoding.UTF8.GetString(sha256Xua), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(sha256Xua).ShouldContain(XmlSecurityAlgorithmUris.RsaSha256,Shouldly.Case.Sensitive);
 
         // Carequality inbound accepts BOTH SHA-1 and SHA-256 message-selected
         var cqValidator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
@@ -122,8 +120,8 @@ public sealed class LegacyCryptographyTests
             VerificationMode = XuaVerificationMode.SingleVerify,
             TimeProvider = clock,
         });
-        Assert.Equal("_cq_sha1", cqValidator.Validate(sha1Xua).AssertionId);
-        Assert.Equal("_tf_sha256", cqValidator.Validate(sha256Xua).AssertionId);
+        cqValidator.Validate(sha1Xua).AssertionId.ShouldBe("_cq_sha1");
+        cqValidator.Validate(sha256Xua).AssertionId.ShouldBe("_tf_sha256");
 
         // TEFCA inbound accepts BOTH SHA-1 and SHA-256; TEFCA outbound rejects SHA-1
         var tefcaInValidator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
@@ -135,7 +133,7 @@ public sealed class LegacyCryptographyTests
             VerificationMode = XuaVerificationMode.SingleVerify,
             TimeProvider = clock,
         });
-        Assert.Equal("_cq_sha1", tefcaInValidator.Validate(sha1Xua).AssertionId);
+        tefcaInValidator.Validate(sha1Xua).AssertionId.ShouldBe("_cq_sha1");
 
         var tefcaOutValidator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
         {
@@ -146,7 +144,7 @@ public sealed class LegacyCryptographyTests
             VerificationMode = XuaVerificationMode.SingleVerify,
             TimeProvider = clock,
         });
-        Assert.Throws<XmlSecurityException>(() => tefcaOutValidator.Validate(sha1Xua));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => tefcaOutValidator.Validate(sha1Xua));
 
         // Verify SecurityTier == LegacyCompat on verified SHA-1 selection
         var selTarget = XmlTargetSelector.ForIdentifiedElement(
@@ -160,20 +158,20 @@ public sealed class LegacyCryptographyTests
         using (VerifiedXmlSelection ver = XmlEnvelopedSignature.Verify(
             sha1Xua, selTarget, trust, new XmlVerificationOptions { Profile = XmlLegacyProfiles.CarequalitySamlInbound }))
         {
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, ver.SecurityTier);
-            Assert.Equal(XmlLegacyAlgorithmUris.RsaSha1, ver.AlgorithmUri);
+            ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+            ver.AlgorithmUri.ShouldBe(XmlLegacyAlgorithmUris.RsaSha1);
         }
 
         // XSW attack (duplicate assertion with same ID) MUST still fail under legacy profile
         string xswText = sha1Text.Replace("</wsse:Security>", "<saml:Assertion xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"_cq_sha1\"><saml:Issuer>evil</saml:Issuer></saml:Assertion></wsse:Security>", StringComparison.Ordinal);
-        Assert.Throws<XmlSecurityException>(() => cqValidator.Validate(Encoding.UTF8.GetBytes(xswText)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => cqValidator.Validate(Encoding.UTF8.GetBytes(xswText)));
 
         // Carequality WS-Security Basic256 & TEFCA Basic256Sha256 profile invariants
-        Assert.Equal(XmlLegacyAlgorithmUris.RsaSha1, XmlLegacyProfiles.CarequalityWsSecurityBasic256.OutboundSignatureAlgorithmUri);
-        Assert.Equal(XmlSecurityAlgorithmUris.RsaSha256, XmlLegacyProfiles.TefcaWsSecurityBasic256Sha256.OutboundSignatureAlgorithmUri);
+        XmlLegacyProfiles.CarequalityWsSecurityBasic256.OutboundSignatureAlgorithmUri.ShouldBe(XmlLegacyAlgorithmUris.RsaSha1);
+        XmlLegacyProfiles.TefcaWsSecurityBasic256Sha256.OutboundSignatureAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.RsaSha256);
     }
 
-    [Fact]
+    [Test]
     public void LegacyCbc_Iso10126_And_Rsa15_OaepMgf1p_Padding_Tamper_And_UniformErrors()
     {
         byte[] key = new byte[32];
@@ -181,15 +179,15 @@ public sealed class LegacyCryptographyTests
         byte[] plaintext = Encoding.UTF8.GetBytes("Carequality PHI payload exact length check!");
 
         byte[] ct = XmlLegacyCbcEncryptionProvider.Aes256Only.Encrypt(plaintext, key, XmlLegacyAlgorithmUris.Aes256Cbc);
-        Assert.Equal(16 + ((plaintext.Length / 16) + 1) * 16, ct.Length);
+        ct.Length.ShouldBe(16 + ((plaintext.Length / 16) + 1) * 16);
         byte[] outBuf = new byte[ct.Length];
         int decLen = XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(ct, key, XmlLegacyAlgorithmUris.Aes256Cbc, outBuf);
-        Assert.Equal(plaintext, outBuf[..decLen]);
+        outBuf[..decLen].ShouldBe(plaintext);
 
         // Truncated ciphertext -> uniform CXML_SEC_DECRYPTION_FAILED
-        XmlSecurityException truncEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException truncEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(ct.AsSpan(0, 16), key, XmlLegacyAlgorithmUris.Aes256Cbc, outBuf));
-        Assert.Equal("CXML_SEC_DECRYPTION_FAILED", truncEx.FailureCode);
+        truncEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
 
         // Malformed ISO 10126 pad byte (0 and 17) encrypted directly via BCL Aes -> uniform CXML_SEC_DECRYPTION_FAILED
         foreach (byte badPad in new byte[] { 0, 17, 255 })
@@ -200,13 +198,13 @@ public sealed class LegacyCryptographyTests
             using var aes = Aes.Create();
             aes.Key = key;
             aes.EncryptCbc(plainBlock, forged.AsSpan(0, 16), forged.AsSpan(16, 16), PaddingMode.None);
-            XmlSecurityException padEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException padEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(forged, key, XmlLegacyAlgorithmUris.Aes256Cbc, outBuf));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", padEx.FailureCode);
+            padEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
         }
 
         // Outer signature policy helper
-        Assert.Throws<XmlSecurityException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlLegacyEncryptionPolicy.EnsureOuterSignatureIfUnauthenticated(XmlLegacyAlgorithmUris.Aes256Cbc, hasVerifiedOuterSignature: false));
         XmlLegacyEncryptionPolicy.EnsureOuterSignatureIfUnauthenticated(XmlLegacyAlgorithmUris.Aes256Cbc, hasVerifiedOuterSignature: true);
 
@@ -236,20 +234,20 @@ public sealed class LegacyCryptographyTests
                 StaticKeyMaterialResolver.FromCertificate(recCert, "leg-k1"),
                 new XmlDecryptionOptions { Profile = XmlLegacyProfiles.CarequalityAes256CbcRsa15Encryption }))
             {
-                Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, dec.SecurityTier);
-                Assert.Contains("sensitive-phi", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                dec.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+                Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldContain("sensitive-phi",Shouldly.Case.Sensitive);
             }
 
-            XmlSecurityException wrongKeyEx = Assert.Throws<XmlSecurityException>(() => StxXmlEnc.Decrypt(
+            XmlSecurityException wrongKeyEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => StxXmlEnc.Decrypt(
                 encrypted,
                 encDataSel,
                 StaticKeyMaterialResolver.FromCertificate(wrongCert, "leg-k1"),
                 new XmlDecryptionOptions { Profile = XmlLegacyProfiles.CarequalityAes256CbcRsa15Encryption }));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", wrongKeyEx.FailureCode);
+            wrongKeyEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
         }
     }
 
-    [Fact]
+    [Test]
     public void Stage2_Classical_Mirrors_RoundTrip()
     {
         var clock = new FixedClock(BaseTime);
@@ -265,7 +263,7 @@ public sealed class LegacyCryptographyTests
             signedRsa, docTarget, new PinnedCertificateTrustPolicy([rsa2048], clock),
             new XmlVerificationOptions { Profile = XmlLegacyProfiles.Stage2ClassicalMirrorSignature }))
         {
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, v1.SecurityTier);
+            v1.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
 
         byte[] signedEc = XmlEnvelopedSignature.Sign(
@@ -275,7 +273,7 @@ public sealed class LegacyCryptographyTests
             signedEc, docTarget, new PinnedCertificateTrustPolicy([p256], clock),
             new XmlVerificationOptions { Profile = XmlLegacyProfiles.Stage2ClassicalMirrorSignature }))
         {
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, v2.SecurityTier);
+            v2.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
 
         var secretSel = XmlTargetSelector.ForElement(new XmlExpandedName("Secret", "urn:s2"), [new XmlExpandedName("Doc", "urn:s2")]);
@@ -286,21 +284,21 @@ public sealed class LegacyCryptographyTests
         using DecryptedXmlResult dec = StxXmlEnc.Decrypt(
             enc, encDataSel, StaticKeyMaterialResolver.FromCertificate(rsa2048, "s2-k1"),
             new XmlDecryptionOptions { Profile = XmlLegacyProfiles.Stage2ClassicalMirrorEncryption });
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, dec.SecurityTier);
-        Assert.Contains("stage2", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+        dec.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldContain("stage2",Shouldly.Case.Sensitive);
 
         // Enforce StrictClassical keyConstraints (RSA >= 3072, P-256 disallowed) and key-type mismatch code
         var provider = XmlStage2ClassicalSignatureProvider.Instance;
-        Assert.False(provider.IsSignatureLengthValid(XmlLegacyAlgorithmUris.Stage2RsaSha256, 256, XmlKeyConstraintPolicy.StrictClassical));
-        Assert.True(provider.IsSignatureLengthValid(XmlLegacyAlgorithmUris.Stage2RsaSha256, 384, XmlKeyConstraintPolicy.StrictClassical));
-        Assert.False(provider.IsSignatureLengthValid(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, 64, XmlKeyConstraintPolicy.StrictClassical));
-        Assert.Throws<XmlSecurityException>(() =>
+        provider.IsSignatureLengthValid(XmlLegacyAlgorithmUris.Stage2RsaSha256, 256, XmlKeyConstraintPolicy.StrictClassical).ShouldBeFalse();
+        provider.IsSignatureLengthValid(XmlLegacyAlgorithmUris.Stage2RsaSha256, 384, XmlKeyConstraintPolicy.StrictClassical).ShouldBeTrue();
+        provider.IsSignatureLengthValid(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, 64, XmlKeyConstraintPolicy.StrictClassical).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             provider.ValidateSigningKey(XmlLegacyAlgorithmUris.Stage2RsaSha256, XmlSigningCredentials.FromCertificate(rsa2048), XmlKeyConstraintPolicy.StrictClassical));
-        Assert.Throws<XmlSecurityException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             provider.ValidateSigningKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, XmlSigningCredentials.FromCertificate(p256), XmlKeyConstraintPolicy.StrictClassical));
-        Assert.Equal("CXML_TRUST_KEY_SIZE_TOO_SMALL", provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2RsaSha256, rsa2048, XmlKeyConstraintPolicy.StrictClassical).DiagnosticCode);
-        Assert.Equal("CXML_TRUST_KEY_TYPE_MISMATCH", provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2RsaSha256, p256, XmlKeyConstraintPolicy.Default).DiagnosticCode);
-        Assert.Equal("CXML_TRUST_KEY_CURVE_MISMATCH", provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, p256, XmlKeyConstraintPolicy.StrictClassical).DiagnosticCode);
+        provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2RsaSha256, rsa2048, XmlKeyConstraintPolicy.StrictClassical).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_SIZE_TOO_SMALL");
+        provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2RsaSha256, p256, XmlKeyConstraintPolicy.Default).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_TYPE_MISMATCH");
+        provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, p256, XmlKeyConstraintPolicy.StrictClassical).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_CURVE_MISMATCH");
 
         // Reject non-NIST 256-bit ECDSA curve (e.g. secp256k1 / brainpoolP256r1)
         ECDsa? nonNist = TryCreateNonNist256Curve();
@@ -311,15 +309,15 @@ public sealed class LegacyCryptographyTests
                 var req = new CertificateRequest("CN=non-nist.example.invalid", nonNist, HashAlgorithmName.SHA256);
                 using X509Certificate2 nonNistCert = req.CreateSelfSigned(BaseTime.AddDays(-1), BaseTime.AddDays(30));
                 XmlSigningCredentials creds = XmlSigningCredentials.FromCertificate(nonNistCert);
-                Assert.Throws<XmlSecurityException>(() => provider.ValidateSigningKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, creds, XmlKeyConstraintPolicy.Default));
-                Assert.Equal("CXML_TRUST_KEY_CURVE_MISMATCH", provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, nonNistCert, XmlKeyConstraintPolicy.Default).DiagnosticCode);
-                Assert.Throws<XmlSecurityException>(() => provider.Sign("abc"u8, XmlLegacyAlgorithmUris.Stage2EcdsaSha256, creds));
-                Assert.False(provider.Verify("abc"u8, new byte[64], XmlLegacyAlgorithmUris.Stage2EcdsaSha256, nonNistCert));
+                ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => provider.ValidateSigningKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, creds, XmlKeyConstraintPolicy.Default));
+                provider.ValidateVerificationKey(XmlLegacyAlgorithmUris.Stage2EcdsaSha256, nonNistCert, XmlKeyConstraintPolicy.Default).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_CURVE_MISMATCH");
+                ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => provider.Sign("abc"u8, XmlLegacyAlgorithmUris.Stage2EcdsaSha256, creds));
+                provider.Verify("abc"u8, new byte[64], XmlLegacyAlgorithmUris.Stage2EcdsaSha256, nonNistCert).ShouldBeFalse();
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Legacy_KeyManagement_Disposal_Bounds_ParameterValidation_And_PaddingEdgeCases()
     {
         // 1. Owned RSA private key disposed on both normal return and fault path
@@ -335,19 +333,19 @@ public sealed class LegacyCryptographyTests
             new FixedKeyResolver("owned-rsa-ok", ownedRsaOk, ownsKey: true),
             dest,
             ctx);
-        Assert.Equal("owned-rsa-ok", keyId);
-        Assert.Equal(cek, dest);
-        Assert.Throws<ObjectDisposedException>(() => ownedRsaOk.ExportParameters(includePrivateParameters: false));
+        keyId.ShouldBe("owned-rsa-ok");
+        dest.ShouldBe(cek);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => ownedRsaOk.ExportParameters(includePrivateParameters: false));
 
         RSA ownedRsaFail = RSA.Create(2048);
-        XmlSecurityException failEx = Assert.Throws<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
+        XmlSecurityException failEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
             new XmlEncryptedKeyWireData(XmlLegacyAlgorithmUris.Rsa15) { WrappedKeyBytes = new byte[256] },
             XmlEncryptedKeyHint.Empty,
             new FixedKeyResolver("owned-rsa-fail", ownedRsaFail, ownsKey: true),
             dest,
             ctx));
-        Assert.Equal("CXML_SEC_DECRYPTION_FAILED", failEx.FailureCode);
-        Assert.Throws<ObjectDisposedException>(() => ownedRsaFail.ExportParameters(includePrivateParameters: false));
+        failEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => ownedRsaFail.ExportParameters(includePrivateParameters: false));
 
         // 2. Owned X509Certificate2 disposed on both normal and fault (no private key) paths
         X509Certificate2 ownedCertOk = CreateRsaCert("CN=owned-cert-ok.example.invalid", 2048);
@@ -365,30 +363,30 @@ public sealed class LegacyCryptographyTests
                 dest,
                 ctx);
         }
-        Assert.Equal(nint.Zero, ownedCertOk.Handle);
+        ownedCertOk.Handle.ShouldBe(nint.Zero);
 
         using (X509Certificate2 withPriv = CreateRsaCert("CN=owned-cert-pubonly.example.invalid", 2048))
         {
             X509Certificate2 pubOnlyOwned = X509CertificateLoader.LoadCertificate(withPriv.RawData);
-            XmlSecurityException pubOnlyEx = Assert.Throws<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
+            XmlSecurityException pubOnlyEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
                 new XmlEncryptedKeyWireData(XmlLegacyAlgorithmUris.Rsa15) { WrappedKeyBytes = new byte[256] },
                 XmlEncryptedKeyHint.Empty,
                 new FixedKeyResolver("owned-pubonly", pubOnlyOwned, ownsKey: true),
                 dest,
                 ctx));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", pubOnlyEx.FailureCode);
-            Assert.Equal(nint.Zero, pubOnlyOwned.Handle);
+            pubOnlyEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
+            pubOnlyOwned.Handle.ShouldBe(nint.Zero);
         }
 
         // 3. Undersized cekDestination returns uniform CXML_SEC_DECRYPTION_FAILED (no ArgumentOutOfRangeException)
         using RSA borrowed = RSA.Create(2048);
-        XmlSecurityException shortDestEx = Assert.Throws<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
+        XmlSecurityException shortDestEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
             new XmlEncryptedKeyWireData(XmlLegacyAlgorithmUris.Rsa15) { WrappedKeyBytes = new byte[256] },
             XmlEncryptedKeyHint.Empty,
             new FixedKeyResolver("borrowed", borrowed, ownsKey: false),
             new byte[16],
             ctx));
-        Assert.Equal("CXML_SEC_DECRYPTION_FAILED", shortDestEx.FailureCode);
+        shortDestEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
 
         // 4. Reject stray OaepDigestMethodUri / MgfAlgorithmUri on #rsa-1_5 and #rsa-oaep-mgf1p
         XmlEncryptedKeyWireData[] badWire =
@@ -400,20 +398,20 @@ public sealed class LegacyCryptographyTests
         ];
         foreach (XmlEncryptedKeyWireData wire in badWire)
         {
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlLegacyKeyManagementProvider.Default.UnwrapKey(
                 wire, XmlEncryptedKeyHint.Empty, new FixedKeyResolver("borrowed", borrowed, ownsKey: false), dest, ctx));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", ex.FailureCode);
+            ex.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
         }
 
         // 5. ISO 10126 bodyLen == 16, padLen == 16 (plainLen == 0 with dest.Length == 0) + dest.Length < plainLen
         byte[] emptyCt = XmlLegacyCbcEncryptionProvider.Aes256Only.Encrypt([], cek, XmlLegacyAlgorithmUris.Aes256Cbc);
-        Assert.Equal(32, emptyCt.Length);
-        Assert.Equal(0, XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(emptyCt, cek, XmlLegacyAlgorithmUris.Aes256Cbc, []));
+        emptyCt.Length.ShouldBe(32);
+        XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(emptyCt, cek, XmlLegacyAlgorithmUris.Aes256Cbc, []).ShouldBe(0);
 
         byte[] oneByteCt = XmlLegacyCbcEncryptionProvider.Aes256Only.Encrypt([0x42], cek, XmlLegacyAlgorithmUris.Aes256Cbc);
-        XmlSecurityException smallBufEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException smallBufEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(oneByteCt, cek, XmlLegacyAlgorithmUris.Aes256Cbc, []));
-        Assert.Equal("CXML_SEC_DECRYPTION_FAILED", smallBufEx.FailureCode);
+        smallBufEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
 
         // 6. WithLegacyRsaSha1 / WithLegacyAesCbcRsa15 preserve non-first outbound URIs
         XmlSignatureProfile customSigBase = new XmlSignatureProfile(
@@ -435,9 +433,9 @@ public sealed class LegacyCryptographyTests
                 outboundSignatureAlgorithmUri: XmlSecurityAlgorithmUris.RsaSha384,
                 outboundDigestAlgorithmUri: XmlSecurityAlgorithmUris.Sha384);
         XmlSignatureProfile extendedSig = customSigBase.WithLegacyRsaSha1();
-        Assert.Equal(XmlSecurityAlgorithmUris.RsaSha384, extendedSig.OutboundSignatureAlgorithmUri);
-        Assert.Equal(XmlSecurityAlgorithmUris.Sha384, extendedSig.OutboundDigestAlgorithmUri);
-        Assert.True(extendedSig.IsSignatureAlgorithmUriAllowed(XmlLegacyAlgorithmUris.RsaSha1));
+        extendedSig.OutboundSignatureAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.RsaSha384);
+        extendedSig.OutboundDigestAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.Sha384);
+        extendedSig.IsSignatureAlgorithmUriAllowed(XmlLegacyAlgorithmUris.RsaSha1).ShouldBeTrue();
 
         string nonFirstKmUri = XmlSecurityAlgorithmUris.GetUri(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap);
         XmlEncryptionProfile customEncBase = new XmlEncryptionProfile(
@@ -451,10 +449,10 @@ public sealed class LegacyCryptographyTests
                 outboundContentEncryptionAlgorithmUri: XmlSecurityAlgorithmUris.Aes256Gcm,
                 outboundKeyManagementAlgorithmUri: nonFirstKmUri);
         XmlEncryptionProfile extendedEnc = customEncBase.WithLegacyAesCbcRsa15();
-        Assert.Equal(XmlSecurityAlgorithmUris.Aes256Gcm, extendedEnc.OutboundContentEncryptionAlgorithmUri);
-        Assert.Equal(nonFirstKmUri, extendedEnc.OutboundKeyManagementAlgorithmUri);
-        Assert.True(extendedEnc.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Aes256Cbc));
-        Assert.True(extendedEnc.IsKeyManagementAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Rsa15));
+        extendedEnc.OutboundContentEncryptionAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.Aes256Gcm);
+        extendedEnc.OutboundKeyManagementAlgorithmUri.ShouldBe(nonFirstKmUri);
+        extendedEnc.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Aes256Cbc).ShouldBeTrue();
+        extendedEnc.IsKeyManagementAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Rsa15).ShouldBeTrue();
     }
 
     private static ECDsa? TryCreateNonNist256Curve()
@@ -484,7 +482,7 @@ public sealed class LegacyCryptographyTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Bcl_SignedXml_RsaSha1_And_EncryptedXml_Aes256Cbc_CrossInterop()
     {
         var clock = new FixedClock(BaseTime);
@@ -512,8 +510,8 @@ public sealed class LegacyCryptographyTests
             new PinnedCertificateTrustPolicy([cert], clock),
             new XmlVerificationOptions { Profile = XmlLegacyProfiles.CarequalitySamlInbound }))
         {
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, ver.SecurityTier);
-            Assert.Equal(XmlLegacyAlgorithmUris.RsaSha1, ver.AlgorithmUri);
+            ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+            ver.AlgorithmUri.ShouldBe(XmlLegacyAlgorithmUris.RsaSha1);
         }
 
         // 2. Legacy EncryptedXml (AES-256-CBC ISO 10126 + RSA-1.5 / RSA-OAEP-MGF1P) -> BCL EncryptedXml decrypts
@@ -537,7 +535,7 @@ public sealed class LegacyCryptographyTests
             var exml = new EncryptedXml(decDoc);
             exml.AddKeyNameMapping("interop-k1", rsaPriv);
             exml.DecryptDocument();
-            Assert.Contains("bcl-enc-interop", decDoc.OuterXml, StringComparison.Ordinal);
+            decDoc.OuterXml.ShouldContain("bcl-enc-interop",Shouldly.Case.Sensitive);
         }
     }
 
@@ -546,7 +544,7 @@ public sealed class LegacyCryptographyTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    [Fact]
+    [Test]
     public void Issue1252_LegacyAes256Cbc_All256PenultimateBlockMutations_And_AllFailureModes_CollapseToIdenticalUniformError()
     {
         using X509Certificate2 recCert = CreateRsaCert("CN=rec-1252.example.invalid", 2048);
@@ -579,7 +577,7 @@ public sealed class LegacyCryptographyTests
         int secondCvStart = encXml.IndexOf("<xenc:CipherValue>", firstCv + 18, StringComparison.Ordinal) + 18;
         int secondCvEnd = encXml.IndexOf("</xenc:CipherValue>", secondCvStart, StringComparison.Ordinal);
         byte[] wireCipher = Convert.FromBase64String(encXml[secondCvStart..secondCvEnd]);
-        Assert.True(wireCipher.Length >= 48); // 16B IV + >= 2 ciphertext blocks
+        (wireCipher.Length >= 48).ShouldBeTrue(); // 16B IV + >= 2 ciphertext blocks
 
         const string expectedCode = "CXML_SEC_DECRYPTION_FAILED";
         const string expectedMessage = "XML cryptographic authentication failed.";
@@ -599,12 +597,12 @@ public sealed class LegacyCryptographyTests
                 Convert.ToBase64String(mutatedCipher),
                 encXml.AsSpan(secondCvEnd)));
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 StxXmlEnc.Decrypt(mutatedDoc, encDataSel, validResolver, decOpts));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
-            Assert.Equal(expectedCode, ex.FailureCode);
-            Assert.Equal(expectedMessage, ex.Message);
-            Assert.Null(ex.InnerException);
+            ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
+            ex.FailureCode.ShouldBe(expectedCode);
+            ex.Message.ShouldBe(expectedMessage);
+            ex.InnerException.ShouldBeNull();
         }
 
         // Also craft validly padded unauthenticated AES-256-CBC ciphertexts carrying invalid UTF-8, NUL, DTD, malformed XML, and > MaxDepth
@@ -637,12 +635,12 @@ public sealed class LegacyCryptographyTests
                 $"<xenc:CipherData><xenc:CipherValue>{Convert.ToBase64String(cbcWire)}</xenc:CipherValue></xenc:CipherData>" +
                 "</xenc:EncryptedData></Doc>");
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 StxXmlEnc.Decrypt(forgedDoc, encDataSel, validResolver, decOpts));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
-            Assert.Equal(expectedCode, ex.FailureCode);
-            Assert.Equal(expectedMessage, ex.Message);
-            Assert.Null(ex.InnerException);
+            ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
+            ex.FailureCode.ShouldBe(expectedCode);
+            ex.Message.ShouldBe(expectedMessage);
+            ex.InnerException.ShouldBeNull();
         }
 
         // Compare directly against key-not-found, RSA-1.5 unwrap failure, RSA-OAEP-MGF1P unwrap failure, and direct CBC padding failure.
@@ -662,18 +660,18 @@ public sealed class LegacyCryptographyTests
 
         XmlSecurityException[] referenceFailures =
         [
-            Assert.Throws<XmlSecurityException>(() => StxXmlEnc.Decrypt(encrypted, encDataSel, missingKeyResolver, decOpts)),
-            Assert.Throws<XmlSecurityException>(() => StxXmlEnc.Decrypt(encrypted, encDataSel, wrongKeyResolver, decOpts)),
-            Assert.Throws<XmlSecurityException>(() => StxXmlEnc.Decrypt(encryptedOaep10, encDataSel, wrongKeyResolver, decOpts)),
-            Assert.Throws<XmlSecurityException>(() => XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(new byte[16], cek, XmlLegacyAlgorithmUris.Aes256Cbc, new byte[16])),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => StxXmlEnc.Decrypt(encrypted, encDataSel, missingKeyResolver, decOpts)),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => StxXmlEnc.Decrypt(encrypted, encDataSel, wrongKeyResolver, decOpts)),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => StxXmlEnc.Decrypt(encryptedOaep10, encDataSel, wrongKeyResolver, decOpts)),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlLegacyCbcEncryptionProvider.Aes256Only.Decrypt(new byte[16], cek, XmlLegacyAlgorithmUris.Aes256Cbc, new byte[16])),
         ];
 
         foreach (XmlSecurityException ex in referenceFailures)
         {
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
-            Assert.Equal(expectedCode, ex.FailureCode);
-            Assert.Equal(expectedMessage, ex.Message);
-            Assert.Null(ex.InnerException);
+            ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
+            ex.FailureCode.ShouldBe(expectedCode);
+            ex.Message.ShouldBe(expectedMessage);
+            ex.InnerException.ShouldBeNull();
         }
     }
 
@@ -686,7 +684,7 @@ public sealed class LegacyCryptographyTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Legacy_evicted_and_stage2_mirror_apis_carry_lifecycle_metadata()
     {
         string[] evictedProps =
@@ -704,11 +702,11 @@ public sealed class LegacyCryptographyTests
         foreach (string name in evictedProps)
         {
             PropertyInfo? prop = typeof(XmlLegacyProfiles).GetProperty(name);
-            Assert.NotNull(prop);
+            prop.ShouldNotBeNull();
             var attr = prop!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
-            Assert.NotNull(attr);
-            Assert.Equal(XmlCryptoLifecycleStage.Evicted, attr!.Stage);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+            attr.ShouldNotBeNull();
+            attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Evicted);
+            attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
 
         string[] evictedMethods =
@@ -722,11 +720,11 @@ public sealed class LegacyCryptographyTests
         foreach (string name in evictedMethods)
         {
             MethodInfo? method = typeof(XmlLegacyProfiles).GetMethod(name);
-            Assert.NotNull(method);
+            method.ShouldNotBeNull();
             var attr = method!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
-            Assert.NotNull(attr);
-            Assert.Equal(XmlCryptoLifecycleStage.Evicted, attr!.Stage);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+            attr.ShouldNotBeNull();
+            attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Evicted);
+            attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
 
         Type[] evictedTypes =
@@ -740,9 +738,9 @@ public sealed class LegacyCryptographyTests
         foreach (Type type in evictedTypes)
         {
             var attr = type.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
-            Assert.NotNull(attr);
-            Assert.Equal(XmlCryptoLifecycleStage.Evicted, attr!.Stage);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+            attr.ShouldNotBeNull();
+            attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Evicted);
+            attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
 
         string[] stage2Mirrors =
@@ -759,19 +757,19 @@ public sealed class LegacyCryptographyTests
         foreach (string name in stage2Mirrors)
         {
             PropertyInfo? prop = typeof(XmlLegacyProfiles).GetProperty(name);
-            Assert.NotNull(prop);
+            prop.ShouldNotBeNull();
             var attr = prop!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
-            Assert.NotNull(attr);
-            Assert.Equal(XmlCryptoLifecycleStage.Active, attr!.Stage);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+            attr.ShouldNotBeNull();
+            attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Active);
+            attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
 
         foreach (Type type in new[] { typeof(XmlStage2ClassicalSignatureProvider), typeof(XmlStage2Aes128GcmEncryptionProvider) })
         {
             var attr = type.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
-            Assert.NotNull(attr);
-            Assert.Equal(XmlCryptoLifecycleStage.Active, attr!.Stage);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
+            attr.ShouldNotBeNull();
+            attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Active);
+            attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
     }
 }

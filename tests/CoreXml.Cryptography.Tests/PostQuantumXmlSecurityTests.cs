@@ -1,12 +1,11 @@
 #pragma warning disable CXMLPQC001, SYSLIB5006 // Exercises experimental post-quantum APIs and .NET 10/11 PQ X.509/SPKI helpers.
 
-using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -44,10 +43,10 @@ public sealed class PostQuantumXmlSecurityTests
     {
         string xml = Encoding.UTF8.GetString(signedXml);
         int start = xml.IndexOf("<SignatureValue", StringComparison.Ordinal);
-        Assert.True(start >= 0);
+        (start >= 0).ShouldBeTrue();
         int contentStart = xml.IndexOf('>', start) + 1;
         int end = xml.IndexOf("</SignatureValue>", contentStart, StringComparison.Ordinal);
-        Assert.True(end > contentStart);
+        (end > contentStart).ShouldBeTrue();
         return Convert.FromBase64String(xml[contentStart..end].Trim());
     }
 
@@ -55,35 +54,33 @@ public sealed class PostQuantumXmlSecurityTests
     {
         string xml = Encoding.UTF8.GetString(encryptedXml);
         int start = xml.IndexOf("<xenc:EncryptedKey", StringComparison.Ordinal);
-        Assert.True(start >= 0);
+        (start >= 0).ShouldBeTrue();
         int cvStart = xml.IndexOf("<xenc:CipherValue>", start, StringComparison.Ordinal);
-        Assert.True(cvStart >= 0);
+        (cvStart >= 0).ShouldBeTrue();
         cvStart += "<xenc:CipherValue>".Length;
         int cvEnd = xml.IndexOf("</xenc:CipherValue>", cvStart, StringComparison.Ordinal);
-        Assert.True(cvEnd > cvStart);
+        (cvEnd > cvStart).ShouldBeTrue();
         return Convert.FromBase64String(xml[cvStart..cvEnd].Trim());
     }
 
-    [Fact]
+    [Test]
     public void Capabilities_report_host_MLDsa_and_MLKem_support_and_default_profiles_reject_PQ_URIs()
     {
-        Assert.Equal(MLDsa.IsSupported, XmlCryptoProviderCapabilities.IsMlDsaSupported);
-        Assert.Equal(MLKem.IsSupported, XmlCryptoProviderCapabilities.IsMlKemSupported);
-        Assert.Equal("http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44", XmlSecurityAlgorithmUris.MlDsa44);
-        Assert.Equal("http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65", XmlSecurityAlgorithmUris.MlDsa65);
-        Assert.Equal("http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87", XmlSecurityAlgorithmUris.MlDsa87);
-        Assert.Equal("http://www.w3.org/2026/08/xmldsig-more#ml-kem-512", XmlSecurityAlgorithmUris.MlKem512);
-        Assert.Equal("http://www.w3.org/2026/08/xmldsig-more#ml-kem-768", XmlSecurityAlgorithmUris.MlKem768);
-        Assert.Equal("http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024", XmlSecurityAlgorithmUris.MlKem1024);
+        XmlCryptoProviderCapabilities.IsMlDsaSupported.ShouldBe(MLDsa.IsSupported);
+        XmlCryptoProviderCapabilities.IsMlKemSupported.ShouldBe(MLKem.IsSupported);
+        XmlSecurityAlgorithmUris.MlDsa44.ShouldBe("http://www.w3.org/2026/08/xmldsig-more#ml-dsa-44");
+        XmlSecurityAlgorithmUris.MlDsa65.ShouldBe("http://www.w3.org/2026/08/xmldsig-more#ml-dsa-65");
+        XmlSecurityAlgorithmUris.MlDsa87.ShouldBe("http://www.w3.org/2026/08/xmldsig-more#ml-dsa-87");
+        XmlSecurityAlgorithmUris.MlKem512.ShouldBe("http://www.w3.org/2026/08/xmldsig-more#ml-kem-512");
+        XmlSecurityAlgorithmUris.MlKem768.ShouldBe("http://www.w3.org/2026/08/xmldsig-more#ml-kem-768");
+        XmlSecurityAlgorithmUris.MlKem1024.ShouldBe("http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024");
 
-        Assert.False(XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.MlDsa87));
-        Assert.False(XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1.IsKeyManagementAlgorithmUriAllowed(XmlSecurityAlgorithmUris.MlKem1024));
+        XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.MlDsa87).ShouldBeFalse();
+        XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1.IsKeyManagementAlgorithmUriAllowed(XmlSecurityAlgorithmUris.MlKem1024).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("44", 2420)]
-    [InlineData("65", 3309)]
-    [InlineData("87", 4627)]
+    [TestCase("44",2420)]
+    [TestCase("65",3309)]
+    [TestCase("87",4627)]
     public async Task MlDsa_AllParameterSets_Enveloped_Enveloping_Detached_And_MultiRef_RoundTrip(string level, int expectedSigBytes)
     {
         if (!MLDsa.IsSupported)
@@ -109,8 +106,8 @@ public sealed class PostQuantumXmlSecurityTests
             allowedSignatureAlgorithmUris: [uri],
             outboundSignatureAlgorithmUri: uri);
 
-        Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, envProfile.SecurityTier);
-        Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, multiProfile.SecurityTier);
+        envProfile.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
+        multiProfile.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
 
         // Enveloped using borrowed MLDsa handle (verify not disposed after Sign!)
         byte[] xml = Encoding.UTF8.GetBytes("<Doc xmlns=\"urn:pq\" Id=\"d1\"><Value>quantum</Value></Doc>");
@@ -124,13 +121,13 @@ public sealed class PostQuantumXmlSecurityTests
         // Borrowed key must still be usable
         byte[] probeSig = new byte[expectedSigBytes];
         pair.Key.SignData("still-alive"u8, probeSig);
-        Assert.Equal(expectedSigBytes, ExtractSignatureValueBytes(signedEnv).Length);
+        ExtractSignatureValueBytes(signedEnv).Length.ShouldBe(expectedSigBytes);
 
         using (VerifiedXmlSelection ver = XmlEnvelopedSignature.Verify(
             signedEnv, target, trust, new XmlVerificationOptions { Profile = envProfile }))
         {
-            Assert.Equal(uri, ver.AlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, ver.SecurityTier);
+            ver.AlgorithmUri.ShouldBe(uri);
+            ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         // Enveloped using X509Certificate2 with embedded ML-DSA private key
@@ -142,8 +139,8 @@ public sealed class PostQuantumXmlSecurityTests
         using (VerifiedXmlSelection verCert = XmlEnvelopedSignature.Verify(
             signedCert, target, trust, new XmlVerificationOptions { Profile = envProfile }))
         {
-            Assert.Equal(uri, verCert.AlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, verCert.SecurityTier);
+            verCert.AlgorithmUri.ShouldBe(uri);
+            verCert.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         // Enveloping ds:Object
@@ -160,8 +157,8 @@ public sealed class PostQuantumXmlSecurityTests
             trust,
             new XmlVerificationOptions { Profile = multiProfile }))
         {
-            Assert.Equal(uri, verObj.AlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, verObj.SecurityTier);
+            verObj.AlgorithmUri.ShouldBe(uri);
+            verObj.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         // Detached binary
@@ -177,8 +174,8 @@ public sealed class PostQuantumXmlSecurityTests
             trust,
             new XmlVerificationOptions { Profile = multiProfile }))
         {
-            Assert.Equal(uri, verDet.AlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, verDet.SecurityTier);
+            verDet.AlgorithmUri.ShouldBe(uri);
+            verDet.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         // Multi-reference (same-doc XML + detached binary)
@@ -202,15 +199,13 @@ public sealed class PostQuantumXmlSecurityTests
             trust,
             new XmlVerificationOptions { Profile = multiProfile }))
         {
-            Assert.Equal(2, verMulti.References.Count);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, verMulti.SecurityTier);
+            verMulti.References.Count.ShouldBe(2);
+            verMulti.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(32)]
-    [InlineData(255)]
+    [TestCase(0)]
+    [TestCase(32)]
+    [TestCase(255)]
     public async Task MlDsa_SignatureContext_RoundTrips_And_Rejects_Tamper_Oversize_And_Classical(int ctxLength)
     {
         if (!MLDsa.IsSupported)
@@ -240,19 +235,19 @@ public sealed class PostQuantumXmlSecurityTests
         using (VerifiedXmlSelection ver = XmlEnvelopedSignature.Verify(
             signed, target, trust, new XmlVerificationOptions { Profile = XmlSignatureProfile.PostQuantumV1 }))
         {
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, ver.SecurityTier);
+            ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         if (ctxLength > 0)
         {
             string xmlText = Encoding.UTF8.GetString(signed);
-            Assert.Contains("SignatureContext", xmlText, StringComparison.Ordinal);
+            xmlText.ShouldContain("SignatureContext",Shouldly.Case.Sensitive);
 
             // Tamper the Base64 context value (flip first character)
             byte[] flipped = (byte[])ctx.Clone();
             flipped[0] ^= 0xFF;
             string tamperedText = xmlText.Replace(Convert.ToBase64String(ctx), Convert.ToBase64String(flipped), StringComparison.Ordinal);
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
                 Encoding.UTF8.GetBytes(tamperedText), target, trust, new XmlVerificationOptions { Profile = XmlSignatureProfile.PostQuantumV1 }));
 
             // Multi-reference roundtrip with context
@@ -277,11 +272,11 @@ public sealed class PostQuantumXmlSecurityTests
                 envSel,
                 trust,
                 new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferencePostQuantumV1 });
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, verMulti.SecurityTier);
+            verMulti.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         // 256-byte context rejected fail-closed
-        XmlSecurityException overEx = Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
+        XmlSecurityException overEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
             xml,
             target,
             XmlSigningCredentials.FromMlDsa(pair.Key, pair.Cert),
@@ -291,13 +286,13 @@ public sealed class PostQuantumXmlSecurityTests
                 DigestAlgorithm = XmlDigestAlgorithm.Sha384,
                 SignatureMethodParameters = new XmlSignatureMethodParameters(new byte[256]),
             }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, overEx.FailureKind);
+        overEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         // Classical RSA signature rejects non-empty SignatureMethodParameters
         using var rsa = RSA.Create(3072);
         var req = new CertificateRequest("CN=rsa-noparams.example.invalid", rsa, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
         using X509Certificate2 rsaCert = req.CreateSelfSigned(BaseTime.AddDays(-1), BaseTime.AddDays(1));
-        XmlSecurityException classicalEx = Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
+        XmlSecurityException classicalEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
             xml,
             target,
             XmlSigningCredentials.FromCertificate(rsaCert),
@@ -306,14 +301,12 @@ public sealed class PostQuantumXmlSecurityTests
                 Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1,
                 SignatureMethodParameters = new XmlSignatureMethodParameters(new byte[] { 1, 2, 3 }),
             }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, classicalEx.FailureKind);
+        classicalEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
     }
-
-    [Theory]
-    [InlineData("512", 768, false)]
-    [InlineData("768", 1088, false)]
-    [InlineData("1024", 1568, false)]
-    [InlineData("1024", 1568, true)]
+    [TestCase("512",768,false)]
+    [TestCase("768",1088,false)]
+    [TestCase("1024",1568,false)]
+    [TestCase("1024",1568,true)]
     public void MlKem_AllParameterSets_Element_Content_Detached_And_Tamper_Rejection(string level, int expectedCtLen, bool useSha512Hkdf)
     {
         if (!MLKem.IsSupported)
@@ -342,7 +335,7 @@ public sealed class PostQuantumXmlSecurityTests
                 allowedKeyManagementAlgorithmUris: [uri],
                 outboundKeyManagementAlgorithmUri: uri);
 
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, profile.SecurityTier);
+            profile.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
 
             byte[] doc = "<Order xmlns=\"urn:kem\"><Secret><Card>4111-SYNTH</Card></Secret></Order>"u8.ToArray();
             var secretSel = XmlTargetSelector.ForElement(new XmlExpandedName("Secret", "urn:kem"), [new XmlExpandedName("Order", "urn:kem")]);
@@ -353,37 +346,37 @@ public sealed class PostQuantumXmlSecurityTests
             // #Element
             byte[] encElem = XmlEncryption.Encrypt(doc, secretSel, XmlEncryptionMode.Element, recipient, new XmlEncryptionOptions { Profile = profile });
             byte[] kemAndWrap = ExtractCipherValueBytes(encElem);
-            Assert.Equal(expectedCtLen + 40, kemAndWrap.Length); // CT || AES-256-KW(32-byte CEK -> 40 bytes)
-            Assert.DoesNotContain("4111-SYNTH", Encoding.UTF8.GetString(encElem), StringComparison.Ordinal);
+            kemAndWrap.Length.ShouldBe(expectedCtLen + 40); // CT || AES-256-KW(32-byte CEK -> 40 bytes)
+            Encoding.UTF8.GetString(encElem).ShouldNotContain("4111-SYNTH",Shouldly.Case.Sensitive);
 
             using (DecryptedXmlResult decElem = XmlEncryption.Decrypt(encElem, encDataSel, resolver, new XmlDecryptionOptions { Profile = profile }))
             {
-                Assert.Equal(uri, decElem.KeyManagementAlgorithmUri);
-                Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, decElem.SecurityTier);
-                Assert.Contains("4111-SYNTH", Encoding.UTF8.GetString(decElem.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                decElem.KeyManagementAlgorithmUri.ShouldBe(uri);
+                decElem.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
+                Encoding.UTF8.GetString(decElem.ToDecryptedUtf8Bytes()).ShouldContain("4111-SYNTH",Shouldly.Case.Sensitive);
             }
 
             // #Content
             byte[] encContent = XmlEncryption.Encrypt(doc, secretSel, XmlEncryptionMode.Content, recipient, new XmlEncryptionOptions { Profile = profile });
             using (DecryptedXmlResult decContent = XmlEncryption.Decrypt(encContent, secretSel, resolver, new XmlDecryptionOptions { Profile = profile }))
             {
-                Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, decContent.SecurityTier);
-                Assert.Contains("4111-SYNTH", Encoding.UTF8.GetString(decContent.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                decContent.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
+                Encoding.UTF8.GetString(decContent.ToDecryptedUtf8Bytes()).ShouldContain("4111-SYNTH",Shouldly.Case.Sensitive);
             }
 
             // Tampered KEM ciphertext -> uniform CXML_SEC_DECRYPTION_FAILED
             byte[] badCt = (byte[])kemAndWrap.Clone();
             badCt[0] ^= 0x01;
             string tamperedCtXml = Encoding.UTF8.GetString(encElem).Replace(Convert.ToBase64String(kemAndWrap), Convert.ToBase64String(badCt), StringComparison.Ordinal);
-            XmlSecurityException ctEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(tamperedCtXml), encDataSel, resolver, new XmlDecryptionOptions { Profile = profile }));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", ctEx.FailureCode);
+            XmlSecurityException ctEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(tamperedCtXml), encDataSel, resolver, new XmlDecryptionOptions { Profile = profile }));
+            ctEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
 
             // Tampered wrapped CEK -> uniform CXML_SEC_DECRYPTION_FAILED
             byte[] badWrap = (byte[])kemAndWrap.Clone();
             badWrap[^1] ^= 0x01;
             string tamperedWrapXml = Encoding.UTF8.GetString(encElem).Replace(Convert.ToBase64String(kemAndWrap), Convert.ToBase64String(badWrap), StringComparison.Ordinal);
-            XmlSecurityException wrapEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(tamperedWrapXml), encDataSel, resolver, new XmlDecryptionOptions { Profile = profile }));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", wrapEx.FailureCode);
+            XmlSecurityException wrapEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(tamperedWrapXml), encDataSel, resolver, new XmlDecryptionOptions { Profile = profile }));
+            wrapEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
 
             // Detached <xenc:CipherReference> binary
             byte[] binary = Encoding.UTF8.GetBytes("detached-kem-secret-payload");
@@ -394,15 +387,15 @@ public sealed class PostQuantumXmlSecurityTests
             var descriptors = XmlEncryption.ParseDetachedEncryptedDataDescriptors(descXml, [], new XmlDecryptionOptions { Profile = detachedProfile });
             using DetachedDecryptedBinaryResult detDec = XmlEncryption.DecryptDetachedBinary(
                 detEnc.CipherPayload.Span, descriptors[0], resolver, new XmlDecryptionOptions { Profile = detachedProfile });
-            Assert.Equal(binary, detDec.Plaintext.ToArray());
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, detDec.SecurityTier);
+            detDec.Plaintext.ToArray().ShouldBe(binary);
+            detDec.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
 
             // Tampered GCM tag in detached ciphertext -> uniform CXML_SEC_DECRYPTION_FAILED
             byte[] badPayload = detEnc.CipherPayload.ToArray();
             badPayload[^1] ^= 0x80;
-            XmlSecurityException tagEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(
+            XmlSecurityException tagEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(
                 badPayload.AsSpan(), descriptors[0], resolver, new XmlDecryptionOptions { Profile = detachedProfile }));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", tagEx.FailureCode);
+            tagEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
 
             // Borrowed MLKem handle must still be usable
             byte[] probeCt = new byte[expectedCtLen];
@@ -412,7 +405,7 @@ public sealed class PostQuantumXmlSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public void ParameterSet_Downgrade_Rejected_And_X509_Chain_And_DerEncodedKeyValue_Validated()
     {
         if (!MLDsa.IsSupported || !MLKem.IsSupported)
@@ -422,7 +415,7 @@ public sealed class PostQuantumXmlSecurityTests
         using var dsa65 = new DisposableCertPair(CreateSelfSignedMlDsaCert(MLDsaAlgorithm.MLDsa65, "CN=mldsa65.example.invalid"));
         byte[] xml = "<Doc xmlns=\"urn:cnsa\" Id=\"x1\">test</Doc>"u8.ToArray();
         var target = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Doc", "urn:cnsa"), XmlIdAttributeRule.Id);
-        Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
             xml, target, XmlSigningCredentials.FromMlDsa(dsa65.Key, dsa65.Cert),
             new XmlSigningOptions { Profile = XmlSignatureProfile.Cnsa20V1, DigestAlgorithm = XmlDigestAlgorithm.Sha384 }));
 
@@ -438,7 +431,7 @@ public sealed class PostQuantumXmlSecurityTests
             chain.ChainPolicy.CustomTrustStore.Add(caCert);
             chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
             chain.ChainPolicy.VerificationTime = BaseTime.UtcDateTime;
-            Assert.True(chain.Build(kemCert));
+            chain.Build(kemCert).ShouldBeTrue();
 
             // dsig11:DEREncodedKeyValue validation for ML-DSA and ML-KEM SPKIs
             byte[] dsaSpki = dsa65.Key.ExportSubjectPublicKeyInfo();
@@ -446,29 +439,29 @@ public sealed class PostQuantumXmlSecurityTests
             byte[] dsaKeyInfo = Encoding.UTF8.GetBytes(
                 $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:KeyValue><dsig11:DEREncodedKeyValue xmlns:dsig11=\"http://www.w3.org/2009/xmldsig11#\">{Convert.ToBase64String(dsaSpki)}</dsig11:DEREncodedKeyValue></ds:KeyValue></ds:KeyInfo>");
             XmlParsedKeyInfo parsedDsa = XmlKeyInfoMatcher.ParseKeyInfo(dsaKeyInfo);
-            Assert.Equal(dsaSpki, parsedDsa.SubjectPublicKeyInfo.ToArray());
+            parsedDsa.SubjectPublicKeyInfo.ToArray().ShouldBe(dsaSpki);
 
             byte[] kemKeyInfo = Encoding.UTF8.GetBytes(
                 $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:KeyValue><dsig11:DEREncodedKeyValue xmlns:dsig11=\"http://www.w3.org/2009/xmldsig11#\">{Convert.ToBase64String(kemSpki)}</dsig11:DEREncodedKeyValue></ds:KeyValue></ds:KeyInfo>");
             XmlParsedKeyInfo parsedKem = XmlKeyInfoMatcher.ParseKeyInfo(kemKeyInfo);
-            Assert.Equal(kemSpki, parsedKem.SubjectPublicKeyInfo.ToArray());
+            parsedKem.SubjectPublicKeyInfo.ToArray().ShouldBe(kemSpki);
 
             // Truncated ML-DSA SPKI rejected fail-closed
             byte[] badSpki = dsaSpki[..^4];
             byte[] badKeyInfo = Encoding.UTF8.GetBytes(
                 $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:KeyValue><dsig11:DEREncodedKeyValue xmlns:dsig11=\"http://www.w3.org/2009/xmldsig11#\">{Convert.ToBase64String(badSpki)}</dsig11:DEREncodedKeyValue></ds:KeyValue></ds:KeyInfo>");
-            XmlSecurityException spkiEx = Assert.Throws<XmlSecurityException>(() => XmlKeyInfoMatcher.ParseKeyInfo(badKeyInfo));
-            Assert.Equal("CXML_KEYINFO_INVALID_DER_SPKI", spkiEx.FailureCode);
+            XmlSecurityException spkiEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlKeyInfoMatcher.ParseKeyInfo(badKeyInfo));
+            spkiEx.FailureCode.ShouldBe("CXML_KEYINFO_INVALID_DER_SPKI");
 
             // Conflicting X509Certificate vs DEREncodedKeyValue rejected
             byte[] conflictKeyInfo = Encoding.UTF8.GetBytes(
                 $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>{Convert.ToBase64String(dsa65.Cert.RawData)}</ds:X509Certificate></ds:X509Data><ds:KeyValue><dsig11:DEREncodedKeyValue xmlns:dsig11=\"http://www.w3.org/2009/xmldsig11#\">{Convert.ToBase64String(kemSpki)}</dsig11:DEREncodedKeyValue></ds:KeyValue></ds:KeyInfo>");
-            XmlSecurityException conflictEx = Assert.Throws<XmlSecurityException>(() => XmlKeyInfoMatcher.ParseKeyInfo(conflictKeyInfo));
-            Assert.Equal("CXML_KEYINFO_CONFLICTING_KEYS", conflictEx.FailureCode);
+            XmlSecurityException conflictEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlKeyInfoMatcher.ParseKeyInfo(conflictKeyInfo));
+            conflictEx.FailureCode.ShouldBe("CXML_KEYINFO_CONFLICTING_KEYS");
         }
     }
 
-    [Fact]
+    [Test]
     public void Fips203_204_DeterministicSeed_Vectors_And_UnsupportedProvider_FailClosed()
     {
         if (MLDsa.IsSupported && MLKem.IsSupported)
@@ -480,11 +473,11 @@ public sealed class PostQuantumXmlSecurityTests
 
             using MLDsa dsaA = MLDsa.ImportMLDsaPrivateSeed(MLDsaAlgorithm.MLDsa87, dsaSeed);
             using MLDsa dsaB = MLDsa.ImportMLDsaPrivateSeed(MLDsaAlgorithm.MLDsa87, dsaSeed);
-            Assert.Equal(dsaA.ExportSubjectPublicKeyInfo(), dsaB.ExportSubjectPublicKeyInfo());
+            dsaB.ExportSubjectPublicKeyInfo().ShouldBe(dsaA.ExportSubjectPublicKeyInfo());
 
             using MLKem kemA = MLKem.ImportPrivateSeed(MLKemAlgorithm.MLKem1024, kemSeed);
             using MLKem kemB = MLKem.ImportPrivateSeed(MLKemAlgorithm.MLKem1024, kemSeed);
-            Assert.Equal(kemA.ExportSubjectPublicKeyInfo(), kemB.ExportSubjectPublicKeyInfo());
+            kemB.ExportSubjectPublicKeyInfo().ShouldBe(kemA.ExportSubjectPublicKeyInfo());
         }
 
         // Fail-closed UnsupportedProvider check
@@ -496,12 +489,12 @@ public sealed class PostQuantumXmlSecurityTests
         using var rsa = RSA.Create(3072);
         var req = new CertificateRequest("CN=stub.example.invalid", rsa, HashAlgorithmName.SHA384, RSASignaturePadding.Pss);
         using X509Certificate2 cert = req.CreateSelfSigned(BaseTime.AddDays(-1), BaseTime.AddDays(1));
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
             "<Doc Id=\"s1\">x</Doc>"u8,
             XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Doc"), XmlIdAttributeRule.Id),
             XmlSigningCredentials.FromCertificate(cert),
             new XmlSigningOptions { Profile = stubProfile }));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedProvider);
     }
 
     private sealed class DisposableCertPair((MLDsa Key, X509Certificate2 Cert) pair) : IDisposable

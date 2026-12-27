@@ -348,7 +348,7 @@ internal static class RootOverrideFastPath
         string namespaceUri,
         XmlExpandedName? expectedRootName)
     {
-        map ??= new();
+        map ??= [];
         (string, string) key = (localName, namespaceUri);
         if (map.TryGetValue(key, out XmlExpandedName? existing))
         {

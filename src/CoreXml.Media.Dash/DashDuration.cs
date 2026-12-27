@@ -328,7 +328,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
         if (i >= s.Length || s[i] != 'P')
         {
             code = "DASH_INVALID_DURATION";
-            message = $"ISO 8601 duration '{s.ToString()}' must begin with 'P'.";
+            message = $"ISO 8601 duration '{s}' must begin with 'P'.";
             return false;
         }
         i++;
@@ -349,7 +349,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                     if (inTime || i + 1 >= s.Length)
                     {
                         code = "DASH_INVALID_DURATION";
-                        message = $"Invalid 'T' separator in ISO 8601 duration '{s.ToString()}'.";
+                        message = $"Invalid 'T' separator in ISO 8601 duration '{s}'.";
                         return false;
                     }
                     inTime = true;
@@ -363,7 +363,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
                 if (i == numStart)
                 {
                     code = "DASH_INVALID_DURATION";
-                    message = $"Expected numeric value in ISO 8601 duration '{s.ToString()}'.";
+                    message = $"Expected numeric value in ISO 8601 duration '{s}'.";
                     return false;
                 }
 
@@ -474,7 +474,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
             if (!sawComponent)
             {
                 code = "DASH_INVALID_DURATION";
-                message = $"ISO 8601 duration '{s.ToString()}' contains no components.";
+                message = $"ISO 8601 duration '{s}' contains no components.";
                 return false;
             }
 
@@ -491,7 +491,7 @@ public readonly struct DashDuration : IEquatable<DashDuration>, IComparable<Dash
         {
             result = Zero;
             code = "DASH_DURATION_OVERFLOW";
-            message = $"ISO 8601 duration '{s.ToString()}' overflows exact rational bounds.";
+            message = $"ISO 8601 duration '{s}' overflows exact rational bounds.";
             return false;
         }
     }

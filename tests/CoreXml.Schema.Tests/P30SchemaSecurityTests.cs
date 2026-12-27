@@ -1,14 +1,15 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schema.Tests;
 
 public sealed class P30SchemaSecurityTests
 {
-    [Fact]
+    [Test]
     public void H06_Decimal_MillionZeros_BoundedRejection_NoHangOrOom()
     {
         const string xsd = """
@@ -39,9 +40,9 @@ public sealed class P30SchemaSecurityTests
         XmlSchemaValidationResult attrResult = schema.Validate(attrPayload);
         sw.Stop();
 
-        Assert.False(attrResult.IsValid);
-        Assert.Contains(attrResult.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.InvalidAttributeValue);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"1M-zero decimal attribute took {sw.Elapsed}");
+        attrResult.IsValid.ShouldBeFalse();
+        attrResult.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidAttributeValue).ShouldBeTrue();
+        (sw.Elapsed < TimeSpan.FromSeconds(1)).ShouldBeTrue($"1M-zero decimal attribute took {sw.Elapsed}");
 
         // Element simple content with 1M zeros is also rejected in bounded time
         string elemPayload = "<r>0." + oneMillionZeros + "1</r>";
@@ -49,18 +50,18 @@ public sealed class P30SchemaSecurityTests
         XmlSchemaValidationResult elemResult = schema.Validate(elemPayload);
         sw.Stop();
 
-        Assert.False(elemResult.IsValid);
-        Assert.Contains(elemResult.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"1M-zero decimal element took {sw.Elapsed}");
+        elemResult.IsValid.ShouldBeFalse();
+        elemResult.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue).ShouldBeTrue();
+        (sw.Elapsed < TimeSpan.FromSeconds(1)).ShouldBeTrue($"1M-zero decimal element took {sw.Elapsed}");
 
         // >65,536 lexical chars even with zero significant digits ("0." + 70,000 trailing zeros) is rejected cleanly
         string longZeroPayload = "<r a=\"0." + new string('0', 70_000) + "\">0</r>";
         XmlSchemaValidationResult longZeroResult = schema.Validate(longZeroPayload);
-        Assert.False(longZeroResult.IsValid);
-        Assert.Contains(longZeroResult.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.InvalidAttributeValue);
+        longZeroResult.IsValid.ShouldBeFalse();
+        longZeroResult.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidAttributeValue).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void H06_Decimal_SignificantDigitCap_And_HighPrecisionSemantics()
     {
         const string xsd = """
@@ -133,80 +134,78 @@ public sealed class P30SchemaSecurityTests
             """;
 
         // Baseline valid
-        Assert.True(schema.Validate(MakeDoc()).IsValid);
+        schema.Validate(MakeDoc()).IsValid.ShouldBeTrue();
 
         // High-precision positive boundary: 2e-20 > 1e-20 passes, 1e-20 == minExclusive fails, 3e-20 > maxInclusive fails
-        Assert.True(schema.Validate(MakeDoc(tiny: "0.000000000000000000015")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(tiny: "0.00000000000000000001")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(tiny: "0.00000000000000000003")).IsValid);
+        schema.Validate(MakeDoc(tiny: "0.000000000000000000015")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(tiny: "0.00000000000000000001")).IsValid.ShouldBeFalse();
+        schema.Validate(MakeDoc(tiny: "0.00000000000000000003")).IsValid.ShouldBeFalse();
 
         // High-precision negative ordering: -2e-20 <= val < -1e-20
-        Assert.True(schema.Validate(MakeDoc(neg: "-0.000000000000000000015")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(neg: "-0.00000000000000000001")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(neg: "-0.00000000000000000003")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(neg: "0")).IsValid);
+        schema.Validate(MakeDoc(neg: "-0.000000000000000000015")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(neg: "-0.00000000000000000001")).IsValid.ShouldBeFalse();
+        schema.Validate(MakeDoc(neg: "-0.00000000000000000003")).IsValid.ShouldBeFalse();
+        schema.Validate(MakeDoc(neg: "0")).IsValid.ShouldBeFalse();
 
         // Zero normalization: -0, -0.0, +0.00, 0.000 all equal 0
-        Assert.True(schema.Validate(MakeDoc(zero: "-0")).IsValid);
-        Assert.True(schema.Validate(MakeDoc(zero: "-0.0")).IsValid);
-        Assert.True(schema.Validate(MakeDoc(zero: "+0.00")).IsValid);
-        Assert.True(schema.Validate(MakeDoc(zero: "000.0000")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(zero: "0.00000000000000000001")).IsValid);
+        schema.Validate(MakeDoc(zero: "-0")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(zero: "-0.0")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(zero: "+0.00")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(zero: "000.0000")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(zero: "0.00000000000000000001")).IsValid.ShouldBeFalse();
 
         // totalDigits / fractionDigits canonicalization (leading/trailing zeros ignored)
-        Assert.True(schema.Validate(MakeDoc(digits: "00012.34000")).IsValid);
-        Assert.True(schema.Validate(MakeDoc(digits: "-00.00")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(digits: "123.45")).IsValid); // totalDigits 5 > 4
-        Assert.False(schema.Validate(MakeDoc(digits: "1.234")).IsValid); // fractionDigits 3 > 2
+        schema.Validate(MakeDoc(digits: "00012.34000")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(digits: "-00.00")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(digits: "123.45")).IsValid.ShouldBeFalse(); // totalDigits 5 > 4
+        schema.Validate(MakeDoc(digits: "1.234")).IsValid.ShouldBeFalse(); // fractionDigits 3 > 2
 
         // xs:integer bounds (beyond 64-bit) and rejection of decimal point
-        Assert.True(schema.Validate(MakeDoc(bigInt: "999999999999999999999999999999")).IsValid);
-        Assert.True(schema.Validate(MakeDoc(bigInt: "-1000000000000000000000000000000")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(bigInt: "1000000000000000000000000000001")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(bigInt: "-1000000000000000000000000000001")).IsValid);
-        Assert.False(schema.Validate(MakeDoc(bigInt: "10.0")).IsValid);
+        schema.Validate(MakeDoc(bigInt: "999999999999999999999999999999")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(bigInt: "-1000000000000000000000000000000")).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(bigInt: "1000000000000000000000000000001")).IsValid.ShouldBeFalse();
+        schema.Validate(MakeDoc(bigInt: "-1000000000000000000000000000001")).IsValid.ShouldBeFalse();
+        schema.Validate(MakeDoc(bigInt: "10.0")).IsValid.ShouldBeFalse();
 
         // Significant digits cap: 1,024 accepted, 1,025 rejected cleanly
         string exact1024 = new('1', 1024);
         string exact1024Frac = "0." + new string('2', 1024);
-        Assert.True(schema.Validate(MakeDoc(rawDec: exact1024)).IsValid);
-        Assert.True(schema.Validate(MakeDoc(rawDec: exact1024Frac)).IsValid);
+        schema.Validate(MakeDoc(rawDec: exact1024)).IsValid.ShouldBeTrue();
+        schema.Validate(MakeDoc(rawDec: exact1024Frac)).IsValid.ShouldBeTrue();
 
         string over1025Int = new('1', 1025);
         string over1025Frac = "0." + new string('2', 1025);
         string over1025Split = new string('1', 600) + "." + new string('2', 425);
 
         XmlSchemaValidationResult r1 = schema.Validate(MakeDoc(rawDec: over1025Int));
-        Assert.False(r1.IsValid);
-        Assert.Contains(r1.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue);
+        r1.IsValid.ShouldBeFalse();
+        r1.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue).ShouldBeTrue();
 
         XmlSchemaValidationResult r2 = schema.Validate(MakeDoc(rawDec: over1025Frac));
-        Assert.False(r2.IsValid);
-        Assert.Contains(r2.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue);
+        r2.IsValid.ShouldBeFalse();
+        r2.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue).ShouldBeTrue();
 
         XmlSchemaValidationResult r3 = schema.Validate(MakeDoc(rawDec: over1025Split));
-        Assert.False(r3.IsValid);
-        Assert.Contains(r3.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue);
+        r3.IsValid.ShouldBeFalse();
+        r3.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("""
+    [TestCase("""
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:h07" xmlns:t="urn:p30:h07">
           <xs:attribute name="a" ref="t:a"/>
         </xs:schema>
         """)]
-    [InlineData("""
+    [TestCase("""
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
           <xs:attribute name="a" ref="a"/>
         </xs:schema>
         """)]
-    [InlineData("""
+    [TestCase("""
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:h07" xmlns:t="urn:p30:h07">
           <xs:attribute name="a" ref="t:b"/>
           <xs:attribute name="b" ref="t:a"/>
         </xs:schema>
         """)]
-    [InlineData("""
+    [TestCase("""
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:p30:h07" xmlns:t="urn:p30:h07">
           <xs:attribute name="b" type="xs:string"/>
           <xs:element name="r">
@@ -216,7 +215,7 @@ public sealed class P30SchemaSecurityTests
           </xs:element>
         </xs:schema>
         """)]
-    [InlineData("""
+    [TestCase("""
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
           <xs:element name="r">
             <xs:complexType>
@@ -227,11 +226,11 @@ public sealed class P30SchemaSecurityTests
         """)]
     public void H07_SelfReferential_MutualCyclic_And_InvalidNameRefAttributes_ThrowSchemaCompileError(string xsd)
     {
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
     }
 
-    [Fact]
+    [Test]
     public void H07_ValidGlobalAttributeReference_StillCompilesAndValidates()
     {
         const string xsd = """
@@ -246,12 +245,12 @@ public sealed class P30SchemaSecurityTests
             """;
 
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
-        Assert.True(schema.Validate("<r xmlns=\"urn:p30:h07\" xmlns:t=\"urn:p30:h07\" t:a=\"42\"/>").IsValid);
-        Assert.False(schema.Validate("<r xmlns=\"urn:p30:h07\" xmlns:t=\"urn:p30:h07\" t:a=\"bad\"/>").IsValid);
-        Assert.False(schema.Validate("<r xmlns=\"urn:p30:h07\"/>").IsValid);
+        schema.Validate("<r xmlns=\"urn:p30:h07\" xmlns:t=\"urn:p30:h07\" t:a=\"42\"/>").IsValid.ShouldBeTrue();
+        schema.Validate("<r xmlns=\"urn:p30:h07\" xmlns:t=\"urn:p30:h07\" t:a=\"bad\"/>").IsValid.ShouldBeFalse();
+        schema.Validate("<r xmlns=\"urn:p30:h07\"/>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void H08_AttributeGroup_35LevelBinaryDag_DoesNotHangExponentially()
     {
         var sb = new StringBuilder();
@@ -291,17 +290,17 @@ public sealed class P30SchemaSecurityTests
         }
         sw.Stop();
 
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(1), $"35-level binary-DAG attributeGroup compile took {sw.Elapsed}");
-        Assert.True(compiled is not null || limitEx is not null);
+        (sw.Elapsed < TimeSpan.FromSeconds(1)).ShouldBeTrue($"35-level binary-DAG attributeGroup compile took {sw.Elapsed}");
+        (compiled is not null || limitEx is not null).ShouldBeTrue();
 
         if (compiled is not null)
         {
-            Assert.True(compiled.Validate("<Root xmlns=\"urn:p30:h08\" leaf=\"7\"/>").IsValid);
-            Assert.False(compiled.Validate("<Root xmlns=\"urn:p30:h08\" leaf=\"not-int\"/>").IsValid);
+            compiled.Validate("<Root xmlns=\"urn:p30:h08\" leaf=\"7\"/>").IsValid.ShouldBeTrue();
+            compiled.Validate("<Root xmlns=\"urn:p30:h08\" leaf=\"not-int\"/>").IsValid.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void H08_AttributeGroup_10LevelDiamondDag_MergesAttributesAndValidatesAccurately()
     {
         var sb = new StringBuilder();
@@ -331,18 +330,18 @@ public sealed class P30SchemaSecurityTests
 
         XmlCompiledSchema compiled = XmlCompiledSchema.Compile(sb.ToString());
 
-        Assert.True(compiled.Validate("<Doc xmlns=\"urn:p30:h08d\" reqLeaf=\"ok\" flagLeaf=\"true\" a0=\"1\" a5=\"5\" a9=\"9\"/>").IsValid);
+        compiled.Validate("<Doc xmlns=\"urn:p30:h08d\" reqLeaf=\"ok\" flagLeaf=\"true\" a0=\"1\" a5=\"5\" a9=\"9\"/>").IsValid.ShouldBeTrue();
 
         XmlSchemaValidationResult missingReq = compiled.Validate("<Doc xmlns=\"urn:p30:h08d\" a0=\"1\"/>");
-        Assert.False(missingReq.IsValid);
-        Assert.Contains(missingReq.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.MissingRequiredAttribute);
+        missingReq.IsValid.ShouldBeFalse();
+        missingReq.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.MissingRequiredAttribute).ShouldBeTrue();
 
         XmlSchemaValidationResult badAttrType = compiled.Validate("<Doc xmlns=\"urn:p30:h08d\" reqLeaf=\"ok\" a5=\"bad\"/>");
-        Assert.False(badAttrType.IsValid);
-        Assert.Contains(badAttrType.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.InvalidAttributeValue);
+        badAttrType.IsValid.ShouldBeFalse();
+        badAttrType.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidAttributeValue).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void H08_AttributeGroup_ExpansionBudgetExceeded_ThrowsLimitExceeded()
     {
         // Build 30 attribute groups each introducing 5 distinct attributes (150 attributes total),
@@ -381,81 +380,71 @@ public sealed class P30SchemaSecurityTests
             MaxComponents = 100,
             MaxParticles = 100,
         };
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(sb.ToString(), options));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(sb.ToString(), options));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void H09_DeepChains_5000_ThrowLimitExceeded_WithoutStackOverflow()
     {
         // (a) 5,000-deep complexType extension chain
-        XmlSchemaException ctEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException ctEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(BuildComplexTypeChainXsd(5_000)));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ctEx.ErrorCode);
+        ctEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
 
         // (b) 5,000-deep simpleType restriction chain
-        XmlSchemaException stEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException stEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(BuildSimpleTypeChainXsd(5_000)));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, stEx.ErrorCode);
+        stEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
 
         // (c) 5,000-deep xs:group ref chain
-        XmlSchemaException gEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException gEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(BuildGroupChainXsd(5_000)));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, gEx.ErrorCode);
+        gEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
 
         // (d) 5,000-deep xs:attributeGroup ref chain
-        XmlSchemaException agEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException agEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(BuildAttributeGroupChainXsd(5_000)));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, agEx.ErrorCode);
+        agEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
 
         // (e) 5,000-deep substitutionGroup chain
-        XmlSchemaException sgEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException sgEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(BuildSubstitutionGroupChainXsd(5_000)));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, sgEx.ErrorCode);
+        sgEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void H09_MaxCompilationDepth_CustomBoundary_AcceptsAtLimit_RejectsAboveLimit()
     {
         var depth4Options = new XmlSchemaCompilationOptions { MaxCompilationDepth = 4 };
 
         // complexType extension chain: depth 4 (T3 -> T2 -> T1 -> T0) accepted, depth 5 rejected
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildComplexTypeChainXsd(4), depth4Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildComplexTypeChainXsd(5), depth4Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildComplexTypeChainXsd(4), depth4Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildComplexTypeChainXsd(5), depth4Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // simpleType restriction chain: depth 4 (S3 -> S2 -> S1 -> S0) accepted, depth 5 rejected
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildSimpleTypeChainXsd(4), depth4Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildSimpleTypeChainXsd(5), depth4Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildSimpleTypeChainXsd(4), depth4Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildSimpleTypeChainXsd(5), depth4Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // substitutionGroup chain: 4 hops (E4 -> E3 -> E2 -> E1 -> E0) accepted, 5 hops rejected
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildSubstitutionGroupChainXsd(5), depth4Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildSubstitutionGroupChainXsd(6), depth4Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildSubstitutionGroupChainXsd(5), depth4Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildSubstitutionGroupChainXsd(6), depth4Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // xs:group chain (Root -> CT -> seq + each group adds seq+ref + Leaf = 3 + 2*N + 2 depth frames)
         var depth10Options = new XmlSchemaCompilationOptions { MaxCompilationDepth = 10 };
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildGroupChainXsd(2), depth10Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildGroupChainXsd(3), depth10Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildGroupChainXsd(2), depth10Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildGroupChainXsd(3), depth10Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // xs:attributeGroup chain (Root -> CT -> N groups -> leaf attribute = 2 + N + 1 depth frames)
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildAttributeGroupChainXsd(7), depth10Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildAttributeGroupChainXsd(8), depth10Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildAttributeGroupChainXsd(7), depth10Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(BuildAttributeGroupChainXsd(8), depth10Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // Invalid MaxCompilationDepth (< 1) fails validation on Compile
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlCompiledSchema.Compile(BuildSimpleTypeChainXsd(1), new XmlSchemaCompilationOptions { MaxCompilationDepth = 0 }));
     }
 
-    [Fact]
+    [Test]
     public void H09_DeepInlineParticles_And_ExtensionChain_IterativeUpaAndValidationWork()
     {
         // 100-deep inline sequence/choice particle tree (within default MaxCompilationDepth = 128)
@@ -483,9 +472,9 @@ public sealed class P30SchemaSecurityTests
             """);
 
         XmlCompiledSchema inlineSchema = XmlCompiledSchema.Compile(sb.ToString());
-        Assert.True(inlineSchema.Validate("<Root xmlns=\"urn:p30:h09p\"><Leaf>42</Leaf></Root>").IsValid);
-        Assert.False(inlineSchema.Validate("<Root xmlns=\"urn:p30:h09p\"><Leaf>bad</Leaf></Root>").IsValid);
-        Assert.False(inlineSchema.Validate("<Root xmlns=\"urn:p30:h09p\"/>").IsValid);
+        inlineSchema.Validate("<Root xmlns=\"urn:p30:h09p\"><Leaf>42</Leaf></Root>").IsValid.ShouldBeTrue();
+        inlineSchema.Validate("<Root xmlns=\"urn:p30:h09p\"><Leaf>bad</Leaf></Root>").IsValid.ShouldBeFalse();
+        inlineSchema.Validate("<Root xmlns=\"urn:p30:h09p\"/>").IsValid.ShouldBeFalse();
 
         // 100-deep complexType extension chain combining particles (exercises CombineExtensionParticles + iterative CheckUpa)
         string chain100Xsd = BuildComplexTypeChainWithElementsXsd(100);
@@ -497,7 +486,7 @@ public sealed class P30SchemaSecurityTests
             validXml.Append(CultureInfo.InvariantCulture, $"<e{i}>{i}</e{i}>");
         }
         validXml.Append("</Root>");
-        Assert.True(chain100Schema.Validate(validXml.ToString()).IsValid);
+        chain100Schema.Validate(validXml.ToString()).IsValid.ShouldBeTrue();
 
         // UPA violation embedded inside a deep particle tree is still detected by iterative CheckUpa
         var upaSb = new StringBuilder();
@@ -513,90 +502,82 @@ public sealed class P30SchemaSecurityTests
         }
         upaSb.Append("</xs:complexType></xs:element></xs:schema>");
 
-        XmlSchemaException upaEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(upaSb.ToString()));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, upaEx.ErrorCode);
+        XmlSchemaException upaEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(upaSb.ToString()));
+        upaEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
     }
 
-    [Fact]
+    [Test]
     public void H09_ReverseDeclared_5000DeepChains_ThrowLimitExceeded_FastWithoutCubicOrOomBlowup()
     {
         // 1. Reverse-declared 5,000-deep xs:complexType extension chain with minOccurs="0" elements (cubic O(N^3) UPA repro)
         string revCtMinOccurs0 = BuildReverseComplexTypeChainWithOptionalElementsXsd(5_000);
         var swCt = Stopwatch.StartNew();
-        XmlSchemaException ctEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(revCtMinOccurs0));
+        XmlSchemaException ctEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(revCtMinOccurs0));
         swCt.Stop();
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ctEx.ErrorCode);
-        Assert.True(swCt.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 complexType took {swCt.Elapsed}");
+        ctEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
+        (swCt.Elapsed < TimeSpan.FromSeconds(2)).ShouldBeTrue($"Reverse 5,000 complexType took {swCt.Elapsed}");
 
         // 2. Reverse-declared 5,000-deep xs:simpleType restriction chain with <xs:pattern value="a+"/>
         string revStPattern = BuildReverseSimpleTypePatternChainXsd(5_000);
         var swSt = Stopwatch.StartNew();
         long beforeAlloc = GC.GetAllocatedBytesForCurrentThread();
-        XmlSchemaException stEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(revStPattern));
+        XmlSchemaException stEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(revStPattern));
         long allocBytes = GC.GetAllocatedBytesForCurrentThread() - beforeAlloc;
         swSt.Stop();
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, stEx.ErrorCode);
-        Assert.True(swSt.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 simpleType took {swSt.Elapsed}");
-        Assert.True(allocBytes < 64L * 1024 * 1024, $"Reverse 5,000 simpleType allocated {allocBytes:N0} bytes");
+        stEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
+        (swSt.Elapsed < TimeSpan.FromSeconds(2)).ShouldBeTrue($"Reverse 5,000 simpleType took {swSt.Elapsed}");
+        (allocBytes < 64L * 1024 * 1024).ShouldBeTrue($"Reverse 5,000 simpleType allocated {allocBytes:N0} bytes");
 
         // 3. Reverse-declared 5,000-deep xs:attributeGroup chains (both referenced and unreferenced)
         foreach (bool includeRootRef in new[] { true, false })
         {
             var swAg = Stopwatch.StartNew();
-            XmlSchemaException agEx = Assert.Throws<XmlSchemaException>(() =>
+            XmlSchemaException agEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
                 XmlCompiledSchema.Compile(BuildReverseAttributeGroupChainXsd(5_000, includeRootRef)));
             swAg.Stop();
-            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, agEx.ErrorCode);
-            Assert.True(swAg.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 attributeGroup (ref={includeRootRef}) took {swAg.Elapsed}");
+            agEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
+            (swAg.Elapsed < TimeSpan.FromSeconds(2)).ShouldBeTrue($"Reverse 5,000 attributeGroup (ref={includeRootRef}) took {swAg.Elapsed}");
         }
 
         // 4. Reverse-declared 5,000-deep xs:group chains (both referenced and unreferenced)
         foreach (bool includeRootRef in new[] { true, false })
         {
             var swG = Stopwatch.StartNew();
-            XmlSchemaException gEx = Assert.Throws<XmlSchemaException>(() =>
+            XmlSchemaException gEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
                 XmlCompiledSchema.Compile(BuildReverseGroupChainXsd(5_000, includeRootRef)));
             swG.Stop();
-            Assert.Equal(XmlSchemaErrorCode.LimitExceeded, gEx.ErrorCode);
-            Assert.True(swG.Elapsed < TimeSpan.FromSeconds(2), $"Reverse 5,000 group (ref={includeRootRef}) took {swG.Elapsed}");
+            gEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
+            (swG.Elapsed < TimeSpan.FromSeconds(2)).ShouldBeTrue($"Reverse 5,000 group (ref={includeRootRef}) took {swG.Elapsed}");
         }
     }
 
-    [Fact]
+    [Test]
     public void H09_ReverseDeclared_MaxCompilationDepth4Boundary_AcceptsDepth4AndRejectsDepth5()
     {
         var depth4Options = new XmlSchemaCompilationOptions { MaxCompilationDepth = 4 };
 
         // Reverse complexType chain: T0..T3 (depth 4) accepted, T0..T4 (depth 5) rejected
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseComplexTypeChainXsd(4), depth4Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() =>
-                XmlCompiledSchema.Compile(BuildReverseComplexTypeChainXsd(5), depth4Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildReverseComplexTypeChainXsd(4), depth4Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseComplexTypeChainXsd(5), depth4Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // Reverse simpleType chain: S0..S3 (depth 4) accepted, S0..S4 (depth 5) rejected
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseSimpleTypePatternChainXsd(4), depth4Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() =>
-                XmlCompiledSchema.Compile(BuildReverseSimpleTypePatternChainXsd(5), depth4Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildReverseSimpleTypePatternChainXsd(4), depth4Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseSimpleTypePatternChainXsd(5), depth4Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // Reverse unreferenced empty attributeGroup chain: AG0..AG3 (depth 4) accepted, AG0..AG4 (depth 5) rejected
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseEmptyAttributeGroupChainXsd(4), depth4Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() =>
-                XmlCompiledSchema.Compile(BuildReverseEmptyAttributeGroupChainXsd(5), depth4Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildReverseEmptyAttributeGroupChainXsd(4), depth4Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseEmptyAttributeGroupChainXsd(5), depth4Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
 
         // Reverse unreferenced group chain: G0 (<sequence/>, depth 1), G1 (seq->groupRef->G0, depth 3) accepted; G2 (depth 5) rejected
-        Assert.NotNull(XmlCompiledSchema.Compile(BuildReverseEmptyGroupChainXsd(2), depth4Options));
-        Assert.Equal(
-            XmlSchemaErrorCode.LimitExceeded,
-            Assert.Throws<XmlSchemaException>(() =>
-                XmlCompiledSchema.Compile(BuildReverseEmptyGroupChainXsd(3), depth4Options)).ErrorCode);
+        XmlCompiledSchema.Compile(BuildReverseEmptyGroupChainXsd(2), depth4Options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
+                XmlCompiledSchema.Compile(BuildReverseEmptyGroupChainXsd(3), depth4Options)).ErrorCode.ShouldBe(            XmlSchemaErrorCode.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void H09_UpaMemoization_400DeepOptionalReverseChain_And_RecursiveElementCycles_CompileAndValidateCleanly()
     {
         // 1. Raised MaxCompilationDepth = 500 on 400-deep reverse-declared complexType chain with minOccurs="0":
@@ -605,9 +586,9 @@ public sealed class P30SchemaSecurityTests
         var sw = Stopwatch.StartNew();
         XmlCompiledSchema compiled400 = XmlCompiledSchema.Compile(chain400Xsd, new XmlSchemaCompilationOptions { MaxCompilationDepth = 500 });
         sw.Stop();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"400-deep minOccurs=0 reverse complexType compile took {sw.Elapsed}");
-        Assert.True(compiled400.Validate("<Root xmlns=\"urn:p30:rct\"><e0>1</e0><e399>2</e399></Root>").IsValid);
-        Assert.False(compiled400.Validate("<Root xmlns=\"urn:p30:rct\"><e399>1</e399><e0>2</e0></Root>").IsValid);
+        (sw.Elapsed < TimeSpan.FromSeconds(2)).ShouldBeTrue($"400-deep minOccurs=0 reverse complexType compile took {sw.Elapsed}");
+        compiled400.Validate("<Root xmlns=\"urn:p30:rct\"><e0>1</e0><e399>2</e399></Root>").IsValid.ShouldBeTrue();
+        compiled400.Validate("<Root xmlns=\"urn:p30:rct\"><e399>1</e399><e0>2</e0></Root>").IsValid.ShouldBeFalse();
 
         // 2. Self-recursive complexType (<xs:complexType name="Node"> referencing type="t:Node")
         const string selfRecursiveXsd = """
@@ -622,8 +603,8 @@ public sealed class P30SchemaSecurityTests
             </xs:schema>
             """;
         XmlCompiledSchema selfRecSchema = XmlCompiledSchema.Compile(selfRecursiveXsd);
-        Assert.True(selfRecSchema.Validate("<Root xmlns=\"urn:p30:rec\"><Val>1</Val><Next><Val>2</Val><Next><Val>3</Val></Next></Next></Root>").IsValid);
-        Assert.False(selfRecSchema.Validate("<Root xmlns=\"urn:p30:rec\"><Val>1</Val><Next><Val>bad</Val></Next></Root>").IsValid);
+        selfRecSchema.Validate("<Root xmlns=\"urn:p30:rec\"><Val>1</Val><Next><Val>2</Val><Next><Val>3</Val></Next></Next></Root>").IsValid.ShouldBeTrue();
+        selfRecSchema.Validate("<Root xmlns=\"urn:p30:rec\"><Val>1</Val><Next><Val>bad</Val></Next></Root>").IsValid.ShouldBeFalse();
 
         // 3. Mutual element-type recursion (A <-> B)
         const string mutualRecursiveXsd = """
@@ -644,8 +625,8 @@ public sealed class P30SchemaSecurityTests
             </xs:schema>
             """;
         XmlCompiledSchema mutualSchema = XmlCompiledSchema.Compile(mutualRecursiveXsd);
-        Assert.True(mutualSchema.Validate("<Root xmlns=\"urn:p30:mrec\" id=\"1\"><BChild tag=\"x\"><AChild id=\"2\"/></BChild></Root>").IsValid);
-        Assert.False(mutualSchema.Validate("<Root xmlns=\"urn:p30:mrec\" id=\"1\"><BChild tag=\"x\"><AChild id=\"bad\"/></BChild></Root>").IsValid);
+        mutualSchema.Validate("<Root xmlns=\"urn:p30:mrec\" id=\"1\"><BChild tag=\"x\"><AChild id=\"2\"/></BChild></Root>").IsValid.ShouldBeTrue();
+        mutualSchema.Validate("<Root xmlns=\"urn:p30:mrec\" id=\"1\"><BChild tag=\"x\"><AChild id=\"bad\"/></BChild></Root>").IsValid.ShouldBeFalse();
     }
 
     private static string BuildReverseComplexTypeChainXsd(int count)
@@ -842,7 +823,7 @@ public sealed class P30SchemaSecurityTests
         return sb.ToString();
     }
 
-    [Fact]
+    [Test]
     public void M10_ElementText_PreRentLimitCheck_And_AttributeValueQuota()
     {
         const string xsd = """
@@ -865,43 +846,43 @@ public sealed class P30SchemaSecurityTests
         string oversizedText = "<r>" + new string('A', 4 * 1024 * 1024) + "</r>";
         var elemOpts = new XmlSchemaValidationOptions { MaxElementTextChars = 256 };
         XmlSchemaValidationResult elemRes = schema.Validate(oversizedText, elemOpts);
-        Assert.False(elemRes.IsValid);
-        Assert.Contains(elemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
+        elemRes.IsValid.ShouldBeFalse();
+        elemRes.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Escaped element text above safe raw byte bound is rejected cleanly
         string escapedText = "<r>" + string.Concat(Enumerable.Repeat("&amp;", 500)) + "</r>";
         XmlSchemaValidationResult escElemRes = schema.Validate(escapedText, new XmlSchemaValidationOptions { MaxElementTextChars = 100 });
-        Assert.False(escElemRes.IsValid);
-        Assert.Contains(escElemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
+        escElemRes.IsValid.ShouldBeFalse();
+        escElemRes.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Attribute value exact boundary passes, +1 fails with LimitExceeded
         var attrOpts = new XmlSchemaValidationOptions { MaxAttributeValueChars = 64 };
-        Assert.True(schema.Validate("<r a=\"" + new string('x', 64) + "\">ok</r>", attrOpts).IsValid);
+        schema.Validate("<r a=\"" + new string('x', 64) + "\">ok</r>", attrOpts).IsValid.ShouldBeTrue();
 
         XmlSchemaValidationResult attrOver = schema.Validate("<r a=\"" + new string('x', 65) + "\">ok</r>", attrOpts);
-        Assert.False(attrOver.IsValid);
-        Assert.Contains(attrOver.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-attribute-value", StringComparison.Ordinal));
+        attrOver.IsValid.ShouldBeFalse();
+        attrOver.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-attribute-value", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Multi-byte UTF-8 attribute counting chars (64 'é' = 128 bytes <= 64 chars passes; 65 'é' = 130 bytes fails)
-        Assert.True(schema.Validate("<r a=\"" + new string('é', 64) + "\">ok</r>", attrOpts).IsValid);
+        schema.Validate("<r a=\"" + new string('é', 64) + "\">ok</r>", attrOpts).IsValid.ShouldBeTrue();
         XmlSchemaValidationResult utf8AttrOver = schema.Validate("<r a=\"" + new string('é', 65) + "\">ok</r>", attrOpts);
-        Assert.False(utf8AttrOver.IsValid);
-        Assert.Contains(utf8AttrOver.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded);
+        utf8AttrOver.IsValid.ShouldBeFalse();
+        utf8AttrOver.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded).ShouldBeTrue();
 
         // Escaped attribute value over quota fails cleanly
         XmlSchemaValidationResult escAttrOver = schema.Validate("<r a=\"" + string.Concat(Enumerable.Repeat("&amp;", 65)) + "\">ok</r>", attrOpts);
-        Assert.False(escAttrOver.IsValid);
-        Assert.Contains(escAttrOver.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded);
+        escAttrOver.IsValid.ShouldBeFalse();
+        escAttrOver.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded).ShouldBeTrue();
 
         // Invalid option value rejected
-        Assert.Throws<InvalidOperationException>(() => schema.Validate("<r/>", new XmlSchemaValidationOptions { MaxAttributeValueChars = 0 }));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => schema.Validate("<r/>", new XmlSchemaValidationOptions { MaxAttributeValueChars = 0 }));
 
         // Streaming runner accepts MaxDocumentBytes = long.MaxValue without overflow
         using var ms = new MemoryStream("<r a=\"ok\">hello</r>"u8.ToArray());
-        Assert.True(schema.Validate(ms, new XmlSchemaValidationOptions { MaxDocumentBytes = long.MaxValue }).IsValid);
+        schema.Validate(ms, new XmlSchemaValidationOptions { MaxDocumentBytes = long.MaxValue }).IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void M10_Diagnostics_TruncateOversizedInvalidValues()
     {
         const string xsd = """
@@ -935,20 +916,20 @@ public sealed class P30SchemaSecurityTests
         string xml = $"<r fa=\"{huge}\" qa=\"badprefix:{huge}\"><p>{huge}</p><u>{huge}</u><f>{huge}</f><i>{huge}</i></r>";
 
         XmlSchemaValidationResult result = schema.Validate(xml);
-        Assert.False(result.IsValid);
-        Assert.True(result.Diagnostics.Count >= 6);
+        result.IsValid.ShouldBeFalse();
+        (result.Diagnostics.Count >= 6).ShouldBeTrue();
         foreach (XmlSchemaValidationDiagnostic diag in result.Diagnostics)
         {
-            Assert.True(diag.Message.Length <= 256, $"Diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
-            Assert.Contains("...", diag.Message, StringComparison.Ordinal);
+            (diag.Message.Length <= 256).ShouldBeTrue($"Diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
+            diag.Message.ShouldContain("...",Shouldly.Case.Sensitive);
         }
 
         // Surrogate pair straddling index 127/128 must not split into a lone high surrogate
         string surrogateXml = $"<r><p>{surrogateBoundary}</p><u>ok</u><f>expected</f><i>1</i></r>";
         XmlSchemaValidationResult surrogateRes = schema.Validate(surrogateXml);
-        XmlSchemaValidationDiagnostic surrogateDiag = Assert.Single(surrogateRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.PatternMismatch);
-        Assert.Contains("'" + new string('A', 127) + "...'", surrogateDiag.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(surrogateDiag.Message, static c => char.IsSurrogate(c));
+        XmlSchemaValidationDiagnostic surrogateDiag = surrogateRes.Diagnostics.Where(static d => d.ErrorCode == XmlSchemaErrorCode.PatternMismatch).ShouldHaveSingleItem();
+        surrogateDiag.Message.ShouldContain("'" + new string('A', 127) + "...'",Shouldly.Case.Sensitive);
+        surrogateDiag.Message.Any(static c => char.IsSurrogate(c)).ShouldBeFalse();
 
         // Oversized xsi:nil, xsi:type (unbound prefix & unknown type) must also be truncated
         const string xsiXsd = """
@@ -967,33 +948,31 @@ public sealed class P30SchemaSecurityTests
         XmlCompiledSchema xsiSchema = XmlCompiledSchema.Compile(xsiXsd);
         string xsiXml = $"<r xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><a xsi:nil=\"{huge}\"/><b xsi:type=\"{huge}:Type\"/><c xsi:type=\"{huge}\"/></r>";
         XmlSchemaValidationResult xsiRes = xsiSchema.Validate(xsiXml);
-        Assert.False(xsiRes.IsValid);
-        Assert.True(xsiRes.Diagnostics.Count >= 3);
+        xsiRes.IsValid.ShouldBeFalse();
+        (xsiRes.Diagnostics.Count >= 3).ShouldBeTrue();
         foreach (XmlSchemaValidationDiagnostic diag in xsiRes.Diagnostics)
         {
-            Assert.True(diag.Message.Length <= 384, $"XSI diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
-            Assert.Contains("...", diag.Message, StringComparison.Ordinal);
+            (diag.Message.Length <= 384).ShouldBeTrue($"XSI diagnostic message exceeded cap ({diag.Message.Length} chars): {diag.Message}");
+            diag.Message.ShouldContain("...",Shouldly.Case.Sensitive);
         }
 
         // Remaining quota == 0 with an escaped non-empty token rejects cleanly before copying/decoding
         XmlSchemaValidationResult zeroRemRes = xsiSchema.Validate(
             "<r><a>0123456789<![CDATA[x]]>&amp;</a><b/><c/></r>",
             new XmlSchemaValidationOptions { MaxElementTextChars = 10 });
-        Assert.False(zeroRemRes.IsValid);
-        Assert.Contains(zeroRemRes.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal));
+        zeroRemRes.IsValid.ShouldBeFalse();
+        zeroRemRes.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.LimitExceeded && string.Equals(d.SchemaRule, "stx-limit-element-text", StringComparison.Ordinal)).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("selector", "child::")]
-    [InlineData("field", "child::")]
-    [InlineData("field", "attribute::")]
-    [InlineData("field", "@")]
-    [InlineData("field", "child::@a")]
-    [InlineData("field", "child::attribute::a")]
-    [InlineData("selector", "p:")]
-    [InlineData("selector", ":a")]
-    [InlineData("selector", "a:b:c")]
-    [InlineData("selector", "item | ")]
+    [TestCase("selector","child::")]
+    [TestCase("field","child::")]
+    [TestCase("field","attribute::")]
+    [TestCase("field","@")]
+    [TestCase("field","child::@a")]
+    [TestCase("field","child::attribute::a")]
+    [TestCase("selector","p:")]
+    [TestCase("selector",":a")]
+    [TestCase("selector","a:b:c")]
+    [TestCase("selector","item | ")]
     public void L03_ParseRestrictedXPath_MalformedAxesAndEmptySteps_ThrowXmlSchemaException(string element, string xpath)
     {
         string constraint = string.Equals(element, "selector", StringComparison.Ordinal)
@@ -1014,20 +993,18 @@ public sealed class P30SchemaSecurityTests
             </xs:schema>
             """;
 
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
     }
-
-    [Theory]
-    [InlineData("(?=a)a", XmlSchemaErrorCode.SchemaCompileError)]
-    [InlineData("(?!a)b", XmlSchemaErrorCode.SchemaCompileError)]
-    [InlineData("(?<=a)b", XmlSchemaErrorCode.SchemaCompileError)]
-    [InlineData("(?<!a)b", XmlSchemaErrorCode.SchemaCompileError)]
-    [InlineData("(?>a)", XmlSchemaErrorCode.SchemaCompileError)]
-    [InlineData(@"(a)\1", XmlSchemaErrorCode.SchemaCompileError)]
-    [InlineData("a{10000000}", XmlSchemaErrorCode.LimitExceeded)]
-    [InlineData("a{99999999999999999999}", XmlSchemaErrorCode.LimitExceeded)]
-    [InlineData("(a{1000}){1000}", XmlSchemaErrorCode.SchemaCompileError)]
+    [TestCase("(?=a)a",XmlSchemaErrorCode.SchemaCompileError)]
+    [TestCase("(?!a)b",XmlSchemaErrorCode.SchemaCompileError)]
+    [TestCase("(?<=a)b",XmlSchemaErrorCode.SchemaCompileError)]
+    [TestCase("(?<!a)b",XmlSchemaErrorCode.SchemaCompileError)]
+    [TestCase("(?>a)",XmlSchemaErrorCode.SchemaCompileError)]
+    [TestCase(@"(a)\1",XmlSchemaErrorCode.SchemaCompileError)]
+    [TestCase("a{10000000}",XmlSchemaErrorCode.LimitExceeded)]
+    [TestCase("a{99999999999999999999}",XmlSchemaErrorCode.LimitExceeded)]
+    [TestCase("(a{1000}){1000}",XmlSchemaErrorCode.SchemaCompileError)]
     public void L04_XsdRegexPattern_UnsupportedConstructsAndHugeQuantifiers_ThrowXmlSchemaException(string pattern, XmlSchemaErrorCode expectedCode)
     {
         string escapedPattern = System.Security.SecurityElement.Escape(pattern)!;
@@ -1042,11 +1019,11 @@ public sealed class P30SchemaSecurityTests
             </xs:schema>
             """;
 
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
-        Assert.Equal(expectedCode, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(xsd));
+        ex.ErrorCode.ShouldBe(expectedCode);
     }
 
-    [Fact]
+    [Test]
     public void XsRedefine_And_UnresolvedXsInclude_FailClosed_And_InstanceSchemaLocationHints_NeverInvokeResolver()
     {
         // 1. <xs:redefine> must fail closed instead of dropping child restrictions and loading unrestricted base types
@@ -1066,9 +1043,9 @@ public sealed class P30SchemaSecurityTests
             </xs:schema>
             """;
         var resolver = new DictionaryXmlSchemaResolver().Add("base.xsd", Encoding.UTF8.GetBytes(baseXsd));
-        XmlSchemaException redefEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException redefEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(redefineXsd, new XmlSchemaCompilationOptions { Resolver = resolver }));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, redefEx.ErrorCode);
+        redefEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
 
         // 2. Unresolved <xs:include> fails closed both when Resolver is null and when Resolver returns null
         const string includeXsd = """
@@ -1077,12 +1054,12 @@ public sealed class P30SchemaSecurityTests
               <xs:element name="Root" type="xs:string"/>
             </xs:schema>
             """;
-        XmlSchemaException incNullResolverEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(includeXsd));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, incNullResolverEx.ErrorCode);
+        XmlSchemaException incNullResolverEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(includeXsd));
+        incNullResolverEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
 
-        XmlSchemaException incMissingEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException incMissingEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(includeXsd, new XmlSchemaCompilationOptions { Resolver = new DictionaryXmlSchemaResolver() }));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, incMissingEx.ErrorCode);
+        incMissingEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
 
         // Cross-namespace <xs:include> targetNamespace mismatch fails closed
         const string wrongNsPart = """
@@ -1091,15 +1068,15 @@ public sealed class P30SchemaSecurityTests
             </xs:schema>
             """;
         var wrongNsResolver = new DictionaryXmlSchemaResolver().Add("missing-part.xsd", Encoding.UTF8.GetBytes(wrongNsPart));
-        XmlSchemaException wrongNsEx = Assert.Throws<XmlSchemaException>(() =>
+        XmlSchemaException wrongNsEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() =>
             XmlCompiledSchema.Compile(includeXsd, new XmlSchemaCompilationOptions { Resolver = wrongNsResolver }));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, wrongNsEx.ErrorCode);
+        wrongNsEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
 
         // Preloaded cross-namespace <xs:include> in XmlSchemaSet ALSO fails closed (never bypassed by preloadedLocations)
         var badPreloadedSet = new XmlSchemaSet();
         badPreloadedSet.Add("urn:sec:inc", Encoding.UTF8.GetBytes(includeXsd), "main.xsd");
         badPreloadedSet.Add("urn:sec:other", Encoding.UTF8.GetBytes(wrongNsPart), "missing-part.xsd");
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, Assert.Throws<XmlSchemaException>(() => badPreloadedSet.Compile()).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => badPreloadedSet.Compile()).ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
 
         // Preloaded chameleon <xs:include> retargets into the including schema's namespace without phantom "" globals
         const string chameleonPart = """
@@ -1117,24 +1094,22 @@ public sealed class P30SchemaSecurityTests
         chameleonSet.Add("urn:sec:cham", Encoding.UTF8.GetBytes(chameleonMain), "cham-main.xsd");
         chameleonSet.Add(targetNamespace: null, Encoding.UTF8.GetBytes(chameleonPart), "cham-part.xsd");
         XmlCompiledSchema chameleonCompiled = chameleonSet.Compile();
-        Assert.True(chameleonCompiled.Validate("<Item xmlns=\"urn:sec:cham\">ok</Item>").IsValid);
-        Assert.False(chameleonCompiled.Validate("<Item xmlns=\"urn:sec:cham\">x</Item>").IsValid);
+        chameleonCompiled.Validate("<Item xmlns=\"urn:sec:cham\">ok</Item>").IsValid.ShouldBeTrue();
+        chameleonCompiled.Validate("<Item xmlns=\"urn:sec:cham\">x</Item>").IsValid.ShouldBeFalse();
 
         // DictionaryXmlSchemaResolver with targetNamespace registered for main.xsd never masks missing or relative <xs:include>
         var nsRegisteredMissingResolver = new DictionaryXmlSchemaResolver()
             .Add("sub/main.xsd", Encoding.UTF8.GetBytes(includeXsd), targetNamespace: "urn:sec:inc");
         var setWithNsFallbackTrap = new XmlSchemaSet();
         setWithNsFallbackTrap.Add("urn:sec:inc", Encoding.UTF8.GetBytes(includeXsd), "sub/main.xsd");
-        Assert.Equal(
-            XmlSchemaErrorCode.SchemaCompileError,
-            Assert.Throws<XmlSchemaException>(() => setWithNsFallbackTrap.Compile(new XmlSchemaCompilationOptions { Resolver = nsRegisteredMissingResolver })).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => setWithNsFallbackTrap.Compile(new XmlSchemaCompilationOptions { Resolver = nsRegisteredMissingResolver })).ErrorCode.ShouldBe(            XmlSchemaErrorCode.SchemaCompileError);
 
         var nsRegisteredRelativeResolver = new DictionaryXmlSchemaResolver()
             .Add("sub/main.xsd", Encoding.UTF8.GetBytes(chameleonMain), targetNamespace: "urn:sec:cham")
             .Add("sub/cham-part.xsd", Encoding.UTF8.GetBytes(chameleonPart));
         var setWithRelativeInclude = new XmlSchemaSet();
         setWithRelativeInclude.Add("urn:sec:cham", Encoding.UTF8.GetBytes(chameleonMain), "sub/main.xsd");
-        Assert.True(setWithRelativeInclude.Compile(new XmlSchemaCompilationOptions { Resolver = nsRegisteredRelativeResolver }).Validate("<Item xmlns=\"urn:sec:cham\">ok</Item>").IsValid);
+        setWithRelativeInclude.Compile(new XmlSchemaCompilationOptions { Resolver = nsRegisteredRelativeResolver }).Validate("<Item xmlns=\"urn:sec:cham\">ok</Item>").IsValid.ShouldBeTrue();
 
         // 3. Untrusted XML instance xsi:schemaLocation / xsi:noNamespaceSchemaLocation NEVER invokes IXmlSchemaResolver
         int resolverCalls = 0;
@@ -1145,7 +1120,7 @@ public sealed class P30SchemaSecurityTests
             </xs:schema>
             """;
         XmlCompiledSchema compiled = XmlCompiledSchema.Compile(cleanXsd, new XmlSchemaCompilationOptions { Resolver = countingResolver });
-        Assert.Equal(0, resolverCalls);
+        resolverCalls.ShouldBe(0);
 
         const string hostileInstance = """
             <Order xmlns="urn:sec:inst"
@@ -1154,11 +1129,11 @@ public sealed class P30SchemaSecurityTests
                    xsi:noNamespaceSchemaLocation="http://attacker.example/evil.xsd">ok</Order>
             """;
         XmlSchemaValidationResult valRes = compiled.Validate(hostileInstance);
-        Assert.True(valRes.IsValid);
-        Assert.Equal(0, resolverCalls);
+        valRes.IsValid.ShouldBeTrue();
+        resolverCalls.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1253_StreamingSchemaValidation_DripIncompleteComment_RunsInLinearTime()
     {
         const string xsd = """
@@ -1182,8 +1157,8 @@ public sealed class P30SchemaSecurityTests
             var sw = System.Diagnostics.Stopwatch.StartNew();
             XmlSchemaValidationResult r = schema.Validate(syncDrip);
             sw.Stop();
-            Assert.True(r.IsValid);
-            Assert.True(sw.ElapsedMilliseconds < 2_000, $"Schema sync drip took {sw.ElapsedMilliseconds} ms");
+            r.IsValid.ShouldBeTrue();
+            (sw.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Schema sync drip took {sw.ElapsedMilliseconds} ms");
         }
 
         await using (var asyncDrip = new DripStream(unclosedBytes, 128))
@@ -1191,9 +1166,9 @@ public sealed class P30SchemaSecurityTests
             var sw = System.Diagnostics.Stopwatch.StartNew();
             XmlSchemaValidationResult r = await schema.ValidateAsync(asyncDrip);
             sw.Stop();
-            Assert.False(r.IsValid);
-            Assert.Contains(r.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError);
-            Assert.True(sw.ElapsedMilliseconds < 2_000, $"Schema async drip took {sw.ElapsedMilliseconds} ms");
+            r.IsValid.ShouldBeFalse();
+            r.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError).ShouldBeTrue();
+            (sw.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Schema async drip took {sw.ElapsedMilliseconds} ms");
         }
 
         var pipe = new System.IO.Pipelines.Pipe(new System.IO.Pipelines.PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
@@ -1204,8 +1179,8 @@ public sealed class P30SchemaSecurityTests
         await pipe.Writer.CompleteAsync();
         XmlSchemaValidationResult pipeRes = await pipeTask;
         swPipe.Stop();
-        Assert.True(pipeRes.IsValid);
-        Assert.True(swPipe.ElapsedMilliseconds < 2_000, $"Schema PipeReader drip took {swPipe.ElapsedMilliseconds} ms");
+        pipeRes.IsValid.ShouldBeTrue();
+        (swPipe.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Schema PipeReader drip took {swPipe.ElapsedMilliseconds} ms");
     }
 
     private sealed class DripStream(byte[] data, int chunk) : Stream

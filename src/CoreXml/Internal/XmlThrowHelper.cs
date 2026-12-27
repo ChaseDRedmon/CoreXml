@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace CoreXml.Internal;
@@ -15,17 +14,17 @@ public static class XmlThrowHelper
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ThrowRequiredAttributeNull(string xmlName) =>
-        throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Required attribute '{xmlName}' is null."));
+        throw new XmlProcessingException($"Required attribute '{xmlName}' is null.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ThrowRequiredMemberNull(string xmlName) =>
-        throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Required member '{xmlName}' is null."));
+        throw new XmlProcessingException($"Required member '{xmlName}' is null.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ThrowNullTextMember(string memberName) =>
-        throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Null text '{memberName}' has no unambiguous XML representation; use an element member."));
+        throw new XmlProcessingException($"Null text '{memberName}' has no unambiguous XML representation; use an element member.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -268,7 +268,7 @@ public sealed partial class XmlElementNode
             {
                 var childClone = new XmlElementNode(childElem._localName, childElem._namespaceUri, childElem._prefix, dst);
                 if (childElem._declarations is { } decls)
-                    childClone._declarations = new List<KeyValuePair<string, string>>(decls);
+                    childClone._declarations = [.. decls];
                 CopyAttributesTo(childElem, childClone);
                 dst.AddChildUnchecked(childClone);
                 if (childElem._children is not null)
@@ -563,7 +563,7 @@ public sealed partial class XmlElementNode
 
     private void SetDeclarationInternal(string prefix, string uri)
     {
-        _declarations ??= new List<KeyValuePair<string, string>>(2);
+        _declarations ??= [with(2)];
         for (int i = 0; i < _declarations.Count; i++)
         {
             if (string.Equals(_declarations[i].Key, prefix, StringComparison.Ordinal))
@@ -578,7 +578,7 @@ public sealed partial class XmlElementNode
     private void TryAddDeclarationInternal(string prefix, string uri)
     {
         if (TryGetLocalDeclaration(prefix, out _)) return;
-        (_declarations ??= new List<KeyValuePair<string, string>>(2)).Add(new KeyValuePair<string, string>(prefix, uri));
+        (_declarations ??= [with(2)]).Add(new KeyValuePair<string, string>(prefix, uri));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -623,9 +623,11 @@ public sealed partial class XmlElementNode
                 _children = child;
                 return;
             case XmlNode single:
+#pragma warning disable IDE0028 // Target type is object; collection expression cannot be target-typed here
                 _children = index == 0
                     ? new List<XmlNode>(4) { child, single }
                     : new List<XmlNode>(4) { single, child };
+#pragma warning restore IDE0028
                 return;
             case List<XmlNode> list:
                 list.Insert(index, child);
@@ -778,15 +780,12 @@ public sealed partial class XmlElementNode
 
         public int IndexOf(XmlAttributeNode item)
         {
-            switch (owner._attributes)
+            return owner._attributes switch
             {
-                case XmlAttributeNode single:
-                    return ReferenceEquals(single, item) ? 0 : -1;
-                case List<XmlAttributeNode> list:
-                    return list.IndexOf(item);
-                default:
-                    return -1;
-            }
+                XmlAttributeNode single => ReferenceEquals(single, item) ? 0 : -1,
+                List<XmlAttributeNode> list => list.IndexOf(item),
+                _ => -1,
+            };
         }
 
         public bool Contains(XmlAttributeNode item) => IndexOf(item) >= 0;

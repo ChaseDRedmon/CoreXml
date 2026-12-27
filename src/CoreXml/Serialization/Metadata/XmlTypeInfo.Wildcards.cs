@@ -130,7 +130,7 @@ public partial class XmlTypeInfo
             ValidateWildcardElementFilter(expanded.Name, expanded.Namespace);
             filters.Add(new XmlWildcardElementFilter(expanded.Name, expanded.Namespace));
         }
-        return filters.ToArray();
+        return [.. filters];
     }
 
     internal XmlTypeInfo WithAnyElementsCore(XmlWildcardElementFilter[]? filters,

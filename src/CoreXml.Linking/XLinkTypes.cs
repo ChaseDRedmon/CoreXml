@@ -6,7 +6,7 @@ public enum XLinkShow
     /// <summary>No <c>xlink:show</c> attribute was specified, or the value was <c>none</c>.</summary>
     None = 0,
 
-    /// <summary>Load the ending resource in a new window or context (<c>new</c>).</summary>
+    /// <summary>Load the ending resource in a new window or context (<see langword="new"/>).</summary>
     New = 1,
 
     /// <summary>Load the ending resource replacing the starting resource (<c>replace</c>).</summary>

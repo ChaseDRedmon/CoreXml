@@ -1,14 +1,15 @@
 using CoreXml.Dom;
 using CoreXml.Schematron;
 using CoreXml.XPath;
-using CoreXml.XPath2;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.XPath2.Tests;
 
 public sealed class High3XPath2QuotaTests
 {
-    [Fact]
+    [Test]
     public void RepeatedNodeDataAndString_EnforceMaxTotalStringChars()
     {
         // 100 KiB text payload inside /*.
@@ -25,18 +26,18 @@ public sealed class High3XPath2QuotaTests
         };
 
         // 1000 * 100,000 = 100,000,000 chars >> 500,000 budget.
-        XmlXPathException dataEx = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException dataEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("for $i in 1 to 1000 return data(/*)").Evaluate(doc, ctx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, dataEx.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", dataEx.FailureCode);
+        dataEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        dataEx.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
 
-        XmlXPathException strEx = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException strEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("for $i in 1 to 1000 return string(/*)").Evaluate(doc, ctx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, strEx.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", strEx.FailureCode);
+        strEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        strEx.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
     }
 
-    [Fact]
+    [Test]
     public void GeneralComparison_PreAtomizesRightOnce_AndRespectsStringBudget()
     {
         // Right operand is a 50,000-char node; left has 100 items.
@@ -54,8 +55,8 @@ public sealed class High3XPath2QuotaTests
             },
         };
 
-        Assert.True(XmlXPath2Expression.Compile("(1 to 100) = /*").EvaluateBoolean(doc, enoughForOnceCtx));
-        Assert.True(XmlXPath2Expression.Compile("/* = (1 to 100)").EvaluateBoolean(doc, enoughForOnceCtx));
+        XmlXPath2Expression.Compile("(1 to 100) = /*").EvaluateBoolean(doc, enoughForOnceCtx).ShouldBeTrue();
+        XmlXPath2Expression.Compile("/* = (1 to 100)").EvaluateBoolean(doc, enoughForOnceCtx).ShouldBeTrue();
 
         // When node string exceeds MaxTotalStringChars even once, both directions fail closed.
         var tooTightCtx = new XmlXPath2Context
@@ -67,18 +68,18 @@ public sealed class High3XPath2QuotaTests
             },
         };
 
-        XmlXPathException leftEx = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException leftEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("/* = (1 to 100)").EvaluateBoolean(doc, tooTightCtx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, leftEx.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", leftEx.FailureCode);
+        leftEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        leftEx.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
 
-        XmlXPathException rightEx = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException rightEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("(1 to 100) = /*").EvaluateBoolean(doc, tooTightCtx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, rightEx.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", rightEx.FailureCode);
+        rightEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        rightEx.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
     }
 
-    [Fact]
+    [Test]
     public void StringToCodepoints_ExceedingMaxSequenceLength_FailsBeforeAllocatingMassiveList()
     {
         string bigText = new('x', 50_000);
@@ -94,10 +95,10 @@ public sealed class High3XPath2QuotaTests
             },
         };
 
-        XmlXPathException ex = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("string-to-codepoints(/*)").Evaluate(doc, ctx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_SEQUENCE_LENGTH", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_SEQUENCE_LENGTH");
 
         // Exact lower-bound check must NOT false-reject valid surrogate-pair strings (200 UTF-16 chars = 100 runes <= 100).
         string surrogatePayload = string.Concat(Enumerable.Repeat("\U0001F600", 100));
@@ -111,11 +112,11 @@ public sealed class High3XPath2QuotaTests
         };
 
         XdmSequence cps = XmlXPath2Expression.Compile("string-to-codepoints(/*)").Evaluate(surrogateDoc, exactSurrogateCtx);
-        Assert.Equal(100, cps.Count);
-        Assert.Equal(0x1F600L, cps[0].AsInteger());
+        cps.Count.ShouldBe(100);
+        cps[0].AsInteger().ShouldBe(0x1F600L);
     }
 
-    [Fact]
+    [Test]
     public void AtomicStringCastLoop_AndTopLevelEvaluateString_EnforceStringBudgets()
     {
         string payload = new('a', 100_000);
@@ -138,10 +139,10 @@ public sealed class High3XPath2QuotaTests
             "let $s := string(/*) return for $i in 1 to 1000 return xs:untypedAtomic($s)",
         })
         {
-            XmlXPathException ex = Assert.Throws<XmlXPathException>(() =>
+            XmlXPathException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
                 XmlXPath2Expression.Compile(castExpr).Evaluate(doc, ctx));
-            Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
-            Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", ex.FailureCode);
+            ex.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+            ex.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
         }
 
         // Top-level EvaluateString on a single node enforces MaxStringLength and MaxTotalStringChars.
@@ -153,10 +154,10 @@ public sealed class High3XPath2QuotaTests
                 MaxTotalStringChars = 200_000,
             },
         };
-        XmlXPathException topLenEx = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException topLenEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("/*").EvaluateString(doc, tightLenCtx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, topLenEx.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", topLenEx.FailureCode);
+        topLenEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        topLenEx.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
 
         var tightTotalCtx = new XmlXPath2Context
         {
@@ -166,10 +167,10 @@ public sealed class High3XPath2QuotaTests
                 MaxTotalStringChars = 50_000,
             },
         };
-        XmlXPathException topTotalEx = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException topTotalEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             XmlXPath2Expression.Compile("/*").EvaluateString(doc, tightTotalCtx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, topTotalEx.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", topTotalEx.FailureCode);
+        topTotalEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        topTotalEx.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
 
         // Schematron XPath 2.0 single-item <value-of select="/root"/> charges SharedStringBudget across repeated evaluations.
         const string sch = """
@@ -188,8 +189,8 @@ public sealed class High3XPath2QuotaTests
         });
         SchematronSchema compiledSch = SchematronSchema.Compile(sch, schOpts);
         string schXml = $"<root>{new string('Z', 15_000)}<item/><item/><item/><item/></root>";
-        XmlXPathException schEx = Assert.Throws<XmlXPathException>(() => compiledSch.Validate(schXml));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, schEx.FailureKind);
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", schEx.FailureCode);
+        XmlXPathException schEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => compiledSch.Validate(schXml));
+        schEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        schEx.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
     }
 }

@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -112,7 +112,7 @@ public sealed class P30NestedSignatureTests : IDisposable
             </s:Envelope>
             """);
 
-    [Fact]
+    [Test]
     public async Task MultiReference_WithAllowedNestedSignatureParent_CoversContainingAndAdjacentTargets_AndCapturesOuterSignerHint()
     {
         string signedAssertion = BuildSignedAssertionXml();
@@ -145,18 +145,18 @@ public sealed class P30NestedSignatureTests : IDisposable
                 AllowedNestedSignatureParent = AssertionParentSelector,
             }))
         {
-            Assert.Equal(2, bundle.References.Count);
-            Assert.Equal(_outerCert.GetCertHashString(HashAlgorithmName.SHA256), bundle.Signer.ThumbprintSha256);
+            bundle.References.Count.ShouldBe(2);
+            bundle.Signer.ThumbprintSha256.ShouldBe(_outerCert.GetCertHashString(HashAlgorithmName.SHA256));
             // Crucial: <saml:Assertion>/<ds:Signature> appears BEFORE <wsse:Security>/<ds:Signature>,
             // so UntrustedSignerHint MUST reflect _outerCert, never _innerCert!
-            Assert.NotNull(recordingPolicy.LastHint);
-            Assert.True(CryptographicOperations.FixedTimeEquals(recordingPolicy.LastHint!.RawCertificateDer.Span, _outerCert.RawData));
-            Assert.Contains("dr.alice@hospital.invalid", Encoding.UTF8.GetString(bundle.GetReference("#_assert_1").XmlSelection!.ToUtf8Bytes()), StringComparison.Ordinal);
+            recordingPolicy.LastHint.ShouldNotBeNull();
+            CryptographicOperations.FixedTimeEquals(recordingPolicy.LastHint!.RawCertificateDer.Span, _outerCert.RawData).ShouldBeTrue();
+            Encoding.UTF8.GetString(bundle.GetReference("#_assert_1").XmlSelection!.ToUtf8Bytes()).ShouldContain("dr.alice@hospital.invalid",Shouldly.Case.Sensitive);
         }
 
         // Tampering inside the nested-signed assertion fails the outer signature digest check.
         byte[] tampered = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(outerSigned).Replace("dr.alice@hospital.invalid", "dr.mallory@hospital.invalid", StringComparison.Ordinal));
-        XmlSecurityException tamperEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException tamperEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(
                 tampered,
                 [XmlExpectedReference.ForIdentifiedElement(AssertionTargetSelector), XmlExpectedReference.ForIdentifiedElement(BodyTargetSelector)],
@@ -167,7 +167,7 @@ public sealed class P30NestedSignatureTests : IDisposable
                     Profile = MultiRefWithSamlIdProfile,
                     AllowedNestedSignatureParent = AssertionParentSelector,
                 }));
-        Assert.Equal("CXML_SEC_REFERENCE_DIGEST_MISMATCH", tamperEx.FailureCode);
+        tamperEx.FailureCode.ShouldBe("CXML_SEC_REFERENCE_DIGEST_MISMATCH");
 
         // Case 2: Outer target is a wrapper <ex:Container wsu:Id="_cont_1"> containing the nested-signed <saml:Assertion>,
         // plus adjacent <s:Body wsu:Id="_body_1">.
@@ -209,15 +209,15 @@ public sealed class P30NestedSignatureTests : IDisposable
                 Profile = MultiRefWithSamlIdProfile,
                 AllowedNestedSignatureParent = containerAssertionParent,
             });
-        Assert.Equal(2, containerBundle.References.Count);
+        containerBundle.References.Count.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public async Task MultiReference_DefaultNullAllowedNestedSignatureParent_StillRejectsNestedSignature()
     {
         byte[] docWithNested = BuildEnvelopeWithAssertion(BuildSignedAssertionXml());
 
-        XmlSecurityException signEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException signEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.SignMultiReferenceAsync(
                 docWithNested,
                 [AssertionTargetSelector, BodyTargetSelector],
@@ -225,7 +225,7 @@ public sealed class P30NestedSignatureTests : IDisposable
                 XmlSigningCredentials.FromCertificate(_outerCert),
                 detachedResources: null,
                 new XmlSigningOptions { Profile = MultiRefWithSamlIdProfile }));
-        Assert.Equal("CXML_SEC_ALREADY_SIGNED", signEx.FailureCode);
+        signEx.FailureCode.ShouldBe("CXML_SEC_ALREADY_SIGNED");
 
         // Even if the outer signature was legitimately created with AllowedNestedSignatureParent,
         // verifying without AllowedNestedSignatureParent (default null) MUST fail closed with CXML_SEC_MULTIPLE_SIGNATURES.
@@ -259,27 +259,27 @@ public sealed class P30NestedSignatureTests : IDisposable
                 AllowedNestedSignatureParent = bodyAssertionParent,
             });
 
-        XmlSecurityException bodyMultiEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException bodyMultiEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(
                 signedWithBodyNested,
                 [XmlExpectedReference.ForIdentifiedElement(BodyTargetSelector)],
                 SecurityParentSelector,
                 new PinnedCertificateTrustPolicy([_outerCert], enforceValidityWindow: false),
                 new XmlVerificationOptions { Profile = MultiRefWithSamlIdProfile }));
-        Assert.Equal("CXML_SEC_MULTIPLE_SIGNATURES", bodyMultiEx.FailureCode);
+        bodyMultiEx.FailureCode.ShouldBe("CXML_SEC_MULTIPLE_SIGNATURES");
 
         // When the nested Saml2Enveloped signature precedes the outer signature, default null also fails closed.
-        XmlSecurityException verifyEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException verifyEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(
                 signed,
                 [XmlExpectedReference.ForIdentifiedElement(AssertionTargetSelector), XmlExpectedReference.ForIdentifiedElement(BodyTargetSelector)],
                 SecurityParentSelector,
                 new PinnedCertificateTrustPolicy([_outerCert], enforceValidityWindow: false),
                 new XmlVerificationOptions { Profile = MultiRefWithSamlIdProfile }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, verifyEx.FailureKind);
+        verifyEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
     }
 
-    [Fact]
+    [Test]
     public async Task MultiReference_ExtraSignaturesOutsideNestedOrSibling_FailClosedWithMultipleSignatures()
     {
         string signedAssertion = BuildSignedAssertionXml("_assert_1");
@@ -312,19 +312,19 @@ public sealed class P30NestedSignatureTests : IDisposable
 
         // 1. Extra <ds:Signature> outside AllowedNestedSignatureParent (e.g., inside <s:Body>)
         byte[] outsideExtra = Encoding.UTF8.GetBytes(validXml.Replace("<Ping xmlns=\"urn:example:p\">ok</Ping>", decoySig + "<Ping xmlns=\"urn:example:p\">ok</Ping>", StringComparison.Ordinal));
-        XmlSecurityException outsideEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException outsideEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(outsideExtra, expected, SecurityParentSelector, trustPolicy, verifyOptions));
-        Assert.Equal("CXML_SEC_MULTIPLE_SIGNATURES", outsideEx.FailureCode);
+        outsideEx.FailureCode.ShouldBe("CXML_SEC_MULTIPLE_SIGNATURES");
 
         // 2. Extra <ds:Signature> nested inside the nested <Signature> (e.g. inside <ds:Object> of the assertion signature)
         string nestedInNestedXml = validXml.Replace(
             "</Signature></saml:Assertion>",
             $"<ds:Object xmlns:ds=\"{XmlDsigNs}\">{decoySig}</ds:Object></Signature></saml:Assertion>",
             StringComparison.Ordinal);
-        Assert.NotEqual(validXml, nestedInNestedXml, StringComparer.Ordinal);
-        XmlSecurityException nestedInNestedEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        string.Equals(validXml, nestedInNestedXml, StringComparison.Ordinal).ShouldBeFalse();
+        XmlSecurityException nestedInNestedEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(Encoding.UTF8.GetBytes(nestedInNestedXml), expected, SecurityParentSelector, trustPolicy, verifyOptions));
-        Assert.Equal("CXML_SEC_MULTIPLE_SIGNATURES", nestedInNestedEx.FailureCode);
+        nestedInNestedEx.FailureCode.ShouldBe("CXML_SEC_MULTIPLE_SIGNATURES");
 
         // 3. Second sibling matching AllowedNestedSignatureParent carrying a second nested <Signature>
         //    Use [BodyTargetSelector] so AssertionTargetSelector does not trigger CXML_SEC_AMBIGUOUS_TARGET
@@ -345,18 +345,18 @@ public sealed class P30NestedSignatureTests : IDisposable
             "</saml:Assertion>",
             "</saml:Assertion>" + secondSignedAssertion,
             StringComparison.Ordinal);
-        XmlSecurityException siblingVerifyEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException siblingVerifyEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(
                 Encoding.UTF8.GetBytes(twoSiblingsXml),
                 [XmlExpectedReference.ForIdentifiedElement(BodyTargetSelector)],
                 SecurityParentSelector,
                 trustPolicy,
                 verifyOptions));
-        Assert.Equal("CXML_SEC_MULTIPLE_SIGNATURES", siblingVerifyEx.FailureCode);
+        siblingVerifyEx.FailureCode.ShouldBe("CXML_SEC_MULTIPLE_SIGNATURES");
 
         // Also rejected during SignMultiReferenceAsync on two sibling nested-signed assertions
         byte[] unsignedTwoSiblings = BuildEnvelopeWithAssertion(signedAssertion, extraSecurityXml: secondSignedAssertion);
-        XmlSecurityException siblingSignEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException siblingSignEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.SignMultiReferenceAsync(
                 unsignedTwoSiblings,
                 [BodyTargetSelector],
@@ -368,10 +368,10 @@ public sealed class P30NestedSignatureTests : IDisposable
                     Profile = MultiRefWithSamlIdProfile,
                     AllowedNestedSignatureParent = AssertionParentSelector,
                 }));
-        Assert.Equal("CXML_SEC_MULTIPLE_SIGNATURES", siblingSignEx.FailureCode);
+        siblingSignEx.FailureCode.ShouldBe("CXML_SEC_MULTIPLE_SIGNATURES");
     }
 
-    [Fact]
+    [Test]
     public async Task MultiReference_RetrievalMethodInsideNestedSignature_FailsClosedWithExternalKeyRef()
     {
         string signedAssertion = BuildSignedAssertionXml();
@@ -395,8 +395,8 @@ public sealed class P30NestedSignatureTests : IDisposable
             "</KeyInfo></Signature></saml:Assertion>",
             retrievalMethod + "</KeyInfo></Signature></saml:Assertion>",
             StringComparison.Ordinal);
-        Assert.NotEqual(validXml, verifyAttackXml, StringComparer.Ordinal);
-        XmlSecurityException verifyEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        string.Equals(validXml, verifyAttackXml, StringComparison.Ordinal).ShouldBeFalse();
+        XmlSecurityException verifyEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(
                 Encoding.UTF8.GetBytes(verifyAttackXml),
                 [XmlExpectedReference.ForIdentifiedElement(AssertionTargetSelector), XmlExpectedReference.ForIdentifiedElement(BodyTargetSelector)],
@@ -407,15 +407,15 @@ public sealed class P30NestedSignatureTests : IDisposable
                     Profile = MultiRefWithSamlIdProfile,
                     AllowedNestedSignatureParent = AssertionParentSelector,
                 }));
-        Assert.Equal("CXML_SEC_EXTERNAL_KEY_REF", verifyEx.FailureCode);
+        verifyEx.FailureCode.ShouldBe("CXML_SEC_EXTERNAL_KEY_REF");
 
         // Also rejected during SignMultiReferenceAsync
         string signAttackAssertion = signedAssertion.Replace(
             "</KeyInfo>",
             retrievalMethod + "</KeyInfo>",
             StringComparison.Ordinal);
-        Assert.NotEqual(signedAssertion, signAttackAssertion, StringComparer.Ordinal);
-        XmlSecurityException signEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        string.Equals(signedAssertion, signAttackAssertion, StringComparison.Ordinal).ShouldBeFalse();
+        XmlSecurityException signEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.SignMultiReferenceAsync(
                 BuildEnvelopeWithAssertion(signAttackAssertion),
                 [AssertionTargetSelector, BodyTargetSelector],
@@ -427,10 +427,10 @@ public sealed class P30NestedSignatureTests : IDisposable
                     Profile = MultiRefWithSamlIdProfile,
                     AllowedNestedSignatureParent = AssertionParentSelector,
                 }));
-        Assert.Equal("CXML_SEC_EXTERNAL_KEY_REF", signEx.FailureCode);
+        signEx.FailureCode.ShouldBe("CXML_SEC_EXTERNAL_KEY_REF");
     }
 
-    [Fact]
+    [Test]
     public async Task MultiReference_InvalidAllowedNestedSignatureParent_ThrowsArgumentException()
     {
         byte[] doc = BuildEnvelopeWithAssertion(BuildSignedAssertionXml());
@@ -451,7 +451,7 @@ public sealed class P30NestedSignatureTests : IDisposable
 
         foreach (XmlTargetSelector invalid in invalidSelectors)
         {
-            await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(async () =>
                 await XmlStreamingSignature.SignMultiReferenceAsync(
                     doc,
                     [AssertionTargetSelector, BodyTargetSelector],
@@ -464,7 +464,7 @@ public sealed class P30NestedSignatureTests : IDisposable
                         AllowedNestedSignatureParent = invalid,
                     }));
 
-            await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(async () =>
                 await XmlStreamingSignature.VerifyMultiReferenceAsync(
                     doc,
                     expected,

@@ -1,26 +1,27 @@
 using System.Text;
-using CoreXml.ReliableMessaging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.ReliableMessaging.Tests;
 
 public sealed class ReliableMessagingTests
 {
-    [Fact]
+    [Test]
     public void Codec_round_trips_all_wsrm_11_12_headers_and_soap_wrapper()
     {
         var create = new WsRmCreateSequence("https://sender.example.invalid/acks", "urn:uuid:offer-1", TimeSpan.FromMinutes(15));
         WsRmHeaderSet parsedCreate = WsRmHeaderCodec.Parse(WsRmHeaderCodec.SerializeCreateSequence(create));
-        Assert.Equal(create, parsedCreate.CreateSequence);
+        parsedCreate.CreateSequence.ShouldBe(create);
 
         var createResp = new WsRmCreateSequenceResponse("urn:uuid:seq-1", TimeSpan.FromMinutes(15), "https://receiver.example.invalid/acks");
         WsRmHeaderSet parsedResp = WsRmHeaderCodec.Parse(WsRmHeaderCodec.SerializeCreateSequenceResponse(createResp));
-        Assert.Equal(createResp, parsedResp.CreateSequenceResponse);
+        parsedResp.CreateSequenceResponse.ShouldBe(createResp);
 
         var seq = new WsRmSequenceHeader("urn:uuid:seq-1", 42, mustUnderstand: true);
         byte[] seqBytes = WsRmHeaderCodec.SerializeSequence(seq);
-        Assert.True(WsRmHeaderCodec.TryParseSequenceHeader(seqBytes, out WsRmSequenceHeader? fastSeq));
-        Assert.Equal(seq, fastSeq);
+        WsRmHeaderCodec.TryParseSequenceHeader(seqBytes, out WsRmSequenceHeader? fastSeq).ShouldBeTrue();
+        fastSeq.ShouldBe(seq);
 
         var ack = new WsRmSequenceAcknowledgement(
             "urn:uuid:seq-1",
@@ -36,79 +37,79 @@ public sealed class ReliableMessagingTests
             new WsRmHeaderSet(Sequence: seq, SequenceAcknowledgements: [ack], AckRequested: ackReq),
             wrapInSoap12Header: true);
         WsRmHeaderSet parsedHeaderBundle = WsRmHeaderCodec.Parse(headerBundleBytes);
-        Assert.Equal(seq, parsedHeaderBundle.Sequence);
-        Assert.NotNull(parsedHeaderBundle.SequenceAcknowledgements);
-        Assert.Single(parsedHeaderBundle.SequenceAcknowledgements);
-        Assert.Equal(ack.AcknowledgementRanges, parsedHeaderBundle.SequenceAcknowledgements[0].AcknowledgementRanges);
-        Assert.Equal(ack.Nacks, parsedHeaderBundle.SequenceAcknowledgements[0].Nacks);
-        Assert.True(parsedHeaderBundle.SequenceAcknowledgements[0].Final);
-        Assert.Equal(ackReq, parsedHeaderBundle.AckRequested);
+        parsedHeaderBundle.Sequence.ShouldBe(seq);
+        parsedHeaderBundle.SequenceAcknowledgements.ShouldNotBeNull();
+        parsedHeaderBundle.SequenceAcknowledgements.ShouldHaveSingleItem();
+        parsedHeaderBundle.SequenceAcknowledgements[0].AcknowledgementRanges.ShouldBe(ack.AcknowledgementRanges);
+        parsedHeaderBundle.SequenceAcknowledgements[0].Nacks.ShouldBe(ack.Nacks);
+        parsedHeaderBundle.SequenceAcknowledgements[0].Final.ShouldBeTrue();
+        parsedHeaderBundle.AckRequested.ShouldBe(ackReq);
 
         WsRmHeaderSet parsedClose = WsRmHeaderCodec.Parse(WsRmHeaderCodec.SerializeCloseSequence(close));
-        Assert.Equal(close, parsedClose.CloseSequence);
+        parsedClose.CloseSequence.ShouldBe(close);
         WsRmHeaderSet parsedTerm = WsRmHeaderCodec.Parse(WsRmHeaderCodec.SerializeTerminateSequence(terminate));
-        Assert.Equal(terminate, parsedTerm.TerminateSequence);
+        parsedTerm.TerminateSequence.ShouldBe(terminate);
     }
 
-    [Fact]
+    [Test]
     public void SequenceManager_handles_acks_gaps_duplicates_inorder_delivery_close_and_terminate()
     {
         var manager = new WsRmSequenceManager(version: WsRmVersion.Version12);
         WsRmCreateSequenceResponse created = manager.CreateSequence("urn:uuid:order-seq");
-        Assert.Equal(1, manager.ActiveSequenceCount);
+        manager.ActiveSequenceCount.ShouldBe(1);
 
         // Outbound numbering + ack tracking
-        Assert.Equal(1UL, manager.NextOutboundMessageNumber(created.Identifier));
-        Assert.Equal(2UL, manager.NextOutboundMessageNumber(created.Identifier));
-        Assert.Equal(3UL, manager.NextOutboundMessageNumber(created.Identifier));
+        manager.NextOutboundMessageNumber(created.Identifier).ShouldBe(1UL);
+        manager.NextOutboundMessageNumber(created.Identifier).ShouldBe(2UL);
+        manager.NextOutboundMessageNumber(created.Identifier).ShouldBe(3UL);
         manager.ApplyAcknowledgement(
             created.Identifier,
             new WsRmSequenceAcknowledgement(created.Identifier, [new WsRmMessageRange(1, 2)], []));
-        Assert.True(manager.IsOutboundAcknowledged(created.Identifier, 1));
-        Assert.True(manager.IsOutboundAcknowledged(created.Identifier, 2));
-        Assert.False(manager.IsOutboundAcknowledged(created.Identifier, 3));
+        manager.IsOutboundAcknowledged(created.Identifier, 1).ShouldBeTrue();
+        manager.IsOutboundAcknowledged(created.Identifier, 2).ShouldBeTrue();
+        manager.IsOutboundAcknowledged(created.Identifier, 3).ShouldBeFalse();
 
         // Inbound delivery: 1 delivered, 3 buffered, 4 buffered, dup 1 & 3 suppressed, 2 releases [2, 3, 4]
         WsRmDeliveryResult r1 = manager.RecordInboundMessage(created.Identifier, 1);
-        Assert.Equal(WsRmDeliveryStatus.Delivered, r1.Status);
-        Assert.Equal([1UL], r1.DeliveredMessages);
+        r1.Status.ShouldBe(WsRmDeliveryStatus.Delivered);
+        r1.DeliveredMessages.ShouldBe([1UL]);
 
         WsRmDeliveryResult r3 = manager.RecordInboundMessage(created.Identifier, 3);
-        Assert.Equal(WsRmDeliveryStatus.Buffered, r3.Status);
-        Assert.Empty(r3.DeliveredMessages);
+        r3.Status.ShouldBe(WsRmDeliveryStatus.Buffered);
+        r3.DeliveredMessages.ShouldBeEmpty();
 
         WsRmDeliveryResult r4 = manager.RecordInboundMessage(created.Identifier, 4);
-        Assert.Equal(WsRmDeliveryStatus.Buffered, r4.Status);
+        r4.Status.ShouldBe(WsRmDeliveryStatus.Buffered);
 
         WsRmSequenceAcknowledgement gapAck = manager.BuildAcknowledgement(created.Identifier);
-        Assert.Equal([new WsRmMessageRange(1, 1), new WsRmMessageRange(3, 4)], gapAck.AcknowledgementRanges);
-        Assert.Equal([2UL], gapAck.Nacks);
-        Assert.False(gapAck.None);
+        gapAck.AcknowledgementRanges.ShouldBe([new WsRmMessageRange(1, 1), new WsRmMessageRange(3, 4)]);
+        gapAck.Nacks.ShouldBe([2UL]);
+        gapAck.None.ShouldBeFalse();
 
-        Assert.Equal(WsRmDeliveryStatus.Duplicate, manager.RecordInboundMessage(created.Identifier, 1).Status);
-        Assert.Equal(WsRmDeliveryStatus.Duplicate, manager.RecordInboundMessage(created.Identifier, 3).Status);
+        manager.RecordInboundMessage(created.Identifier, 1).Status.ShouldBe(WsRmDeliveryStatus.Duplicate);
+        manager.RecordInboundMessage(created.Identifier, 3).Status.ShouldBe(WsRmDeliveryStatus.Duplicate);
 
         WsRmDeliveryResult r2 = manager.RecordInboundMessage(created.Identifier, 2);
-        Assert.Equal(WsRmDeliveryStatus.Delivered, r2.Status);
-        Assert.Equal([2UL, 3UL, 4UL], r2.DeliveredMessages);
-        Assert.Equal(4UL, r2.HighestContiguous);
+        r2.Status.ShouldBe(WsRmDeliveryStatus.Delivered);
+        r2.DeliveredMessages.ShouldBe([2UL, 3UL, 4UL]);
+        r2.HighestContiguous.ShouldBe(4UL);
 
         WsRmSequenceAcknowledgement fullAck = manager.BuildAcknowledgement(created.Identifier);
-        Assert.Equal([new WsRmMessageRange(1, 4)], fullAck.AcknowledgementRanges);
-        Assert.Empty(fullAck.Nacks);
+        fullAck.AcknowledgementRanges.ShouldBe([new WsRmMessageRange(1, 4)]);
+        fullAck.Nacks.ShouldBeEmpty();
 
         WsRmSequenceAcknowledgement closeAck = manager.CloseSequence(created.Identifier, lastMessageNumber: 4);
-        Assert.True(closeAck.Final);
-        Assert.Equal(WsRmFailureKind.SequenceClosed, Assert.Throws<WsRmException>(() => manager.RecordInboundMessage(created.Identifier, 5)).FailureKind);
+        closeAck.Final.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.RecordInboundMessage(created.Identifier, 5)).FailureKind.ShouldBe(WsRmFailureKind.SequenceClosed);
 
         WsRmSequenceAcknowledgement termAck = manager.TerminateSequence(created.Identifier, lastMessageNumber: 4);
-        Assert.True(termAck.Final);
-        Assert.Equal(WsRmSequenceState.Terminated, manager.GetSnapshot(created.Identifier).State);
-        Assert.Equal(0, manager.ActiveSequenceCount);
-        Assert.Equal(WsRmFailureKind.SequenceTerminated, Assert.Throws<WsRmException>(() => manager.NextOutboundMessageNumber(created.Identifier)).FailureKind);
+        termAck.Final.ShouldBeTrue();
+        manager.GetSnapshot(created.Identifier).State.ShouldBe(WsRmSequenceState.Terminated);
+        manager.ActiveSequenceCount.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.NextOutboundMessageNumber(created.Identifier)).FailureKind.ShouldBe(WsRmFailureKind.SequenceTerminated);
     }
 
-    [Fact]
+    [Test]
     public void SequenceManager_and_codec_enforce_caps_overflow_and_dtd_refusal()
     {
         var strict = new WsRmLimits
@@ -123,22 +124,22 @@ public sealed class ReliableMessagingTests
         var manager = new WsRmSequenceManager(strict);
         manager.CreateSequence("seq-1");
         manager.CreateSequence("seq-2");
-        Assert.Equal(WsRmFailureKind.LimitExceeded, Assert.Throws<WsRmException>(() => manager.CreateSequence("seq-3")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.CreateSequence("seq-3")).FailureKind.ShouldBe(WsRmFailureKind.LimitExceeded);
 
         // Window cap
-        Assert.Equal(WsRmFailureKind.WindowExceeded, Assert.Throws<WsRmException>(() => manager.RecordInboundMessage("seq-1", 5)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.RecordInboundMessage("seq-1", 5)).FailureKind.ShouldBe(WsRmFailureKind.WindowExceeded);
         // Overflow / zero / MaxMessageNumber cap
-        Assert.Equal(WsRmFailureKind.MessageNumberOverflow, Assert.Throws<WsRmException>(() => manager.RecordInboundMessage("seq-1", 0)).FailureKind);
-        Assert.Equal(WsRmFailureKind.MessageNumberOverflow, Assert.Throws<WsRmException>(() => manager.RecordInboundMessage("seq-1", ulong.MaxValue)).FailureKind);
-        Assert.Equal(WsRmFailureKind.MessageNumberOverflow, Assert.Throws<WsRmException>(() => manager.RecordInboundMessage("seq-1", 6)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.RecordInboundMessage("seq-1", 0)).FailureKind.ShouldBe(WsRmFailureKind.MessageNumberOverflow);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.RecordInboundMessage("seq-1", ulong.MaxValue)).FailureKind.ShouldBe(WsRmFailureKind.MessageNumberOverflow);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.RecordInboundMessage("seq-1", 6)).FailureKind.ShouldBe(WsRmFailureKind.MessageNumberOverflow);
 
         // DTD refusal
         const string dtdXml = "<!DOCTYPE s [<!ENTITY e 'x'>]><wsrm:Sequence xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><wsrm:Identifier>s</wsrm:Identifier><wsrm:MessageNumber>1</wsrm:MessageNumber></wsrm:Sequence>";
-        Assert.Equal(WsRmFailureKind.DtdProhibited, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dtdXml)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(dtdXml)).FailureKind.ShouldBe(WsRmFailureKind.DtdProhibited);
 
         // Comment inside Identifier rejected
         const string commentXml = "<wsrm:Sequence xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><wsrm:Identifier>s<!--x-->1</wsrm:Identifier><wsrm:MessageNumber>1</wsrm:MessageNumber></wsrm:Sequence>";
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(commentXml)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(commentXml)).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
 
         // Overlapping AcknowledgementRange rejected
         const string overlapXml = """
@@ -148,10 +149,10 @@ public sealed class ReliableMessagingTests
               <wsrm:AcknowledgementRange Lower="4" Upper="6"/>
             </wsrm:SequenceAcknowledgement>
             """;
-        Assert.Equal(WsRmFailureKind.InvalidRange, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(overlapXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(overlapXml))).FailureKind.ShouldBe(WsRmFailureKind.InvalidRange);
     }
 
-    [Fact]
+    [Test]
     public async Task SequenceManager_supports_concurrent_out_of_order_delivery()
     {
         const int count = 200;
@@ -166,17 +167,20 @@ public sealed class ReliableMessagingTests
             WsRmDeliveryResult res = manager.RecordInboundMessage("concurrent-seq", (ulong)num);
             if (res.DeliveredMessages.Count > 0)
             {
+                for (int i = 1; i < res.DeliveredMessages.Count; i++)
+                    res.DeliveredMessages[i].ShouldBe(res.DeliveredMessages[i - 1] + 1);
                 lock (gate)
                     delivered.AddRange(res.DeliveredMessages);
             }
             return ValueTask.CompletedTask;
         });
 
-        Assert.Equal(Enumerable.Range(1, count).Select(i => (ulong)i), delivered);
-        Assert.Equal((ulong)count, manager.GetSnapshot("concurrent-seq").HighestContiguous);
+        delivered.Count.ShouldBe(count);
+        delivered.Order().ShouldBe(Enumerable.Range(1, count).Select(i => (ulong)i));
+        manager.GetSnapshot("concurrent-seq").HighestContiguous.ShouldBe((ulong)count);
     }
 
-    [Fact]
+    [Test]
     public void SequenceManager_and_codec_reject_retained_overflow_double_terminate_duplicates_and_body_headers()
     {
         var limits = new WsRmLimits { MaxActiveSequences = 2, MaxAcknowledgementRanges = 2 };
@@ -189,27 +193,25 @@ public sealed class ReliableMessagingTests
             mgr.CreateSequence(id);
             mgr.RecordInboundMessage(id, 1);
             WsRmSequenceAcknowledgement final = mgr.TerminateSequence(id, lastMessageNumber: 1);
-            Assert.True(final.Final);
+            final.Final.ShouldBeTrue();
             // Second terminate must fail rather than overwriting LastMessageNumber or wiping final ack.
-            Assert.Equal(WsRmFailureKind.SequenceTerminated, Assert.Throws<WsRmException>(() => mgr.TerminateSequence(id, lastMessageNumber: 99)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => mgr.TerminateSequence(id, lastMessageNumber: 99)).FailureKind.ShouldBe(WsRmFailureKind.SequenceTerminated);
         }
-        Assert.Equal(WsRmFailureKind.LimitExceeded, Assert.Throws<WsRmException>(() => mgr.CreateSequence("s-overflow")).FailureKind);
-        Assert.True(mgr.RemoveSequence("s-0"));
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => mgr.CreateSequence("s-overflow")).FailureKind.ShouldBe(WsRmFailureKind.LimitExceeded);
+        mgr.RemoveSequence("s-0").ShouldBeTrue();
         mgr.CreateSequence("s-reclaimed");
 
         // Atomic ApplyAcknowledgement: if range 2 exceeds MaxAcknowledgementRanges, range 1 must not be committed.
         mgr.RecordInboundMessage("s-reclaimed", 1);
         mgr.ApplyAcknowledgement("s-reclaimed", new WsRmSequenceAcknowledgement("s-reclaimed", [new WsRmMessageRange(1, 1)], []));
-        Assert.Equal(
-            WsRmFailureKind.LimitExceeded,
-            Assert.Throws<WsRmException>(() => mgr.ApplyAcknowledgement(
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => mgr.ApplyAcknowledgement(
                 "s-reclaimed",
-                new WsRmSequenceAcknowledgement("s-reclaimed", [new WsRmMessageRange(3, 3), new WsRmMessageRange(5, 5)], []))).FailureKind);
-        Assert.False(mgr.IsOutboundAcknowledged("s-reclaimed", 3));
+                new WsRmSequenceAcknowledgement("s-reclaimed", [new WsRmMessageRange(3, 3), new WsRmMessageRange(5, 5)], []))).FailureKind.ShouldBe(            WsRmFailureKind.LimitExceeded);
+        mgr.IsOutboundAcknowledged("s-reclaimed", 3).ShouldBeFalse();
 
         // <None/> combined with ranges or Nacks rejected on both write and parse.
         var badNone = new WsRmSequenceAcknowledgement("s1", [new WsRmMessageRange(1, 1)], [], None: true);
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.SerializeSequenceAcknowledgement(badNone)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.SerializeSequenceAcknowledgement(badNone)).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
         const string badNoneXml = """
             <wsrm:SequenceAcknowledgement xmlns:wsrm="http://docs.oasis-open.org/ws-rx/wsrm/200702">
               <wsrm:Identifier>s1</wsrm:Identifier>
@@ -217,28 +219,28 @@ public sealed class ReliableMessagingTests
               <wsrm:AcknowledgementRange Lower="1" Upper="1"/>
             </wsrm:SequenceAcknowledgement>
             """;
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(badNoneXml)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(badNoneXml)).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
 
         // Duplicate Identifier and LastMsgNumber rejected.
         const string dupAckId = "<wsrm:SequenceAcknowledgement xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><wsrm:Identifier>a</wsrm:Identifier><wsrm:Identifier>b</wsrm:Identifier><wsrm:None/></wsrm:SequenceAcknowledgement>";
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dupAckId)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(dupAckId)).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
         const string dupLast = "<wsrm:CloseSequence xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><wsrm:Identifier>a</wsrm:Identifier><wsrm:LastMsgNumber>1</wsrm:LastMsgNumber><wsrm:LastMsgNumber>2</wsrm:LastMsgNumber></wsrm:CloseSequence>";
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dupLast)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(dupLast)).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
 
         // wsrm:Sequence inside s:Body rejected; duplicate s:Header rejected.
         const string seqInBody = "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsrm=\"http://docs.oasis-open.org/ws-rx/wsrm/200702\"><s:Body><wsrm:Sequence><wsrm:Identifier>s</wsrm:Identifier><wsrm:MessageNumber>1</wsrm:MessageNumber></wsrm:Sequence></s:Body></s:Envelope>";
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(seqInBody)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(seqInBody)).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
         const string dupSoapHeader = "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Header/><s:Header/></s:Envelope>";
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(dupSoapHeader)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(dupSoapHeader)).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
     }
 
-    [Fact]
+    [Test]
     public void SequenceManager_Duplicate_Wins_Over_Capacity_Limit()
     {
         var manager = new WsRmSequenceManager(new WsRmLimits { MaxActiveSequences = 1 });
         manager.CreateSequence("seq-only");
-        Assert.Equal(WsRmFailureKind.DuplicateSequence, Assert.Throws<WsRmException>(() => manager.CreateSequence("seq-only")).FailureKind);
-        Assert.Equal(WsRmFailureKind.DuplicateSequence, Assert.Throws<WsRmException>(() => manager.RegisterInboundSequence("seq-only")).FailureKind);
-        Assert.Equal(WsRmFailureKind.LimitExceeded, Assert.Throws<WsRmException>(() => manager.CreateSequence("seq-other")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.CreateSequence("seq-only")).FailureKind.ShouldBe(WsRmFailureKind.DuplicateSequence);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.RegisterInboundSequence("seq-only")).FailureKind.ShouldBe(WsRmFailureKind.DuplicateSequence);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => manager.CreateSequence("seq-other")).FailureKind.ShouldBe(WsRmFailureKind.LimitExceeded);
     }
 }

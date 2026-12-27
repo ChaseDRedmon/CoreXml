@@ -3,9 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
-using CoreXml.EInvoicing;
 using CoreXml.Packaging.Asic;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.EInvoicing.Tests;
 
@@ -101,7 +101,7 @@ public sealed class EInvoicingTests
             """;
     }
 
-    [Fact]
+    [Test]
     public void PeppolBis3_ValidInvoice_PassesWithExactDecimalTotals()
     {
         string xml = BuildUblInvoice(
@@ -114,39 +114,39 @@ public sealed class EInvoicingTests
             taxIncl: "1.12",
             payable: "1.12");
         EInvoicingValidationResult res = PeppolBis3Profile.Validate(xml);
-        Assert.True(res.IsValid, string.Join("; ", res.Findings));
-        Assert.Equal(2, res.LineCount);
-        Assert.Equal(1, res.TaxSubtotalCount);
-        Assert.Equal("EUR", res.CurrencyCode);
-        Assert.Equal(0.12m, res.TaxAmount);
-        Assert.Equal(1.12m, res.PayableAmount);
+        res.IsValid.ShouldBeTrue(string.Join("; ", res.Findings));
+        res.LineCount.ShouldBe(2);
+        res.TaxSubtotalCount.ShouldBe(1);
+        res.CurrencyCode.ShouldBe("EUR");
+        res.TaxAmount.ShouldBe(0.12m);
+        res.PayableAmount.ShouldBe(1.12m);
     }
 
-    [Fact]
+    [Test]
     public void PeppolBis3_BadVatRoundingAndNonDecimalInputs_ReportFindingsWithoutThrowing()
     {
         string badVat = BuildUblInvoice(vatAmt: "28.51", taxIncl: "178.51", payable: "178.51");
         EInvoicingValidationResult badVatRes = PeppolBis3Profile.Validate(badVat);
-        Assert.False(badVatRes.IsValid);
-        Assert.Contains(badVatRes.Findings, f => f.RuleId.StartsWith("BR-CO-17", StringComparison.Ordinal));
+        badVatRes.IsValid.ShouldBeFalse();
+        badVatRes.Findings.Any(f => f.RuleId.StartsWith("BR-CO-17", StringComparison.Ordinal)).ShouldBeTrue();
 
         string nonDecimal = BuildUblInvoice(line1Amt: "NOT-A-NUM", vatAmt: "1e5", payable: "99999999999999999999999999999999999999");
         EInvoicingValidationResult nonDecRes = PeppolBis3Profile.Validate(nonDecimal);
-        Assert.False(nonDecRes.IsValid);
-        Assert.Contains(nonDecRes.Findings, f => f.RuleId is "BR-24" or "BR-CO-14" or "BR-15");
+        nonDecRes.IsValid.ShouldBeFalse();
+        nonDecRes.Findings.Any(f => f.RuleId is "BR-24" or "BR-CO-14" or "BR-15").ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void XRechnung_Valid30And302_AndBrDeFailures()
     {
         string xr30 = BuildUblInvoice(customizationId: EInvoicingConstants.XRechnung30CustomizationId);
-        Assert.True(XRechnungProfile.Validate(xr30, require302: false).IsValid);
+        XRechnungProfile.Validate(xr30, require302: false).IsValid.ShouldBeTrue();
         EInvoicingValidationResult mismatch302 = XRechnungProfile.Validate(xr30, require302: true);
-        Assert.False(mismatch302.IsValid);
-        Assert.Contains(mismatch302.Findings, f => string.Equals(f.RuleId, "BR-DE-21", StringComparison.Ordinal));
+        mismatch302.IsValid.ShouldBeFalse();
+        mismatch302.Findings.Any(f => string.Equals(f.RuleId, "BR-DE-21", StringComparison.Ordinal)).ShouldBeTrue();
 
         string xr302 = BuildUblInvoice(customizationId: EInvoicingConstants.XRechnung302CustomizationId);
-        Assert.True(XRechnungProfile.Validate(xr302, require302: true).IsValid);
+        XRechnungProfile.Validate(xr302, require302: true).IsValid.ShouldBeTrue();
 
         string missingDe = BuildUblInvoice(
             customizationId: EInvoicingConstants.XRechnung30CustomizationId,
@@ -155,28 +155,28 @@ public sealed class EInvoicingTests
             includeSellerContact: false,
             includePaymentMeans: false);
         EInvoicingValidationResult deRes = XRechnungProfile.Validate(missingDe);
-        Assert.False(deRes.IsValid);
-        Assert.Contains(deRes.Findings, f => string.Equals(f.RuleId, "BR-DE-1", StringComparison.Ordinal));
-        Assert.Contains(deRes.Findings, f => string.Equals(f.RuleId, "BR-DE-2", StringComparison.Ordinal));
-        Assert.Contains(deRes.Findings, f => string.Equals(f.RuleId, "BR-DE-15", StringComparison.Ordinal));
-        Assert.Contains(deRes.Findings, f => string.Equals(f.RuleId, "BR-DE-17", StringComparison.Ordinal));
+        deRes.IsValid.ShouldBeFalse();
+        deRes.Findings.Any(f => string.Equals(f.RuleId, "BR-DE-1", StringComparison.Ordinal)).ShouldBeTrue();
+        deRes.Findings.Any(f => string.Equals(f.RuleId, "BR-DE-2", StringComparison.Ordinal)).ShouldBeTrue();
+        deRes.Findings.Any(f => string.Equals(f.RuleId, "BR-DE-15", StringComparison.Ordinal)).ShouldBeTrue();
+        deRes.Findings.Any(f => string.Equals(f.RuleId, "BR-DE-17", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Ubl_DuplicateHeaderRejected_AndUnknownExtensionDoesNotTruncateSiblings()
     {
         string dup = BuildUblInvoice(extraExtension: "<cbc:ID>DUP</cbc:ID>");
         EInvoicingValidationResult dupRes = En16931Validator.Validate(dup);
-        Assert.False(dupRes.IsValid);
-        Assert.Contains(dupRes.Findings, f => string.Equals(f.RuleId, "UBL-DUP-HEADER", StringComparison.Ordinal));
+        dupRes.IsValid.ShouldBeFalse();
+        dupRes.Findings.Any(f => string.Equals(f.RuleId, "UBL-DUP-HEADER", StringComparison.Ordinal)).ShouldBeTrue();
 
         string ext = BuildUblInvoice(extraExtension: "<ext:Custom xmlns:ext=\"urn:example:ext\"><ext:Data>ok</ext:Data></ext:Custom>");
         EInvoicingValidationResult extRes = En16931Validator.Validate(ext);
-        Assert.True(extRes.IsValid, string.Join("; ", extRes.Findings));
-        Assert.Equal(2, extRes.LineCount);
+        extRes.IsValid.ShouldBeTrue(string.Join("; ", extRes.Findings));
+        extRes.LineCount.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void FacturXCiiD22B_ValidAndInvalidVat()
     {
         const string validCii = """
@@ -220,16 +220,16 @@ public sealed class EInvoicingTests
             """;
 
         EInvoicingValidationResult ok = FacturXXmlProfile.Validate(validCii);
-        Assert.True(ok.IsValid, string.Join("; ", ok.Findings));
-        Assert.Equal(238.00m, ok.PayableAmount);
+        ok.IsValid.ShouldBeTrue(string.Join("; ", ok.Findings));
+        ok.PayableAmount.ShouldBe(238.00m);
 
         string bad = validCii.Replace("<ram:CalculatedAmount>38.00</ram:CalculatedAmount>", "<ram:CalculatedAmount>39.00</ram:CalculatedAmount>", StringComparison.Ordinal);
         EInvoicingValidationResult badRes = FacturXXmlProfile.Validate(bad);
-        Assert.False(badRes.IsValid);
-        Assert.Contains(badRes.Findings, f => string.Equals(f.RuleId, "BR-CO-17", StringComparison.Ordinal));
+        badRes.IsValid.ShouldBeFalse();
+        badRes.Findings.Any(f => string.Equals(f.RuleId, "BR-CO-17", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void FatturaPa122_ValidAndInvalidLineAndVat()
     {
         const string validFpa = """
@@ -260,15 +260,15 @@ public sealed class EInvoicingTests
             """;
 
         EInvoicingValidationResult ok = FatturaPa122Validator.Validate(validFpa);
-        Assert.True(ok.IsValid, string.Join("; ", ok.Findings));
+        ok.IsValid.ShouldBeTrue(string.Join("; ", ok.Findings));
 
         string badVat = validFpa.Replace("<Imposta>22.00</Imposta>", "<Imposta>21.00</Imposta>", StringComparison.Ordinal);
         EInvoicingValidationResult badRes = FatturaPa122Validator.Validate(badVat);
-        Assert.False(badRes.IsValid);
-        Assert.Contains(badRes.Findings, f => string.Equals(f.RuleId, "FPA-VAT-01", StringComparison.Ordinal));
+        badRes.IsValid.ShouldBeFalse();
+        badRes.Findings.Any(f => string.Equals(f.RuleId, "FPA-VAT-01", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task En16931_OptionalXadesAndAsicVerification_SucceedsAndRejectsTamper()
     {
         byte[] invoiceUtf8 = Encoding.UTF8.GetBytes(BuildUblInvoice());
@@ -281,13 +281,13 @@ public sealed class EInvoicingTests
 
         byte[] signed = await XadesSigner.SignAsync(invoiceUtf8, creds, new XadesSigningOptions { Level = XadesLevel.BaselineB });
         EInvoicingValidationResult xadesRes = En16931Validator.ValidateSignedXml(signed, trust);
-        Assert.True(xadesRes.IsValid, string.Join("; ", xadesRes.Findings));
-        Assert.NotNull(xadesRes.XadesResult);
+        xadesRes.IsValid.ShouldBeTrue(string.Join("; ", xadesRes.Findings));
+        xadesRes.XadesResult.ShouldNotBeNull();
 
         byte[] tampered = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(signed).Replace("INV-2026-001", "INV-TAMPERED", StringComparison.Ordinal));
         EInvoicingValidationResult tamperRes = En16931Validator.ValidateSignedXml(tampered, trust);
-        Assert.False(tamperRes.IsValid);
-        Assert.Contains(tamperRes.Findings, f => string.Equals(f.RuleId, "SIG-VERIFY", StringComparison.Ordinal));
+        tamperRes.IsValid.ShouldBeFalse();
+        tamperRes.Findings.Any(f => string.Equals(f.RuleId, "SIG-VERIFY", StringComparison.Ordinal)).ShouldBeTrue();
 
         using var asicStream = new MemoryStream();
         await AsicContainerWriter.CreateAndSignAsync(
@@ -299,27 +299,27 @@ public sealed class EInvoicingTests
         asicStream.Position = 0;
 
         EInvoicingValidationResult asicRes = En16931Validator.ValidateAsicContainer(asicStream, trust);
-        Assert.True(asicRes.IsValid, string.Join("; ", asicRes.Findings));
-        Assert.NotNull(asicRes.AsicResult);
+        asicRes.IsValid.ShouldBeTrue(string.Join("; ", asicRes.Findings));
+        asicRes.AsicResult.ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void EInvoicing_RejectsDtdAndXxe()
     {
         const string xxe = "<!DOCTYPE Invoice [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><Invoice>&xxe;</Invoice>";
         EInvoicingValidationResult res = En16931Validator.Validate(xxe);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Findings, f => string.Equals(f.RuleId, "XML-DTD-PROHIBITED", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Findings.Any(f => string.Equals(f.RuleId, "XML-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void EInvoicing_RejectsScale29SilentRounding_AndInvalidCiiAndFpaTotals()
     {
         // Scale-29 decimal below decimal.MaxValue must not silently round to 0m.
         string scale29 = BuildUblInvoice(line1Amt: "0.00000000000000000000000000009", line2Amt: "150.00");
         EInvoicingValidationResult s29Res = PeppolBis3Profile.Validate(scale29);
-        Assert.False(s29Res.IsValid);
-        Assert.Contains(s29Res.Findings, f => string.Equals(f.RuleId, "BR-24", StringComparison.Ordinal));
+        s29Res.IsValid.ShouldBeFalse();
+        s29Res.Findings.Any(f => string.Equals(f.RuleId, "BR-24", StringComparison.Ordinal)).ShouldBeTrue();
 
         // CII missing/non-decimal header totals must report findings cleanly.
         const string badCii = """
@@ -343,12 +343,12 @@ public sealed class EInvoicingTests
             </rsm:CrossIndustryInvoice>
             """;
         EInvoicingValidationResult ciiRes = FacturXXmlProfile.Validate(badCii);
-        Assert.False(ciiRes.IsValid);
-        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-12", StringComparison.Ordinal));
-        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-13", StringComparison.Ordinal));
-        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-14", StringComparison.Ordinal));
-        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-15", StringComparison.Ordinal));
-        Assert.Contains(ciiRes.Findings, f => string.Equals(f.RuleId, "BR-CO-14", StringComparison.Ordinal));
+        ciiRes.IsValid.ShouldBeFalse();
+        ciiRes.Findings.Any(f => string.Equals(f.RuleId, "BR-12", StringComparison.Ordinal)).ShouldBeTrue();
+        ciiRes.Findings.Any(f => string.Equals(f.RuleId, "BR-13", StringComparison.Ordinal)).ShouldBeTrue();
+        ciiRes.Findings.Any(f => string.Equals(f.RuleId, "BR-14", StringComparison.Ordinal)).ShouldBeTrue();
+        ciiRes.Findings.Any(f => string.Equals(f.RuleId, "BR-15", StringComparison.Ordinal)).ShouldBeTrue();
+        ciiRes.Findings.Any(f => string.Equals(f.RuleId, "BR-CO-14", StringComparison.Ordinal)).ShouldBeTrue();
 
         // FatturaPA multi-body accumulation and invalid ImportoTotaleDocumento.
         const string multiBodyFpa = """
@@ -371,24 +371,24 @@ public sealed class EInvoicingTests
             </p:FatturaElettronica>
             """;
         EInvoicingValidationResult mbOk = FatturaPa122Validator.Validate(multiBodyFpa);
-        Assert.True(mbOk.IsValid, string.Join("; ", mbOk.Findings));
-        Assert.Equal(150.00m, mbOk.TaxExclusiveAmount);
-        Assert.Equal(33.00m, mbOk.TaxAmount);
-        Assert.Equal(183.00m, mbOk.PayableAmount);
+        mbOk.IsValid.ShouldBeTrue(string.Join("; ", mbOk.Findings));
+        mbOk.TaxExclusiveAmount.ShouldBe(150.00m);
+        mbOk.TaxAmount.ShouldBe(33.00m);
+        mbOk.PayableAmount.ShouldBe(183.00m);
 
         string badDocTotal = multiBodyFpa.Replace("<ImportoTotaleDocumento>61.00</ImportoTotaleDocumento>", "<ImportoTotaleDocumento>NOTNUM</ImportoTotaleDocumento>", StringComparison.Ordinal);
         EInvoicingValidationResult mbBad = FatturaPa122Validator.Validate(badDocTotal);
-        Assert.False(mbBad.IsValid);
-        Assert.Contains(mbBad.Findings, f => string.Equals(f.RuleId, "FPA-DOC-TOTAL", StringComparison.Ordinal));
+        mbBad.IsValid.ShouldBeFalse();
+        mbBad.Findings.Any(f => string.Equals(f.RuleId, "FPA-DOC-TOTAL", StringComparison.Ordinal)).ShouldBeTrue();
 
         string leapFpa = multiBodyFpa.Replace("<Data>2026-04-01</Data>", "<Data>2024-02-29</Data>", StringComparison.Ordinal);
-        Assert.True(FatturaPa122Validator.Validate(leapFpa).IsValid);
+        FatturaPa122Validator.Validate(leapFpa).IsValid.ShouldBeTrue();
 
         foreach (string badDate in new[] { "2026-02-29", "2026-04-01Z", "2026/04/01", "2026-04-01+02:00" })
         {
             string badDateFpa = multiBodyFpa.Replace("<Data>2026-04-01</Data>", $"<Data>{badDate}</Data>", StringComparison.Ordinal);
             EInvoicingValidationResult badDateRes = FatturaPa122Validator.Validate(badDateFpa);
-            Assert.False(badDateRes.IsValid, $"Expected reject for date '{badDate}'");
+            badDateRes.IsValid.ShouldBeFalse($"Expected reject for date '{badDate}'");
         }
     }
 }

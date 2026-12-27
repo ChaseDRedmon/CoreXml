@@ -1,11 +1,11 @@
-using CoreXml.Trivia;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Trivia.Tests;
 
 public sealed class High1StrictUtf8Tests
 {
-    [Fact]
+    [Test]
     public void XmlTriviaElement_LookupMethodsWithUnpairedSurrogate_NeverMatchUfffd()
     {
         XmlTriviaDocument doc = XmlTriviaDocument.Parse(
@@ -14,19 +14,19 @@ public sealed class High1StrictUtf8Tests
         XmlTriviaElement root = doc.Root;
 
         // Real U+FFFD matches
-        Assert.Equal("hit", root.GetAttribute("a\uFFFD")?.DecodedValue);
-        Assert.Equal("urn:test", root.LookupNamespace("p\uFFFD"));
-        Assert.NotNull(root.Element("c\uFFFD"));
-        Assert.Single(root.Elements("c\uFFFD"));
-        Assert.NotNull(root.ElementByLocalName("d\uFFFD"));
-        Assert.Single(root.Descendants("c\uFFFD"));
+        (root.GetAttribute("a\uFFFD")?.DecodedValue).ShouldBe("hit");
+        root.LookupNamespace("p\uFFFD").ShouldBe("urn:test");
+        root.Element("c\uFFFD").ShouldNotBeNull();
+        root.Elements("c\uFFFD").ShouldHaveSingleItem();
+        root.ElementByLocalName("d\uFFFD").ShouldNotBeNull();
+        root.Descendants("c\uFFFD").ShouldHaveSingleItem();
 
         // Unpaired surrogate MUST NOT silently become U+FFFD and falsely match
-        Assert.Null(root.GetAttribute("a\uD800"));
-        Assert.Equal(string.Empty, root.LookupNamespace("p\uD800"));
-        Assert.Null(root.Element("c\uD800"));
-        Assert.Empty(root.Elements("c\uDC00"));
-        Assert.Null(root.ElementByLocalName("d\uD800"));
-        Assert.Empty(root.Descendants("c\uD800"));
+        root.GetAttribute("a\uD800").ShouldBeNull();
+        root.LookupNamespace("p\uD800").ShouldBe(string.Empty);
+        root.Element("c\uD800").ShouldBeNull();
+        root.Elements("c\uDC00").ShouldBeEmpty();
+        root.ElementByLocalName("d\uD800").ShouldBeNull();
+        root.Descendants("c\uD800").ShouldBeEmpty();
     }
 }

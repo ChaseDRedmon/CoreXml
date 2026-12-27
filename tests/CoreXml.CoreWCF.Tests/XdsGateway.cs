@@ -7,7 +7,6 @@ using CoreXml.Healthcare.Contracts.Tefca;
 using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Configuration;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;

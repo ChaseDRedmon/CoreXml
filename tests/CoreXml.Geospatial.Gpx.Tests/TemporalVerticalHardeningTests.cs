@@ -1,15 +1,15 @@
-using CoreXml.Geospatial.Gpx;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Gpx.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Theory]
-    [InlineData("2026-01-01")]
-    [InlineData("2026-01-01 12:00:00Z")]
-    [InlineData("2026-01-01T12:00:00z")]
-    [InlineData("2026-01-01t12:00:00Z")]
+    [TestCase("2026-01-01")]
+    [TestCase("2026-01-01 12:00:00Z")]
+    [TestCase("2026-01-01T12:00:00z")]
+    [TestCase("2026-01-01t12:00:00Z")]
     public void GpxReader_RejectsNonStrictTimestamps(string timeText)
     {
         string xml = $"""
@@ -18,11 +18,11 @@ public sealed class TemporalVerticalHardeningTests
             </gpx>
             """;
 
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xml));
-        Assert.Equal(GpxFailureKind.InvalidValue, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xml));
+        ex.FailureKind.ShouldBe(GpxFailureKind.InvalidValue);
     }
 
-    [Fact]
+    [Test]
     public void GpxReader_AcceptsStrictIsoTimestamp()
     {
         const string xml = """
@@ -32,6 +32,6 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         GpxDocument doc = GpxReader.Read(xml);
-        Assert.Equal(new DateTimeOffset(2026, 1, 1, 10, 30, 0, TimeSpan.Zero), doc.Metadata!.Time);
+        doc.Metadata!.Time.ShouldBe(new DateTimeOffset(2026, 1, 1, 10, 30, 0, TimeSpan.Zero));
     }
 }

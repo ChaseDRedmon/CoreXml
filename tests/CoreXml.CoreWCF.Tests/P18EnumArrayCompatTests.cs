@@ -1,16 +1,15 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
 using System.ComponentModel;
-using System.IO;
 using System.Text;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using BclXmlArrayAttribute = System.Xml.Serialization.XmlArrayAttribute;
 using BclXmlArrayItemAttribute = System.Xml.Serialization.XmlArrayItemAttribute;
 using BclXmlEnumAttribute = System.Xml.Serialization.XmlEnumAttribute;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -60,11 +59,11 @@ namespace CoreXml.CoreWCF.Tests
     {
         private const string OrderNs = "urn:soap:orders";
 
-        [Fact]
+        [Test]
         public void CoreWcf_BclXmlEnum_DefaultValue_And_XmlArrayItem_RoundTrip()
         {
             XmlSerializerOptions partOptions = CoreXmlWcfSerializer.GetContextPartOptions(P18Part2CoreWcfContext.Default);
-            Assert.True(partOptions.ApplyDefaultValuesOnRead);
+            partOptions.ApplyDefaultValuesOnRead.ShouldBeTrue();
 
             var payload = new SoapOrderPayload
             {
@@ -85,9 +84,9 @@ namespace CoreXml.CoreWCF.Tests
             }
 
             string xml = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.Contains("<Status>in-progress</Status>", xml, StringComparison.Ordinal);
-            Assert.Contains("<Pdf><Pages>4</Pages><Id>A1</Id></Pdf>", xml, StringComparison.Ordinal);
-            Assert.Contains("<Row><Val>10</Val><Val>20</Val></Row>", xml, StringComparison.Ordinal);
+            xml.ShouldContain("<Status>in-progress</Status>",Case.Sensitive);
+            xml.ShouldContain("<Pdf><Pages>4</Pages><Id>A1</Id></Pdf>",Case.Sensitive);
+            xml.ShouldContain("<Row><Val>10</Val><Val>20</Val></Row>",Case.Sensitive);
 
             ms.Position = 0;
             using XmlDictionaryReader dictReader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
@@ -97,14 +96,14 @@ namespace CoreXml.CoreWCF.Tests
             var back = XmlSerializer.Deserialize<SoapOrderPayload>(coreReader, rootOverride, partOptions);
             coreReader.Detach();
 
-            Assert.NotNull(back);
-            Assert.Equal(SoapDocumentStatus.InProgress, back.Status);
-            var pdf = Assert.IsType<SoapPdfAttachment>(Assert.Single(back.Attachments));
-            Assert.Equal("A1", pdf.Id);
-            Assert.Equal(4, pdf.Pages);
-            Assert.Equal(2, back.Grid.Length);
-            Assert.Equal([10, 20], back.Grid[0]);
-            Assert.Equal([30], back.Grid[1]);
+            back.ShouldNotBeNull();
+            back.Status.ShouldBe(SoapDocumentStatus.InProgress);
+            var pdf = back.Attachments.ShouldHaveSingleItem().ShouldBeOfType<SoapPdfAttachment>();
+            pdf.Id.ShouldBe("A1");
+            pdf.Pages.ShouldBe(4);
+            back.Grid.Length.ShouldBe(2);
+            back.Grid[0].ShouldBe([10, 20]);
+            back.Grid[1].ShouldBe([30]);
 
             // Omitted Status hydrates to [DefaultValue(SoapDocumentStatus.FinalApproved)] via ApplyDefaultValuesOnRead
             const string minimalXml = "<SoapOrder xmlns=\"urn:soap:orders\" />";
@@ -115,8 +114,8 @@ namespace CoreXml.CoreWCF.Tests
             coreReader2.Reset(dictReader2, partOptions);
             var hydrated = XmlSerializer.Deserialize<SoapOrderPayload>(coreReader2, rootOverride, partOptions);
             coreReader2.Detach();
-            Assert.NotNull(hydrated);
-            Assert.Equal(SoapDocumentStatus.FinalApproved, hydrated.Status);
+            hydrated.ShouldNotBeNull();
+            hydrated.Status.ShouldBe(SoapDocumentStatus.FinalApproved);
         }
     }
 }

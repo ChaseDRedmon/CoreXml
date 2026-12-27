@@ -1,13 +1,14 @@
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlBufferedScanTests
 {
-    [Fact]
+    [Test]
     public void EveryCodeUnit_MatchesXmlTextAndAsciiNamePredicates()
     {
         char[] chars = new string('x', 172).ToCharArray();
@@ -18,20 +19,18 @@ public sealed class XmlBufferedScanTests
             input[offset] = (char)code;
             bool text = code is >= 0x20 and <= 0xD7FF and not ('<' or '>' or ']' or '&');
             bool name = code < 128 && code != ':' && XmlNameCharacters.IsCharacter(code, fourthEdition: false);
-            Assert.Equal(text ? input.Length : offset, XmlBufferedScan.CountText(input));
-            Assert.Equal(name ? input.Length : offset, XmlBufferedScan.CountName(input));
+            XmlBufferedScan.CountText(input).ShouldBe(text ? input.Length : offset);
+            XmlBufferedScan.CountName(input).ShouldBe(name ? input.Length : offset);
             input[offset] = 'x';
         }
     }
-
-    [Theory]
-    [InlineData('<')]
-    [InlineData('>')]
-    [InlineData(']')]
-    [InlineData('&')]
-    [InlineData('\r')]
-    [InlineData('\n')]
-    [InlineData('\t')]
+    [TestCase('<')]
+    [TestCase('>')]
+    [TestCase(']')]
+    [TestCase('&')]
+    [TestCase('\r')]
+    [TestCase('\n')]
+    [TestCase('\t')]
     public void Delimiters_RespectTheSliceAndTheFirstHit(char delimiter)
     {
         char[] chars = new string('a', 170).ToCharArray();
@@ -39,24 +38,22 @@ public sealed class XmlBufferedScanTests
         for (int n = 0; n <= 163; n++)
         {
             Span<char> input = chars.AsSpan(164 - n, n);
-            Assert.Equal(n, XmlBufferedScan.CountText(input));
-            Assert.Equal(n, XmlBufferedScan.CountName(input));
+            XmlBufferedScan.CountText(input).ShouldBe(n);
+            XmlBufferedScan.CountName(input).ShouldBe(n);
             if (n == 0) continue;
             input[^1] = delimiter;
-            Assert.Equal(n - 1, XmlBufferedScan.CountText(input));
-            Assert.Equal(n - 1, XmlBufferedScan.CountName(input));
+            XmlBufferedScan.CountText(input).ShouldBe(n - 1);
+            XmlBufferedScan.CountName(input).ShouldBe(n - 1);
             input[n / 2] = delimiter;
-            Assert.Equal(n / 2, XmlBufferedScan.CountText(input));
-            Assert.Equal(n / 2, XmlBufferedScan.CountName(input));
+            XmlBufferedScan.CountText(input).ShouldBe(n / 2);
+            XmlBufferedScan.CountName(input).ShouldBe(n / 2);
             input[^1] = input[n / 2] = 'a';
         }
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, false)]
-    [InlineData(Xml10Edition.Fourth, true)]
-    [InlineData(Xml10Edition.Fifth, false)]
-    [InlineData(Xml10Edition.Fifth, true)]
+    [TestCase(Xml10Edition.Fourth,false)]
+    [TestCase(Xml10Edition.Fourth,true)]
+    [TestCase(Xml10Edition.Fifth,false)]
+    [TestCase(Xml10Edition.Fifth,true)]
     public async Task BufferedRuns_PreserveNamesValuesAndLocationsAcrossRefills(Xml10Edition edition, bool asynchronous)
     {
         string name = "item_" + new string('A', 96) + "-.9";
@@ -68,42 +65,40 @@ public sealed class XmlBufferedScanTests
         bool foundText = false;
         while (reference.Read())
         {
-            Assert.True(asynchronous ? await actual.ReadAsync() : actual.Read());
-            Assert.Equal(reference.NodeType, actual.NodeType);
-            Assert.Equal(reference.Name, actual.Name);
-            Assert.Equal(reference.NamespaceURI, actual.NamespaceURI);
-            Assert.Equal(reference.LineNumber, actual.LineNumber);
-            Assert.Equal(reference.LinePosition, actual.LinePosition);
-            Assert.Equal(reference.Value, actual.Value);
-            Assert.Equal(reference.AttributeCount, actual.AttributeCount);
+            (asynchronous ? await actual.ReadAsync() : actual.Read()).ShouldBeTrue();
+            actual.NodeType.ShouldBe(reference.NodeType);
+            actual.Name.ShouldBe(reference.Name);
+            actual.NamespaceURI.ShouldBe(reference.NamespaceURI);
+            actual.LineNumber.ShouldBe(reference.LineNumber);
+            actual.LinePosition.ShouldBe(reference.LinePosition);
+            actual.Value.ShouldBe(reference.Value);
+            actual.AttributeCount.ShouldBe(reference.AttributeCount);
             if (actual.NodeType == CoreXmlNodeType.Text)
             {
-                Assert.Equal(text + "\n&]λ]>", actual.Value);
+                actual.Value.ShouldBe(text + "\n&]λ]>");
                 foundText = true;
             }
             if (string.Equals(actual.Name, name, StringComparison.Ordinal) && actual.AttributeCount != 0)
-                Assert.Equal("v", actual.GetAttribute(name));
+                actual.GetAttribute(name).ShouldBe("v");
         }
-        Assert.True(foundText);
-        Assert.False(asynchronous ? await actual.ReadAsync() : actual.Read());
+        foundText.ShouldBeTrue();
+        (asynchronous ? await actual.ReadAsync() : actual.Read()).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("]]>")]
-    [InlineData("\u0001")]
-    [InlineData("\uFFFE")]
-    [InlineData("\uFFFF")]
-    [InlineData("&missing;")]
+    [TestCase("]]>")]
+    [TestCase("\u0001")]
+    [TestCase("\uFFFE")]
+    [TestCase("\uFFFF")]
+    [TestCase("&missing;")]
     public void BufferedText_StopsAtTheFirstGrammarOrCharacterError(string bad)
     {
         foreach (int length in new[] { 15, 16, 31, 32, 63, 64, 4091, 4092 })
         {
             string xml = $"<r>{new string('λ', length)}{bad}</r>";
-            var expected = Assert.Throws<XmlProcessingException>(() => Parse(new SingleCharacterReader(xml)));
-            var actual = Assert.Throws<XmlProcessingException>(() => Parse(new StringReader(xml)));
-            Assert.Equal(expected.Message, actual.Message);
-            Assert.Equal(expected.LineNumber, actual.LineNumber);
-            Assert.Equal(expected.LinePosition, actual.LinePosition);
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Parse(new SingleCharacterReader(xml)));
+            var actual = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Parse(new StringReader(xml)));
+            actual.Message.ShouldBe(expected.Message);
+            actual.LineNumber.ShouldBe(expected.LineNumber);
+            actual.LinePosition.ShouldBe(expected.LinePosition);
         }
 
         static void Parse(TextReader input)

@@ -1,15 +1,14 @@
 using System.Text;
-using CoreXml.Localization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Localization.Tests;
 
 public sealed class Low2ResxCarriageReturnTests
 {
-    [Theory]
-    [InlineData("line1\rline2")]
-    [InlineData("line1\r\nline2")]
-    [InlineData("\r")]
+    [TestCase("line1\rline2")]
+    [TestCase("line1\r\nline2")]
+    [TestCase("\r")]
     public void ResxSafeWriter_UpdateAndAppendPaths_EscapeCarriageReturnConsistently_AndRoundTripLosslessly(string payload)
     {
         const string existing =
@@ -37,24 +36,24 @@ public sealed class Low2ResxCarriageReturnTests
             comment: "c\r1");
 
         string xml = Encoding.UTF8.GetString(updatedAndAppended);
-        Assert.Contains("&#xD;", xml, StringComparison.Ordinal);
+        xml.ShouldContain("&#xD;",Shouldly.Case.Sensitive);
 
         // Untouched CRLF formatting outside element text remains intact.
-        Assert.StartsWith("<?xml version='1.0' encoding='utf-8'?>\r\n<root>\r\n", xml, StringComparison.Ordinal);
+        xml.ShouldStartWith("<?xml version='1.0' encoding='utf-8'?>\r\n<root>\r\n",Shouldly.Case.Sensitive);
 
         // Both updated and appended entries must round-trip with identical exact '\r' values.
         IReadOnlyList<ResxEntry> entries = ResxSafeReader.Read(updatedAndAppended);
         ResxEntry existingEntry = entries.Single(e => string.Equals(e.Name, "Existing", StringComparison.Ordinal));
         ResxEntry appendedEntry = entries.Single(e => string.Equals(e.Name, "Appended", StringComparison.Ordinal));
-        Assert.Equal(payload, existingEntry.Value);
-        Assert.Equal(payload, appendedEntry.Value);
-        Assert.Equal("c\r1", existingEntry.Comment);
-        Assert.Equal("c\r1", appendedEntry.Comment);
+        existingEntry.Value.ShouldBe(payload);
+        appendedEntry.Value.ShouldBe(payload);
+        existingEntry.Comment.ShouldBe("c\r1");
+        appendedEntry.Comment.ShouldBe("c\r1");
 
         // Fresh WriteToUtf8Bytes path matches too.
         byte[] fresh = ResxSafeWriter.WriteToUtf8Bytes([new ResxEntry("Fresh", ResxEntryKind.Text, payload, "c\r1")]);
-        ResxEntry freshEntry = Assert.Single(ResxSafeReader.Read(fresh));
-        Assert.Equal(payload, freshEntry.Value);
-        Assert.Equal("c\r1", freshEntry.Comment);
+        ResxEntry freshEntry = ResxSafeReader.Read(fresh).ShouldHaveSingleItem();
+        freshEntry.Value.ShouldBe(payload);
+        freshEntry.Comment.ShouldBe("c\r1");
     }
 }

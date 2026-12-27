@@ -84,17 +84,20 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             throw new InvalidOperationException($"Type '{type}' specifies XmlPolymorphicAttribute.InferClosedTypePolymorphism = true, but '{type}' is not a C# closed type.");
         bool useClosedInference = effectiveInfer && !hasExplicitRegistrations && isClosed;
         bool hasPolymorphism = hasExplicitRegistrations || useClosedInference;
-        bool allowedKind = type.IsClass || (type.IsInterface && hasPolymorphism) || typeConverter is not null;
+        bool isSupportedStruct = XmlTypeInfo.IsSupportedStructType(type);
+        bool allowedKind = type.IsClass || isSupportedStruct || (type.IsInterface && hasPolymorphism) || typeConverter is not null;
         if (!allowedKind || !type.IsVisible || type == typeof(object) || (type.IsAbstract && !hasPolymorphism && typeConverter is null) || type.ContainsGenericParameters ||
             (type.IsAbstract && typeConverter is null && (Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))))
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
         if (typeConverter is not null && (type.IsValueType || type.IsInterface || type.IsAbstract || type.IsEnum || typeConverter is Nodes.XmlElementNodeConverter))
         {
-            var converterOnlyInfo = new XmlTypeInfo(type, root?.Name ?? XmlNameCharacters.EncodeLocalName(type.Name),
-                null, Array.Empty<XmlPropertyInfo>(), root?.Namespace ?? "");
+            var converterOnlyInfo = new XmlTypeInfo(type, root?.Name ?? ResolveDefaultRootName(type),
+                null, [], root?.Namespace ?? "");
             return converterOnlyInfo.WithConverter(typeConverter);
         }
+        if (IsGenericValueTupleType(type))
+            return BuildValueTupleTypeInfo(type, typeNamingPolicy, propertyNamingPolicy, options);
         var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty, out PropertyInfo? namespaceDeclarationsProperty, out PropertyInfo? mixedContentProperty, out var wildcards);
         FieldInfo? extensionDataField = null;
         FieldInfo? namespaceDeclarationsField = null;
@@ -143,7 +146,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             .Where(c => c.IsDefined(typeof(XmlConstructorAttribute), inherit: false)).Take(2).ToArray();
         if (marked.Length > 1) throw new InvalidOperationException("Only one instance constructor may have XmlConstructor.");
         var selected = marked.SingleOrDefault();
-        if (selected is not null && (selected.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
+        if (selected is not null && (IsUserErrorObsolete(selected) ||
             selected.CallingConvention.HasFlag(CallingConventions.VarArgs)))
             throw new NotSupportedException("XmlConstructor requires a supported constructor.");
         ConstructorInfo? zeroOrOutOnly = null;
@@ -161,7 +164,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 {
                     var publicCtors = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray();
                     if (publicCtors.Length == 1 &&
-                        publicCtors[0].GetCustomAttribute<ObsoleteAttribute>()?.IsError != true &&
+                        !IsUserErrorObsolete(publicCtors[0]) &&
                         !publicCtors[0].CallingConvention.HasFlag(CallingConventions.VarArgs) &&
                         publicCtors[0].GetParameters().Length > 0 &&
                         publicCtors[0].GetParameters().All(IsOutParameter))
@@ -193,27 +196,39 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         // Marked zero and public zero without mapped INIT (or when PreserveInitOnlyPropertyDefaults is true) keep the direct factory and lifecycle.
         PropertyInfo[] effectiveMembers = excludedChoiceTargets.Count == 0
             ? members
-            : members.Where(p => !excludedChoiceTargets.Contains(GetMemberIdentity(p))).ToArray();
+            : [.. members.Where(p => !excludedChoiceTargets.Contains(GetMemberIdentity(p)))];
         List<FieldInfo> effectiveIncludedFields = excludedChoiceTargets.Count == 0
             ? includedFields
-            : includedFields.Where(f => !excludedChoiceTargets.Contains(GetMemberIdentity(f))).ToList();
+            : [.. includedFields.Where(f => !excludedChoiceTargets.Contains(GetMemberIdentity(f)))];
+        bool hasUnsupportedParameterizedFeatures =
+            extensionDataProperty is not null || extensionDataField is not null ||
+            namespaceDeclarationsProperty is not null || namespaceDeclarationsField is not null ||
+            mixedContentProperty is not null || mixedContentField is not null ||
+            wildcards is not null ||
+            choiceToTarget.Count > 0;
         bool needsLegacyInitPlan = !preserveInitOnlyPropertyDefaults && selected is null &&
             effectiveMembers.Any(p => HasReadableGetter(p) && p.GetIndexParameters().Length == 0 && IsInitOnly(p) && GetIgnoreCondition(p) != XmlIgnoreCondition.Always);
-        var parameterized = type.IsAbstract ? null : constructor is null || needsLegacyInitPlan
-            ? ScalarConstructor(type, effectiveMembers, effectiveIncludedFields, selected, preserveInitOnlyPropertyDefaults, out parameterIndices, out initializers) : null;
-        if (parameterized is not null) constructor = null;
+        bool hasNonPublicParameterlessCtor = type.IsValueType &&
+            type.GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, binder: null, Type.EmptyTypes, modifiers: null) is not null;
+        bool useImplicitStructInit = false;
+        var parameterized = type.IsAbstract || hasUnsupportedParameterizedFeatures ? null : constructor is null || needsLegacyInitPlan
+            ? ParameterizedConstructor(type, effectiveMembers, effectiveIncludedFields, selected, preserveInitOnlyPropertyDefaults, hasNonPublicParameterlessCtor, out parameterIndices, out initializers, out useImplicitStructInit) : null;
+        bool hasParameterizedPlan = parameterized is not null || useImplicitStructInit;
+        if (hasParameterizedPlan) constructor = null;
+        bool hasImplicitStructFactory = type.IsValueType && !hasNonPublicParameterlessCtor && selected is null && constructor is null && !hasParameterizedPlan;
         for (var current = type; current is not null; current = current.BaseType)
             if (current.GetMembers(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
                 .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)) &&
-                    !(preserveInitOnlyPropertyDefaults && (constructor is not null || parameterized is not null) &&
+                    !(preserveInitOnlyPropertyDefaults && (constructor is not null || hasImplicitStructFactory || parameterized is not null) &&
                       m is PropertyInfo rp && HasReadableGetter(rp) && HasWritableSetter(rp) &&
                       rp.GetIndexParameters().Length == 0 && GetIgnoreCondition(rp) != XmlIgnoreCondition.Always) &&
                     (parameterized?.IsDefined(typeof(SetsRequiredMembersAttribute), inherit: false) != true ||
                      m is not PropertyInfo p || !HasReadableGetter(p) || !HasWritableSetter(p) ||
-                     p.GetIndexParameters().Length != 0 || GetIgnoreCondition(p) == XmlIgnoreCondition.Always || !Scalar.IsSupported(p.PropertyType))))
-                throw new NotSupportedException("C# required members need a supported scalar argument constructor with SetsRequiredMembers.");
+                     p.GetIndexParameters().Length != 0 || GetIgnoreCondition(p) == XmlIgnoreCondition.Always ||
+                     !IsSupportedParameterizedMemberType(p.PropertyType))))
+                throw new NotSupportedException("C# required members need a supported parameterized constructor with SetsRequiredMembers.");
         if (selected is not null && constructor is null && parameterized is null)
-            throw new NotSupportedException("The XmlConstructor argument plan is not a supported flat scalar root contract.");
+            throw new NotSupportedException("The XmlConstructor argument plan is not a supported parameterized contract.");
         if (legacyFields.Count != 0 && (type.IsNested || type.IsGenericType || type.BaseType != typeof(object) ||
             constructor is null || constructor.CallingConvention.HasFlag(CallingConventions.VarArgs) ||
             constructor.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
@@ -257,7 +272,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     ? (string.IsNullOrEmpty(bclArray.ElementName) ? null : bclArray.ElementName)
                     : null;
             string? arrayNamespace = stxArray is not null ? stxArray.Namespace : bclArray?.Namespace;
-            bool arrayIsNullable = stxArray is not null ? stxArray.IsNullable : (bclArray is not null ? bclArray.IsNullable : true);
+            bool arrayIsNullable = stxArray is not null ? stxArray.IsNullable : (bclArray is null || bclArray.IsNullable);
             var stxArrayItems = p.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
             var bclArrayItems = p.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
             bool hasArrayItems = stxArrayItems.Length > 0 || bclArrayItems.Length > 0;
@@ -285,7 +300,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (((element is not null || isChoice) ? 1 : 0) + (attribute is null ? 0 : 1) + (text ? 1 : 0) + (hasArrayAttr ? 1 : 0) > 1 ||
                 (hasArrayItems && (attribute is not null || text || element?.IsUnwrapped == true || isChoice)))
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
-            bool bound = parameterized is not null && parameterIndices.Contains(properties.Count);
+            if (p.PropertyType.IsByRef || p.GetMethod!.ReturnType.IsByRef ||
+                p.PropertyType.IsByRefLike || p.PropertyType.IsPointer || p.PropertyType.IsFunctionPointer)
+                throw new NotSupportedException($"Property '{p.Name}' on '{type}' has unsupported type '{p.PropertyType}'.");
+            bool bound = hasParameterizedPlan && parameterIndices.Contains(properties.Count);
             bool isInitOnly = IsInitOnly(p);
             bool hasWritableSet = HasWritableSetter(p);
             if (!bound && isInitOnly && !(preserveInitOnlyPropertyDefaults && hasWritableSet))
@@ -294,11 +312,11 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             var parameter = constructorParameters.FirstOrDefault(a => GetParameterElementType(a) == p.PropertyType &&
                 string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase));
             var getInvoker = MethodInvoker.Create(p.GetMethod!);
-            Func<object, object?> get = o =>
+            object? get(object o)
             {
                 try { return getInvoker.Invoke(o); }
                 catch (Exception ex) { throw new TargetInvocationException(ex); }
-            };
+            }
             Action<object, object?>? set = null;
             if (creation != XmlObjectCreationHandling.Populate && !bound && hasWritableSet)
             {
@@ -324,8 +342,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 memberNs, required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
-                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation);
-            propertyInfo.ClrProperty = p;
+                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation)
+            {
+                ClrProperty = p
+            };
             if (isChoice)
             {
                 propertyInfo = ApplyChoiceMetadata(propertyInfo, p, p.PropertyType, choiceSpecs, choiceTarget);
@@ -406,13 +426,18 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 name = explicitName;
                 ns = mappings[0].NamedArguments.Count == 0 ? "" : (string)mappings[0].NamedArguments[0].TypedValue.Value!;
             }
+            if (field.FieldType.IsByRefLike || field.FieldType.IsPointer || field.FieldType.IsFunctionPointer)
+                throw new NotSupportedException($"Field '{field.Name}' on '{type}' has unsupported type '{field.FieldType}'.");
             var nullable = nullableContext.Create(field);
             Func<object, object?> fieldGet;
             Action<object, object?>? fieldSet = null;
             if (RuntimeFeature.IsDynamicCodeSupported)
             {
                 var objParam = Expression.Parameter(typeof(object), "o");
-                var fieldExpr = Expression.Field(Expression.Convert(objParam, field.DeclaringType!), field);
+                Expression instanceExpr = field.DeclaringType!.IsValueType
+                    ? Expression.Unbox(objParam, field.DeclaringType!)
+                    : Expression.Convert(objParam, field.DeclaringType!);
+                var fieldExpr = Expression.Field(instanceExpr, field);
                 fieldGet = Expression.Lambda<Func<object, object?>>(Expression.Convert(fieldExpr, typeof(object)), objParam).Compile();
                 if (!field.IsInitOnly)
                 {
@@ -430,8 +455,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 XmlMemberKind.Element, ns, false, 0, null,
                 fieldCanBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 fieldCanBeNull && nullable?.WriteState != NullabilityState.NotNull,
-                fieldIgnoreCondition);
-            fieldProp.ClrField = field;
+                fieldIgnoreCondition)
+            {
+                ClrField = field
+            };
             var fieldStxArrayItems = field.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
             var fieldBclArrayItems = field.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
             if (fieldIsChoice)
@@ -453,9 +480,23 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 fieldProp = fieldProp.WithConverter(fieldConverter);
             properties.Add(fieldProp);
         }
+        if (isSupportedStruct &&
+            type != typeof(ValueTuple) &&
+            root is null &&
+            properties.Count == 0 &&
+            extensionDataProperty is null && extensionDataField is null &&
+            namespaceDeclarationsProperty is null && namespaceDeclarationsField is null &&
+            mixedContentProperty is null && mixedContentField is null &&
+            wildcards is null &&
+            HasInstanceFields(type))
+        {
+            throw new NotSupportedException(
+                $"Struct '{type}' has no serializable XML members; expose public properties, annotate fields with [XmlIncludeMember], or register an XmlConverter.");
+        }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
-        Func<object>? createObject = CreateZeroOrOutOnlyFactory(constructor);
-        var info = new XmlTypeInfo(type, root?.Name ?? XmlNameCharacters.EncodeLocalName(type.Name),
+        Func<object>? createObject = CreateZeroOrOutOnlyFactory(constructor)
+            ?? (hasImplicitStructFactory ? () => RuntimeHelpers.GetUninitializedObject(type) : null);
+        var info = new XmlTypeInfo(type, root?.Name ?? ResolveDefaultRootName(type),
             createObject, properties, root?.Namespace ?? "",
             callbacks && typeof(IXmlOnSerializing).IsAssignableFrom(type) ? static o => ((IXmlOnSerializing)o).OnSerializing() : null,
             callbacks && typeof(IXmlOnSerialized).IsAssignableFrom(type) ? static o => ((IXmlOnSerialized)o).OnSerialized() : null,
@@ -468,7 +509,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         info = AttachMixedContent(info, type, mixedContentProperty, mixedContentField);
         if (hasPolymorphism)
         {
-            if (parameterized is not null)
+            if (hasParameterizedPlan)
                 throw new NotSupportedException("Root polymorphism requires unwrapped ordinary parameterless class contracts.");
             var derivedEntries = new List<KeyValuePair<string, XmlTypeInfo>>();
             var seenDerivedTypes = new HashSet<Type>();
@@ -548,27 +589,30 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             }
             return info.WithDerivedTypes(derivedEntries);
         }
-        if (parameterized is null) return info;
-        ParameterInfo[] allRawParams = parameterized.GetParameters();
+        if (!hasParameterizedPlan) return info;
+        ParameterInfo[] allRawParams = parameterized?.GetParameters() ?? [];
         bool hasByRefParam = allRawParams.Any(p => p.ParameterType.IsByRef);
-        ConstructorInvoker? invoker = hasByRefParam ? null : ConstructorInvoker.Create(parameterized);
-        int[] inputParamRawPositions = allRawParams
+        ConstructorInvoker? invoker = parameterized is null || hasByRefParam ? null : ConstructorInvoker.Create(parameterized);
+        int[] inputParamRawPositions = [.. allRawParams
             .Select((p, rawIdx) => (p, rawIdx))
             .Where(x => !IsOutParameter(x.p))
-            .Select(x => x.rawIdx)
-            .ToArray();
+            .Select(x => x.rawIdx)];
         var initInvokers = new MethodInvoker[initializers.Length];
         for (int i = 0; i < initializers.Length; i++)
             initInvokers[i] = MethodInvoker.Create(initializers[i].SetMethod!);
         var parameters = parameterIndices.Select(i => properties[i]).ToArray();
         int constructorCount = constructorParameters.Length;
-        var defaults = constructorParameters.Select(ConstructorDefault).Concat(initializers.Select(p => ScalarDefault(p.PropertyType))).ToArray();
+        var defaults = constructorParameters.Select(ConstructorDefault).Concat(initializers.Select(p => DefaultValueForType(p.PropertyType))).ToArray();
         var paramInfo = new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
             info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
             args =>
             {
                 object value;
-                if (invoker is not null)
+                if (useImplicitStructInit)
+                {
+                    value = RuntimeHelpers.GetUninitializedObject(type);
+                }
+                else if (invoker is not null)
                 {
                     value = invoker.Invoke(args.AsSpan(0, constructorCount));
                 }
@@ -577,7 +621,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     var rawArgs = new object?[allRawParams.Length];
                     for (int i = 0; i < constructorCount; i++)
                         rawArgs[inputParamRawPositions[i]] = args[i];
-                    try { value = parameterized.Invoke(rawArgs); }
+                    try { value = parameterized!.Invoke(rawArgs); }
                     catch (TargetInvocationException ex) when (ex.InnerException is not null)
                     {
                         ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
@@ -592,7 +636,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
-        if (!hasByRefParam && !preserveInitOnlyPropertyDefaults)
+        if (parameterized is not null && !hasByRefParam && !preserveInitOnlyPropertyDefaults)
         {
             paramInfo.ClrParameterizedCtor = parameterized;
             paramInfo.ClrInitializerProperties = initializers;
@@ -620,11 +664,11 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (extensionDataProperty.GetMethod is null)
                 throw new InvalidOperationException($"[XmlExtensionData] property '{extensionDataProperty.Name}' on '{type}' requires a getter.");
             var extGetInvoker = MethodInvoker.Create(extensionDataProperty.GetMethod);
-            Func<object, object?> extGet = o =>
+            object? extGet(object o)
             {
                 try { return extGetInvoker.Invoke(o); }
                 catch (Exception ex) { throw new TargetInvocationException(ex); }
-            };
+            }
             Action<object, object?>? extSet = null;
             if (extensionDataProperty.SetMethod is { } extSetMethod)
             {
@@ -739,9 +783,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             ?? optionsNamingPolicy;
         if (policy is null)
             return member.Name;
-        string? converted = policy.ConvertName(member.Name);
-        if (converted is null)
-            throw new InvalidOperationException($"Naming policy '{policy.GetType()}' returned null for member '{member.Name}'.");
+        string? converted = policy.ConvertName(member.Name) ?? throw new InvalidOperationException($"Naming policy '{policy.GetType()}' returned null for member '{member.Name}'.");
         return converted;
     }
 
@@ -847,7 +889,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     continue;
                 if (seenGetters is null)
                 {
-                    seenGetters = new HashSet<MethodInfo>();
+                    seenGetters = [];
                     foreach (PropertyInfo pub in publicProps)
                     {
                         if (pub.GetMethod is { } g)
@@ -856,12 +898,12 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 }
                 if (!seenGetters.Add(prop.GetMethod.GetBaseDefinition()))
                     continue;
-                extra ??= new List<PropertyInfo>(publicProps.Count + 4);
+                extra ??= [with(publicProps.Count + 4)];
                 extra.Add(prop);
             }
         }
         if (extra is null)
-            return publicProps.ToArray();
+            return [.. publicProps];
         var all = new PropertyInfo[publicProps.Count + extra.Count];
         publicProps.CopyTo(all, 0);
         extra.CopyTo(all, publicProps.Count);
@@ -919,46 +961,233 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         var type = GetParameterElementType(parameter);
         object? value = parameter.IsOptional && parameter.HasDefaultValue ? parameter.DefaultValue : null;
         if (ReferenceEquals(value, DBNull.Value) || ReferenceEquals(value, Missing.Value))
-            throw new NotSupportedException("A scalar constructor default must be a typed value, not a reflection sentinel.");
+            throw new NotSupportedException("A constructor default must be a typed value, not a reflection sentinel.");
         if (value is null)
-            return ScalarDefault(type);
+            return DefaultValueForType(type);
         var underlying = Nullable.GetUnderlyingType(type) ?? type;
         return underlying.IsEnum ? Enum.ToObject(underlying, value) : value;
     }
 
     [RequiresDynamicCode("Default value creation for unreferenced value types may require runtime code generation.")]
-    private static object? ScalarDefault(Type type) =>
+    private static object? DefaultValueForType(Type type) =>
         type.IsValueType && Nullable.GetUnderlyingType(type) is null ? Array.CreateInstance(type, 1).GetValue(0) : null;
 
     private static bool IsInitOnly(PropertyInfo property) =>
         property.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true;
 
+    private static bool IsSupportedParameterizedMemberType(Type memberType) =>
+        !memberType.IsByRefLike &&
+        !memberType.IsPointer &&
+        !memberType.IsFunctionPointer &&
+        !XmlTypeInfo.IsAsyncEnumerableType(memberType);
+
+    private static bool IsChoiceMember(MemberInfo member)
+    {
+        bool inherit = !HasDeclaredElementOrChoiceAttribute(member);
+        var stxElements = member.GetCustomAttributes<XmlElementAttribute>(inherit).ToArray();
+        if (stxElements.Length > 0)
+            return stxElements.Length > 1 || stxElements[0].Type is not null;
+        var bclElements = member.GetCustomAttributes<System.Xml.Serialization.XmlElementAttribute>(inherit).ToArray();
+        return bclElements.Length > 0 && (bclElements.Length > 1 || bclElements[0].Type is not null);
+    }
+
+    private static bool IsUserErrorObsolete(ConstructorInfo ctor)
+    {
+        var obsolete = ctor.GetCustomAttribute<ObsoleteAttribute>();
+        if (obsolete?.IsError != true)
+            return false;
+        // The C# compiler emits [Obsolete(..., true)] paired with [CompilerFeatureRequired("RequiredMembers")]
+        // on constructors of types declaring `required` members without [SetsRequiredMembers].
+        if (string.Equals(obsolete.Message, "Constructors of types with required members are not supported in this version of your compiler.", StringComparison.Ordinal) &&
+            obsolete.DiagnosticId is null &&
+            ctor.GetCustomAttributes<CompilerFeatureRequiredAttribute>()
+                .Any(a => string.Equals(a.FeatureName, CompilerFeatureRequiredAttribute.RequiredMembers, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+        return true;
+    }
+
+    private static bool IsRecordEqualityContract(PropertyInfo property) =>
+        string.Equals(property.Name, "EqualityContract", StringComparison.Ordinal) &&
+        property.PropertyType == typeof(Type) &&
+        property.GetMethod is { IsPublic: false, IsStatic: false } &&
+        property.GetMethod.IsDefined(typeof(CompilerGeneratedAttribute), inherit: false);
+
+    private static bool HasInstanceFields(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)]
+        Type type) =>
+        type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly).Length > 0;
+
+    private static bool IsKeyValuePairType(Type type) =>
+        type.IsValueType && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>);
+
+    private static bool IsGenericValueTupleType(Type type)
+    {
+        if (!type.IsValueType || !type.IsGenericType)
+            return false;
+        Type def = type.GetGenericTypeDefinition();
+        return def == typeof(ValueTuple<>)
+            || def == typeof(ValueTuple<,>)
+            || def == typeof(ValueTuple<,,>)
+            || def == typeof(ValueTuple<,,,>)
+            || def == typeof(ValueTuple<,,,,>)
+            || def == typeof(ValueTuple<,,,,,>)
+            || def == typeof(ValueTuple<,,,,,,>)
+            || def == typeof(ValueTuple<,,,,,,,>);
+    }
+
+    private static bool IsGenericTupleType(Type type)
+    {
+        if (!type.IsClass || !type.IsGenericType)
+            return false;
+        Type def = type.GetGenericTypeDefinition();
+        return def == typeof(Tuple<>)
+            || def == typeof(Tuple<,>)
+            || def == typeof(Tuple<,,>)
+            || def == typeof(Tuple<,,,>)
+            || def == typeof(Tuple<,,,,>)
+            || def == typeof(Tuple<,,,,,>)
+            || def == typeof(Tuple<,,,,,,>)
+            || def == typeof(Tuple<,,,,,,,>);
+    }
+
+    private static string ResolveDefaultRootName(Type type)
+    {
+        string name = type.Name;
+        if (IsKeyValuePairType(type) || IsGenericValueTupleType(type) || IsGenericTupleType(type))
+        {
+            int tick = name.IndexOf('`', StringComparison.Ordinal);
+            if (tick >= 0)
+                name = name[..tick];
+        }
+        return XmlNameCharacters.EncodeLocalName(name);
+    }
+
+    private static readonly string[] s_valueTupleFieldNames = ["Item1", "Item2", "Item3", "Item4", "Item5", "Item6", "Item7", "Rest"];
+
+    [RequiresUnreferencedCode("Reflection-based XML contracts inspect public fields and constructors of ValueTuple types.")]
+    [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation for ValueTuple accessors and defaults.")]
+    private static XmlTypeInfo BuildValueTupleTypeInfo(
+        Type type,
+        XmlNamingPolicy? typeNamingPolicy,
+        XmlNamingPolicy? propertyNamingPolicy,
+        XmlSerializerOptions? options)
+    {
+        ConstructorInfo[] ctors = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public);
+        if (ctors.Length != 1)
+            throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
+        ConstructorInfo ctor = ctors[0];
+        ParameterInfo[] ctorParams = ctor.GetParameters();
+        if (ctorParams.Length == 8 &&
+            ctorParams[7].ParameterType != typeof(ValueTuple) &&
+            !IsGenericValueTupleType(ctorParams[7].ParameterType))
+            throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
+        var properties = new XmlPropertyInfo[ctorParams.Length];
+        var defaults = new object?[ctorParams.Length];
+        var nullableContext = new NullabilityInfoContext();
+        XmlSerializerOptions effectiveOptions = options ?? XmlSerializerOptions.Default;
+
+        for (int i = 0; i < ctorParams.Length; i++)
+        {
+            string clrFieldName = s_valueTupleFieldNames[i];
+            FieldInfo? field = type.GetField(clrFieldName, BindingFlags.Instance | BindingFlags.Public);
+            if (field is null || field.FieldType != ctorParams[i].ParameterType || !IsSupportedParameterizedMemberType(field.FieldType))
+                throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
+
+            bool canBeNull = !field.FieldType.IsValueType || Nullable.GetUnderlyingType(field.FieldType) is not null;
+            NullabilityInfo nullable = nullableContext.Create(field);
+            Func<object, object?> fieldGet;
+            if (RuntimeFeature.IsDynamicCodeSupported)
+            {
+                var objParam = Expression.Parameter(typeof(object), "o");
+                var fieldExpr = Expression.Field(Expression.Unbox(objParam, type), field);
+                fieldGet = Expression.Lambda<Func<object, object?>>(Expression.Convert(fieldExpr, typeof(object)), objParam).Compile();
+            }
+            else
+            {
+                fieldGet = field.GetValue;
+            }
+
+            string wireName = ResolveImplicitMemberName(field, typeNamingPolicy, propertyNamingPolicy);
+            var propInfo = new XmlPropertyInfo(
+                wireName,
+                field.FieldType,
+                fieldGet,
+                set: null,
+                XmlMemberKind.Element,
+                namespaceUri: "",
+                isRequired: false,
+                order: 0,
+                shouldSerialize: null,
+                isGetNullable: canBeNull && nullable.ReadState != NullabilityState.NotNull,
+                isSetNullable: canBeNull && nullable.WriteState != NullabilityState.NotNull,
+                ignoreCondition: null)
+            {
+                ClrField = field
+            };
+            XmlConverter? memberConverter = XmlConverterResolver.ResolveForMember(field, field.FieldType, effectiveOptions);
+            if (memberConverter is not null)
+                propInfo = propInfo.WithConverter(memberConverter);
+
+            properties[i] = propInfo;
+            defaults[i] = DefaultValueForType(field.FieldType);
+        }
+
+        ConstructorInvoker invoker = ConstructorInvoker.Create(ctor);
+        return new XmlTypeInfo(
+            type,
+            ResolveDefaultRootName(type),
+            createObject: null,
+            properties,
+            namespaceUri: "",
+            onSerializing: null,
+            onSerialized: null,
+            onDeserializing: null,
+            onDeserialized: null,
+            unmappedMemberHandling: null,
+            createObjectWithArgs: args => invoker.Invoke(args.AsSpan()),
+            constructorParameters: properties,
+            constructorParameterDefaults: defaults,
+            requiredConstructorParameters: properties);
+    }
+
     [RequiresUnreferencedCode("Reflection-based XML contracts inspect declared properties across the inheritance hierarchy.")]
-    private static bool ScalarHierarchy(Type type)
+    private static bool ConstructorHierarchy(Type type)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
-        for (Type? current = type; current != typeof(object); current = current.BaseType)
+        for (Type? current = type; current != typeof(object) && current != typeof(ValueType); current = current.BaseType)
         {
-            if (current is null || !current.IsVisible || current.IsNested || current.IsGenericType) return false;
+            if (current is null || !current.IsVisible || current.ContainsGenericParameters) return false;
             foreach (string name in current.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance |
-                BindingFlags.Static | BindingFlags.DeclaredOnly).Select(p => p.Name).Distinct(StringComparer.Ordinal))
+                BindingFlags.Static | BindingFlags.DeclaredOnly).Where(p => !IsRecordEqualityContract(p)).Select(p => p.Name).Distinct(StringComparer.Ordinal))
                 if (!names.Add(name)) return false;
         }
         return true;
     }
 
     [RequiresUnreferencedCode("Reflection-based XML contracts inspect public constructors and declared members.")]
-    private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, List<FieldInfo> includedFields, ConstructorInfo? selected, bool preserveInitOnlyPropertyDefaults, out int[] parameterIndices, out PropertyInfo[] initializers)
+    private static ConstructorInfo? ParameterizedConstructor(
+        Type type,
+        PropertyInfo[] members,
+        List<FieldInfo> includedFields,
+        ConstructorInfo? selected,
+        bool preserveInitOnlyPropertyDefaults,
+        bool hasNonPublicParameterlessCtor,
+        out int[] parameterIndices,
+        out PropertyInfo[] initializers,
+        out bool useImplicitStructInit)
     {
-        parameterIndices = []; initializers = [];
-        if (type.IsNested || type.IsGenericType || Scalar.IsSupported(type) ||
-            typeof(System.Collections.IEnumerable).IsAssignableFrom(type)) return null;
+        parameterIndices = []; initializers = []; useImplicitStructInit = false;
+        if (!type.IsVisible || type.ContainsGenericParameters || Scalar.IsSupported(type) ||
+            typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || XmlTypeInfo.IsAsyncEnumerableType(type)) return null;
         var zero = selected is null ? type.GetConstructor(Type.EmptyTypes) : null;
         var constructors = zero is not null ? new[] { zero } : selected is null
-            ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
-        if (constructors.Length != 1 || constructors[0].GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
-            constructors[0].CallingConvention.HasFlag(CallingConventions.VarArgs)) return null;
-        var allRawParams = constructors[0].GetParameters();
+            ? [.. type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2)] : [selected];
+        bool implicitStructZero = type.IsValueType && !hasNonPublicParameterlessCtor && selected is null && zero is null && constructors.Length == 0;
+        if (!implicitStructZero && (constructors.Length != 1 || IsUserErrorObsolete(constructors[0]) ||
+            constructors[0].CallingConvention.HasFlag(CallingConventions.VarArgs))) return null;
+        var allRawParams = implicitStructZero ? [] : constructors[0].GetParameters();
         var parameters = allRawParams.Where(p => !IsOutParameter(p)).ToArray();
         var properties = members.Where(p => HasReadableGetter(p) && p.GetIndexParameters().Length == 0 &&
             GetIgnoreCondition(p) != XmlIgnoreCondition.Always).ToArray();
@@ -971,11 +1200,13 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     .Any(m => m.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)))) return null;
         }
         if (parameters.Length > 32 || properties.Length < 1 || properties.Length + includedFields.Count > 32 || parameters.Length > properties.Length ||
-            properties.Any(p => !Scalar.IsSupported(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef) ||
-            includedFields.Exists(f => f.IsInitOnly || !Scalar.IsSupported(f.FieldType)) ||
+            properties.Any(p => !IsSupportedParameterizedMemberType(p.PropertyType) || p.GetMethod!.ReturnType.IsByRef ||
+                p.GetCustomAttribute<XmlObjectCreationHandlingAttribute>()?.Handling == XmlObjectCreationHandling.Populate ||
+                IsChoiceMember(p)) ||
+            includedFields.Exists(f => f.IsInitOnly || !IsSupportedParameterizedMemberType(f.FieldType) || IsChoiceMember(f)) ||
             allRawParams.Any(p => (!IsOutParameter(p) && p.IsOptional != p.HasDefaultValue) ||
                 p.IsDefined(typeof(ParamArrayAttribute), inherit: false))) return null;
-        if (type.BaseType != typeof(object) && !ScalarHierarchy(type)) return null;
+        if (type.BaseType != typeof(object) && type.BaseType != typeof(ValueType) && !ConstructorHierarchy(type)) return null;
         var indices = new int[parameters.Length]; var seen = new HashSet<int>();
         // ponytail: at most 32 members; index CLR keys if the admission limit grows.
         for (int i = 0; i < parameters.Length; i++)
@@ -989,9 +1220,13 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (properties.Where((property, index) => !seen.Contains(index)).Any(p => !HasWritableSetter(p))) return null;
         initializers = preserveInitOnlyPropertyDefaults
             ? []
-            : properties.Where((property, index) => !seen.Contains(index) && IsInitOnly(property))
-                .OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
-        parameterIndices = indices.Concat(initializers.Select(p => Array.IndexOf(properties, p))).ToArray();
+            : [.. properties.Where((property, index) => !seen.Contains(index) && IsInitOnly(property)).OrderBy(p => p.Name, StringComparer.Ordinal)];
+        parameterIndices = [.. indices, .. initializers.Select(p => Array.IndexOf(properties, p))];
+        if (implicitStructZero)
+        {
+            useImplicitStructInit = true;
+            return null;
+        }
         return constructors[0];
     }
 }

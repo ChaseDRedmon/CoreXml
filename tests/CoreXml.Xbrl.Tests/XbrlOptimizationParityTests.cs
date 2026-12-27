@@ -1,8 +1,6 @@
-using System.Collections.Generic;
-using System.Text;
-using CoreXml;
-using CoreXml.Xbrl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Xbrl.Tests;
 
@@ -10,7 +8,7 @@ public sealed class XbrlOptimizationParityTests
 {
     private const string Ns = "urn:stx:opt";
 
-    [Fact]
+    [Test]
     public void XdtDimensionValidator_caches_rules_contexts_and_hypercubes_accurately()
     {
         var rev = new XmlExpandedName("Revenue", Ns);
@@ -75,22 +73,20 @@ public sealed class XbrlOptimizationParityTests
             new Dictionary<string, string>(StringComparer.Ordinal));
 
         XdtValidationResult result = XdtDimensionValidator.Validate(instance, schema);
-        Assert.False(result.IsValid);
-        Assert.Equal(20, result.Findings.Count);
-        Assert.Equal(10, CountByCode(result.Findings, "CXML_XDT_ALL_HYPERCUBE"));
-        Assert.Equal(10, CountByCode(result.Findings, "CXML_XDT_NOT_ALL_HYPERCUBE"));
+        result.IsValid.ShouldBeFalse();
+        result.Findings.Count.ShouldBe(20);
+        CountByCode(result.Findings, "CXML_XDT_ALL_HYPERCUBE").ShouldBe(10);
+        CountByCode(result.Findings, "CXML_XDT_NOT_ALL_HYPERCUBE").ShouldBe(10);
     }
-
-    [Theory]
-    [InlineData("ixt:numdotdecimal", " 1,234\u00A0567.89 ", "1234567.89")]
-    [InlineData("ixt:numdotdecimal", "1234.56", "1234.56")]
-    [InlineData("ixt:numcommadecimal", " 1.234\u00A0567,89 ", "1234567.89")]
-    [InlineData("ixt:numdash", "-", "0")]
-    [InlineData("ixt:fixed-zero", "anything", "0")]
-    [InlineData("ixt:numdotcomma", "1.234,56", "1234.56")]
-    [InlineData("ixt:numcommadot", "1,234.56", "1234.56")]
-    [InlineData("ixt:numspacedot", "1 234\u00A0567.89", "1234567.89")]
-    [InlineData("ixt:numspacecomma", "1 234\u00A0567,89", "1234567.89")]
+    [TestCase("ixt:numdotdecimal"," 1,234\u00A0567.89 ","1234567.89")]
+    [TestCase("ixt:numdotdecimal","1234.56","1234.56")]
+    [TestCase("ixt:numcommadecimal"," 1.234\u00A0567,89 ","1234567.89")]
+    [TestCase("ixt:numdash","-","0")]
+    [TestCase("ixt:fixed-zero","anything","0")]
+    [TestCase("ixt:numdotcomma","1.234,56","1234.56")]
+    [TestCase("ixt:numcommadot","1,234.56","1234.56")]
+    [TestCase("ixt:numspacedot","1 234\u00A0567.89","1234567.89")]
+    [TestCase("ixt:numspacecomma","1 234\u00A0567,89","1234567.89")]
     public void InlineXbrlExtractor_numeric_format_span_transform_handles_all_formats(string format, string raw, string expected)
     {
         string xhtml = $"""
@@ -117,11 +113,11 @@ public sealed class XbrlOptimizationParityTests
             """;
 
         XbrlInstance inst = InlineXbrlExtractor.Extract(xhtml);
-        Assert.Single(inst.Facts);
-        Assert.Equal(expected, inst.Facts[0].RawValue);
+        inst.Facts.ShouldHaveSingleItem();
+        inst.Facts[0].RawValue.ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void InlineXbrlExtractor_numeric_format_handles_pooled_length_gt_128_and_errors()
     {
         string longRaw = string.Join(',', new string[40].Select(static _ => "123")) + ".45"; // > 150 chars
@@ -149,14 +145,14 @@ public sealed class XbrlOptimizationParityTests
             """;
 
         XbrlInstance inst = InlineXbrlExtractor.Extract(xhtml);
-        Assert.Equal(new string('1', 0) + longRaw.Replace(",", string.Empty, StringComparison.Ordinal), inst.Facts[0].RawValue);
+        inst.Facts[0].RawValue.ShouldBe(new string('1', 0) + longRaw.Replace(",", string.Empty, StringComparison.Ordinal));
 
         string badFormat = xhtml.Replace("ixt:numdotdecimal", "ixt:doesnotexist", StringComparison.Ordinal);
-        XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(badFormat));
-        Assert.Equal("CXML_IXBRL_UNKNOWN_FORMAT", ex.Code);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(badFormat));
+        ex.Code.ShouldBe("CXML_IXBRL_UNKNOWN_FORMAT");
     }
 
-    [Fact]
+    [Test]
     public void OimConverter_round_trips_single_multi_and_divide_units_and_rejects_bad_qnames()
     {
         var usd = new XmlExpandedName("USD", XbrlNamespaces.Iso4217);
@@ -191,17 +187,17 @@ public sealed class XbrlOptimizationParityTests
             });
 
         string json = OimConverter.ToJsonString(inst);
-        Assert.Contains("iso4217:USD", json, StringComparison.Ordinal);
+        json.ShouldContain("iso4217:USD",Shouldly.Case.Sensitive);
         XbrlInstance roundTripped = OimConverter.FromJson(json);
-        Assert.Equal(3, roundTripped.Units.Count);
-        Assert.Equal([usd], roundTripped.Units["u_single"].NumeratorMeasures);
-        Assert.Equal([usd, custom], roundTripped.Units["u_multi"].NumeratorMeasures);
-        Assert.Equal([usd, custom], roundTripped.Units["u_div"].NumeratorMeasures);
-        Assert.Equal([shares], roundTripped.Units["u_div"].DenominatorMeasures);
+        roundTripped.Units.Count.ShouldBe(3);
+        roundTripped.Units["u_single"].NumeratorMeasures.ShouldBe([usd]);
+        roundTripped.Units["u_multi"].NumeratorMeasures.ShouldBe([usd, custom]);
+        roundTripped.Units["u_div"].NumeratorMeasures.ShouldBe([usd, custom]);
+        roundTripped.Units["u_div"].DenominatorMeasures.ShouldBe([shares]);
 
         string badJson = json.Replace("iso4217:USD", "missing:USD", StringComparison.Ordinal);
-        XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromJson(badJson));
-        Assert.Equal("CXML_XBRL_UNBOUND_PREFIX", ex.Code);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(badJson));
+        ex.Code.ShouldBe("CXML_XBRL_UNBOUND_PREFIX");
     }
 
     private static int CountByCode(IReadOnlyList<XdtValidationFinding> findings, string code)

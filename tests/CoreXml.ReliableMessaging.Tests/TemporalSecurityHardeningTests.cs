@@ -1,6 +1,7 @@
 using System.Text;
-using CoreXml.ReliableMessaging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.ReliableMessaging.Tests;
 
@@ -13,65 +14,61 @@ public sealed class TemporalSecurityHardeningTests
           <wsrm:Expires>{expiresLexical}</wsrm:Expires>
         </wsrm:CreateSequence>
         """;
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("P")]
-    [InlineData("PT")]
-    [InlineData("P1DT")]
-    [InlineData("P1D1D")]
-    [InlineData("P1D1M")]
-    [InlineData("PT1S1M")]
-    [InlineData("PT.5S")]
-    [InlineData("PT5.S")]
-    [InlineData("PT1.2.3S")]
-    [InlineData("P1.5Y")]
-    [InlineData("P1.5M")]
-    [InlineData("P1.5D")]
-    [InlineData("PT1.5H")]
-    [InlineData("PT1.5M")]
-    [InlineData("-PT5S")]
+    [TestCase("")]
+    [TestCase("   ")]
+    [TestCase("P")]
+    [TestCase("PT")]
+    [TestCase("P1DT")]
+    [TestCase("P1D1D")]
+    [TestCase("P1D1M")]
+    [TestCase("PT1S1M")]
+    [TestCase("PT.5S")]
+    [TestCase("PT5.S")]
+    [TestCase("PT1.2.3S")]
+    [TestCase("P1.5Y")]
+    [TestCase("P1.5M")]
+    [TestCase("P1.5D")]
+    [TestCase("PT1.5H")]
+    [TestCase("PT1.5M")]
+    [TestCase("-PT5S")]
     public void WsRm_ParseIsoDuration_RejectsMalformed(string bad)
     {
-        WsRmException ex = Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(WrapExpiresXml(bad))));
-        Assert.Equal(WsRmFailureKind.InvalidMessage, ex.FailureKind);
+        WsRmException ex = ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(WrapExpiresXml(bad))));
+        ex.FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
     }
-
-    [Theory]
-    [InlineData("P999999999999999999999999D")]
-    [InlineData("PT999999999999999999999999S")]
-    [InlineData("P999999999Y")]
+    [TestCase("P999999999999999999999999D")]
+    [TestCase("PT999999999999999999999999S")]
+    [TestCase("P999999999Y")]
     public void WsRm_ParseIsoDuration_Overflow_ThrowsLimitExceeded(string overflow)
     {
-        WsRmException ex = Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(WrapExpiresXml(overflow))));
-        Assert.Equal(WsRmFailureKind.LimitExceeded, ex.FailureKind);
+        WsRmException ex = ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(WrapExpiresXml(overflow))));
+        ex.FailureKind.ShouldBe(WsRmFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void WsRm_Duration_SupportsYearsMonths_SubMillisecondRoundTrip_AndRejectsNegative()
     {
         WsRmHeaderSet ymd = WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(WrapExpiresXml(" \tP1Y1M2D\r\n")));
-        Assert.Equal(TimeSpan.FromDays(365 + 30 + 2), ymd.CreateSequence!.Expires);
+        ymd.CreateSequence!.Expires.ShouldBe(TimeSpan.FromDays(365 + 30 + 2));
 
         WsRmHeaderSet zero = WsRmHeaderCodec.Parse(Encoding.UTF8.GetBytes(WrapExpiresXml("PT0S")));
-        Assert.Equal(TimeSpan.Zero, zero.CreateSequence!.Expires);
+        zero.CreateSequence!.Expires.ShouldBe(TimeSpan.Zero);
 
         TimeSpan halfMs = TimeSpan.FromTicks(5000);
         var createHalfMs = new WsRmCreateSequence("https://sender.example.invalid/acks", Expires: halfMs);
         byte[] halfMsBytes = WsRmHeaderCodec.SerializeCreateSequence(createHalfMs);
-        Assert.Contains("PT0.0005S", Encoding.UTF8.GetString(halfMsBytes), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(halfMsBytes).ShouldContain("PT0.0005S",Shouldly.Case.Sensitive);
         WsRmHeaderSet parsedHalfMs = WsRmHeaderCodec.Parse(halfMsBytes);
-        Assert.Equal(halfMs, parsedHalfMs.CreateSequence!.Expires);
+        parsedHalfMs.CreateSequence!.Expires.ShouldBe(halfMs);
 
         TimeSpan singleTick = TimeSpan.FromTicks(1);
         var createTick = new WsRmCreateSequence("https://sender.example.invalid/acks", Expires: singleTick);
         byte[] tickBytes = WsRmHeaderCodec.SerializeCreateSequence(createTick);
-        Assert.Contains("PT0.0000001S", Encoding.UTF8.GetString(tickBytes), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(tickBytes).ShouldContain("PT0.0000001S",Shouldly.Case.Sensitive);
         WsRmHeaderSet parsedTick = WsRmHeaderCodec.Parse(tickBytes);
-        Assert.Equal(singleTick, parsedTick.CreateSequence!.Expires);
+        parsedTick.CreateSequence!.Expires.ShouldBe(singleTick);
 
         var negative = new WsRmCreateSequence("https://sender.example.invalid/acks", Expires: TimeSpan.FromTicks(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => WsRmHeaderCodec.SerializeCreateSequence(negative));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => WsRmHeaderCodec.SerializeCreateSequence(negative));
     }
 }

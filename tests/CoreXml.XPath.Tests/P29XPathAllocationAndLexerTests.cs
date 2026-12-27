@@ -1,12 +1,11 @@
-using CoreXml;
 using CoreXml.Dom;
-using CoreXml.XPath;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.XPath.Tests;
 
-public sealed class P29XPathAllocationAndLexerTests(ITestOutputHelper output)
+public sealed class P29XPathAllocationAndLexerTests
 {
     private const string SampleXml = """
         <root xmlns="urn:default" xmlns:a="urn:alpha" xmlns:b="urn:beta">
@@ -16,7 +15,7 @@ public sealed class P29XPathAllocationAndLexerTests(ITestOutputHelper output)
         </root>
         """;
 
-    [Fact]
+    [Test]
     public void XPathEvaluation_Allocations_AreBounded()
     {
         using XmlDocument doc = XmlDocument.Parse(SampleXml);
@@ -31,9 +30,9 @@ public sealed class P29XPathAllocationAndLexerTests(ITestOutputHelper output)
         XmlXPathExpression translateExpr = XmlXPathExpression.Compile("translate('abracadabra-abracadabra', 'abc', 'XYZ')");
 
         // Warmup
-        Assert.Equal(8, pathExpr.EvaluateNodeSet(xdoc.RootNode).Count);
-        Assert.Equal(14.0, descExpr.EvaluateNumber(xdoc.RootNode));
-        Assert.Equal("XYrXZXdXYrX-XYrXZXdXYrX", translateExpr.EvaluateString(xdoc.RootNode));
+        pathExpr.EvaluateNodeSet(xdoc.RootNode).Count.ShouldBe(8);
+        descExpr.EvaluateNumber(xdoc.RootNode).ShouldBe(14.0);
+        translateExpr.EvaluateString(xdoc.RootNode).ShouldBe("XYrXZXdXYrX-XYrXZXdXYrX");
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10; i++)
@@ -44,37 +43,37 @@ public sealed class P29XPathAllocationAndLexerTests(ITestOutputHelper output)
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        output.WriteLine($"XPath 10x multi-eval allocated: {allocated} bytes (baseline: 132080)");
+        TestContext.Out.WriteLine($"XPath 10x multi-eval allocated: {allocated} bytes (baseline: 132080)");
         // Baseline: 132,080 bytes
-        Assert.True(allocated < 65_000, $"XPath 10x multi-eval allocated {allocated} bytes (expected < 65,000).");
+        (allocated < 65_000).ShouldBeTrue($"XPath 10x multi-eval allocated {allocated} bytes (expected < 65,000).");
     }
 
-    [Fact]
+    [Test]
     public void XPathLexer_NcName_And_XmlXPathValue_Equality_MatchNormativeRules()
     {
         using XmlDocument doc = XmlDocument.Parse("<root/>");
         XmlXPathDocument xdoc = XmlXPathDocument.Create(doc);
 
         // Valid BMP XML 1.0 NameStart/NameChars
-        Assert.NotNull(XmlXPathExpression.Compile("/\u00C0\u00B7\u0300")); // À·̀
-        Assert.NotNull(XmlXPathExpression.Compile("/\u3042\u203F\u2040")); // あ‿⁀
+        XmlXPathExpression.Compile("/\u00C0\u00B7\u0300").ShouldNotBeNull(); // À·̀
+        XmlXPathExpression.Compile("/\u3042\u203F\u2040").ShouldNotBeNull(); // あ‿⁀
 
         // Valid supplementary-plane XML 1.0 5e NameStartChar (U+10000..U+EFFFF)
-        Assert.NotNull(XmlXPathExpression.Compile("/\U00010400\U00020000"));
+        XmlXPathExpression.Compile("/\U00010400\U00020000").ShouldNotBeNull();
 
         // Non-NCName Unicode letters (char.IsLetter == true, but NOT XML 1.0 NameStartChar/NameChar)
-        Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile("/\u00B5")); // U+00B5 MICRO SIGN
-        Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile("/\u00AA")); // U+00AA FEMININE ORDINAL INDICATOR
-        Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile("/a\u00BA")); // U+00BA MASCULINE ORDINAL INDICATOR
+        ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => XmlXPathExpression.Compile("/\u00B5")); // U+00B5 MICRO SIGN
+        ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => XmlXPathExpression.Compile("/\u00AA")); // U+00AA FEMININE ORDINAL INDICATOR
+        ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => XmlXPathExpression.Compile("/a\u00BA")); // U+00BA MASCULINE ORDINAL INDICATOR
 
         // Valid NameChar that is NOT valid NameStartChar
-        Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile("/\u00B7")); // middle dot
-        Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile("/\u0300")); // combining grave accent
-        Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile("/\u037E")); // Greek question mark
+        ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => XmlXPathExpression.Compile("/\u00B7")); // middle dot
+        ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => XmlXPathExpression.Compile("/\u0300")); // combining grave accent
+        ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => XmlXPathExpression.Compile("/\u037E")); // Greek question mark
 
         // Surrogate-aware substring & translate without StringBuilder/List<Rune>
-        Assert.Equal("😀", XmlXPathExpression.Compile("substring('A😀B', 2, 1)").EvaluateString(xdoc.RootNode));
-        Assert.Equal("A😎B", XmlXPathExpression.Compile("translate('A😀B', '😀', '😎')").EvaluateString(xdoc.RootNode));
+        XmlXPathExpression.Compile("substring('A😀B', 2, 1)").EvaluateString(xdoc.RootNode).ShouldBe("😀");
+        XmlXPathExpression.Compile("translate('A😀B', '😀', '😎')").EvaluateString(xdoc.RootNode).ShouldBe("A😎B");
 
         // XmlXPathValue IEquatable<T> across all kinds
         XmlXPathValue vNum1 = XmlXPathValue.FromNumber(42.0);
@@ -84,17 +83,15 @@ public sealed class P29XPathAllocationAndLexerTests(ITestOutputHelper output)
         XmlXPathValue vBool = XmlXPathValue.FromBoolean(true);
         XmlXPathValue vStr = XmlXPathValue.FromString("42");
 
-        Assert.True(vNum1.Equals(vNum2));
-        Assert.True(vNum1 == vNum2);
-        Assert.False(vNum1 != vNum2);
-        Assert.Equal(vNum1.GetHashCode(), vNum2.GetHashCode());
-        Assert.True(vNaN1.Equals(vNaN2));
-        Assert.Equal(vNaN1.GetHashCode(), vNaN2.GetHashCode());
-        Assert.False(vNum1.Equals(vStr));
-        Assert.False(vBool.Equals(XmlXPathValue.FromBoolean(false)));
-        Assert.True(XmlXPathValue.FromNode(xdoc.RootNode) == XmlXPathValue.FromNode(xdoc.RootNode));
-        Assert.Equal(
-            XmlXPathValue.FromNode(xdoc.RootNode).GetHashCode(),
-            XmlXPathValue.FromNodeSet([xdoc.RootNode]).GetHashCode());
+        vNum1.Equals(vNum2).ShouldBeTrue();
+        (vNum1 == vNum2).ShouldBeTrue();
+        (vNum1 != vNum2).ShouldBeFalse();
+        vNum2.GetHashCode().ShouldBe(vNum1.GetHashCode());
+        vNaN1.Equals(vNaN2).ShouldBeTrue();
+        vNaN2.GetHashCode().ShouldBe(vNaN1.GetHashCode());
+        vNum1.Equals(vStr).ShouldBeFalse();
+        vBool.Equals(XmlXPathValue.FromBoolean(false)).ShouldBeFalse();
+        (XmlXPathValue.FromNode(xdoc.RootNode) == XmlXPathValue.FromNode(xdoc.RootNode)).ShouldBeTrue();
+        XmlXPathValue.FromNodeSet([xdoc.RootNode]).GetHashCode().ShouldBe(            XmlXPathValue.FromNode(xdoc.RootNode).GetHashCode());
     }
 }

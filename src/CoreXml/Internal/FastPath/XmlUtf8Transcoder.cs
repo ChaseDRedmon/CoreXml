@@ -52,9 +52,9 @@ internal static class XmlUtf8Transcoder
             var lowMask = Vector512.Create((ushort)0x3F00);
             for (; i <= units.Length - Vector512<ushort>.Count; i += Vector512<ushort>.Count)
             {
-                var c = Vector512.Create(units.Slice(i));
+                var c = Vector512.Create(units[i..]);
                 var bytes = header | (c >>> 6) | ((c << 8) & lowMask);
-                bytes.AsByte().CopyTo(destination.Slice(2 * i));
+                bytes.AsByte().CopyTo(destination[(2 * i)..]);
             }
         }
         else if (Vector256.IsHardwareAccelerated)
@@ -63,9 +63,9 @@ internal static class XmlUtf8Transcoder
             var lowMask = Vector256.Create((ushort)0x3F00);
             for (; i <= units.Length - Vector256<ushort>.Count; i += Vector256<ushort>.Count)
             {
-                var c = Vector256.Create(units.Slice(i));
+                var c = Vector256.Create(units[i..]);
                 var bytes = header | (c >>> 6) | ((c << 8) & lowMask);
-                bytes.AsByte().CopyTo(destination.Slice(2 * i));
+                bytes.AsByte().CopyTo(destination[(2 * i)..]);
             }
         }
         else if (Vector128.IsHardwareAccelerated)
@@ -74,9 +74,9 @@ internal static class XmlUtf8Transcoder
             var lowMask = Vector128.Create((ushort)0x3F00);
             for (; i <= units.Length - Vector128<ushort>.Count; i += Vector128<ushort>.Count)
             {
-                var c = Vector128.Create(units.Slice(i));
+                var c = Vector128.Create(units[i..]);
                 var bytes = header | (c >>> 6) | ((c << 8) & lowMask);
-                bytes.AsByte().CopyTo(destination.Slice(2 * i));
+                bytes.AsByte().CopyTo(destination[(2 * i)..]);
             }
         }
         else if (Vector64.IsHardwareAccelerated)
@@ -85,9 +85,9 @@ internal static class XmlUtf8Transcoder
             var lowMask = Vector64.Create((ushort)0x3F00);
             for (; i <= units.Length - Vector64<ushort>.Count; i += Vector64<ushort>.Count)
             {
-                var c = Vector64.Create(units.Slice(i));
+                var c = Vector64.Create(units[i..]);
                 var bytes = header | (c >>> 6) | ((c << 8) & lowMask);
-                bytes.AsByte().CopyTo(destination.Slice(2 * i));
+                bytes.AsByte().CopyTo(destination[(2 * i)..]);
             }
         }
         for (; i < units.Length; i++)
@@ -104,7 +104,7 @@ internal static class XmlUtf8Transcoder
     // of the vector so the final block never touches a following XML token.
     private static int EncodeThree(ReadOnlySpan<ushort> units, Span<byte> destination)
     {
-        var indices = Vector128.Create((byte)0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 255, 255, 255, 255);
+        var indices = Vector128.Create(0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 255, 255, 255, 255);
         int i = 0;
         if (Vector512.IsHardwareAccelerated && Avx512BW.IsSupported)
         {
@@ -117,14 +117,14 @@ internal static class XmlUtf8Transcoder
             var order = Vector512.Create(TripleIndices);
             for (; i <= units.Length - Vector256<ushort>.Count; i += Vector256<ushort>.Count)
             {
-                var input = Vector256.Create(units.Slice(i));
+                var input = Vector256.Create(units[i..]);
                 var c = Avx512F.ConvertToVector512UInt32(input);
                 var words = header | (c >>> 12) | ((c << 2) & midMask) | ((c << 16) & hiMask);
                 var packed = Avx512Vbmi.IsSupported
                     ? Avx512Vbmi.PermuteVar64x8(words.AsByte(), order)
                     : Avx512F.PermuteVar16x32(Avx512BW.Shuffle(words.AsByte(), shuffleTable).AsUInt32(), permuteLanes).AsByte();
-                packed.GetLower().CopyTo(destination.Slice(3 * i));
-                packed.GetUpper().GetLower().CopyTo(destination.Slice(3 * i + 32));
+                packed.GetLower().CopyTo(destination[(3 * i)..]);
+                packed.GetUpper().GetLower().CopyTo(destination[(3 * i + 32)..]);
             }
         }
         else if (Vector256.IsHardwareAccelerated && Avx2.IsSupported)
@@ -137,13 +137,13 @@ internal static class XmlUtf8Transcoder
             var order = Vector256.Create(TripleIndices);
             for (; i <= units.Length - Vector128<ushort>.Count; i += Vector128<ushort>.Count)
             {
-                var input = Vector128.Create(units.Slice(i));
+                var input = Vector128.Create(units[i..]);
                 var c = Avx2.ConvertToVector256Int32(input).AsUInt32();
                 var words = header | (c >>> 12) | ((c << 2) & midMask) | ((c << 16) & hiMask);
                 var packed = Avx512Vbmi.VL.IsSupported
                     ? Avx512Vbmi.VL.PermuteVar32x8(words.AsByte(), order)
                     : Avx2.PermuteVar8x32(Avx2.Shuffle(words.AsByte(), shuffleTable).AsUInt32(), permuteLanes).AsByte();
-                packed.GetLower().CopyTo(destination.Slice(3 * i));
+                packed.GetLower().CopyTo(destination[(3 * i)..]);
                 BinaryPrimitives.WriteUInt64LittleEndian(destination.Slice(3 * i + 16, 8), packed.AsUInt64().GetElement(2));
             }
         }
@@ -154,7 +154,7 @@ internal static class XmlUtf8Transcoder
             var hiMask = Vector128.Create(0x3F0000u);
             for (; i <= units.Length - Vector64<ushort>.Count; i += Vector64<ushort>.Count)
             {
-                var input = Vector64.Create(units.Slice(i));
+                var input = Vector64.Create(units[i..]);
                 var c = Vector128.WidenLower(Vector128.CreateScalar(input.AsUInt64().ToScalar()).AsUInt16());
                 var words = header | (c >>> 12) | ((c << 2) & midMask) | ((c << 16) & hiMask);
                 var packed = Vector128.Shuffle(words.AsByte(), indices);

@@ -8,7 +8,7 @@ namespace CoreXml.Schema.Datatypes;
 
 /// <summary>
 /// Normalized XSD 1.0 simple value representation supporting exact value-space equality and partial ordering
-/// for facets (<c>enumeration</c>, <c>min/maxInclusive</c>, <c>min/maxExclusive</c>, <c>fixed</c>, and identity keys).
+/// for facets (<c>enumeration</c>, <c>min/maxInclusive</c>, <c>min/maxExclusive</c>, <see langword="fixed"/>, and identity keys).
 /// </summary>
 internal readonly struct XsdTypedValue : IEquatable<XsdTypedValue>
 {
@@ -519,9 +519,8 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
     private static bool TryParseGMonthDay(ReadOnlySpan<char> s, out XsdDateTimeValue result)
     {
         result = default;
-        int pos = 0;
         if (s.Length < 7 || s[0] != '-' || s[1] != '-') return false;
-        pos = 2;
+        int pos = 2;
         if (!TryParseTwoDigits(s, ref pos, out int month) || month is < 1 or > 12) return false;
         if (pos >= s.Length || s[pos++] != '-') return false;
         if (!TryParseTwoDigits(s, ref pos, out int day) || day < 1 || day > DateTime.DaysInMonth(1972, month)) return false;
@@ -532,9 +531,8 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
     private static bool TryParseGDay(ReadOnlySpan<char> s, out XsdDateTimeValue result)
     {
         result = default;
-        int pos = 0;
         if (s.Length < 5 || s[0] != '-' || s[1] != '-' || s[2] != '-') return false;
-        pos = 3;
+        int pos = 3;
         if (!TryParseTwoDigits(s, ref pos, out int day) || day is < 1 or > 31) return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tz) || pos != s.Length) return false;
         return TryBuildTicks(1972, 12, day, 0, 0, 0, 0, string.Empty, false, hasTz, tz, out result);
@@ -543,9 +541,8 @@ internal readonly struct XsdDateTimeValue : IEquatable<XsdDateTimeValue>
     private static bool TryParseGMonth(ReadOnlySpan<char> s, out XsdDateTimeValue result)
     {
         result = default;
-        int pos = 0;
         if (s.Length < 4 || s[0] != '-' || s[1] != '-') return false;
-        pos = 2;
+        int pos = 2;
         if (!TryParseTwoDigits(s, ref pos, out int month) || month is < 1 or > 12) return false;
         if (!TryParseTimezone(s, ref pos, out bool hasTz, out long tz) || pos != s.Length) return false;
         return TryBuildTicks(1972, month, 1, 0, 0, 0, 0, string.Empty, false, hasTz, tz, out result);
@@ -801,7 +798,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.Entity:
                 if (!XmlName.IsValidNCName(normalizedLexical))
                 {
-                    error = string.Create(CultureInfo.InvariantCulture, $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.");
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromString(type, normalizedString ?? normalizedLexical.ToString());
@@ -846,7 +843,7 @@ internal static class XsdValueParser
                 if (!XsdDecimalValue.TryParse(normalizedLexical, requireInteger: true, out XsdDecimalValue intVal) ||
                     (type != XsdBuiltInType.Integer && !IsInIntegerRange(type, intVal.Unscaled)))
                 {
-                    error = string.Create(CultureInfo.InvariantCulture, $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.");
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromDecimal(type, intVal);
@@ -889,7 +886,7 @@ internal static class XsdValueParser
             case XsdBuiltInType.GMonth:
                 if (!XsdDateTimeValue.TryParse(type, normalizedLexical, out XsdDateTimeValue dt))
                 {
-                    error = string.Create(CultureInfo.InvariantCulture, $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.");
+                    error = $"'{FormatDiagnosticValue(normalizedLexical)}' is not a valid xs:{type}.";
                     return false;
                 }
                 typedValue = XsdTypedValue.FromDateTime(type, dt);
@@ -927,7 +924,7 @@ internal static class XsdValueParser
                 return TryParseQName(normalizedLexical, normalizedString, prefixLookup, out typedValue, out error);
 
             default:
-                error = string.Create(CultureInfo.InvariantCulture, $"Unsupported XSD built-in type '{type}'.");
+                error = $"Unsupported XSD built-in type '{type}'.";
                 return false;
         }
     }

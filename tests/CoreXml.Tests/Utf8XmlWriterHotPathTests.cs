@@ -1,9 +1,9 @@
-using System;
 using System.Buffers;
 using System.Globalization;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -28,7 +28,7 @@ public sealed class Utf8XmlWriterHotPathTests
         return Encoding.UTF8.GetString(sink.WrittenSpan);
     }
 
-    [Fact]
+    [Test]
     public void Typed_WriteScalarElement_overloads_emit_expected_xml_across_all_types()
     {
         var guid = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
@@ -69,17 +69,17 @@ public sealed class Utf8XmlWriterHotPathTests
             w.EndElement();
         });
 
-        Assert.Contains("<i>-2147483648</i>", xml, StringComparison.Ordinal);
-        Assert.Contains("<i>2147483647</i>", xml, StringComparison.Ordinal);
-        Assert.Contains("<l>-9223372036854775808</l>", xml, StringComparison.Ordinal);
-        Assert.Contains("<l>9223372036854775807</l>", xml, StringComparison.Ordinal);
-        Assert.Contains("<b>true</b><b>false</b>", xml, StringComparison.Ordinal);
-        Assert.Contains("<m>123.4500</m>", xml, StringComparison.Ordinal);
-        Assert.Contains("<d>INF</d><d>-INF</d><d>-0</d><d>NaN</d><d>3.141592653589793</d>", xml, StringComparison.Ordinal);
-        Assert.Contains($"<g>{guid:D}</g>", xml, StringComparison.Ordinal);
-        Assert.Contains("<dt>2026-12-21T18:30:45Z</dt>", xml, StringComparison.Ordinal);
-        Assert.Contains("<dt>2026-12-21T18:30:45</dt>", xml, StringComparison.Ordinal);
-        Assert.Contains("<dto>2026-12-21T18:30:45-05:00</dto>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<i>-2147483648</i>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<i>2147483647</i>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<l>-9223372036854775808</l>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<l>9223372036854775807</l>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<b>true</b><b>false</b>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<m>123.4500</m>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<d>INF</d><d>-INF</d><d>-0</d><d>NaN</d><d>3.141592653589793</d>",Shouldly.Case.Sensitive);
+        xml.ShouldContain($"<g>{guid:D}</g>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<dt>2026-12-21T18:30:45Z</dt>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<dt>2026-12-21T18:30:45</dt>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<dto>2026-12-21T18:30:45-05:00</dto>",Shouldly.Case.Sensitive);
 
         // Verify local DateTime matches TextValue output verbatim.
         string expectedLocal = WriteDoc(w =>
@@ -90,96 +90,96 @@ public sealed class Utf8XmlWriterHotPathTests
             w.EndElement();
             w.EndElement();
         });
-        Assert.Contains(expectedLocal[3..^4], xml, StringComparison.Ordinal);
+        xml.ShouldContain(expectedLocal[3..^4],Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Typed_WriteScalarElement_enforces_exact_byte_quota_without_corrupting_sink()
     {
         var eInt = new XmlScalarElement("n");
         const string expected = "<r><n>42</n></r>";
         int exact = Encoding.UTF8.GetByteCount(expected);
 
-        Assert.Equal(expected, WriteDoc(w =>
+        WriteDoc(w =>
         {
             w.StartElement("r");
             w.WriteScalarElement(eInt, 42);
             w.EndElement();
-        }, maxDocumentBytes: exact));
+        }, maxDocumentBytes: exact).ShouldBe(expected);
 
         var sink = new ArrayBufferWriter<byte>();
         using (var w = new Utf8XmlWriter(sink, 64, 128, 32, maxDocumentBytes: Encoding.UTF8.GetByteCount("<r><n>42</n>") - 1))
         {
             w.StartElement("r");
             int beforeBytes = sink.WrittenCount;
-            var ex = Assert.Throws<XmlProcessingException>(() => w.WriteScalarElement(eInt, 42));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => w.WriteScalarElement(eInt, 42));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
             // Sink must not have received partial <n>42</n> bytes (only parent '>' closing is allowed).
-            Assert.True(sink.WrittenCount <= beforeBytes + 1);
+            (sink.WrittenCount <= beforeBytes + 1).ShouldBeTrue();
         }
 
         // Double near quota also checks exact formatted bytes before touching sink.
         var eDbl = new XmlScalarElement("d");
         const string expectedDbl = "<r><d>1.5</d></r>";
         int exactDbl = Encoding.UTF8.GetByteCount(expectedDbl);
-        Assert.Equal(expectedDbl, WriteDoc(w =>
+        WriteDoc(w =>
         {
             w.StartElement("r");
             w.WriteScalarElement(eDbl, 1.5);
             w.EndElement();
-        }, maxDocumentBytes: exactDbl));
+        }, maxDocumentBytes: exactDbl).ShouldBe(expectedDbl);
 
         var sink2 = new ArrayBufferWriter<byte>();
         using (var w = new Utf8XmlWriter(sink2, 64, 128, 32, maxDocumentBytes: Encoding.UTF8.GetByteCount("<r><d>1.5</d>") - 1))
         {
             w.StartElement("r");
-            var ex = Assert.Throws<XmlProcessingException>(() => w.WriteScalarElement(eDbl, 1.5));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => w.WriteScalarElement(eDbl, 1.5));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void Typed_WriteScalarElement_respects_xml11_fourth_edition_root_and_max_depth()
     {
         var eInt = new XmlScalarElement("n");
         var eBool = new XmlScalarElement("b");
         var eDbl = new XmlScalarElement("d");
 
-        Assert.Equal("<r><n>7</n><b>true</b><d>-INF</d></r>", WriteDoc(w =>
+        WriteDoc(w =>
         {
             w.StartElement("r");
             w.WriteScalarElement(eInt, 7);
             w.WriteScalarElement(eBool, true);
             w.WriteScalarElement(eDbl, double.NegativeInfinity);
             w.EndElement();
-        }, edition: Xml10Edition.Fourth));
+        }, edition: Xml10Edition.Fourth).ShouldBe("<r><n>7</n><b>true</b><d>-INF</d></r>");
 
-        Assert.Equal("<r><n>7</n><b>false</b><d>INF</d></r>", WriteDoc(w =>
+        WriteDoc(w =>
         {
             w.StartElement("r");
             w.WriteScalarElement(eInt, 7);
             w.WriteScalarElement(eBool, false);
             w.WriteScalarElement(eDbl, double.PositiveInfinity);
             w.EndElement();
-        }, version: XmlVersion.Xml11));
+        }, version: XmlVersion.Xml11).ShouldBe("<r><n>7</n><b>false</b><d>INF</d></r>");
 
         var sink = new ArrayBufferWriter<byte>();
         using (var w = new Utf8XmlWriter(sink, 1, 128, 32, 1024))
         {
             w.WriteScalarElement(eInt, 1);
             w.Complete();
-            Assert.Equal("<n>1</n>", Encoding.UTF8.GetString(sink.WrittenSpan));
+            Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe("<n>1</n>");
         }
 
         using (var w = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), 1, 128, 32, 1024))
         {
             w.StartElement("r");
-            var ex = Assert.Throws<XmlProcessingException>(() => w.WriteScalarElement(eInt, 1));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => w.WriteScalarElement(eInt, 1));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void TextValue_direct_to_sink_matches_expected_output_and_quota()
     {
         var guid = Guid.Parse("fedcba98-7654-3210-fedc-ba9876543210");
@@ -197,25 +197,25 @@ public sealed class Utf8XmlWriterHotPathTests
             w.EndElement();
         });
 
-        Assert.Contains("<a>-123</a><b>9876543210</b><c>true</c><d>1.25</d><e>2.5</e>", xml, StringComparison.Ordinal);
-        Assert.Contains($"<f>{guid:D}</f>", xml, StringComparison.Ordinal);
-        Assert.Contains("<g>2026-01-02T03:04:05Z</g><h>2026-01-02T03:04:05Z</h>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<a>-123</a><b>9876543210</b><c>true</c><d>1.25</d><e>2.5</e>",Shouldly.Case.Sensitive);
+        xml.ShouldContain($"<f>{guid:D}</f>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<g>2026-01-02T03:04:05Z</g><h>2026-01-02T03:04:05Z</h>",Shouldly.Case.Sensitive);
 
         // Near quota boundary on TextValue(int)
         var sink = new ArrayBufferWriter<byte>();
         using var w = new Utf8XmlWriter(sink, 64, 128, 32, maxDocumentBytes: 10);
         w.StartElement("r"); // <r + > = 3 bytes
         w.TextValue(1234567); // 7 bytes -> exact 10
-        var ex = Assert.Throws<XmlProcessingException>(() => w.TextValue(1));
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => w.TextValue(1));
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
     }
 
-    [Fact]
+    [Test]
     public void PreEncoded_Attribute_and_short_plain_ASCII_Text_direct_paths_enforce_quota_and_bracket_suffix()
     {
         XmlEncodedText attrName = XmlEncodedText.EncodeName("k");
         XmlEncodedText attrVal = XmlEncodedText.EncodeAttributeValue("v");
-        Assert.Equal("<r k=\"v\">hello]]&gt;ok</r>", WriteDoc(w =>
+        WriteDoc(w =>
         {
             w.StartElement("r");
             w.Attribute(attrName, attrVal);
@@ -223,26 +223,26 @@ public sealed class Utf8XmlWriterHotPathTests
             w.Text("]]");
             w.Text(">ok");
             w.EndElement();
-        }));
+        }).ShouldBe("<r k=\"v\">hello]]&gt;ok</r>");
 
         var sink = new ArrayBufferWriter<byte>();
         using (var w = new Utf8XmlWriter(sink, 64, 128, 32, maxDocumentBytes: 7))
         {
             w.StartElement("r");
-            var ex = Assert.Throws<XmlProcessingException>(() => w.Attribute(attrName, attrVal));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => w.Attribute(attrName, attrVal));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // Exact fit for short plain-ASCII text + 1 byte over.
-        Assert.Equal("<r>abc</r>", WriteDoc(w =>
+        WriteDoc(w =>
         {
             w.StartElement("r");
             w.Text("abc");
             w.EndElement();
-        }, maxDocumentBytes: 10));
+        }, maxDocumentBytes: 10).ShouldBe("<r>abc</r>");
     }
 
-    [Fact]
+    [Test]
     public void Inline_element_stack_transitions_cleanly_across_depth_16_17_18_and_reset()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -255,9 +255,9 @@ public sealed class Utf8XmlWriterHotPathTests
         w.Complete();
 
         string xml = Encoding.UTF8.GetString(sink.WrittenSpan);
-        Assert.StartsWith("<e0><e1>", xml, StringComparison.Ordinal);
-        Assert.Contains("<e16><e17>leaf</e17></e16>", xml, StringComparison.Ordinal);
-        Assert.EndsWith("</e1></e0>", xml, StringComparison.Ordinal);
+        xml.ShouldStartWith("<e0><e1>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<e16><e17>leaf</e17></e16>",Shouldly.Case.Sensitive);
+        xml.ShouldEndWith("</e1></e0>",Shouldly.Case.Sensitive);
 
         sink.Clear();
         w.Reset(sink);
@@ -266,22 +266,22 @@ public sealed class Utf8XmlWriterHotPathTests
         for (int i = 0; i < 17; i++)
             w.EndElement();
         w.Complete();
-        Assert.Contains("<x16/>", Encoding.UTF8.GetString(sink.WrittenSpan), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(sink.WrittenSpan).ShouldContain("<x16/>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Bloom_filter_rejects_duplicates_across_utf8_utf16_and_non_ascii_mixed_calls()
     {
         // ASCII bloom collision pair: ax1yb and az1wb share (len=5, b0='a', bMid='1', bLast='b').
-        Assert.Contains("ax1yb=\"1\" az1wb=\"2\"", WriteDoc(w =>
+        WriteDoc(w =>
         {
             w.StartElement("r");
             w.AttributeUtf8("ax1yb", "1"u8);
             w.Attribute("az1wb", "2");
             w.EndElement();
-        }), StringComparison.Ordinal);
+        }).ShouldContain("ax1yb=\"1\" az1wb=\"2\"",Shouldly.Case.Sensitive);
 
-        Assert.Throws<ArgumentException>(() => WriteDoc(w =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => WriteDoc(w =>
         {
             w.StartElement("r");
             w.AttributeUtf8("ax1yb", "1"u8);
@@ -290,7 +290,7 @@ public sealed class Utf8XmlWriterHotPathTests
             w.EndElement();
         }));
 
-        Assert.Throws<ArgumentException>(() => WriteDoc(w =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => WriteDoc(w =>
         {
             w.StartElement("r");
             w.Attribute("ax1yb", "1");
@@ -299,7 +299,7 @@ public sealed class Utf8XmlWriterHotPathTests
         }));
 
         // Non-ASCII mixed UTF-8 / UTF-16 duplicate check must never be skipped by ASCII bloom filter.
-        Assert.Throws<ArgumentException>(() => WriteDoc(w =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => WriteDoc(w =>
         {
             w.StartElement("r");
             w.AttributeUtf8("café", "1"u8);
@@ -307,7 +307,7 @@ public sealed class Utf8XmlWriterHotPathTests
             w.EndElement();
         }));
 
-        Assert.Throws<ArgumentException>(() => WriteDoc(w =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => WriteDoc(w =>
         {
             w.StartElement("r");
             w.Attribute("café", "1");
@@ -316,7 +316,7 @@ public sealed class Utf8XmlWriterHotPathTests
         }));
 
         // Spill past 8 attributes preserves duplicate detection.
-        Assert.Throws<ArgumentException>(() => WriteDoc(w =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => WriteDoc(w =>
         {
             w.StartElement("r");
             for (int i = 0; i < 9; i++)

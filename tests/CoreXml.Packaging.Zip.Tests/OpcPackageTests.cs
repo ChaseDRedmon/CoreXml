@@ -1,7 +1,7 @@
 using System.Text;
-using CoreXml;
-using CoreXml.Packaging.Zip;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Packaging.Zip.Tests;
 
@@ -12,7 +12,7 @@ public sealed class OpcPackageTests
     private const string WorkbookCt = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml";
     private const string WorksheetCt = "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml";
 
-    [Fact]
+    [Test]
     public void OpcRoundTrip_ContentTypesAndRelationships_AndCaseInsensitiveLookup()
     {
         using var ms = new MemoryStream();
@@ -26,20 +26,20 @@ public sealed class OpcPackageTests
 
         ms.Position = 0;
         using OpcPackageReader reader = OpcPackageReader.Open(ms);
-        Assert.True(reader.PartExists("[Content_Types].xml"));
-        Assert.True(reader.PartExists("/XL/WORKBOOK.XML"));
-        Assert.Equal(WorkbookCt, reader.ContentTypes.GetContentType("xl/workbook.xml"));
-        Assert.Equal(WorksheetCt, reader.ContentTypes.GetContentType("/xl/worksheets/sheet1.xml"));
+        reader.PartExists("[Content_Types].xml").ShouldBeTrue();
+        reader.PartExists("/XL/WORKBOOK.XML").ShouldBeTrue();
+        reader.ContentTypes.GetContentType("xl/workbook.xml").ShouldBe(WorkbookCt);
+        reader.ContentTypes.GetContentType("/xl/worksheets/sheet1.xml").ShouldBe(WorksheetCt);
 
-        Assert.Single(reader.PackageRelationships);
-        Assert.Equal("xl/workbook.xml", reader.PackageRelationships[0].ResolvedTarget);
+        reader.PackageRelationships.ShouldHaveSingleItem();
+        reader.PackageRelationships[0].ResolvedTarget.ShouldBe("xl/workbook.xml");
 
         IReadOnlyList<OpcRelationship> wbRels = reader.GetPartRelationships("xl/workbook.xml");
-        Assert.Single(wbRels);
-        Assert.Equal("xl/worksheets/sheet1.xml", wbRels[0].ResolvedTarget);
+        wbRels.ShouldHaveSingleItem();
+        wbRels[0].ResolvedTarget.ShouldBe("xl/worksheets/sheet1.xml");
     }
 
-    [Fact]
+    [Test]
     public void Opc_ExternalRelationship_FailsClosedByDefault_AllowedWhenOptedIn()
     {
         using var ms = new MemoryStream();
@@ -52,28 +52,28 @@ public sealed class OpcPackageTests
         }
 
         ms.Position = 0;
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
-        Assert.Equal(XmlZipPackageFailureKind.ExternalRelationshipDisallowed, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.ExternalRelationshipDisallowed);
 
         ms.Position = 0;
         using OpcPackageReader allowed = OpcPackageReader.Open(ms, allowOptions);
         IReadOnlyList<OpcRelationship> rels = allowed.GetPartRelationships("word/document.xml");
-        Assert.Single(rels);
-        Assert.Equal(OpcTargetMode.External, rels[0].TargetMode);
-        Assert.Null(rels[0].ResolvedTarget);
+        rels.ShouldHaveSingleItem();
+        rels[0].TargetMode.ShouldBe(OpcTargetMode.External);
+        rels[0].ResolvedTarget.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Opc_WriterRejectsExternalRelationshipWhenDisallowed()
     {
         using var ms = new MemoryStream();
         using OpcPackageWriter writer = OpcPackageWriter.Create(ms, leaveOpen: true);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() =>
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() =>
             writer.AddPackageRelationship("rId1", OfficeDocRel, "https://example.com/evil.xml", OpcTargetMode.External));
-        Assert.Equal(XmlZipPackageFailureKind.ExternalRelationshipDisallowed, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.ExternalRelationshipDisallowed);
     }
 
-    [Fact]
+    [Test]
     public void Opc_InterleavedPieceParts_FailClosedByDefault_AllowedWhenOptedIn()
     {
         using var ms = new MemoryStream();
@@ -85,15 +85,15 @@ public sealed class OpcPackageTests
         }
 
         ms.Position = 0;
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
-        Assert.Equal(XmlZipPackageFailureKind.InterleavedPiecePartDisallowed, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InterleavedPiecePartDisallowed);
 
         ms.Position = 0;
         using OpcPackageReader allowed = OpcPackageReader.Open(ms, allowOptions);
-        Assert.True(allowed.PartExists("xl/worksheets/sheet1.xml/[0].piece"));
+        allowed.PartExists("xl/worksheets/sheet1.xml/[0].piece").ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Opc_RejectsDtdInContentTypesRelationshipsAndXmlParts()
     {
         // 1. DTD in worksheet part
@@ -106,11 +106,11 @@ public sealed class OpcPackageTests
 
             ms.Position = 0;
             using OpcPackageReader reader = OpcPackageReader.Open(ms);
-            Assert.Throws<XmlZipPackageException>(() => reader.ReadPartXmlDocument("xl/sheet1.xml"));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ReadPartXmlDocument("xl/sheet1.xml"));
 
             using XmlZipXmlPartReader partReader = reader.OpenPartXmlReader("xl/sheet1.xml");
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => { while (partReader.Read()) { } });
-            Assert.Equal(XmlZipPackageFailureKind.InvalidXml, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => { while (partReader.Read()) { } });
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidXml);
         }
 
         // 2. DTD in [Content_Types].xml
@@ -122,12 +122,12 @@ public sealed class OpcPackageTests
             }
 
             ms.Position = 0;
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => OpcPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidXml, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => OpcPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidXml);
         }
     }
 
-    [Fact]
+    [Test]
     public void Opc_StreamingLargeWorksheet_PreservesXmlSpacePreserve()
     {
         const int rowCount = 10_000;
@@ -180,11 +180,11 @@ public sealed class OpcPackageTests
                 spacedMatches++;
         }
 
-        Assert.Equal(rowCount, rowsSeen);
-        Assert.Equal(rowCount / 100, spacedMatches);
+        rowsSeen.ShouldBe(rowCount);
+        spacedMatches.ShouldBe(rowCount / 100);
     }
 
-    [Fact]
+    [Test]
     public void Opc_PercentEncodedPartUriNormalization_Works()
     {
         using var ms = new MemoryStream();
@@ -195,26 +195,24 @@ public sealed class OpcPackageTests
 
         ms.Position = 0;
         using OpcPackageReader reader = OpcPackageReader.Open(ms);
-        Assert.True(reader.PartExists("/xl/my%20file.xml"));
-        Assert.Equal("<ok/>", Encoding.UTF8.GetString(reader.ReadPartBytes("/xl/my%20file.xml")));
+        reader.PartExists("/xl/my%20file.xml").ShouldBeTrue();
+        Encoding.UTF8.GetString(reader.ReadPartBytes("/xl/my%20file.xml")).ShouldBe("<ok/>");
     }
-
-    [Theory]
-    [InlineData("mailto:user@example.invalid")]
-    [InlineData("data:text/plain;base64,SGVsbG8=")]
-    [InlineData("javascript:alert(1)")]
-    [InlineData("urn:example:target")]
-    [InlineData("https://example.invalid/doc.xml")]
+    [TestCase("mailto:user@example.invalid")]
+    [TestCase("data:text/plain;base64,SGVsbG8=")]
+    [TestCase("javascript:alert(1)")]
+    [TestCase("urn:example:target")]
+    [TestCase("https://example.invalid/doc.xml")]
     public void Opc_InternalRelationship_RejectsRfc3986Schemes(string schemeTarget)
     {
         using var ms = new MemoryStream();
         using OpcPackageWriter writer = OpcPackageWriter.Create(ms, leaveOpen: true);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() =>
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() =>
             writer.AddPackageRelationship("rId1", OfficeDocRel, schemeTarget, OpcTargetMode.Internal));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidPath);
     }
 
-    [Fact]
+    [Test]
     public void Opc_Relationships_XmlnsShadowingOfTargetModeAndTarget_NeverBypassesExternalGuard()
     {
         const string validContentTypes = """
@@ -241,46 +239,44 @@ public sealed class OpcPackageTests
         // and preserve External + original Target when AllowExternalRelationships is true.
         using (var ms = BuildRawOpcArchive((OpcPackageReader.PackageRelationshipsPartPath, shadowedRels), validContentTypes))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
-            Assert.Equal(XmlZipPackageFailureKind.ExternalRelationshipDisallowed, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.ExternalRelationshipDisallowed);
 
             ms.Position = 0;
             using OpcPackageReader allowed = OpcPackageReader.Open(ms, new OpcPackageOptions { AllowExternalRelationships = true });
-            OpcRelationship rel = Assert.Single(allowed.PackageRelationships);
-            Assert.Equal(OpcTargetMode.External, rel.TargetMode);
-            Assert.Equal("https://evil.example/payload.dotm", rel.Target);
-            Assert.Null(rel.ResolvedTarget);
+            OpcRelationship rel = allowed.PackageRelationships.ShouldHaveSingleItem();
+            rel.TargetMode.ShouldBe(OpcTargetMode.External);
+            rel.Target.ShouldBe("https://evil.example/payload.dotm");
+            rel.ResolvedTarget.ShouldBeNull();
         }
 
         // 2. Per-part word/_rels/document.xml.rels: same fail-closed behavior.
         using (var ms = BuildRawOpcArchive(("word/_rels/document.xml.rels", shadowedRels), validContentTypes, ("word/document.xml", "<document/>")))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
-            Assert.Equal(XmlZipPackageFailureKind.ExternalRelationshipDisallowed, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.ExternalRelationshipDisallowed);
 
             ms.Position = 0;
             using OpcPackageReader allowed = OpcPackageReader.Open(ms, new OpcPackageOptions { AllowExternalRelationships = true });
-            OpcRelationship rel = Assert.Single(allowed.GetPartRelationships("word/document.xml"));
-            Assert.Equal(OpcTargetMode.External, rel.TargetMode);
-            Assert.Equal("https://evil.example/payload.dotm", rel.Target);
+            OpcRelationship rel = allowed.GetPartRelationships("word/document.xml").ShouldHaveSingleItem();
+            rel.TargetMode.ShouldBe(OpcTargetMode.External);
+            rel.Target.ShouldBe("https://evil.example/payload.dotm");
         }
     }
-
-    [Theory]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship Id="rId1" Type="urn:t" Target="https://evil.example/t" TargetMode="External" x:TargetMode="Internal"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship Id="rId1" Type="urn:t" Target="https://evil.example/t" TargetMode="External" x:Target="word/document.xml"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship x:Id="rId1" Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship Id="rId1" x:Type="urn:other" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml" Unexpected="1"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" Extra="1"/>""")]
-    [InlineData("""<Relationships><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://evil.example/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship xmlns="" Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><x:Relationship xmlns:x="http://evil.example/relationships" Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"><Nested/></Relationship></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Wrapper><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"/></Wrapper></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml">non-whitespace</Relationship></Relationships>""")]
-    [InlineData("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"><![CDATA[payload]]></Relationship></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship Id="rId1" Type="urn:t" Target="https://evil.example/t" TargetMode="External" x:TargetMode="Internal"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship Id="rId1" Type="urn:t" Target="https://evil.example/t" TargetMode="External" x:Target="word/document.xml"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship x:Id="rId1" Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" xmlns:x="urn:shadow"><Relationship Id="rId1" x:Type="urn:other" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml" Unexpected="1"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships" Extra="1"/>""")]
+    [TestCase("""<Relationships><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://evil.example/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship xmlns="" Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><x:Relationship xmlns:x="http://evil.example/relationships" Id="rId1" Type="urn:t" Target="word/document.xml"/></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"><Nested/></Relationship></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Wrapper><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"/></Wrapper></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml">non-whitespace</Relationship></Relationships>""")]
+    [TestCase("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="urn:t" Target="word/document.xml"><![CDATA[payload]]></Relationship></Relationships>""")]
     public void Opc_Relationships_RejectsPrefixedAttributesWrongNamespacesNestedElementsAndText(string badRelsXml)
     {
         const string validContentTypes = """
@@ -291,36 +287,34 @@ public sealed class OpcPackageTests
             """;
 
         using var ms = BuildRawOpcArchive((OpcPackageReader.PackageRelationshipsPartPath, badRelsXml), validContentTypes, ("word/document.xml", "<document/>"));
-        XmlZipPackageException exDefault = Assert.Throws<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidRelationships, exDefault.FailureKind);
+        XmlZipPackageException exDefault = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => OpcPackageReader.Open(ms, leaveOpen: true));
+        exDefault.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidRelationships);
 
         ms.Position = 0;
-        XmlZipPackageException exAllowExt = Assert.Throws<XmlZipPackageException>(() =>
+        XmlZipPackageException exAllowExt = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() =>
             OpcPackageReader.Open(ms, new OpcPackageOptions { AllowExternalRelationships = true }, leaveOpen: true));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidRelationships, exAllowExt.FailureKind);
+        exAllowExt.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidRelationships);
     }
-
-    [Theory]
-    [InlineData("""<Types><Default Extension="xml" ContentType="application/xml"/></Types>""")]
-    [InlineData("""<Types xmlns="http://evil.example/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default xmlns="" Extension="xml" ContentType="application/xml"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><x:Override xmlns:x="http://evil.example/content-types" PartName="/a.xml" ContentType="application/xml"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"><Nested/></Default></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/a.xml" ContentType="application/xml"><Nested/></Override></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Unknown Extension="xml" ContentType="application/xml"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" xmlns:x="urn:shadow"><Default Extension="xml" ContentType="application/xml" x:ContentType="text/plain"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" xmlns:x="urn:shadow"><Default Extension="xml" x:Extension="rels" ContentType="application/xml"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" xmlns:x="urn:shadow"><Override PartName="/a.xml" x:PartName="/b.xml" ContentType="application/xml"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml" Unexpected="1"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/a.xml" ContentType="application/xml" Unexpected="1"/></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" Extra="1"/>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml">text</Default></Types>""")]
-    [InlineData("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/a.xml" ContentType="application/xml"><![CDATA[data]]></Override></Types>""")]
+    [TestCase("""<Types><Default Extension="xml" ContentType="application/xml"/></Types>""")]
+    [TestCase("""<Types xmlns="http://evil.example/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default xmlns="" Extension="xml" ContentType="application/xml"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><x:Override xmlns:x="http://evil.example/content-types" PartName="/a.xml" ContentType="application/xml"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"><Nested/></Default></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/a.xml" ContentType="application/xml"><Nested/></Override></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Unknown Extension="xml" ContentType="application/xml"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" xmlns:x="urn:shadow"><Default Extension="xml" ContentType="application/xml" x:ContentType="text/plain"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" xmlns:x="urn:shadow"><Default Extension="xml" x:Extension="rels" ContentType="application/xml"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" xmlns:x="urn:shadow"><Override PartName="/a.xml" x:PartName="/b.xml" ContentType="application/xml"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml" Unexpected="1"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/a.xml" ContentType="application/xml" Unexpected="1"/></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types" Extra="1"/>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml">text</Default></Types>""")]
+    [TestCase("""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/a.xml" ContentType="application/xml"><![CDATA[data]]></Override></Types>""")]
     public void Opc_ContentTypes_RejectsWrongNamespacesNestedElementsPrefixedAttributesAndText(string badContentTypesXml)
     {
-        XmlZipPackageException directEx = Assert.Throws<XmlZipPackageException>(() =>
+        XmlZipPackageException directEx = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() =>
             OpcContentTypes.Parse(Encoding.UTF8.GetBytes(badContentTypesXml)));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidContentTypes, directEx.FailureKind);
+        directEx.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidContentTypes);
 
         using var ms = new MemoryStream();
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
@@ -329,11 +323,11 @@ public sealed class OpcPackageTests
         }
 
         ms.Position = 0;
-        XmlZipPackageException pkgEx = Assert.Throws<XmlZipPackageException>(() => OpcPackageReader.Open(ms));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidContentTypes, pkgEx.FailureKind);
+        XmlZipPackageException pkgEx = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => OpcPackageReader.Open(ms));
+        pkgEx.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidContentTypes);
     }
 
-    [Fact]
+    [Test]
     public void Opc_PrefixedElementsBoundToOfficialEcma376Namespaces_AndXmlnsShadowAttrsOnContentTypes_WorkCorrectly()
     {
         const string prefixedContentTypes = """
@@ -353,11 +347,11 @@ public sealed class OpcPackageTests
 
         using var ms = BuildRawOpcArchive((OpcPackageReader.PackageRelationshipsPartPath, prefixedRels), prefixedContentTypes, ("xl/workbook.xml", "<workbook/>"));
         using OpcPackageReader reader = OpcPackageReader.Open(ms);
-        Assert.Equal("application/vnd.openxmlformats-package.relationships+xml", reader.ContentTypes.GetContentType("_rels/.rels"));
-        Assert.Equal(WorkbookCt, reader.ContentTypes.GetContentType("xl/workbook.xml"));
-        Assert.Null(reader.ContentTypes.GetContentType("shadow.xml"));
-        OpcRelationship rel = Assert.Single(reader.PackageRelationships);
-        Assert.Equal("xl/workbook.xml", rel.ResolvedTarget);
+        reader.ContentTypes.GetContentType("_rels/.rels").ShouldBe("application/vnd.openxmlformats-package.relationships+xml");
+        reader.ContentTypes.GetContentType("xl/workbook.xml").ShouldBe(WorkbookCt);
+        reader.ContentTypes.GetContentType("shadow.xml").ShouldBeNull();
+        OpcRelationship rel = reader.PackageRelationships.ShouldHaveSingleItem();
+        rel.ResolvedTarget.ShouldBe("xl/workbook.xml");
     }
 
     private static MemoryStream BuildRawOpcArchive(

@@ -2,7 +2,8 @@ using CoreXml.Analyzers.SvgAndTrivia;
 using CoreXml.CodeFixes.SvgAndTrivia;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests.SvgAndTrivia;
 
@@ -13,7 +14,7 @@ public sealed class SvgSanitizerAnalyzerTests
         AnalyzerTestHarness.SvgSanitizerXmlReference,
     ];
 
-    [Fact]
+    [Test]
     public async Task STX8010_WeakenedOptionsAndAllowlists_ReportWarnings()
     {
         const string source = """
@@ -85,7 +86,7 @@ public sealed class SvgSanitizerAnalyzerTests
             additionalReferences: s_svgRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8010_StrictAndDefaultOptions_ReportNothing()
     {
         const string source = """
@@ -122,7 +123,7 @@ public sealed class SvgSanitizerAnalyzerTests
             additionalReferences: s_svgRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8011_UncachedSanitizerInLoop_HoistsToStaticReadonlyField()
     {
         const string source = """
@@ -165,7 +166,7 @@ public sealed class SvgSanitizerAnalyzerTests
             additionalReferences: s_svgRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8011_UncachedSanitizerInRequestHandlers_ReportsWarnings()
     {
         const string source = """
@@ -219,7 +220,7 @@ public sealed class SvgSanitizerAnalyzerTests
             additionalReferences: s_svgRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8011_Utf8GetStringBeforeSanitize_RemovesDecode()
     {
         const string source = """
@@ -277,7 +278,7 @@ public sealed class SvgSanitizerAnalyzerTests
             additionalReferences: s_svgRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8011_WithoutSvgSanitizerReference_ReportsNothing()
     {
         const string source = """
@@ -293,7 +294,7 @@ public sealed class SvgSanitizerAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8011_SameTypeStaticOptions_AndLengthReturn_DoNotOfferUnsafeCodeFix()
     {
         const string source = """
@@ -331,14 +332,14 @@ public sealed class SvgSanitizerAnalyzerTests
         Microsoft.CodeAnalysis.Compilation compilation = (await doc.Project.GetCompilationAsync())!;
         Microsoft.CodeAnalysis.Diagnostics.CompilationWithAnalyzers cwa = compilation.WithAnalyzers([new SvgSanitizerAnalyzer()]);
         System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.Diagnostic> diagnostics = await cwa.GetAnalyzerDiagnosticsAsync();
-        Assert.Equal(2, diagnostics.Length);
+        diagnostics.Length.ShouldBe(2);
         var provider = new SvgAndTriviaCodeFixProvider();
         foreach (Microsoft.CodeAnalysis.Diagnostic diag in diagnostics)
         {
             var actions = new List<Microsoft.CodeAnalysis.CodeActions.CodeAction>();
             var ctx = new Microsoft.CodeAnalysis.CodeFixes.CodeFixContext(doc, diag, (a, _) => actions.Add(a), CancellationToken.None);
             await provider.RegisterCodeFixesAsync(ctx);
-            Assert.Empty(actions);
+            actions.ShouldBeEmpty();
         }
     }
 }

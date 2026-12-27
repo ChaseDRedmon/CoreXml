@@ -1,14 +1,14 @@
 using CoreXml.Internal.Reader;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class CandidateSourceThrowAfterReentryTests
 {
-    [Theory]
-    [InlineData(false, false)] [InlineData(false, true)]
-    [InlineData(true, false)] [InlineData(true, true)]
+    [TestCase(false,false)] [TestCase(false,true)]
+    [TestCase(true,false)] [TestCase(true,true)]
     public void Source_throw_after_swallowed_reentry_preserves_thrown_identity(bool byteSource, bool decoderException)
     {
         foreach (int buffer in new[] { 1, 64 })
@@ -16,15 +16,15 @@ public sealed class CandidateSourceThrowAfterReentryTests
         {
             using var stream = new CallbackStream();
             using var text = new CallbackReader();
-            using var reader = byteSource ? new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = byteSource ? new Utf16ConformanceXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
             int calls = 0;
             Exception sourceFailure = decoderException ? new System.Text.DecoderFallbackException("source after reentry")
                 : new IOException("source after reentry");
             Func<int, int> sourceRead = count =>
             {
                 calls++;
-                var nested = Assert.Throws<ParserFailure>(() =>
+                var nested = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
                 {
                     switch (operation)
                     {
@@ -33,19 +33,19 @@ public sealed class CandidateSourceThrowAfterReentryTests
                         default: reader.Input.Dispose(); break;
                     }
                 });
-                Assert.Equal(ParserErrorCode.ReentrantOperation, nested.Code);
+                nested.Code.ShouldBe(ParserErrorCode.ReentrantOperation);
                 throw sourceFailure;
             };
             stream.ReadCount = sourceRead; text.ReadCount = sourceRead;
-            Assert.Equal(0, calls);
-            Assert.Same(sourceFailure, Xunit.Record.Exception(() => { reader.Read(); }));
-            Assert.Equal(1, calls); Assert.Equal(0, reader.Input.Budget.DocumentCharacters);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
-            Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
-            Assert.Equal(0, reader.Input.EntityDepth);
-            Assert.False(reader.Read()); Assert.False(reader.Read()); reader.Close(); reader.Close();
-            Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.False(reader.Read()); Assert.Equal(1, calls);
-            Assert.True(stream.CanRead); Assert.False(text.IsDisposed);
+            calls.ShouldBe(0);
+            TestRecord.Exception(() => { reader.Read(); }).ShouldBeSameAs(sourceFailure);
+            calls.ShouldBe(1); reader.Input.Budget.DocumentCharacters.ShouldBe(0);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.EOF.ShouldBeFalse();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.None); reader.Value.ShouldBeEmpty(); reader.AttributeCount.ShouldBe(0);
+            reader.Input.EntityDepth.ShouldBe(0);
+            reader.Read().ShouldBeFalse(); reader.Read().ShouldBeFalse(); reader.Close(); reader.Close();
+            reader.ReadState.ShouldBe(CoreXmlReadState.Closed); reader.Read().ShouldBeFalse(); calls.ShouldBe(1);
+            stream.CanRead.ShouldBeTrue(); text.IsDisposed.ShouldBeFalse();
         }
     }
 

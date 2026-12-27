@@ -12,7 +12,7 @@ public sealed class OpcPackageWriter : IDisposable
     private readonly XmlZipPackageWriter _zip;
     private readonly OpcPackageOptions _options;
     private readonly List<OpcRelationship> _packageRelationships = [];
-    private readonly Dictionary<string, List<OpcRelationship>> _partRelationships = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<OpcRelationship>> _partRelationships = [with(StringComparer.OrdinalIgnoreCase)];
     private bool _finished;
     private bool _disposed;
 

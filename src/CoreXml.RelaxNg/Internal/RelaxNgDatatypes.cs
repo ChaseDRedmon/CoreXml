@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.RegularExpressions;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Schema;
 

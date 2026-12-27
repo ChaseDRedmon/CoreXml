@@ -1,15 +1,16 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Cryptography;
 using CoreXml.XPath;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
 public sealed class XPathFilter2TransformTests
 {
-    [Fact]
+    [Test]
     public void W3cExample1_IntersectSubtractUnion_ProducesExactCanonicalSubsetAndDigest()
     {
         // Classic W3C REC-xmldsig-filter2-20021108 §4 subset composition:
@@ -36,23 +37,19 @@ public sealed class XPathFilter2TransformTests
 
         // Under Exclusive C14N 1.0: no unused xmlns:env or xml:* inheritance.
         byte[] excBytes = XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(utf8, filters);
-        Assert.Equal(
-            "<ToBeSigned xml:base=\"../c/\"><Data>keep-1</Data><ReallyToBeSigned xml:base=\"leaf\">keep-2</ReallyToBeSigned></ToBeSigned>",
-            Encoding.UTF8.GetString(excBytes));
+        Encoding.UTF8.GetString(excBytes).ShouldBe(            "<ToBeSigned xml:base=\"../c/\"><Data>keep-1</Data><ReallyToBeSigned xml:base=\"leaf\">keep-2</ReallyToBeSigned></ToBeSigned>");
 
         byte[] excDigest = XmlDsigXPathFilter2Transform.ComputeDigest(utf8, XmlDigestAlgorithm.Sha256, filters);
-        Assert.Equal(SHA256.HashData(excBytes), excDigest);
+        excDigest.ShouldBe(SHA256.HashData(excBytes));
 
         // Under Canonical XML 1.1: omitted <Document> fixes up <ToBeSigned xml:base> and inherits xml:lang + xmlns:env;
         // omitted <NotToBeSigned xml:base="skip/"> fixes up <ReallyToBeSigned xml:base="skip/leaf"> without re-inheriting <Document>'s base!
         var c14n11Opts = new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments };
         byte[] c14n11Bytes = XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(utf8, filters, c14n11Opts);
-        Assert.Equal(
-            "<ToBeSigned xmlns:env=\"urn:env\" xml:base=\"http://example.org/a/c/\" xml:lang=\"en\"><Data>keep-1</Data><ReallyToBeSigned xml:base=\"skip/leaf\">keep-2</ReallyToBeSigned></ToBeSigned>",
-            Encoding.UTF8.GetString(c14n11Bytes));
+        Encoding.UTF8.GetString(c14n11Bytes).ShouldBe(            "<ToBeSigned xmlns:env=\"urn:env\" xml:base=\"http://example.org/a/c/\" xml:lang=\"en\"><Data>keep-1</Data><ReallyToBeSigned xml:base=\"skip/leaf\">keep-2</ReallyToBeSigned></ToBeSigned>");
     }
 
-    [Fact]
+    [Test]
     public void HereFunction_ExcludesEnclosingSignatureSubtree()
     {
         const string xml =
@@ -79,42 +76,42 @@ public sealed class XPathFilter2TransformTests
             filters,
             hereNodeResolver: doc => XmlXPathExpression.Compile("//xf:XPath", ns).EvaluateNodeSet(doc.RootNode)[0]);
 
-        Assert.Equal("<Envelope><Body>signed-payload</Body></Envelope>", Encoding.UTF8.GetString(result));
+        Encoding.UTF8.GetString(result).ShouldBe("<Envelope><Body>signed-payload</Body></Envelope>");
     }
 
-    [Fact]
+    [Test]
     public void LegacyXPath10TransformUri_RemainsFailClosed_AndFilter2UriParses()
     {
-        Assert.True(XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(
+        XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(
             XmlSecurityAlgorithmUris.XPathFilter2,
-            out XmlTransformAlgorithm parsed));
-        Assert.Equal(XmlTransformAlgorithm.XPathFilter2, parsed);
-        Assert.Equal("http://www.w3.org/2002/06/xmldsig-filter2", XmlSecurityAlgorithmUris.GetUri(XmlTransformAlgorithm.XPathFilter2));
+            out XmlTransformAlgorithm parsed).ShouldBeTrue();
+        parsed.ShouldBe(XmlTransformAlgorithm.XPathFilter2);
+        XmlSecurityAlgorithmUris.GetUri(XmlTransformAlgorithm.XPathFilter2).ShouldBe("http://www.w3.org/2002/06/xmldsig-filter2");
 
         // Legacy XMLDSig XPath 1.0 transform MUST remain unsupported (fail-closed).
-        Assert.False(XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(
+        XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(
             "http://www.w3.org/TR/1999/REC-xpath-19991116",
-            out _));
+            out _).ShouldBeFalse();
 
         // Exceeding XPath step budget fails closed with LimitExceeded.
         byte[] xml = Encoding.UTF8.GetBytes("<Root><A/><B/><C/></Root>");
         XmlDsigXPathFilter[] filters = [new(XmlDsigXPathFilterOperation.Intersect, "//*")];
-        var ex = Assert.Throws<XmlSecurityException>(() =>
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(
                 xml,
                 filters,
                 xpathOptions: new XmlXPathOptions { MaxEvaluationSteps = 2 }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         // Non-element node selection (e.g., subtract //comment()) must fail closed rather than fail open.
         byte[] xmlWithComment = Encoding.UTF8.GetBytes("<Root><!-- secret --><A/></Root>");
         XmlDsigXPathFilter[] commentSubtract = [new(XmlDsigXPathFilterOperation.Subtract, "//comment()")];
-        var nonElemEx = Assert.Throws<XmlSecurityException>(() =>
+        var nonElemEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(xmlWithComment, commentSubtract));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, nonElemEx.FailureKind);
+        nonElemEx.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
     }
 
-    [Fact]
+    [Test]
     public void XPathFilter2_EnforcesMaxNamespaceBindings_AndRejectsIgnoredC14nOptions()
     {
         byte[] manyNsXml = Encoding.UTF8.GetBytes(
@@ -125,74 +122,74 @@ public sealed class XPathFilter2TransformTests
         {
             Limits = new XmlSecurityLimits { MaxNamespaceBindings = 2 },
         };
-        XmlSecurityException nsEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException nsEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(manyNsXml, filters, nsOpts));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, nsEx.FailureKind);
+        nsEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         byte[] simpleXml = Encoding.UTF8.GetBytes("<Root><A/></Root>");
         var excludeSigOpts = new XmlCanonicalizationOptions { ExcludeEnvelopedSignature = true };
-        XmlSecurityException excludeEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException excludeEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(simpleXml, filters, excludeSigOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, excludeEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS", excludeEx.FailureCode);
+        excludeEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        excludeEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS");
 
         var targetOpts = new XmlCanonicalizationOptions
         {
             TargetSelector = XmlTargetSelector.ForElement(new XmlExpandedName("A")),
         };
-        XmlSecurityException targetEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException targetEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(simpleXml, filters, targetOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, targetEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS", targetEx.FailureCode);
+        targetEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        targetEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS");
 
         // Defense-in-depth directly on Utf8Canonicalizer.CanonicalizeFiltered
-        XmlSecurityException directEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException directEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             Utf8Canonicalizer.CanonicalizeFiltered(simpleXml, [0b11UL], includeTopLevelNonElements: false, destination: null, hash: null, excludeSigOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, directEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS", directEx.FailureCode);
+        directEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        directEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_FILTERED_C14N_OPTIONS");
     }
 
-    [Fact]
+    [Test]
     public async Task XPathFilter2_Boundaries_Empty_MaxTransforms_AstDepth_ExprLength_AndWireTransformParam_FailClosed()
     {
         byte[] xml = "<Root Id=\"r1\"><Body Id=\"b1\">hello</Body></Root>"u8.ToArray();
 
         // 1. 0 filters -> InvalidInput / CXML_SEC_XPATH_FILTER_EMPTY
-        XmlSecurityException emptyEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException emptyEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(xml, []));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, emptyEx.FailureKind);
-        Assert.Equal("CXML_SEC_XPATH_FILTER_EMPTY", emptyEx.FailureCode);
+        emptyEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        emptyEx.FailureCode.ShouldBe("CXML_SEC_XPATH_FILTER_EMPTY");
 
         // 2. 5 filters (> default MaxTransformsPerReference = 4) -> LimitExceeded / CXML_SEC_LIMIT_TRANSFORMS
         XmlXPathExpression bodyExpr = XmlXPathExpression.Compile("//Body");
         XmlDsigXPathFilter f = new(XmlDsigXPathFilterOperation.Intersect, bodyExpr);
         XmlDsigXPathFilter[] fiveFilters = [f, f, f, f, f];
-        XmlSecurityException maxTransformsEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException maxTransformsEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(xml, fiveFilters));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, maxTransformsEx.FailureKind);
-        Assert.Equal("CXML_SEC_LIMIT_TRANSFORMS", maxTransformsEx.FailureCode);
+        maxTransformsEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+        maxTransformsEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_TRANSFORMS");
 
         // 3. MaxAstDepth & MaxExpressionLength -> map to XmlSecurityFailureKind.LimitExceeded
-        XmlSecurityException astDepthEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException astDepthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             new XmlDsigXPathFilter(
                 XmlDsigXPathFilterOperation.Intersect,
                 "((((((//Body))))))",
                 options: new XmlXPathOptions { MaxAstDepth = 3 }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, astDepthEx.FailureKind);
+        astDepthEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
-        XmlSecurityException exprLenCompileEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException exprLenCompileEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             new XmlDsigXPathFilter(
                 XmlDsigXPathFilterOperation.Intersect,
                 "//Body[@Id='b1']",
                 options: new XmlXPathOptions { MaxExpressionLength = 4 }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, exprLenCompileEx.FailureKind);
+        exprLenCompileEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
-        XmlSecurityException exprLenEvalEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException exprLenEvalEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(
                 xml,
                 [f],
                 xpathOptions: new XmlXPathOptions { MaxExpressionLength = 3 }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, exprLenEvalEx.FailureKind);
+        exprLenEvalEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         // 4. Wire <ds:Signature> containing <ds:Transform Algorithm="http://www.w3.org/2002/06/xmldsig-filter2"><dsig-xpath:XPath>...</dsig-xpath:XPath></ds:Transform>
         //    must fail closed with CXML_SEC_UNEXPECTED_TRANSFORM_PARAM in BOTH XmlEnvelopedSignature.Verify and XmlStreamingSignature.VerifyMultiReferenceAsync!
@@ -206,12 +203,12 @@ public sealed class XPathFilter2TransformTests
         byte[] signedEnveloped = XmlEnvelopedSignature.Sign(xml, rootSel, XmlSigningCredentials.FromCertificate(cert));
         string signedEnvXml = Encoding.UTF8.GetString(signedEnveloped);
         string envWithFilter2Param = ReplaceExcC14nTransformWithXPathFilter2(signedEnvXml);
-        Assert.NotEqual(signedEnvXml, envWithFilter2Param, StringComparer.Ordinal);
+        string.Equals(signedEnvXml, envWithFilter2Param, StringComparison.Ordinal).ShouldBeFalse();
 
-        XmlSecurityException envVerifyEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException envVerifyEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(envWithFilter2Param), rootSel, trust));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, envVerifyEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNEXPECTED_TRANSFORM_PARAM", envVerifyEx.FailureCode);
+        envVerifyEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        envVerifyEx.FailureCode.ShouldBe("CXML_SEC_UNEXPECTED_TRANSFORM_PARAM");
 
         const string multiDoc =
             "<Envelope>" +
@@ -233,25 +230,25 @@ public sealed class XPathFilter2TransformTests
             XmlSigningCredentials.FromCertificate(cert));
         string signedMultiXml = Encoding.UTF8.GetString(signedMulti);
         string multiWithFilter2Param = ReplaceExcC14nTransformWithXPathFilter2(signedMultiXml);
-        Assert.NotEqual(signedMultiXml, multiWithFilter2Param, StringComparer.Ordinal);
+        string.Equals(signedMultiXml, multiWithFilter2Param, StringComparison.Ordinal).ShouldBeFalse();
 
-        XmlSecurityException multiVerifyEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException multiVerifyEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(
                 Encoding.UTF8.GetBytes(multiWithFilter2Param),
                 [XmlExpectedReference.ForIdentifiedElement(bodyTarget)],
                 secParent,
                 trust));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, multiVerifyEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNEXPECTED_TRANSFORM_PARAM", multiVerifyEx.FailureCode);
+        multiVerifyEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        multiVerifyEx.FailureCode.ShouldBe("CXML_SEC_UNEXPECTED_TRANSFORM_PARAM");
     }
 
     private static string ReplaceExcC14nTransformWithXPathFilter2(string signedXml)
     {
         const string marker = "<Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"";
         int idx = signedXml.IndexOf(marker, StringComparison.Ordinal);
-        Assert.True(idx >= 0, "Expected Transform element not found.");
+        (idx >= 0).ShouldBeTrue("Expected Transform element not found.");
         int endBracket = signedXml.IndexOf('>', idx);
-        Assert.True(endBracket > idx && signedXml[endBracket - 1] == '/');
+        (endBracket > idx && signedXml[endBracket - 1] == '/').ShouldBeTrue();
         const string replacement =
             "<Transform Algorithm=\"http://www.w3.org/2002/06/xmldsig-filter2\">" +
             "<dsig-xpath:XPath xmlns:dsig-xpath=\"http://www.w3.org/2002/06/xmldsig-filter2\" Filter=\"intersect\">//Body</dsig-xpath:XPath>" +

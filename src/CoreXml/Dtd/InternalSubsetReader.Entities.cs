@@ -7,7 +7,7 @@ internal sealed partial class InternalSubsetReader
 {
     // XML [75]: unlike NOTATION PUBLIC, PUBLIC here requires a system literal.
     internal (string? PublicId, string SystemId) ReadRequiredExternalIdentifier(string identifierKind, bool retain) =>
-        ParserInput.Complete(ReadRequiredExternalIdentifierCoreAsync(identifierKind, retain, false, default));
+        Utf16ParserInput.Complete(ReadRequiredExternalIdentifierCoreAsync(identifierKind, retain, false, default));
 
     internal async ValueTask<(string? PublicId, string SystemId)> ReadRequiredExternalIdentifierAsync(
         string identifierKind, bool retain, CancellationToken cancellationToken = default)

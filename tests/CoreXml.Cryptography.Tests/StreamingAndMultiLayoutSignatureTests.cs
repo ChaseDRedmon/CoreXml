@@ -4,10 +4,12 @@ using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -68,7 +70,7 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
         _rsa.Dispose();
     }
 
-    [Fact]
+    [Test]
     public async Task EnvelopingXmlObject_ReflectionAndSourceGen_RoundTripsAndRejectsTampering()
     {
         var dto = new SignedOrderDto { Id = "ord-77", Customer = "Zoë & 李", Amount = 42.50m, Notes = "enveloping" };
@@ -84,27 +86,27 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
                 XmlEnvelopingObjectKind.CanonicalizedXml,
                 _trustPolicy);
 
-            Assert.Single(bundle.References);
+            bundle.References.ShouldHaveSingleItem();
             VerifiedXmlReference objRef = bundle.GetReference("#obj-order");
-            Assert.Equal(XmlReferenceKind.EnvelopingXmlObject, objRef.Kind);
-            Assert.NotNull(objRef.XmlSelection);
-            Assert.Null(objRef.BinarySelection);
-            Assert.Contains("Zoë &amp; 李", Encoding.UTF8.GetString(objRef.XmlSelection!.ToUtf8Bytes()), StringComparison.Ordinal);
+            objRef.Kind.ShouldBe(XmlReferenceKind.EnvelopingXmlObject);
+            objRef.XmlSelection.ShouldNotBeNull();
+            objRef.BinarySelection.ShouldBeNull();
+            Encoding.UTF8.GetString(objRef.XmlSelection!.ToUtf8Bytes()).ShouldContain("Zoë &amp; 李",Shouldly.Case.Sensitive);
 
             // Tampered object fails closed
             byte[] tampered = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(signed).Replace("enveloping", "TAMPERED", StringComparison.Ordinal));
-            XmlSecurityException ex = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await XmlStreamingSignature.VerifyEnvelopingAsync(tampered, "obj-order", XmlEnvelopingObjectKind.CanonicalizedXml, _trustPolicy));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
             // Wrong expected object ID fails closed
-            XmlSecurityException wrongId = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException wrongId = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await XmlStreamingSignature.VerifyEnvelopingAsync(signed, "obj-other", XmlEnvelopingObjectKind.CanonicalizedXml, _trustPolicy));
-            Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, wrongId.FailureKind);
+            wrongId.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task EnvelopingBase64Object_ShortReadsAndNonSeekableOutput_HashesDecodedOctets()
     {
         byte[] binary = new byte[1024];
@@ -124,18 +126,18 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
             _trustPolicy);
 
         VerifiedXmlReference binRef = bundle.GetReference("#obj-bin");
-        Assert.Equal(XmlReferenceKind.EnvelopingBase64Object, binRef.Kind);
-        Assert.Equal(SHA256.HashData(binary), binRef.DigestBytes.ToArray());
-        Assert.NotNull(binRef.BinarySelection);
-        Assert.Equal(binary, binRef.BinarySelection!.ToArray());
+        binRef.Kind.ShouldBe(XmlReferenceKind.EnvelopingBase64Object);
+        binRef.DigestBytes.ToArray().ShouldBe(SHA256.HashData(binary));
+        binRef.BinarySelection.ShouldNotBeNull();
+        binRef.BinarySelection!.ToArray().ShouldBe(binary);
 
         // Passing XML kind against Base64 signature fails closed with ProfileMismatch (transform check)
-        XmlSecurityException mismatch = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException mismatch = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyEnvelopingAsync(signed, "obj-bin", XmlEnvelopingObjectKind.CanonicalizedXml, _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, mismatch.FailureKind);
+        mismatch.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
     }
 
-    [Fact]
+    [Test]
     public async Task DetachedMixedResources_BinaryBase64AndFragmentedXml_VerifiesExactSemanticsAndRejectsViolations()
     {
         byte[] rawBinary = new byte[4096];
@@ -179,39 +181,39 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
 
         using (VerifiedXmlSignatureBundle bundle = await XmlStreamingSignature.VerifyDetachedAsync(detachedSig, verifyResources, _trustPolicy))
         {
-            Assert.Equal(3, bundle.References.Count);
+            bundle.References.Count.ShouldBe(3);
 
             VerifiedXmlReference r1 = bundle.GetReference("urn:stx:bin-1");
-            Assert.Equal(XmlReferenceKind.DetachedBinary, r1.Kind);
-            Assert.Equal(rawBinary.Length, r1.ConsumedBytes);
-            Assert.Equal(SHA256.HashData(rawBinary), r1.DigestBytes.ToArray());
+            r1.Kind.ShouldBe(XmlReferenceKind.DetachedBinary);
+            r1.ConsumedBytes.ShouldBe(rawBinary.Length);
+            r1.DigestBytes.ToArray().ShouldBe(SHA256.HashData(rawBinary));
 
             VerifiedXmlReference r2 = bundle.GetReference("urn:stx:b64-2");
-            Assert.Equal(XmlReferenceKind.DetachedBase64, r2.Kind);
-            Assert.Equal(SHA256.HashData(rawForBase64), r2.DigestBytes.ToArray()); // Decoded octets hashed!
+            r2.Kind.ShouldBe(XmlReferenceKind.DetachedBase64);
+            r2.DigestBytes.ToArray().ShouldBe(SHA256.HashData(rawForBase64)); // Decoded octets hashed!
 
             VerifiedXmlReference r3 = bundle.GetReference("urn:stx:xml-3");
-            Assert.Equal(XmlReferenceKind.DetachedXml, r3.Kind);
-            Assert.Equal(Utf8Canonicalizer.ComputeDigest(detachedXml, XmlDigestAlgorithm.Sha256), r3.DigestBytes.ToArray());
+            r3.Kind.ShouldBe(XmlReferenceKind.DetachedXml);
+            r3.DigestBytes.ToArray().ShouldBe(Utf8Canonicalizer.ComputeDigest(detachedXml, XmlDigestAlgorithm.Sha256));
         }
 
         // Reusing a consumed non-seekable detached resource fails closed!
-        XmlSecurityException reused = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException reused = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyDetachedAsync(detachedSig, verifyResources, _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, reused.FailureKind);
+        reused.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
 
         // Absent target fails closed (only 2 of 3 bound)
-        XmlSecurityException absent = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException absent = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyDetachedAsync(
                 detachedSig,
                 [XmlDetachedResource.FromBinary("urn:stx:bin-1", rawBinary), XmlDetachedResource.FromBase64("urn:stx:b64-2", b64Utf8)],
                 _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, absent.FailureKind);
+        absent.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // Substituted / extra URI (e.g. file:///etc/passwd) fails closed without touching filesystem
         byte[] substitutedSig = Encoding.UTF8.GetBytes(
             Encoding.UTF8.GetString(detachedSig).Replace("urn:stx:bin-1", "file:///etc/passwd", StringComparison.Ordinal));
-        XmlSecurityException substEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException substEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyDetachedAsync(
                 substitutedSig,
                 [
@@ -220,13 +222,13 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
                     XmlDetachedResource.FromXml("urn:stx:xml-3", detachedXml),
                 ],
                 _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, substEx.FailureKind);
+        substEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // MIME Content-ID ('cid:') scheme is reserved for a separate attachment profile
-        Assert.Throws<ArgumentException>(() => XmlDetachedResource.FromBinary("cid:part1@example.org", rawBinary));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlDetachedResource.FromBinary("cid:part1@example.org", rawBinary));
         byte[] cidSig = Encoding.UTF8.GetBytes(
             Encoding.UTF8.GetString(detachedSig).Replace("urn:stx:bin-1", "cid:part1@example.org", StringComparison.Ordinal));
-        XmlSecurityException cidEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException cidEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyDetachedAsync(
                 cidSig,
                 [
@@ -235,11 +237,11 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
                     XmlDetachedResource.FromXml("urn:stx:xml-3", detachedXml),
                 ],
                 _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, cidEx.FailureKind);
+        cidEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // Late digest failure on Reference #3 (Reference #1 and #2 valid, #3 modified) holds back entire bundle!
         byte[] modifiedXml = Encoding.UTF8.GetBytes("<Report xmlns=\"urn:example:rep\"><Title>TAMPERED</Title><Empty/></Report>");
-        XmlSecurityException lateFail = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException lateFail = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyDetachedAsync(
                 detachedSig,
                 [
@@ -248,10 +250,10 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
                     XmlDetachedResource.FromXml("urn:stx:xml-3", modifiedXml),
                 ],
                 _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, lateFail.FailureKind);
+        lateFail.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
     }
 
-    [Fact]
+    [Test]
     public async Task MultiReferenceSoapStyle_ThreeExactTargets_VerifiesAllAndHoldsBackOnLateFailure()
     {
         const string soap =
@@ -309,24 +311,24 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
 
         using (VerifiedXmlSignatureBundle bundle = await XmlStreamingSignature.VerifyMultiReferenceAsync(signed, expected, secParent, _trustPolicy, verifyOpts))
         {
-            Assert.Equal(3, bundle.References.Count);
-            Assert.Contains("clinical-data", Encoding.UTF8.GetString(bundle.GetReference("#body-1").XmlSelection!.ToUtf8Bytes()), StringComparison.Ordinal);
-            Assert.DoesNotContain("UNTRUSTED_HEADER", Encoding.UTF8.GetString(bundle.GetReference("#body-1").XmlSelection!.ToUtf8Bytes()), StringComparison.Ordinal);
+            bundle.References.Count.ShouldBe(3);
+            Encoding.UTF8.GetString(bundle.GetReference("#body-1").XmlSelection!.ToUtf8Bytes()).ShouldContain("clinical-data",Shouldly.Case.Sensitive);
+            Encoding.UTF8.GetString(bundle.GetReference("#body-1").XmlSelection!.ToUtf8Bytes()).ShouldNotContain("UNTRUSTED_HEADER",Shouldly.Case.Sensitive);
         }
 
         // Tamper 3rd target (#body-1) -> late digest failure holds back entire bundle
         byte[] tamperedBody = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(signed).Replace("clinical-data", "TAMPERED", StringComparison.Ordinal));
-        XmlSecurityException bodyEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException bodyEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(tamperedBody, expected, secParent, _trustPolicy, verifyOpts));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, bodyEx.FailureKind);
+        bodyEx.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
         // Expecting only 2 targets when signature has 3 -> extra target fails closed
-        XmlSecurityException extraEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException extraEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(signed, [expected[0], expected[1]], secParent, _trustPolicy, verifyOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, extraEx.FailureKind);
+        extraEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
     }
 
-    [Fact]
+    [Test]
     public async Task StreamingPipe_SlowConsumerBackpressure_MutableDtoSinglePass_CancellationAndTruncatedEof()
     {
         // 1. Prove SerializeAndSignEnvelopedAsync serializes a mutable DTO EXACTLY ONCE (both source-gen and reflection)!
@@ -334,20 +336,20 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
         var genPipe = new Pipe();
         await XmlStreamingSignature.SerializeAndSignEnvelopedAsync(genDto, genPipe.Writer, XmlTargetSelector.WholeDocument, _credentials, StreamingPayloadXmlContext.Default);
         await genPipe.Writer.CompleteAsync();
-        Assert.Equal(1, genDto.ReadCount);
+        genDto.ReadCount.ShouldBe(1);
 
         using (VerifiedXmlSelection verGen = await XmlStreamingSignature.VerifyEnvelopedAsync(genPipe.Reader, XmlTargetSelector.WholeDocument, _trustPolicy))
         {
             string xml = Encoding.UTF8.GetString(verGen.ToUtf8Bytes());
-            Assert.Contains(">1</Sequence>", xml, StringComparison.Ordinal);
-            Assert.Contains("Zoë &amp; 李", xml, StringComparison.Ordinal);
+            xml.ShouldContain(">1</Sequence>",Shouldly.Case.Sensitive);
+            xml.ShouldContain("Zoë &amp; 李",Shouldly.Case.Sensitive);
         }
 
         var reflDto = new MutableCounterDto();
         var reflPipe = new Pipe();
         await XmlStreamingSignature.SerializeAndSignEnvelopedAsync(reflDto, reflPipe.Writer, XmlTargetSelector.WholeDocument, _credentials);
         await reflPipe.Writer.CompleteAsync();
-        Assert.Equal(1, reflDto.ReadCount);
+        reflDto.ReadCount.ShouldBe(1);
 
         // 2. Slow consumer backpressure test (pauseWriterThreshold=1024, payload=64 KiB)
         var sb = new StringBuilder(68 * 1024);
@@ -385,30 +387,30 @@ public sealed class StreamingAndMultiLayoutSignatureTests : IDisposable
         Pipe verifyPipe = CreateChunkedPipe(collected.ToArray(), chunkSize: 17); // splits UTF-8 multi-byte chars!
         using (VerifiedXmlSelection verified = await XmlStreamingSignature.VerifyEnvelopedAsync(verifyPipe.Reader, XmlTargetSelector.WholeDocument, _trustPolicy))
         {
-            Assert.Equal("Batch", verified.TargetName.Name);
+            verified.TargetName.Name.ShouldBe("Batch");
         }
 
         // 3. Cancellation stops cleanly
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await XmlStreamingSignature.VerifyEnvelopedAsync(new MemoryStream(largeXml), XmlTargetSelector.WholeDocument, _trustPolicy, cancellationToken: cts.Token));
 
         // 4. Truncated EOF fails closed and writes 0 bytes to non-seekable destination
         byte[] truncated = Encoding.UTF8.GetBytes("<Root><Child>unclosed");
         using var truncSrc = new ShortReadNonSeekableStream(truncated, 3);
         using var truncDst = new WriteOnlyNonSeekableStream();
-        XmlSecurityException eofEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException eofEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.SignEnvelopedAsync(truncSrc, truncDst, XmlTargetSelector.WholeDocument, _credentials));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, eofEx.FailureKind);
-        Assert.Empty(truncDst.ToArray());
+        eofEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        truncDst.ToArray().ShouldBeEmpty();
 
         // 5. Unbounded input rejected by MaxInputBytes on PipeReader
         Pipe oversizePipe = CreateChunkedPipe(largeXml, chunkSize: 4096);
         var smallLimits = new XmlVerificationOptions { Limits = new XmlSecurityLimits { MaxInputBytes = 4096 } };
-        XmlSecurityException limitEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException limitEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyEnvelopedAsync(oversizePipe.Reader, XmlTargetSelector.WholeDocument, _trustPolicy, smallLimits));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, limitEx.FailureKind);
+        limitEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
     }
 
     [EnvelopingSignXmlInteropFact]
@@ -454,7 +456,7 @@ sys.stdout.write("OK")
         string stdout = proc.StandardOutput.ReadToEnd();
         string stderr = proc.StandardError.ReadToEnd();
         proc.WaitForExit(30_000);
-        Assert.True(proc.ExitCode == 0 && string.Equals(stdout.Trim(), "OK", StringComparison.Ordinal), $"SignXML enveloping verify failed: {stderr}");
+        (proc.ExitCode == 0 && string.Equals(stdout.Trim(), "OK", StringComparison.Ordinal)).ShouldBeTrue($"SignXML enveloping verify failed: {stderr}");
     }
 
     [EnvelopingSignXmlInteropFact]
@@ -579,10 +581,10 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
         string stdout = proc.StandardOutput.ReadToEnd();
         string stderr = proc.StandardError.ReadToEnd();
         proc.WaitForExit(30_000);
-        Assert.True(proc.ExitCode == 0, $"SignXML bidirectional interop failed: {stderr}");
+        (proc.ExitCode == 0).ShouldBeTrue($"SignXML bidirectional interop failed: {stderr}");
 
         string[] lines = stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        Assert.Equal(2, lines.Length);
+        lines.Length.ShouldBe(2);
 
         byte[] pyEnvelopingSig = Convert.FromBase64String(lines[0]);
         byte[] pyDetachedSig = Convert.FromBase64String(lines[1]);
@@ -594,7 +596,7 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             XmlEnvelopingObjectKind.CanonicalizedXml,
             _trustPolicy))
         {
-            Assert.Contains("99.50", Encoding.UTF8.GetString(envBundle.GetReference("#object").XmlSelection!.ToUtf8Bytes()), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(envBundle.GetReference("#object").XmlSelection!.ToUtf8Bytes()).ShouldContain("99.50",Shouldly.Case.Sensitive);
         }
 
         // Consume Python-produced detached XML signature
@@ -603,12 +605,12 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             [XmlDetachedResource.FromXml("urn:example:py-det-1", detachedXml)],
             _trustPolicy))
         {
-            Assert.Single(detBundle.References);
-            Assert.Equal(XmlReferenceKind.DetachedXml, detBundle.GetReference("urn:example:py-det-1").Kind);
+            detBundle.References.ShouldHaveSingleItem();
+            detBundle.GetReference("urn:example:py-det-1").Kind.ShouldBe(XmlReferenceKind.DetachedXml);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ReviewHardening_UnqualifiedEnveloping_ProfileEnforcement_OverlapAndTruncatedPipe()
     {
         // 1. Unqualified XML containing XMLDSig local names (<Reference>, <KeyInfo>) preserves empty namespace ("")
@@ -618,8 +620,8 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             signedUnqual, "obj-inv", XmlEnvelopingObjectKind.CanonicalizedXml, _trustPolicy))
         {
             string verifiedText = Encoding.UTF8.GetString(verUnqual.GetReference("#obj-inv").XmlSelection!.ToUtf8Bytes());
-            Assert.Contains("xmlns=\"\"", verifiedText, StringComparison.Ordinal);
-            Assert.Contains("<Reference>INV-42</Reference>", verifiedText, StringComparison.Ordinal);
+            verifiedText.ShouldContain("xmlns=\"\"",Shouldly.Case.Sensitive);
+            verifiedText.ShouldContain("<Reference>INV-42</Reference>",Shouldly.Case.Sensitive);
         }
 
         // Unqualified DTO round-trips cleanly through SerializeAndSignEnvelopingXml (source-gen & reflection)
@@ -631,17 +633,17 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             using VerifiedXmlSignatureBundle verDto = await XmlStreamingSignature.VerifyEnvelopingAsync(
                 docBytes, objId, XmlEnvelopingObjectKind.CanonicalizedXml, _trustPolicy);
             string innerXml = Encoding.UTF8.GetString(verDto.GetReference("#" + objId).XmlSelection!.ToUtf8Bytes());
-            Assert.Contains("<Reference>INV-99</Reference>", innerXml, StringComparison.Ordinal);
+            innerXml.ShouldContain("<Reference>INV-99</Reference>",Shouldly.Case.Sensitive);
         }
 
         // 2. Signing enforces Profile.RequiredTransforms & Profile.IdAttributeRule (rejects Enveloped default profile on Enveloping/Base64)
-        XmlSecurityException badProfileXml = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException badProfileXml = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlStreamingSignature.SignEnvelopingXml(unqualifiedXml, "obj-bad", _credentials, new XmlSigningOptions { KeyName = "k1" }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, badProfileXml.FailureKind);
+        badProfileXml.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
-        XmlSecurityException badProfileB64 = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException badProfileB64 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlStreamingSignature.SignEnvelopingBase64("abc"u8, "obj-bad-b64", _credentials, new XmlSigningOptions { KeyName = "k1" }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, badProfileB64.FailureKind);
+        badProfileB64.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         var wsuEnvelopingBadRule = new XmlSignatureProfile(
             "bad-wsu-rule/v1",
@@ -654,22 +656,22 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             allowSameDocumentIdReference: true,
             allowMultipleReferences: false,
             allowDetachedReferences: false);
-        XmlSecurityException badIdRule = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException badIdRule = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlStreamingSignature.SignEnvelopingXml(unqualifiedXml, "obj-bad-rule", _credentials, new XmlSigningOptions { Profile = wsuEnvelopingBadRule }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, badIdRule.FailureKind);
+        badIdRule.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 3. SignMultiReferenceAsync rejects overlapping placement inside a signed target
         byte[] overlapDoc = Encoding.UTF8.GetBytes("<Root xmlns=\"urn:example:r\" Id=\"r1\"><Child>data</Child></Root>");
         var rootTarget = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Root", "urn:example:r"), XmlIdAttributeRule.Id);
-        XmlSecurityException overlapEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException overlapEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.SignMultiReferenceAsync(overlapDoc, [rootTarget], rootTarget, _credentials));
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, overlapEx.FailureKind);
+        overlapEx.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
 
         // 4. PipeWriter completed early by reader fails closed with IOException instead of silent truncation
         var earlyPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1024, resumeWriterThreshold: 512));
         await earlyPipe.Reader.CompleteAsync();
         byte[] largeXml = Encoding.UTF8.GetBytes("<Batch>" + new string('x', 40 * 1024) + "</Batch>");
-        await Assert.ThrowsAsync<IOException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(async () =>
             await XmlStreamingSignature.SignEnvelopedAsync(CreateChunkedPipe(largeXml, 4096).Reader, earlyPipe.Writer, XmlTargetSelector.WholeDocument, _credentials));
 
         // 5. Detached XML verification binds strictly to SignedInfo's empty PrefixList (not caller's signing-time prefixes)
@@ -681,7 +683,7 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             sigNoPrefixList,
             [XmlDetachedResource.FromXml("urn:example:nopfx", xmlWithUnusedNs, inclusiveNamespacePrefixes: ["ext"])],
             _trustPolicy);
-        Assert.Single(verNoPfx.References);
+        verNoPfx.References.ShouldHaveSingleItem();
     }
 
     private static Pipe CreateChunkedPipe(byte[] data, int chunkSize)
@@ -778,7 +780,7 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
         public byte[] ToArray() => _inner.ToArray();
     }
 
-    [Fact]
+    [Test]
     public async Task L02_EnvelopingLargeEscapedBase64Object_And_Over16CandidateCerts_VerifyCleanly()
     {
         // Large (> 4096 B) Base64 ds:Object with XML character reference escaping to exercise HashAndExtractBase64Object scratch path.
@@ -796,7 +798,7 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             objOpen = "<Object Id=\"obj-big\">";
             objStart = signedXml.IndexOf(objOpen, StringComparison.Ordinal);
         }
-        Assert.True(objStart >= 0, $"Could not find Object start tag in enveloping signature: {signedXml[..Math.Min(300, signedXml.Length)]}");
+        (objStart >= 0).ShouldBeTrue($"Could not find Object start tag in enveloping signature: {signedXml[..Math.Min(300, signedXml.Length)]}");
         int payloadStart = objStart + objOpen.Length;
         char firstChar = signedXml[payloadStart];
         string escapedXml = signedXml[..payloadStart] + $"&#{(int)firstChar};" + signedXml[(payloadStart + 1)..];
@@ -810,7 +812,7 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             kiCloseTag = "</KeyInfo>";
         }
         int kiEnd = kiStart >= 0 ? escapedXml.IndexOf(kiCloseTag, kiStart, StringComparison.Ordinal) : -1;
-        Assert.True(kiStart >= 0 && kiEnd > kiStart, "Expected KeyInfo element in enveloping signature to strip.");
+        (kiStart >= 0 && kiEnd > kiStart).ShouldBeTrue("Expected KeyInfo element in enveloping signature to strip.");
         escapedXml = escapedXml[..kiStart] + escapedXml[(kiEnd + kiCloseTag.Length)..];
         byte[] escapedBytes = Encoding.UTF8.GetBytes(escapedXml);
 
@@ -831,14 +833,14 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
             var manyCertPolicy = new PinnedCertificateTrustPolicy(extraCerts, requireDigitalSignatureKeyUsage: true);
 
             // Default MaxCandidateVerificationAttempts (16) fails closed before trying the 19th candidate cert.
-            XmlSecurityException capEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException capEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await XmlStreamingSignature.VerifyEnvelopingAsync(
                     escapedBytes,
                     "obj-big",
                     XmlEnvelopingObjectKind.Base64Binary,
                     manyCertPolicy));
-            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, capEx.FailureKind);
-            Assert.Equal("CXML_SEC_CANDIDATE_KEY_LIMIT", capEx.FailureCode);
+            capEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+            capEx.FailureCode.ShouldBe("CXML_SEC_CANDIDATE_KEY_LIMIT");
 
             // With raised MaxCandidateVerificationAttempts, VerifyEnvelopingAsync evaluates all 19 candidate certs through StackList.
             var expandedOptions = new XmlVerificationOptions
@@ -853,8 +855,8 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
                 manyCertPolicy,
                 expandedOptions);
             VerifiedXmlReference objRef = bundle.GetReference("#obj-big");
-            Assert.NotNull(objRef.BinarySelection);
-            Assert.Equal(binary, objRef.BinarySelection!.ToArray());
+            objRef.BinarySelection.ShouldNotBeNull();
+            objRef.BinarySelection!.ToArray().ShouldBe(binary);
         }
         finally
         {
@@ -865,13 +867,17 @@ sys.stdout.write(base64.b64encode(det_bytes).decode("ascii") + "\n")
         }
     }
 
-    private sealed class EnvelopingSignXmlInteropFactAttribute : FactAttribute
+    private sealed class EnvelopingSignXmlInteropFactAttribute : TestAttribute, IApplyToTest
     {
-        public EnvelopingSignXmlInteropFactAttribute()
+        public new void ApplyToTest(Test test)
         {
+            base.ApplyToTest(test);
             string? py = SignXmlInteropTests.TryProbeSignXmlPython(out bool explicitEnv);
             if (!explicitEnv && py is null)
-                Skip = "Python SignXML/lxml interop runtime not provisioned (set STX_SIGNXML_PYTHON to require).";
+            {
+                test.RunState = RunState.Ignored;
+                test.Properties.Set(PropertyNames.SkipReason, "Python SignXML/lxml interop runtime not provisioned (set STX_SIGNXML_PYTHON to require).");
+            }
         }
     }
 }

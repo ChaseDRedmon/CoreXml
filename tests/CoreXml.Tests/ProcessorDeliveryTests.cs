@@ -1,7 +1,8 @@
 using System.Text;
-using CoreXml;
-using Xunit;
-using static CoreXml.Tests.P3InternalDtdValidationTests;
+using static CoreXml.Tests.DtdVerdictAssertions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -21,10 +22,8 @@ public sealed class ProcessorDeliveryTests
         new("included", "p-data", "", 7, 15),
         new("last", "tail", "", 12, 1)
     ];
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Readers_deliver_DTD_instructions_once_in_scan_order_and_keep_document_PIs_as_events(bool asynchronous)
     {
         foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
@@ -37,7 +36,7 @@ public sealed class ProcessorDeliveryTests
             var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
             using var reader = Open(options, stream, text, bytes, events);
             Task<bool> Read() => asynchronous ? reader.ReadAsync() : Task.FromResult(reader.Read());
-            Assert.Null(reader.DtdMetadata);
+            reader.DtdMetadata.ShouldBeNull();
             XmlDtdMetadata? metadata = null;
             var instructions = new List<(string, string)>();
             while (await Read())
@@ -45,24 +44,24 @@ public sealed class ProcessorDeliveryTests
                 if (reader.NodeType == CoreXmlNodeType.ProcessingInstruction)
                     instructions.Add((reader.Name, reader.Value));
                 if (reader.NodeType != CoreXmlNodeType.DocumentType) continue;
-                Assert.Null(metadata);
-                Assert.Equal(Subset.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'), reader.Value);
+                metadata.ShouldBeNull();
+                reader.Value.ShouldBe(Subset.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'));
                 int reads = stream.Reads + text.Reads;
-                metadata = Assert.IsType<XmlDtdMetadata>(reader.DtdMetadata);
-                Assert.Equal(ExpectedInstructions, metadata.ProcessingInstructions);
-                Assert.Same(metadata, reader.DtdMetadata);
-                Assert.Equal(reads, stream.Reads + text.Reads);
-                Assert.Throws<NotSupportedException>(() => ((IList<XmlDtdProcessingInstruction>)metadata.ProcessingInstructions).Clear());
+                metadata = reader.DtdMetadata.ShouldBeOfType<XmlDtdMetadata>();
+                metadata.ProcessingInstructions.ShouldBe(ExpectedInstructions);
+                reader.DtdMetadata.ShouldBeSameAs(metadata);
+                (stream.Reads + text.Reads).ShouldBe(reads);
+                ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IList<XmlDtdProcessingInstruction>)metadata.ProcessingInstructions).Clear());
             }
-            Assert.Equal(new[] { ("before", "top"), ("inside", "data"), ("after", "end") }, instructions);
-            Assert.True(reader.EOF); Assert.Same(metadata, reader.DtdMetadata);
-            reader.Close(); Assert.Null(reader.DtdMetadata);
-            Assert.Equal(ExpectedInstructions, metadata!.ProcessingInstructions);
-            Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            instructions.ShouldBe(new[] { ("before", "top"), ("inside", "data"), ("after", "end") });
+            reader.EOF.ShouldBeTrue(); reader.DtdMetadata.ShouldBeSameAs(metadata);
+            reader.Close(); reader.DtdMetadata.ShouldBeNull();
+            metadata!.ProcessingInstructions.ShouldBe(ExpectedInstructions);
+            stream.Disposals.ShouldBe(0); text.Disposals.ShouldBe(0);
         }
     }
 
-    [Fact]
+    [Test]
     public void Validator_returns_the_same_actual_DTD_instructions_without_adding_reader_events()
     {
         foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
@@ -74,9 +73,9 @@ public sealed class ProcessorDeliveryTests
             var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
             var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
             AssertVerdict(result, null);
-            Assert.Equal(ExpectedInstructions, Assert.IsType<XmlDtdMetadata>(result.DtdMetadata).ProcessingInstructions);
-            Assert.True(result.IsEntityUseComplete); Assert.True(result.IsElementContentWhitespaceComplete);
-            Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            result.DtdMetadata.ShouldBeOfType<XmlDtdMetadata>().ProcessingInstructions.ShouldBe(ExpectedInstructions);
+            result.IsEntityUseComplete.ShouldBeTrue(); result.IsElementContentWhitespaceComplete.ShouldBeTrue();
+            stream.Disposals.ShouldBe(0); text.Disposals.ShouldBe(0);
         }
     }
 
@@ -88,10 +87,8 @@ public sealed class ProcessorDeliveryTests
         "tokens NMTOKENS #IMPLIED supplied CDATA 'A&#xD;B'>]>" +
         "<r literal='A\tB\r\nC\rD' escaped='A&#x9;B&#xA;C&#xD;D' expanded='A&word;B' tokens=' one\t two\r\n three '>" +
         "A\r\nB\rC&#xD;D&word;E<![CDATA[U\r\nV&#xD;]]><?note data\r\n&#xD;?><!-- comment\r&#xD; --></r>";
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Public_reader_normalizes_by_context_without_rescanning_reference_text(bool asynchronous)
     {
         foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
@@ -104,35 +101,31 @@ public sealed class ProcessorDeliveryTests
             var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
             using var reader = Open(options, stream, text, bytes, events);
             Task<bool> Read() => asynchronous ? reader.ReadAsync() : Task.FromResult(reader.Read());
-            Assert.True(await Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
-            Assert.Empty(Assert.IsType<XmlDtdMetadata>(reader.DtdMetadata).ProcessingInstructions);
-            Assert.True(await Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-            Assert.Equal(5, reader.AttributeCount);
-            Assert.Equal("A B C D", reader.GetAttribute("literal"));
-            Assert.Equal("A\tB\nC\rD", reader.GetAttribute("escaped"));
-            Assert.Equal("Aone twoB", reader.GetAttribute("expanded"));
-            Assert.Equal("one two three", reader.GetAttribute("tokens"));
-            Assert.True(reader.MoveToAttribute("supplied")); Assert.True(reader.IsDefault);
-            Assert.Equal("A\rB", reader.Value); Assert.True(reader.MoveToElement());
+            (await Read()).ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
+            reader.DtdMetadata.ShouldBeOfType<XmlDtdMetadata>().ProcessingInstructions.ShouldBeEmpty();
+            (await Read()).ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+            reader.AttributeCount.ShouldBe(5);
+            reader.GetAttribute("literal").ShouldBe("A B C D");
+            reader.GetAttribute("escaped").ShouldBe("A\tB\nC\rD");
+            reader.GetAttribute("expanded").ShouldBe("Aone twoB");
+            reader.GetAttribute("tokens").ShouldBe("one two three");
+            reader.MoveToAttribute("supplied").ShouldBeTrue(); reader.IsDefault.ShouldBeTrue();
+            reader.Value.ShouldBe("A\rB"); reader.MoveToElement().ShouldBeTrue();
             var actual = new List<(CoreXmlNodeType, string, string)>();
             while (await Read()) actual.Add((reader.NodeType, reader.Name, reader.Value));
-            Assert.Equal(new[]
+            actual.ShouldBe(new[]
             {
                 (CoreXmlNodeType.Text, "", "A\nB\nC\rDone\ttwoE"),
                 (CoreXmlNodeType.CDATA, "", "U\nV&#xD;"),
                 (CoreXmlNodeType.ProcessingInstruction, "note", "data\n&#xD;"),
                 (CoreXmlNodeType.Comment, "", " comment\n&#xD; "),
                 (CoreXmlNodeType.EndElement, "r", "")
-            }, actual);
-            Assert.True(reader.EOF); reader.Close(); Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            });
+            reader.EOF.ShouldBeTrue(); reader.Close(); stream.Disposals.ShouldBe(0); text.Disposals.ShouldBe(0);
         }
     }
-
-    // XML 1.0 Fourth/Fifth §§2.12, 3.3.2: supplied defaults participate in
-    // language scope; the empty value cancels inheritance, not attribute identity.
-    [Theory]
-    [InlineData(Xml10Edition.Fourth)]
-    [InlineData(Xml10Edition.Fifth)]
+    [TestCase(Xml10Edition.Fourth)]
+    [TestCase(Xml10Edition.Fifth)]
     public void Defaulted_empty_language_cancels_inheritance_and_restores_parent_scope(Xml10Edition edition)
     {
         const string document = "<!DOCTYPE r [<!ELEMENT r (c,c,after)>" +
@@ -163,42 +156,42 @@ public sealed class ProcessorDeliveryTests
             Advance(CoreXmlNodeType.Element, "after", 1, "en");
             NoLanguageAttribute();
             Advance(CoreXmlNodeType.EndElement, "r", 0, "en");
-            Assert.False(reader.Read());
-            Assert.True(reader.EOF);
-            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+            reader.Read().ShouldBeFalse();
+            reader.EOF.ShouldBeTrue();
+            reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
             reader.Close();
-            Assert.Equal(0, stream.Disposals);
-            Assert.Equal(0, text.Disposals);
+            stream.Disposals.ShouldBe(0);
+            text.Disposals.ShouldBe(0);
 
             void Advance(CoreXmlNodeType type, string name, int depth, string language)
             {
-                Assert.True(reader.Read());
-                Assert.Equal(type, reader.NodeType);
-                Assert.Equal(name, reader.Name);
-                Assert.Equal(depth, reader.Depth);
-                Assert.Equal(language, reader.XmlLang);
+                reader.Read().ShouldBeTrue();
+                reader.NodeType.ShouldBe(type);
+                reader.Name.ShouldBe(name);
+                reader.Depth.ShouldBe(depth);
+                reader.XmlLang.ShouldBe(language);
             }
 
             void LanguageAttribute(string value, bool isDefault)
             {
-                Assert.Equal(1, reader.AttributeCount);
-                Assert.Equal(value, reader.GetAttribute("xml:lang"));
-                Assert.Equal(value, reader.GetAttribute("lang", xmlNamespace));
-                Assert.True(reader.MoveToAttribute("xml:lang"));
-                Assert.Equal("lang", reader.LocalName);
-                Assert.Equal("xml", reader.Prefix);
-                Assert.Equal(xmlNamespace, reader.NamespaceURI);
-                Assert.Equal(value, reader.Value);
-                Assert.Equal(isDefault, reader.IsDefault);
-                Assert.True(reader.MoveToElement());
-                Assert.Equal(value, reader.XmlLang);
+                reader.AttributeCount.ShouldBe(1);
+                reader.GetAttribute("xml:lang").ShouldBe(value);
+                reader.GetAttribute("lang", xmlNamespace).ShouldBe(value);
+                reader.MoveToAttribute("xml:lang").ShouldBeTrue();
+                reader.LocalName.ShouldBe("lang");
+                reader.Prefix.ShouldBe("xml");
+                reader.NamespaceURI.ShouldBe(xmlNamespace);
+                reader.Value.ShouldBe(value);
+                reader.IsDefault.ShouldBe(isDefault);
+                reader.MoveToElement().ShouldBeTrue();
+                reader.XmlLang.ShouldBe(value);
             }
 
             void NoLanguageAttribute()
             {
-                Assert.Equal(0, reader.AttributeCount);
-                Assert.Null(reader.GetAttribute("xml:lang"));
-                Assert.Null(reader.GetAttribute("lang", xmlNamespace));
+                reader.AttributeCount.ShouldBe(0);
+                reader.GetAttribute("xml:lang").ShouldBeNull();
+                reader.GetAttribute("lang", xmlNamespace).ShouldBeNull();
             }
         }
     }

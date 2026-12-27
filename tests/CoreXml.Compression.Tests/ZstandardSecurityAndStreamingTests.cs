@@ -3,9 +3,10 @@ using System.Globalization;
 using System.IO.Compression;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml.Compression;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Compression.Tests;
 
@@ -13,7 +14,7 @@ public sealed class ZstandardSecurityAndStreamingTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
-    [Fact]
+    [Test]
     public async Task Decompression_bomb_fails_incrementally_without_exceeding_quota()
     {
         const int UncompressedSize = 8 * 1024 * 1024;
@@ -22,7 +23,7 @@ public sealed class ZstandardSecurityAndStreamingTests
         byte[] bombPayload = new byte[UncompressedSize];
         bombPayload.AsSpan().Fill((byte)'A');
         byte[] compressed = Compress(bombPayload);
-        Assert.True(compressed.Length < 4096, $"Expected high compression ratio, got {compressed.Length} bytes.");
+        (compressed.Length < 4096).ShouldBeTrue($"Expected high compression ratio, got {compressed.Length} bytes.");
 
         using var timeout = new CancellationTokenSource(Timeout);
         using var reader = new ZstandardPipeReader(
@@ -32,28 +33,26 @@ public sealed class ZstandardSecurityAndStreamingTests
 
         long observed = 0;
         int reads = 0;
-        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(async () =>
         {
             while (true)
             {
                 ReadResult result = await reader.ReadAsync(timeout.Token);
                 reads++;
                 observed += result.Buffer.Length;
-                Assert.True(observed <= Quota, $"Returned {observed} bytes, exceeding quota {Quota}.");
+                (observed <= Quota).ShouldBeTrue($"Returned {observed} bytes, exceeding quota {Quota}.");
                 reader.AdvanceTo(result.Buffer.End);
                 if (result.IsCompleted) break;
             }
         });
 
-        Assert.True(observed <= Quota);
-        Assert.True(reads <= 8, $"Expected bounded incremental reads, saw {reads}.");
-        Assert.Throws<InvalidOperationException>(() => reader.TryRead(out _));
+        (observed <= Quota).ShouldBeTrue();
+        (reads <= 8).ShouldBeTrue($"Expected bounded incremental reads, saw {reads}.");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => reader.TryRead(out _));
     }
-
-    [Theory]
-    [InlineData(20_000)]
-    [InlineData(32_768)]
-    [InlineData(40_961)]
+    [TestCase(20_000)]
+    [TestCase(32_768)]
+    [TestCase(40_961)]
     public async Task Single_frame_above_block_size_enforces_exact_quota_boundary(int payloadSize)
     {
         byte[] payload = RandomBytes(payloadSize, seed: payloadSize);
@@ -65,7 +64,7 @@ public sealed class ZstandardSecurityAndStreamingTests
             maxDecompressedBytes: payloadSize))
         {
             byte[] actual = await DrainAsync(exactReader);
-            Assert.Equal(payload, actual);
+            actual.ShouldBe(payload);
         }
 
         using (var shortReader = new ZstandardPipeReader(
@@ -75,22 +74,22 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             long observed = 0;
             using var timeout = new CancellationTokenSource(Timeout);
-            await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(async () =>
             {
                 while (true)
                 {
                     ReadResult result = await shortReader.ReadAsync(timeout.Token);
                     observed += result.Buffer.Length;
-                    Assert.True(observed <= payloadSize - 1);
+                    (observed <= payloadSize - 1).ShouldBeTrue();
                     shortReader.AdvanceTo(result.Buffer.End);
                     if (result.IsCompleted) break;
                 }
             });
-            Assert.True(observed <= payloadSize - 1);
+            (observed <= payloadSize - 1).ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Zero_and_negative_max_decompressed_bytes_boundaries_are_enforced()
     {
         byte[] emptyFrame = Compress([]);
@@ -101,7 +100,7 @@ public sealed class ZstandardSecurityAndStreamingTests
             leaveOpen: false,
             maxDecompressedBytes: 0))
         {
-            Assert.Empty(await DrainAsync(emptyReader));
+            (await DrainAsync(emptyReader)).ShouldBeEmpty();
         }
 
         using (var oneByteReader = new ZstandardPipeReader(
@@ -109,16 +108,16 @@ public sealed class ZstandardSecurityAndStreamingTests
             leaveOpen: false,
             maxDecompressedBytes: 0))
         {
-            await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(oneByteReader));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(oneByteReader));
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             new ZstandardPipeReader(PipeReader.Create(ReadOnlySequence<byte>.Empty), maxDecompressedBytes: -1));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             new ZstandardPipeReader(PipeReader.Create(ReadOnlySequence<byte>.Empty), maxDecompressedBytes: long.MinValue));
     }
 
-    [Fact]
+    [Test]
     public async Task MaxWindowLog2_rejects_frames_requiring_a_larger_window()
     {
         byte[] payload = RandomBytes(256 * 1024, seed: 77);
@@ -140,8 +139,8 @@ public sealed class ZstandardSecurityAndStreamingTests
             new ZstandardDecompressionOptions { MaxWindowLog2 = 10 },
             leaveOpen: false))
         {
-            await Assert.ThrowsAsync<IOException>(() => DrainAsync(strictReader));
-            Assert.Throws<InvalidOperationException>(() => strictReader.TryRead(out _));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => DrainAsync(strictReader));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => strictReader.TryRead(out _));
         }
 
         using (var permissiveReader = new ZstandardPipeReader(
@@ -149,7 +148,7 @@ public sealed class ZstandardSecurityAndStreamingTests
             new ZstandardDecompressionOptions { MaxWindowLog2 = 20 },
             leaveOpen: false))
         {
-            Assert.Equal(payload, await DrainAsync(permissiveReader));
+            (await DrainAsync(permissiveReader)).ShouldBe(payload);
         }
 
         // Default options = null bounds MaxWindowLog2 to 24 (16 MiB), rejecting frames declaring a 32 MiB (2^25) window.
@@ -171,7 +170,7 @@ public sealed class ZstandardSecurityAndStreamingTests
             options: null,
             leaveOpen: false))
         {
-            await Assert.ThrowsAsync<IOException>(() => DrainAsync(defaultReader));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => DrainAsync(defaultReader));
         }
 
         using (var explicit25Reader = new ZstandardPipeReader(
@@ -179,11 +178,11 @@ public sealed class ZstandardSecurityAndStreamingTests
             new ZstandardDecompressionOptions { MaxWindowLog2 = 25 },
             leaveOpen: false))
         {
-            Assert.Equal(payload, await DrainAsync(explicit25Reader));
+            (await DrainAsync(explicit25Reader)).ShouldBe(payload);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Truncated_corrupt_and_faulted_frames_block_reads_until_complete_and_reset()
     {
         byte[] firstPayload = RandomBytes(24_000, seed: 11);
@@ -226,25 +225,23 @@ public sealed class ZstandardSecurityAndStreamingTests
                 reader.Reset(PipeReader.Create(Split(malformedCases[i], 7)));
             }
 
-            await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(reader));
 
             // Faulted state must reject further reads and configuration until Complete + Reset.
-            Assert.Throws<InvalidOperationException>(() => reader.TryRead(out _));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().AsTask());
-            Assert.Throws<InvalidOperationException>(() => reader.SetPrefix("abc"u8.ToArray()));
-            Assert.Throws<InvalidOperationException>(() => reader.Reset(PipeReader.Create(new ReadOnlySequence<byte>(firstFrame))));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => reader.TryRead(out _));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => reader.ReadAsync().AsTask());
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => reader.SetPrefix("abc"u8.ToArray()));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => reader.Reset(PipeReader.Create(new ReadOnlySequence<byte>(firstFrame))));
         }
 
         // Clean recovery after Complete + Reset.
         reader.Complete();
         reader.Reset(PipeReader.Create(Split(firstFrame, 5)));
-        Assert.Equal(firstPayload, await DrainAsync(reader));
+        (await DrainAsync(reader)).ShouldBe(firstPayload);
         await reader.CompleteAsync();
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(7)]
+    [TestCase(1)]
+    [TestCase(7)]
     public async Task Live_async_pipe_chunking_crosses_headers_skippable_frames_and_block_boundaries(int chunkSize)
     {
         byte[] part1 = RandomBytes(40_000, seed: 31);
@@ -274,36 +271,36 @@ public sealed class ZstandardSecurityAndStreamingTests
         byte[] actual = await DrainAsync(reader);
         await producer.WaitAsync(timeout.Token);
         await reader.CompleteAsync();
-        Assert.Equal(expected, actual);
+        actual.ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task Reader_guards_disposal_pending_reads_invalid_advance_and_exception_propagation()
     {
-        Assert.Throws<ArgumentNullException>(() => new ZstandardPipeReader(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new ZstandardPipeReader(null!));
 
         // 1. Dispose / Complete / CompleteAsync while a ReadAsync is pending must throw InvalidOperationException.
         var pendingPipe = new Pipe();
         using var pendingReader = new ZstandardPipeReader(pendingPipe.Reader, leaveOpen: false);
         using var cts = new CancellationTokenSource();
         Task<ReadResult> pendingRead = pendingReader.ReadAsync(cts.Token).AsTask();
-        Assert.False(pendingRead.IsCompleted);
+        pendingRead.IsCompleted.ShouldBeFalse();
 
-        Assert.Throws<InvalidOperationException>(() => pendingReader.Dispose());
-        Assert.Throws<InvalidOperationException>(() => pendingReader.Complete());
-        Assert.Throws<InvalidOperationException>(() => pendingReader.CompleteAsync());
-        Assert.Throws<InvalidOperationException>(() => pendingReader.TryRead(out _));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => pendingReader.Dispose());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => pendingReader.Complete());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _ = pendingReader.CompleteAsync());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => pendingReader.TryRead(out _));
 
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pendingRead.WaitAsync(Timeout));
+        await Should.ThrowAsync<OperationCanceledException>(() => pendingRead.WaitAsync(Timeout));
         pendingReader.Dispose();
         pendingReader.Dispose(); // Idempotent.
 
         // 2. Post-Dispose operations throw ObjectDisposedException.
-        Assert.Throws<ObjectDisposedException>(() => pendingReader.TryRead(out _));
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => pendingReader.ReadAsync().AsTask());
-        Assert.Throws<ObjectDisposedException>(() => pendingReader.Reset(PipeReader.Create(ReadOnlySequence<byte>.Empty)));
-        Assert.Throws<ObjectDisposedException>(() => pendingReader.SetPrefix("x"u8.ToArray()));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => pendingReader.TryRead(out _));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(() => pendingReader.ReadAsync().AsTask());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => pendingReader.Reset(PipeReader.Create(ReadOnlySequence<byte>.Empty)));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => pendingReader.SetPrefix("x"u8.ToArray()));
         await pendingPipe.Writer.CompleteAsync();
 
         // 3. Invalid / reversed AdvanceTo throws.
@@ -311,18 +308,18 @@ public sealed class ZstandardSecurityAndStreamingTests
         using var advanceReader = new ZstandardPipeReader(
             PipeReader.Create(new ReadOnlySequence<byte>(sample)),
             leaveOpen: false);
-        Assert.Throws<InvalidOperationException>(() => advanceReader.AdvanceTo(default));
-        Assert.True(advanceReader.TryRead(out ReadResult read));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => advanceReader.AdvanceTo(default));
+        advanceReader.TryRead(out ReadResult read).ShouldBeTrue();
         SequencePosition pos2 = read.Buffer.GetPosition(2);
         SequencePosition pos6 = read.Buffer.GetPosition(6);
-        Assert.Throws<InvalidOperationException>(() => advanceReader.AdvanceTo(pos6, pos2));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => advanceReader.AdvanceTo(pos6, pos2));
 
         var foreign = new ReadOnlySequence<byte>(new byte[16]);
-        Assert.ThrowsAny<Exception>(() => advanceReader.AdvanceTo(foreign.GetPosition(4)));
+        Should.Throw<Exception>(() => advanceReader.AdvanceTo(foreign.GetPosition(4)));
 
         advanceReader.AdvanceTo(read.Buffer.End);
-        Assert.Throws<InvalidOperationException>(() => advanceReader.AdvanceTo(read.Buffer.End));
-        Assert.Throws<ArgumentNullException>(() => advanceReader.Reset(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => advanceReader.AdvanceTo(read.Buffer.End));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => advanceReader.Reset(null!));
         advanceReader.Complete();
 
         // 4. leaveOpen: false propagates Complete(exception) and CompleteAsync(exception) to underlying source.
@@ -332,8 +329,8 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             r.Complete(boomSync);
         }
-        Assert.True(spySync.Completed);
-        Assert.Same(boomSync, spySync.CompletedException);
+        spySync.Completed.ShouldBeTrue();
+        spySync.CompletedException.ShouldBeSameAs(boomSync);
 
         var spyAsync = new SpyPipeReader();
         var boomAsync = new IOException("async reader failure");
@@ -341,8 +338,8 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             await r.CompleteAsync(boomAsync);
         }
-        Assert.True(spyAsync.Completed);
-        Assert.Same(boomAsync, spyAsync.CompletedException);
+        spyAsync.Completed.ShouldBeTrue();
+        spyAsync.CompletedException.ShouldBeSameAs(boomAsync);
 
         // 5. leaveOpen: true does not complete the underlying source.
         var spyOpen = new SpyPipeReader();
@@ -350,22 +347,22 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             await r.CompleteAsync(boomAsync);
         }
-        Assert.False(spyOpen.Completed);
+        spyOpen.Completed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Writer_guards_ctor_disposal_source_length_overflow_and_exception_propagation()
     {
         var pipe = new Pipe();
-        Assert.Throws<ArgumentNullException>(() => new ZstandardPipeWriter(null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ZstandardPipeWriter(pipe.Writer, flushThreshold: 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ZstandardPipeWriter(pipe.Writer, flushThreshold: -16));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new ZstandardPipeWriter(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new ZstandardPipeWriter(pipe.Writer, flushThreshold: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new ZstandardPipeWriter(pipe.Writer, flushThreshold: -16));
 
         // SetSourceLength overflow throws InvalidDataException.
         using (var lengthWriter = new ZstandardPipeWriter(pipe.Writer, leaveOpen: true))
         {
             lengthWriter.SetSourceLength(4);
-            Assert.Throws<InvalidDataException>(() => lengthWriter.Write("12345"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => lengthWriter.Write("12345"u8));
             await lengthWriter.CompleteAsync();
         }
         await pipe.Writer.CompleteAsync();
@@ -376,14 +373,14 @@ public sealed class ZstandardSecurityAndStreamingTests
         var syncWriter = new ZstandardPipeWriter(syncPipe.Writer, leaveOpen: false);
         syncWriter.Dispose();
         syncWriter.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => syncWriter.GetMemory());
-        Assert.Throws<ObjectDisposedException>(() => syncWriter.GetSpan());
-        Assert.Throws<ObjectDisposedException>(() => syncWriter.Advance(0));
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => syncWriter.WriteAsync("a"u8.ToArray()).AsTask());
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => syncWriter.FlushAsync().AsTask());
-        Assert.Throws<ObjectDisposedException>(() => syncWriter.SetSourceLength(1));
-        Assert.Throws<ObjectDisposedException>(() => syncWriter.SetPrefix(default));
-        Assert.Throws<ObjectDisposedException>(() => syncWriter.Reset(syncPipe.Writer));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => syncWriter.GetMemory());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => syncWriter.GetSpan());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => syncWriter.Advance(0));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(() => syncWriter.WriteAsync("a"u8.ToArray()).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(() => syncWriter.FlushAsync().AsTask());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => syncWriter.SetSourceLength(1));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => syncWriter.SetPrefix(default));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => syncWriter.Reset(syncPipe.Writer));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => syncWriter.SerializeAsync(new DirectoryDocument(), DirectoryContext.Default));
         await syncPipe.Reader.CompleteAsync();
 
@@ -392,9 +389,9 @@ public sealed class ZstandardSecurityAndStreamingTests
         var asyncWriter = new ZstandardPipeWriter(asyncPipe.Writer, leaveOpen: false);
         await asyncWriter.DisposeAsync();
         await asyncWriter.DisposeAsync();
-        Assert.Throws<ObjectDisposedException>(() => asyncWriter.GetMemory());
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => asyncWriter.FlushAsync().AsTask());
-        Assert.Throws<ArgumentNullException>(() => asyncWriter.Reset(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => asyncWriter.GetMemory());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(() => asyncWriter.FlushAsync().AsTask());
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => asyncWriter.Reset(null!));
         await asyncPipe.Reader.CompleteAsync();
 
         // leaveOpen: false propagates exception on Complete and CompleteAsync; leaveOpen: true does not.
@@ -404,8 +401,8 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             w.Complete(exSync);
         }
-        var observedSync = await Assert.ThrowsAsync<InvalidOperationException>(() => destSync.Reader.ReadAsync().AsTask());
-        Assert.Same(exSync, observedSync);
+        var observedSync = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => destSync.Reader.ReadAsync().AsTask());
+        observedSync.ShouldBeSameAs(exSync);
         await destSync.Reader.CompleteAsync();
 
         var exAsync = new InvalidOperationException("writer async failure");
@@ -414,8 +411,8 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             await w.CompleteAsync(exAsync);
         }
-        var observedAsync = await Assert.ThrowsAsync<InvalidOperationException>(() => destAsync.Reader.ReadAsync().AsTask());
-        Assert.Same(exAsync, observedAsync);
+        var observedAsync = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => destAsync.Reader.ReadAsync().AsTask());
+        observedAsync.ShouldBeSameAs(exAsync);
         await destAsync.Reader.CompleteAsync();
 
         var spyOpen = new SpyPipeWriter();
@@ -423,17 +420,17 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             await w.CompleteAsync(exAsync);
         }
-        Assert.False(spyOpen.Completed);
+        spyOpen.Completed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Writer_serialize_failure_and_cancellation_abort_frame_cleanly()
     {
         // Null context guard.
         var nullCtxPipe = new Pipe();
         await using (var w = new ZstandardPipeWriter(nullCtxPipe.Writer, leaveOpen: false))
         {
-            await Assert.ThrowsAsync<ArgumentNullException>(() => w.SerializeAsync(new DirectoryDocument(), (XmlSerializerContext)null!));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentNullException>(() => w.SerializeAsync(new DirectoryDocument(), (XmlSerializerContext)null!));
         }
         await nullCtxPipe.Reader.CompleteAsync();
 
@@ -441,11 +438,11 @@ public sealed class ZstandardSecurityAndStreamingTests
         var reflectionPipe = new Pipe();
         await using (var w = new ZstandardPipeWriter(reflectionPipe.Writer, leaveOpen: false))
         {
-            var err = await Assert.ThrowsAsync<System.Reflection.TargetInvocationException>(() => w.SerializeAsync(new ThrowingModel()));
-            Assert.IsType<InvalidOperationException>(err.InnerException);
-            Assert.Contains("boom", err.InnerException.Message, StringComparison.Ordinal);
+            var err = await ShouldlyTestExtensions.ShouldThrowExactAsync<System.Reflection.TargetInvocationException>(() => w.SerializeAsync(new ThrowingModel()));
+            err.InnerException.ShouldBeOfType<InvalidOperationException>();
+            err.InnerException.Message.ShouldContain("boom",Case.Sensitive);
         }
-        await Assert.ThrowsAsync<System.Reflection.TargetInvocationException>(() => DrainAsync(reflectionPipe.Reader));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<System.Reflection.TargetInvocationException>(() => DrainAsync(reflectionPipe.Reader));
         await reflectionPipe.Reader.CompleteAsync();
 
         // Throwing property getter during source-generated context SerializeAsync.
@@ -453,9 +450,9 @@ public sealed class ZstandardSecurityAndStreamingTests
         await using (var w = new ZstandardPipeWriter(contextPipe.Writer, leaveOpen: false))
         {
             var err = await Assert.ThrowsAsync<InvalidOperationException>(() => w.SerializeAsync(new ThrowingModel(), ThrowingModelContext.Default));
-            Assert.Contains("boom", err.Message, StringComparison.Ordinal);
+            err.Message.ShouldContain("boom", Case.Sensitive);
         }
-        await Assert.ThrowsAsync<InvalidOperationException>(() => DrainAsync(contextPipe.Reader));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => DrainAsync(contextPipe.Reader));
         await contextPipe.Reader.CompleteAsync();
 
         // Pre-canceled SerializeAsync aborts frame cleanly.
@@ -464,14 +461,14 @@ public sealed class ZstandardSecurityAndStreamingTests
         cts.Cancel();
         await using (var w = new ZstandardPipeWriter(canceledPipe.Writer, leaveOpen: false))
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            await Should.ThrowAsync<OperationCanceledException>(() =>
                 w.SerializeAsync(new DirectoryDocument { Entries = ["a"] }, DirectoryContext.Default, cts.Token));
         }
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DrainAsync(canceledPipe.Reader));
+        await Should.ThrowAsync<OperationCanceledException>(() => DrainAsync(canceledPipe.Reader));
         await canceledPipe.Reader.CompleteAsync();
     }
 
-    [Fact]
+    [Test]
     public async Task Writer_handles_early_reader_close_mid_write_and_on_complete()
     {
         // 1. Mid-write (multi-chunk WriteAsync where destination signals IsCompleted on first flush).
@@ -479,10 +476,10 @@ public sealed class ZstandardSecurityAndStreamingTests
         await using (var w = new ZstandardPipeWriter(midWriteSpy, leaveOpen: false, flushThreshold: 64))
         {
             FlushResult result = await w.WriteAsync(RandomBytes(256, seed: 55));
-            Assert.True(result.IsCompleted);
-            Assert.True(midWriteSpy.Completed);
-            Assert.IsType<IOException>(midWriteSpy.CompletedException);
-            Assert.Throws<InvalidOperationException>(() => w.GetMemory());
+            result.IsCompleted.ShouldBeTrue();
+            midWriteSpy.Completed.ShouldBeTrue();
+            midWriteSpy.CompletedException.ShouldBeOfType<IOException>();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.GetMemory());
         }
 
         // 2. Single-chunk FlushAsync sees IsCompleted, then CompleteAsync throws IOException.
@@ -491,11 +488,11 @@ public sealed class ZstandardSecurityAndStreamingTests
         {
             w.Write("hello"u8);
             FlushResult flushed = await w.FlushAsync();
-            Assert.True(flushed.IsCompleted);
-            await Assert.ThrowsAsync<IOException>(() => w.CompleteAsync().AsTask());
+            flushed.IsCompleted.ShouldBeTrue();
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => w.CompleteAsync().AsTask());
         }
-        Assert.True(completeSpy.Completed);
-        Assert.IsType<IOException>(completeSpy.CompletedException);
+        completeSpy.Completed.ShouldBeTrue();
+        completeSpy.CompletedException.ShouldBeOfType<IOException>();
 
         // 3. Real Pipe where reader closes early before writer completes.
         var realPipe = new Pipe();
@@ -503,76 +500,74 @@ public sealed class ZstandardSecurityAndStreamingTests
         await using (var w = new ZstandardPipeWriter(realPipe.Writer, leaveOpen: false, flushThreshold: 64))
         {
             FlushResult result = await w.WriteAsync(RandomBytes(32, seed: 56));
-            Assert.True(result.IsCompleted);
-            await Assert.ThrowsAsync<IOException>(() => w.CompleteAsync().AsTask());
+            result.IsCompleted.ShouldBeTrue();
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => w.CompleteAsync().AsTask());
         }
     }
 
-    [Fact]
+    [Test]
     public void Dictionary_and_builder_boundaries_validate_arguments_and_disposal()
     {
         // ZstdXmlDictionary.ForHttp boundaries: < 8, == 8, == 4 MiB, > 4 MiB, trained magic.
-        Assert.Throws<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.ForHttp([]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.ForHttp(new byte[7]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.ForHttp([]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.ForHttp(new byte[7]));
 
         ZstdXmlDictionary exactMin = ZstdXmlDictionary.ForHttp("12345678"u8);
-        Assert.Equal(8, exactMin.Length);
-        Assert.Null(exactMin.Id);
-        Assert.NotNull(exactMin.AvailableDictionary);
+        exactMin.Length.ShouldBe(8);
+        exactMin.Id.ShouldBeNull();
+        exactMin.AvailableDictionary.ShouldNotBeNull();
 
         byte[] maxBytes = new byte[4 * 1024 * 1024];
         maxBytes.AsSpan().Fill((byte)'X');
         ZstdXmlDictionary exactMax = ZstdXmlDictionary.ForHttp(maxBytes);
-        Assert.Equal(4 * 1024 * 1024, exactMax.Length);
+        exactMax.Length.ShouldBe(4 * 1024 * 1024);
 
         byte[] overMax = new byte[(4 * 1024 * 1024) + 1];
-        Assert.Throws<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.ForHttp(overMax));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.ForHttp(overMax));
 
         byte[] trainedMagic = [0x37, 0xA4, 0x30, 0xEC, 1, 2, 3, 4];
-        Assert.Throws<ArgumentException>(() => ZstdXmlDictionary.ForHttp(trainedMagic));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ZstdXmlDictionary.ForHttp(trainedMagic));
 
         // ZstdXmlDictionary.Train invalid arguments.
         byte[] sampleBytes = "<Entry>sample</Entry>"u8.ToArray();
-        Assert.Throws<ArgumentNullException>(() => ZstdXmlDictionary.Train(null!, sampleBytes, [sampleBytes.Length]));
-        Assert.Throws<ArgumentException>(() => ZstdXmlDictionary.Train("", sampleBytes, [sampleBytes.Length]));
-        Assert.Throws<ArgumentException>(() => ZstdXmlDictionary.Train("   ", sampleBytes, [sampleBytes.Length]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [sampleBytes.Length], capacity: 32_767));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [sampleBytes.Length], capacity: 65_537));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [0, sampleBytes.Length]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [-1]));
-        Assert.Throws<ArgumentException>(() => ZstdXmlDictionary.Train("id", [], []));
-        Assert.Throws<ArgumentException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [sampleBytes.Length - 1]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ZstdXmlDictionary.Train(null!, sampleBytes, [sampleBytes.Length]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ZstdXmlDictionary.Train("", sampleBytes, [sampleBytes.Length]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ZstdXmlDictionary.Train("   ", sampleBytes, [sampleBytes.Length]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [sampleBytes.Length], capacity: 32_767));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [sampleBytes.Length], capacity: 65_537));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [0, sampleBytes.Length]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [-1]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ZstdXmlDictionary.Train("id", [], []));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ZstdXmlDictionary.Train("id", sampleBytes, [sampleBytes.Length - 1]));
 
         // ZstdXmlDirectoryBuilder header/footer/fragment/page/disposal boundaries.
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>([], "</D>"u8));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>("<D>"u8, []));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>(overMax, "</D>"u8));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>("<D>"u8, overMax));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>([], "</D>"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>("<D>"u8, []));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>(overMax, "</D>"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new ZstdXmlDirectoryBuilder<int>("<D>"u8, overMax));
 
         using var builder = new ZstdXmlDirectoryBuilder<int>("<D>"u8, "</D>"u8);
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.Add(1, []));
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.Add(1, overMax));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.Add(1, []));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.Add(1, overMax));
         // Failed Add must roll back the key so key 1 remains available.
         builder.Add(1, "<E>ok</E>"u8);
 
-        Assert.Throws<ArgumentException>(() => builder.AddPage(2, []));
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.AddPage(2, [ReadOnlyMemory<byte>.Empty]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.AddPage(2, [maxBytes, "<E/>"u8.ToArray()]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.SetEmptyDocument([]));
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.SetEmptyDocument(overMax));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => builder.AddPage(2, []));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.AddPage(2, [ReadOnlyMemory<byte>.Empty]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.AddPage(2, [maxBytes, "<E/>"u8.ToArray()]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.SetEmptyDocument([]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.SetEmptyDocument(overMax));
 
         using var store = builder.Build(1);
-        Assert.Equal(1, store.Count);
-        Assert.Throws<ObjectDisposedException>(() => builder.Build(2));
-        Assert.Throws<ObjectDisposedException>(() => builder.Add(2, "<E/>"u8));
+        store.Count.ShouldBe(1);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => builder.Build(2));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => builder.Add(2, "<E/>"u8));
         Assert.Throws<ObjectDisposedException>(() => builder.Add(2, new Entry { Value = "x" }, EntryContext.Default));
-        Assert.Throws<ObjectDisposedException>(() => builder.AddPage(2, ["<E/>"u8.ToArray()]));
-        Assert.Throws<ObjectDisposedException>(() => builder.SetEmptyDocument("<D/>"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => builder.AddPage(2, ["<E/>"u8.ToArray()]));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => builder.SetEmptyDocument("<D/>"u8));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Directory_store_handles_more_than_four_concurrent_decompressed_writers(bool useDictionary)
     {
         const int ConcurrentCount = 8; // Exceeds MaxIdle = 4 to exercise overflow decoder disposal.
@@ -616,19 +611,19 @@ public sealed class ZstandardSecurityAndStreamingTests
 
         byte[][] results = await Task.WhenAll(tasks).WaitAsync(timeout.Token);
         foreach (byte[] actual in results)
-            Assert.Equal(expected, actual);
+            actual.ShouldBe(expected);
 
         // Subsequent decode reuses the retained idle pool cleanly.
         var verifyWriter = new GatedMemoryPipeWriter(null);
         await store.WriteDecompressedAsync(verifyWriter, timeout.Token);
-        Assert.Equal(expected, verifyWriter.ToArray());
+        verifyWriter.ToArray().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task Concatenated_empty_frames_exceeding_cap_fail_deterministically()
     {
         byte[] emptyFrame = CompressWithoutChecksum([]);
-        Assert.Equal(9, emptyFrame.Length);
+        emptyFrame.Length.ShouldBe(9);
 
         byte[] thousandEmpty = new byte[emptyFrame.Length * 1_000];
         for (int i = 0; i < 1_000; i++)
@@ -655,13 +650,13 @@ public sealed class ZstandardSecurityAndStreamingTests
             }
         }, timeout.Token);
 
-        InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader));
-        Assert.Equal("Too many consecutive empty Zstandard frames.", ex.Message);
+        InvalidDataException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(reader));
+        ex.Message.ShouldBe("Too many consecutive empty Zstandard frames.");
         reader.Complete();
         await producer.WaitAsync(timeout.Token);
     }
 
-    [Fact]
+    [Test]
     public async Task Large_skippable_frame_exceeding_zero_output_cap_fails_with_bounded_reads()
     {
         const int skippablePayloadSize = 1024 * 1024;
@@ -671,17 +666,17 @@ public sealed class ZstandardSecurityAndStreamingTests
         var countingReader = new ChunkedCountingPipeReader(frame, chunkSize: 1024);
         using var reader = new ZstandardPipeReader(countingReader, leaveOpen: false, maxDecompressedBytes: 1024);
 
-        InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader));
-        Assert.Equal("Zero-output Zstandard input exceeded its byte limit.", ex.Message);
-        Assert.True(countingReader.BytesRead <= 8192, $"Expected bounded compressed consumption <= 8192, saw {countingReader.BytesRead}");
+        InvalidDataException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(reader));
+        ex.Message.ShouldBe("Zero-output Zstandard input exceeded its byte limit.");
+        (countingReader.BytesRead <= 8192).ShouldBeTrue($"Expected bounded compressed consumption <= 8192, saw {countingReader.BytesRead}");
     }
 
-    [Fact]
+    [Test]
     public async Task Alternating_valid_and_zero_output_frames_cannot_bypass_cap()
     {
         byte[] oneByteFrame = CompressWithoutChecksum([0x41]);
         byte[] emptyFrame = CompressWithoutChecksum([]);
-        Assert.Equal(9, emptyFrame.Length);
+        emptyFrame.Length.ShouldBe(9);
 
         // 1. Alternating 1-byte valid frames + 128 KiB skippable frames on 4-arg ctor (maxDecompressedBytes = 1 MiB)
         byte[] skippable128K = BuildSkippableFrame(128 * 1024);
@@ -696,8 +691,8 @@ public sealed class ZstandardSecurityAndStreamingTests
             leaveOpen: false,
             maxDecompressedBytes: 1024 * 1024))
         {
-            InvalidDataException ex1 = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader1));
-            Assert.Equal("Zero-output Zstandard input exceeded its byte limit.", ex1.Message);
+            InvalidDataException ex1 = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(reader1));
+            ex1.Message.ShouldBe("Zero-output Zstandard input exceeded its byte limit.");
         }
 
         // 2. Alternating 1-byte valid frames + 16 empty frames (resets consecutive counter, caught by cumulative zero-output cap)
@@ -713,17 +708,17 @@ public sealed class ZstandardSecurityAndStreamingTests
             leaveOpen: false,
             maxDecompressedBytes: 4096))
         {
-            InvalidDataException ex2 = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(reader2));
-            Assert.Equal("Zero-output Zstandard input exceeded its byte limit.", ex2.Message);
+            InvalidDataException ex2 = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(reader2));
+            ex2.Message.ShouldBe("Zero-output Zstandard input exceeded its byte limit.");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Explicit_maxCompressedBytes_overload_enforces_bounds_and_validates_arguments()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             new ZstandardPipeReader(PipeReader.Create(ReadOnlySequence<byte>.Empty), options: null, leaveOpen: true, maxDecompressedBytes: 1024, maxCompressedBytes: -1));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             new ZstandardPipeReader(PipeReader.Create(ReadOnlySequence<byte>.Empty), options: null, leaveOpen: true, maxDecompressedBytes: 1024, maxCompressedBytes: long.MinValue));
 
         byte[] payload = RandomBytes(8192, seed: 916);
@@ -736,7 +731,7 @@ public sealed class ZstandardSecurityAndStreamingTests
             maxDecompressedBytes: payload.Length,
             maxCompressedBytes: compressed.Length))
         {
-            Assert.Equal(payload, await DrainAsync(exactReader));
+            (await DrainAsync(exactReader)).ShouldBe(payload);
         }
 
         using (var tightReader = new ZstandardPipeReader(
@@ -746,12 +741,12 @@ public sealed class ZstandardSecurityAndStreamingTests
             maxDecompressedBytes: payload.Length,
             maxCompressedBytes: compressed.Length - 1))
         {
-            InvalidDataException ex = await Assert.ThrowsAsync<InvalidDataException>(() => DrainAsync(tightReader));
-            Assert.Equal("The compressed byte limit was exceeded.", ex.Message);
+            InvalidDataException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(tightReader));
+            ex.Message.ShouldBe("The compressed byte limit was exceeded.");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Reset_clears_empty_frame_compressed_and_zero_output_counters_cleanly()
     {
         byte[] emptyFrame = CompressWithoutChecksum([]);
@@ -764,7 +759,7 @@ public sealed class ZstandardSecurityAndStreamingTests
             ms.Write(emptyFrame);
         ms.Write(validFrame);
         byte[] wire = ms.ToArray();
-        Assert.True(wire.Length is > 150 and <= 300);
+        (wire.Length is > 150 and <= 300).ShouldBeTrue();
 
         using var reader = new ZstandardPipeReader(
             PipeReader.Create(new ReadOnlySequence<byte>(wire)),
@@ -773,16 +768,16 @@ public sealed class ZstandardSecurityAndStreamingTests
             maxDecompressedBytes: 4096,
             maxCompressedBytes: 300);
 
-        Assert.Equal(payload, await DrainAsync(reader));
+        (await DrainAsync(reader)).ShouldBe(payload);
         reader.Complete();
 
         // After Reset, another 16 empty frames + validFrame (total across both runs > 300 and > 16 empty frames) MUST succeed.
         reader.Reset(PipeReader.Create(new ReadOnlySequence<byte>(wire)));
-        Assert.Equal(payload, await DrainAsync(reader));
+        (await DrainAsync(reader)).ShouldBe(payload);
         reader.Complete();
     }
 
-    [Fact]
+    [Test]
     public async Task Positive_parity_empty_skippable_and_multi_megabyte_incompressible_small_chunks_succeed()
     {
         // 1. Single empty frame with maxDecompressedBytes: 0
@@ -792,7 +787,7 @@ public sealed class ZstandardSecurityAndStreamingTests
             leaveOpen: false,
             maxDecompressedBytes: 0))
         {
-            Assert.Empty(await DrainAsync(emptyReader));
+            (await DrainAsync(emptyReader)).ShouldBeEmpty();
         }
 
         // 2. Normal multi-frame stream with <= 16 small metadata skippable frames
@@ -813,19 +808,19 @@ public sealed class ZstandardSecurityAndStreamingTests
             leaveOpen: false,
             maxDecompressedBytes: 16 * 1024))
         {
-            Assert.Equal(expectedMulti, await DrainAsync(multiReader));
+            (await DrainAsync(multiReader)).ShouldBe(expectedMulti);
         }
 
         // 3. > 1 MiB incompressible stream fed in small 4 KiB chunks succeeds cleanly
         byte[] incompressible = RandomBytes((3 * 1024 * 1024) / 2, seed: 2026);
         byte[] compressedIncompressible = Compress(incompressible);
-        Assert.True(compressedIncompressible.Length >= incompressible.Length);
+        (compressedIncompressible.Length >= incompressible.Length).ShouldBeTrue();
 
         using var largeReader = new ZstandardPipeReader(
             PipeReader.Create(Split(compressedIncompressible, 4096)),
             leaveOpen: false,
             maxDecompressedBytes: 4 * 1024 * 1024);
-        Assert.Equal(incompressible, await DrainAsync(largeReader));
+        (await DrainAsync(largeReader)).ShouldBe(incompressible);
     }
 
     private static byte[] BuildSkippableFrame(int payloadSize)

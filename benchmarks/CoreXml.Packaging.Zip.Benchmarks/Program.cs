@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
-using CoreXml.Packaging.Zip;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;
 

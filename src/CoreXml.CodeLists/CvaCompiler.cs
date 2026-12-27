@@ -340,9 +340,9 @@ public static class CvaCompiler
         internal Func<string, CodeListTable?> Resolver { get; }
         internal string? Title { get; set; }
         internal CvaXPathVersion EffectiveXPathVersion { get; set; }
-        internal Dictionary<string, CvaValueList> ValueLists { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, CvaValueList> ValueLists { get; } = [with(StringComparer.Ordinal)];
         internal List<RawContext> RawContexts { get; } = [];
-        internal HashSet<string> ActiveIncludes { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> ActiveIncludes { get; } = [with(StringComparer.Ordinal)];
     }
 
     private static void ParseDocument(ReadOnlySpan<byte> utf8Cva, BuildState state, string? includeUri, int includeDepth)
@@ -553,10 +553,7 @@ public static class CvaCompiler
 
             try
             {
-                ReadOnlyMemory<byte>? included = _state.Options.IncludeResolver(uri);
-                if (included is null)
-                    throw new CodeListsException($"CVA <Include uri=\"{uri}\"/> could not be resolved.", CodeListsFailureKind.CompilationError);
-
+                ReadOnlyMemory<byte>? included = _state.Options.IncludeResolver(uri) ?? throw new CodeListsException($"CVA <Include uri=\"{uri}\"/> could not be resolved.", CodeListsFailureKind.CompilationError);
                 ParseDocument(included.Value.Span, _state, uri, _includeDepth + 1);
             }
             finally
@@ -637,10 +634,7 @@ public static class CvaCompiler
             if (_state.ValueLists.ContainsKey(id))
                 throw new CodeListsException($"Duplicate CVA <ValueList xml:id=\"{id}\"> declaration.", CodeListsFailureKind.CompilationError);
 
-            CodeListTable? table = _state.Resolver(uri);
-            if (table is null)
-                throw new CodeListsException($"Could not resolve genericode table for ValueList '{id}' (uri='{uri}').", CodeListsFailureKind.CompilationError);
-
+            CodeListTable? table = _state.Resolver(uri) ?? throw new CodeListsException($"Could not resolve genericode table for ValueList '{id}' (uri='{uri}').", CodeListsFailureKind.CompilationError);
             if (key is not null && !IsIndexedKeyColumn(table, key))
                 throw new CodeListsException($"ValueList '{id}' specifies key column '{key}' which is not an indexed <Key> column.", CodeListsFailureKind.CompilationError);
 

@@ -107,8 +107,8 @@ public sealed class DitavalFilter
 
     /// <summary>Gets an empty filter that includes all elements.</summary>
     public static DitavalFilter IncludeAll { get; } = new(
-        new Dictionary<string, Dictionary<string, DitavalAction>>(StringComparer.Ordinal),
-        new Dictionary<string, DitavalAction>(StringComparer.Ordinal),
+        [with(StringComparer.Ordinal)],
+        [with(StringComparer.Ordinal)],
         DitavalAction.Include,
         new HashSet<string>(s_defaultConditionalAttributes, StringComparer.Ordinal));
 
@@ -182,7 +182,7 @@ public sealed class DitavalFilter
                 else
                 {
                     ref Dictionary<string, DitavalAction>? byVal = ref CollectionsMarshal.GetValueRefOrAddDefault(specific, att, out _);
-                    byVal ??= new Dictionary<string, DitavalAction>(StringComparer.Ordinal);
+                    byVal ??= [with(StringComparer.Ordinal)];
                     if (!byVal.TryAdd(val, action))
                         throw new PublishingException(PublishingFailureKind.DuplicateDefinition, $"Duplicate DITAVAL <prop> rule for '{att}={val}'.");
                 }
@@ -459,11 +459,11 @@ public sealed class DitaMapResolver
             var rootScope = new KeyScope(parent: null, scopeName: FirstScopeToken(rootKeyscope));
 
             // Pass 1: collect key definitions with OASIS DITA parent-wins precedence and upward qualified propagation.
-            ctx.CollectKeysRecursive(root, normMapUri, rootScope, scopeDepth: 0, mapDepth: 0, activeMaps: new HashSet<string>(StringComparer.Ordinal) { normMapUri });
+            ctx.CollectKeysRecursive(root, normMapUri, rootScope, scopeDepth: 0, mapDepth: 0, activeMaps: [with(StringComparer.Ordinal), normMapUri]);
 
             // Pass 2: traverse topicrefs, apply DITAVAL filtering, load topics, and expand conref/conkeyref.
             var topics = new List<DitaResolvedTopic>();
-            ctx.TraverseMapRecursive(root, normMapUri, rootScope, mapDepth: 0, activeMaps: new HashSet<string>(StringComparer.Ordinal) { normMapUri }, topics);
+            ctx.TraverseMapRecursive(root, normMapUri, rootScope, mapDepth: 0, activeMaps: [with(StringComparer.Ordinal), normMapUri], topics);
 
             return new DitaResolvedMap(
                 mapTitle,
@@ -500,7 +500,7 @@ public sealed class DitaMapResolver
 
     private sealed class KeyScope
     {
-        private readonly Dictionary<string, DitaKeyDefinition> _localKeys = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DitaKeyDefinition> _localKeys = [with(StringComparer.Ordinal)];
         private Dictionary<(string DocUri, int ElementOrder), KeyScope>? _children;
 
         public KeyScope(KeyScope? parent, string? scopeName)
@@ -509,7 +509,7 @@ public sealed class DitaMapResolver
             ScopeName = scopeName;
             ScopePath = string.IsNullOrEmpty(scopeName)
                 ? (parent?.ScopePath ?? string.Empty)
-                : (string.IsNullOrEmpty(parent?.ScopePath) ? scopeName : $"{parent!.ScopePath}.{scopeName}");
+                : (string.IsNullOrEmpty(parent?.ScopePath) ? scopeName : $"{parent.ScopePath}.{scopeName}");
         }
 
         public KeyScope? Parent { get; }
@@ -518,7 +518,7 @@ public sealed class DitaMapResolver
 
         public KeyScope GetOrCreateChild(string docUri, int elementOrder, string? scopeName)
         {
-            _children ??= new Dictionary<(string, int), KeyScope>();
+            _children ??= [];
             var key = (docUri, elementOrder);
             if (_children.TryGetValue(key, out KeyScope? existing))
                 return existing;
@@ -590,7 +590,7 @@ public sealed class DitaMapResolver
     {
         private readonly Func<string, ReadOnlyMemory<byte>?> _provider;
         private readonly DitaMapOptions _options;
-        private readonly Dictionary<string, byte[]> _docByteCache = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, byte[]> _docByteCache = [with(StringComparer.Ordinal)];
         private int _totalKeys;
 
         public ResolutionContext(Func<string, ReadOnlyMemory<byte>?> provider, DitaMapOptions options)
@@ -607,10 +607,7 @@ public sealed class DitaMapResolver
             if (_docByteCache.TryGetValue(normalizedUri, out byte[]? cached))
                 return cached;
 
-            ReadOnlyMemory<byte>? raw = _provider(normalizedUri);
-            if (raw is null)
-                throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"Offline DITA resource '{normalizedUri}' was not found.", normalizedUri);
-
+            ReadOnlyMemory<byte>? raw = _provider(normalizedUri) ?? throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"Offline DITA resource '{normalizedUri}' was not found.", normalizedUri);
             if (raw.Value.Length > _options.MaxDocumentBytes)
                 throw new PublishingException(PublishingFailureKind.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"DITA resource '{normalizedUri}' exceeds MaxDocumentBytes ({_options.MaxDocumentBytes})."), normalizedUri);
 
@@ -1036,10 +1033,7 @@ public sealed class DitaMapResolver
                 using (targetDtd)
                 using (targetDoc)
                 {
-                    XmlElementView? resolved = FindConrefTarget(targetDoc.RootElement, fragment);
-                    if (resolved is null)
-                        throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"DITA conref target '{canonicalRefKey}' was not found.", currentUri);
-
+                    XmlElementView? resolved = FindConrefTarget(targetDoc.RootElement, fragment) ?? throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"DITA conref target '{canonicalRefKey}' was not found.", currentUri);
                     ExtractAndExpandContent(resolved.Value, targetUri, activeScope, depth, activeRefs, ref title, output);
                 }
             }

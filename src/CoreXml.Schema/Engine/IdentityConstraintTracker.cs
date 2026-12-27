@@ -69,7 +69,7 @@ internal sealed class IdentityConstraintTracker
     private readonly int _maxKeys;
     private readonly List<ConstraintScope> _scopes = [];
     private readonly List<XsdQName> _elementStack = [];
-    private readonly HashSet<string> _declaredIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _declaredIds = [with(StringComparer.Ordinal)];
     private readonly List<(string IdRef, string Path, long ByteOffset)> _pendingIdRefs = [];
     private int _totalTrackedKeys;
     private bool _limitExceeded;

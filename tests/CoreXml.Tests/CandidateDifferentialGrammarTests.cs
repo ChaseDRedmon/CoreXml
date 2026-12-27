@@ -1,8 +1,9 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -12,7 +13,7 @@ public sealed class CandidateDifferentialGrammarTests
     private const uint Seed = 0x71A49B23;
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    [Fact]
+    [Test]
     public void Seeded_grammar_matches_independent_events_on_original_bytes()
     {
         var coverage = new HashSet<string>(StringComparer.Ordinal);
@@ -23,7 +24,7 @@ public sealed class CandidateDifferentialGrammarTests
             var expected = new List<string>();
             Element(0, "", "", sample);
             byte[] bytes = Utf8.GetBytes(xml.ToString());
-            Assert.True(bytes.Length < 8192, "Generator exceeded its physical bound.");
+            (bytes.Length < 8192).ShouldBeTrue("Generator exceeded its physical bound.");
             foreach (int schedule in new[] { 0, 1 })
             {
                 string repro = $"seed=0x{Seed:X8}, sample={sample}, schedule={schedule}, xml={xml}";
@@ -34,8 +35,8 @@ public sealed class CandidateDifferentialGrammarTests
                     IgnoreWhitespace = false, IgnoreComments = false, IgnoreProcessingInstructions = false
                 });
                 using var candidateInput = new Chunks(bytes, schedule);
-                using var candidate = new StandardXmlReader(candidateInput, bufferSize: 7, historicalExperimentalSemantics: true);
-                using var decoded = new StandardXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+                using var candidate = new Utf16ConformanceXmlReader(candidateInput, bufferSize: 7, historicalExperimentalSemantics: true);
+                using var decoded = new Utf16ConformanceXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
                 Check(expected, native, repro + ", native");
                 Check(expected, candidate, repro + ", candidate-stream");
                 Check(expected, decoded, repro + ", candidate-decoded");
@@ -134,12 +135,12 @@ public sealed class CandidateDifferentialGrammarTests
                      "prefixed", "unprefixed", "empty", "paired", "entity-text", "markup", "whitespace",
                      "children-1", "children-2", "children-3", "scope-restoration", "double-quote", "single-quote",
                      "attribute-0", "attribute-1", "attribute-2", "attribute-3" })
-            Assert.True(coverage.Contains(branch), $"seed=0x{Seed:X8}: missing grammar branch {branch}");
+            coverage.Contains(branch).ShouldBeTrue($"seed=0x{Seed:X8}: missing grammar branch {branch}");
 
         uint Next() { state = unchecked(state * 1664525 + 1013904223); return state; }
     }
 
-    [Fact]
+    [Test]
     public void Independently_located_malformed_mutations_require_syntax_rejection()
     {
         // Each insertion/deletion has an independent grammar reason and explicit offset;
@@ -168,37 +169,36 @@ public sealed class CandidateDifferentialGrammarTests
                 using var nativeInput = new Chunks(bytes, schedule);
                 using var native = XmlReader.Create(nativeInput, new XmlReaderSettings
                     { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-                Assert.True(Xunit.Record.Exception(() => ReadEvents(native)) is XmlException, repro + ", native must reject");
+                (TestRecord.Exception(() => ReadEvents(native)) is XmlException).ShouldBeTrue(repro + ", native must reject");
                 using var input = new Chunks(bytes, schedule);
-                using var candidate = new StandardXmlReader(input, bufferSize: 7, historicalExperimentalSemantics: true);
-                using var decoded = new StandardXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+                using var candidate = new Utf16ConformanceXmlReader(input, bufferSize: 7, historicalExperimentalSemantics: true);
+                using var decoded = new Utf16ConformanceXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
                 foreach (CoreXmlReader reader in new CoreXmlReader[] { candidate, decoded })
                 {
-                    Exception? error = Xunit.Record.Exception(() => ReadEvents(reader));
-                    Assert.True(error is ParserFailure failure && failure.Code is
-                        ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset or ParserErrorCode.TruncatedToken,
-                        repro + $", route={(ReferenceEquals(reader, candidate) ? "stream" : "decoded")}, candidate error={error}");
+                    Exception? error = TestRecord.Exception(() => ReadEvents(reader));
+                    (error is ParserFailure failure && failure.Code is
+                        ParserErrorCode.MalformedDocument or ParserErrorCode.MalformedSubset or ParserErrorCode.TruncatedToken).ShouldBeTrue(                        repro + $", route={(ReferenceEquals(reader, candidate) ? "stream" : "decoded")}, candidate error={error}");
                 }
             }
         }
-        Assert.Equal(10, mutations.Select(x => x.Reason).Distinct(StringComparer.Ordinal).Count());
+        mutations.Select(x => x.Reason).Distinct(StringComparer.Ordinal).Count().ShouldBe(10);
     }
 
     private static void Check(List<string> expected, CoreXmlReader reader, string repro)
     {
         List<string>? actual = null;
-        Exception? error = Xunit.Record.Exception(() => actual = ReadEvents(reader));
-        Assert.True(error is null, repro + $", unexpected error={error}");
-        Assert.True(expected.SequenceEqual(actual!, StringComparer.Ordinal), repro + "\nexpected=" + string.Join("\n", expected) +
+        Exception? error = TestRecord.Exception(() => actual = ReadEvents(reader));
+        (error is null).ShouldBeTrue(repro + $", unexpected error={error}");
+        expected.SequenceEqual(actual!, StringComparer.Ordinal).ShouldBeTrue(repro + "\nexpected=" + string.Join("\n", expected) +
             "\nactual=" + string.Join("\n", actual!));
     }
 
     private static void Check(List<string> expected, XmlReader reader, string repro)
     {
         List<string>? actual = null;
-        Exception? error = Xunit.Record.Exception(() => actual = ReadEvents(reader));
-        Assert.True(error is null, repro + $", unexpected error={error}");
-        Assert.True(expected.SequenceEqual(actual!, StringComparer.Ordinal), repro + "\nexpected=" + string.Join("\n", expected) +
+        Exception? error = TestRecord.Exception(() => actual = ReadEvents(reader));
+        (error is null).ShouldBeTrue(repro + $", unexpected error={error}");
+        expected.SequenceEqual(actual!, StringComparer.Ordinal).ShouldBeTrue(repro + "\nexpected=" + string.Join("\n", expected) +
             "\nactual=" + string.Join("\n", actual!));
     }
 

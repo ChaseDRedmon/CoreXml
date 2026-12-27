@@ -3,8 +3,6 @@ using System.Globalization;
 using System.IO.Compression;
 using System.IO.Packaging;
 using System.Text;
-using CoreXml;
-using CoreXml.Packaging.Zip;
 using BclXml = System.Xml;
 using ClosedXML.Excel;
 using DocumentFormat.OpenXml;

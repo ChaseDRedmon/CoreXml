@@ -1,8 +1,9 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -31,7 +32,7 @@ public sealed class XmlKeyInfoMatcherTests
         return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pfx), password: null);
     }
 
-    [Fact]
+    [Test]
     public void ParseAndMatch_X509Certificate_MatchesThumbprintAndPublicKey_RejectsDifferentCert()
     {
         using X509Certificate2 certA = CreateRsaCertificate("HolderA");
@@ -46,13 +47,13 @@ public sealed class XmlKeyInfoMatcherTests
             """;
 
         XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(Encoding.UTF8.GetBytes(xml));
-        Assert.True(parsed.HasKeyMaterial);
-        Assert.Equal(certA.GetCertHashString(HashAlgorithmName.SHA256), parsed.CertificateThumbprintSha256);
+        parsed.HasKeyMaterial.ShouldBeTrue();
+        parsed.CertificateThumbprintSha256.ShouldBe(certA.GetCertHashString(HashAlgorithmName.SHA256));
 
-        Assert.True(XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.CertificateThumbprint));
-        Assert.True(XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.PublicKey));
-        Assert.False(XmlKeyInfoMatcher.MatchesCertificate(parsed, certB, XmlKeyInfoMatchMode.CertificateThumbprint));
-        Assert.False(XmlKeyInfoMatcher.MatchesCertificate(parsed, certB, XmlKeyInfoMatchMode.PublicKey));
+        XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.CertificateThumbprint).ShouldBeTrue();
+        XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.PublicKey).ShouldBeTrue();
+        XmlKeyInfoMatcher.MatchesCertificate(parsed, certB, XmlKeyInfoMatchMode.CertificateThumbprint).ShouldBeFalse();
+        XmlKeyInfoMatcher.MatchesCertificate(parsed, certB, XmlKeyInfoMatchMode.PublicKey).ShouldBeFalse();
 
         XmlVerifiedSigner signerA = new(
             certA.Subject,
@@ -62,11 +63,11 @@ public sealed class XmlKeyInfoMatcherTests
             keyId: null,
             certA.PublicKey.ExportSubjectPublicKeyInfo(),
             ReadOnlyMemory<byte>.Empty);
-        Assert.True(XmlKeyInfoMatcher.MatchesSigner(parsed, signerA, XmlKeyInfoMatchMode.CertificateThumbprint));
-        Assert.True(XmlKeyInfoMatcher.MatchesSigner(parsed, signerA, XmlKeyInfoMatchMode.PublicKey));
+        XmlKeyInfoMatcher.MatchesSigner(parsed, signerA, XmlKeyInfoMatchMode.CertificateThumbprint).ShouldBeTrue();
+        XmlKeyInfoMatcher.MatchesSigner(parsed, signerA, XmlKeyInfoMatchMode.PublicKey).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ParseAndMatch_X509Ski_MatchesPublicKeyModeOnly()
     {
         using X509Certificate2 certA = CreateRsaCertificate("SkiHolderA", includeSki: true);
@@ -82,13 +83,13 @@ public sealed class XmlKeyInfoMatcherTests
             """;
 
         XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(Encoding.UTF8.GetBytes(xml));
-        Assert.True(parsed.HasKeyMaterial);
-        Assert.True(XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.PublicKey));
-        Assert.False(XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.CertificateThumbprint));
-        Assert.False(XmlKeyInfoMatcher.MatchesCertificate(parsed, certB, XmlKeyInfoMatchMode.PublicKey));
+        parsed.HasKeyMaterial.ShouldBeTrue();
+        XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.PublicKey).ShouldBeTrue();
+        XmlKeyInfoMatcher.MatchesCertificate(parsed, certA, XmlKeyInfoMatchMode.CertificateThumbprint).ShouldBeFalse();
+        XmlKeyInfoMatcher.MatchesCertificate(parsed, certB, XmlKeyInfoMatchMode.PublicKey).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ParseAndMatch_RsaKeyValue_And_EcKeyValue_MatchPublicKey()
     {
         using X509Certificate2 rsaCert = CreateRsaCertificate("RsaHolder");
@@ -107,8 +108,8 @@ public sealed class XmlKeyInfoMatcherTests
             """;
 
         XmlParsedKeyInfo parsedRsa = XmlKeyInfoMatcher.ParseKeyInfo(Encoding.UTF8.GetBytes(rsaXml));
-        Assert.True(XmlKeyInfoMatcher.MatchesCertificate(parsedRsa, rsaCert, XmlKeyInfoMatchMode.PublicKey));
-        Assert.False(XmlKeyInfoMatcher.MatchesCertificate(parsedRsa, rsaCert, XmlKeyInfoMatchMode.CertificateThumbprint));
+        XmlKeyInfoMatcher.MatchesCertificate(parsedRsa, rsaCert, XmlKeyInfoMatchMode.PublicKey).ShouldBeTrue();
+        XmlKeyInfoMatcher.MatchesCertificate(parsedRsa, rsaCert, XmlKeyInfoMatchMode.CertificateThumbprint).ShouldBeFalse();
 
         using X509Certificate2 ecCert = CreateEcCertificate("EcHolder", ECCurve.NamedCurves.nistP256);
         using ECDsa ecPub = ecCert.GetECDsaPublicKey()!;
@@ -130,11 +131,11 @@ public sealed class XmlKeyInfoMatcherTests
             """;
 
         XmlParsedKeyInfo parsedEc = XmlKeyInfoMatcher.ParseKeyInfo(Encoding.UTF8.GetBytes(ecXml));
-        Assert.True(XmlKeyInfoMatcher.MatchesCertificate(parsedEc, ecCert, XmlKeyInfoMatchMode.PublicKey));
-        Assert.False(XmlKeyInfoMatcher.MatchesCertificate(parsedEc, rsaCert, XmlKeyInfoMatchMode.PublicKey));
+        XmlKeyInfoMatcher.MatchesCertificate(parsedEc, ecCert, XmlKeyInfoMatchMode.PublicKey).ShouldBeTrue();
+        XmlKeyInfoMatcher.MatchesCertificate(parsedEc, rsaCert, XmlKeyInfoMatchMode.PublicKey).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ParseKeyInfo_RejectsRetrievalMethod_And_ConflictingKeys()
     {
         string retrievalXml = """
@@ -143,9 +144,9 @@ public sealed class XmlKeyInfoMatcherTests
             </ds:KeyInfo>
             """;
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlKeyInfoMatcher.ParseKeyInfo(Encoding.UTF8.GetBytes(retrievalXml)));
-        Assert.Equal("CXML_SEC_EXTERNAL_KEY_REF", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_SEC_EXTERNAL_KEY_REF");
 
         using X509Certificate2 certA = CreateRsaCertificate("ConflictA");
         using X509Certificate2 certB = CreateRsaCertificate("ConflictB");
@@ -166,12 +167,12 @@ public sealed class XmlKeyInfoMatcherTests
             </ds:KeyInfo>
             """;
 
-        XmlSecurityException conflictEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException conflictEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlKeyInfoMatcher.ParseKeyInfo(Encoding.UTF8.GetBytes(conflictingXml)));
-        Assert.Equal("CXML_KEYINFO_CONFLICTING_KEYS", conflictEx.FailureCode);
+        conflictEx.FailureCode.ShouldBe("CXML_KEYINFO_CONFLICTING_KEYS");
     }
 
-    [Fact]
+    [Test]
     public void PreflightAndVerify_HolderOfKeySubjectKeyInfo_DoesNotShadowSignatureKeyInfo()
     {
         // Regression test: <saml:SubjectConfirmationData>/<ds:KeyInfo> appears BEFORE <ds:Signature>/<ds:KeyInfo>.
@@ -212,7 +213,7 @@ public sealed class XmlKeyInfoMatcherTests
             selector,
             XmlSignatureProfile.Saml2EnvelopedRsaSha256V1);
 
-        Assert.True(CryptographicOperations.FixedTimeEquals(preflight.UntrustedSignerHint.RawCertificateDer.Span, idpCert.RawData));
+        CryptographicOperations.FixedTimeEquals(preflight.UntrustedSignerHint.RawCertificateDer.Span, idpCert.RawData).ShouldBeTrue();
 
         var trustPolicy = new PinnedCertificateTrustPolicy([idpCert], enforceValidityWindow: false);
         using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(
@@ -221,9 +222,9 @@ public sealed class XmlKeyInfoMatcherTests
             trustPolicy,
             new XmlVerificationOptions { Profile = XmlSignatureProfile.Saml2EnvelopedRsaSha256V1 });
 
-        Assert.Equal(idpCert.GetCertHashString(HashAlgorithmName.SHA256), verified.Signer.ThumbprintSha256);
-        Assert.True(CryptographicOperations.FixedTimeEquals(
+        verified.Signer.ThumbprintSha256.ShouldBe(idpCert.GetCertHashString(HashAlgorithmName.SHA256));
+        CryptographicOperations.FixedTimeEquals(
             verified.Signer.SubjectPublicKeyInfo.Span,
-            idpCert.PublicKey.ExportSubjectPublicKeyInfo()));
+            idpCert.PublicKey.ExportSubjectPublicKeyInfo()).ShouldBeTrue();
     }
 }

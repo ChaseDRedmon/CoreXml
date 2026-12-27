@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Globalization;
 using System.Text;
 
 namespace CoreXml.As4;
@@ -123,7 +122,7 @@ internal static class As4SoapEnvelopeReader
             _nsResolver = nsResolver;
             _startTag = startTag;
             _elemStack = [];
-            _seenWsuIds = new Dictionary<string, bool>(StringComparer.Ordinal);
+            _seenWsuIds = [with(StringComparer.Ordinal)];
             _sigRefs = [];
             _headerDepth = _bodyDepth = _securityDepth = _messagingDepth = -1;
             _timestampDepth = _signatureDepth = _signedInfoDepth = _referenceDepth = -1;
@@ -171,9 +170,9 @@ internal static class As4SoapEnvelopeReader
 
                 return new As4SoapEnvelopeInfo
                 {
-                    MessagingElementUtf8 = _xml.Slice(_messagingStart, _messagingEnd - _messagingStart).ToArray(),
+                    MessagingElementUtf8 = _xml[_messagingStart.._messagingEnd].ToArray(),
                     MessagingWsuId = _messagingWsuId,
-                    BodyElementUtf8 = _xml.Slice(_bodyStart, _bodyEnd - _bodyStart).ToArray(),
+                    BodyElementUtf8 = _xml[_bodyStart.._bodyEnd].ToArray(),
                     BodyWsuId = _bodyWsuId,
                     HasSecurityHeader = _securityCount > 0,
                     HasSignature = _signatureCount > 0,

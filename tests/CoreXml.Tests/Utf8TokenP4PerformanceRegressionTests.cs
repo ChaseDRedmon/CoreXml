@@ -1,17 +1,15 @@
-using System;
 using System.Buffers;
-using System.Linq;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class Utf8TokenP4PerformanceRegressionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Utf8XmlWriter_handles_large_strings_surrogate_chunk_boundaries_and_split_cdata_end(bool namespaceMode)
     {
         // Exceeds MaxEscapeChunkChars (1024) and MaxOpScratchChars (8192) with surrogate pairs straddling chunk boundary.
@@ -30,11 +28,11 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
 
         byte[] written = sink.WrittenSpan.ToArray();
         var tokens = PullTokenTestHelper.ReadAll(written, resolveNamespaces: namespaceMode, maxNameLength: 16384);
-        Assert.Equal(4, tokens.Length);
-        Assert.Equal(bigName, tokens[0].Name);
-        Assert.Equal(attrVal, tokens[1].Value);
-        Assert.Equal(textVal, tokens[2].Value);
-        Assert.Equal(bigName, tokens[3].Name);
+        tokens.Length.ShouldBe(4);
+        tokens[0].Name.ShouldBe(bigName);
+        tokens[1].Value.ShouldBe(attrVal);
+        tokens[2].Value.ShouldBe(textVal);
+        tokens[3].Name.ShouldBe(bigName);
 
         // Split ]]> across Write(ASCII) and Write(non-ASCII + ]]) before ElementContentFragment(">")
         foreach (string prefix in new[] { "a]]", "Ω]]" })
@@ -43,40 +41,40 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
             var rawWriter = new Utf8XmlWriter(rawSink, 8, 64, 8, 4096, namespaceMode: true, lexicalMode: true);
             rawWriter.StartElement("r");
             rawWriter.Text(prefix);
-            Assert.ThrowsAny<XmlProcessingException>(() => rawWriter.ElementContentFragment(">"));
+            Should.Throw<XmlProcessingException>(() => rawWriter.ElementContentFragment(">"));
         }
     }
 
-    [Fact]
+    [Test]
     public void Xml10Edition_Fourth_and_Fifth_parity_preserved_in_reader_and_writer()
     {
         // Fourth Edition BMP valid name char U+00E9 accepted in both; Fifth-only U+0132 & astral U+10000 rejected in Fourth, accepted in Fifth.
         foreach (string fifthOnly in new[] { "\u0132", "\U00010000" })
         {
             byte[] xml = Encoding.UTF8.GetBytes($"<{fifthOnly}/>");
-            Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(xml, Xml10Edition.Fourth));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadAll(xml, Xml10Edition.Fourth));
 
             var tokens = PullTokenTestHelper.ReadAll(xml, Xml10Edition.Fifth);
-            Assert.Equal(2, tokens.Length);
-            Assert.Equal(fifthOnly, tokens[0].Name);
+            tokens.Length.ShouldBe(2);
+            tokens[0].Name.ShouldBe(fifthOnly);
 
             var w4 = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), Xml10Edition.Fourth, 8, 64, 8, 4096);
-            Assert.Throws<ArgumentException>(() => w4.StartElement(fifthOnly));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w4.StartElement(fifthOnly));
 
             var w5Sink = new ArrayBufferWriter<byte>();
             var w5 = new Utf8XmlWriter(w5Sink, Xml10Edition.Fifth, 8, 64, 8, 4096);
             w5.StartElement(fifthOnly);
             w5.EndElement();
             w5.Complete();
-            Assert.Equal(xml, w5Sink.WrittenSpan.ToArray());
+            w5Sink.WrittenSpan.ToArray().ShouldBe(xml);
         }
 
         // Valid Fourth Edition non-ASCII name U+00E9 works in both
         byte[] valid4 = Encoding.UTF8.GetBytes("<é a='1'/>");
-        Assert.Equal("é", PullTokenTestHelper.ReadAll(valid4, Xml10Edition.Fourth)[0].Name);
+        PullTokenTestHelper.ReadAll(valid4, Xml10Edition.Fourth)[0].Name.ShouldBe("é");
     }
 
-    [Fact]
+    [Test]
     public void Xml10Edition_edge_scalars_and_control_chars_match_spec_in_reader_and_writer()
     {
         var cases = new (int scalar, bool start4, bool char4, bool start5, bool char5)[]
@@ -101,20 +99,20 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
                 bool expectChar = fourth ? c4 : c5;
 
                 byte[] xmlStart = Encoding.UTF8.GetBytes($"<{ch}/>");
-                if (expectStart) Assert.Equal(ch, PullTokenTestHelper.ReadAll(xmlStart, ed)[0].Name);
-                else Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(xmlStart, ed));
+                if (expectStart) PullTokenTestHelper.ReadAll(xmlStart, ed)[0].Name.ShouldBe(ch);
+                else ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadAll(xmlStart, ed));
 
                 var wStart = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), ed, 8, 64, 8, 4096);
                 if (expectStart) { wStart.StartElement(ch); wStart.EndElement(); wStart.Complete(); }
-                else Assert.Throws<ArgumentException>(() => wStart.StartElement(ch));
+                else ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => wStart.StartElement(ch));
 
                 byte[] xmlChar = Encoding.UTF8.GetBytes($"<a{ch}b/>");
-                if (expectChar) Assert.Equal("a" + ch + "b", PullTokenTestHelper.ReadAll(xmlChar, ed)[0].Name);
-                else Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(xmlChar, ed));
+                if (expectChar) PullTokenTestHelper.ReadAll(xmlChar, ed)[0].Name.ShouldBe("a" + ch + "b");
+                else ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadAll(xmlChar, ed));
 
                 var wChar = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), ed, 8, 64, 8, 4096);
                 if (expectChar) { wChar.StartElement("a" + ch + "b"); wChar.EndElement(); wChar.Complete(); }
-                else Assert.Throws<ArgumentException>(() => wChar.StartElement("a" + ch + "b"));
+                else ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => wChar.StartElement("a" + ch + "b"));
             }
         }
 
@@ -123,17 +121,17 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
             bool allowed = ctrl is 9 or 10 or 13;
             string s = "a" + (char)ctrl + "b";
             byte[] textXml = Encoding.UTF8.GetBytes("<r>" + s + "</r>");
-            if (allowed) Assert.Equal(3, PullTokenTestHelper.ReadAll(textXml).Length);
-            else Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(textXml));
+            if (allowed) PullTokenTestHelper.ReadAll(textXml).Length.ShouldBe(3);
+            else ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadAll(textXml));
 
             var w = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), 8, 64, 8, 4096);
             w.StartElement("r");
             if (allowed) { w.Text(s); w.EndElement(); w.Complete(); }
-            else Assert.Throws<ArgumentException>(() => w.Text(s));
+            else ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.Text(s));
         }
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_fast_paths_layout_empty_close_opScratch_bracketSuffix_and_Utf8_bounds()
     {
         // _spaceBeforeEmptyClose + _flatChildLayout in both namespaceMode false and true
@@ -155,7 +153,7 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
 
             string nl = layout[0] == '\r' ? "\r\n" : "\n";
             string expected = $"<root>{layout}<child />{layout}<child2 a=\"1\">x</child2>{nl}</root>";
-            Assert.Equal(expected, Encoding.UTF8.GetString(sink.WrittenSpan));
+            Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe(expected);
         }
 
         // Exact _opScratch boundaries (8192 vs 8193) and surrogate at 1023/1024 in Attribute
@@ -176,7 +174,7 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
             wNs.EndElement();
             wNs.Complete();
 
-            Assert.Equal(sNoNs.WrittenSpan.ToArray(), sNs.WrittenSpan.ToArray());
+            sNs.WrittenSpan.ToArray().ShouldBe(sNoNs.WrittenSpan.ToArray());
         }
 
         // _bracketSuffix across 1024-char chunk, surrogate, non-ASCII, and escaped '>' transitions
@@ -191,7 +189,7 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
             var w = new Utf8XmlWriter(sink, 8, 64, 8, 100000, namespaceMode: true, lexicalMode: true);
             w.StartElement("r");
             w.Text(s);
-            Assert.ThrowsAny<XmlProcessingException>(() => w.ElementContentFragment(">"));
+            Should.Throw<XmlProcessingException>(() => w.ElementContentFragment(">"));
         }
 
         // #426 internal allowCarriageReturn in Comment/CDATA/PI + reader roundtrip
@@ -204,9 +202,9 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
         lexWriter.EndElement();
         lexWriter.Complete();
         var lexTokens = PullTokenTestHelper.ReadAll(lexSink.WrittenSpan, resolveNamespaces: false);
-        Assert.Equal("c1\nc2\nc3", lexTokens[0].Value);
-        Assert.Equal("d1\nd2\nd3", lexTokens[2].Value);
-        Assert.Equal("data\nmore\nline", lexTokens[3].Value);
+        lexTokens[0].Value.ShouldBe("c1\nc2\nc3");
+        lexTokens[2].Value.ShouldBe("d1\nd2\nd3");
+        lexTokens[3].Value.ShouldBe("data\nmore\nline");
 
         // #428 TextUtf8 / AttributeUtf8 multi-byte UTF-8 straddling 1024-byte stackalloc chunk
         byte[] utf8 = Encoding.UTF8.GetBytes(new string('a', 1023) + "\U0001F600" + "&" + new string('\u00e9', 600));
@@ -219,23 +217,23 @@ public sealed class Utf8TokenP4PerformanceRegressionTests
         utf8Writer.Complete();
         var utf8Tokens = PullTokenTestHelper.ReadAll(utf8Sink.WrittenSpan, resolveNamespaces: false);
         string expectedUtf8 = Encoding.UTF8.GetString(utf8);
-        Assert.Equal(expectedUtf8, utf8Tokens[1].Value);
-        Assert.Equal(expectedUtf8, utf8Tokens[2].Value);
+        utf8Tokens[1].Value.ShouldBe(expectedUtf8);
+        utf8Tokens[2].Value.ShouldBe(expectedUtf8);
     }
 
-    [Fact]
+    [Test]
     public void ScanReference_resets_pending_CR_skipLf_state()
     {
         // W3C XML 1.0 §2.11: CR not followed by LF normalizes to LF, and must NOT eat a later LF after a reference.
         byte[] contentXml = Encoding.UTF8.GetBytes("<r>\r&amp;\n</r>");
         var contentTokens = PullTokenTestHelper.ReadAll(contentXml, resolveNamespaces: false);
-        Assert.Equal("\n&\n", contentTokens.Single(t => t.Kind == PullTokenKind.Text).Value);
+        contentTokens.Single(t => t.Kind == PullTokenKind.Text).Value.ShouldBe("\n&\n");
 
         byte[] attrXml = Encoding.UTF8.GetBytes("<r a=\"\r&amp;\n\"/>");
         var attrTokens = PullTokenTestHelper.ReadAll(attrXml, resolveNamespaces: false);
-        Assert.Equal(" & ", attrTokens.Single(t => t.Kind == PullTokenKind.Attribute).Value);
+        attrTokens.Single(t => t.Kind == PullTokenKind.Attribute).Value.ShouldBe(" & ");
 
         byte[] badRefXml = Encoding.UTF8.GetBytes("<r>\r&\n;</r>");
-        Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(badRefXml, resolveNamespaces: false));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadAll(badRefXml, resolveNamespaces: false));
     }
 }

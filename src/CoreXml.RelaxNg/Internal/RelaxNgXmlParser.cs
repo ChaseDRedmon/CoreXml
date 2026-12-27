@@ -29,7 +29,7 @@ internal static class RelaxNgXmlParser
         try
         {
             int maxDocBytes = (int)Math.Min(options.MaxSchemaBytes, int.MaxValue);
-            int readerMaxDepth = (int)Math.Clamp(Math.Max(64L, (long)options.MaxRecursionDepth * 2L), 64L, 1024L);
+            int readerMaxDepth = (int)Math.Clamp(Math.Max(64L, options.MaxRecursionDepth * 2L), 64L, 1024L);
             doc = XmlDocument.Parse(utf8Xml, new XmlDocumentOptions
             {
                 MaxDocumentBytes = maxDocBytes,
@@ -281,9 +281,7 @@ internal static class RelaxNgXmlParser
             string local = rawName[(colon + 1)..];
             if (!RelaxNgXmlTextHelpers.IsValidNcName(prefix) || !RelaxNgXmlTextHelpers.IsValidNcName(local))
                 throw new RelaxNgException($"Invalid QName '{rawName}'.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
-            string? nsUri = LookupNamespace(el, prefix);
-            if (nsUri is null)
-                throw new RelaxNgException($"Unbound namespace prefix '{prefix}' in QName '{rawName}'.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
+            string? nsUri = LookupNamespace(el, prefix) ?? throw new RelaxNgException($"Unbound namespace prefix '{prefix}' in QName '{rawName}'.", RelaxNgErrorCode.SchemaCompileError, _baseUri);
             return new ExactNameClassAst { NamespaceUri = nsUri, LocalName = local };
         }
 
@@ -363,7 +361,7 @@ internal static class RelaxNgXmlParser
             if (string.Equals(typeName, "QName", StringComparison.Ordinal) ||
                 string.Equals(typeName, "NOTATION", StringComparison.Ordinal))
             {
-                prefixes = new Dictionary<string, string>(StringComparer.Ordinal);
+                prefixes = [with(StringComparer.Ordinal)];
                 foreach (XmlNamespaceView nsView in el.EnumerateNamespaces())
                     prefixes[nsView.Prefix] = nsView.NamespaceUri;
             }

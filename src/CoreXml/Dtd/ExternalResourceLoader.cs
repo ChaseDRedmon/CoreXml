@@ -1,5 +1,4 @@
 using System.Buffers;
-using CoreXml.Internal;
 using System.Text;
 
 namespace CoreXml.Internal.Reader;
@@ -36,12 +35,12 @@ internal sealed class ExternalResourceLoader
 
     internal XmlExternalDtdLimits Limits => _limits;
 
-    internal (string Text, string ResolvedUri) Load(XmlExternalResourceRequest request, ParserInput input) =>
-        ParserInput.Complete(LoadCoreAsync(request, input, asynchronous: false, CancellationToken.None));
+    internal (string Text, string ResolvedUri) Load(XmlExternalResourceRequest request, Utf16ParserInput input) =>
+        Utf16ParserInput.Complete(LoadCoreAsync(request, input, asynchronous: false, CancellationToken.None));
 
     internal ValueTask<(string Text, string ResolvedUri)> LoadAsync(
         XmlExternalResourceRequest request,
-        ParserInput input,
+        Utf16ParserInput input,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -50,7 +49,7 @@ internal sealed class ExternalResourceLoader
 
     private async ValueTask<(string Text, string ResolvedUri)> LoadCoreAsync(
         XmlExternalResourceRequest request,
-        ParserInput input,
+        Utf16ParserInput input,
         bool asynchronous,
         CancellationToken cancellationToken)
     {
@@ -115,7 +114,7 @@ internal sealed class ExternalResourceLoader
     private static async ValueTask<byte[]> ReadBoundedStreamAsync(
         Stream stream,
         long maxBytes,
-        ParserInput input,
+        Utf16ParserInput input,
         bool asynchronous,
         CancellationToken cancellationToken)
     {
@@ -127,7 +126,7 @@ internal sealed class ExternalResourceLoader
             long total = 0;
             while (true)
             {
-                long remainingWithProbe = (long)cappedMax - total + 1;
+                long remainingWithProbe = cappedMax - total + 1;
                 int toRead = (int)Math.Min(chunk.Length, remainingWithProbe);
                 int read = asynchronous
                     ? await input.InvokeCallbackAsync(() => stream.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken)).ConfigureAwait(false)
@@ -149,7 +148,7 @@ internal sealed class ExternalResourceLoader
         }
     }
 
-    private string ProcessTextContent(string content, ParserInput input)
+    private string ProcessTextContent(string content, Utf16ParserInput input)
     {
         string normalized = Utf8XmlPrimitives.NormalizeLineEndings(content, input.Xml11);
         if (StartsWithTextDecl(normalized.AsSpan()))
@@ -160,7 +159,7 @@ internal sealed class ExternalResourceLoader
         return normalized;
     }
 
-    private string DecodeBytes(ReadOnlySpan<byte> rawBytes, ParserInput input)
+    private string DecodeBytes(ReadOnlySpan<byte> rawBytes, Utf16ParserInput input)
     {
         if (rawBytes.IsEmpty)
             return string.Empty;
@@ -259,7 +258,7 @@ internal sealed class ExternalResourceLoader
         return Utf8XmlPrimitives.NormalizeLineEndings(DecodeStrict(payload, chosen, input), input.Xml11);
     }
 
-    private static int FindAsciiTextDeclEnd(ReadOnlySpan<byte> payload, ParserInput input)
+    private static int FindAsciiTextDeclEnd(ReadOnlySpan<byte> payload, Utf16ParserInput input)
     {
         int maxScan = Math.Min(payload.Length, 512);
         for (int i = 5; i < maxScan - 1; i++)
@@ -274,13 +273,13 @@ internal sealed class ExternalResourceLoader
         return 0;
     }
 
-    private static string DecodePrefixForTextDecl(ReadOnlySpan<byte> rawBytes, Encoding encoding, ParserInput input)
+    private static string DecodePrefixForTextDecl(ReadOnlySpan<byte> rawBytes, Encoding encoding, Utf16ParserInput input)
     {
         int len = Math.Min(rawBytes.Length, 256);
         return DecodeStrict(rawBytes[..len], encoding, input);
     }
 
-    private static string DecodeStrict(ReadOnlySpan<byte> bytes, Encoding encoding, ParserInput input)
+    private static string DecodeStrict(ReadOnlySpan<byte> bytes, Encoding encoding, Utf16ParserInput input)
     {
         try
         {
@@ -293,7 +292,7 @@ internal sealed class ExternalResourceLoader
         }
     }
 
-    private Encoding ResolveAsciiCompatibleEncoding(string declaredEncoding, bool hasUtf8Bom, ParserInput input)
+    private Encoding ResolveAsciiCompatibleEncoding(string declaredEncoding, bool hasUtf8Bom, Utf16ParserInput input)
     {
         StackBuffer64<char> lowerStorage = default;
         Span<char> lowerBuf = lowerStorage.AsSpan();
@@ -343,7 +342,7 @@ internal sealed class ExternalResourceLoader
         return resolved;
     }
 
-    private void ValidateUtf16DeclaredName(string declared, XmlDetectedEncoding detected, ParserInput input)
+    private void ValidateUtf16DeclaredName(string declared, XmlDetectedEncoding detected, Utf16ParserInput input)
     {
         StackBuffer64<char> lowerStorage = default;
         Span<char> lowerBuf = lowerStorage.AsSpan();
@@ -366,7 +365,7 @@ internal sealed class ExternalResourceLoader
             input.Throw(ParserErrorCode.InvalidEncoding, $"Declared encoding '{declared}' conflicts with UTF-16 byte signature.");
     }
 
-    private static void ValidateUtf32DeclaredName(string declared, XmlDetectedEncoding detected, ParserInput input)
+    private static void ValidateUtf32DeclaredName(string declared, XmlDetectedEncoding detected, Utf16ParserInput input)
     {
         StackBuffer64<char> lowerStorage = default;
         Span<char> lowerBuf = lowerStorage.AsSpan();
@@ -393,7 +392,7 @@ internal sealed class ExternalResourceLoader
         text[5] is ' ' or '\t' or '\r' or '\n';
 
     // XML 1.0 §4.3.1 [77]: TextDecl ::= '<?xml' VersionInfo? EncodingDecl S? '?>'
-    private int ParseAndValidateTextDecl(ReadOnlySpan<char> text, out string encodingName, ParserInput input)
+    private int ParseAndValidateTextDecl(ReadOnlySpan<char> text, out string encodingName, Utf16ParserInput input)
     {
         int pos = 5; // past "<?xml"
         if (!SkipRequiredWhitespace(text, ref pos))
@@ -453,7 +452,7 @@ internal sealed class ExternalResourceLoader
         pos + keyword.Length <= text.Length &&
         text.Slice(pos, keyword.Length).SequenceEqual(keyword.AsSpan());
 
-    private static string ReadQuotedAsciiValue(ReadOnlySpan<char> text, ref int pos, ParserInput input)
+    private static string ReadQuotedAsciiValue(ReadOnlySpan<char> text, ref int pos, Utf16ParserInput input)
     {
         if (pos >= text.Length || text[pos] is not ('\'' or '"'))
             input.Throw(ParserErrorCode.MalformedDocument, "Quoted value required in external XML text declaration.");

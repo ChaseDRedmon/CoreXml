@@ -1,6 +1,7 @@
 using System.Text;
-using CoreXml.Xbrl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Xbrl.Tests;
 
@@ -53,32 +54,30 @@ public sealed class Low2OimControlAndSurrogateTests
             }
             """;
     }
-
-    [Theory]
-    [InlineData("\\u0000")]
-    [InlineData("\\u0001")]
-    [InlineData("\\u0007")]
-    [InlineData("\\b")]
-    [InlineData("\\u000B")]
-    [InlineData("\\f")]
-    [InlineData("\\u000E")]
-    [InlineData("\\u001F")]
-    [InlineData("\\uFFFE")]
-    [InlineData("\\uFFFF")]
+    [TestCase("\\u0000")]
+    [TestCase("\\u0001")]
+    [TestCase("\\u0007")]
+    [TestCase("\\b")]
+    [TestCase("\\u000B")]
+    [TestCase("\\f")]
+    [TestCase("\\u000E")]
+    [TestCase("\\u001F")]
+    [TestCase("\\uFFFE")]
+    [TestCase("\\uFFFF")]
     public void FromJson_DisallowedXml10ControlsAndNonCharsInValue_Rejected(string escapedChar)
     {
         string json = BuildMinimalJson(factValueJson: $"\"bad{escapedChar}text\"");
 
-        XbrlException spanEx = Assert.Throws<XbrlException>(() => OimConverter.FromJson(Encoding.UTF8.GetBytes(json)));
-        Assert.Equal(XbrlFailureKind.OimError, spanEx.FailureKind);
-        Assert.Equal("CXML_OIM_INVALID_XML_CHAR", spanEx.Code);
+        XbrlException spanEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(Encoding.UTF8.GetBytes(json)));
+        spanEx.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+        spanEx.Code.ShouldBe("CXML_OIM_INVALID_XML_CHAR");
 
-        XbrlException strEx = Assert.Throws<XbrlException>(() => OimConverter.FromJson(json));
-        Assert.Equal(XbrlFailureKind.OimError, strEx.FailureKind);
-        Assert.Equal("CXML_OIM_INVALID_XML_CHAR", strEx.Code);
+        XbrlException strEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(json));
+        strEx.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+        strEx.Code.ShouldBe("CXML_OIM_INVALID_XML_CHAR");
     }
 
-    [Fact]
+    [Test]
     public void FromJson_DisallowedControlsInAllMetadataAndDimensionFields_Rejected()
     {
         string[] payloads =
@@ -94,17 +93,15 @@ public sealed class Low2OimControlAndSurrogateTests
 
         foreach (string json in payloads)
         {
-            XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromJson(Encoding.UTF8.GetBytes(json)));
-            Assert.Equal(XbrlFailureKind.OimError, ex.FailureKind);
-            Assert.Equal("CXML_OIM_INVALID_XML_CHAR", ex.Code);
+            XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(Encoding.UTF8.GetBytes(json)));
+            ex.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+            ex.Code.ShouldBe("CXML_OIM_INVALID_XML_CHAR");
         }
     }
-
-    [Theory]
-    [InlineData("\\uD800")]
-    [InlineData("\\uDC00")]
-    [InlineData("\\uDC00\\uD800")]
-    [InlineData("\\uD83D")]
+    [TestCase("\\uD800")]
+    [TestCase("\\uDC00")]
+    [TestCase("\\uDC00\\uD800")]
+    [TestCase("\\uD83D")]
     public void FromJson_EscapedUnpairedSurrogates_WrapInvalidOperationIntoXbrlException(string surrogateEscape)
     {
         string valueJson = BuildMinimalJson(factValueJson: $"\"bad{surrogateEscape}end\"");
@@ -113,30 +110,30 @@ public sealed class Low2OimControlAndSurrogateTests
 
         foreach (string json in new[] { valueJson, keyJson, nsJson })
         {
-            XbrlException spanEx = Assert.Throws<XbrlException>(() => OimConverter.FromJson(Encoding.UTF8.GetBytes(json)));
-            Assert.Equal(XbrlFailureKind.OimError, spanEx.FailureKind);
-            Assert.Equal("CXML_OIM_BAD_JSON", spanEx.Code);
+            XbrlException spanEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(Encoding.UTF8.GetBytes(json)));
+            spanEx.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+            spanEx.Code.ShouldBe("CXML_OIM_BAD_JSON");
 
-            XbrlException strEx = Assert.Throws<XbrlException>(() => OimConverter.FromJson(json));
-            Assert.Equal(XbrlFailureKind.OimError, strEx.FailureKind);
-            Assert.Equal("CXML_OIM_BAD_JSON", strEx.Code);
+            XbrlException strEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(json));
+            strEx.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+            strEx.Code.ShouldBe("CXML_OIM_BAD_JSON");
         }
     }
 
-    [Fact]
+    [Test]
     public void FromJson_AllowsValidXml10WhitespaceControlsAndSurrogatePairs_AndRoundTripsToXml()
     {
         string json = BuildMinimalJson(factValueJson: "\"line1\\tcol\\r\\nline2 \\uD83D\\uDE00\"");
         XbrlInstance inst = OimConverter.FromJson(Encoding.UTF8.GetBytes(json));
-        Assert.Single(inst.Facts);
-        Assert.Equal("line1\tcol\r\nline2 \U0001F600", inst.Facts[0].RawValue);
+        inst.Facts.ShouldHaveSingleItem();
+        inst.Facts[0].RawValue.ShouldBe("line1\tcol\r\nline2 \U0001F600");
 
         byte[] xml = XbrlInstanceWriter.ToUtf8Bytes(inst);
         XbrlInstance reparsed = XbrlInstanceReader.Parse(xml);
-        Assert.Single(reparsed.Facts);
+        reparsed.Facts.ShouldHaveSingleItem();
     }
 
-    [Fact]
+    [Test]
     public void FromCsv_RejectsDisallowedControlsAndUnpairedSurrogatesInMetadataAndTable()
     {
         XbrlCsvPackage basePkg = OimConverter.ToCsv(XbrlInstanceReader.Parse(SampleInstanceXml));
@@ -145,15 +142,15 @@ public sealed class Low2OimControlAndSurrogateTests
 
         // 1. Metadata JSON with C0 control
         string badMetaCtrl = validMeta.Replace("http://example.com/xbrl", "http://example.com/\\u0000xbrl", StringComparison.Ordinal);
-        XbrlException metaCtrlEx = Assert.Throws<XbrlException>(() => OimConverter.FromCsv(new XbrlCsvPackage(Encoding.UTF8.GetBytes(badMetaCtrl), basePkg.Tables)));
-        Assert.Equal(XbrlFailureKind.OimError, metaCtrlEx.FailureKind);
-        Assert.Equal("CXML_OIM_INVALID_XML_CHAR", metaCtrlEx.Code);
+        XbrlException metaCtrlEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(new XbrlCsvPackage(Encoding.UTF8.GetBytes(badMetaCtrl), basePkg.Tables)));
+        metaCtrlEx.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+        metaCtrlEx.Code.ShouldBe("CXML_OIM_INVALID_XML_CHAR");
 
         // 2. Metadata JSON with escaped unpaired surrogate
         string badMetaSurr = validMeta.Replace("http://example.com/xbrl", "http://example.com/\\uD800xbrl", StringComparison.Ordinal);
-        XbrlException metaSurrEx = Assert.Throws<XbrlException>(() => OimConverter.FromCsv(new XbrlCsvPackage(Encoding.UTF8.GetBytes(badMetaSurr), basePkg.Tables)));
-        Assert.Equal(XbrlFailureKind.OimError, metaSurrEx.FailureKind);
-        Assert.Equal("CXML_OIM_BAD_CSV_JSON", metaSurrEx.Code);
+        XbrlException metaSurrEx = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(new XbrlCsvPackage(Encoding.UTF8.GetBytes(badMetaSurr), basePkg.Tables)));
+        metaSurrEx.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+        metaSurrEx.Code.ShouldBe("CXML_OIM_BAD_CSV_JSON");
 
         // 3. CSV table with raw C0 control (NUL, SOH, VT) and U+FFFE/U+FFFF
         foreach (string badVal in new[] { "he\0llo", "he\u0001llo", "he\u000Bllo", "he\u001Fllo", "he\uFFFEllo", "he\uFFFFllo" })
@@ -163,9 +160,9 @@ public sealed class Low2OimControlAndSurrogateTests
                 basePkg.MetadataJson,
                 new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = Encoding.UTF8.GetBytes(badCsv) });
 
-            XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromCsv(pkg));
-            Assert.Equal(XbrlFailureKind.OimError, ex.FailureKind);
-            Assert.Equal("CXML_OIM_INVALID_XML_CHAR", ex.Code);
+            XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(pkg));
+            ex.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+            ex.Code.ShouldBe("CXML_OIM_INVALID_XML_CHAR");
         }
 
         // 4. CSV table typed dimension with percent-encoded NUL / C0 / U+FFFE
@@ -176,9 +173,9 @@ public sealed class Low2OimControlAndSurrogateTests
                 basePkg.MetadataJson,
                 new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = Encoding.UTF8.GetBytes(badCsv) });
 
-            XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromCsv(pkg));
-            Assert.Equal(XbrlFailureKind.OimError, ex.FailureKind);
-            Assert.Equal("CXML_OIM_INVALID_XML_CHAR", ex.Code);
+            XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(pkg));
+            ex.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+            ex.Code.ShouldBe("CXML_OIM_INVALID_XML_CHAR");
         }
     }
 }

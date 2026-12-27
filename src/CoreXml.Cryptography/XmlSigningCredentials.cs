@@ -145,10 +145,7 @@ public sealed class XmlSigningCredentials
             return RsaPrivateKey;
         }
 
-        RSA? key = Certificate?.GetRSAPrivateKey();
-        if (key is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
-
+        RSA? key = (Certificate?.GetRSAPrivateKey()) ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
         shouldDispose = true;
         return key;
     }
@@ -161,10 +158,7 @@ public sealed class XmlSigningCredentials
             return EcdsaPrivateKey;
         }
 
-        ECDsa? key = Certificate?.GetECDsaPrivateKey();
-        if (key is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
-
+        ECDsa? key = (Certificate?.GetECDsaPrivateKey()) ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
         shouldDispose = true;
         return key;
     }

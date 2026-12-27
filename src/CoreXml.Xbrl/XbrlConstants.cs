@@ -862,9 +862,8 @@ internal static class XbrlGuards
         if (prefix is "xml")
             return new XmlExpandedName(local, XbrlNamespaces.Xml);
 
-        string? uri;
         bool found = namespaces is Dictionary<string, string> dict
-            ? dict.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out uri)
+            ? dict.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out string? uri)
             : namespaces.TryGetValue(prefix.ToString(), out uri);
 
         if (!found || uri is null)
@@ -887,7 +886,7 @@ internal static class XbrlGuards
         if (uriToPrefix is not null && uriToPrefix.TryGetValue(name.Namespace, out string? prefix) && !string.IsNullOrEmpty(prefix))
             return string.Concat(prefix, ":", name.Name);
 
-        return string.Create(CultureInfo.InvariantCulture, $"Q{{{name.Namespace}}}{name.Name}");
+        return $"Q{{{name.Namespace}}}{name.Name}";
     }
 
     internal static void ThrowIfDtd(ReadOnlySpan<byte> utf8Xml, string sourceName)

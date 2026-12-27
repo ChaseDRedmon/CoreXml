@@ -1,34 +1,35 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using CoreXml.Linking;
-using CoreXml.Media.Dash;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Media.Dash.Tests;
 
 public sealed class DashTests
 {
-    [Fact]
+    [Test]
     public void DashDuration_PreservesSub100nsPrecision_AndExactMath()
     {
         DashDuration ns1 = DashDuration.Parse("PT1.000000001S");
-        Assert.True(ns1.TryToExactNanoseconds(out Int128 nanos));
-        Assert.Equal((Int128)1_000_000_001, nanos);
-        Assert.Equal("PT1.000000001S", ns1.ToIso8601String());
+        ns1.TryToExactNanoseconds(out Int128 nanos).ShouldBeTrue();
+        nanos.ShouldBe((Int128)1_000_000_001);
+        ns1.ToIso8601String().ShouldBe("PT1.000000001S");
 
         DashDuration ps = DashDuration.Parse("PT0.000000000001S");
-        Assert.Equal(DashDuration.FromPicoseconds(1), ps);
-        Assert.Equal("PT0.000000000001S", ps.ToIso8601String());
-        Assert.Equal(TimeSpan.Zero, ps.ToTimeSpanTruncated());
+        ps.ShouldBe(DashDuration.FromPicoseconds(1));
+        ps.ToIso8601String().ShouldBe("PT0.000000000001S");
+        ps.ToTimeSpanTruncated().ShouldBe(TimeSpan.Zero);
 
         DashDuration sum = ns1 + DashDuration.Parse("PT0.999999999S");
-        Assert.Equal(DashDuration.FromSeconds(2), sum);
-        Assert.Equal("PT2S", sum.ToIso8601String());
+        sum.ShouldBe(DashDuration.FromSeconds(2));
+        sum.ToIso8601String().ShouldBe("PT2S");
 
-        Assert.Throws<DashException>(() => DashDuration.Parse("P1Y2M"));
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashDuration.Parse("P1Y2M"));
     }
 
-    [Fact]
+    [Test]
     public void DashMpd_ReaderWriter_RoundTripsDynamicLlDash()
     {
         const string xml = """
@@ -54,58 +55,54 @@ public sealed class DashTests
             """;
 
         DashMpd mpd = DashMpdReader.Read(xml);
-        Assert.Equal("dynamic", mpd.Type);
-        Assert.Equal(DashDuration.Parse("PT1.500000001S"), mpd.MinBufferTime);
-        Assert.Single(mpd.Periods);
+        mpd.Type.ShouldBe("dynamic");
+        mpd.MinBufferTime.ShouldBe(DashDuration.Parse("PT1.500000001S"));
+        mpd.Periods.ShouldHaveSingleItem();
         DashSegmentTemplate st = mpd.Periods[0].AdaptationSets[0].SegmentTemplate!;
-        Assert.Equal(1.5m, st.AvailabilityTimeOffset);
-        Assert.False(st.AvailabilityTimeComplete);
-        Assert.Equal(2, st.SegmentTimeline.Count);
+        st.AvailabilityTimeOffset.ShouldBe(1.5m);
+        st.AvailabilityTimeComplete.ShouldBe(false);
+        st.SegmentTimeline.Count.ShouldBe(2);
 
         byte[] written = DashMpdWriter.WriteToUtf8Bytes(mpd);
         DashMpd back = DashMpdReader.Read(written);
-        Assert.Equal(mpd.MinBufferTime, back.MinBufferTime);
-        Assert.Equal(2, back.Periods[0].AdaptationSets[0].SegmentTemplate!.SegmentTimeline.Count);
-        Assert.Equal(2500000, back.Periods[0].AdaptationSets[0].Representations[0].Bandwidth);
+        back.MinBufferTime.ShouldBe(mpd.MinBufferTime);
+        back.Periods[0].AdaptationSets[0].SegmentTemplate!.SegmentTimeline.Count.ShouldBe(2);
+        back.Periods[0].AdaptationSets[0].Representations[0].Bandwidth.ShouldBe(2500000);
     }
 
-    [Fact]
+    [Test]
     public void SegmentTimelineExpander_CapsHugeAndNegativeRepeats()
     {
         var normal = SegmentTimelineExpander.Expand(
             [new DashSegmentTimelineEntry(0, 100, RepeatCount: 2), new DashSegmentTimelineEntry(null, 50)],
             timescale: 100,
             startNumber: 5);
-        Assert.Equal(4, normal.Count);
-        Assert.Equal(5, normal[0].Number);
-        Assert.Equal(300, normal[3].StartTime);
-        Assert.Equal(350, normal[3].EndTime);
+        normal.Count.ShouldBe(4);
+        normal[0].Number.ShouldBe(5);
+        normal[3].StartTime.ShouldBe(300);
+        normal[3].EndTime.ShouldBe(350);
 
         var negBound = SegmentTimelineExpander.Expand(
             [new DashSegmentTimelineEntry(0, 100, RepeatCount: -1)],
             timescale: 100,
             startNumber: 1,
             periodDuration: DashDuration.FromSeconds(5));
-        Assert.Equal(5, negBound.Count);
+        negBound.Count.ShouldBe(5);
 
-        Assert.Equal("DASH_NEGATIVE_REPEAT_REJECTED",
-            Assert.Throws<DashException>(() => SegmentTimelineExpander.Expand([new DashSegmentTimelineEntry(0, 100, RepeatCount: -2)])).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => SegmentTimelineExpander.Expand([new DashSegmentTimelineEntry(0, 100, RepeatCount: -2)])).ErrorCode.ShouldBe("DASH_NEGATIVE_REPEAT_REJECTED");
 
-        Assert.Equal("DASH_UNBOUNDED_NEGATIVE_REPEAT",
-            Assert.Throws<DashException>(() => SegmentTimelineExpander.Expand([new DashSegmentTimelineEntry(0, 100, RepeatCount: -1)])).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => SegmentTimelineExpander.Expand([new DashSegmentTimelineEntry(0, 100, RepeatCount: -1)])).ErrorCode.ShouldBe("DASH_UNBOUNDED_NEGATIVE_REPEAT");
 
-        Assert.Equal("DASH_LIMIT_REPEAT_COUNT",
-            Assert.Throws<DashException>(() => SegmentTimelineExpander.Expand(
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => SegmentTimelineExpander.Expand(
                 [new DashSegmentTimelineEntry(0, 100, RepeatCount: 500)],
-                limits: new DashLimits { MaxRepeatCountPerEntry = 100 })).ErrorCode);
+                limits: new DashLimits { MaxRepeatCountPerEntry = 100 })).ErrorCode.ShouldBe("DASH_LIMIT_REPEAT_COUNT");
 
-        Assert.Equal("DASH_LIMIT_EXPANDED_SEGMENTS",
-            Assert.Throws<DashException>(() => SegmentTimelineExpander.Expand(
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => SegmentTimelineExpander.Expand(
                 [new DashSegmentTimelineEntry(0, 100, RepeatCount: 60), new DashSegmentTimelineEntry(null, 100, RepeatCount: 60)],
-                limits: new DashLimits { MaxRepeatCountPerEntry = 100, MaxExpandedSegments = 100 })).ErrorCode);
+                limits: new DashLimits { MaxRepeatCountPerEntry = 100, MaxExpandedSegments = 100 })).ErrorCode.ShouldBe("DASH_LIMIT_EXPANDED_SEGMENTS");
     }
 
-    [Fact]
+    [Test]
     public void DashMpdPatcher_AppliesLiveUpdates_AndValidatesPublishTime()
     {
         const string mpdXml = """
@@ -131,16 +128,16 @@ public sealed class DashTests
 
         byte[] updated = DashMpdPatcher.ApplyPatch(Encoding.UTF8.GetBytes(mpdXml), Encoding.UTF8.GetBytes(patchXml));
         DashMpd mpd = DashMpdReader.Read(updated);
-        Assert.Equal(DateTimeOffset.Parse("2026-01-01T00:00:12Z", System.Globalization.CultureInfo.InvariantCulture), mpd.PublishTime);
-        Assert.Equal(2, mpd.Periods[0].AdaptationSets[0].SegmentTemplate!.SegmentTimeline.Count);
+        mpd.PublishTime.ShouldBe(DateTimeOffset.Parse("2026-01-01T00:00:12Z", System.Globalization.CultureInfo.InvariantCulture));
+        mpd.Periods[0].AdaptationSets[0].SegmentTemplate!.SegmentTimeline.Count.ShouldBe(2);
 
         const string badPatch = """
             <Patch xmlns="urn:mpeg:dash:schema:mpd-patch:2020" originalPublishTime="2026-01-01T00:00:99Z"/>
             """;
-        Assert.Throws<DashException>(() => DashMpdPatcher.ApplyPatch(Encoding.UTF8.GetBytes(mpdXml), Encoding.UTF8.GetBytes(badPatch.Replace("99", "59", StringComparison.Ordinal))));
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashMpdPatcher.ApplyPatch(Encoding.UTF8.GetBytes(mpdXml), Encoding.UTF8.GetBytes(badPatch.Replace("99", "59", StringComparison.Ordinal))));
     }
 
-    [Fact]
+    [Test]
     public void DashXLinkPolicy_DeniesByDefault_BlocksCycles_AndEnforcesSsrf()
     {
         var mpd = new DashMpd
@@ -148,8 +145,8 @@ public sealed class DashTests
             Periods = [new DashPeriod { Id = "p1", XLinkHref = "https://cdn.example.invalid/periodA.xml", XLinkActuate = "onLoad" }],
         };
 
-        XmlLinkingException denied = Assert.Throws<XmlLinkingException>(() => DashXLinkPolicy.DenyAll.ResolvePeriodXLinks(mpd));
-        Assert.Equal(XmlLinkingFailureKind.ExternalLinkDenied, denied.FailureKind);
+        XmlLinkingException denied = ShouldlyTestExtensions.ShouldThrowExact<XmlLinkingException>(() => DashXLinkPolicy.DenyAll.ResolvePeriodXLinks(mpd));
+        denied.FailureKind.ShouldBe(XmlLinkingFailureKind.ExternalLinkDenied);
 
         // Cyclic A -> B -> A
         var cyclicResolver = new DictionaryLinkResolver(new Dictionary<string, byte[]>(StringComparer.Ordinal)
@@ -158,15 +155,14 @@ public sealed class DashTests
             ["https://cdn.example.invalid/periodB.xml"] = Encoding.UTF8.GetBytes("<Period xmlns:xlink=\"http://www.w3.org/1999/xlink\" id=\"b\" xlink:href=\"https://cdn.example.invalid/periodA.xml\"/>"),
         });
         var policy = new DashXLinkPolicy(cyclicResolver, allowExternalLinks: true, maxDepth: 4);
-        XmlLinkingException cycle = Assert.Throws<XmlLinkingException>(() => policy.ResolvePeriodXLinks(mpd));
-        Assert.Equal(XmlLinkingFailureKind.CycleDetected, cycle.FailureKind);
+        XmlLinkingException cycle = ShouldlyTestExtensions.ShouldThrowExact<XmlLinkingException>(() => policy.ResolvePeriodXLinks(mpd));
+        cycle.FailureKind.ShouldBe(XmlLinkingFailureKind.CycleDetected);
 
         // SSRF check via AllowlistedLinkResolverPolicy
         using var ssrfInner = new AllowlistedLinkResolverPolicy(allowedHosts: ["cdn.example.invalid"]);
         var ssrfPolicy = new DashXLinkPolicy(ssrfInner, allowExternalLinks: true);
         var ssrfMpd = new DashMpd { Periods = [new DashPeriod { XLinkHref = "http://169.254.169.254/latest/meta-data/" }] };
-        Assert.Equal(XmlLinkingFailureKind.ExternalLinkDenied,
-            Assert.Throws<XmlLinkingException>(() => ssrfPolicy.ResolvePeriodXLinks(ssrfMpd)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlLinkingException>(() => ssrfPolicy.ResolvePeriodXLinks(ssrfMpd)).FailureKind.ShouldBe(XmlLinkingFailureKind.ExternalLinkDenied);
 
         // Non-cyclic valid resolution
         var validResolver = new DictionaryLinkResolver(new Dictionary<string, byte[]>(StringComparer.Ordinal)
@@ -174,9 +170,9 @@ public sealed class DashTests
             ["https://cdn.example.invalid/periodA.xml"] = Encoding.UTF8.GetBytes("<Period id=\"resolved-a\" duration=\"PT10S\"/>"),
         });
         DashMpd resolved = new DashXLinkPolicy(validResolver, allowExternalLinks: true).ResolvePeriodXLinks(mpd);
-        Assert.Single(resolved.Periods);
-        Assert.Equal("resolved-a", resolved.Periods[0].Id);
-        Assert.Null(resolved.Periods[0].XLinkHref);
+        resolved.Periods.ShouldHaveSingleItem();
+        resolved.Periods[0].Id.ShouldBe("resolved-a");
+        resolved.Periods[0].XLinkHref.ShouldBeNull();
     }
 
     private sealed class DictionaryLinkResolver(Dictionary<string, byte[]> items) : IXmlLinkResolver
@@ -196,7 +192,7 @@ public sealed class DashTests
             ValueTask.FromResult(TryResolve(request, out XmlLinkResource? res) ? res : null);
     }
 
-    [Fact]
+    [Test]
     public void Regression_XLinkProlog_DurationOverflowDup_PatchGuards_XLinkNs_AndDtd()
     {
         // #3: Remote <Period> with XML declaration resolves cleanly even at exact MaxDocumentBytes, and malformed wraps as XmlLinkingException.
@@ -209,20 +205,19 @@ public sealed class DashTests
         var policy = new DashXLinkPolicy(resolver, allowExternalLinks: true);
         var mpd = new DashMpd { Periods = [new DashPeriod { XLinkHref = "https://cdn.example.invalid/prolog.xml" }] };
         DashMpd resolved = policy.ResolvePeriodXLinks(mpd, limits: new DashLimits { MaxDocumentBytes = remotePeriod.Length });
-        Assert.Single(resolved.Periods);
-        Assert.Equal("p-prolog", resolved.Periods[0].Id);
+        resolved.Periods.ShouldHaveSingleItem();
+        resolved.Periods[0].Id.ShouldBe("p-prolog");
 
         var badMpd = new DashMpd { Periods = [new DashPeriod { XLinkHref = "https://cdn.example.invalid/bad.xml" }] };
-        Assert.Equal(XmlLinkingFailureKind.InvalidDocument,
-            Assert.Throws<XmlLinkingException>(() => policy.ResolvePeriodXLinks(badMpd)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlLinkingException>(() => policy.ResolvePeriodXLinks(badMpd)).FailureKind.ShouldBe(XmlLinkingFailureKind.InvalidDocument);
 
         // #4 & #9: DashDuration overflow, CompareTo, and duplicate units.
         string huge = "PT" + new string('9', 45) + "S";
-        Assert.False(DashDuration.TryParse(huge, out _));
-        Assert.Equal("DASH_DURATION_OVERFLOW", Assert.Throws<DashException>(() => DashDuration.Parse(huge)).ErrorCode);
-        Assert.True(DashDuration.FromRational(Int128.MaxValue, 3) < DashDuration.FromRational(Int128.MaxValue, 2));
-        Assert.False(DashDuration.TryParse("PT1S2S", out _));
-        Assert.False(DashDuration.TryParse("P1D2D", out _));
+        DashDuration.TryParse(huge, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashDuration.Parse(huge)).ErrorCode.ShouldBe("DASH_DURATION_OVERFLOW");
+        (DashDuration.FromRational(Int128.MaxValue, 3) < DashDuration.FromRational(Int128.MaxValue, 2)).ShouldBeTrue();
+        DashDuration.TryParse("PT1S2S", out _).ShouldBeFalse();
+        DashDuration.TryParse("P1D2D", out _).ShouldBeFalse();
 
         // #9: Patcher guards (null publishTime mismatch, step boundary, multi-<S>, invalid publishTime) & Writer xmlns:xlink from ExtraAttributes.
         var nullPublishMpd = new DashMpd
@@ -230,31 +225,28 @@ public sealed class DashTests
             Periods = [new DashPeriod { Id = "p1", AdaptationSets = [new DashAdaptationSet { Id = "a1", SegmentTemplate = new DashSegmentTemplate { Timescale = 1000 } }] }],
         };
         byte[] mismatchPatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"2026-01-01T00:00:10Z\"/>");
-        Assert.Equal("DASH_PATCH_PUBLISH_TIME_MISMATCH",
-            Assert.Throws<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(mismatchPatch))).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(mismatchPatch))).ErrorCode.ShouldBe("DASH_PATCH_PUBLISH_TIME_MISMATCH");
 
         byte[] badStepPatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><replace sel=\"/MPD/PeriodFoo/@id\">x</replace></Patch>");
-        Assert.Equal("DASH_PATCH_SELECTOR_UNSUPPORTED",
-            Assert.Throws<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(badStepPatch))).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(badStepPatch))).ErrorCode.ShouldBe("DASH_PATCH_SELECTOR_UNSUPPORTED");
 
         byte[] multiSPatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><add sel=\"/MPD/Period[@id='p1']/AdaptationSet[@id='a1']/SegmentTemplate/SegmentTimeline\" pos=\"append\"><S t=\"0\" d=\"100\"/><S d=\"200\"/></add></Patch>");
         DashMpd afterMulti = DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(multiSPatch));
-        Assert.Equal(2, afterMulti.Periods[0].AdaptationSets[0].SegmentTemplate!.SegmentTimeline.Count);
+        afterMulti.Periods[0].AdaptationSets[0].SegmentTemplate!.SegmentTimeline.Count.ShouldBe(2);
 
         byte[] badDatePatch = Encoding.UTF8.GetBytes("<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><replace sel=\"/MPD/@publishTime\">not-a-date</replace></Patch>");
-        Assert.Equal("DASH_INVALID_PATCH_ATTR",
-            Assert.Throws<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(badDatePatch))).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashMpdPatcher.ApplyPatch(nullPublishMpd, DashMpdPatcher.ParsePatch(badDatePatch))).ErrorCode.ShouldBe("DASH_INVALID_PATCH_ATTR");
 
         var extraXLinkMpd = new DashMpd();
         extraXLinkMpd.ExtraAttributes["xlink:title"] = "demo";
         string serialized = DashMpdWriter.WriteToString(extraXLinkMpd);
-        Assert.Contains("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", serialized, StringComparison.Ordinal);
+        serialized.ShouldContain("xmlns:xlink=\"http://www.w3.org/1999/xlink\"",Shouldly.Case.Sensitive);
 
         // #10: DTD/XXE refused fail-closed.
-        Assert.Throws<DashException>(() => DashMpdReader.Read("<!DOCTYPE MPD [<!ENTITY e \"x\">]><MPD/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashMpdReader.Read("<!DOCTYPE MPD [<!ENTITY e \"x\">]><MPD/>"));
     }
 
-    [Fact]
+    [Test]
     public void TimestampParsing_UsesStrictXsdRulesAndNormalizesToUtc()
     {
         var expectedUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 10, TimeSpan.Zero);
@@ -268,22 +260,22 @@ public sealed class DashTests
         })
         {
             DashMpd mpd = DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" availabilityStartTime=\"{valid}\" publishTime=\"{valid}\"/>");
-            Assert.Equal(expectedUtc, mpd.AvailabilityStartTime);
-            Assert.Equal(TimeSpan.Zero, mpd.AvailabilityStartTime!.Value.Offset);
-            Assert.Equal(expectedUtc, mpd.PublishTime);
-            Assert.Equal(TimeSpan.Zero, mpd.PublishTime!.Value.Offset);
+            mpd.AvailabilityStartTime.ShouldBe(expectedUtc);
+            mpd.AvailabilityStartTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
+            mpd.PublishTime.ShouldBe(expectedUtc);
+            mpd.PublishTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
 
             DashPatchDocument patch = DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"{valid}\"><replace sel=\"/MPD/@publishTime\">{valid}</replace></Patch>"));
-            Assert.Equal(expectedUtc, patch.OriginalPublishTime);
-            Assert.Equal(TimeSpan.Zero, patch.OriginalPublishTime!.Value.Offset);
+            patch.OriginalPublishTime.ShouldBe(expectedUtc);
+            patch.OriginalPublishTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
 
             DashMpd patched = DashMpdPatcher.ApplyPatch(mpd, patch);
-            Assert.Equal(expectedUtc, patched.PublishTime);
-            Assert.Equal(TimeSpan.Zero, patched.PublishTime!.Value.Offset);
+            patched.PublishTime.ShouldBe(expectedUtc);
+            patched.PublishTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
         }
 
         DashMpd frac = DashMpdReader.Read("<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" publishTime=\"2026-01-01T00:00:10.1234567Z\"/>");
-        Assert.Equal(new DateTimeOffset(2026, 1, 1, 0, 0, 10, TimeSpan.Zero).AddTicks(1234567), frac.PublishTime);
+        frac.PublishTime.ShouldBe(new DateTimeOffset(2026, 1, 1, 0, 0, 10, TimeSpan.Zero).AddTicks(1234567));
 
         // Zoneless boundary timestamps succeed deterministically regardless of host timezone.
         foreach ((string boundary, DateTimeOffset expectedBoundary) in new[]
@@ -293,18 +285,18 @@ public sealed class DashTests
         })
         {
             DashMpd boundMpd = DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" availabilityStartTime=\"{boundary}\" publishTime=\"{boundary}\"/>");
-            Assert.Equal(expectedBoundary, boundMpd.AvailabilityStartTime);
-            Assert.Equal(TimeSpan.Zero, boundMpd.AvailabilityStartTime!.Value.Offset);
-            Assert.Equal(expectedBoundary, boundMpd.PublishTime);
-            Assert.Equal(TimeSpan.Zero, boundMpd.PublishTime!.Value.Offset);
+            boundMpd.AvailabilityStartTime.ShouldBe(expectedBoundary);
+            boundMpd.AvailabilityStartTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
+            boundMpd.PublishTime.ShouldBe(expectedBoundary);
+            boundMpd.PublishTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
 
             DashPatchDocument boundPatch = DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"{boundary}\"><replace sel=\"/MPD/@publishTime\">{boundary}</replace></Patch>"));
-            Assert.Equal(expectedBoundary, boundPatch.OriginalPublishTime);
-            Assert.Equal(TimeSpan.Zero, boundPatch.OriginalPublishTime!.Value.Offset);
+            boundPatch.OriginalPublishTime.ShouldBe(expectedBoundary);
+            boundPatch.OriginalPublishTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
 
             DashMpd boundPatched = DashMpdPatcher.ApplyPatch(boundMpd, boundPatch);
-            Assert.Equal(expectedBoundary, boundPatched.PublishTime);
-            Assert.Equal(TimeSpan.Zero, boundPatched.PublishTime!.Value.Offset);
+            boundPatched.PublishTime.ShouldBe(expectedBoundary);
+            boundPatched.PublishTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
         }
 
         string[] invalid =
@@ -325,16 +317,16 @@ public sealed class DashTests
         var baseMpd = new DashMpd();
         foreach (string bad in invalid)
         {
-            Assert.Equal("DASH_INVALID_ATTR", Assert.Throws<DashException>(() =>
-                DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" publishTime=\"{bad}\"/>")).ErrorCode);
-            Assert.Equal("DASH_INVALID_ATTR", Assert.Throws<DashException>(() =>
-                DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" availabilityStartTime=\"{bad}\"/>")).ErrorCode);
-            Assert.Equal("DASH_INVALID_PATCH_ATTR", Assert.Throws<DashException>(() =>
-                DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"{bad}\"/>"))).ErrorCode);
+            ShouldlyTestExtensions.ShouldThrowExact<DashException>(() =>
+                DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" publishTime=\"{bad}\"/>")).ErrorCode.ShouldBe("DASH_INVALID_ATTR");
+            ShouldlyTestExtensions.ShouldThrowExact<DashException>(() =>
+                DashMpdReader.Read($"<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" availabilityStartTime=\"{bad}\"/>")).ErrorCode.ShouldBe("DASH_INVALID_ATTR");
+            ShouldlyTestExtensions.ShouldThrowExact<DashException>(() =>
+                DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\" originalPublishTime=\"{bad}\"/>"))).ErrorCode.ShouldBe("DASH_INVALID_PATCH_ATTR");
 
             DashPatchDocument badReplace = DashMpdPatcher.ParsePatch(Encoding.UTF8.GetBytes($"<Patch xmlns=\"urn:mpeg:dash:schema:mpd-patch:2020\"><replace sel=\"/MPD/@publishTime\">{bad}</replace></Patch>"));
-            Assert.Equal("DASH_INVALID_PATCH_ATTR", Assert.Throws<DashException>(() =>
-                DashMpdPatcher.ApplyPatch(baseMpd, badReplace)).ErrorCode);
+            ShouldlyTestExtensions.ShouldThrowExact<DashException>(() =>
+                DashMpdPatcher.ApplyPatch(baseMpd, badReplace)).ErrorCode.ShouldBe("DASH_INVALID_PATCH_ATTR");
         }
     }
 }

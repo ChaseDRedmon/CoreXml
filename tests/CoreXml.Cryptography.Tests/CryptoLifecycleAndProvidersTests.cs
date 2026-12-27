@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -32,7 +32,7 @@ public sealed class CryptoLifecycleAndProvidersTests
         return req.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(1));
     }
 
-    [Fact]
+    [Test]
     public void Stage2_presets_carry_deprecated_lifecycle_metadata()
     {
         var props = new[]
@@ -50,23 +50,23 @@ public sealed class CryptoLifecycleAndProvidersTests
 
         foreach (var prop in props)
         {
-            Assert.NotNull(prop);
+            prop.ShouldNotBeNull();
             var attr = prop!.GetCustomAttributes(typeof(XmlAlgorithmLifecycleAttribute), inherit: false)
                 .Cast<XmlAlgorithmLifecycleAttribute>()
                 .SingleOrDefault();
-            Assert.NotNull(attr);
-            Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr!.Stage);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
-            Assert.False(string.IsNullOrWhiteSpace(attr.Replacement));
+            attr.ShouldNotBeNull();
+            attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
+            attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+            string.IsNullOrWhiteSpace(attr.Replacement).ShouldBeFalse();
         }
 
-        Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.SecurityTier);
-        Assert.Equal(XmlCryptoLifecycleStage.Active, XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.LifecycleStage);
-        Assert.Equal(3072, XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.MinimumRsaKeySizeBits);
-        Assert.DoesNotContain(XmlEcCurve.NistP256, XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.AllowedEcCurves);
+        XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
+        XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.LifecycleStage.ShouldBe(XmlCryptoLifecycleStage.Active);
+        XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.MinimumRsaKeySizeBits.ShouldBe(3072);
+        XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.AllowedEcCurves.ShouldNotContain(XmlEcCurve.NistP256);
     }
 
-    [Fact]
+    [Test]
     public void LifecycleAttribute_supports_LegacyMirror_and_annotates_core_crypto_enums()
     {
         var sample = new XmlAlgorithmLifecycleAttribute(XmlCryptoLifecycleStage.Deprecated, XmlAlgorithmSecurityTier.LegacyCompat)
@@ -75,7 +75,7 @@ public sealed class CryptoLifecycleAndProvidersTests
             LegacyMirror = "CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature",
             TargetEvictionVersion = "2.0",
         };
-        Assert.Equal("CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature", sample.LegacyMirror);
+        sample.LegacyMirror.ShouldBe("CoreXml.Cryptography.Legacy.XmlLegacyProfiles.Stage2ClassicalMirrorSignature");
 
         (Type EnumType, string Name, XmlCryptoLifecycleStage Stage, XmlAlgorithmSecurityTier Tier, string Replacement)[] expected =
         [
@@ -92,19 +92,19 @@ public sealed class CryptoLifecycleAndProvidersTests
         foreach ((Type enumType, string name, XmlCryptoLifecycleStage stage, XmlAlgorithmSecurityTier tier, string replacement) in expected)
         {
             var field = enumType.GetField(name);
-            Assert.NotNull(field);
+            field.ShouldNotBeNull();
             var attr = field!.GetCustomAttributes(typeof(XmlAlgorithmLifecycleAttribute), inherit: false)
                 .Cast<XmlAlgorithmLifecycleAttribute>()
                 .SingleOrDefault();
-            Assert.NotNull(attr);
-            Assert.Equal(stage, attr!.Stage);
-            Assert.Equal(tier, attr.SecurityTier);
-            Assert.Equal(replacement, attr.Replacement);
-            Assert.Equal("2.0", attr.TargetEvictionVersion);
+            attr.ShouldNotBeNull();
+            attr!.Stage.ShouldBe(stage);
+            attr.SecurityTier.ShouldBe(tier);
+            attr.Replacement.ShouldBe(replacement);
+            attr.TargetEvictionVersion.ShouldBe("2.0");
         }
     }
 
-    [Fact]
+    [Test]
     public void StrictClassical_enveloped_accepts_Rsa3072_and_P384_and_rejects_Rsa2048_and_P256()
     {
         byte[] xml = Encoding.UTF8.GetBytes("<Doc xmlns=\"urn:strict\" Id=\"d1\"><Body>hello</Body></Doc>");
@@ -123,9 +123,9 @@ public sealed class CryptoLifecycleAndProvidersTests
             signedRsa, target, new PinnedCertificateTrustPolicy([rsa3072]),
             new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1 }))
         {
-            Assert.Equal(XmlSecurityAlgorithmUris.RsaPssSha384, ver.AlgorithmUri);
-            Assert.Equal(XmlSecurityAlgorithmUris.Sha384, ver.DigestAlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, ver.SecurityTier);
+            ver.AlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.RsaPssSha384);
+            ver.DigestAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.Sha384);
+            ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
         }
 
         // P-384 ECDSA-SHA384 succeeds
@@ -136,17 +136,17 @@ public sealed class CryptoLifecycleAndProvidersTests
             signedEc, target, new PinnedCertificateTrustPolicy([p384]),
             new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedEcdsaSha384ExcC14nV1 }))
         {
-            Assert.Equal(XmlSecurityAlgorithmUris.EcdsaSha384, verEc.AlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, verEc.SecurityTier);
+            verEc.AlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.EcdsaSha384);
+            verEc.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
         }
 
         // RSA-2048 rejected under StrictClassical
-        Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
             xml, target, XmlSigningCredentials.FromCertificate(rsa2048),
             new XmlSigningOptions { Profile = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1 }));
 
         // P-256 rejected under StrictClassical
-        Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Sign(
             xml, target, XmlSigningCredentials.FromCertificate(p256),
             new XmlSigningOptions
             {
@@ -154,10 +154,8 @@ public sealed class CryptoLifecycleAndProvidersTests
                 SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256,
             }));
     }
-
-    [Theory]
-    [InlineData(384)]
-    [InlineData(521)]
+    [TestCase(384)]
+    [TestCase(521)]
     public void StrictClassical_ecdh_hkdf_sha384_and_sha512_roundtrip_and_reject_P256(int curveBits)
     {
         ECCurve curve = curveBits == 384 ? ECCurve.NamedCurves.nistP384 : ECCurve.NamedCurves.nistP521;
@@ -183,9 +181,9 @@ public sealed class CryptoLifecycleAndProvidersTests
             enc, encSel, StaticEcdhDecryptionKeyResolver.FromEcdh(recipient, "rec"),
             new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmEcdhEsHkdfSha384V1 }))
         {
-            Assert.Equal(xml, dec.ToDecryptedUtf8Bytes());
-            Assert.Equal(XmlSecurityAlgorithmUris.Aes256Gcm, dec.ContentEncryptionAlgorithmUri);
-            Assert.Equal(XmlSecurityAlgorithmUris.EcdhEs, dec.KeyManagementAlgorithmUri);
+            dec.ToDecryptedUtf8Bytes().ShouldBe(xml);
+            dec.ContentEncryptionAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.Aes256Gcm);
+            dec.KeyManagementAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.EcdhEs);
         }
 
         // Detached binary round-trip with HKDF-SHA384/512
@@ -205,11 +203,11 @@ public sealed class CryptoLifecycleAndProvidersTests
             detEnc.CipherPayload.Span, descriptors[0],
             StaticKeyMaterialResolver.FromEcdh(recipient, "det"),
             new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfSha384V1 });
-        Assert.Equal(raw, detDec.Plaintext.ToArray());
+        detDec.Plaintext.ToArray().ShouldBe(raw);
 
         // P-256 rejected under StrictClassical ECDH-ES
         using var p256 = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
-        Assert.Throws<XmlSecurityException>(() => XmlEncryption.Encrypt(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.Encrypt(
             xml, target, XmlEncryptionMode.Element,
             XmlEncryptionRecipient.FromEcdhPublicKey(p256, "weak"),
             new XmlEncryptionOptions
@@ -219,7 +217,7 @@ public sealed class CryptoLifecycleAndProvidersTests
             }));
     }
 
-    [Fact]
+    [Test]
     public async Task Custom_uri_providers_replace_allowlists_without_enum_leak_and_enforce_digest_length()
     {
         using X509Certificate2 cert = CreateRsaCert("CN=custom-provider", 3072);
@@ -234,10 +232,10 @@ public sealed class CryptoLifecycleAndProvidersTests
             allowedSignatureAlgorithmUris: [CustomSigUri],
             allowedDigestAlgorithmUris: [CustomDigUri]);
 
-        Assert.Equal(CustomSigUri, customProfile.OutboundSignatureAlgorithmUri);
-        Assert.Equal(CustomDigUri, customProfile.OutboundDigestAlgorithmUri);
-        Assert.False(customProfile.IsSignatureAlgorithmAllowed(XmlSecurityAlgorithmUris.RsaSha256, out _));
-        Assert.False(customProfile.IsDigestAlgorithmAllowed(XmlSecurityAlgorithmUris.Sha256, out _));
+        customProfile.OutboundSignatureAlgorithmUri.ShouldBe(CustomSigUri);
+        customProfile.OutboundDigestAlgorithmUri.ShouldBe(CustomDigUri);
+        customProfile.IsSignatureAlgorithmAllowed(XmlSecurityAlgorithmUris.RsaSha256, out _).ShouldBeFalse();
+        customProfile.IsDigestAlgorithmAllowed(XmlSecurityAlgorithmUris.Sha256, out _).ShouldBeFalse();
 
         byte[] xml = Encoding.UTF8.GetBytes("<Payload xmlns=\"urn:prov\" Id=\"p1\"><Data>42</Data></Payload>");
         XmlTargetSelector target = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Payload", "urn:prov"), XmlIdAttributeRule.Id);
@@ -250,14 +248,14 @@ public sealed class CryptoLifecycleAndProvidersTests
             signed, target, new PinnedCertificateTrustPolicy([cert]),
             new XmlVerificationOptions { Profile = customProfile }))
         {
-            Assert.Equal(CustomSigUri, ver.AlgorithmUri);
-            Assert.Equal(CustomDigUri, ver.DigestAlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, ver.SecurityTier);
+            ver.AlgorithmUri.ShouldBe(CustomSigUri);
+            ver.DigestAlgorithmUri.ShouldBe(CustomDigUri);
+            ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         // Built-in RSA-SHA256 signed document must be REJECTED by the custom-only profile (regression for Bug #1!)
         byte[] rsaSigned = XmlEnvelopedSignature.Sign(xml, target, XmlSigningCredentials.FromCertificate(cert));
-        Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
             rsaSigned, target, new PinnedCertificateTrustPolicy([cert]),
             new XmlVerificationOptions { Profile = customProfile }));
 
@@ -266,10 +264,10 @@ public sealed class CryptoLifecycleAndProvidersTests
         int dStart = tampered.IndexOf("<DigestValue>", StringComparison.Ordinal) + "<DigestValue>".Length;
         int dEnd = tampered.IndexOf("</DigestValue>", dStart, StringComparison.Ordinal);
         byte[] badDigestXml = Encoding.UTF8.GetBytes(tampered[..dStart] + Convert.ToBase64String([0x01]) + tampered[dEnd..]);
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
             badDigestXml, target, new PinnedCertificateTrustPolicy([cert]),
             new XmlVerificationOptions { Profile = customProfile }));
-        Assert.Equal("CXML_SEC_INVALID_DIGEST_LENGTH", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_SEC_INVALID_DIGEST_LENGTH");
 
         // Multi-reference custom provider + truncated digest rejection
         XmlSignatureProfile multiCustom = XmlSignatureProfile.MultiReferenceStrictClassicalExcC14nV1.WithCryptoProviders(
@@ -288,23 +286,23 @@ public sealed class CryptoLifecycleAndProvidersTests
             new PinnedCertificateTrustPolicy([cert]),
             new XmlVerificationOptions { Profile = multiCustom }))
         {
-            Assert.Equal(CustomSigUri, bundle.AlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, bundle.SecurityTier);
-            Assert.Equal(CustomDigUri, bundle.References[0].DigestAlgorithmUri);
+            bundle.AlgorithmUri.ShouldBe(CustomSigUri);
+            bundle.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
+            bundle.References[0].DigestAlgorithmUri.ShouldBe(CustomDigUri);
         }
 
         string mTampered = Encoding.UTF8.GetString(multiSigned);
         int mdStart = mTampered.IndexOf("<DigestValue>", StringComparison.Ordinal) + "<DigestValue>".Length;
         int mdEnd = mTampered.IndexOf("</DigestValue>", mdStart, StringComparison.Ordinal);
         byte[] badMulti = Encoding.UTF8.GetBytes(mTampered[..mdStart] + Convert.ToBase64String([0xAA, 0xBB]) + mTampered[mdEnd..]);
-        XmlSecurityException multiEx = Assert.Throws<XmlSecurityException>(() => XmlStreamingSignature.VerifyMultiReference(
+        XmlSecurityException multiEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlStreamingSignature.VerifyMultiReference(
             badMulti, [XmlExpectedReference.ForIdentifiedElement(bodySel)], hdrSel,
             new PinnedCertificateTrustPolicy([cert]),
             new XmlVerificationOptions { Profile = multiCustom }));
-        Assert.Equal("CXML_SEC_INVALID_DIGEST_LENGTH", multiEx.FailureCode);
+        multiEx.FailureCode.ShouldBe("CXML_SEC_INVALID_DIGEST_LENGTH");
     }
 
-    [Fact]
+    [Test]
     public void Key_rotation_verify_reports_security_tier_from_matched_certificate_not_first_candidate()
     {
         // Regression test for Bug #2: first trusted candidate is RSA-2048 (LegacyCompat),
@@ -333,10 +331,10 @@ public sealed class CryptoLifecycleAndProvidersTests
             signedEnv, target, trustPolicy,
             new XmlVerificationOptions { Profile = rotationProfile });
 
-        Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, ver.SecurityTier);
+        ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
     }
 
-    [Fact]
+    [Test]
     public void Custom_encryption_and_key_management_providers_roundtrip_inline_and_detached()
     {
         using X509Certificate2 cert = CreateRsaCert("CN=custom-enc", 3072);
@@ -364,10 +362,10 @@ public sealed class CryptoLifecycleAndProvidersTests
             enc, encSel, StaticKeyMaterialResolver.FromCertificate(cert, "k1"),
             new XmlDecryptionOptions { Profile = inlineProfile }))
         {
-            Assert.Equal(xml, dec.ToDecryptedUtf8Bytes());
-            Assert.Equal(CustomEncUri, dec.ContentEncryptionAlgorithmUri);
-            Assert.Equal(CustomKmUri, dec.KeyManagementAlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, dec.SecurityTier);
+            dec.ToDecryptedUtf8Bytes().ShouldBe(xml);
+            dec.ContentEncryptionAlgorithmUri.ShouldBe(CustomEncUri);
+            dec.KeyManagementAlgorithmUri.ShouldBe(CustomKmUri);
+            dec.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
         }
 
         // Detached custom provider round-trip
@@ -379,17 +377,17 @@ public sealed class CryptoLifecycleAndProvidersTests
         IReadOnlyList<DetachedEncryptedDataDescriptor> descs = XmlEncryption.ParseDetachedEncryptedDataDescriptors(
             detEnc.EncryptedDataXmlUtf8.Span,
             options: new XmlDecryptionOptions { Profile = detachedProfile });
-        Assert.Equal(CustomEncUri, descs[0].ContentEncryptionAlgorithmUri);
-        Assert.Equal(CustomKmUri, descs[0].KeyManagementAlgorithmUri);
+        descs[0].ContentEncryptionAlgorithmUri.ShouldBe(CustomEncUri);
+        descs[0].KeyManagementAlgorithmUri.ShouldBe(CustomKmUri);
         using DetachedDecryptedBinaryResult detDec = XmlEncryption.DecryptDetachedBinary(
             detEnc.CipherPayload.Span, descs[0],
             StaticKeyMaterialResolver.FromCertificate(cert, "k1"),
             new XmlDecryptionOptions { Profile = detachedProfile });
-        Assert.Equal(raw, detDec.Plaintext.ToArray());
-        Assert.Equal(XmlAlgorithmSecurityTier.PostQuantum, detDec.SecurityTier);
+        detDec.Plaintext.ToArray().ShouldBe(raw);
+        detDec.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.PostQuantum);
     }
 
-    [Fact]
+    [Test]
     public void KeyInfoMatcher_parses_DEREncodedKeyValue_and_invokes_custom_keyinfo_parser()
     {
         using RSA rsa3072 = RSA.Create(3072);
@@ -400,11 +398,11 @@ public sealed class CryptoLifecycleAndProvidersTests
         byte[] derKeyInfo3072 = Encoding.UTF8.GetBytes(
             $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:KeyValue><dsig11:DEREncodedKeyValue xmlns:dsig11=\"http://www.w3.org/2009/xmldsig11#\">{Convert.ToBase64String(spki3072)}</dsig11:DEREncodedKeyValue></ds:KeyValue></ds:KeyInfo>");
         XmlParsedKeyInfo parsed = XmlKeyInfoMatcher.ParseKeyInfo(derKeyInfo3072, null, XmlKeyConstraintPolicy.StrictClassical);
-        Assert.Equal(spki3072, parsed.SubjectPublicKeyInfo.ToArray());
+        parsed.SubjectPublicKeyInfo.ToArray().ShouldBe(spki3072);
 
         byte[] derKeyInfo2048 = Encoding.UTF8.GetBytes(
             $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:KeyValue><dsig11:DEREncodedKeyValue xmlns:dsig11=\"http://www.w3.org/2009/xmldsig11#\">{Convert.ToBase64String(spki2048)}</dsig11:DEREncodedKeyValue></ds:KeyValue></ds:KeyInfo>");
-        Assert.Throws<XmlSecurityException>(() => XmlKeyInfoMatcher.ParseKeyInfo(derKeyInfo2048, null, XmlKeyConstraintPolicy.StrictClassical));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlKeyInfoMatcher.ParseKeyInfo(derKeyInfo2048, null, XmlKeyConstraintPolicy.StrictClassical));
 
         // Regression test for Bug #4: custom IXmlKeyInfoParser wired through XmlCryptoProviderSet
         var customParser = new TestKeyInfoParser(spki3072);
@@ -412,11 +410,11 @@ public sealed class CryptoLifecycleAndProvidersTests
         byte[] customKeyInfo = Encoding.UTF8.GetBytes(
             $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><stx:CustomKey xmlns:stx=\"urn:stx:test\">{Convert.ToBase64String(spki3072)}</stx:CustomKey></ds:KeyInfo>");
         XmlParsedKeyInfo customParsed = XmlKeyInfoMatcher.ParseKeyInfo(customKeyInfo, null, XmlKeyConstraintPolicy.StrictClassical, providers);
-        Assert.True(customParser.WasCalled);
-        Assert.Equal(spki3072, customParsed.SubjectPublicKeyInfo.ToArray());
+        customParser.WasCalled.ShouldBeTrue();
+        customParsed.SubjectPublicKeyInfo.ToArray().ShouldBe(spki3072);
     }
 
-    [Fact]
+    [Test]
     public void Default_trust_policy_fails_closed_on_custom_algorithm_without_override()
     {
         using X509Certificate2 cert = CreateRsaCert("CN=default-trust", 3072);
@@ -433,12 +431,12 @@ public sealed class CryptoLifecycleAndProvidersTests
         byte[] signed = XmlEnvelopedSignature.Sign(xml, target, XmlSigningCredentials.FromCertificate(cert), new XmlSigningOptions { Profile = customProfile });
 
         // OrderedTrustPolicy only implements the 3-arg EvaluateSigner; default 1-arg EvaluateSigner must fail closed!
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(
             signed, target, new OrderedTrustPolicy([cert]), new XmlVerificationOptions { Profile = customProfile }));
-        Assert.Equal("CXML_TRUST_ALGORITHM_UNSUPPORTED", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_TRUST_ALGORITHM_UNSUPPORTED");
     }
 
-    [Fact]
+    [Test]
     public void BuildEncryptedData_matches_content_uri_key_length_and_rejects_mismatched_keymgmt_uri()
     {
         using X509Certificate2 cert = CreateRsaCert("CN=enc-mismatch", 3072);
@@ -465,12 +463,12 @@ public sealed class CryptoLifecycleAndProvidersTests
             enc128, encSel, StaticKeyMaterialResolver.FromCertificate(cert, "k1"),
             new XmlDecryptionOptions { Profile = mixedProfile }))
         {
-            Assert.Equal(xml, dec.ToDecryptedUtf8Bytes());
-            Assert.Equal(XmlSecurityAlgorithmUris.Aes128Gcm, dec.ContentEncryptionAlgorithmUri);
+            dec.ToDecryptedUtf8Bytes().ShouldBe(xml);
+            dec.ContentEncryptionAlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.Aes128Gcm);
         }
 
         // Specifying mismatched KeyManagementAlgorithmUri (EcdhEs URI with default RSA-OAEP enum) must fail closed
-        Assert.Throws<XmlSecurityException>(() => XmlEncryption.Encrypt(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.Encrypt(
             xml, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element,
             XmlEncryptionRecipient.FromCertificate(cert, "k1"),
             new XmlEncryptionOptions
@@ -480,24 +478,24 @@ public sealed class CryptoLifecycleAndProvidersTests
             }));
     }
 
-    [Fact]
+    [Test]
     public void WithKeyConstraints_recomputes_security_tier_and_lifecycle_stage()
     {
         XmlSignatureProfile upgraded = XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical);
-        Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, upgraded.SecurityTier);
-        Assert.Equal(XmlCryptoLifecycleStage.Active, upgraded.LifecycleStage);
+        upgraded.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
+        upgraded.LifecycleStage.ShouldBe(XmlCryptoLifecycleStage.Active);
 
         XmlSignatureProfile downgraded = XmlSignatureProfile.EnvelopedStrictClassicalExcC14nV1.WithKeyConstraints(XmlKeyConstraintPolicy.Default);
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, downgraded.SecurityTier);
-        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, downgraded.LifecycleStage);
+        downgraded.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        downgraded.LifecycleStage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
 
         XmlEncryptionProfile encUpgraded = XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.WithKeyConstraints(XmlKeyConstraintPolicy.StrictClassical);
-        Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, encUpgraded.SecurityTier);
-        Assert.Equal(XmlCryptoLifecycleStage.Active, encUpgraded.LifecycleStage);
+        encUpgraded.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
+        encUpgraded.LifecycleStage.ShouldBe(XmlCryptoLifecycleStage.Active);
 
         XmlEncryptionProfile encDowngraded = XmlEncryptionProfile.Aes256GcmRsaOaepSha256StrictClassicalV1.WithKeyConstraints(XmlKeyConstraintPolicy.Default);
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, encDowngraded.SecurityTier);
-        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, encDowngraded.LifecycleStage);
+        encDowngraded.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        encDowngraded.LifecycleStage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
     }
 
     private sealed class OrderedTrustPolicy(IReadOnlyList<X509Certificate2> certs) : IXmlSignerTrustPolicy

@@ -1,8 +1,9 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.XInclude;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -26,7 +27,7 @@ public sealed class XIncludeTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ExternalInclude_WithoutResolver_FailsClosed_AndNeverInvokesFallback()
     {
         const string xml = """
@@ -38,13 +39,13 @@ public sealed class XIncludeTests
             """;
 
         var opts = new XmlIncludeOptions { BaseUri = "http://example.org/main.xml" };
-        Assert.Null(opts.Resolver);
+        opts.Resolver.ShouldBeNull();
 
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(xml, opts));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(xml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(xml, opts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(xml, opts));
     }
 
-    [Fact]
+    [Test]
     public async Task XmlInclude_ResolvesExternalXml_NestedIncludes_BaseAndLangFixup_SyncAndAsync()
     {
         var resolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
@@ -71,22 +72,22 @@ public sealed class XIncludeTests
 
         string syncResult = XmlIncludeProcessor.Process(root, opts);
         string asyncResult = await XmlIncludeProcessor.ProcessAsync(root, opts);
-        Assert.Equal(syncResult, asyncResult);
+        asyncResult.ShouldBe(syncResult);
 
         using var doc = XmlIncludeProcessor.ProcessToDocument(Encoding.UTF8.GetBytes(root), opts);
-        Assert.True(doc.RootElement.TryGetElement("chapter", out var chapter));
-        Assert.Equal("http://example.org/chapters/ch1.xml", chapter.ResolveBaseUri());
-        Assert.Equal("fr", chapter.GetAttribute("lang", "http://www.w3.org/XML/1998/namespace"));
+        doc.RootElement.TryGetElement("chapter", out var chapter).ShouldBeTrue();
+        chapter.ResolveBaseUri().ShouldBe("http://example.org/chapters/ch1.xml");
+        chapter.GetAttribute("lang", "http://www.w3.org/XML/1998/namespace").ShouldBe("fr");
 
-        Assert.True(chapter.TryGetElement("part", out var part));
-        Assert.Equal("http://example.org/chapters/sub/part.xml", part.ResolveBaseUri());
+        chapter.TryGetElement("part", out var part).ShouldBeTrue();
+        part.ResolveBaseUri().ShouldBe("http://example.org/chapters/sub/part.xml");
         // Included <part> had no xml:lang while parent <chapter> had xml:lang="fr" -> fixup emits xml:lang="".
-        Assert.Equal("", part.GetAttribute("lang", "http://www.w3.org/XML/1998/namespace"));
-        Assert.True(part.TryGetElement("note", out var note));
-        Assert.Equal("Deep", note.GetInnerText());
+        part.GetAttribute("lang", "http://www.w3.org/XML/1998/namespace").ShouldBe("");
+        part.TryGetElement("note", out var note).ShouldBeTrue();
+        note.GetInnerText().ShouldBe("Deep");
     }
 
-    [Fact]
+    [Test]
     public async Task TextInclude_SupportsEncoding_Bom_Rfc5147FragId_AndRejectsIllegalXmlChars()
     {
         var resolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
@@ -112,20 +113,20 @@ public sealed class XIncludeTests
             """;
 
         using var result = await XmlIncludeProcessor.ProcessToDocumentAsync(Encoding.UTF8.GetBytes(doc1), opts);
-        Assert.True(result.RootElement.TryGetElement("all", out var all));
-        Assert.Equal("line0\nline1 <tag> & ok\nline2\n", all.GetInnerText());
+        result.RootElement.TryGetElement("all", out var all).ShouldBeTrue();
+        all.GetInnerText().ShouldBe("line0\nline1 <tag> & ok\nline2\n");
 
-        Assert.True(result.RootElement.TryGetElement("lines", out var lines));
-        Assert.Equal("line1 <tag> & ok\n", lines.GetInnerText());
+        result.RootElement.TryGetElement("lines", out var lines).ShouldBeTrue();
+        lines.GetInnerText().ShouldBe("line1 <tag> & ok\n");
 
-        Assert.True(result.RootElement.TryGetElement("chars", out var chars));
-        Assert.Equal("line0", chars.GetInnerText());
+        result.RootElement.TryGetElement("chars", out var chars).ShouldBeTrue();
+        chars.GetInnerText().ShouldBe("line0");
 
-        Assert.True(result.RootElement.TryGetElement("u16", out var u16));
-        Assert.Equal("café", u16.GetInnerText());
+        result.RootElement.TryGetElement("u16", out var u16).ShouldBeTrue();
+        u16.GetInnerText().ShouldBe("café");
 
-        Assert.True(result.RootElement.TryGetElement("l1", out var l1));
-        Assert.Equal("naïve", l1.GetInnerText());
+        result.RootElement.TryGetElement("l1", out var l1).ShouldBeTrue();
+        l1.GetInnerText().ShouldBe("naïve");
 
         // Illegal NUL in parse="text" is a fatal error (does NOT invoke fallback).
         const string nulDoc = """
@@ -133,10 +134,10 @@ public sealed class XIncludeTests
               <xi:include href="nul.txt" parse="text"><xi:fallback>never</xi:fallback></xi:include>
             </doc>
             """;
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(nulDoc, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(nulDoc, opts));
     }
 
-    [Fact]
+    [Test]
     public async Task Fallback_ActivatesOnlyOnResourceErrors_NotOnFatalErrors_AndSupportsNestedInclude()
     {
         var resolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
@@ -158,8 +159,8 @@ public sealed class XIncludeTests
             """;
         using (var doc = XmlIncludeProcessor.ProcessToDocument(Encoding.UTF8.GetBytes(missingWithFallback), opts))
         {
-            Assert.True(doc.RootElement.TryGetElement("ok", out var ok));
-            Assert.Equal("from-backup", ok.GetInnerText());
+            doc.RootElement.TryGetElement("ok", out var ok).ShouldBeTrue();
+            ok.GetInnerText().ShouldBe("from-backup");
         }
 
         // IOException -> fallback succeeds.
@@ -170,12 +171,12 @@ public sealed class XIncludeTests
             """;
         using (var doc = await XmlIncludeProcessor.ProcessToDocumentAsync(Encoding.UTF8.GetBytes(ioWithFallback), opts))
         {
-            Assert.True(doc.RootElement.TryGetElement("offline", out _));
+            doc.RootElement.TryGetElement("offline", out _).ShouldBeTrue();
         }
 
         // Resource missing without fallback -> throws XmlProcessingException.
         const string missingNoFallback = """<doc xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="missing.xml"/></doc>""";
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(missingNoFallback, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(missingNoFallback, opts));
 
         // Malformed XML in included resource is a FATAL error -> must NOT activate fallback.
         const string malformedWithFallback = """
@@ -183,16 +184,16 @@ public sealed class XIncludeTests
               <xi:include href="malformed.xml"><xi:fallback><should-not-run/></xi:fallback></xi:include>
             </doc>
             """;
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(malformedWithFallback, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(malformedWithFallback, opts));
 
         // Cancellation is NOT swallowed by fallback.
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await XmlIncludeProcessor.ProcessAsync(ioWithFallback, opts, cts.Token));
     }
 
-    [Fact]
+    [Test]
     public void CircularInclusion_And_BudgetBombs_AreRejectedAsFatalErrors()
     {
         var resolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
@@ -211,7 +212,7 @@ public sealed class XIncludeTests
               <xi:include href="a.xml"><xi:fallback><nope/></xi:fallback></xi:include>
             </root>
             """;
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(cycleDoc, new XmlIncludeOptions
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(cycleDoc, new XmlIncludeOptions
         {
             Resolver = resolver,
             BaseUri = "http://example.org/root.xml",
@@ -223,11 +224,11 @@ public sealed class XIncludeTests
               <xi:include xpointer="r1"/>
             </root>
             """;
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(selfCycle, new XmlIncludeOptions()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(selfCycle, new XmlIncludeOptions()));
 
         // MaxResourceBytes bomb rejected.
         const string bigDoc = """<root xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="big.txt" parse="text"/></root>""";
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(bigDoc, new XmlIncludeOptions
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(bigDoc, new XmlIncludeOptions
         {
             Resolver = resolver,
             BaseUri = "http://example.org/root.xml",
@@ -240,7 +241,7 @@ public sealed class XIncludeTests
               <xi:include href="leaf.xml"/><xi:include href="leaf.xml"/><xi:include href="leaf.xml"/>
             </root>
             """;
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(manyDoc, new XmlIncludeOptions
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(manyDoc, new XmlIncludeOptions
         {
             Resolver = resolver,
             BaseUri = "http://example.org/root.xml",
@@ -248,7 +249,7 @@ public sealed class XIncludeTests
         }));
 
         // MaxOutputBytes rejected.
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(bigDoc, new XmlIncludeOptions
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(bigDoc, new XmlIncludeOptions
         {
             Resolver = resolver,
             BaseUri = "http://example.org/root.xml",
@@ -256,7 +257,7 @@ public sealed class XIncludeTests
         }));
     }
 
-    [Fact]
+    [Test]
     public void SameDocumentXPointer_And_XInclude11_SetXmlId_And_AttributeCopying()
     {
         const string doc = """
@@ -277,47 +278,47 @@ public sealed class XIncludeTests
             """;
 
         using var result = XmlIncludeProcessor.ProcessToDocument(Encoding.UTF8.GetBytes(doc), new XmlIncludeOptions(), new XmlDocumentOptions { XmlIdMode = XmlIdProcessingMode.Strict });
-        Assert.True(result.ValidateXmlIds().IsValid);
+        result.ValidateXmlIds().IsValid.ShouldBeTrue();
 
-        Assert.True(result.TryGetElementById("w1-copy", out var copy1));
-        Assert.Equal("blue", copy1.GetAttribute("color"));
-        Assert.Equal("new", copy1.GetAttribute("tier", "urn:ext"));
-        Assert.Equal("yes", copy1.GetAttribute("extra", "urn:ext"));
+        result.TryGetElementById("w1-copy", out var copy1).ShouldBeTrue();
+        copy1.GetAttribute("color").ShouldBe("blue");
+        copy1.GetAttribute("tier", "urn:ext").ShouldBe("new");
+        copy1.GetAttribute("extra", "urn:ext").ShouldBe("yes");
 
-        Assert.True(result.RootElement.TryGetElement("uses", out var uses));
+        result.RootElement.TryGetElement("uses", out var uses).ShouldBeTrue();
         var widgets = uses.EnumerateElements("widget").ToArray();
-        Assert.Equal(3, widgets.Length);
-        Assert.Null(widgets[1].GetXmlId()); // set-xml-id="" stripped xml:id!
-        Assert.Equal("w2-copy", widgets[2].GetXmlId());
+        widgets.Length.ShouldBe(3);
+        widgets[1].GetXmlId().ShouldBeNull(); // set-xml-id="" stripped xml:id!
+        widgets[2].GetXmlId().ShouldBe("w2-copy");
 
-        Assert.True(uses.TryGetElement("missing-target", out _));
+        uses.TryGetElement("missing-target", out _).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void InvalidSyntax_ThrowsFatalXmlProcessingException()
     {
         var opts = new XmlIncludeOptions();
         // Fragment in href is forbidden per XInclude §3.1.
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(
             """<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="a.xml#frag"/></r>""", opts));
         // Neither href nor xpointer.
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(
             """<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include/></r>""", opts));
         // Nested xi:include directly inside xi:include.
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(
             """<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include xpointer="x"><xi:include xpointer="y"/></xi:include></r>""", opts));
         // Multiple xi:fallback children.
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(
             """<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include xpointer="x"><xi:fallback/><xi:fallback/></xi:include></r>""", opts));
         // Stray xi:fallback outside xi:include.
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(
             """<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:fallback/></r>""", opts));
         // Invalid parse attribute.
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(
             """<r xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="a.xml" parse="binary"/></r>""", opts));
     }
 
-    [Fact]
+    [Test]
     public void Xml11_XInclude_EmitsXml11DeclarationAndPreservesControlCharRefs()
     {
         var resolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal)
@@ -334,15 +335,15 @@ public sealed class XIncludeTests
         };
 
         string xml = XmlIncludeProcessor.Process(root, opts);
-        Assert.StartsWith("<?xml version=\"1.1\"?>", xml, StringComparison.Ordinal);
-        Assert.Contains("&#x1;&#x7F;", xml, StringComparison.Ordinal);
+        xml.ShouldStartWith("<?xml version=\"1.1\"?>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("&#x1;&#x7F;",Shouldly.Case.Sensitive);
 
         using var doc = XmlIncludeProcessor.ProcessToDocument(Encoding.UTF8.GetBytes(root), opts);
-        Assert.True(doc.RootElement.TryGetElement("item", out var item));
-        Assert.Equal("\u0001\u007F", item.GetInnerText());
+        doc.RootElement.TryGetElement("item", out var item).ShouldBeTrue();
+        item.GetInnerText().ShouldBe("\u0001\u007F");
     }
 
-    [Fact]
+    [Test]
     public async Task Regression_RelativeXmlBase_DefaultNsReset_CopiedPrefixCollision_Rfc5147_StreamIo_And_TopLevelComments()
     {
         // 1. Relative xml:base on included root must NOT be resolved twice; top-level comment/PI preserved.
@@ -371,35 +372,35 @@ public sealed class XIncludeTests
             """;
 
         string processed = await XmlIncludeProcessor.ProcessAsync(baseAndNsDoc, opts);
-        Assert.Contains("<!--top-comment-->", processed, StringComparison.Ordinal);
+        processed.ShouldContain("<!--top-comment-->",Shouldly.Case.Sensitive);
 
         using var doc = XmlDocument.Parse(processed);
-        Assert.Equal("urn:outer", doc.RootElement.NamespaceUri);
+        doc.RootElement.NamespaceUri.ShouldBe("urn:outer");
 
         // Non-included <unqualified xmlns=""/> kept empty namespace.
-        Assert.True(doc.RootElement.TryGetElement("unqualified", out var unqual, ""));
-        Assert.Equal("", unqual.NamespaceUri);
+        doc.RootElement.TryGetElement("unqualified", out var unqual, "").ShouldBeTrue();
+        unqual.NamespaceUri.ShouldBe("");
 
         // Relative xml:base="sub/" resolved once to http://example.org/chapters/sub/ -> leaf.xml resolved cleanly!
-        Assert.True(doc.RootElement.TryGetElement("chapter", out var chapter, ""));
-        Assert.Equal("http://example.org/chapters/sub/", chapter.ResolveBaseUri());
-        Assert.True(chapter.TryGetElement("leaf", out var leaf, ""));
-        Assert.Equal("ok-café", leaf.GetInnerText());
+        doc.RootElement.TryGetElement("chapter", out var chapter, "").ShouldBeTrue();
+        chapter.ResolveBaseUri().ShouldBe("http://example.org/chapters/sub/");
+        chapter.TryGetElement("leaf", out var leaf, "").ShouldBeTrue();
+        leaf.GetInnerText().ShouldBe("ok-café");
 
         // IOException during FromStream.Read triggered <xi:fallback>.
-        Assert.True(doc.RootElement.TryGetElement("stream-recovered", out _, ""));
+        doc.RootElement.TryGetElement("stream-recovered", out _, "").ShouldBeTrue();
 
         // RFC 5147 line=0,0 returns empty string, and char=1,2 selects the full surrogate-pair emoji rune.
-        Assert.True(doc.RootElement.TryGetElement("empty-line", out var emptyLine, ""));
-        Assert.Equal("", emptyLine.GetInnerText());
-        Assert.True(doc.RootElement.TryGetElement("rune-slice", out var runeSlice, ""));
-        Assert.Equal("😀", runeSlice.GetInnerText());
+        doc.RootElement.TryGetElement("empty-line", out var emptyLine, "").ShouldBeTrue();
+        emptyLine.GetInnerText().ShouldBe("");
+        doc.RootElement.TryGetElement("rune-slice", out var runeSlice, "").ShouldBeTrue();
+        runeSlice.GetInnerText().ShouldBe("😀");
 
         // Copied attribute p:attr (urn:copied) did NOT hijack <p:box> / <p:inner> (urn:included)!
-        Assert.True(doc.RootElement.TryGetElement("box", out var box, "urn:included"));
-        Assert.Equal("v", box.GetAttribute("attr", "urn:copied"));
-        Assert.True(box.TryGetElement("inner", out var inner, "urn:included"));
-        Assert.Equal("urn:included", inner.NamespaceUri);
+        doc.RootElement.TryGetElement("box", out var box, "urn:included").ShouldBeTrue();
+        box.GetAttribute("attr", "urn:copied").ShouldBe("v");
+        box.TryGetElement("inner", out var inner, "urn:included").ShouldBeTrue();
+        inner.NamespaceUri.ShouldBe("urn:included");
 
         // AllowAttributeCopying = false disables set-xml-id as well.
         const string noCopyDoc = """
@@ -411,12 +412,12 @@ public sealed class XIncludeTests
         using var noCopyResult = XmlIncludeProcessor.ProcessToDocument(
             Encoding.UTF8.GetBytes(noCopyDoc),
             new XmlIncludeOptions { AllowAttributeCopying = false });
-        Assert.True(noCopyResult.RootElement.TryGetElement("uses", out var uses));
-        Assert.True(uses.TryGetElement("item", out var copiedItem));
-        Assert.Equal("orig", copiedItem.GetXmlId());
+        noCopyResult.RootElement.TryGetElement("uses", out var uses).ShouldBeTrue();
+        uses.TryGetElement("item", out var copiedItem).ShouldBeTrue();
+        copiedItem.GetXmlId().ShouldBe("orig");
     }
 
-    [Fact]
+    [Test]
     public void L05_XInclude_RejectsUtf16IncludedDocumentWithMismatchedEncodingDeclaration()
     {
         byte[] utf16BadDecl = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><part/>")];
@@ -425,11 +426,11 @@ public sealed class XIncludeTests
         {
             ["bad.xml"] = req => XmlIncludeResource.FromBytes(utf16BadDecl, req.Href),
         });
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlIncludeProcessor.Process(doc, new XmlIncludeOptions { Resolver = resolver }));
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1255_And_1257_AcceptHeaderAscii_CycleVariants_RootByteAccounting_And_UsAsciiStrictness()
     {
         // 1. W3C §3.1: accept and accept-language outside #x20..#x7E (including &#xD;/&#xA;/&#x9; surviving XML §3.3.3 normalization, 0x7F, and non-ASCII) are fatal errors (never trigger xi:fallback)
@@ -444,9 +445,9 @@ public sealed class XIncludeTests
                 ["http://example.org/a.xml"] = _ => XmlIncludeResource.FromString("<a/>"),
             });
             var opts = new XmlIncludeOptions { Resolver = resolverNeverCalled, BaseUri = "http://example.org/root.xml" };
-            Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(badAcceptXml, opts));
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(badLangXml, opts));
-            Assert.Empty(resolverNeverCalled.Requests);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(badAcceptXml, opts));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(badLangXml, opts));
+            resolverNeverCalled.Requests.ShouldBeEmpty();
         }
 
         // 2. Whole-doc-to-fragment cycle (root.xml -> b.xml -> root.xml#part) and fragment-to-whole-doc cycle
@@ -462,7 +463,7 @@ public sealed class XIncludeTests
             ["http://example.org/b.xml"] = _ => XmlIncludeResource.FromString(
                 """<b xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="root.xml" xpointer="part"/></b>"""),
         });
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootWithPart, new XmlIncludeOptions
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootWithPart, new XmlIncludeOptions
         {
             Resolver = cycleResolver,
             BaseUri = "http://example.org/root.xml",
@@ -475,8 +476,8 @@ public sealed class XIncludeTests
               <sec xml:id="s2"><xi:include fragid="element(/1/1)"/></sec>
             </root>
             """;
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(aliasCycleDoc, new XmlIncludeOptions()));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(aliasCycleDoc, new XmlIncludeOptions()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(aliasCycleDoc, new XmlIncludeOptions()));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(aliasCycleDoc, new XmlIncludeOptions()));
 
         // 4. Root document bytes count toward MaxTotalInputBytes
         string rootPad = $"<root xmlns:xi=\"http://www.w3.org/2001/XInclude\" pad=\"{new string('x', 120)}\"><xi:include href=\"inc.xml\"/></root>";
@@ -491,17 +492,13 @@ public sealed class XIncludeTests
             MaxResourceBytes = 500,
             MaxTotalInputBytes = Encoding.UTF8.GetByteCount(rootPad) + 10, // root fits, but root + inc exceeds MaxTotalInputBytes
         };
-        Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootPad, tightTotalOpts));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(rootPad, tightTotalOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootPad, tightTotalOpts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(rootPad, tightTotalOpts));
 
         // Root alone exceeding MaxTotalInputBytes (even when < MaxResourceBytes) fails fast before DOM parsing
         var rootOverTotalOpts = new XmlIncludeOptions { MaxTotalInputBytes = 32, MaxResourceBytes = 4 * 1024 * 1024 };
-        Assert.Equal(
-            XmlProcessingFailureKind.MaxSizeExceeded,
-            Assert.Throws<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootPad, rootOverTotalOpts)).FailureKind);
-        Assert.Equal(
-            XmlProcessingFailureKind.MaxSizeExceeded,
-            (await Assert.ThrowsAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(rootPad, rootOverTotalOpts))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlIncludeProcessor.Process(rootPad, rootOverTotalOpts)).FailureKind.ShouldBe(            XmlProcessingFailureKind.MaxSizeExceeded);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await XmlIncludeProcessor.ProcessAsync(rootPad, rootOverTotalOpts))).FailureKind.ShouldBe(            XmlProcessingFailureKind.MaxSizeExceeded);
 
         // 5. #1257: US-ASCII declared encoding allows pure 7-bit ASCII and rejects >= 0x80 bytes fail-closed
         byte[] validAsciiXml = "<?xml version=\"1.0\" encoding=\"US-ASCII\"?><part>plain-ascii</part>"u8.ToArray();
@@ -513,13 +510,13 @@ public sealed class XIncludeTests
         });
         var asciiOpts = new XmlIncludeOptions { Resolver = asciiResolver, BaseUri = "http://example.org/root.xml" };
         string okOut = XmlIncludeProcessor.Process("<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"ok.xml\"/></doc>", asciiOpts);
-        Assert.Contains("plain-ascii", okOut, StringComparison.Ordinal);
+        okOut.ShouldContain("plain-ascii",Shouldly.Case.Sensitive);
 
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlIncludeProcessor.Process("<doc xmlns:xi=\"http://www.w3.org/2001/XInclude\"><xi:include href=\"bad.xml\"/></doc>", asciiOpts));
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1278_NestedFallbackIncludes_EnforceMaxIncludeDepth_AndCoreReaderWriterClampMaxDepth()
     {
         var emptyResolver = new DictionaryIncludeResolver(new(StringComparer.Ordinal));
@@ -540,8 +537,8 @@ public sealed class XIncludeTests
 
         string okSync = XmlIncludeProcessor.Process(depth2FallbackXml, optsDepth2);
         string okAsync = await XmlIncludeProcessor.ProcessAsync(depth2FallbackXml, optsDepth2);
-        Assert.Contains("<ok", okSync, StringComparison.Ordinal);
-        Assert.Equal(okSync, okAsync);
+        okSync.ShouldContain("<ok",Shouldly.Case.Sensitive);
+        okAsync.ShouldBe(okSync);
 
         // 3 nested failing includes exceed MaxIncludeDepth = 2 (both sync and async).
         const string depth3FallbackXml =
@@ -551,26 +548,26 @@ public sealed class XIncludeTests
             "<xi:include href=\"m3.xml\"><xi:fallback><ok/></xi:fallback></xi:include>" +
             "</xi:fallback></xi:include></xi:fallback></xi:include></doc>";
 
-        XmlProcessingException syncEx = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException syncEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlIncludeProcessor.Process(depth3FallbackXml, optsDepth2));
-        Assert.Contains("nesting depth", syncEx.Message, StringComparison.OrdinalIgnoreCase);
+        syncEx.Message.ShouldContain("nesting depth",Shouldly.Case.Insensitive);
 
-        XmlProcessingException asyncEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        XmlProcessingException asyncEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await XmlIncludeProcessor.ProcessAsync(depth3FallbackXml, optsDepth2));
-        Assert.Contains("nesting depth", asyncEx.Message, StringComparison.OrdinalIgnoreCase);
+        asyncEx.Message.ShouldContain("nesting depth",Shouldly.Case.Insensitive);
 
         // Core iterative reader/writer MaxDepth upper clamp (1..4096).
-        Assert.Equal(4096, new Utf8XmlReaderOptions { MaxDepth = 4096 }.MaxDepth);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = 4097 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = int.MaxValue });
+        new Utf8XmlReaderOptions { MaxDepth = 4096 }.MaxDepth.ShouldBe(4096);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = 4097 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxDepth = int.MaxValue });
 
-        Assert.Equal(4096, new XmlWriterOptions { MaxDepth = 4096 }.MaxDepth);
-        Assert.Equal(64, new XmlWriterOptions { MaxDepth = 0 }.MaxDepth);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = 4097 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = int.MaxValue });
+        new XmlWriterOptions { MaxDepth = 4096 }.MaxDepth.ShouldBe(4096);
+        new XmlWriterOptions { MaxDepth = 0 }.MaxDepth.ShouldBe(64);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = 4097 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = int.MaxValue });
 
         var sink = new System.Buffers.ArrayBufferWriter<byte>();
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlWriter(sink, maxDepth: 4097, maxNameLength: 64, maxAttributes: 16, maxDocumentBytes: 4096));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlWriter(sink, maxDepth: 4097, maxNameLength: 64, maxAttributes: 16, maxDocumentBytes: 4096));
         using var okWriter = new Utf8XmlWriter(sink, maxDepth: 4096, maxNameLength: 64, maxAttributes: 16, maxDocumentBytes: 4096);
         okWriter.StartElement("r");
         okWriter.EndElement();

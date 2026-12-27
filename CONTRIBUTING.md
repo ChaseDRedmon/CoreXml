@@ -20,39 +20,41 @@ We follow **GitHub Flow**:
 ## Building & Running Tests
 
 ```sh
-# Build all three solutions (Release & Debug must pass with 0 warnings)
+# Build solutions (Release & Debug must pass with 0 warnings)
+dotnet build CoreXml.Libraries.slnx -c Release     # libraries only
 dotnet build CoreXml.slnx -c Release
 dotnet build CoreXml.CoreWCF.slnx -c Release
 dotnet build CoreXml.Benchmarks.slnx -c Release
 
-# Core unit, spec conformance, HTTP, integration, and analyzer suites
-dotnet test tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj -c Release
-dotnet test tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj -c Release
-dotnet test tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj -c Release
-dotnet test tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj -c Release
+# Core, serialization, source-generation, conformance, HTTP, integration, and analyzer suites (NUnit 5 + MTP)
+dotnet test --project tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Serialization.Tests/CoreXml.Serialization.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj -c Release
 
-# Remaining companion suites (55 active test suites total: 54 dual-TFM + Compression.Tests net11.0-only, 0 warnings)
-dotnet test tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj -c Release
-dotnet test tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release
-dotnet test tests/CoreXml.CoreWCF.Security.Tests/CoreXml.CoreWCF.Security.Tests.csproj -c Release
-dotnet test tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj -c Release
-dotnet test tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release
-dotnet test tests/CoreXml.Json.Tests/CoreXml.Json.Tests.csproj -c Release
-dotnet test tests/CoreXml.Json.AspNetCore.Tests/CoreXml.Json.AspNetCore.Tests.csproj -c Release
-dotnet test tests/CoreXml.XPath.Tests/CoreXml.XPath.Tests.csproj -c Release
-dotnet test tests/CoreXml.Schema.Tests/CoreXml.Schema.Tests.csproj -c Release
-dotnet test tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj -c Release
-dotnet test tests/CoreXml.FSharp.Tests/CoreXml.FSharp.Tests.fsproj -c Release
+# Remaining companion suites (58 active test suites total: 57 dual-TFM + Compression.Tests net11.0-only, 0 warnings)
+dotnet test --project tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.CoreWCF.Security.Tests/CoreXml.CoreWCF.Security.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Json.Tests/CoreXml.Json.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Json.AspNetCore.Tests/CoreXml.Json.AspNetCore.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.XPath.Tests/CoreXml.XPath.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Schema.Tests/CoreXml.Schema.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.FSharp.Tests/CoreXml.FSharp.Tests.fsproj -c Release
 
-# Permanent fuzz regressions & isolated BCL parity harness
-dotnet test tests/CoreXml.FuzzRegressions/CoreXml.FuzzRegressions.csproj -c Release
-dotnet test tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release
-
-# Unit tests (excluding W3C corpus tests if the local W3C archive is not staged)
-dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release --filter "Category!=Corpus"
+# Permanent fuzz regressions, W3C corpus suite & isolated BCL parity harness
+dotnet test --project tests/CoreXml.FuzzRegressions/CoreXml.FuzzRegressions.csproj -c Release
+dotnet test --project tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj -c Release
 ```
 
-See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 7-target fuzzing harness (`tools/CoreXml.Fuzzing`) and [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger.
+See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 11-target / 8-corpus fuzzing harness (`tools/CoreXml.Fuzzing`) and [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger.
 
 ### Running the Full W3C 20130923 Corpus Locally
 Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `corpus/w3c-20130923/original.zip` (extracted read-only at `corpus/w3c-20130923/xmlconf`, pointed to by `STX_XML5_CORPUS_ROOT`) or `artifacts/w3c-20130923.zip` for the embedded test assembly fixture:

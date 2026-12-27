@@ -1,9 +1,10 @@
-using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
-using Xunit;
 using static CoreXml.Tests.OwnedReaderFailureAssertions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,62 +14,58 @@ namespace CoreXml.Tests;
 // not cloned or represented by the current public factory/sync/async scalar/list routes.
 public sealed class WideBomDeclarationTests
 {
-    public static TheoryData<int, string> Matches => new()
-    {
-        { 0, "utf-16" }, { 0, "utf-16le" }, { 1, "utf-16" }, { 1, "utf-16be" },
-        { 2, "utf-32" }, { 2, "utf-32le" }, { 3, "utf-32" }, { 3, "utf-32be" }
-    };
+    public static IEnumerable<TestCaseData> Matches =>
+    [
+        new(0, "utf-16"), new(0, "utf-16le"), new(1, "utf-16"), new(1, "utf-16be"),
+        new(2, "utf-32"), new(2, "utf-32le"), new(3, "utf-32"), new(3, "utf-32be")
+    ];
 
-    public static TheoryData<int, string> Conflicts => new()
-    {
-        { 0, "utf-16be" }, { 1, "utf-16le" }, { 2, "utf-32be" }, { 3, "utf-32le" },
-        { 0, "utf-32" }, { 1, "utf-8" }, { 2, "utf-16" }, { 3, "utf-8" },
-        { 0, "iso-8859-1" }, { 1, "us-ascii" }, { 2, "windows-1252" }, { 3, "latin1" }
-    };
-
-    [Theory]
-    [MemberData(nameof(Matches))]
+    public static IEnumerable<TestCaseData> Conflicts =>
+    [
+        new(0, "utf-16be"), new(1, "utf-16le"), new(2, "utf-32be"), new(3, "utf-32le"),
+        new(0, "utf-32"), new(1, "utf-8"), new(2, "utf-16"), new(3, "utf-8"),
+        new(0, "iso-8859-1"), new(1, "us-ascii"), new(2, "windows-1252"), new(3, "latin1")
+    ];
+    [TestCaseSource(nameof(Matches))]
     public void Matched_generic_and_explicit_orders_pass_the_guard(int order, string name)
     {
         using var input = new Fragmented(Wire(order, "<String/>"), 1, false);
         using var observed = new BomObservingStream(input);
         Drain(observed, 1);
         using var reader = Guard(observed, name);
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
     }
-
-    [Theory]
-    [MemberData(nameof(Conflicts))]
+    [TestCaseSource(nameof(Conflicts))]
     public void Conflicts_are_rejected_by_guard_not_native_decoding(int order, string name)
     {
         // Native TextReader parsing accepts this declaration. Only the observed byte prefix
         // supplies the contradiction: this is a production behavior-change witness, not a
         // claim that native byte decoding reaches the declaration for every conflicting name.
         using var native = XmlReader.Create(new StringReader(Declaration(name) + "<String/>"));
-        Assert.True(native.Read());
-        Assert.Equal(XmlNodeType.XmlDeclaration, native.NodeType);
+        native.Read().ShouldBeTrue();
+        native.NodeType.ShouldBe(XmlNodeType.XmlDeclaration);
         foreach (int fragment in new[] { 1, 2, 4096 })
         foreach (int request in new[] { 1, 2, 4096 })
         {
             using var input = new Fragmented(Wire(order, "<String/>"), fragment, false);
             using var observed = new BomObservingStream(input);
-            Assert.Equal(0, input.Reads); // Construction is passive.
-            Assert.Equal(0, observed.Read(Array.Empty<byte>(), 0, 0));
+            input.Reads.ShouldBe(0); // Construction is passive.
+            observed.Read(Array.Empty<byte>(), 0, 0).ShouldBe(0);
             Drain(observed, request);
             using var reader = Guard(observed, name);
-            var error = Assert.Throws<XmlException>(() => reader.Read());
-            Assert.Contains("byte order mark", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-            Assert.False(input.Closed);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.Read());
+            error.Message.ShouldContain("byte order mark",Shouldly.Case.Insensitive);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+            input.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public Task Mixed_encoding_document_native_accepts_is_rejected_by_bom_guard_on_all_routes() =>
         MixedEncodingDocument(bom: true);
 
-    [Fact]
+    [Test]
     public Task Mixed_encoding_document_native_accepts_is_rejected_by_signature_guard_on_all_routes() =>
         MixedEncodingDocument(bom: false);
 
@@ -87,53 +84,49 @@ public sealed class WideBomDeclarationTests
                 using (var source = new Fragmented(bytes, fragment, false))
                 using (var native = XmlReader.Create(source))
                 {
-                    Assert.True(native.Read());
-                    Assert.Equal(XmlNodeType.XmlDeclaration, native.NodeType);
-                    Assert.Equal("utf-8", native.GetAttribute("encoding"));
+                    native.Read().ShouldBeTrue();
+                    native.NodeType.ShouldBe(XmlNodeType.XmlDeclaration);
+                    native.GetAttribute("encoding").ShouldBe("utf-8");
                     native.MoveToContent();
                     if (route == 3) { native.ReadStartElement("List"); native.MoveToContent(); }
-                    Assert.Equal("witness", native.ReadElementContentAsString());
+                    native.ReadElementContentAsString().ShouldBe("witness");
                     if (route == 3) native.ReadEndElement();
-                    Assert.False(native.Read());
-                    Assert.True(native.EOF);
+                    native.Read().ShouldBeFalse();
+                    native.EOF.ShouldBeTrue();
                 }
                 // Preserve the genuine direct historical factory and mark/signature diagnosis.
                 using (var historicalInput = new Fragmented(bytes, fragment, false))
                 {
                     using var reader = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions());
-                    var historicalError = Assert.Throws<XmlException>(() => reader.Read());
-                    Assert.Contains(bom ? "byte order mark" : "signature", historicalError.Message,
-                        StringComparison.OrdinalIgnoreCase);
-                    Assert.DoesNotContain(bom ? "signature" : "byte order mark", historicalError.Message,
-                        StringComparison.OrdinalIgnoreCase);
-                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-                    Assert.False(reader.Read());
-                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-                    Assert.False(historicalInput.Closed);
+                    var historicalError = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.Read());
+                    historicalError.Message.ShouldContain(bom ? "byte order mark" : "signature",Shouldly.Case.Insensitive);
+                    historicalError.Message.ShouldNotContain(bom ? "signature" : "byte order mark",Shouldly.Case.Insensitive);
+                    reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+                    reader.Read().ShouldBeFalse();
+                    reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+                    historicalInput.Closed.ShouldBeFalse();
                 }
                 using var input = new Fragmented(bytes, fragment, route >= 2);
                 XmlProcessingException error;
                 if (route == 0)
                 {
                     using var reader = new XmlSerializerOptions().CreateReader(input);
-                    error = Assert.Throws<XmlProcessingException>(() => reader.Read());
-                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-                    Assert.False(reader.Read());
-                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+                    error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.Read());
+                    reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+                    reader.Read().ShouldBeFalse();
+                    reader.ReadState.ShouldBe(CoreXmlReadState.Error);
                 }
                 else
-                    error = await Assert.ThrowsAsync<XmlProcessingException>(async () => { await Read(route, input); });
+                    error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => { await Read(route, input); });
                 // Current owned decoding intentionally has one conflict reason, not two diagnoses.
                 AssertParserFailure(error, ParserErrorCode.InvalidEncoding,
                     "XML encoding declaration contradicts the byte-order mark or signature.");
-                Assert.False(input.Closed);
-                if (route >= 2) Assert.True(input.AsyncReads > 0);
+                input.Closed.ShouldBeFalse();
+                if (route >= 2) (input.AsyncReads > 0).ShouldBeTrue();
             }
         }
     }
-
-    [Theory]
-    [MemberData(nameof(Matches))]
+    [TestCaseSource(nameof(Matches))]
     public async Task Matched_byte_documents_follow_native_support_on_all_routes(int order, string name)
     {
         for (int route = 0; route < 4; route++)
@@ -144,7 +137,7 @@ public sealed class WideBomDeclarationTests
             byte[] bytes = Wire(order, (declaration ? Declaration(name) : "") + Body(route));
             if (!bom) bytes = bytes.Skip(order < 2 ? 2 : 4).ToArray();
             string? expected = null;
-            var nativeError = Xunit.Record.Exception(() =>
+            var nativeError = TestRecord.Exception(() =>
             {
                 using var source = new MemoryStream(bytes);
                 using var native = XmlReader.Create(source);
@@ -154,35 +147,33 @@ public sealed class WideBomDeclarationTests
                 while (native.Read()) { }
             });
             AssertHistoricalOutcome(bytes, fragment, route, expected, nativeError);
-            if (nativeError is null) Assert.Equal("éΩ", expected);
+            if (nativeError is null) expected.ShouldBe("éΩ");
             using var input = new Fragmented(bytes, fragment, route >= 2);
             if (order >= 2)
-                AssertParserFailure(await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input)),
+                AssertParserFailure(await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, input)),
                     ParserErrorCode.UnsupportedEncoding, "Unsupported XML byte signature/order.");
             else if (!bom && !declaration)
                 // SelectSignature recognizes UTF-16 without a mark only at '<?', not '<String/List'.
                 // Default UTF-8 reaches the lexer: LE has NUL after '<'; BE starts with NUL.
-                AssertParserFailure(await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input)),
+                AssertParserFailure(await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, input)),
                     ParserErrorCode.MalformedSubset, order == 0 ? "Invalid XML name character." : "Invalid XML character.");
             else if (!bom && string.Equals(name, "utf-16", StringComparison.Ordinal))
-                AssertParserFailure(await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input)),
+                AssertParserFailure(await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, input)),
                     ParserErrorCode.InvalidEncoding, "Generic UTF-16 requires a matching byte-order mark.");
             else
-                Assert.Equal("éΩ", await Read(route, input));
-            Assert.False(input.Closed);
-            if (route >= 2) Assert.True(input.AsyncReads > 0);
+                (await Read(route, input)).ShouldBe("éΩ");
+            input.Closed.ShouldBeFalse();
+            if (route >= 2) (input.AsyncReads > 0).ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData(0, "unicode")]
-    [InlineData(0, "UnIcOdE")]
-    [InlineData(0, "unicodeFFFE")]
-    [InlineData(1, "unicode")]
-    [InlineData(1, "UnIcOdE")]
-    [InlineData(1, "unicodeFFFE")]
-    [InlineData(0, "x-stx-unknown-encoding")]
-    [InlineData(1, "x-stx-unknown-encoding")]
+    [TestCase(0,"unicode")]
+    [TestCase(0,"UnIcOdE")]
+    [TestCase(0,"unicodeFFFE")]
+    [TestCase(1,"unicode")]
+    [TestCase(1,"UnIcOdE")]
+    [TestCase(1,"unicodeFFFE")]
+    [TestCase(0,"x-stx-unknown-encoding")]
+    [TestCase(1,"x-stx-unknown-encoding")]
     public async Task Unicode_alias_byte_documents_preserve_native_outcomes_on_all_routes(int order, string name)
     {
         for (int route = 0; route < 4; route++)
@@ -192,7 +183,7 @@ public sealed class WideBomDeclarationTests
             byte[] bytes = Wire(order, Declaration(name) + Body(route));
             if (!bom) bytes = bytes.Skip(2).ToArray();
             string? expected = null;
-            var nativeError = Xunit.Record.Exception(() =>
+            var nativeError = TestRecord.Exception(() =>
             {
                 using var source = new Fragmented(bytes, fragment, false);
                 using var native = XmlReader.Create(source);
@@ -201,27 +192,25 @@ public sealed class WideBomDeclarationTests
                 expected = native.ReadElementContentAsString();
                 if (route == 3) native.ReadEndElement();
                 while (native.Read()) { }
-                Assert.True(native.EOF);
+                native.EOF.ShouldBeTrue();
             });
             // Swapped aliases may change historical decoding: retain the actual BCL value/error.
             AssertHistoricalOutcome(bytes, fragment, route, expected, nativeError);
             using var input = new Fragmented(bytes, fragment, route >= 2);
-            var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input));
+            var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, input));
             bool opposite = order == 0 ? string.Equals(name, "unicodeFFFE", StringComparison.Ordinal) : name.Equals("unicode", StringComparison.OrdinalIgnoreCase);
             if (opposite)
                 AssertParserFailure(error, ParserErrorCode.InvalidEncoding,
                     "XML encoding declaration contradicts the byte-order mark or signature.");
             else
                 AssertOwnedFailure(error, ParserErrorCode.UnsupportedEncoding);
-            Assert.False(input.Closed);
-            if (route >= 2) Assert.True(input.AsyncReads > 0);
+            input.Closed.ShouldBeFalse();
+            if (route >= 2) (input.AsyncReads > 0).ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("unicode")]
-    [InlineData("UnIcOdE")]
-    [InlineData("unicodeFFFE")]
+    [TestCase("unicode")]
+    [TestCase("UnIcOdE")]
+    [TestCase("unicodeFFFE")]
     public void Unicode_aliases_are_not_classified_by_any_wide_mark(string name)
     {
         for (int order = 0; order < 4; order++)
@@ -229,15 +218,13 @@ public sealed class WideBomDeclarationTests
             using var source = new MemoryStream(Wire(order, "<String/>"));
             using var observed = new BomObservingStream(source);
             Drain(observed, 4096);
-            Assert.False(observed.ConflictsWithDeclaration(name));
-            Assert.False(observed.ConflictsWithDeclaration(new string('a', 100_000)));
+            observed.ConflictsWithDeclaration(name).ShouldBeFalse();
+            observed.ConflictsWithDeclaration(new string('a', 100_000)).ShouldBeFalse();
             // The longest admitted alias still reaches the conflict policy.
-            Assert.True(observed.ConflictsWithDeclaration("ISO_8859-1:1987"));
+            observed.ConflictsWithDeclaration("ISO_8859-1:1987").ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [MemberData(nameof(Conflicts))]
+    [TestCaseSource(nameof(Conflicts))]
     public async Task Conflicting_byte_documents_reject_on_all_routes(int order, string name)
     {
         for (int route = 0; route < 4; route++)
@@ -246,22 +233,22 @@ public sealed class WideBomDeclarationTests
             using (var historicalInput = new Fragmented(bytes, 1, false))
             {
                 // Native decoding may reject first; the injected guard tests isolate its diagnosis.
-                Assert.Throws<XmlException>(() => ReadHistorical(route, historicalInput));
-                Assert.False(historicalInput.Closed);
+                ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => ReadHistorical(route, historicalInput));
+                historicalInput.Closed.ShouldBeFalse();
             }
             using var input = new Fragmented(bytes, 1, route >= 2);
-            var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input));
+            var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, input));
             if (order >= 2)
                 AssertParserFailure(error, ParserErrorCode.UnsupportedEncoding, "Unsupported XML byte signature/order.");
             else
                 AssertParserFailure(error, ParserErrorCode.InvalidEncoding, string.Equals(name, "utf-32"
 , StringComparison.Ordinal) ? "UTF-32 declaration contradicts the byte signature."
                     : "XML encoding declaration contradicts the byte-order mark or signature.");
-            Assert.False(input.Closed);
+            input.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void Incomplete_absent_and_swapped_ucs4_prefixes_establish_no_constraint()
     {
         byte[][] prefixes =
@@ -276,13 +263,13 @@ public sealed class WideBomDeclarationTests
             using var observed = new BomObservingStream(source);
             Drain(observed, 2);
             using var reader = Guard(observed, "iso-8859-1");
-            Assert.True(reader.Read());
+            reader.Read().ShouldBeTrue();
         }
         // FF FE is already a complete UTF-16LE BOM, even if a later byte could
         // have extended it into UTF-32LE. It is intentionally not a no-BOM case.
     }
 
-    [Fact]
+    [Test]
     public void Current_position_unknown_names_and_decoded_text_preserve_compatibility()
     {
         for (int order = 0; order < 4; order++)
@@ -291,15 +278,15 @@ public sealed class WideBomDeclarationTests
             using var source = new MemoryStream(bytes) { Position = 4 };
             using var observed = new BomObservingStream(source);
             Drain(observed, 1);
-            using (var unknown = Guard(observed, "x-stx-unknown-encoding")) Assert.True(unknown.Read());
+            using (var unknown = Guard(observed, "x-stx-unknown-encoding")) unknown.Read().ShouldBeTrue();
             using var conflict = Guard(observed, "iso-8859-1");
-            Assert.Throws<XmlException>(() => conflict.Read());
-            Assert.True(source.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => conflict.Read());
+            source.CanRead.ShouldBeTrue();
         }
         using var text = new StringReader(Declaration("utf-32be") + "<String>éΩ</String>");
         using var reader = new XmlSerializerOptions().CreateReader(text);
         reader.MoveToContent();
-        Assert.Equal("éΩ", reader.ReadElementContentAsString());
+        reader.ReadElementContentAsString().ShouldBe("éΩ");
     }
 
     // These four literal prefixes are deliberately independent of Wire and production classification.
@@ -310,21 +297,17 @@ public sealed class WideBomDeclarationTests
         [0x3c, 0x00, 0x00, 0x00], // UTF-32LE
         [0x00, 0x00, 0x00, 0x3c]  // UTF-32BE
     ];
-
-    [Theory]
-    [MemberData(nameof(Matches))]
+    [TestCaseSource(nameof(Matches))]
     public void Bomless_signatures_accept_matched_generic_and_explicit_orders(int order, string name)
     {
         using var source = new Fragmented(WideSignatures[order], 1, false);
         using var observed = new BomObservingStream(source);
         Drain(observed, 1);
         using var reader = Guard(observed, name);
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
     }
-
-    [Theory]
-    [MemberData(nameof(Conflicts))]
+    [TestCaseSource(nameof(Conflicts))]
     public void Bomless_signatures_reject_finite_conflicts_with_distinct_diagnostic(int order, string name)
     {
         foreach (int fragment in new[] { 1, 2, 4096 })
@@ -332,21 +315,21 @@ public sealed class WideBomDeclarationTests
         {
             using var source = new Fragmented(WideSignatures[order], fragment, false);
             using var observed = new BomObservingStream(source);
-            Assert.Equal(0, source.Reads);
-            Assert.Equal(0, observed.Read(Array.Empty<byte>(), 0, 0));
+            source.Reads.ShouldBe(0);
+            observed.Read(Array.Empty<byte>(), 0, 0).ShouldBe(0);
             Drain(observed, request);
             using var reader = Guard(observed, name);
-            var error = Assert.Throws<XmlException>(() => reader.Read());
-            Assert.Contains("signature", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("byte order mark", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-            Assert.False(reader.Read());
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-            Assert.False(source.Closed);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.Read());
+            error.Message.ShouldContain("signature",Shouldly.Case.Insensitive);
+            error.Message.ShouldNotContain("byte order mark",Shouldly.Case.Insensitive);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+            reader.Read().ShouldBeFalse();
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+            source.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void Incomplete_ambiguous_swapped_and_ascii_prefixes_are_not_wide_signatures()
     {
         byte[][] controls =
@@ -363,15 +346,13 @@ public sealed class WideBomDeclarationTests
             using var observed = new BomObservingStream(source);
             Drain(observed, request);
             using var reader = Guard(observed, "iso-8859-1");
-            Assert.True(reader.Read());
+            reader.Read().ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("unicode")]
-    [InlineData("UnIcOdE")]
-    [InlineData("unicodeFFFE")]
-    [InlineData("x-stx-unknown-encoding")]
+    [TestCase("unicode")]
+    [TestCase("UnIcOdE")]
+    [TestCase("unicodeFFFE")]
+    [TestCase("x-stx-unknown-encoding")]
     public void Bomless_signatures_leave_unclassified_names_native(string name)
     {
         foreach (byte[] prefix in WideSignatures)
@@ -379,16 +360,14 @@ public sealed class WideBomDeclarationTests
             using var source = new MemoryStream(prefix);
             using var observed = new BomObservingStream(source);
             Drain(observed, 2);
-            Assert.False(observed.ConflictsWithDeclaration(name));
+            observed.ConflictsWithDeclaration(name).ShouldBeFalse();
             using var reader = Guard(observed, name);
-            Assert.True(reader.Read());
+            reader.Read().ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1")]
-    [InlineData("latin1")]
-    [InlineData("ISO_8859-1")]
+    [TestCase("iso-8859-1")]
+    [TestCase("latin1")]
+    [TestCase("ISO_8859-1")]
     public async Task Ascii_declaration_latin1_stream_is_not_a_wide_signature(string name)
     {
         // Retain the same no-BOM Latin1 bytes and historical value; the owned profile excludes Latin1.
@@ -400,13 +379,13 @@ public sealed class WideBomDeclarationTests
             using var input = new Fragmented(bytes, fragment, route >= 2);
             using (var historicalInput = new Fragmented(bytes, fragment, false))
             {
-                Assert.Equal("é", ReadHistorical(route, historicalInput));
-                Assert.False(historicalInput.Closed);
+                ReadHistorical(route, historicalInput).ShouldBe("é");
+                historicalInput.Closed.ShouldBeFalse();
             }
-            AssertOwnedFailure(await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input)),
+            AssertOwnedFailure(await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, input)),
                 ParserErrorCode.UnsupportedEncoding);
-            Assert.False(input.Closed);
-            if (route >= 2) Assert.True(input.AsyncReads > 0);
+            input.Closed.ShouldBeFalse();
+            if (route >= 2) (input.AsyncReads > 0).ShouldBeTrue();
         }
     }
 
@@ -443,19 +422,19 @@ public sealed class WideBomDeclarationTests
     {
         using var input = new Fragmented(bytes, fragment, false);
         string? value = null;
-        var actual = Xunit.Record.Exception(() => value = ReadHistorical(route, input));
+        var actual = TestRecord.Exception(() => value = ReadHistorical(route, input));
         if (nativeError is null)
         {
-            Assert.Null(actual);
-            Assert.Equal(expected, value);
+            actual.ShouldBeNull();
+            value.ShouldBe(expected);
         }
         else
         {
-            Assert.NotNull(actual);
-            Assert.Equal(nativeError.GetType(), actual.GetType());
-            Assert.Equal(nativeError.Message, actual.Message);
+            actual.ShouldNotBeNull();
+            actual.GetType().ShouldBe(nativeError.GetType());
+            actual.Message.ShouldBe(nativeError.Message);
         }
-        Assert.False(input.Closed);
+        input.Closed.ShouldBeFalse();
     }
 
     // DIRECT historical reader only: fresh borrowed synchronous input at each call site.
@@ -464,21 +443,21 @@ public sealed class WideBomDeclarationTests
     {
         using var reader = HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions());
         reader.MoveToContent();
-        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-        Assert.Equal(route == 3 ? "List" : "String", reader.LocalName);
-        Assert.Equal("", reader.NamespaceURI);
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+        reader.LocalName.ShouldBe(route == 3 ? "List" : "String");
+        reader.NamespaceURI.ShouldBe("");
         if (route == 3)
         {
             reader.ReadStartElement("List");
             reader.MoveToContent();
-            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-            Assert.Equal("Item", reader.LocalName);
-            Assert.Equal("", reader.NamespaceURI);
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+            reader.LocalName.ShouldBe("Item");
+            reader.NamespaceURI.ShouldBe("");
         }
         string value = reader.ReadElementContentAsString();
         if (route == 3) reader.ReadEndElement();
-        Assert.False(reader.Read());
-        Assert.True(reader.EOF);
+        reader.Read().ShouldBeFalse();
+        reader.EOF.ShouldBeTrue();
         return value;
     }
 
@@ -491,15 +470,15 @@ public sealed class WideBomDeclarationTests
             using var reader = options.CreateReader(input);
             reader.MoveToContent();
             string value = reader.ReadElementContentAsString();
-            Assert.False(reader.Read());
+            reader.Read().ShouldBeFalse();
             return value;
         }
         if (route == 1) return XmlSerializer.Deserialize<string>(input, options);
         if (route == 2) return await XmlSerializer.DeserializeAsync<string>(input, options, deadline.Token);
         await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(input, options, deadline.Token).GetAsyncEnumerator();
-        Assert.True(await iterator.MoveNextAsync());
+        (await iterator.MoveNextAsync()).ShouldBeTrue();
         string? item = iterator.Current;
-        Assert.False(await iterator.MoveNextAsync());
+        (await iterator.MoveNextAsync()).ShouldBeFalse();
         return item;
     }
 

@@ -24,7 +24,7 @@ public static partial class XmlSerializer
             case DepthLimitedXmlReader candidate:
                 candidate.ThrowIfFailed();
                 break;
-            case Internal.Reader.XmlByteReader byteReader:
+            case Internal.Reader.Utf8CoreXmlReader byteReader:
                 byteReader.ThrowIfFailed();
                 break;
             default:
@@ -37,9 +37,9 @@ public static partial class XmlSerializer
     }
 
     // O(n) SIMD pre-screen for the synchronous byte reader (#490): avoids a full second XML
-    // tokenization pass while guaranteeing that any valid XML document requiring StandardXmlReader
+    // tokenization pass while guaranteeing that any valid XML document requiring Utf16ConformanceXmlReader
     // (non-UTF-8 BOM/encoding, XML 1.1, DTDs, xml:space, or MaxCharactersInDocument) is routed to
-    // StandardXmlReader before any user constructors, setters, converters, or callbacks execute.
+    // Utf16ConformanceXmlReader before any user constructors, setters, converters, or callbacks execute.
     internal static bool IsByteReaderEligible(ReadOnlySpan<byte> bytes, XmlSerializerOptions options) =>
         ByteReaderEligible(bytes, options);
 
@@ -47,125 +47,44 @@ public static partial class XmlSerializer
     {
         if (options.IsXml11 || bytes.IsEmpty) return false;
         bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-        if (!utf8Bom)
-        {
-            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to StandardXmlReader.
-            if (bytes[0] is 0x00 or 0x4C ||
-                (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
-                                       (bytes[0] == 0xFE && bytes[1] == 0xFF) ||
-                                       bytes[1] == 0x00)))
-                return false;
-        }
+        if (!utf8Bom && Internal.XmlInputRouteClassifier.HasNonUtf8ByteSignature(bytes))
+            return false;
 
-        ReadOnlySpan<byte> payload = utf8Bom ? bytes.Slice(3) : bytes;
+        ReadOnlySpan<byte> payload = utf8Bom ? bytes[3..] : bytes;
         if (payload.IsEmpty || (options.MaxCharactersInDocument < int.MaxValue && payload.Length > options.MaxCharactersInDocument * 3L))
             return false;
 
-        // Validate UTF-8 once via SIMD (XmlByteReader skips repeating Utf8.IsValid via validatedUtf8: true)
-        // so invalid UTF-8 defers to StandardXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
+        // Validate UTF-8 once via SIMD (Utf8CoreXmlReader skips repeating Utf8.IsValid via validatedUtf8: true)
+        // so invalid UTF-8 defers to Utf16ConformanceXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
         if (!System.Text.Unicode.Utf8.IsValid(payload))
             return false;
         if (payload.Length > options.MaxCharactersInDocument &&
             XmlEncoding.CountUtf16Chars(payload) > options.MaxCharactersInDocument)
             return false;
 
-        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to StandardXmlReader.
+        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to Utf16ConformanceXmlReader.
         if (payload.IndexOf("<!D"u8) >= 0 || payload.IndexOf("xml:space"u8) >= 0)
             return false;
 
         // Validate any leading XML declaration (version 1.0, UTF-8 encoding, well-formed syntax) in O(1).
-        if (payload.Length >= 5 && payload[0] == (byte)'<' && payload[1] == (byte)'?' &&
-            (payload[2] | 0x20) == (byte)'x' && (payload[3] | 0x20) == (byte)'m' && (payload[4] | 0x20) == (byte)'l' &&
-            (payload.Length == 5 || Internal.Utf8XmlPrimitives.IsXmlSpace(payload[5]) || payload[5] == (byte)'?'))
+        if (Internal.XmlInputRouteClassifier.StartsWithXmlDeclMarker(payload))
         {
-            if (!IsLeadingXmlDeclarationCompatible(payload, options.XmlEdition == Xml10Edition.Fourth))
+            if (!Internal.XmlInputRouteClassifier.TrySkipLeadingUtf8Xml10Declaration(
+                    payload,
+                    fourthEdition: options.XmlEdition == Xml10Edition.Fourth,
+                    requireVersion10Only: false,
+                    out _))
                 return false;
         }
 
         return true;
     }
 
-    private static bool IsLeadingXmlDeclarationCompatible(ReadOnlySpan<byte> payload, bool fourthEdition)
-    {
-        if (payload[2] != (byte)'x' || payload[3] != (byte)'m' || payload[4] != (byte)'l')
-            return false;
-        int searchLen = Math.Min(payload.Length, 256);
-        int closeIdx = payload.Slice(0, searchLen).IndexOf("?>"u8);
-        if (closeIdx < 5) return false;
-        ReadOnlySpan<byte> s = payload.Slice(5, closeIdx - 5);
-        if (!SkipDeclWs(ref s)) return false;
-        if (!TryReadDeclPseudoAttr(ref s, "version"u8, out ReadOnlySpan<byte> version))
-            return false;
-        if (fourthEdition)
-        {
-            if (!version.SequenceEqual("1.0"u8)) return false;
-        }
-        else
-        {
-            if (version.Length < 3 || version[0] != (byte)'1' || version[1] != (byte)'.' ||
-                version.Slice(2).ContainsAnyExceptInRange((byte)'0', (byte)'9') ||
-                version.SequenceEqual("1.1"u8))
-                return false;
-        }
-
-        bool hadWs = SkipDeclWs(ref s);
-        if (!s.IsEmpty && s[0] == (byte)'e')
-        {
-            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "encoding"u8, out ReadOnlySpan<byte> enc))
-                return false;
-            if (enc.Length != 5 ||
-                (enc[0] | 0x20) != (byte)'u' || (enc[1] | 0x20) != (byte)'t' ||
-                (enc[2] | 0x20) != (byte)'f' || enc[3] != (byte)'-' || enc[4] != (byte)'8')
-                return false;
-            hadWs = SkipDeclWs(ref s);
-        }
-
-        if (!s.IsEmpty && s[0] == (byte)'s')
-        {
-            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "standalone"u8, out ReadOnlySpan<byte> sd))
-                return false;
-            if (!sd.SequenceEqual("yes"u8) && !sd.SequenceEqual("no"u8))
-                return false;
-            SkipDeclWs(ref s);
-        }
-
-        return s.IsEmpty;
-
-        static bool SkipDeclWs(ref ReadOnlySpan<byte> span)
-        {
-            int i = 0;
-            while (i < span.Length && Internal.Utf8XmlPrimitives.IsXmlSpace(span[i])) i++;
-            if (i == 0) return false;
-            span = span.Slice(i);
-            return true;
-        }
-
-        static bool TryReadDeclPseudoAttr(ref ReadOnlySpan<byte> span, ReadOnlySpan<byte> name, out ReadOnlySpan<byte> value)
-        {
-            value = default;
-            if (!span.StartsWith(name)) return false;
-            span = span.Slice(name.Length);
-            SkipDeclWs(ref span);
-            if (span.IsEmpty || span[0] != (byte)'=') return false;
-            span = span.Slice(1);
-            SkipDeclWs(ref span);
-            if (span.IsEmpty) return false;
-            byte quote = span[0];
-            if (quote is not ((byte)'"' or (byte)'\'')) return false;
-            span = span.Slice(1);
-            int close = span.IndexOf(quote);
-            if (close < 0) return false;
-            value = span.Slice(0, close);
-            span = span.Slice(close + 1);
-            return true;
-        }
-    }
-
     // Shared production binding seam; callers supply prepared options and either an owned reader or a caller-owned CoreXmlReader.
     private static object? ReadRootCore(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null, XmlRootOverride rootOverride = default, bool allowAsyncEnumerable = false)
     {
         ValidateRootContract(options, rootInfo);
-        if (options.GetCollection(type).IsAsyncEnumerable)
+        if (XmlTypeInfo.IsAsyncEnumerableType(type) && options.FindConverter(type, rootInfo) is null && options.GetCollection(type).IsAsyncEnumerable)
             ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root sequences or deserialize into a collection.");
         var root = ResolveRootName(type, options, ref rootInfo, rootOverride);
         ThrowIfReaderFailed(reader);
@@ -358,6 +277,8 @@ public static partial class XmlSerializer
     {
         if (currentDepth >= options.MaxDepth)
             ThrowDepthExceeded(reader, options.MaxDepth);
+        if (currentDepth >= 32 && !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            ThrowDepthExceeded(reader, options.MaxDepth);
         var nil = reader.GetAttribute("nil", Xsi);
         bool isNil = nil is not null && Scalar.ParseBoolean(nil);
         bool isDataContractNilRef = isNil &&
@@ -541,7 +462,7 @@ public static partial class XmlSerializer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryLookupAttribute(
         Utf8MemberLookup? utf8Lookup,
-        XmlByteReader? byteReader,
+        Utf8CoreXmlReader? byteReader,
         Dictionary<(string, string, XmlMemberKind), int> lookup,
         CoreXmlReader reader,
         out int index)
@@ -559,7 +480,7 @@ public static partial class XmlSerializer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryLookupElementFast(
         Utf8MemberLookup? utf8Lookup,
-        XmlByteReader? byteReader,
+        Utf8CoreXmlReader? byteReader,
         Dictionary<(string, string, XmlMemberKind), int> lookup,
         CoreXmlReader reader,
         string? defaultElementNamespace,
@@ -630,13 +551,16 @@ public static partial class XmlSerializer
     {
         if (currentDepth >= options.MaxDepth)
             ThrowDepthExceeded(reader, options.MaxDepth);
+        if (currentDepth >= 32 && !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            ThrowDepthExceeded(reader, options.MaxDepth);
         Type actualType = Nullable.GetUnderlyingType(type) ?? type;
         var info = ResolveTypeInfo(actualType, options, rootInfo);
         if (info.IsUnion)
             return ReadUnion(reader, ref namespaceBudget, info, options, defaultElementNamespace, refResolver, refId, allowAsyncEnumerable, currentDepth);
         if (participatingRoot) rootInfo = null;
-        if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
-            ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
+        _ = isOperationRoot;
+        if (info.ConstructorParameterIndices is not null && info.HasOverflowMembers)
+            ThrowHelper.ThrowNotSupportedException("Parameterized contracts do not support extension data, wildcards, namespace declarations, or mixed content.");
         if (info.HasPopulateProperties)
         {
             foreach (var property in info.PropertyArray)
@@ -645,7 +569,7 @@ public static partial class XmlSerializer
                     ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
         }
         var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
-        var byteReader = reader as XmlByteReader;
+        var byteReader = reader as Utf8CoreXmlReader;
         Utf8MemberLookup? utf8Lookup = byteReader is not null
             ? info.GetUtf8MemberLookup(options.PropertyNameCaseInsensitive)
             : null;
@@ -706,7 +630,7 @@ public static partial class XmlSerializer
                             : reader.LocalName;
                         if (!string.Equals(declPrefix, "xml", StringComparison.Ordinal))
                         {
-                            (capturedNamespaces ??= new List<KeyValuePair<string, string>>(4))
+                            (capturedNamespaces ??= [with(4)])
                                 .Add(new KeyValuePair<string, string>(declPrefix, reader.Value));
                         }
                     }
@@ -901,7 +825,7 @@ public static partial class XmlSerializer
                                         }
                                         else
                                         {
-                                            unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
+                                            unwrappedBuilders ??= [];
                                             unwrappedBuilders.Add(index, entry);
                                         }
                                     }
@@ -916,10 +840,10 @@ public static partial class XmlSerializer
                                         else ((IList)entry.Builder).Add(item);
                                         if (choice.Identifier is not null)
                                         {
-                                            choiceIdBuilders ??= new Dictionary<int, List<object>>();
+                                            choiceIdBuilders ??= [];
                                             if (!choiceIdBuilders.TryGetValue(index, out List<object>? idList))
                                             {
-                                                idList = new List<object>();
+                                                idList = [];
                                                 choiceIdBuilders.Add(index, idList);
                                             }
                                             idList.Add(branch.IdentifierValue!);
@@ -1202,13 +1126,13 @@ public static partial class XmlSerializer
                 extensionBuffer = extensionData.BeginRead(value);
                 if (deferredExtensionAttrs is not null)
                 {
-                    foreach (var attr in deferredExtensionAttrs)
-                        extensionData.CaptureAttribute(extensionBuffer!, attr.LocalName, attr.Ns, attr.Value);
+                    foreach (var (LocalName, Ns, Value) in deferredExtensionAttrs)
+                        extensionData.CaptureAttribute(extensionBuffer!, LocalName, Ns, Value);
                 }
                 if (deferredExtensionElems is not null)
                 {
-                    foreach (var elem in deferredExtensionElems)
-                        extensionData.CaptureElement(extensionBuffer!, elem.Element, elem.IsNil);
+                    foreach (var (Element, IsNil) in deferredExtensionElems)
+                        extensionData.CaptureElement(extensionBuffer!, Element, IsNil);
                 }
             }
         }
@@ -1459,6 +1383,8 @@ public static partial class XmlSerializer
     {
         if (currentDepth >= options.MaxDepth)
             ThrowDepthExceeded(reader, options.MaxDepth);
+        if (currentDepth >= 32 && !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            ThrowDepthExceeded(reader, options.MaxDepth);
         ValidateAttributes(reader, options, allowKey: false, allowNil: true, allowRefId: refResolver is not null && refId is not null);
         var target = existing ?? shape.Create!();
         bool trackedConstruction = false;
@@ -1490,7 +1416,7 @@ public static partial class XmlSerializer
             (shape.ItemType != typeof(byte[]) || (options.XopResolver is null && reader.XopResolver is null));
         if (canUseFastStringDictReader &&
             shape.ReadRawStringKeyedDictionaryEntries is { } rawDictReader &&
-            reader is XmlByteReader rawByteReader &&
+            reader is Utf8CoreXmlReader rawByteReader &&
             rawByteReader.CanReadRawUnqualifiedDictionaryEntries)
         {
             rawDictReader(rawByteReader, target);
@@ -1705,7 +1631,7 @@ public static partial class XmlSerializer
         if (elementDepth >= maxDepth)
             ThrowDepthExceeded(reader, maxDepth);
         if ((reader is DepthLimitedXmlReader dlr && dlr.ConfiguredMaxDepth <= maxDepth && reader.Depth >= elementDepth) ||
-            (reader is Internal.Reader.XmlByteReader xbr && xbr.ConfiguredMaxDepth <= maxDepth && reader.Depth >= elementDepth))
+            (reader is Internal.Reader.Utf8CoreXmlReader xbr && xbr.ConfiguredMaxDepth <= maxDepth && reader.Depth >= elementDepth))
         {
             reader.Skip();
             ThrowIfReaderFailed(reader);

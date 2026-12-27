@@ -1,21 +1,20 @@
 using System.Buffers;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using CoreXml.Internal.Writer;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class FifthEditionXmlWriterTests
 {
-    // Literal XML 1.0 Fifth Edition names, not names certified by native XmlConvert.
-    [Theory]
-    [InlineData("\u037F", "\u200C")]
-    [InlineData("\u200C", "\u037F")]
-    [InlineData("\U00010000", "\U000EFFFF")]
-    [InlineData("\U000EFFFF", "\U00010000")]
+    [TestCase("\u037F","\u200C")]
+    [TestCase("\u200C","\u037F")]
+    [TestCase("\U00010000","\U000EFFFF")]
+    [TestCase("\U000EFFFF","\U00010000")]
     public void Literal_wire_and_both_readers_preserve_element_and_attribute_spelling(string element, string attribute)
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -34,70 +33,68 @@ public sealed class FifthEditionXmlWriterTests
 
         string literal = $"<{element} {attribute}=\"first&lt;&amp;&quot;\">é😀&lt;&amp;&gt;<{attribute} {element}=\"second\"></{attribute}></{element}>";
         byte[] bytes = sink.WrittenSpan.ToArray();
-        Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.True(reader.Read());
-        Assert.Equal(element, reader.Name);
-        Assert.Equal("first<&\"", reader.GetAttribute(attribute));
-        Assert.True(reader.Read());
-        Assert.Equal("é😀<&>", reader.Value);
-        Assert.True(reader.Read());
-        Assert.Equal(attribute, reader.Name);
-        Assert.Equal("second", reader.GetAttribute(element));
-        Assert.False(reader.IsEmptyElement);
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-        Assert.Equal(attribute, reader.Name);
-        Assert.True(reader.Read());
-        Assert.Equal(element, reader.Name);
-        Assert.False(reader.Read());
+        bytes.ShouldBe(Encoding.UTF8.GetBytes(literal));
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        reader.Read().ShouldBeTrue();
+        reader.Name.ShouldBe(element);
+        reader.GetAttribute(attribute).ShouldBe("first<&\"");
+        reader.Read().ShouldBeTrue();
+        reader.Value.ShouldBe("é😀<&>");
+        reader.Read().ShouldBeTrue();
+        reader.Name.ShouldBe(attribute);
+        reader.GetAttribute(element).ShouldBe("second");
+        reader.IsEmptyElement.ShouldBeFalse();
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+        reader.Name.ShouldBe(attribute);
+        reader.Read().ShouldBeTrue();
+        reader.Name.ShouldBe(element);
+        reader.Read().ShouldBeFalse();
 
         // Every split includes splits inside four-byte name scalars.
         for (int split = 0; split <= bytes.Length; split++)
         {
             var actual = PullTokenTestHelper.ReadSplit(bytes, split, resolveNamespaces: false);
-            Assert.Equal(new[] {
+            actual.ShouldBe(new[] {
                 new PullToken(PullTokenKind.StartElement, element, ""),
                 new PullToken(PullTokenKind.Attribute, attribute, "first<&\""),
                 new PullToken(PullTokenKind.Text, "", "é😀<&>"),
                 new PullToken(PullTokenKind.StartElement, attribute, ""),
                 new PullToken(PullTokenKind.Attribute, element, "second"),
                 new PullToken(PullTokenKind.EndElement, attribute, ""),
-                new PullToken(PullTokenKind.EndElement, element, "") }, actual);
+                new PullToken(PullTokenKind.EndElement, element, "") });
         }
     }
-
-    [Theory]
-    [InlineData("\u037F")]
-    [InlineData("\U00010000")]
+    [TestCase("\u037F")]
+    [TestCase("\U00010000")]
     public void Native_metadata_rejects_names_that_token_routes_preserve(string name)
     {
-        Assert.Throws<System.Xml.XmlException>(() => System.Xml.XmlConvert.VerifyNCName(name));
+        ShouldlyTestExtensions.ShouldThrowExact<System.Xml.XmlException>(() => System.Xml.XmlConvert.VerifyNCName(name));
         var metadata = new CoreXml.Serialization.Metadata.XmlTypeInfo(
             typeof(object), name, () => new object(), []);
-        Assert.Equal(name, metadata.RootName.Name);
+        metadata.RootName.Name.ShouldBe(name);
         foreach (var kind in new[] { CoreXml.Serialization.Metadata.XmlMemberKind.Element,
             CoreXml.Serialization.Metadata.XmlMemberKind.Attribute })
         {
             var property = new CoreXml.Serialization.Metadata.XmlPropertyInfo(
                 name, typeof(int), _ => 1, null, kind);
-            Assert.Equal(name, property.Name);
-            Assert.Equal(kind, property.Kind);
+            property.Name.ShouldBe(name);
+            property.Kind.ShouldBe(kind);
         }
 
         using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
-            Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
+            Should.Throw<ArgumentException>(() => native.WriteStartElement(name));
         using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
         {
             native.WriteStartElement("r");
-            Assert.ThrowsAny<ArgumentException>(() => native.WriteStartAttribute(name));
+            Should.Throw<ArgumentException>(() => native.WriteStartAttribute(name));
         }
 
         // Same literal names, no native validation/normalization as the positive oracle.
         Literal_wire_and_both_readers_preserve_element_and_attribute_spelling(name, name);
     }
 
-    [Fact]
+    [Test]
     public void Native_rejection_is_a_negative_control_not_the_name_oracle()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -106,54 +103,52 @@ public sealed class FifthEditionXmlWriterTests
         candidate.WriteAttributeString("\U00010001", "v");
         candidate.WriteEndElement();
         candidate.Flush();
-        Assert.Equal(Encoding.UTF8.GetBytes("<\U00010000 \U00010001=\"v\"/>"), sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes("<\U00010000 \U00010001=\"v\"/>"));
         using var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true });
-        Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement("\U00010000"));
+        Should.Throw<ArgumentException>(() => native.WriteStartElement("\U00010000"));
     }
 
-    [Fact]
+    [Test]
     public void Empty_and_full_end_elements_have_distinct_literal_bytes()
     {
         var sink = new ArrayBufferWriter<byte>();
         using var writer = new CoreUtf8XmlWriter(sink);
-        Assert.Equal(CoreXmlWriteState.Start, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Start);
         writer.WriteStartElement("r");
-        Assert.Equal(CoreXmlWriteState.Element, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Element);
         writer.WriteStartElement("empty"); writer.WriteEndElement();
         writer.WriteStartElement("full"); writer.WriteFullEndElement();
         writer.WriteEndElement(); writer.Flush();
-        Assert.Equal("<r><empty/><full></full></r>"u8.ToArray(), sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe("<r><empty/><full></full></r>"u8.ToArray());
     }
 
-    [Fact]
+    [Test]
     public void Attribute_fragments_and_text_preserve_XML_values()
     {
         var sink = new ArrayBufferWriter<byte>();
         using var writer = new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         writer.WriteStartAttribute("a");
-        Assert.Equal(CoreXmlWriteState.Attribute, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Attribute);
         writer.WriteString("\r\n"); writer.WriteString("\t<&\"é😀"); writer.WriteEndAttribute();
         writer.WriteString("\r\n\t<&>é😀"); writer.WriteFullEndElement(); writer.Flush();
-        Assert.Equal(Encoding.UTF8.GetBytes("<r a=\"&#xD;&#xA;&#x9;&lt;&amp;&quot;é😀\">&#xD;\n\t&lt;&amp;&gt;é😀</r>"), sink.WrittenSpan.ToArray());
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.True(reader.Read()); Assert.Equal("\r\n\t<&\"é😀", reader.GetAttribute("a"));
-        Assert.True(reader.Read()); Assert.Equal("\r\n\t<&>é😀", reader.Value);
+        sink.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes("<r a=\"&#xD;&#xA;&#x9;&lt;&amp;&quot;é😀\">&#xD;\n\t&lt;&amp;&gt;é😀</r>"));
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
+        reader.Read().ShouldBeTrue(); reader.GetAttribute("a").ShouldBe("\r\n\t<&\"é😀");
+        reader.Read().ShouldBeTrue(); reader.Value.ShouldBe("\r\n\t<&>é😀");
     }
-
-    [Theory]
-    [InlineData("1bad")]
-    [InlineData("a:b")]
-    [InlineData("")]
-    [InlineData("\u037E")]
-    [InlineData("\U000F0000")]
+    [TestCase("1bad")]
+    [TestCase("a:b")]
+    [TestCase("")]
+    [TestCase("\u037E")]
+    [TestCase("\U000F0000")]
     public void Invalid_element_and_attribute_names_fail(string name)
     {
         Reject(w => w.WriteStartElement(name));
         Reject(w => { w.WriteStartElement("r"); w.WriteStartAttribute(name); });
     }
 
-    [Fact]
+    [Test]
     public void Invalid_UTF16_and_XML_values_fail()
     {
         foreach (string value in new[] { "\0", "\u0001", "\uFFFE", new string('\uD800', 1), new string('\uDC00', 1) })
@@ -164,7 +159,7 @@ public sealed class FifthEditionXmlWriterTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Namespace_and_qualified_name_misuse_and_raw_are_rejected()
     {
         Reject(w => w.WriteStartElement("p", "r", ""));
@@ -177,7 +172,7 @@ public sealed class FifthEditionXmlWriterTests
         Reject(w => { w.WriteStartElement("r"); w.WriteRaw("<escape/>".ToCharArray(), 0, 9); });
     }
 
-    [Fact]
+    [Test]
     public void Structural_errors_are_terminal()
     {
         Reject(w => w.WriteEndElement());
@@ -187,7 +182,7 @@ public sealed class FifthEditionXmlWriterTests
         Reject(w => { w.WriteStartElement("r"); w.WriteEndElement(); w.WriteStartElement("second"); });
     }
 
-    [Fact]
+    [Test]
     public void Exact_budgets_accept_and_one_over_fails()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -195,7 +190,7 @@ public sealed class FifthEditionXmlWriterTests
         {
             writer.WriteStartElement("éa"); writer.WriteAttributeString("a", "v"); writer.WriteEndElement(); writer.Flush();
         }
-        Assert.Equal(Encoding.UTF8.GetBytes("<éa a=\"v\"/>"), sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes("<éa a=\"v\"/>"));
         Reject(w => { w.WriteStartElement("r"); w.WriteStartElement("c"); }, depth: 1);
         Reject(w => w.WriteStartElement("abc"), name: 2);
         Reject(w => { w.WriteStartElement("r"); w.WriteAttributeString("abc", "v"); }, name: 2);
@@ -203,22 +198,22 @@ public sealed class FifthEditionXmlWriterTests
         Reject(w => { w.WriteStartElement("éa"); w.WriteAttributeString("a", "v"); w.WriteEndElement(); w.Flush(); }, bytes: 11);
     }
 
-    [Fact]
+    [Test]
     public void Constructor_rejects_null_and_nonpositive_budgets()
     {
-        Assert.Throws<ArgumentNullException>(() => new CoreUtf8XmlWriter(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new CoreUtf8XmlWriter(null!));
         var sink = new ArrayBufferWriter<byte>();
         foreach (int invalid in new[] { 0, -1 })
         {
-            Assert.Throws<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxDepth: invalid));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxNameLength: invalid));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxAttributes: invalid));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxDocumentBytes: invalid));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxDepth: invalid));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxNameLength: invalid));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxAttributes: invalid));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new CoreUtf8XmlWriter(sink, maxDocumentBytes: invalid));
         }
-        Assert.Empty(sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void Close_and_flush_leave_the_borrowed_sink_usable()
     {
         var sink = new BorrowedSink();
@@ -226,13 +221,13 @@ public sealed class FifthEditionXmlWriterTests
         writer.WriteStartElement("r"); writer.WriteString("v"); writer.WriteEndElement();
         writer.Flush();
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
-        writer.Flush(); Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+        writer.Flush(); sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
         writer.Close(); writer.Close();
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
-        Assert.False(sink.Disposed);
-        Assert.Throws<InvalidOperationException>(() => writer.WriteStartElement("late"));
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed);
+        sink.Disposed.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteStartElement("late"));
         sink.GetSpan(1)[0] = (byte)'!'; sink.Advance(1);
-        Assert.Equal("<r>v</r>!"u8.ToArray(), sink.Buffer.WrittenSpan.ToArray());
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe("<r>v</r>!"u8.ToArray());
     }
 
     private static void Reject(Action<CoreUtf8XmlWriter> operation, int depth = 64, int name = 256, int attributes = 64, int bytes = 1048576)
@@ -240,15 +235,14 @@ public sealed class FifthEditionXmlWriterTests
         var sink = new ArrayBufferWriter<byte>();
         var writer = new CoreUtf8XmlWriter(sink, depth, name, attributes, bytes);
         // Error categories differ between unsupported, argument and structural failures.
-        var error = Xunit.Record.Exception(() => operation(writer));
-        Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException,
-            $"Expected a contract rejection, got {error?.GetType().FullName ?? "no exception"}.");
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        var error = TestRecord.Exception(() => operation(writer));
+        (error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException or XmlProcessingException).ShouldBeTrue(            $"Expected a contract rejection, got {error?.GetType().FullName ?? "no exception"}.");
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
         byte[] before = sink.WrittenSpan.ToArray();
-        Assert.Throws<InvalidOperationException>(() => writer.WriteStartElement("after"));
-        Assert.Equal(before, sink.WrittenSpan.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteStartElement("after"));
+        sink.WrittenSpan.ToArray().ShouldBe(before);
         writer.Close();
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed);
     }
 
     private sealed class BorrowedSink : IBufferWriter<byte>, IDisposable

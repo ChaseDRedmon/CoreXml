@@ -1,29 +1,26 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
-using static CoreXml.Tests.P3InternalDtdValidationTests;
+using static CoreXml.Tests.DtdVerdictAssertions;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class IndependentEditionReaderTests
 {
     private static readonly Xml10Edition[] Editions = [Xml10Edition.Fourth, Xml10Edition.Fifth];
-
-    // Literal examples from XML 1.0 Fourth [4]/[5]/[84]-[89] and Fifth [4]/[4a].
-    // U+0132 and supplementary name characters are Fifth-only; U+0387 is a Fourth continuation.
-    [Theory]
-    [InlineData("p", "Order", "code", true)]
-    [InlineData("é", "Élève", "A\u0300", true)]
-    [InlineData("p", "A\u0387", "A\u00B7", true)]
-    [InlineData("\u0132", "Order", "code", false)]
-    [InlineData("p", "\u0132Order", "code", false)]
-    [InlineData("p", "Order", "\u0132code", false)]
-    [InlineData("p", "\u0387Order", "code", false)]
-    [InlineData("\U00010000", "Order", "code", false)]
-    [InlineData("p", "\U00010000Order", "code", false)]
+    [TestCase("p","Order","code",true)]
+    [TestCase("é","Élève","A\u0300",true)]
+    [TestCase("p","A\u0387","A\u00B7",true)]
+    [TestCase("\u0132","Order","code",false)]
+    [TestCase("p","\u0132Order","code",false)]
+    [TestCase("p","Order","\u0132code",false)]
+    [TestCase("p","\u0387Order","code",false)]
+    [TestCase("\U00010000","Order","code",false)]
+    [TestCase("p","\U00010000Order","code",false)]
     public void Public_readers_apply_selected_names_to_QName_prefix_local_and_attribute(
         string prefix, string local, string attribute, bool fourthLegal)
     {
@@ -36,37 +33,33 @@ public sealed class IndependentEditionReaderTests
             using var text = new BorrowedText(xml, 1);
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(options, text, stream, bytes, events);
-            Assert.True(options.IsReadOnly);
-            Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
+            options.IsReadOnly.ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
             {
-                Assert.Throws<XmlProcessingException>(() => Drain(reader));
-                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+                ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Drain(reader));
+                reader.ReadState.ShouldBe(CoreXmlReadState.Error);
                 continue;
             }
-            Assert.True(reader.Read());
-            Assert.Equal((CoreXmlNodeType.Element, prefix + ":" + local, local, prefix, "urn:orders", ""),
-                (reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value));
-            Assert.Equal(2, reader.AttributeCount);
-            Assert.Equal("urn:orders", reader.LookupNamespace(prefix));
-            Assert.Equal("open", reader.GetAttribute(attribute, "urn:orders"));
-            Assert.True(reader.MoveToAttribute(prefix + ":" + attribute));
-            Assert.Equal((attribute, prefix, "urn:orders", "open"),
-                (reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value));
-            Assert.True(reader.MoveToElement());
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("ready", reader.Value);
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-            Assert.Equal((local, prefix, "urn:orders"), (reader.LocalName, reader.Prefix, reader.NamespaceURI));
-            Assert.False(reader.Read()); Assert.True(reader.EOF);
-            reader.Close(); Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
+            reader.Read().ShouldBeTrue();
+            ((reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value)).ShouldBe((CoreXmlNodeType.Element, prefix + ":" + local, local, prefix, "urn:orders", ""));
+            reader.AttributeCount.ShouldBe(2);
+            reader.LookupNamespace(prefix).ShouldBe("urn:orders");
+            reader.GetAttribute(attribute, "urn:orders").ShouldBe("open");
+            reader.MoveToAttribute(prefix + ":" + attribute).ShouldBeTrue();
+            ((reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value)).ShouldBe((attribute, prefix, "urn:orders", "open"));
+            reader.MoveToElement().ShouldBeTrue();
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Text); reader.Value.ShouldBe("ready");
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+            ((reader.LocalName, reader.Prefix, reader.NamespaceURI)).ShouldBe((local, prefix, "urn:orders"));
+            reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue();
+            reader.Close(); text.Disposals.ShouldBe(0); stream.Disposals.ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData("Order", true)]
-    [InlineData("A\u0387", true)]
-    [InlineData("\u0132Order", false)]
-    [InlineData("\U00010000Order", false)]
+    [TestCase("Order",true)]
+    [TestCase("A\u0387",true)]
+    [TestCase("\u0132Order",false)]
+    [TestCase("\U00010000Order",false)]
     public void Public_readers_preserve_internal_DTD_names_defaults_and_entity_values(string name, bool fourthLegal)
     {
         string xml = $"<!DOCTYPE {name} [<!ELEMENT {name} (#PCDATA)><!ATTLIST {name} mode NMTOKEN 'open'><!ENTITY value 'ready'>]><{name}>&value;</{name}>";
@@ -79,27 +72,25 @@ public sealed class IndependentEditionReaderTests
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(options, text, stream, bytes, events);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-                Assert.Throws<XmlProcessingException>(() => Drain(reader));
+                ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Drain(reader));
             else
             {
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); Assert.Equal(name, reader.Name);
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal(name, reader.Name);
-                Assert.Equal("open", reader.GetAttribute("mode"));
-                Assert.True(reader.MoveToAttribute("mode")); Assert.True(reader.IsDefault); Assert.True(reader.MoveToElement());
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("ready", reader.Value);
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal(name, reader.Name);
-                Assert.False(reader.Read()); Assert.True(reader.EOF);
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType); reader.Name.ShouldBe(name);
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element); reader.Name.ShouldBe(name);
+                reader.GetAttribute("mode").ShouldBe("open");
+                reader.MoveToAttribute("mode").ShouldBeTrue(); reader.IsDefault.ShouldBeTrue(); reader.MoveToElement().ShouldBeTrue();
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Text); reader.Value.ShouldBe("ready");
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement); reader.Name.ShouldBe(name);
+                reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue();
             }
         }
     }
-
-    [Theory]
-    [InlineData("<7Order/>")]
-    [InlineData("<p:7Order xmlns:p='urn:orders'/>")]
-    [InlineData("<7p:Order xmlns:7p='urn:orders'/>")]
-    [InlineData("<p:Order:Line xmlns:p='urn:orders'/>")]
-    [InlineData("<?7report ready?><r/>")]
-    [InlineData("<?XmL ready?><r/>")]
+    [TestCase("<7Order/>")]
+    [TestCase("<p:7Order xmlns:p='urn:orders'/>")]
+    [TestCase("<7p:Order xmlns:7p='urn:orders'/>")]
+    [TestCase("<p:Order:Line xmlns:p='urn:orders'/>")]
+    [TestCase("<?7report ready?><r/>")]
+    [TestCase("<?XmL ready?><r/>")]
     public void Neither_edition_admits_malformed_QNames_or_processing_instruction_targets(string xml)
     {
         foreach (var edition in Editions)
@@ -109,17 +100,15 @@ public sealed class IndependentEditionReaderTests
             using var text = new BorrowedText(xml, 1);
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(new XmlSerializerOptions { XmlEdition = edition }, text, stream, bytes, events);
-            Assert.Throws<XmlProcessingException>(() => Drain(reader));
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Drain(reader));
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.EOF.ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("report", true)]
-    [InlineData("A\u0387", true)]
-    [InlineData("\u0132report", false)]
-    [InlineData("\u0387report", false)]
-    [InlineData("\U00010000report", false)]
+    [TestCase("report",true)]
+    [TestCase("A\u0387",true)]
+    [TestCase("\u0132report",false)]
+    [TestCase("\u0387report",false)]
+    [TestCase("\U00010000report",false)]
     public void Public_readers_apply_selected_Name_to_processing_instruction_targets(string target, bool fourthLegal)
     {
         foreach (var edition in Editions)
@@ -132,26 +121,24 @@ public sealed class IndependentEditionReaderTests
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(options, text, stream, bytes, events);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-                Assert.Throws<XmlProcessingException>(() => Drain(reader));
+                ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Drain(reader));
             else
             {
-                Assert.True(reader.Read());
-                Assert.Equal((CoreXmlNodeType.ProcessingInstruction, target, "ready"), (reader.NodeType, reader.Name, reader.Value));
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
-                Assert.True(reader.IsEmptyElement); Assert.False(reader.Read()); Assert.True(reader.EOF);
+                reader.Read().ShouldBeTrue();
+                ((reader.NodeType, reader.Name, reader.Value)).ShouldBe((CoreXmlNodeType.ProcessingInstruction, target, "ready"));
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element); reader.Name.ShouldBe("r");
+                reader.IsEmptyElement.ShouldBeTrue(); reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue();
             }
         }
     }
-
-    [Theory]
-    [InlineData("<!DOCTYPE Order [<!ELEMENT Order EMPTY>]><Order/>", "Order", true)]
-    [InlineData("<!DOCTYPE \u0132Order [<!ELEMENT \u0132Order EMPTY>]><\u0132Order/>", "\u0132Order", false)]
-    [InlineData("<!DOCTYPE r [<!ELEMENT r (\u0132item)><!ELEMENT \u0132item EMPTY>]><r><\u0132item/></r>", "r", false)]
-    [InlineData("<!DOCTYPE r [<!ELEMENT r EMPTY><!ATTLIST r \u0132code CDATA 'open'>]><r/>", "r", false)]
-    [InlineData("<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ENTITY \u0132value 'ready'>]><r>&\u0132value;</r>", "r", false)]
-    [InlineData("<!DOCTYPE r [<!ENTITY % \u0132defs '<!ELEMENT r EMPTY>'>%\u0132defs;]><r/>", "r", false)]
-    [InlineData("<!DOCTYPE r [<!ELEMENT r EMPTY><!ATTLIST r mode (\u0132open|closed) '\u0132open'>]><r/>", "r", false)]
-    [InlineData("<!DOCTYPE r [<?\u0132report ready?><!ELEMENT r EMPTY>]><r/>", "r", false)]
+    [TestCase("<!DOCTYPE Order [<!ELEMENT Order EMPTY>]><Order/>","Order",true)]
+    [TestCase("<!DOCTYPE \u0132Order [<!ELEMENT \u0132Order EMPTY>]><\u0132Order/>","\u0132Order",false)]
+    [TestCase("<!DOCTYPE r [<!ELEMENT r (\u0132item)><!ELEMENT \u0132item EMPTY>]><r><\u0132item/></r>","r",false)]
+    [TestCase("<!DOCTYPE r [<!ELEMENT r EMPTY><!ATTLIST r \u0132code CDATA 'open'>]><r/>","r",false)]
+    [TestCase("<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ENTITY \u0132value 'ready'>]><r>&\u0132value;</r>","r",false)]
+    [TestCase("<!DOCTYPE r [<!ENTITY % \u0132defs '<!ELEMENT r EMPTY>'>%\u0132defs;]><r/>","r",false)]
+    [TestCase("<!DOCTYPE r [<!ELEMENT r EMPTY><!ATTLIST r mode (\u0132open|closed) '\u0132open'>]><r/>","r",false)]
+    [TestCase("<!DOCTYPE r [<?\u0132report ready?><!ELEMENT r EMPTY>]><r/>","r",false)]
     public void Internal_DTD_declaration_names_use_the_selected_edition(string xml, string documentType, bool fourthLegal)
     {
         foreach (var edition in Editions)
@@ -161,29 +148,27 @@ public sealed class IndependentEditionReaderTests
             using var text = new BorrowedText(xml, 1);
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-                Assert.Throws<XmlProcessingException>(() => Validate(options, text, stream, bytes));
+                ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Validate(options, text, stream, bytes));
             else
                 AssertVerdict(Validate(options, text, stream, bytes), null, documentType);
-            Assert.True(options.IsReadOnly);
-            Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
+            options.IsReadOnly.ShouldBeTrue();
+            text.Disposals.ShouldBe(0); stream.Disposals.ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData("ID", "order_2", true, true)]
-    [InlineData("ID", "A\u0387", true, true)]
-    [InlineData("ID", "\u0132order", false, true)]
-    [InlineData("ID", "\u0387order", false, true)]
-    [InlineData("ID", "\U00010000order", false, true)]
-    [InlineData("ID", "7order", false, false)]
-    [InlineData("NMTOKEN", "7:order", true, true)]
-    [InlineData("NMTOKEN", "\u0387", true, true)]
-    [InlineData("NMTOKEN", "\u0132", false, true)]
-    [InlineData("NMTOKEN", "\U00010000", false, true)]
-    [InlineData("NMTOKEN", "two words", false, false)]
-    [InlineData("NMTOKENS", "one \u0132two", false, true)]
-    [InlineData("NMTOKENS", " one  two ", true, true)]
-    [InlineData("NMTOKENS", "", false, false)]
+    [TestCase("ID","order_2",true,true)]
+    [TestCase("ID","A\u0387",true,true)]
+    [TestCase("ID","\u0132order",false,true)]
+    [TestCase("ID","\u0387order",false,true)]
+    [TestCase("ID","\U00010000order",false,true)]
+    [TestCase("ID","7order",false,false)]
+    [TestCase("NMTOKEN","7:order",true,true)]
+    [TestCase("NMTOKEN","\u0387",true,true)]
+    [TestCase("NMTOKEN","\u0132",false,true)]
+    [TestCase("NMTOKEN","\U00010000",false,true)]
+    [TestCase("NMTOKEN","two words",false,false)]
+    [TestCase("NMTOKENS","one \u0132two",false,true)]
+    [TestCase("NMTOKENS"," one  two ",true,true)]
+    [TestCase("NMTOKENS","",false,false)]
     public void DTD_attribute_Name_and_Nmtoken_validity_is_edition_scoped(
         string type, string value, bool fourthValid, bool fifthValid)
     {
@@ -198,11 +183,9 @@ public sealed class IndependentEditionReaderTests
             AssertVerdict(Validate(options, text, stream, bytes), valid ? null : "AttributeValueType");
         }
     }
-
-    [Theory]
-    [InlineData("IDREF", "\u0132order", false)]
-    [InlineData("NMTOKEN", "\u0132open", false)]
-    [InlineData("NMTOKEN", "A\u0387", true)]
+    [TestCase("IDREF","\u0132order",false)]
+    [TestCase("NMTOKEN","\u0132open",false)]
+    [TestCase("NMTOKEN","A\u0387",true)]
     public void Unused_internal_DTD_defaults_still_require_selected_lexical_validity(string type, string value, bool fourthValid)
     {
         string xml = $"<!DOCTYPE r [<!ELEMENT r EMPTY><!ELEMENT unused EMPTY><!ATTLIST unused a {type} '{value}'>]><r/>";
@@ -216,16 +199,13 @@ public sealed class IndependentEditionReaderTests
                 edition == Xml10Edition.Fourth && !fourthValid ? "AttributeValueType" : null);
         }
     }
-
-    // [26] Fourth: '1.0'; Fifth: '1.' [0-9]+. Both retain XML 1.0 body semantics.
-    [Theory]
-    [InlineData("1.0", true, true)]
-    [InlineData("1.1", false, true)]
-    [InlineData("1.7", false, true)]
-    [InlineData("1.00", false, true)]
-    [InlineData("1.", false, false)]
-    [InlineData("1.a", false, false)]
-    [InlineData("2.0", false, false)]
+    [TestCase("1.0",true,true)]
+    [TestCase("1.1",false,true)]
+    [TestCase("1.7",false,true)]
+    [TestCase("1.00",false,true)]
+    [TestCase("1.",false,false)]
+    [TestCase("1.a",false,false)]
+    [TestCase("2.0",false,false)]
     public void Public_reader_and_DTD_validation_declarations_follow_exact_production_26(
         string version, bool fourthLegal, bool fifthLegal)
     {
@@ -240,31 +220,28 @@ public sealed class IndependentEditionReaderTests
                 using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
                 var options = new XmlSerializerOptions { XmlEdition = edition };
                 using var reader = Open(options, text, stream, bytes, events);
-                if (!legal) Assert.Throws<XmlProcessingException>(() => Drain(reader));
+                if (!legal) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Drain(reader));
                 else
                 {
-                    Assert.True(reader.Read());
-                    Assert.Equal((CoreXmlNodeType.XmlDeclaration, "xml", "version='" + version + "'"),
-                        (reader.NodeType, reader.Name, reader.Value));
-                    Assert.Equal(version, reader.GetAttribute("version"));
-                    Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("r", reader.Name);
-                    Assert.False(reader.Read()); Assert.True(reader.EOF);
+                    reader.Read().ShouldBeTrue();
+                    ((reader.NodeType, reader.Name, reader.Value)).ShouldBe((CoreXmlNodeType.XmlDeclaration, "xml", "version='" + version + "'"));
+                    reader.GetAttribute("version").ShouldBe(version);
+                    reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element); reader.Name.ShouldBe("r");
+                    reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue();
                 }
             }
             string dtd = $"<?xml version='{version}'?><!DOCTYPE r [<!ELEMENT r EMPTY>]><r/>";
             using var dtdText = new BorrowedText(dtd, 1);
             using var dtdStream = new BorrowedStream(Encoding.UTF8.GetBytes(dtd), 1);
             var validation = new XmlSerializerOptions { XmlEdition = edition, AllowDtd = true };
-            if (!legal) Assert.Throws<XmlProcessingException>(() => Validate(validation, dtdText, dtdStream, bytes));
+            if (!legal) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Validate(validation, dtdText, dtdStream, bytes));
             else AssertVerdict(Validate(validation, dtdText, dtdStream, bytes), null);
         }
     }
-
-    [Theory]
-    [InlineData("Order", true)]
-    [InlineData("A\u0387", true)]
-    [InlineData("\u0132Order", false)]
-    [InlineData("\U00010000Order", false)]
+    [TestCase("Order",true)]
+    [TestCase("A\u0387",true)]
+    [TestCase("\u0132Order",false)]
+    [TestCase("\U00010000Order",false)]
     public void Pull_reader_names_use_selected_edition_and_default_to_Fifth(string name, bool fourthLegal)
     {
         byte[] input = Encoding.UTF8.GetBytes($"<{name}>ready</{name}>");
@@ -272,19 +249,17 @@ public sealed class IndependentEditionReaderTests
         foreach (var edition in Editions)
         {
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-                Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(input, edition));
+                ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadAll(input, edition));
             else
-                Assert.Equal(expected, PullTokenTestHelper.ReadAll(input, edition));
+                PullTokenTestHelper.ReadAll(input, edition).ShouldBe(expected);
         }
-        Assert.Equal(expected, PullTokenTestHelper.ReadAll(input));
+        PullTokenTestHelper.ReadAll(input).ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("1.0", "report", "p", true)]
-    [InlineData("1.0", "A\u0387", "A\u0387", true)]
-    [InlineData("1.0", "\u0132report", "p", false)]
-    [InlineData("1.0", "report", "\u0132", false)]
-    [InlineData("1.7", "report", "p", false)]
+    [TestCase("1.0","report","p",true)]
+    [TestCase("1.0","A\u0387","A\u0387",true)]
+    [TestCase("1.0","\u0132report","p",false)]
+    [TestCase("1.0","report","\u0132",false)]
+    [TestCase("1.7","report","p",false)]
     public async Task Async_scalar_and_List_reading_use_selected_edition(string version, string target, string prefix, bool fourthLegal)
     {
         foreach (var edition in Editions)
@@ -296,61 +271,55 @@ public sealed class IndependentEditionReaderTests
             var listOptions = new XmlSerializerOptions { XmlEdition = edition };
             if (edition == Xml10Edition.Fourth && !fourthLegal)
             {
-                await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<int>(scalar, scalarOptions).AsTask());
-                await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<int>(scalar, scalarOptions).AsTask());
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 {
                     await foreach (var _ in Serializer.DeserializeAsyncEnumerable<int>(list, listOptions)) { }
                 });
             }
             else
             {
-                Assert.Equal(42, await Serializer.DeserializeAsync<int>(scalar, scalarOptions));
+                (await Serializer.DeserializeAsync<int>(scalar, scalarOptions)).ShouldBe(42);
                 var values = new List<int>();
                 await foreach (var value in Serializer.DeserializeAsyncEnumerable<int>(list, listOptions)) values.Add(value);
-                Assert.Equal(new[] { 7, -2 }, values);
-                Assert.Equal(scalar.Length, scalar.Position); Assert.Equal(list.Length, list.Position);
+                values.ShouldBe(new[] { 7, -2 });
+                scalar.Position.ShouldBe(scalar.Length); list.Position.ShouldBe(list.Length);
             }
-            Assert.True(scalarOptions.IsReadOnly); Assert.True(listOptions.IsReadOnly);
-            Assert.True(scalar.AsyncReads > 0); Assert.True(list.AsyncReads > 0);
-            Assert.Equal(0, scalar.SyncReads); Assert.Equal(0, list.SyncReads);
-            Assert.Equal(0, scalar.Disposals); Assert.Equal(0, list.Disposals);
+            scalarOptions.IsReadOnly.ShouldBeTrue(); listOptions.IsReadOnly.ShouldBeTrue();
+            (scalar.AsyncReads > 0).ShouldBeTrue(); (list.AsyncReads > 0).ShouldBeTrue();
+            scalar.SyncReads.ShouldBe(0); list.SyncReads.ShouldBe(0);
+            scalar.Disposals.ShouldBe(0); list.Disposals.ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Edition_options_copy_is_mutable_independent_and_frozen_by_actual_reader_use(bool frozenSource)
     {
-        Assert.Equal(Xml10Edition.Fifth, new XmlSerializerOptions().XmlEdition);
-        Assert.Equal(Xml10Edition.Fifth, XmlSerializerOptions.Default.XmlEdition);
+        new XmlSerializerOptions().XmlEdition.ShouldBe(Xml10Edition.Fifth);
+        XmlSerializerOptions.Default.XmlEdition.ShouldBe(Xml10Edition.Fifth);
         var source = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         if (frozenSource) source.MakeReadOnly();
         var copy = new XmlSerializerOptions(source);
-        Assert.False(copy.IsReadOnly); Assert.Equal(Xml10Edition.Fourth, copy.XmlEdition);
+        copy.IsReadOnly.ShouldBeFalse(); copy.XmlEdition.ShouldBe(Xml10Edition.Fourth);
         copy.XmlEdition = Xml10Edition.Fifth;
-        Assert.Equal(Xml10Edition.Fourth, source.XmlEdition);
-        Assert.Equal(frozenSource, source.IsReadOnly);
+        source.XmlEdition.ShouldBe(Xml10Edition.Fourth);
+        source.IsReadOnly.ShouldBe(frozenSource);
         using var input = new StringReader("<\u0132Order>ready</\u0132Order>");
         using var reader = copy.CreateReader(input);
-        Assert.True(reader.Read()); Assert.Equal("\u0132Order", reader.Name);
-        Assert.Equal("ready", reader.ReadElementContentAsString()); Assert.True(reader.EOF);
-        Assert.True(copy.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => copy.XmlEdition = Xml10Edition.Fourth);
-        Assert.Equal(Xml10Edition.Fifth, new XmlSerializerOptions(copy).XmlEdition);
+        reader.Read().ShouldBeTrue(); reader.Name.ShouldBe("\u0132Order");
+        reader.ReadElementContentAsString().ShouldBe("ready"); reader.EOF.ShouldBeTrue();
+        copy.IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => copy.XmlEdition = Xml10Edition.Fourth);
+        new XmlSerializerOptions(copy).XmlEdition.ShouldBe(Xml10Edition.Fifth);
     }
-
-    [Theory]
-    [InlineData(-1)] [InlineData(0)] [InlineData(3)] [InlineData(6)]
+    [TestCase(-1)] [TestCase(0)] [TestCase(3)] [TestCase(6)]
     public void Invalid_edition_is_rejected_without_changing_options_or_calling_stream(int value)
     {
         var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
-        Assert.Throws<ArgumentOutOfRangeException>(() => options.XmlEdition = (Xml10Edition)value);
-        Assert.Equal(Xml10Edition.Fourth, options.XmlEdition); Assert.False(options.IsReadOnly);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { Edition = (Xml10Edition)value });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => options.XmlEdition = (Xml10Edition)value);
+        options.XmlEdition.ShouldBe(Xml10Edition.Fourth); options.IsReadOnly.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { Edition = (Xml10Edition)value });
     }
-
-    [Theory]
-    [InlineData("reader")] [InlineData("events")] [InlineData("validation")] [InlineData("deserialize")]
+    [TestCase("reader")] [TestCase("events")] [TestCase("validation")] [TestCase("deserialize")]
     public void Fourth_native_refusal_precedes_text_stream_and_converter_factory_callbacks(string operation)
     {
         foreach (bool bytes in new[] { false, true })
@@ -363,61 +332,59 @@ public sealed class IndependentEditionReaderTests
             if (string.Equals(operation, "reader", StringComparison.Ordinal))
             {
                 // Preserve the genuine historical Fourth refusal, without a replacement binder.
-                var error = Assert.Throws<NotSupportedException>(() =>
+                var error = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
                 {
                     using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options)
                         : HistoricalNativeReaderFactory.CreateReader(text, options);
                 });
-                Assert.Equal("The native XML reader does not support explicit XML 1.0 Fourth Edition selection.", error.Message);
+                error.Message.ShouldBe("The native XML reader does not support explicit XML 1.0 Fourth Edition selection.");
             }
             else if (string.Equals(operation, "events", StringComparison.Ordinal))
             {
                 // Retired native refusal: the actual owned Fourth event route now admits this literal.
                 using var reader = Open(options, text, stream, bytes, events: true);
-                var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
-                Assert.Equal(Xml10Edition.Fourth, settings.XmlEdition);
-                Assert.True(settings.EventObservation); Assert.False(settings.AllowDtd); Assert.False(settings.CloseInput);
-                Assert.Equal(options.MaxDepth, settings.MaxDepth);
-                Assert.Equal(options.MaxCharactersInDocument, settings.MaxCharactersInDocument);
-                Assert.Equal(options.MaxCharactersFromEntities, settings.MaxCharactersFromEntities);
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("Int32", reader.Name);
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("42", reader.Value);
-                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal("Int32", reader.Name);
-                Assert.False(reader.Read()); Assert.True(reader.EOF);
+                var settings = reader.Settings.ShouldBeOfType<CoreXmlReaderSettings>();
+                settings.XmlEdition.ShouldBe(Xml10Edition.Fourth);
+                settings.EventObservation.ShouldBeTrue(); settings.AllowDtd.ShouldBeFalse(); settings.CloseInput.ShouldBeFalse();
+                settings.MaxDepth.ShouldBe(options.MaxDepth);
+                settings.MaxCharactersInDocument.ShouldBe(options.MaxCharactersInDocument);
+                settings.MaxCharactersFromEntities.ShouldBe(options.MaxCharactersFromEntities);
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element); reader.Name.ShouldBe("Int32");
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Text); reader.Value.ShouldBe("42");
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement); reader.Name.ShouldBe("Int32");
+                reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue();
             }
             else if (string.Equals(operation, "validation", StringComparison.Ordinal))
             {
                 // Retired native refusal: no DTD yields incomplete evidence, not a valid verdict.
                 var result = Validate(options, text, stream, bytes);
-                Assert.Equal(XmlDtdValidity.Incomplete, result.Validity);
-                Assert.True(result.ReachedEndOfFile); Assert.False(result.IsComplete);
-                Assert.Null(result.DocumentTypeName);
+                result.Validity.ShouldBe(XmlDtdValidity.Incomplete);
+                result.ReachedEndOfFile.ShouldBeTrue(); result.IsComplete.ShouldBeFalse();
+                result.DocumentTypeName.ShouldBeNull();
             }
             else
             {
                 // Retired native refusal: reader/root selection precedes the invalid factory result.
-                var error = Assert.Throws<InvalidOperationException>(() =>
+                var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
                 {
                     if (bytes) _ = Serializer.Deserialize<int>(stream, options);
                     else _ = Serializer.Deserialize<int>("<Int32>42</Int32>", options);
                 });
-                Assert.Equal("Converter factory returned an invalid converter for 'System.Int32'.", error.Message);
+                error.Message.ShouldBe("Converter factory returned an invalid converter for 'System.Int32'.");
             }
-            Assert.True(options.IsReadOnly);
-            Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
+            options.IsReadOnly.ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
             bool readsInput = !string.Equals(operation, "reader", StringComparison.Ordinal);
-            if (readsInput && !bytes && !string.Equals(operation, "deserialize", StringComparison.Ordinal)) Assert.True(text.Reads > 0);
-            else Assert.Equal(0, text.Reads);
-            if (readsInput && bytes) Assert.True(stream.SyncReads > 0);
-            else { Assert.Equal(0, stream.CapabilityReads); Assert.Equal(0, stream.SyncReads); }
-            Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.AsyncReads); Assert.Equal(0, stream.Disposals);
-            Assert.Equal(string.Equals(operation, "deserialize", StringComparison.Ordinal) ? 1 : 0, factory.CanConvertCalls);
-            Assert.Equal(string.Equals(operation, "deserialize", StringComparison.Ordinal) ? 1 : 0, factory.CreateCalls);
+            if (readsInput && !bytes && !string.Equals(operation, "deserialize", StringComparison.Ordinal)) (text.Reads > 0).ShouldBeTrue();
+            else text.Reads.ShouldBe(0);
+            if (readsInput && bytes) (stream.SyncReads > 0).ShouldBeTrue();
+            else { stream.CapabilityReads.ShouldBe(0); stream.SyncReads.ShouldBe(0); }
+            text.Disposals.ShouldBe(0); stream.AsyncReads.ShouldBe(0); stream.Disposals.ShouldBe(0);
+            factory.CanConvertCalls.ShouldBe(string.Equals(operation, "deserialize", StringComparison.Ordinal) ? 1 : 0);
+            factory.CreateCalls.ShouldBe(string.Equals(operation, "deserialize", StringComparison.Ordinal) ? 1 : 0);
         }
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public async Task Fourth_native_async_refusal_precedes_input_and_converter_factory_callbacks(bool list)
     {
         using var stream = new ObservedStream(list ? "<List><Item>42</Item></List>" : "<Int32>42</Int32>");
@@ -427,14 +394,14 @@ public sealed class IndependentEditionReaderTests
         // Retired native refusal: owned async admission resolves the scalar converter before any input.
         InvalidOperationException error;
         if (list)
-            error = Assert.Throws<InvalidOperationException>(() => { _ = Serializer.DeserializeAsyncEnumerable<int>(stream, options); });
+            error = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { _ = Serializer.DeserializeAsyncEnumerable<int>(stream, options); });
         else
-            error = await Assert.ThrowsAsync<InvalidOperationException>(() => Serializer.DeserializeAsync<int>(stream, options).AsTask());
-        Assert.Equal("Converter factory returned an invalid converter for 'System.Int32'.", error.Message);
-        Assert.True(options.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
-        Assert.Equal(0, stream.CapabilityReads); Assert.Equal(0, stream.SyncReads); Assert.Equal(0, stream.AsyncReads); Assert.Equal(0, stream.Disposals);
-        Assert.Equal(1, factory.CanConvertCalls); Assert.Equal(1, factory.CreateCalls);
+            error = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Serializer.DeserializeAsync<int>(stream, options).AsTask());
+        error.Message.ShouldBe("Converter factory returned an invalid converter for 'System.Int32'.");
+        options.IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
+        stream.CapabilityReads.ShouldBe(0); stream.SyncReads.ShouldBe(0); stream.AsyncReads.ShouldBe(0); stream.Disposals.ShouldBe(0);
+        factory.CanConvertCalls.ShouldBe(1); factory.CreateCalls.ShouldBe(1);
     }
 
     private static CoreXmlReader Open(XmlSerializerOptions options, TextReader text, Stream stream, bool bytes, bool events) =>

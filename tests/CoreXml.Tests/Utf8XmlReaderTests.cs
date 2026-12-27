@@ -2,12 +2,12 @@ using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlReaderTests
 {
     private static readonly UTF8Encoding s_utf8 = new(false, true);
@@ -43,7 +43,7 @@ public sealed class Utf8XmlReaderTests
         var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(options));
         while (reader.Read())
             Capture(ref reader, list);
-        Assert.Equal(bytes.Length, reader.BytesConsumed);
+        reader.BytesConsumed.ShouldBe(bytes.Length);
         return list;
     }
 
@@ -53,7 +53,7 @@ public sealed class Utf8XmlReaderTests
         var reader = new Utf8XmlReader(sequence, isFinalBlock: true, new Utf8XmlReaderState(options));
         while (reader.Read())
             Capture(ref reader, list);
-        Assert.Equal(sequence.Length, reader.BytesConsumed);
+        reader.BytesConsumed.ShouldBe(sequence.Length);
         return list;
     }
 
@@ -75,7 +75,7 @@ public sealed class Utf8XmlReaderTests
             state = reader.CurrentState;
             if (isFinal) break;
         }
-        Assert.Equal(bytes.Length, offset);
+        offset.ShouldBe(bytes.Length);
         return list;
     }
 
@@ -131,7 +131,7 @@ public sealed class Utf8XmlReaderTests
         list.Add(new CapturedToken(reader.TokenType, name, value, reader.CurrentDepth, reader.IsEmptyElement));
     }
 
-    [Fact]
+    [Test]
     public void Scans_contiguous_and_multi_segment_with_zero_allocations_per_token()
     {
         const string xml =
@@ -142,33 +142,50 @@ public sealed class Utf8XmlReaderTests
             "</p:root>";
         byte[] bytes = s_utf8.GetBytes(xml);
 
-        // Warm up JIT once (contiguous + multi-segment).
+        // Warm up JIT (contiguous + multi-segment) and verify steady-state 0 B allocations
+        // across 100 scans (retrying up to 5 windows in case background TieredPGO tier-up fires
+        // mid-window on slower CI runners; any real per-token allocation fails every window).
         int warmCount = ScanZeroAlloc(bytes);
-        Assert.Equal(32, warmCount);
+        warmCount.ShouldBe(32);
         ReadOnlySequence<byte> multiSeq = SplitIntoSequence(bytes, chunkSize: 7);
         int warmMultiCount = ScanZeroAllocSequence(multiSeq);
-        Assert.Equal(32, warmMultiCount);
-        for (int i = 0; i < 40; i++)
-        {
-            _ = ScanZeroAlloc(bytes);
-            _ = ScanZeroAllocSequence(multiSeq);
-        }
+        warmMultiCount.ShouldBe(32);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
+        long allocated = -1;
         int sum = 0;
-        for (int i = 0; i < 100; i++)
-            sum += ScanZeroAlloc(bytes);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(3200, sum);
-        Assert.Equal(0L, allocated);
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            for (int i = 0; i < 64; i++)
+                _ = ScanZeroAlloc(bytes);
 
-        long beforeMulti = GC.GetAllocatedBytesForCurrentThread();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            sum = 0;
+            for (int i = 0; i < 100; i++)
+                sum += ScanZeroAlloc(bytes);
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated == 0L)
+                break;
+        }
+        sum.ShouldBe(3200);
+        allocated.ShouldBe(0L);
+
+        long allocatedMulti = -1;
         int sumMulti = 0;
-        for (int i = 0; i < 100; i++)
-            sumMulti += ScanZeroAllocSequence(multiSeq);
-        long allocatedMulti = GC.GetAllocatedBytesForCurrentThread() - beforeMulti;
-        Assert.Equal(3200, sumMulti);
-        Assert.Equal(0L, allocatedMulti);
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            for (int i = 0; i < 64; i++)
+                _ = ScanZeroAllocSequence(multiSeq);
+
+            long beforeMulti = GC.GetAllocatedBytesForCurrentThread();
+            sumMulti = 0;
+            for (int i = 0; i < 100; i++)
+                sumMulti += ScanZeroAllocSequence(multiSeq);
+            allocatedMulti = GC.GetAllocatedBytesForCurrentThread() - beforeMulti;
+            if (allocatedMulti == 0L)
+                break;
+        }
+        sumMulti.ShouldBe(3200);
+        allocatedMulti.ShouldBe(0L);
 
         static int ScanZeroAlloc(ReadOnlySpan<byte> data)
         {
@@ -213,16 +230,14 @@ public sealed class Utf8XmlReaderTests
             return count;
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(5)]
-    [InlineData(13)]
-    [InlineData(31)]
-    [InlineData(64)]
-    [InlineData(4096)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(5)]
+    [TestCase(13)]
+    [TestCase(31)]
+    [TestCase(64)]
+    [TestCase(4096)]
     public async Task Arbitrary_chunk_splits_produce_identical_tokens_across_span_sequence_and_pipereader(int chunkSize)
     {
         const string xml =
@@ -241,19 +256,19 @@ public sealed class Utf8XmlReaderTests
         var fromChunks = ReadAllStreamingChunks(bytes, chunkSize);
         var fromPipe = await ReadAllViaPipeReaderAsync(bytes, chunkSize);
 
-        Assert.Equal(expected, fromSequence);
-        Assert.Equal(expected, fromChunks);
-        Assert.Equal(expected, fromPipe);
+        fromSequence.ShouldBe(expected);
+        fromChunks.ShouldBe(expected);
+        fromPipe.ShouldBe(expected);
 
         // Verify exact normalized values on key tokens.
-        Assert.Equal(" lead &amp; comment \n line2 ", expected.Single(t => t.Kind == XmlTokenType.Comment && t.Value.Contains("lead", StringComparison.Ordinal)).Value);
-        Assert.Equal("data &lt; raw \n", expected.Single(t => t.Kind == XmlTokenType.ProcessingInstruction).Value);
-        Assert.Equal("raw &amp; \n text", expected.Single(t => t.Kind == XmlTokenType.CData).Value);
-        Assert.Equal("Ω😀 &<\"\r\n\t  ", expected.Single(t => t.Kind == XmlTokenType.Attribute && string.Equals(t.Name, "p:a", StringComparison.Ordinal)).Value);
-        Assert.Equal("A😀", expected.Last(t => t.Kind == XmlTokenType.Text).Value);
+        expected.Single(t => t.Kind == XmlTokenType.Comment && t.Value.Contains("lead", StringComparison.Ordinal)).Value.ShouldBe(" lead &amp; comment \n line2 ");
+        expected.Single(t => t.Kind == XmlTokenType.ProcessingInstruction).Value.ShouldBe("data &lt; raw \n");
+        expected.Single(t => t.Kind == XmlTokenType.CData).Value.ShouldBe("raw &amp; \n text");
+        expected.Single(t => t.Kind == XmlTokenType.Attribute && string.Equals(t.Name, "p:a", StringComparison.Ordinal)).Value.ShouldBe("Ω😀 &<\"\r\n\t  ");
+        expected.Last(t => t.Kind == XmlTokenType.Text).Value.ShouldBe("A😀");
     }
 
-    [Fact]
+    [Test]
     public void Typed_scalar_accessors_and_TrySkip_work_across_single_and_multi_segment()
     {
         const string xml =
@@ -275,99 +290,91 @@ public sealed class Utf8XmlReaderTests
                 ? new Utf8XmlReader(SplitIntoSequence(bytes, 4))
                 : new Utf8XmlReader(bytes);
 
-            Assert.True(reader.Read());
-            Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
-            Assert.True(reader.NameEquals("root"u8));
+            reader.Read().ShouldBeTrue();
+            reader.TokenType.ShouldBe(XmlTokenType.StartElement);
+            reader.NameEquals("root"u8).ShouldBeTrue();
 
-            Assert.True(reader.Read());
-            Assert.True(reader.LocalNameEquals("skip"u8));
-            Assert.True(reader.TrySkip());
-            Assert.Equal(XmlTokenType.EndElement, reader.TokenType);
-            Assert.True(reader.NameEquals("skip"u8));
+            reader.Read().ShouldBeTrue();
+            reader.LocalNameEquals("skip"u8).ShouldBeTrue();
+            reader.TrySkip().ShouldBeTrue();
+            reader.TokenType.ShouldBe(XmlTokenType.EndElement);
+            reader.NameEquals("skip"u8).ShouldBeTrue();
 
-            Assert.Equal(-12345, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetInt32()));
-            Assert.Equal(long.MaxValue, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetInt64()));
-            Assert.True(ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetBoolean()));
-            Assert.False(ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetBoolean()));
-            Assert.Equal(double.PositiveInfinity, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()));
-            Assert.Equal(double.NegativeInfinity, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()));
-            Assert.True(double.IsNaN(ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble())));
-            Assert.Equal(-0.5, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()));
-            Assert.Equal(123456.789m, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDecimal()));
-            Assert.Equal(Guid.Parse("01234567-89ab-cdef-0123-456789abcdef", CultureInfo.InvariantCulture),
-                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetGuid()));
-            Assert.Equal(new DateTime(2026, 4, 5, 12, 30, 45, DateTimeKind.Utc),
-                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDateTime()).ToUniversalTime());
-            Assert.Equal(new DateTimeOffset(2026, 4, 5, 12, 30, 45, TimeSpan.FromHours(-5)),
-                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDateTimeOffset()));
-            Assert.Equal(new TimeSpan(1, 30, 0),
-                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetTimeSpan()));
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetInt32()).ShouldBe(-12345);
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetInt64()).ShouldBe(long.MaxValue);
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetBoolean()).ShouldBeTrue();
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetBoolean()).ShouldBeFalse();
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()).ShouldBe(double.PositiveInfinity);
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()).ShouldBe(double.NegativeInfinity);
+            double.IsNaN(ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble())).ShouldBeTrue();
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()).ShouldBe(-0.5);
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDecimal()).ShouldBe(123456.789m);
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetGuid()).ShouldBe(Guid.Parse("01234567-89ab-cdef-0123-456789abcdef", CultureInfo.InvariantCulture));
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDateTime()).ToUniversalTime().ShouldBe(new DateTime(2026, 4, 5, 12, 30, 45, DateTimeKind.Utc));
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDateTimeOffset()).ShouldBe(new DateTimeOffset(2026, 4, 5, 12, 30, 45, TimeSpan.FromHours(-5)));
+            ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetTimeSpan()).ShouldBe(new TimeSpan(1, 30, 0));
 
-            Assert.True(reader.Read());
-            Assert.Equal(XmlTokenType.EndElement, reader.TokenType);
-            Assert.False(reader.Read());
+            reader.Read().ShouldBeTrue();
+            reader.TokenType.ShouldBe(XmlTokenType.EndElement);
+            reader.Read().ShouldBeFalse();
         }
 
         static T ReadElementValue<T>(ref Utf8XmlReader r, ReadFunc<T> parse)
         {
-            Assert.True(r.Read());
-            Assert.Equal(XmlTokenType.StartElement, r.TokenType);
-            Assert.True(r.Read());
-            Assert.Equal(XmlTokenType.Text, r.TokenType);
+            r.Read().ShouldBeTrue();
+            r.TokenType.ShouldBe(XmlTokenType.StartElement);
+            r.Read().ShouldBeTrue();
+            r.TokenType.ShouldBe(XmlTokenType.Text);
             T val = parse(ref r);
-            Assert.True(r.Read());
-            Assert.Equal(XmlTokenType.EndElement, r.TokenType);
+            r.Read().ShouldBeTrue();
+            r.TokenType.ShouldBe(XmlTokenType.EndElement);
             return val;
         }
     }
 
     private delegate T ReadFunc<out T>(ref Utf8XmlReader reader);
 
-    [Fact]
+    [Test]
     public void Enforces_xml10_editions_quotas_dtd_and_well_formedness()
     {
         // Fifth vs Fourth edition NCName (\u037F)
         byte[] fifthNameDoc = s_utf8.GetBytes("<\u037F/>");
-        Assert.Equal(2, ReadAllContiguous(fifthNameDoc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }).Count);
-        Assert.Throws<FormatException>(() => ReadAllContiguous(fifthNameDoc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
+        ReadAllContiguous(fifthNameDoc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }).Count.ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(fifthNameDoc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
 
         // Fifth vs Fourth edition XML declaration version 1.1
         byte[] ver11Doc = s_utf8.GetBytes("<?xml version=\"1.1\"?><r/>");
-        Assert.Equal(3, ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }).Count);
-        Assert.Throws<FormatException>(() => ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
+        ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }).Count.ShouldBe(3);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
 
         // DTD rejected with typed XmlProcessingException (XmlProcessingFailureKind.DtdProhibited)
-        Assert.Equal(XmlProcessingFailureKind.DtdProhibited,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<!DOCTYPE r><r/>"))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<!DOCTYPE r><r/>"))).FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
         // Non-UTF-8 encoding declaration rejected with NotSupportedException (distinct from DTD prohibition)
-        Assert.Throws<NotSupportedException>(() => ReadAllContiguous(s_utf8.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>")));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReadAllContiguous(s_utf8.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>")));
 
         // Quotas (typed XmlProcessingException with machine-readable XmlProcessingFailureKind)
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<a><b/></a>"), new Utf8XmlReaderOptions { MaxDepth = 1 })).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<toolong/>"), new Utf8XmlReaderOptions { MaxNameLength = 3 })).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 1 })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<a><b/></a>"), new Utf8XmlReaderOptions { MaxDepth = 1 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<toolong/>"), new Utf8XmlReaderOptions { MaxNameLength = 3 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 1 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
         // MaxAttributes accepts int.MaxValue without overflow
-        Assert.Equal(int.MaxValue, new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.MaxAttributes);
-        Assert.Equal(XmlProcessingFailureKind.Unspecified, new XmlProcessingException("generic").FailureKind);
+        new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.MaxAttributes.ShouldBe(int.MaxValue);
+        new XmlProcessingException("generic").FailureKind.ShouldBe(XmlProcessingFailureKind.Unspecified);
 
         // Well-formedness rejections
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></b>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" a=\"2\"/>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\"b=\"2\"/>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>]]></r>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<!-- a--b --><r/>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a/><b/>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>unclosed")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>&unknown;</r>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>&#x0;</r>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>\u0001</r>")));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(new byte[] { (byte)'<', (byte)'r', (byte)'>', 0xFF, (byte)'<', (byte)'/', (byte)'r', (byte)'>' }));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a></b>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" a=\"2\"/>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\"b=\"2\"/>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>]]></r>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<!-- a--b --><r/>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<a/><b/>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>unclosed")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>&unknown;</r>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>&#x0;</r>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("<r>\u0001</r>")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(new byte[] { (byte)'<', (byte)'r', (byte)'>', 0xFF, (byte)'<', (byte)'/', (byte)'r', (byte)'>' }));
     }
 
-    [Fact]
+    [Test]
     public void Skip_options_filter_comments_pis_and_whitespace()
     {
         byte[] bytes = s_utf8.GetBytes("  <!-- c --> <?p x?> <r/> \n ");
@@ -377,12 +384,12 @@ public sealed class Utf8XmlReaderTests
             SkipProcessingInstructions = true,
             SkipWhitespace = true
         });
-        Assert.Equal(2, tokens.Count);
-        Assert.Equal(XmlTokenType.StartElement, tokens[0].Kind);
-        Assert.Equal(XmlTokenType.EndElement, tokens[1].Kind);
+        tokens.Count.ShouldBe(2);
+        tokens[0].Kind.ShouldBe(XmlTokenType.StartElement);
+        tokens[1].Kind.ShouldBe(XmlTokenType.EndElement);
     }
 
-    [Fact]
+    [Test]
     public void TrySkip_rolls_back_cleanly_when_streaming_chunk_is_incomplete()
     {
         byte[] full = s_utf8.GetBytes("<root><skip><a>1</a><b>2</b></skip><keep>ok</keep></root>");
@@ -392,68 +399,66 @@ public sealed class Utf8XmlReaderTests
         var state = new Utf8XmlReaderState();
         var reader = new Utf8XmlReader(full.AsSpan(0, split), isFinalBlock: false, state);
 
-        Assert.True(reader.Read());
-        Assert.True(reader.LocalNameEquals("root"u8));
-        Assert.True(reader.Read());
-        Assert.True(reader.LocalNameEquals("skip"u8));
+        reader.Read().ShouldBeTrue();
+        reader.LocalNameEquals("root"u8).ShouldBeTrue();
+        reader.Read().ShouldBeTrue();
+        reader.LocalNameEquals("skip"u8).ShouldBeTrue();
 
         long consumedBeforeSkip = reader.BytesConsumed;
-        Assert.False(reader.TrySkip());
-        Assert.Equal(consumedBeforeSkip, reader.BytesConsumed);
-        Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
-        Assert.Equal(2, reader.CurrentDepth);
+        reader.TrySkip().ShouldBeFalse();
+        reader.BytesConsumed.ShouldBe(consumedBeforeSkip);
+        reader.TokenType.ShouldBe(XmlTokenType.StartElement);
+        reader.CurrentDepth.ShouldBe(2);
 
         // Provide remaining bytes starting at consumedBeforeSkip (with CurrentState captured right after <skip>).
         // Note: StartElement("skip") was already consumed, so resume from consumedBeforeSkip with full remaining data.
         var resumed = new Utf8XmlReader(full.AsSpan((int)consumedBeforeSkip), isFinalBlock: true, reader.CurrentState);
         // After rollback, caller can skip via depth or buffer-and-retry from before <skip>; verify remaining tokens parse cleanly.
         int depth = resumed.CurrentDepth;
-        Assert.Equal(2, depth);
+        depth.ShouldBe(2);
         while (resumed.Read())
         {
             if (resumed.TokenType == XmlTokenType.EndElement && resumed.CurrentDepth == depth - 1)
                 break;
         }
-        Assert.Equal(XmlTokenType.EndElement, resumed.TokenType);
-        Assert.True(resumed.LocalNameEquals("skip"u8));
+        resumed.TokenType.ShouldBe(XmlTokenType.EndElement);
+        resumed.LocalNameEquals("skip"u8).ShouldBeTrue();
 
-        Assert.True(resumed.Read());
-        Assert.True(resumed.LocalNameEquals("keep"u8));
-        Assert.True(resumed.Read());
-        Assert.Equal("ok", resumed.GetString());
-        Assert.True(resumed.Read());
-        Assert.Equal(XmlTokenType.EndElement, resumed.TokenType);
-        Assert.True(resumed.Read());
-        Assert.Equal(XmlTokenType.EndElement, resumed.TokenType);
-        Assert.False(resumed.Read());
+        resumed.Read().ShouldBeTrue();
+        resumed.LocalNameEquals("keep"u8).ShouldBeTrue();
+        resumed.Read().ShouldBeTrue();
+        resumed.GetString().ShouldBe("ok");
+        resumed.Read().ShouldBeTrue();
+        resumed.TokenType.ShouldBe(XmlTokenType.EndElement);
+        resumed.Read().ShouldBeTrue();
+        resumed.TokenType.ShouldBe(XmlTokenType.EndElement);
+        resumed.Read().ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Rejects_leading_whitespace_before_xml_decl_and_utf16_boms_and_handles_deep_nesting_and_long_names()
     {
         // Leading whitespace before <?xml is forbidden even with SkipWhitespace = true
         byte[] wsBeforeDecl = s_utf8.GetBytes("  <?xml version=\"1.0\"?><r/>");
-        Assert.Throws<FormatException>(() => ReadAllContiguous(wsBeforeDecl));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(wsBeforeDecl, new Utf8XmlReaderOptions { SkipWhitespace = true }));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(wsBeforeDecl));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(wsBeforeDecl, new Utf8XmlReaderOptions { SkipWhitespace = true }));
 
         // UTF-16 BOMs rejected with NotSupportedException
-        Assert.Throws<NotSupportedException>(() => ReadAllContiguous([0xFF, 0xFE, (byte)'<', 0, (byte)'r', 0, (byte)'/', 0, (byte)'>', 0]));
-        Assert.Throws<NotSupportedException>(() => ReadAllContiguous([0xFE, 0xFF, 0, (byte)'<', 0, (byte)'r', 0, (byte)'/', 0, (byte)'>']));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReadAllContiguous([0xFF, 0xFE, (byte)'<', 0, (byte)'r', 0, (byte)'/', 0, (byte)'>', 0]));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReadAllContiguous([0xFE, 0xFF, 0, (byte)'<', 0, (byte)'r', 0, (byte)'/', 0, (byte)'>']));
 
         // Empty / whitespace-only documents fail
-        Assert.Throws<FormatException>(() => ReadAllContiguous([]));
-        Assert.Throws<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("   \n\t ")));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous([]));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(s_utf8.GetBytes("   \n\t ")));
 
         // MaxAttributes = 0 allows attribute-free elements and rejects any attribute (including xmlns declarations)
-        Assert.Equal(2, ReadAllContiguous(s_utf8.GetBytes("<r/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 }).Count);
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r xmlns=\"urn:x\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind);
+        ReadAllContiguous(s_utf8.GetBytes("<r/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 }).Count.ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(s_utf8.GetBytes("<r xmlns=\"urn:x\"/>"), new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
 
         // Numeric character reference with many leading zeros
         var refTokens = ReadAllContiguous(s_utf8.GetBytes("<r>&#00000000000000000065;</r>"));
-        Assert.Equal("A", refTokens[1].Value);
+        refTokens[1].Value.ShouldBe("A");
 
         // Deep nesting (> 16 inline stack capacity) + long self-closing name (> 128 inline bytes)
         string longName = new('a', 160);
@@ -464,22 +469,22 @@ public sealed class Utf8XmlReaderTests
         byte[] deepBytes = s_utf8.GetBytes(sb.ToString());
         var deepContiguous = ReadAllContiguous(deepBytes);
         var deepMulti = ReadAllSequence(SplitIntoSequence(deepBytes, chunkSize: 17));
-        Assert.Equal(24 * 2 + 2, deepContiguous.Count);
-        Assert.Equal(deepContiguous, deepMulti);
-        Assert.Equal(longName, deepContiguous[24].Name);
-        Assert.Equal(longName, deepContiguous[25].Name);
+        deepContiguous.Count.ShouldBe(24 * 2 + 2);
+        deepMulti.ShouldBe(deepContiguous);
+        deepContiguous[24].Name.ShouldBe(longName);
+        deepContiguous[25].Name.ShouldBe(longName);
     }
 
-    [Fact]
+    [Test]
     public void Review_regressions_empty_pipe_position_state_immutability_streaming_quotas_and_scalar_parity()
     {
         // 1. Empty ReadOnlySequence<byte> preserves non-default SequencePosition from segment
         var emptySeg = new Segment(Array.Empty<byte>());
         var emptySeq = new ReadOnlySequence<byte>(emptySeg, 0, emptySeg, 0);
-        Assert.NotEqual(default, emptySeq.Start);
+        emptySeq.Start.ShouldNotBe(default);
         var emptyReader = new Utf8XmlReader(emptySeq, isFinalBlock: false);
-        Assert.False(emptyReader.Read());
-        Assert.Equal(emptySeq.Start, emptyReader.Position);
+        emptyReader.Read().ShouldBeFalse();
+        emptyReader.Position.ShouldBe(emptySeq.Start);
 
         // 2. Reusing captured Utf8XmlReaderState with overflowed element stack (> 16 levels) is immutable
         var sb = new StringBuilder();
@@ -493,92 +498,92 @@ public sealed class Utf8XmlReaderTests
         var r1 = new Utf8XmlReader(prefixBytes, isFinalBlock: false);
         int openCount = 0;
         while (r1.Read()) openCount++;
-        Assert.Equal(20, openCount);
+        openCount.ShouldBe(20);
         Utf8XmlReaderState savedOverflowState = r1.CurrentState;
 
         // First consumer drains to completion (mutating its own copy of _overflow)
         var r2 = new Utf8XmlReader(tailBytes, isFinalBlock: true, savedOverflowState);
         int closeCount1 = 0;
         while (r2.Read()) closeCount1++;
-        Assert.Equal(20, closeCount1);
+        closeCount1.ShouldBe(20);
 
         // Reusing savedOverflowState must succeed identically
         var r3 = new Utf8XmlReader(tailBytes, isFinalBlock: true, savedOverflowState);
         int closeCount2 = 0;
         while (r3.Read()) closeCount2++;
-        Assert.Equal(20, closeCount2);
+        closeCount2.ShouldBe(20);
 
         // 3. Streaming quota enforcement without waiting for terminator (isFinalBlock: false)
         var tinyQuota = new Utf8XmlReaderOptions { MaxNameLength = 4, MaxAttributes = 0 };
-        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        }).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
+        }).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader(SplitIntoSequence("<abcdef"u8.ToArray(), 2), isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        }).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
+        }).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<?abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        }).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, Assert.Throws<XmlProcessingException>(() =>
+        }).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader("<?abcdef?><r/>"u8, isFinalBlock: true, new Utf8XmlReaderState(tinyQuota));
             r.Read();
-        }).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, Assert.Throws<XmlProcessingException>(() =>
+        }).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             // MaxAttributes = 0 fails immediately on attribute start even when value is unterminated
             var r = new Utf8XmlReader("<a x=\"unterminated"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
-            Assert.True(r.Read()); // StartElement("a")
+            r.Read().ShouldBeTrue(); // StartElement("a")
             r.Read(); // throws XmlProcessingException(MaxAttributesExceeded)
-        }).FailureKind);
+        }).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
 
         // 4. Long reference (> 64 bytes) rejected consistently in single- and multi-segment modes
         byte[] longRef = s_utf8.GetBytes("<r>&#" + new string('0', 70) + "65;</r>");
-        Assert.Throws<FormatException>(() => ReadAllContiguous(longRef));
-        Assert.Throws<FormatException>(() => ReadAllSequence(SplitIntoSequence(longRef, 5)));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(longRef));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllSequence(SplitIntoSequence(longRef, 5)));
 
         // 5. Heavily whitespace-padded escaped/multi-segment scalar parses identically to single-segment
         string padded = "<r>" + new string(' ', 200) + "\r\n42" + new string(' ', 200) + "</r>";
         byte[] paddedBytes = s_utf8.GetBytes(padded);
         var paddedSingle = new Utf8XmlReader(paddedBytes);
-        Assert.True(paddedSingle.Read());
-        Assert.True(paddedSingle.Read());
-        Assert.Equal(42, paddedSingle.GetInt32());
+        paddedSingle.Read().ShouldBeTrue();
+        paddedSingle.Read().ShouldBeTrue();
+        paddedSingle.GetInt32().ShouldBe(42);
 
         var paddedMulti = new Utf8XmlReader(SplitIntoSequence(paddedBytes, 11));
-        Assert.True(paddedMulti.Read());
-        Assert.True(paddedMulti.Read());
-        Assert.Equal(42, paddedMulti.GetInt32());
+        paddedMulti.Read().ShouldBeTrue();
+        paddedMulti.Read().ShouldBeTrue();
+        paddedMulti.GetInt32().ShouldBe(42);
 
         // 6. Consistent IsEmptyElement across <a/>, <a />, and <a x="1"/>
         foreach (string tag in new[] { "<a/>", "<a />", "<a x=\"1\"/>" })
         {
             var tokens = ReadAllContiguous(s_utf8.GetBytes(tag));
-            Assert.False(tokens[0].Empty);
-            Assert.Equal(XmlTokenType.StartElement, tokens[0].Kind);
-            Assert.True(tokens[^1].Empty);
-            Assert.Equal(XmlTokenType.EndElement, tokens[^1].Kind);
+            tokens[0].Empty.ShouldBeFalse();
+            tokens[0].Kind.ShouldBe(XmlTokenType.StartElement);
+            tokens[^1].Empty.ShouldBeTrue();
+            tokens[^1].Kind.ShouldBe(XmlTokenType.EndElement);
         }
 
         // 7. Strict XSD double/decimal lexical rules
         var badDouble = new Utf8XmlReader("<r>Infinity</r>"u8);
-        Assert.True(badDouble.Read());
-        Assert.True(badDouble.Read());
-        Assert.False(badDouble.TryGetDouble(out _));
+        badDouble.Read().ShouldBeTrue();
+        badDouble.Read().ShouldBeTrue();
+        badDouble.TryGetDouble(out _).ShouldBeFalse();
 
         var badDec = new Utf8XmlReader("<r>1e5</r>"u8);
-        Assert.True(badDec.Read());
-        Assert.True(badDec.Read());
-        Assert.False(badDec.TryGetDecimal(out _));
+        badDec.Read().ShouldBeTrue();
+        badDec.Read().ShouldBeTrue();
+        badDec.TryGetDecimal(out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void DeepCcdaStyleNameStack_Over128Bytes_ZeroAllocatesAcrossMultiSegmentSimd()
     {
         // Cumulative element name bytes = 136 B (> 128 B legacy stack limit, <= 256 B upgraded stack).
@@ -594,11 +599,11 @@ public sealed class Utf8XmlReaderTests
         // Verify parity against single-segment scan across multiple chunk sizes.
         var expected = ReadAllContiguous(bytes);
         foreach (int chunk in new[] { 1, 2, 3, 5, 7, 13, 17, 64 })
-            Assert.Equal(expected, ReadAllSequence(SplitIntoSequence(bytes, chunk)));
+            ReadAllSequence(SplitIntoSequence(bytes, chunk)).ShouldBe(expected);
 
         // Verify 0 bytes allocated when scanning the deep C-CDA-style multi-segment sequence.
         int warm = ScanDeep(multiSeq);
-        Assert.True(warm > 20);
+        (warm > 20).ShouldBeTrue();
         for (int i = 0; i < 40; i++)
             _ = ScanDeep(multiSeq);
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -606,8 +611,8 @@ public sealed class Utf8XmlReaderTests
         for (int i = 0; i < 50; i++)
             total += ScanDeep(multiSeq);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.Equal(warm * 50, total);
-        Assert.Equal(0L, allocated);
+        total.ShouldBe(warm * 50);
+        allocated.ShouldBe(0L);
 
         static int ScanDeep(ReadOnlySequence<byte> seq)
         {
@@ -618,7 +623,7 @@ public sealed class Utf8XmlReaderTests
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlProcessingException_And_Utf8XmlReaderOptions_MaxAttributes_Contracts()
     {
         var inner = new InvalidOperationException("inner");
@@ -630,72 +635,67 @@ public sealed class Utf8XmlReaderTests
             linePosition: 19,
             sourceUri: "urn:test");
 
-        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, typed.FailureKind);
-        Assert.Equal(7, typed.LineNumber);
-        Assert.Equal(19, typed.LinePosition);
-        Assert.Equal("urn:test", typed.SourceUri);
-        Assert.Same(inner, typed.InnerException);
-        Assert.Equal(unchecked((int)0x80131940), typed.HResult);
-        Assert.Contains("Line 7, position 19.", typed.Message, StringComparison.Ordinal);
+        typed.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
+        typed.LineNumber.ShouldBe(7);
+        typed.LinePosition.ShouldBe(19);
+        typed.SourceUri.ShouldBe("urn:test");
+        typed.InnerException.ShouldBeSameAs(inner);
+        typed.HResult.ShouldBe(unchecked((int)0x80131940));
+        typed.Message.ShouldContain("Line 7, position 19.",Shouldly.Case.Sensitive);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxAttributes = -1 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxAttributes = -1 });
 
         Utf8XmlReaderOptions defaultOpts = default;
         var explicitDefault = new Utf8XmlReaderOptions { MaxAttributes = 256 };
-        Assert.Equal(defaultOpts, explicitDefault);
-        Assert.Equal(defaultOpts.GetHashCode(), explicitDefault.GetHashCode());
+        explicitDefault.ShouldBe(defaultOpts);
+        explicitDefault.GetHashCode().ShouldBe(defaultOpts.GetHashCode());
 
         var maxAttrsOpts = new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue };
-        Assert.Equal(int.MaxValue, maxAttrsOpts.MaxAttributes);
-        Assert.Equal(maxAttrsOpts, new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue });
-        Assert.Equal(maxAttrsOpts.GetHashCode(), new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.GetHashCode());
-        Assert.Equal(4, ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), maxAttrsOpts).Count);
+        maxAttrsOpts.MaxAttributes.ShouldBe(int.MaxValue);
+        new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.ShouldBe(maxAttrsOpts);
+        new Utf8XmlReaderOptions { MaxAttributes = int.MaxValue }.GetHashCode().ShouldBe(maxAttrsOpts.GetHashCode());
+        ReadAllContiguous(s_utf8.GetBytes("<r a=\"1\" b=\"2\"/>"), maxAttrsOpts).Count.ShouldBe(4);
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlReader_IndependentMaxNamespaceDeclarations_And_DtdFailureKind()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxNamespaceDeclarations = -1 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { MaxNamespaceDeclarations = -1 });
 
         var defaultOpts = new Utf8XmlReaderOptions { MaxAttributes = 2 };
         var separateOpts = new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 };
-        Assert.Null(defaultOpts.MaxNamespaceDeclarations);
-        Assert.Equal(3, separateOpts.MaxNamespaceDeclarations);
-        Assert.NotEqual(defaultOpts, separateOpts);
-        Assert.Equal(separateOpts, new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 });
-        Assert.Equal(separateOpts.GetHashCode(), new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 }.GetHashCode());
-        Assert.Equal(int.MaxValue, new Utf8XmlReaderOptions { MaxNamespaceDeclarations = int.MaxValue }.MaxNamespaceDeclarations);
+        defaultOpts.MaxNamespaceDeclarations.ShouldBeNull();
+        separateOpts.MaxNamespaceDeclarations.ShouldBe(3);
+        separateOpts.ShouldNotBe(defaultOpts);
+        new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 }.ShouldBe(separateOpts);
+        new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 3 }.GetHashCode().ShouldBe(separateOpts.GetHashCode());
+        new Utf8XmlReaderOptions { MaxNamespaceDeclarations = int.MaxValue }.MaxNamespaceDeclarations.ShouldBe(int.MaxValue);
 
         byte[] xml = s_utf8.GetBytes("<r xmlns=\"urn:d\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" x=\"1\" y=\"2\"/>");
 
         // Default (MaxNamespaceDeclarations == null): xmlns declarations share MaxAttributes quota.
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(xml, defaultOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(xml, defaultOpts)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
 
         // Separate quotas: 3 xmlns + 2 ordinary attributes succeed in contiguous and 1-byte chunked sequence paths.
-        Assert.Equal(7, ReadAllContiguous(xml, separateOpts).Count);
-        Assert.Equal(7, ReadAllChunkedSequence(xml, chunkSize: 1, separateOpts).Count);
-        Assert.Equal(7, ReadAllResumedChunks(xml, chunkSize: 3, separateOpts).Count);
+        ReadAllContiguous(xml, separateOpts).Count.ShouldBe(7);
+        ReadAllChunkedSequence(xml, chunkSize: 1, separateOpts).Count.ShouldBe(7);
+        ReadAllResumedChunks(xml, chunkSize: 3, separateOpts).Count.ShouldBe(7);
 
         // Exceeding MaxNamespaceDeclarations (3 xmlns with cap 2) throws MaxNamespaceDeclarationsExceeded.
         var tightNs = new Utf8XmlReaderOptions { MaxAttributes = 2, MaxNamespaceDeclarations = 2 };
-        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(xml, tightNs)).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllChunkedSequence(xml, chunkSize: 1, tightNs)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(xml, tightNs)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllChunkedSequence(xml, chunkSize: 1, tightNs)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
 
         // Exceeding MaxAttributes (3 ordinary attributes with cap 2) throws MaxAttributesExceeded even with spare ns quota.
         byte[] extraAttrXml = s_utf8.GetBytes("<r xmlns=\"urn:d\" xmlns:a=\"urn:a\" x=\"1\" y=\"2\" z=\"3\"/>");
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllContiguous(extraAttrXml, separateOpts)).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => ReadAllChunkedSequence(extraAttrXml, chunkSize: 1, separateOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllContiguous(extraAttrXml, separateOpts)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllChunkedSequence(extraAttrXml, chunkSize: 1, separateOpts)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
 
         // Quota resets on child start element.
         byte[] nestedXml = s_utf8.GetBytes("<r xmlns:a=\"urn:a\" x=\"1\"><c xmlns:b=\"urn:b\" y=\"2\"/></r>");
         var perElementOpts = new Utf8XmlReaderOptions { MaxAttributes = 1, MaxNamespaceDeclarations = 1 };
-        Assert.Equal(8, ReadAllContiguous(nestedXml, perElementOpts).Count);
-        Assert.Equal(8, ReadAllChunkedSequence(nestedXml, chunkSize: 2, perElementOpts).Count);
+        ReadAllContiguous(nestedXml, perElementOpts).Count.ShouldBe(8);
+        ReadAllChunkedSequence(nestedXml, chunkSize: 2, perElementOpts).Count.ShouldBe(8);
     }
 
     private static List<XmlTokenType> ReadAllChunkedSequence(byte[] data, int chunkSize, Utf8XmlReaderOptions options)

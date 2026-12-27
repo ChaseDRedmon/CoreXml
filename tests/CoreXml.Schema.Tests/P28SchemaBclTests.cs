@@ -1,13 +1,13 @@
 using System.Text;
-using CoreXml.Schema;
-using Xunit;
 using StxSchemaSet = CoreXml.Schema.XmlSchemaSet;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Schema.Tests;
 
 public sealed class P28SchemaBclTests
 {
-    [Fact]
+    [Test]
     public void XsdValueParser_Base64CanonicalTrailingBits_BigDecimal_And_Language_Boundaries()
     {
         const string xsd = """
@@ -47,32 +47,32 @@ public sealed class P28SchemaBclTests
               <U>true</U>
             </Doc>
             """;
-        Assert.True(compiled.Validate(validXml).IsValid);
-        Assert.True(compiled.Validate(validXml.Replace("AQ==", "AQE=", StringComparison.Ordinal)).IsValid);
-        Assert.True(compiled.Validate(validXml.Replace("true", "42", StringComparison.Ordinal)).IsValid);
+        compiled.Validate(validXml).IsValid.ShouldBeTrue();
+        compiled.Validate(validXml.Replace("AQ==", "AQE=", StringComparison.Ordinal)).IsValid.ShouldBeTrue();
+        compiled.Validate(validXml.Replace("true", "42", StringComparison.Ordinal)).IsValid.ShouldBeTrue();
 
         // XSD 1.0 §3.2.16 non-canonical trailing zero bits MUST remain rejected
-        Assert.False(compiled.Validate(validXml.Replace("AQ==", "AB==", StringComparison.Ordinal)).IsValid);
-        Assert.False(compiled.Validate(validXml.Replace("AQ==", "AAB=", StringComparison.Ordinal)).IsValid);
-        Assert.False(compiled.Validate(validXml.Replace("AQ==", "====", StringComparison.Ordinal)).IsValid);
+        compiled.Validate(validXml.Replace("AQ==", "AB==", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
+        compiled.Validate(validXml.Replace("AQ==", "AAB=", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
+        compiled.Validate(validXml.Replace("AQ==", "====", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
 
         // Invalid language tag
-        Assert.False(compiled.Validate(validXml.Replace("en-US-1999", "1en-US", StringComparison.Ordinal)).IsValid);
-        Assert.False(compiled.Validate(validXml.Replace("en-US-1999", "abcdefghi", StringComparison.Ordinal)).IsValid);
+        compiled.Validate(validXml.Replace("en-US-1999", "1en-US", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
+        compiled.Validate(validXml.Replace("en-US-1999", "abcdefghi", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
 
         // Multi-line validation diagnostic reports exact line/column from Utf8LineTracker across streamed chunks
         const string badLineXml = "<Doc xmlns=\"urn:p28:schema\">\n\n  <B64>AQ==</B64>\n  <Dec>not-a-num</Dec>\n  <Lang>en</Lang>\n  <U>1</U>\n</Doc>\n";
         XmlSchemaValidationResult spanResult = compiled.Validate(badLineXml);
-        Assert.False(spanResult.IsValid);
-        Assert.NotEmpty(spanResult.Diagnostics);
-        Assert.Equal(4, spanResult.Diagnostics[0].Line);
+        spanResult.IsValid.ShouldBeFalse();
+        spanResult.Diagnostics.ShouldNotBeEmpty();
+        spanResult.Diagnostics[0].Line.ShouldBe(4);
 
         using var chunked = new ChunkedMemoryStream(Encoding.UTF8.GetBytes(badLineXml), maxChunkBytes: 7);
         XmlSchemaValidationResult streamResult = compiled.Validate(chunked);
-        Assert.False(streamResult.IsValid);
-        Assert.NotEmpty(streamResult.Diagnostics);
-        Assert.Equal(spanResult.Diagnostics[0].Line, streamResult.Diagnostics[0].Line);
-        Assert.Equal(spanResult.Diagnostics[0].Column, streamResult.Diagnostics[0].Column);
+        streamResult.IsValid.ShouldBeFalse();
+        streamResult.Diagnostics.ShouldNotBeEmpty();
+        streamResult.Diagnostics[0].Line.ShouldBe(spanResult.Diagnostics[0].Line);
+        streamResult.Diagnostics[0].Column.ShouldBe(spanResult.Diagnostics[0].Column);
     }
 
     private sealed class ChunkedMemoryStream(byte[] data, int maxChunkBytes) : Stream

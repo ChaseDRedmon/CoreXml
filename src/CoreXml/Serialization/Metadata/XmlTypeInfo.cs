@@ -491,7 +491,7 @@ public partial class XmlTypeInfo
             static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && string.Equals(x.NamespaceUri, y.NamespaceUri, StringComparison.Ordinal) && x.Kind == y.Kind,
             static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
 
-    internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
+    internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = [];
     private object? _caseInsensitiveCache;
     private Utf8MemberLookup? _utf8Lookup;
     private Utf8MemberLookup? _utf8LookupIgnoreCase;
@@ -534,7 +534,7 @@ public partial class XmlTypeInfo
         ArgumentNullException.ThrowIfNull(cases);
         ArgumentNullException.ThrowIfNull(constructor);
         ArgumentNullException.ThrowIfNull(deconstructor);
-        XmlUnionCaseInfo[] snapshot = cases.ToArray();
+        XmlUnionCaseInfo[] snapshot = [.. cases];
         if (snapshot.Length == 0)
             throw new ArgumentException("At least one union case is required.", nameof(cases));
         for (int i = 0; i < snapshot.Length; i++)
@@ -578,13 +578,13 @@ public partial class XmlTypeInfo
     }
 
     private protected XmlTypeInfo(Type type, string rootName, string namespaceUri, XmlUnionMetadata unionMetadata)
-        : this(type, rootName, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), namespaceUri)
+        : this(type, rootName, unionMetadata.DefaultValueFactory, [], namespaceUri)
     {
         UnionMetadata = unionMetadata;
     }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, XmlUnionMetadata unionMetadata)
-        : this(definition.Type, definition.RootName.Name, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), definition.RootName.Namespace)
+        : this(definition.Type, definition.RootName.Name, unionMetadata.DefaultValueFactory, [], definition.RootName.Namespace)
     {
         if (definition.Wildcards is not null)
             throw new InvalidOperationException("An XML wildcard cannot be composed with a union wrapper.");
@@ -626,6 +626,8 @@ public partial class XmlTypeInfo
     /// <summary>Returns an immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
     public XmlTypeInfo WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set)
     {
+        if (ConstructorParameterIndices is not null)
+            throw new NotSupportedException("Extension-data contracts require a parameterless constructor.");
         if (HasMixedContent)
             throw new InvalidOperationException("Mixed-content contracts cannot also declare [XmlExtensionData].");
         if (UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
@@ -875,7 +877,7 @@ public partial class XmlTypeInfo
             if (!map.TryAdd(key, index))
             {
                 Interlocked.CompareExchange(ref _caseInsensitiveCache, key.Item1, null);
-                throw new InvalidOperationException($"Case-insensitive XML member name '{(string)Volatile.Read(ref _caseInsensitiveCache)!}' is ambiguous.");
+                throw new InvalidOperationException($"Case-insensitive XML member name '{(string)Volatile.Read(ref _caseInsensitiveCache)}' is ambiguous.");
             }
         }
         object? winner = Interlocked.CompareExchange(ref _caseInsensitiveCache, map, null);
@@ -976,12 +978,68 @@ public partial class XmlTypeInfo
         UnmappedMemberHandling = unmappedMemberHandling;
     }
 
-    /// <summary>Constructs scalar-only root metadata with creator arguments and optional remaining writable members.</summary>
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Rejecting IAsyncEnumerable<T> contracts only inspects interfaces preserved on the runtime type.")]
+    internal static bool IsAsyncEnumerableType(Type type)
+    {
+        if (Scalar.IsSupported(type))
+            return false;
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+            return true;
+        foreach (Type iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsSupportedStructType(Type type) =>
+        type.IsValueType &&
+        !type.IsPrimitive &&
+        !type.IsEnum &&
+        !type.IsByRefLike &&
+        type != typeof(void) &&
+        type != typeof(TypedReference) &&
+        type != typeof(ArgIterator) &&
+        type != typeof(RuntimeArgumentHandle) &&
+        type != typeof(RuntimeTypeHandle) &&
+        type != typeof(RuntimeMethodHandle) &&
+        type != typeof(RuntimeFieldHandle) &&
+        type != typeof(ModuleHandle) &&
+        type != typeof(CancellationToken) &&
+        type != typeof(ValueTask) &&
+        Nullable.GetUnderlyingType(type) is null &&
+        !type.ContainsGenericParameters &&
+        !IsExcludedBclStruct(type) &&
+        !Scalar.IsSupported(type) &&
+        !typeof(System.Collections.IEnumerable).IsAssignableFrom(type) &&
+        !IsAsyncEnumerableType(type);
+
+    private static bool IsExcludedBclStruct(Type type)
+    {
+        if (type.IsGenericType)
+        {
+            Type def = type.GetGenericTypeDefinition();
+            return def == typeof(Memory<>)
+                || def == typeof(ReadOnlyMemory<>)
+                || def == typeof(ValueTask<>)
+                || (string.Equals(def.Namespace, "System.Numerics", StringComparison.Ordinal) &&
+                    string.Equals(def.Name, "Complex`1", StringComparison.Ordinal))
+                || (string.Equals(def.Namespace, "System.Runtime.InteropServices", StringComparison.Ordinal) &&
+                    (string.Equals(def.Name, "GCHandle`1", StringComparison.Ordinal) ||
+                     string.Equals(def.Name, "WeakGCHandle`1", StringComparison.Ordinal) ||
+                     string.Equals(def.Name, "PinnedGCHandle`1", StringComparison.Ordinal)));
+        }
+
+        return string.Equals(type.Namespace, "System.Runtime.InteropServices", StringComparison.Ordinal) &&
+               string.Equals(type.Name, "GCHandle", StringComparison.Ordinal);
+    }
+
+    /// <summary>Constructs parameterized object metadata with creator arguments and optional remaining writable members.</summary>
     /// <remarks>Parameter member identities and defaults are shallow snapshots in argument order, independent of output order.
     /// Supply null for createObject. Associate 1–32 distinct members with arguments; at most 32 total members are supported.
     /// Unbound members require setters. Missing arguments use typed defaults; missing unbound members retain constructor state.
     /// XmlRequired still requires occurrence. After creation and OnDeserializing, present unbound setters run in read order.
-    /// Read activation requires the document root or this exact explicit root definition; nested plans remain unsupported.
     /// Creators receive a fresh owned array which is never cleared, pooled or reused, even after failure.</remarks>
     public XmlTypeInfo(Type type, string rootName, Func<object>? createObject, IEnumerable<XmlPropertyInfo> properties,
         string namespaceUri, Action<object>? onSerializing, Action<object>? onSerialized,
@@ -993,10 +1051,17 @@ public partial class XmlTypeInfo
     {
         ArgumentNullException.ThrowIfNull(createObjectWithArgs);
         if (createObject is not null) throw new ArgumentException("Specify only one object creator.", nameof(createObject));
-        if (!type.IsClass || !type.IsVisible || type.IsNested || type.IsGenericType || type.IsAbstract || type == typeof(object) ||
+        if ((!type.IsClass && !IsSupportedStructType(type)) || !type.IsVisible || type.IsAbstract || type == typeof(object) || type.ContainsGenericParameters ||
             Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
-            HasChoiceProperties || Properties.Any(p => !Scalar.IsSupported(p.PropertyType)))
-            throw new NotSupportedException("Parameterized metadata requires a public nonnested nongeneric ordinary class with scalar members.");
+            IsAsyncEnumerableType(type) || HasChoiceProperties)
+            throw new NotSupportedException("Parameterized metadata requires a visible concrete ordinary class or struct without choice or IAsyncEnumerable members.");
+        for (int i = 0; i < PropertyArray.Length; i++)
+        {
+            XmlPropertyInfo p = PropertyArray[i];
+            if (p.PropertyType.IsByRefLike || p.PropertyType.IsPointer || p.PropertyType.IsFunctionPointer ||
+                p.AsyncEnumeratorFactory is not null || p.AsyncReadShape is not null || IsAsyncEnumerableType(p.PropertyType))
+                throw new NotSupportedException("Parameterized metadata does not support ref-like, pointer, or IAsyncEnumerable members.");
+        }
         var parameters = ConstructorSequence(constructorParameters, nameof(constructorParameters));
         var defaults = ConstructorSequence(constructorParameterDefaults, nameof(constructorParameterDefaults));
         if (parameters.Length > Properties.Count || defaults.Length != parameters.Length)
@@ -1042,7 +1107,7 @@ public partial class XmlTypeInfo
         if (required.Length > 32 || required.Any(p => p is null || !ConstructorParameters.Contains(p) || !seen.Add(p)))
             throw new ArgumentException("Required constructor parameters must be distinct argument-member instances from this definition.", nameof(requiredConstructorParameters));
         RequiredConstructorParameters = Array.AsReadOnly(required);
-        RequiredConstructorParameterIndices = required.Select(p => Lookup[(p.Name, p.NamespaceUri, p.Kind)]).ToArray();
+        RequiredConstructorParameterIndices = [.. required.Select(p => Lookup[(p.Name, p.NamespaceUri, p.Kind)])];
     }
 
     /// <summary>Overrides options for unknown attributes/elements during ordinary object binding; null inherits options.</summary>
@@ -1079,12 +1144,12 @@ public partial class XmlTypeInfo
     /// <summary>Scalar root creator; null for legacy zero-argument definitions.</summary>
     public Func<object?[], object>? CreateObjectWithArgs { get; }
     /// <summary>Creator argument order, associated by exact member instance rather than wire or CLR names.</summary>
-    public IReadOnlyList<XmlPropertyInfo> ConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
+    public IReadOnlyList<XmlPropertyInfo> ConstructorParameters { get; } = [];
     /// <summary>Shallow typed defaults for absent arguments; referenced objects are not cloned or frozen.</summary>
-    public IReadOnlyList<object?> ConstructorParameterDefaults { get; } = Array.Empty<object?>();
+    public IReadOnlyList<object?> ConstructorParameterDefaults { get; } = [];
     /// <summary>Input-only creator-argument subset checked by RespectRequiredConstructorParameters; all older overloads leave it empty.</summary>
     /// <remarks>Owner-declared logical slots, not inferred CLR parameters. Does not change property IsRequired or output omission.</remarks>
-    public IReadOnlyList<XmlPropertyInfo> RequiredConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
+    public IReadOnlyList<XmlPropertyInfo> RequiredConstructorParameters { get; } = [];
     public IReadOnlyList<XmlPropertyInfo> Properties { get; }
 }
 

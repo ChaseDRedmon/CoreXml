@@ -55,13 +55,13 @@ internal static class XmlEscapeScan
     // Each attribute escapable has a distinct low nibble. Unused slots must differ from their
     // own index, including slot zero. PSHUFB returns zero for high-bit bytes.
     private static Vector128<byte> AttributeLookupLane =>
-        Vector128.Create((byte)255, 0, (byte)'"', 0, 0, 0, (byte)'&', 0, 0, (byte)'\t', (byte)'\n', 0, (byte)'<', (byte)'\r', (byte)'>', 0);
+        Vector128.Create(255, 0, (byte)'"', 0, 0, 0, (byte)'&', 0, 0, (byte)'\t', (byte)'\n', 0, (byte)'<', (byte)'\r', (byte)'>', 0);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector512<byte> Pack(ReadOnlySpan<ushort> units, int offset)
     {
-        var first = Vector512.Create(units.Slice(offset));
-        var second = Vector512.Create(units.Slice(offset + Vector512<ushort>.Count));
+        var first = Vector512.Create(units[offset..]);
+        var second = Vector512.Create(units[(offset + Vector512<ushort>.Count)..]);
         // Saturation maps out-of-range UTF-16 units to 0 or 255. Neither can match.
         return Avx512BW.PackUnsignedSaturate(first.AsInt16(), second.AsInt16());
     }
@@ -113,8 +113,8 @@ internal static class XmlEscapeScan
                 for (; i <= units.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
                 {
                     var block = Avx2.PackUnsignedSaturate(
-                        Vector256.Create(units.Slice(i)).AsInt16(),
-                        Vector256.Create(units.Slice(i + Vector256<ushort>.Count)).AsInt16());
+                        Vector256.Create(units[i..]).AsInt16(),
+                        Vector256.Create(units[(i + Vector256<ushort>.Count)..]).AsInt16());
                     var matches = Vector256.Equals(block, Avx2.Shuffle(table, block));
                     var extra = matches & Avx2.Shuffle(costs, block);
                     sum += Avx2.SumAbsoluteDifferences(extra, Vector256<byte>.Zero).AsUInt64();
@@ -132,8 +132,8 @@ internal static class XmlEscapeScan
                 for (; i <= units.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
                 {
                     var block = Vector128.NarrowWithSaturation(
-                        Vector128.Create(units.Slice(i)),
-                        Vector128.Create(units.Slice(i + Vector128<ushort>.Count)));
+                        Vector128.Create(units[i..]),
+                        Vector128.Create(units[(i + Vector128<ushort>.Count)..]));
                     var indices = block & nibbleMask;
                     var matches = Vector128.Equals(block, Vector128.Shuffle(lookup, indices));
                     // At most 16 * 5 extra bytes, so a byte sum is sufficient.
@@ -163,7 +163,7 @@ internal static class XmlEscapeScan
                 var sum = Vector512<ulong>.Zero;
                 for (; i <= value.Length - Vector512<byte>.Count; i += Vector512<byte>.Count)
                 {
-                    var block = Vector512.Create(value.Slice(i));
+                    var block = Vector512.Create(value[i..]);
                     var matches = Vector512.Equals(block, Avx512BW.Shuffle(table, block));
                     var extra = matches & Avx512BW.Shuffle(costs, block);
                     // PSADBW produces a sum per eight bytes in separate 64-bit lanes.
@@ -181,7 +181,7 @@ internal static class XmlEscapeScan
                 var sum = Vector256<ulong>.Zero;
                 for (; i <= value.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
                 {
-                    var block = Vector256.Create(value.Slice(i));
+                    var block = Vector256.Create(value[i..]);
                     var matches = Vector256.Equals(block, Avx2.Shuffle(table, block));
                     var extra = matches & Avx2.Shuffle(costs, block);
                     sum += Avx2.SumAbsoluteDifferences(extra, Vector256<byte>.Zero).AsUInt64();
@@ -198,7 +198,7 @@ internal static class XmlEscapeScan
                 var nibbleMask = Vector128.Create((byte)15);
                 for (; i <= value.Length - Vector128<byte>.Count; i += Vector128<byte>.Count)
                 {
-                    var block = Vector128.Create(value.Slice(i));
+                    var block = Vector128.Create(value[i..]);
                     var indices = block & nibbleMask;
                     var matches = Vector128.Equals(block, Vector128.Shuffle(lookup, indices));
                     // At most 16 * 5 extra bytes, so a byte sum is sufficient.

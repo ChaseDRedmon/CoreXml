@@ -1,14 +1,14 @@
-using CoreXml.Dom;
 using CoreXml.Schematron;
 using CoreXml.XPath;
-using CoreXml.XPath2;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.XPath2.Tests;
 
 public sealed class SchematronXPath2Tests
 {
-    [Fact]
+    [Test]
     public void En16931SyntheticInvoice_XPath2DecimalAndRegexRules()
     {
         const string schematron = """
@@ -70,20 +70,20 @@ public sealed class SchematronXPath2Tests
         SchematronSchema schema = SchematronSchema.Compile(schematron, opts);
 
         SchematronReport ok = schema.Validate(validInvoice);
-        Assert.True(ok.IsValid);
-        Assert.Empty(ok.Findings);
-        Assert.True(ok.XPathStepsEvaluated > 0);
+        ok.IsValid.ShouldBeTrue();
+        ok.Findings.ShouldBeEmpty();
+        (ok.XPathStepsEvaluated > 0).ShouldBeTrue();
 
         SchematronReport bad = schema.Validate(badInvoice);
-        Assert.False(bad.IsValid);
-        Assert.Equal(3, bad.Findings.Count);
-        Assert.Equal("BR-CO-15", bad.Findings[0].AssertionId);
-        Assert.Contains("Calculated line sum=10", bad.Findings[0].Message, StringComparison.Ordinal);
-        Assert.Equal("BR-DE-15", bad.Findings[1].AssertionId);
-        Assert.Equal("BR-DATE", bad.Findings[2].AssertionId);
+        bad.IsValid.ShouldBeFalse();
+        bad.Findings.Count.ShouldBe(3);
+        bad.Findings[0].AssertionId.ShouldBe("BR-CO-15");
+        bad.Findings[0].Message.ShouldContain("Calculated line sum=10",Shouldly.Case.Sensitive);
+        bad.Findings[1].AssertionId.ShouldBe("BR-DE-15");
+        bad.Findings[2].AssertionId.ShouldBe("BR-DATE");
     }
 
-    [Fact]
+    [Test]
     public void S1000dBrex_XPath3LayeredRulePrecedence()
     {
         const string brex = """
@@ -113,13 +113,13 @@ public sealed class SchematronXPath2Tests
 
         SchematronSchema schema = SchematronSchema.Compile(brex, new SchematronCompilationOptions().UseXPath2());
         SchematronReport report = schema.Validate(xml);
-        Assert.False(report.IsValid);
-        Assert.Single(report.Findings);
-        Assert.Equal("BREX-CRIT", report.Findings[0].AssertionId);
-        Assert.Equal(3, report.RulesEvaluated);
+        report.IsValid.ShouldBeFalse();
+        report.Findings.ShouldHaveSingleItem();
+        report.Findings[0].AssertionId.ShouldBe("BREX-CRIT");
+        report.RulesEvaluated.ShouldBe(3);
     }
 
-    [Fact]
+    [Test]
     public void Iso19115Metadata_XPath2EQNameAndDistinctValues()
     {
         const string isoRules = """
@@ -148,18 +148,16 @@ public sealed class SchematronXPath2Tests
 
         SchematronSchema schema = SchematronSchema.Compile(isoRules, new SchematronCompilationOptions().UseXPath2());
         SchematronReport report = schema.Validate(xml);
-        Assert.False(report.IsValid);
-        Assert.Equal(2, report.Findings.Count);
-        Assert.Equal("ISO-UNIQ", report.Findings[0].AssertionId);
-        Assert.Equal("ISO-NOTE", report.Findings[1].AssertionId);
-        Assert.Equal(SchematronSeverity.Information, report.Findings[1].Severity);
+        report.IsValid.ShouldBeFalse();
+        report.Findings.Count.ShouldBe(2);
+        report.Findings[0].AssertionId.ShouldBe("ISO-UNIQ");
+        report.Findings[1].AssertionId.ShouldBe("ISO-NOTE");
+        report.Findings[1].Severity.ShouldBe(SchematronSeverity.Information);
     }
-
-    [Theory]
-    [InlineData("xslt2")]
-    [InlineData("XSLT2")]
-    [InlineData("xslt3")]
-    [InlineData("xslt3.0")]
+    [TestCase("xslt2")]
+    [TestCase("XSLT2")]
+    [TestCase("xslt3")]
+    [TestCase("xslt3.0")]
     public void Xslt2AndXslt3_AlwaysFailClosed(string binding)
     {
         string sch = $$"""
@@ -168,15 +166,15 @@ public sealed class SchematronXPath2Tests
             </schema>
             """;
 
-        SchematronException ex1 = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(sch, new SchematronCompilationOptions().UseXPath2()));
-        Assert.Equal("CXML_SCH_UNSUPPORTED_QUERY_BINDING", ex1.FailureCode);
+        SchematronException ex1 = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(sch, new SchematronCompilationOptions().UseXPath2()));
+        ex1.FailureCode.ShouldBe("CXML_SCH_UNSUPPORTED_QUERY_BINDING");
 
         var permissive = new SchematronCompilationOptions { QueryBinding = new AlwaysYesBinding() };
-        SchematronException ex2 = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(sch, permissive));
-        Assert.Equal("CXML_SCH_UNSUPPORTED_QUERY_BINDING", ex2.FailureCode);
+        SchematronException ex2 = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(sch, permissive));
+        ex2.FailureCode.ShouldBe("CXML_SCH_UNSUPPORTED_QUERY_BINDING");
     }
 
-    [Fact]
+    [Test]
     public void XPath2WithoutOptInFailsClosed_AndXPath1Unchanged()
     {
         const string xpath2Sch = """
@@ -184,8 +182,8 @@ public sealed class SchematronXPath2Tests
               <pattern><rule context="a"><assert test="true()">ok</assert></rule></pattern>
             </schema>
             """;
-        SchematronException ex = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(xpath2Sch));
-        Assert.Equal("CXML_SCH_UNSUPPORTED_QUERY_BINDING", ex.FailureCode);
+        SchematronException ex = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(xpath2Sch));
+        ex.FailureCode.ShouldBe("CXML_SCH_UNSUPPORTED_QUERY_BINDING");
 
         const string xpath1Sch = """
             <schema xmlns="http://purl.oclc.org/dsdl/schematron">
@@ -193,11 +191,11 @@ public sealed class SchematronXPath2Tests
             </schema>
             """;
         SchematronSchema s1 = SchematronSchema.Compile(xpath1Sch);
-        Assert.True(s1.Validate("<a>5</a>").IsValid);
-        Assert.False(s1.Validate("<a>-1</a>").IsValid);
+        s1.Validate("<a>5</a>").IsValid.ShouldBeTrue();
+        s1.Validate("<a>-1</a>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void SchematronXPath2_RespectsMaxFindingsAndExternalDocumentResolver()
     {
         const string sch = """
@@ -214,12 +212,12 @@ public sealed class SchematronXPath2Tests
         SchematronSchema schema = SchematronSchema.Compile(sch, new SchematronCompilationOptions().UseXPath2(documentResolver: resolver));
 
         SchematronReport report = schema.Validate("<root><item>B</item><item>C</item><item>D</item></root>", new SchematronValidationOptions { MaxFindings = 2 });
-        Assert.False(report.IsValid);
-        Assert.True(report.Truncated);
-        Assert.Equal(2, report.Findings.Count);
+        report.IsValid.ShouldBeFalse();
+        report.Truncated.ShouldBeTrue();
+        report.Findings.Count.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void SchematronXPath2_ClampsStrictXPath2Quotas_AndBindsCurrentWithoutLets()
     {
         // Stricter XmlXPath2Options.MaxStringLength / MaxTotalStringChars must NOT be raised by non-default XPathOptions.
@@ -238,8 +236,8 @@ public sealed class SchematronXPath2Tests
             .UseXPath2(strictOpts);
         SchematronSchema schema = SchematronSchema.Compile(joinSch, compOpts);
         var valOpts = new SchematronValidationOptions { XPathOptions = new XmlXPathOptions { MaxStringLength = 10_000, MaxTotalStringChars = 100_000 } };
-        XmlXPathException ex = Assert.Throws<XmlXPathException>(() => schema.Validate("<root><item/></root>", valOpts));
-        Assert.Equal("CXML_XPATH2_LIMIT_STRING_LENGTH", ex.FailureCode);
+        XmlXPathException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => schema.Validate("<root><item/></root>", valOpts));
+        ex.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_STRING_LENGTH");
 
         // current() works inside a rule with zero <let> bindings.
         const string currentSch = """
@@ -252,8 +250,8 @@ public sealed class SchematronXPath2Tests
             </schema>
             """;
         SchematronSchema curSchema = SchematronSchema.Compile(currentSch, new SchematronCompilationOptions().UseXPath2());
-        Assert.True(curSchema.Validate("<root><target code='OK'/><ref to='OK'/></root>").IsValid);
-        Assert.False(curSchema.Validate("<root><target code='OK'/><ref to='NO'/></root>").IsValid);
+        curSchema.Validate("<root><target code='OK'/><ref to='OK'/></root>").IsValid.ShouldBeTrue();
+        curSchema.Validate("<root><target code='OK'/><ref to='NO'/></root>").IsValid.ShouldBeFalse();
 
         // Singleton value-of select="concat(...)" must NOT double-charge SharedStringBudget when MaxTotalStringChars == MaxStringLength.
         const string singleConcatSch = """
@@ -269,8 +267,8 @@ public sealed class SchematronXPath2Tests
             singleConcatSch,
             new SchematronCompilationOptions().UseXPath2(new XmlXPath2Options { MaxStringLength = 25, MaxTotalStringChars = 25 }));
         SchematronReport singleRep = singleConcatSchema.Validate("<root><item/></root>");
-        Assert.False(singleRep.IsValid);
-        Assert.Contains("01234567890123456789", singleRep.Findings[0].Message, StringComparison.Ordinal);
+        singleRep.IsValid.ShouldBeFalse();
+        singleRep.Findings[0].Message.ShouldContain("01234567890123456789",Shouldly.Case.Sensitive);
     }
 
     private sealed class AlwaysYesBinding : ISchematronQueryBinding

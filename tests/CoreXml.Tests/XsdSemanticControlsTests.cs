@@ -1,6 +1,8 @@
 using System.Xml;
 using System.Xml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,14 +20,12 @@ public sealed class XsdSemanticControlsTests
           </xs:element>
         </xs:schema>
         """;
-
-    [Theory]
-    [InlineData("1.25", true)]
-    [InlineData("9.75", true)]
-    [InlineData("5.50", true)]
-    [InlineData("1.24", false)]
-    [InlineData("9.76", false)]
-    [InlineData("5.501", false)]
+    [TestCase("1.25",true)]
+    [TestCase("9.75",true)]
+    [TestCase("5.50",true)]
+    [TestCase("1.24",false)]
+    [TestCase("9.76",false)]
+    [TestCase("5.501",false)]
     public void DecimalRestrictionChecksValueSpaceAndInclusiveBoundaries(string value, bool valid)
     {
         var schemas = Compile(Facets);
@@ -52,12 +52,10 @@ public sealed class XsdSemanticControlsTests
           </xs:element>
         </xs:schema>
         """;
-
-    [Theory]
     // Different instance prefixes must still match the schema's expanded names.
-    [InlineData("<p:item p:id='01'/><p:use p:ref='1'/>", true)]
-    [InlineData("<p:item p:id='1'/><p:use p:ref='2'/>", false)]
-    [InlineData("<p:item p:id='1'/><p:item p:id='01'/>", false)]
+    [TestCase("<p:item p:id='01'/><p:use p:ref='1'/>",true)]
+    [TestCase("<p:item p:id='1'/><p:use p:ref='2'/>",false)]
+    [TestCase("<p:item p:id='1'/><p:item p:id='01'/>",false)]
     public void QualifiedKeyAndKeyrefUseNamespacesAndTypedEquality(string content, bool valid)
     {
         var schemas = Compile(Identity);
@@ -72,25 +70,23 @@ public sealed class XsdSemanticControlsTests
           </xs:complexType></xs:element>
         </xs:schema>
         """;
-
-    [Theory]
     // System.Xml exposes synthesized xs:int attributes in canonical lexical form;
     // explicit attributes retain their source spelling even when the typed value agrees.
-    [InlineData("<values/>", "7", 7, "9", true)]
-    [InlineData("<values suggested='008' locked='+009'/>", "008", 8, "+009", false)]
+    [TestCase("<values/>","7",7,"9",true)]
+    [TestCase("<values suggested='008' locked='+009'/>","008",8,"+009",false)]
     public void DefaultAndFixedExposeLexicalAndTypedReaderInformation(
         string xml, string suggestedLexical, int suggested, string lockedLexical, bool suppliedBySchema)
     {
         var schemas = Compile(Values);
         using var reader = CreateReader(schemas, xml);
-        Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
+        reader.MoveToContent().ShouldBe(XmlNodeType.Element);
         AssertTypedAttribute(reader, "suggested", suggestedLexical, suggested, suppliedBySchema);
         AssertTypedAttribute(reader, "locked", lockedLexical, 9, suppliedBySchema);
         reader.MoveToElement();
         while (reader.Read()) { }
     }
 
-    [Fact]
+    [Test]
     public void FixedRejectsDifferentTypedValueButDefaultAllowsOverride()
     {
         var schemas = Compile(Values);
@@ -100,20 +96,20 @@ public sealed class XsdSemanticControlsTests
 
     private static void AssertTypedAttribute(XmlReader reader, string name, string lexical, int value, bool isDefault)
     {
-        Assert.True(reader.MoveToAttribute(name));
-        Assert.Equal(lexical, reader.Value);
-        Assert.Equal(isDefault, reader.IsDefault);
+        reader.MoveToAttribute(name).ShouldBeTrue();
+        reader.Value.ShouldBe(lexical);
+        reader.IsDefault.ShouldBe(isDefault);
         var info = reader.SchemaInfo;
-        Assert.NotNull(info);
-        Assert.Equal(XmlSchemaValidity.Valid, info.Validity);
-        Assert.Equal(isDefault, info.IsDefault);
-        Assert.NotNull(info.SchemaAttribute);
-        Assert.Equal(XmlTypeCode.Int, info.SchemaType!.TypeCode);
-        Assert.Equal(typeof(int), reader.ValueType);
-        var typed = Assert.IsType<int>(reader.ReadContentAsObject());
-        Assert.Equal(value, typed);
+        info.ShouldNotBeNull();
+        info.Validity.ShouldBe(XmlSchemaValidity.Valid);
+        info.IsDefault.ShouldBe(isDefault);
+        info.SchemaAttribute.ShouldNotBeNull();
+        info.SchemaType!.TypeCode.ShouldBe(XmlTypeCode.Int);
+        reader.ValueType.ShouldBe(typeof(int));
+        var typed = reader.ReadContentAsObject().ShouldBeOfType<int>();
+        typed.ShouldBe(value);
         // Explicit canonicalization of the reader's typed value, not a claim that Value is rewritten.
-        Assert.Equal(value == 9 ? "9" : value == 8 ? "8" : "7", XmlConvert.ToString(typed));
+        XmlConvert.ToString(typed).ShouldBe(value == 9 ? "9" : value == 8 ? "8" : "7");
     }
 
     private const string Importer = """
@@ -130,13 +126,13 @@ public sealed class XsdSemanticControlsTests
         </xs:schema>
         """;
 
-    [Fact]
+    [Test]
     public void ImportRequiresExplicitPreloadedDependencyBeforeInstanceValidation()
     {
         // Missing referenced type is a schema compilation failure, not an invalid instance.
-        Assert.Throws<XmlSchemaException>(() => Compile(Importer));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => Compile(Importer));
         var schemas = Compile(Imported, Importer);
-        Assert.Equal(2, schemas.Count);
+        schemas.Count.ShouldBe(2);
         AssertOutcome(schemas, "<count>0</count>", true);
         AssertOutcome(schemas, "<count>-1</count>", false);
     }
@@ -151,7 +147,7 @@ public sealed class XsdSemanticControlsTests
         }
         // No handler: schema errors throw and cannot become instance outcomes.
         schemas.Compile();
-        Assert.True(schemas.IsCompiled);
+        schemas.IsCompiled.ShouldBeTrue();
         return schemas;
     }
 
@@ -164,7 +160,7 @@ public sealed class XsdSemanticControlsTests
 
     private static XmlReader CreateReader(XmlSchemaSet schemas, string xml, List<XmlSeverityType>? events = null)
     {
-        Assert.True(schemas.IsCompiled);
+        schemas.IsCompiled.ShouldBeTrue();
         var settings = SecureSettings();
         settings.ValidationType = ValidationType.Schema;
         settings.Schemas = schemas;
@@ -182,8 +178,8 @@ public sealed class XsdSemanticControlsTests
         using var reader = CreateReader(schemas, xml, events);
         while (reader.Read()) { }
         if (valid)
-            Assert.Empty(events);
+            events.ShouldBeEmpty();
         else
-            Assert.Contains(XmlSeverityType.Error, events);
+            events.ShouldContain(XmlSeverityType.Error);
     }
 }

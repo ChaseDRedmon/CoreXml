@@ -87,7 +87,7 @@ public sealed class GpxReader : IDisposable
     private bool _valueIsEscaped;
     private int _currentDepth;
 
-    private readonly List<PendingAttr> _pendingAttrs = new(8);
+    private readonly List<PendingAttr> _pendingAttrs = [with(8)];
     private bool _headerRead;
     private bool _finished;
     private bool _disposed;

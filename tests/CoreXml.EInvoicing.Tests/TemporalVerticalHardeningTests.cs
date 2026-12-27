@@ -1,5 +1,5 @@
-using CoreXml.EInvoicing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.EInvoicing.Tests;
 
@@ -31,23 +31,21 @@ public sealed class TemporalVerticalHardeningTests
           </cac:InvoiceLine>
         </Invoice>
         """;
-
-    [Theory]
-    [InlineData("2025-02-29")]
-    [InlineData("2026-02-30")]
-    [InlineData("2026-13-01")]
-    [InlineData("0000-01-01")]
+    [TestCase("2025-02-29")]
+    [TestCase("2026-02-30")]
+    [TestCase("2026-13-01")]
+    [TestCase("0000-01-01")]
     public void En16931_BR03_RejectsImpossibleIssueDate(string issueDate)
     {
         EInvoicingValidationResult res = En16931Validator.Validate(BuildInvoiceWithIssueDate(issueDate));
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Findings, i => string.Equals(i.RuleId, "BR-03", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Findings.Any(i => string.Equals(i.RuleId, "BR-03", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void En16931_BR03_AcceptsLeapYearIssueDate()
     {
         EInvoicingValidationResult res = En16931Validator.Validate(BuildInvoiceWithIssueDate("2024-02-29"));
-        Assert.DoesNotContain(res.Findings, i => string.Equals(i.RuleId, "BR-03", StringComparison.Ordinal));
+        res.Findings.Any(i => string.Equals(i.RuleId, "BR-03", StringComparison.Ordinal)).ShouldBeFalse();
     }
 }

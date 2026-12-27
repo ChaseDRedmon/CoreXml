@@ -182,7 +182,7 @@ internal static class FSharpUnionSupport
         Func<object>? defaultFactory = unionType.IsValueType ? () => Activator.CreateInstance(unionType)! : null;
         var metadata = new XmlUnionMetadata(
             unionType,
-            Array.Empty<XmlUnionCaseInfo>(),
+            [],
             representation,
             constructor: null,
             deconstructor: null,

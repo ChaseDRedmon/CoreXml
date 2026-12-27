@@ -1,6 +1,6 @@
 using CoreXml.Dom;
-using CoreXml.Fpml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Fpml.Tests;
 
@@ -35,31 +35,31 @@ public sealed class TemporalVerticalHardeningTests
         </dataDocument>
         """;
 
-    [Fact]
+    [Test]
     public void RulePack_AcceptsValidCalendarDatesAndTimestamps()
     {
         using XmlDocument doc = XmlDocument.Parse(BuildFpml("2026-02-28T12:00:00Z", "2024-02-29", "2026-01-01", "2026-01-01"));
         FpmlRuleValidationResult result = FpmlRulePack.CreateCore513Pack().Validate(doc);
-        Assert.True(result.IsValid, string.Join("; ", result.Violations));
+        result.IsValid.ShouldBeTrue(string.Join("; ", result.Violations));
     }
 
-    [Fact]
+    [Test]
     public void RulePack_RejectsImpossibleCalendarDatesAndReversedRanges()
     {
         using XmlDocument doc = XmlDocument.Parse(BuildFpml("2025-02-29T12:00:00Z", "2025-02-30", "2026-05-01", "2026-04-30"));
         FpmlRuleValidationResult result = FpmlRulePack.CreateCore513Pack().Validate(doc);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Violations, v => string.Equals(v.RuleId, "FPML-HDR-2", StringComparison.Ordinal));
-        Assert.Contains(result.Violations, v => string.Equals(v.RuleId, "FPML-TRD-1", StringComparison.Ordinal));
-        Assert.Contains(result.Violations, v => string.Equals(v.RuleId, "FPML-DT-1", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Violations.Any(v => string.Equals(v.RuleId, "FPML-HDR-2", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Violations.Any(v => string.Equals(v.RuleId, "FPML-TRD-1", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Violations.Any(v => string.Equals(v.RuleId, "FPML-DT-1", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void RulePack_RejectsInvalidDatesInCalculationPeriodDates()
     {
         using XmlDocument doc = XmlDocument.Parse(BuildFpml("2026-01-01T12:00:00Z", "2026-01-01", "2025-02-29", "2026-04-30"));
         FpmlRuleValidationResult result = FpmlRulePack.CreateCore513Pack().Validate(doc);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Violations, v => string.Equals(v.RuleId, "FPML-DT-1", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Violations.Any(v => string.Equals(v.RuleId, "FPML-DT-1", StringComparison.Ordinal)).ShouldBeTrue();
     }
 }

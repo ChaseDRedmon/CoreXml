@@ -6,82 +6,81 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests;
 
 public sealed class InfrastructureTests
 {
-    [Fact]
+    [Test]
     public void WellKnownSymbols_ResolvesCoreAndLegacyTypes()
     {
         CSharpCompilation withCore = AnalyzerTestHarness.CreateCompilation("public sealed class C { }", includeSystemTextXml: true);
         var coreSymbols = new WellKnownSymbols(withCore);
-        Assert.True(coreSymbols.HasCore);
-        Assert.NotNull(coreSymbols.StxXmlSerializer);
-        Assert.NotNull(coreSymbols.StxXmlSerializerOptions);
-        Assert.NotNull(coreSymbols.StxXmlSerializerContext);
-        Assert.NotNull(coreSymbols.StxDomXmlDocument);
-        Assert.NotNull(coreSymbols.BclXmlSerializer);
-        Assert.NotNull(coreSymbols.BclXElement);
+        coreSymbols.HasCore.ShouldBeTrue();
+        coreSymbols.StxXmlSerializer.ShouldNotBeNull();
+        coreSymbols.StxXmlSerializerOptions.ShouldNotBeNull();
+        coreSymbols.StxXmlSerializerContext.ShouldNotBeNull();
+        coreSymbols.StxDomXmlDocument.ShouldNotBeNull();
+        coreSymbols.BclXmlSerializer.ShouldNotBeNull();
+        coreSymbols.BclXElement.ShouldNotBeNull();
 
         CSharpCompilation legacyOnly = AnalyzerTestHarness.CreateCompilation("public sealed class C { }", includeSystemTextXml: false);
         var legacySymbols = new WellKnownSymbols(legacyOnly);
-        Assert.False(legacySymbols.HasCore);
-        Assert.Null(legacySymbols.StxXmlSerializer);
-        Assert.NotNull(legacySymbols.BclXmlSerializer);
-        Assert.NotNull(legacySymbols.BclXmlDocument);
+        legacySymbols.HasCore.ShouldBeFalse();
+        legacySymbols.StxXmlSerializer.ShouldBeNull();
+        legacySymbols.BclXmlSerializer.ShouldNotBeNull();
+        legacySymbols.BclXmlDocument.ShouldNotBeNull();
     }
-
-    [Theory]
-    [InlineData("Order", true)]
-    [InlineData("_item-1.2", true)]
-    [InlineData("Éclair", true)]
-    [InlineData("\U00010000Valid", true)]
-    [InlineData("\U000F0000Invalid", false)]
-    [InlineData("", false)]
-    [InlineData("123bad", false)]
-    [InlineData("ns:local", false)]
-    [InlineData("bad name", false)]
-    [InlineData("-leadingDash", false)]
+    [TestCase("Order",true)]
+    [TestCase("_item-1.2",true)]
+    [TestCase("Éclair",true)]
+    [TestCase("\U00010000Valid",true)]
+    [TestCase("\U000F0000Invalid",false)]
+    [TestCase("",false)]
+    [TestCase("123bad",false)]
+    [TestCase("ns:local",false)]
+    [TestCase("bad name",false)]
+    [TestCase("-leadingDash",false)]
     public void XmlNameValidator_ValidatesNCNames(string name, bool expected)
     {
-        Assert.Equal(expected, XmlNameValidator.IsValidNCName(name));
+        XmlNameValidator.IsValidNCName(name).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void XmlNameValidator_RejectsUnpairedSurrogates()
     {
-        Assert.False(XmlNameValidator.IsValidNCName("\uD800"));
-        Assert.False(XmlNameValidator.IsValidNCName("\uDC00"));
-        Assert.False(XmlNameValidator.IsValidNCName("a\uD800b"));
+        XmlNameValidator.IsValidNCName("\uD800").ShouldBeFalse();
+        XmlNameValidator.IsValidNCName("\uDC00").ShouldBeFalse();
+        XmlNameValidator.IsValidNCName("a\uD800b").ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void DiagnosticMetadata_FormatsHelpLinkAndCategories()
     {
-        Assert.Equal("CoreXml.Usage", DiagnosticCategories.Usage);
-        Assert.Equal("CoreXml.Security", DiagnosticCategories.Security);
-        Assert.Equal("CoreXml.Performance", DiagnosticCategories.Performance);
-        Assert.Equal("CoreXml.AOT", DiagnosticCategories.Aot);
-        Assert.Equal("CoreXml.Migration", DiagnosticCategories.Migration);
-        Assert.EndsWith("/docs/analyzers/CXML1001.md", DiagnosticIds.HelpLink("CXML1001"), StringComparison.Ordinal);
+        DiagnosticCategories.Usage.ShouldBe("CoreXml.Usage");
+        DiagnosticCategories.Security.ShouldBe("CoreXml.Security");
+        DiagnosticCategories.Performance.ShouldBe("CoreXml.Performance");
+        DiagnosticCategories.Aot.ShouldBe("CoreXml.AOT");
+        DiagnosticCategories.Migration.ShouldBe("CoreXml.Migration");
+        DiagnosticIds.HelpLink("CXML1001").ShouldEndWith("/docs/analyzers/CXML1001.md",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void CodeFixHelper_EnsureUsingDirective_IsIdempotent()
     {
         CompilationUnitSyntax root = SyntaxFactory.ParseCompilationUnit("public sealed class C { }\n");
         CompilationUnitSyntax added = CodeFixHelper.EnsureUsingDirective(root, "CoreXml");
-        Assert.Single(added.Usings);
-        Assert.Equal("CoreXml", added.Usings[0].Name?.ToString());
-        Assert.Contains("using CoreXml;", added.ToFullString(), StringComparison.Ordinal);
+        added.Usings.ShouldHaveSingleItem();
+        (added.Usings[0].Name?.ToString()).ShouldBe("CoreXml");
+        added.ToFullString().ShouldContain("using CoreXml;",Case.Sensitive);
 
         CompilationUnitSyntax second = CodeFixHelper.EnsureUsingDirective(added, "CoreXml");
-        Assert.Single(second.Usings);
+        second.Usings.ShouldHaveSingleItem();
     }
 
-    [Fact]
+    [Test]
     public async Task Harness_VerifiesAnalyzer_CodeFix_AndFixAll()
     {
         const string Source = """
@@ -119,7 +118,7 @@ public sealed class InfrastructureTests
         await AnalyzerTestHarness.VerifyFixAllAsync<HarnessSmokeAnalyzer, HarnessSmokeCodeFixProvider>(Source, FixedAll, expected);
     }
 
-    [Fact]
+    [Test]
     public void XmlSerializerContextIndex_RecognizesBuiltInScalarsWithoutDisplayStrings()
     {
         const string source = """
@@ -145,13 +144,13 @@ public sealed class InfrastructureTests
         INamedTypeSymbol bagType = compilation.GetTypeByMetadataName("ScalarBag")!;
         INamedTypeSymbol ctxType = compilation.GetTypeByMetadataName("BagContext")!;
 
-        Assert.True(index.IsKnownGeneratedContext(ctxType));
+        index.IsKnownGeneratedContext(ctxType).ShouldBeTrue();
         foreach (IPropertySymbol prop in bagType.GetMembers().OfType<IPropertySymbol>())
         {
-            Assert.True(CoreXml.Analyzers.Core.XmlSerializerContextIndex.IsNativelySupportedScalarOrObject(prop.Type));
+            CoreXml.Analyzers.Core.XmlSerializerContextIndex.IsNativelySupportedScalarOrObject(prop.Type).ShouldBeTrue();
         }
 
-        Assert.False(CoreXml.Analyzers.Core.XmlSerializerContextIndex.IsNativelySupportedScalarOrObject(bagType));
+        CoreXml.Analyzers.Core.XmlSerializerContextIndex.IsNativelySupportedScalarOrObject(bagType).ShouldBeFalse();
     }
 
 #pragma warning disable RS1001 // Test-only smoke analyzer, never loaded as a Roslyn extension

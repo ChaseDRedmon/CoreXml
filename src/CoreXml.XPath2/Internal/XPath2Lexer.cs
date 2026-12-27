@@ -90,7 +90,7 @@ internal readonly struct XPath2Token(
     }
 
     internal ReadOnlySpan<char> GetNamespaceUriSpan(string source) =>
-        Kind == XPath2TokenKind.EQName && Extra > 0 ? source.AsSpan(Position + 2, Extra) : ReadOnlySpan<char>.Empty;
+        Kind == XPath2TokenKind.EQName && Extra > 0 ? source.AsSpan(Position + 2, Extra) : [];
 
     internal string GetNamespaceUri(string source) =>
         Kind == XPath2TokenKind.EQName && Extra > 0 ? source.Substring(Position + 2, Extra) : string.Empty;

@@ -1,7 +1,7 @@
 using CoreXml.Analyzers.QueryAndValidation;
 using CoreXml.CodeFixes.QueryAndValidation;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.QueryAndValidation;
 
@@ -14,7 +14,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
         AnalyzerTestHarness.SchematronXmlReference,
     ];
 
-    [Fact]
+    [Test]
     public async Task STX7001_EmptyNamespaceContextMutation_RewritesToNewContext()
     {
         const string source = """
@@ -42,7 +42,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7002_And_STX7003_InvalidXPathSyntaxPrefixAndEscapingNode_ReportWarnings()
     {
         const string source = """
@@ -72,7 +72,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7004_UncachedXPathCompile_HoistsToStaticReadonlyField()
     {
         const string source = """
@@ -111,7 +111,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7005_EvaluateAsString_RewritesToEvaluateString()
     {
         const string source = """
@@ -141,7 +141,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7007_SchemaDiagnosticsCountZero_RewritesToIsValid()
     {
         const string source = """
@@ -169,7 +169,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7008_STX7009_STX7010_SchemaSecurityAndPerformance_ReportAndFixUtf8()
     {
         const string source = """
@@ -205,7 +205,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7013_And_STX7014_SchematronFindingsCountAndCancellationToken_ReportAndFix()
     {
         const string source = """
@@ -246,7 +246,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7006_STX7011_STX7016_LegacyBclMigration_ReportsInStandaloneMode()
     {
         const string source = """
@@ -278,7 +278,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7005_EvaluateOnXmlElementView_AsString_DoesNotReport()
     {
         const string source = """
@@ -301,7 +301,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7004_HoistWithStaticNamespaceContext_InsertsAfterExistingStaticField()
     {
         const string source = """
@@ -344,7 +344,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7008_And_STX7009_XmlSchemaRegexCompile_TimeoutAndLoopChecks()
     {
         const string source = """
@@ -432,7 +432,7 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             additionalReferences: s_queryRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX7003_DetectsEscapingNodeBearingXdmValues_AndAllowsOwnedAtomics()
     {
         const string source = """

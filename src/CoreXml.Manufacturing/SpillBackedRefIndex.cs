@@ -23,11 +23,11 @@ public sealed record StepXmlHeader(
     string? OriginatingSystem,
     string? Authorization);
 
-/// <summary>Outcome of traversing a STEP-XML <c>id</c>/<c>ref</c> subgraph with cycle and diamond-DAG guards.</summary>
+/// <summary>Outcome of traversing a STEP-XML <c>id</c>/<see langword="ref"/> subgraph with cycle and diamond-DAG guards.</summary>
 public sealed record StepGraphTraversalResult(int NodesVisited, int EdgesTraversed, int MaxDepthReached);
 
 /// <summary>
-/// Bounded-heap, optionally disk-spilled <c>id</c>/<c>ref</c> graph index produced by <see cref="StepXmlReader"/>.
+/// Bounded-heap, optionally disk-spilled <c>id</c>/<see langword="ref"/> graph index produced by <see cref="StepXmlReader"/>.
 /// Temporary spill files are deleted deterministically on <see cref="Dispose"/>.
 /// </summary>
 public sealed class StepXmlIndex : IDisposable
@@ -51,7 +51,7 @@ public sealed class StepXmlIndex : IDisposable
     private readonly long[] _bucketCounts = new long[BucketCount];
     private readonly Lock _completeLock = new();
     private readonly Lock _handleLock = new();
-    private readonly List<LeafHandleEntry> _openHandleCache = new(MaxOpenLeafHandlePairs);
+    private readonly List<LeafHandleEntry> _openHandleCache = [with(MaxOpenLeafHandlePairs)];
 
     private string? _spillRunDirectory;
     private FileStream?[]? _bucketWriters;
@@ -97,7 +97,7 @@ public sealed class StepXmlIndex : IDisposable
     /// <summary>Gets the total number of indexed entities.</summary>
     public long EntityCount => _entityCount;
 
-    /// <summary>Gets the total number of <c>ref</c> edges recorded across all indexed entities.</summary>
+    /// <summary>Gets the total number of <see langword="ref"/> edges recorded across all indexed entities.</summary>
     public long ReferenceCount => _referenceCount;
 
     /// <summary>Gets a value indicating whether the index spilled to temporary disk bucket files.</summary>
@@ -340,7 +340,7 @@ public sealed class StepXmlIndex : IDisposable
 
         ulong minSlots = (ulong)Math.Max(4L, recordCount * 2L);
         ulong roundedSlots = BitOperations.RoundUpToPowerOf2(minSlots);
-        if (roundedSlots > (ulong)(int.MaxValue / 2))
+        if (roundedSlots > int.MaxValue / 2)
         {
             throw ManufacturingDiagnostics.Create(
                 ManufacturingFailureKind.LimitExceeded,
@@ -680,7 +680,7 @@ public sealed class StepXmlIndex : IDisposable
     }
 
     /// <summary>
-    /// Traverses the <c>ref</c> graph starting at <paramref name="rootId"/> with cycle detection,
+    /// Traverses the <see langword="ref"/> graph starting at <paramref name="rootId"/> with cycle detection,
     /// depth limits, and diamond-DAG visit amplification guards.
     /// </summary>
     public StepGraphTraversalResult TraverseReferences(
@@ -857,7 +857,7 @@ public sealed class StepXmlIndex : IDisposable
         int i = 0;
         while (i + 3 < len)
         {
-            ulong lane = (ulong)id[i]
+            ulong lane = id[i]
                 | ((ulong)id[i + 1] << 16)
                 | ((ulong)id[i + 2] << 32)
                 | ((ulong)id[i + 3] << 48);
@@ -928,7 +928,7 @@ public sealed class StepXmlIndex : IDisposable
         }
 
         if (refCount == 0)
-            return new StepEntityInfo(id, entityType, Array.Empty<string>());
+            return new StepEntityInfo(id, entityType, []);
 
         var refs = new string[refCount];
         for (int i = 0; i < refCount; i++)
@@ -959,7 +959,7 @@ public sealed class StepXmlIndex : IDisposable
         }
 
         if (refCount == 0)
-            return new StepEntityInfo(id, entityType, Array.Empty<string>());
+            return new StepEntityInfo(id, entityType, []);
 
         var refs = new string[refCount];
         for (int i = 0; i < refCount; i++)
@@ -977,7 +977,7 @@ public sealed class StepXmlIndex : IDisposable
         int totalRead = 0;
         while (totalRead < destination.Length)
         {
-            int n = RandomAccess.Read(handle, destination.Slice(totalRead), fileOffset + totalRead);
+            int n = RandomAccess.Read(handle, destination[totalRead..], fileOffset + totalRead);
             if (n <= 0)
             {
                 throw ManufacturingDiagnostics.Create(
@@ -1059,7 +1059,7 @@ public sealed class StepXmlIndex : IDisposable
         {
             if (_openHandleCache.Count > 0)
             {
-                handlesToDispose = new List<LeafHandleEntry>(_openHandleCache.Count);
+                handlesToDispose = [with(_openHandleCache.Count)];
                 for (int i = 0; i < _openHandleCache.Count; i++)
                 {
                     LeafHandleEntry entry = _openHandleCache[i];

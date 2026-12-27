@@ -1,8 +1,8 @@
 using System.Buffers;
-using System.IO;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -90,70 +90,70 @@ public sealed class Utf8XmlStreamBufferTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Constructor_ValidatesArguments()
     {
         using var stream = new MemoryStream();
         using var writeOnly = new WriteOnlyStream();
 
-        Assert.Throws<ArgumentNullException>(() => new Utf8XmlStreamBuffer(null!));
-        Assert.Throws<ArgumentException>(() => new Utf8XmlStreamBuffer(writeOnly));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, initialBufferSize: 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, initialBufferSize: -4));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, maxBufferBytes: 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, maxBufferBytes: -1));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new Utf8XmlStreamBuffer(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new Utf8XmlStreamBuffer(writeOnly));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, initialBufferSize: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, initialBufferSize: -4));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, maxBufferBytes: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlStreamBuffer(stream, maxBufferBytes: -1));
     }
 
-    [Fact]
+    [Test]
     public void EmptyStream_ReportsEofWithoutLimitReached()
     {
         using var stream = new ChunkedReadStream([], maxChunkBytes: 16);
         using var buffer = new Utf8XmlStreamBuffer(stream, initialBufferSize: 32, maxBufferBytes: 128);
 
-        Assert.False(buffer.IsEndOfStream);
-        Assert.False(buffer.IsBufferLimitReached);
-        Assert.Equal(0L, buffer.BytesRead);
-        Assert.True(buffer.Buffer.IsEmpty);
+        buffer.IsEndOfStream.ShouldBeFalse();
+        buffer.IsBufferLimitReached.ShouldBeFalse();
+        buffer.BytesRead.ShouldBe(0L);
+        buffer.Buffer.IsEmpty.ShouldBeTrue();
 
-        Assert.False(buffer.TryFill());
-        Assert.True(buffer.IsEndOfStream);
-        Assert.False(buffer.IsBufferLimitReached);
-        Assert.Equal(0L, buffer.BytesRead);
-        Assert.True(buffer.Buffer.IsEmpty);
+        buffer.TryFill().ShouldBeFalse();
+        buffer.IsEndOfStream.ShouldBeTrue();
+        buffer.IsBufferLimitReached.ShouldBeFalse();
+        buffer.BytesRead.ShouldBe(0L);
+        buffer.Buffer.IsEmpty.ShouldBeTrue();
 
         // Repeated calls after EOF remain false.
-        Assert.False(buffer.TryFill());
-        Assert.True(buffer.IsEndOfStream);
+        buffer.TryFill().ShouldBeFalse();
+        buffer.IsEndOfStream.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void LeaveOpen_And_DisposeGuards()
     {
         var openStream = new ChunkedReadStream("abc"u8.ToArray(), maxChunkBytes: 3);
         using (var buf = new Utf8XmlStreamBuffer(openStream, initialBufferSize: 16, maxBufferBytes: 32, leaveOpen: true))
         {
-            Assert.True(buf.TryFill());
-            Assert.Equal("abc"u8.ToArray(), buf.Buffer.ToArray());
+            buf.TryFill().ShouldBeTrue();
+            buf.Buffer.ToArray().ShouldBe("abc"u8.ToArray());
         }
-        Assert.False(openStream.Disposed);
+        openStream.Disposed.ShouldBeFalse();
         openStream.Dispose();
 
         var ownedStream = new ChunkedReadStream("xyz"u8.ToArray(), maxChunkBytes: 3);
         var ownedBuf = new Utf8XmlStreamBuffer(ownedStream, initialBufferSize: 16, maxBufferBytes: 32, leaveOpen: false);
         ownedBuf.Dispose();
         ownedBuf.Dispose(); // idempotent
-        Assert.True(ownedStream.Disposed);
+        ownedStream.Disposed.ShouldBeTrue();
 
-        Assert.Throws<ObjectDisposedException>(() => _ = ownedBuf.Buffer.Length);
-        Assert.Throws<ObjectDisposedException>(() => _ = ownedBuf.BufferOffset);
-        Assert.Throws<ObjectDisposedException>(() => _ = ownedBuf.BufferCapacity);
-        Assert.Throws<ObjectDisposedException>(() => _ = ownedBuf.GetRetainedSlice(0, 0).Length);
-        Assert.Throws<ObjectDisposedException>(() => ownedBuf.Advance(0));
-        Assert.Throws<ObjectDisposedException>(() => ownedBuf.TryFill());
-        Assert.Throws<ObjectDisposedException>(() => ownedBuf.TryFill(1));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = ownedBuf.Buffer.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = ownedBuf.BufferOffset);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = ownedBuf.BufferCapacity);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = ownedBuf.GetRetainedSlice(0, 0).Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => ownedBuf.Advance(0));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => ownedBuf.TryFill());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => ownedBuf.TryFill(1));
     }
 
-    [Fact]
+    [Test]
     public void TryFill_MinBytes_SingleReadVsFillTarget_And_ArgumentValidation()
     {
         byte[] payload = new byte[40];
@@ -161,24 +161,24 @@ public sealed class Utf8XmlStreamBufferTests
 
         using var stream1 = new ChunkedReadStream(payload, maxChunkBytes: 5);
         using var buf1 = new Utf8XmlStreamBuffer(stream1, initialBufferSize: 32, maxBufferBytes: 64);
-        Assert.Throws<ArgumentOutOfRangeException>(() => buf1.TryFill(-1));
-        Assert.True(buf1.TryFill()); // minBytes == 0 -> single Read call
-        Assert.Equal(1, stream1.ReadCalls);
-        Assert.Equal(5, buf1.Buffer.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => buf1.TryFill(-1));
+        buf1.TryFill().ShouldBeTrue(); // minBytes == 0 -> single Read call
+        stream1.ReadCalls.ShouldBe(1);
+        buf1.Buffer.Length.ShouldBe(5);
 
         using var stream2 = new ChunkedReadStream(payload, maxChunkBytes: 5);
         using var buf2 = new Utf8XmlStreamBuffer(stream2, initialBufferSize: 32, maxBufferBytes: 64);
-        Assert.True(buf2.TryFill(minBytes: 18));
-        Assert.Equal(4, stream2.ReadCalls);
-        Assert.Equal(20, buf2.Buffer.Length);
-        Assert.Equal(20L, buf2.BytesRead);
+        buf2.TryFill(minBytes: 18).ShouldBeTrue();
+        stream2.ReadCalls.ShouldBe(4);
+        buf2.Buffer.Length.ShouldBe(20);
+        buf2.BytesRead.ShouldBe(20L);
 
-        Assert.True(buf2.TryFill(minBytes: int.MaxValue));
-        Assert.Equal(32, buf2.Buffer.Length);
-        Assert.False(buf2.IsEndOfStream);
+        buf2.TryFill(minBytes: int.MaxValue).ShouldBeTrue();
+        buf2.Buffer.Length.ShouldBe(32);
+        buf2.IsEndOfStream.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Compaction_Growth_And_ExactNonPowerOfTwoMaxBufferBytes()
     {
         // Non-power-of-two cap smaller than ArrayPool's rounded bucket size (32 vs 24).
@@ -186,36 +186,36 @@ public sealed class Utf8XmlStreamBufferTests
         using var stream = new ChunkedReadStream(data, maxChunkBytes: 7);
         using var buffer = new Utf8XmlStreamBuffer(stream, initialBufferSize: 10, maxBufferBytes: 24);
 
-        Assert.Equal(24, buffer.MaxBufferBytes);
-        Assert.True(buffer.TryFill(int.MaxValue));
-        Assert.Equal(16, buffer.BufferCapacity); // ArrayPool bucket for 10
-        Assert.Equal(16, buffer.Buffer.Length);
+        buffer.MaxBufferBytes.ShouldBe(24);
+        buffer.TryFill(int.MaxValue).ShouldBeTrue();
+        buffer.BufferCapacity.ShouldBe(16); // ArrayPool bucket for 10
+        buffer.Buffer.Length.ShouldBe(16);
 
         // Advance partially and verify retained slice survives until next TryFill.
         int start = buffer.BufferOffset + 1;
         buffer.Advance(6);
-        Assert.Equal(6, buffer.BufferOffset);
-        Assert.Equal(10, buffer.Buffer.Length);
-        Assert.Equal("root"u8.ToArray(), buffer.GetRetainedSlice(start, 4).ToArray());
-        Assert.Throws<ArgumentOutOfRangeException>(() => buffer.Advance(-1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => buffer.Advance(11));
+        buffer.BufferOffset.ShouldBe(6);
+        buffer.Buffer.Length.ShouldBe(10);
+        buffer.GetRetainedSlice(start, 4).ToArray().ShouldBe("root"u8.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => buffer.Advance(-1));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => buffer.Advance(11));
 
         // Next fill compacts 10 bytes to offset 0 and reads up to capacity (16).
-        Assert.True(buffer.TryFill(int.MaxValue));
-        Assert.Equal(0, buffer.BufferOffset);
-        Assert.Equal(16, buffer.Buffer.Length);
-        Assert.Equal(data[6..22], buffer.Buffer.ToArray());
+        buffer.TryFill(int.MaxValue).ShouldBeTrue();
+        buffer.BufferOffset.ShouldBe(0);
+        buffer.Buffer.Length.ShouldBe(16);
+        buffer.Buffer.ToArray().ShouldBe(data[6..22]);
 
         // Full buffer grows up to exact maxBufferBytes (24), not ArrayPool's 32 bucket.
-        Assert.True(buffer.TryFill(int.MaxValue));
-        Assert.Equal(24, buffer.BufferCapacity);
-        Assert.Equal(24, buffer.Buffer.Length);
-        Assert.False(buffer.IsBufferLimitReached);
+        buffer.TryFill(int.MaxValue).ShouldBeTrue();
+        buffer.BufferCapacity.ShouldBe(24);
+        buffer.Buffer.Length.ShouldBe(24);
+        buffer.IsBufferLimitReached.ShouldBeFalse();
 
         // Filling again at maxBufferBytes reports IsBufferLimitReached without EOF.
-        Assert.False(buffer.TryFill());
-        Assert.True(buffer.IsBufferLimitReached);
-        Assert.False(buffer.IsEndOfStream);
+        buffer.TryFill().ShouldBeFalse();
+        buffer.IsBufferLimitReached.ShouldBeTrue();
+        buffer.IsEndOfStream.ShouldBeFalse();
     }
 
     private sealed class TrackingArrayPool : ArrayPool<byte>
@@ -232,7 +232,7 @@ public sealed class Utf8XmlStreamBufferTests
         }
     }
 
-    [Fact]
+    [Test]
     public void ZeroBuffersOnDispose_ClearsRentedBufferOnReturn()
     {
         const int initialSize = 1024;
@@ -244,21 +244,21 @@ public sealed class Utf8XmlStreamBufferTests
         using (var stream = new MemoryStream(payload, writable: false))
         using (var buffer = new Utf8XmlStreamBuffer(stream, zeroingPool, initialBufferSize: initialSize, maxBufferBytes: maxSize, zeroBuffersOnDispose: true))
         {
-            Assert.True(buffer.ZeroBuffersOnDispose);
-            Assert.True(buffer.TryFill(initialSize));
-            Assert.Equal((byte)'S', buffer.Buffer[0]);
-            Assert.Equal((byte)'S', buffer.Buffer[^1]);
+            buffer.ZeroBuffersOnDispose.ShouldBeTrue();
+            buffer.TryFill(initialSize).ShouldBeTrue();
+            buffer.Buffer[0].ShouldBe((byte)'S');
+            buffer.Buffer[^1].ShouldBe((byte)'S');
 
             // Trigger buffer growth so the replaced initial buffer is returned with clearArray: true.
-            Assert.True(buffer.TryFill(maxSize));
-            Assert.Equal(maxSize, buffer.Buffer.Length);
+            buffer.TryFill(maxSize).ShouldBeTrue();
+            buffer.Buffer.Length.ShouldBe(maxSize);
         }
 
-        Assert.Equal(2, zeroingPool.Returns.Count);
+        zeroingPool.Returns.Count.ShouldBe(2);
         foreach ((byte[] returned, bool clearArray) in zeroingPool.Returns)
         {
-            Assert.True(clearArray);
-            Assert.Equal(-1, returned.AsSpan().IndexOfAnyExcept((byte)0));
+            clearArray.ShouldBeTrue();
+            returned.AsSpan().IndexOfAnyExcept((byte)0).ShouldBe(-1);
         }
 
         // Verify zeroBuffersOnDispose: false passes clearArray: false on return.
@@ -266,19 +266,17 @@ public sealed class Utf8XmlStreamBufferTests
         using (var stream = new MemoryStream(payload, writable: false))
         using (var buffer = new Utf8XmlStreamBuffer(stream, nonZeroingPool, initialBufferSize: initialSize, maxBufferBytes: initialSize, zeroBuffersOnDispose: false))
         {
-            Assert.False(buffer.ZeroBuffersOnDispose);
-            Assert.True(buffer.TryFill(initialSize));
+            buffer.ZeroBuffersOnDispose.ShouldBeFalse();
+            buffer.TryFill(initialSize).ShouldBeTrue();
         }
 
-        Assert.Single(nonZeroingPool.Returns);
-        Assert.False(nonZeroingPool.Returns[0].ClearArray);
+        nonZeroingPool.Returns.ShouldHaveSingleItem();
+        nonZeroingPool.Returns[0].ClearArray.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(7)]
-    [InlineData(13)]
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(13)]
     public void SplitTokenBoundaryCuts_WithUtf8XmlStreamBufferAndRangeHelpers_MatchFullParse(int chunkSize)
     {
         const string xml =
@@ -317,27 +315,27 @@ public sealed class Utf8XmlStreamBufferTests
                 string local;
                 if (isSyntheticEnd)
                 {
-                    Assert.False(reader.TryGetNameRange(out int ns, out int nl));
-                    Assert.Equal((0, 0), (ns, nl));
-                    Assert.False(reader.TryGetPrefixRange(out int ps, out int pl));
-                    Assert.Equal((0, 0), (ps, pl));
-                    Assert.False(reader.TryGetLocalNameRange(out int ls, out int ll));
-                    Assert.Equal((0, 0), (ls, ll));
+                    reader.TryGetNameRange(out int ns, out int nl).ShouldBeFalse();
+                    ((ns, nl)).ShouldBe((0, 0));
+                    reader.TryGetPrefixRange(out int ps, out int pl).ShouldBeFalse();
+                    ((ps, pl)).ShouldBe((0, 0));
+                    reader.TryGetLocalNameRange(out int ls, out int ll).ShouldBeFalse();
+                    ((ls, ll)).ShouldBe((0, 0));
                     name = reader.GetName();
                     prefix = reader.GetPrefix();
                     local = reader.GetLocalName();
                 }
                 else
                 {
-                    Assert.True(reader.TryGetNameRange(out int ns, out int nl));
-                    Assert.True(reader.TryGetPrefixRange(out int ps, out int pl));
-                    Assert.True(reader.TryGetLocalNameRange(out int ls, out int ll));
+                    reader.TryGetNameRange(out int ns, out int nl).ShouldBeTrue();
+                    reader.TryGetPrefixRange(out int ps, out int pl).ShouldBeTrue();
+                    reader.TryGetLocalNameRange(out int ls, out int ll).ShouldBeTrue();
                     name = Encoding.UTF8.GetString(buffer.GetRetainedSlice(tokenBase + ns, nl));
                     prefix = Encoding.UTF8.GetString(buffer.GetRetainedSlice(tokenBase + ps, pl));
                     local = Encoding.UTF8.GetString(buffer.GetRetainedSlice(tokenBase + ls, ll));
                 }
 
-                Assert.True(reader.TryGetValueRange(out int vs, out int vl));
+                reader.TryGetValueRange(out int vs, out int vl).ShouldBeTrue();
                 string value = Encoding.UTF8.GetString(buffer.GetRetainedSlice(tokenBase + vs, vl));
 
                 actual.Add((reader.TokenType, name, prefix, local, value, reader.IsEmptyElement));
@@ -356,13 +354,13 @@ public sealed class Utf8XmlStreamBufferTests
             if (buffer.IsEndOfStream)
                 break;
 
-            Assert.True(buffer.TryFill());
+            buffer.TryFill().ShouldBeTrue();
         }
 
-        Assert.Equal(expected, CoalesceText(actual));
+        CoalesceText(actual).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void TryGetRanges_AllTokenTypes_Bom_SingleAndMultiSegmentSequences()
     {
         byte[] bom = [0xEF, 0xBB, 0xBF];
@@ -379,32 +377,32 @@ public sealed class Utf8XmlStreamBufferTests
             tokenCount++;
             if (spanReader.TokenType == XmlTokenType.EndElement && spanReader.IsEmptyElement)
             {
-                Assert.False(spanReader.TryGetNameRange(out int ns, out int nl));
-                Assert.False(spanReader.TryGetPrefixRange(out int ps, out int pl));
-                Assert.False(spanReader.TryGetLocalNameRange(out int ls, out int ll));
-                Assert.Equal((0, 0, 0, 0, 0, 0), (ns, nl, ps, pl, ls, ll));
+                spanReader.TryGetNameRange(out int ns, out int nl).ShouldBeFalse();
+                spanReader.TryGetPrefixRange(out int ps, out int pl).ShouldBeFalse();
+                spanReader.TryGetLocalNameRange(out int ls, out int ll).ShouldBeFalse();
+                ((ns, nl, ps, pl, ls, ll)).ShouldBe((0, 0, 0, 0, 0, 0));
             }
             else
             {
-                Assert.True(spanReader.TryGetNameRange(out int ns, out int nl));
-                Assert.True(doc.AsSpan(ns, nl).SequenceEqual(spanReader.NameSpan));
-                Assert.True(spanReader.TryGetPrefixRange(out int ps, out int pl));
-                Assert.True(doc.AsSpan(ps, pl).SequenceEqual(spanReader.PrefixSpan));
-                Assert.True(spanReader.TryGetLocalNameRange(out int ls, out int ll));
-                Assert.True(doc.AsSpan(ls, ll).SequenceEqual(spanReader.LocalNameSpan));
+                spanReader.TryGetNameRange(out int ns, out int nl).ShouldBeTrue();
+                doc.AsSpan(ns, nl).SequenceEqual(spanReader.NameSpan).ShouldBeTrue();
+                spanReader.TryGetPrefixRange(out int ps, out int pl).ShouldBeTrue();
+                doc.AsSpan(ps, pl).SequenceEqual(spanReader.PrefixSpan).ShouldBeTrue();
+                spanReader.TryGetLocalNameRange(out int ls, out int ll).ShouldBeTrue();
+                doc.AsSpan(ls, ll).SequenceEqual(spanReader.LocalNameSpan).ShouldBeTrue();
             }
 
-            Assert.True(spanReader.TryGetValueRange(out int vs, out int vl));
-            Assert.True(doc.AsSpan(vs, vl).SequenceEqual(spanReader.ValueSpan));
+            spanReader.TryGetValueRange(out int vs, out int vl).ShouldBeTrue();
+            doc.AsSpan(vs, vl).SequenceEqual(spanReader.ValueSpan).ShouldBeTrue();
         }
-        Assert.True(tokenCount > 10);
+        (tokenCount > 10).ShouldBeTrue();
 
         // Single-segment ReadOnlySequence returns true.
         var singleSeq = new ReadOnlySequence<byte>(doc);
         var singleReader = new Utf8XmlReader(singleSeq);
-        Assert.True(singleReader.Read());
-        Assert.True(singleReader.TryGetNameRange(out int sn, out int snl));
-        Assert.Equal("xml"u8.ToArray(), doc.AsSpan(sn, snl).ToArray());
+        singleReader.Read().ShouldBeTrue();
+        singleReader.TryGetNameRange(out int sn, out int snl).ShouldBeTrue();
+        doc.AsSpan(sn, snl).ToArray().ShouldBe("xml"u8.ToArray());
 
         // Multi-segment ReadOnlySequence returns false for all 4 range methods.
         int split = doc.Length / 2;
@@ -412,11 +410,11 @@ public sealed class Utf8XmlStreamBufferTests
         var multiReader = new Utf8XmlReader(multiSeq);
         while (multiReader.Read())
         {
-            Assert.False(multiReader.TryGetNameRange(out int ns, out int nl));
-            Assert.False(multiReader.TryGetPrefixRange(out int ps, out int pl));
-            Assert.False(multiReader.TryGetLocalNameRange(out int ls, out int ll));
-            Assert.False(multiReader.TryGetValueRange(out int vs, out int vl));
-            Assert.Equal((0, 0, 0, 0, 0, 0, 0, 0), (ns, nl, ps, pl, ls, ll, vs, vl));
+            multiReader.TryGetNameRange(out int ns, out int nl).ShouldBeFalse();
+            multiReader.TryGetPrefixRange(out int ps, out int pl).ShouldBeFalse();
+            multiReader.TryGetLocalNameRange(out int ls, out int ll).ShouldBeFalse();
+            multiReader.TryGetValueRange(out int vs, out int vl).ShouldBeFalse();
+            ((ns, nl, ps, pl, ls, ll, vs, vl)).ShouldBe((0, 0, 0, 0, 0, 0, 0, 0));
         }
     }
 

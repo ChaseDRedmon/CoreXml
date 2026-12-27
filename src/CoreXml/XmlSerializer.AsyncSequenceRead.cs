@@ -410,7 +410,7 @@ public static partial class XmlSerializer
             {
                 _declarationMode = ByteDeclarationMode.None;
                 _isTranscoded = false;
-                _activeReader = _callerPipeReader!;
+                _activeReader = _callerPipeReader;
             }
 
             bool allowLegacy = _declarationMode == ByteDeclarationMode.None && _options.AllowLatin1AndWindows1252;

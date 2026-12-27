@@ -5,7 +5,6 @@ using System.Text;
 using CoreXml.Dom;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 
 namespace CoreXml.Nodes;
 
@@ -107,7 +106,7 @@ public sealed class XmlDocumentNode
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ParseFromReader(byteReader, options);
             }
             finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -160,11 +159,8 @@ public sealed class XmlDocumentNode
     /// <summary>Removes all document-level nodes (including <see cref="Root"/>).</summary>
     public void RemoveNodes()
     {
-        if (_root is not null)
-        {
-            _root._document = null;
-            _root = null;
-        }
+        _root?._document = null;
+        _root = null;
         _nodes.Clear();
     }
 
@@ -582,7 +578,7 @@ public sealed class XmlDocumentNode
 
         XmlSerializer.ThrowIfReaderFailed(reader);
         ThrowHelper.ThrowXmlProcessingException("Expected an XML root element.");
-        return null!;
+        return null;
     }
 
     private static XmlDeclarationNode ParseXmlDeclaration(string raw)
@@ -604,7 +600,7 @@ public sealed class XmlDocumentNode
             int nameStart = i;
             while (i < span.Length && span[i] != '=' && !char.IsWhiteSpace(span[i]))
                 i++;
-            ReadOnlySpan<char> key = span.Slice(nameStart, i - nameStart);
+            ReadOnlySpan<char> key = span[nameStart..i];
             while (i < span.Length && char.IsWhiteSpace(span[i]))
                 i++;
             if (i >= span.Length || span[i] != '=')
@@ -620,7 +616,7 @@ public sealed class XmlDocumentNode
                 i++;
             if (i >= span.Length)
                 break;
-            ReadOnlySpan<char> val = span.Slice(valStart, i - valStart);
+            ReadOnlySpan<char> val = span[valStart..i];
             i++;
             if (key.SequenceEqual(name.AsSpan()))
                 return val.ToString();

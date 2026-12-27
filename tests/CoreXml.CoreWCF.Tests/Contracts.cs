@@ -11,9 +11,6 @@
 // Both sides share the same complex types and namespaces so they are wire-compatible.
 // CoreWCF package types are fully qualified with global::CoreWCF to avoid the
 // name clash with the adapter's CoreXml.CoreWCF namespace.
-using System;
-using CoreXml.CoreWCF;
-
 namespace CoreXml.CoreWCF.Tests
 {
     // ---- Shared complex types (flat scalar fields) ----

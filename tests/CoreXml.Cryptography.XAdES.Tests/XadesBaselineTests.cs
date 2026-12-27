@@ -3,9 +3,9 @@ using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Cryptography;
-using CoreXml.Cryptography.XAdES;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.XAdES.Tests;
 
@@ -19,24 +19,22 @@ public sealed class XadesBaselineTests : IDisposable
     private static readonly byte[] SampleBinary = Encoding.UTF8.GetBytes("synthetic-detached-binary-payload-for-xades-tests");
 
     public void Dispose() => _pki.Dispose();
-
-    [Theory]
-    [InlineData(XadesLevel.BaselineB, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaSha256)]
-    [InlineData(XadesLevel.BaselineT, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaSha256)]
-    [InlineData(XadesLevel.BaselineLT, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaSha256)]
-    [InlineData(XadesLevel.BaselineLTA, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaSha256)]
-    [InlineData(XadesLevel.BaselineB, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaPssSha256)]
-    [InlineData(XadesLevel.BaselineT, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaPssSha256)]
-    [InlineData(XadesLevel.BaselineLT, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaPssSha256)]
-    [InlineData(XadesLevel.BaselineLTA, XadesPackaging.Enveloped, XmlSignatureAlgorithm.RsaPssSha256)]
-    [InlineData(XadesLevel.BaselineB, XadesPackaging.Enveloped, XmlSignatureAlgorithm.EcdsaSha256)]
-    [InlineData(XadesLevel.BaselineT, XadesPackaging.Enveloped, XmlSignatureAlgorithm.EcdsaSha256)]
-    [InlineData(XadesLevel.BaselineLT, XadesPackaging.Enveloped, XmlSignatureAlgorithm.EcdsaSha256)]
-    [InlineData(XadesLevel.BaselineLTA, XadesPackaging.Enveloped, XmlSignatureAlgorithm.EcdsaSha256)]
-    [InlineData(XadesLevel.BaselineB, XadesPackaging.Enveloping, XmlSignatureAlgorithm.RsaSha256)]
-    [InlineData(XadesLevel.BaselineT, XadesPackaging.Enveloping, XmlSignatureAlgorithm.RsaPssSha256)]
-    [InlineData(XadesLevel.BaselineLT, XadesPackaging.Enveloping, XmlSignatureAlgorithm.EcdsaSha256)]
-    [InlineData(XadesLevel.BaselineLTA, XadesPackaging.Enveloping, XmlSignatureAlgorithm.RsaSha256)]
+    [TestCase(XadesLevel.BaselineB,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaSha256)]
+    [TestCase(XadesLevel.BaselineT,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaSha256)]
+    [TestCase(XadesLevel.BaselineLT,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaSha256)]
+    [TestCase(XadesLevel.BaselineLTA,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaSha256)]
+    [TestCase(XadesLevel.BaselineB,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaPssSha256)]
+    [TestCase(XadesLevel.BaselineT,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaPssSha256)]
+    [TestCase(XadesLevel.BaselineLT,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaPssSha256)]
+    [TestCase(XadesLevel.BaselineLTA,XadesPackaging.Enveloped,XmlSignatureAlgorithm.RsaPssSha256)]
+    [TestCase(XadesLevel.BaselineB,XadesPackaging.Enveloped,XmlSignatureAlgorithm.EcdsaSha256)]
+    [TestCase(XadesLevel.BaselineT,XadesPackaging.Enveloped,XmlSignatureAlgorithm.EcdsaSha256)]
+    [TestCase(XadesLevel.BaselineLT,XadesPackaging.Enveloped,XmlSignatureAlgorithm.EcdsaSha256)]
+    [TestCase(XadesLevel.BaselineLTA,XadesPackaging.Enveloped,XmlSignatureAlgorithm.EcdsaSha256)]
+    [TestCase(XadesLevel.BaselineB,XadesPackaging.Enveloping,XmlSignatureAlgorithm.RsaSha256)]
+    [TestCase(XadesLevel.BaselineT,XadesPackaging.Enveloping,XmlSignatureAlgorithm.RsaPssSha256)]
+    [TestCase(XadesLevel.BaselineLT,XadesPackaging.Enveloping,XmlSignatureAlgorithm.EcdsaSha256)]
+    [TestCase(XadesLevel.BaselineLTA,XadesPackaging.Enveloping,XmlSignatureAlgorithm.RsaSha256)]
     public async Task RoundTrip_EnvelopedAndEnveloping_AllLevelsAndAlgorithms(
         XadesLevel level,
         XadesPackaging packaging,
@@ -75,24 +73,22 @@ public sealed class XadesBaselineTests : IDisposable
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             });
 
-        Assert.True(result.IsValid);
-        Assert.Equal(level, result.VerifiedLevel);
-        Assert.Equal(packaging, result.Packaging);
-        Assert.Equal(sigAlg, result.SignatureAlgorithm);
-        Assert.Equal(XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments, result.CanonicalizationAlgorithm);
-        Assert.Equal(level >= XadesLevel.BaselineT, result.HasVerifiedSignatureTimestamp);
-        Assert.Equal(level >= XadesLevel.BaselineLT, result.HasEmbeddedRevocationData);
-        Assert.Equal(level >= XadesLevel.BaselineLTA, result.HasVerifiedArchiveTimestamp);
-        Assert.NotNull(result.ClaimedSigningTimeUtc);
+        result.IsValid.ShouldBeTrue();
+        result.VerifiedLevel.ShouldBe(level);
+        result.Packaging.ShouldBe(packaging);
+        result.SignatureAlgorithm.ShouldBe(sigAlg);
+        result.CanonicalizationAlgorithm.ShouldBe(XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments);
+        result.HasVerifiedSignatureTimestamp.ShouldBe(level >= XadesLevel.BaselineT);
+        result.HasEmbeddedRevocationData.ShouldBe(level >= XadesLevel.BaselineLT);
+        result.HasVerifiedArchiveTimestamp.ShouldBe(level >= XadesLevel.BaselineLTA);
+        result.ClaimedSigningTimeUtc.ShouldNotBeNull();
     }
-
-    [Theory]
-    [InlineData(XadesLevel.BaselineB, XmlDetachedContentKind.BinaryOctets)]
-    [InlineData(XadesLevel.BaselineT, XmlDetachedContentKind.BinaryOctets)]
-    [InlineData(XadesLevel.BaselineLT, XmlDetachedContentKind.BinaryOctets)]
-    [InlineData(XadesLevel.BaselineLTA, XmlDetachedContentKind.BinaryOctets)]
-    [InlineData(XadesLevel.BaselineLTA, XmlDetachedContentKind.Base64Text)]
-    [InlineData(XadesLevel.BaselineLTA, XmlDetachedContentKind.CanonicalizedXml)]
+    [TestCase(XadesLevel.BaselineB,XmlDetachedContentKind.BinaryOctets)]
+    [TestCase(XadesLevel.BaselineT,XmlDetachedContentKind.BinaryOctets)]
+    [TestCase(XadesLevel.BaselineLT,XmlDetachedContentKind.BinaryOctets)]
+    [TestCase(XadesLevel.BaselineLTA,XmlDetachedContentKind.BinaryOctets)]
+    [TestCase(XadesLevel.BaselineLTA,XmlDetachedContentKind.Base64Text)]
+    [TestCase(XadesLevel.BaselineLTA,XmlDetachedContentKind.CanonicalizedXml)]
     public async Task RoundTrip_Detached_AllLevelsAndKinds(XadesLevel level, XmlDetachedContentKind kind)
     {
         byte[] content = kind switch
@@ -136,23 +132,23 @@ public sealed class XadesBaselineTests : IDisposable
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             });
 
-        Assert.Equal(level, result.VerifiedLevel);
-        Assert.Equal(XadesPackaging.Detached, result.Packaging);
+        result.VerifiedLevel.ShouldBe(level);
+        result.Packaging.ShouldBe(XadesPackaging.Detached);
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_ForgedUnreferencedSignedProperties()
     {
         byte[] signed = await SignEnvelopedBBAsync();
         string xml = Encoding.UTF8.GetString(signed);
         string mutated = xml.Replace(XadesConstants.SignedPropertiesReferenceType, "http://example.invalid/wrong-type", StringComparison.Ordinal);
-        Assert.NotEqual(xml, mutated, StringComparer.Ordinal);
+        string.Equals(xml, mutated, StringComparison.Ordinal).ShouldBeFalse();
 
-        var ex = Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(mutated)));
-        Assert.Equal("CXML_XADES_MISSING_SP_REFERENCE", ex.FailureCode);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(mutated)));
+        ex.FailureCode.ShouldBe("CXML_XADES_MISSING_SP_REFERENCE");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_SignedPropertiesOutsideSignatureObject_Xsw()
     {
         byte[] signed = await SignEnvelopedBBAsync();
@@ -162,21 +158,21 @@ public sealed class XadesBaselineTests : IDisposable
         string qpBlock = xml[objStart..objEnd];
         string moved = xml.Remove(objStart, objEnd - objStart).Replace("</Document>", qpBlock + "</Document>", StringComparison.Ordinal);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(moved)));
-        Assert.Equal("CXML_XADES_XSW_SP_OUTSIDE_OBJECT", ex.FailureCode);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(moved)));
+        ex.FailureCode.ShouldBe("CXML_XADES_XSW_SP_OUTSIDE_OBJECT");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_MismatchedQualifyingPropertiesTarget()
     {
         byte[] signed = await SignEnvelopedBBAsync(sigId: "sig-good");
         string xml = Encoding.UTF8.GetString(signed).Replace("Target=\"#sig-good\"", "Target=\"#sig-other\"", StringComparison.Ordinal);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal("CXML_XADES_TARGET_BINDING_MISMATCH", ex.FailureCode);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(xml)));
+        ex.FailureCode.ShouldBe("CXML_XADES_TARGET_BINDING_MISMATCH");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_MissingSigningCertificateV2()
     {
         byte[] signed = await SignEnvelopedBBAsync();
@@ -185,18 +181,18 @@ public sealed class XadesBaselineTests : IDisposable
         int end = xml.IndexOf("</xades:SigningCertificateV2>", StringComparison.Ordinal) + "</xades:SigningCertificateV2>".Length;
         string mutated = xml.Remove(start, end - start);
 
-        Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(mutated)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(mutated)));
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_MismatchedSigningCertificateV2_DifferentTrustedCert()
     {
         byte[] signed = await SignEnvelopedBBAsync();
         var wrongTrust = new PinnedCertificateTrustPolicy([_pki.OtherRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signed, wrongTrust));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signed, wrongTrust));
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_LegacySha1SigningCertificateElement()
     {
         byte[] signed = await SignEnvelopedBBAsync();
@@ -204,18 +200,18 @@ public sealed class XadesBaselineTests : IDisposable
             .Replace("<xades:SigningCertificateV2>", "<xades:SigningCertificate>", StringComparison.Ordinal)
             .Replace("</xades:SigningCertificateV2>", "</xades:SigningCertificate>", StringComparison.Ordinal);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal("CXML_XADES_LEGACY_SIGNING_CERT_REJECTED", ex.FailureCode);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(xml)));
+        ex.FailureCode.ShouldBe("CXML_XADES_LEGACY_SIGNING_CERT_REJECTED");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_LegacySha1TimestampDigest()
     {
 #pragma warning disable CA5350 // Deliberate negative test verifying SHA-1 rejection.
         byte[] sha1Imprint = SHA1.HashData("synthetic"u8);
 #pragma warning restore CA5350
         byte[] badToken = SyntheticPki.CreateLegacySha1TimestampTokenDer(sha1Imprint, _pki.TsaCert, _pki.TsaRsa, _pki.BaseTimeUtc);
-        Assert.Throws<XmlSecurityException>(() => XadesTimestampCodec.ParseTimestampToken(badToken));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesTimestampCodec.ParseTimestampToken(badToken));
 
         // Also inject into a valid B-T signature XML and verify fail-closed rejection.
         byte[] signedBt = await SignEnvelopedLevelAsync(XadesLevel.BaselineT);
@@ -223,14 +219,14 @@ public sealed class XadesBaselineTests : IDisposable
         string replaced = ReplaceElementInnerText(xml, "xades:EncapsulatedTimeStamp", Convert.ToBase64String(badToken));
         var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
         var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
-        var ex = Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(
             Encoding.UTF8.GetBytes(replaced),
             signerTrust,
             new XadesVerificationOptions { MinimumLevel = XadesLevel.BaselineT, TimestampTrustPolicy = tsaTrust, EvaluationTimeUtc = _pki.BaseTimeUtc }));
-        Assert.Equal("CXML_XADES_TST_DIGEST_DISALLOWED", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_TST_DIGEST_DISALLOWED");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_TamperedSignatureTimeStampImprint()
     {
         byte[] signedBt = await SignEnvelopedLevelAsync(XadesLevel.BaselineT);
@@ -244,14 +240,14 @@ public sealed class XadesBaselineTests : IDisposable
         var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
         var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(
             Encoding.UTF8.GetBytes(replaced),
             signerTrust,
             new XadesVerificationOptions { MinimumLevel = XadesLevel.BaselineT, TimestampTrustPolicy = tsaTrust, EvaluationTimeUtc = _pki.BaseTimeUtc }));
-        Assert.Equal("CXML_XADES_TST_IMPRINT_MISMATCH", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_TST_IMPRINT_MISMATCH");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_TamperedArchiveTimeStampImprint()
     {
         byte[] signedLta = await SignEnvelopedLevelAsync(XadesLevel.BaselineLTA);
@@ -270,7 +266,7 @@ public sealed class XadesBaselineTests : IDisposable
         var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
         var caTrust = new PinnedCertificateTrustPolicy([_pki.CaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(
             Encoding.UTF8.GetBytes(head + tail),
             signerTrust,
             new XadesVerificationOptions
@@ -281,10 +277,10 @@ public sealed class XadesBaselineTests : IDisposable
                 RequireRevocationSignatures = true,
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             }));
-        Assert.Equal("CXML_XADES_TST_IMPRINT_MISMATCH", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_TST_IMPRINT_MISMATCH");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_TamperedRevocationValues_RevokedCrlAndOcsp()
     {
         var creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
@@ -304,7 +300,7 @@ public sealed class XadesBaselineTests : IDisposable
         var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
         var caTrust = new PinnedCertificateTrustPolicy([_pki.CaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(
             signedRevoked,
             signerTrust,
             new XadesVerificationOptions
@@ -315,14 +311,14 @@ public sealed class XadesBaselineTests : IDisposable
                 RequireRevocationSignatures = true,
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             }));
-        Assert.Equal("CXML_XADES_SIGNER_CERT_REVOKED", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_SIGNER_CERT_REVOKED");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_DuplicateIdAcrossHostAndSignatureOptions()
     {
         var creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
-        var ex = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        var ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XadesSigner.SignAsync(
                 SampleXml,
                 creds,
@@ -330,10 +326,10 @@ public sealed class XadesBaselineTests : IDisposable
                 {
                     SignatureId = "doc-1", // collides with <Document Id="doc-1">
                 }));
-        Assert.Equal("CXML_XADES_DUPLICATE_ID", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_DUPLICATE_ID");
 
         // Also duplicate SignatureValueId == SignedPropertiesId
-        var ex2 = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        var ex2 = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XadesSigner.SignAsync(
                 SampleXml,
                 creds,
@@ -342,54 +338,54 @@ public sealed class XadesBaselineTests : IDisposable
                     SignatureValueId = "dup-1",
                     SignedPropertiesId = "dup-1",
                 }));
-        Assert.Equal("CXML_XADES_DUPLICATE_ID", ex2.FailureCode);
+        ex2.FailureCode.ShouldBe("CXML_XADES_DUPLICATE_ID");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_DuplicateIdInSignedDocumentDuringVerify()
     {
         byte[] signed = await SignEnvelopedBBAsync();
         string xml = Encoding.UTF8.GetString(signed).Replace("<Amount>", "<Amount Id=\"doc-1\">", StringComparison.Ordinal);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal("CXML_XADES_DUPLICATE_ID", ex.FailureCode);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(xml)));
+        ex.FailureCode.ShouldBe("CXML_XADES_DUPLICATE_ID");
     }
 
-    [Fact]
+    [Test]
     public void Reject_WeakDigestAndSmallRsaKeyAndDtd()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesVerificationOptions { MinimumRsaKeySizeBits = 1024 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesVerificationOptions { AllowedDigestAlgorithms = [(XmlDigestAlgorithm)999] });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesVerificationOptions { MinimumRsaKeySizeBits = 1024 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesVerificationOptions { AllowedDigestAlgorithms = [(XmlDigestAlgorithm)999] });
 
         byte[] dtdXml = "<!DOCTYPE Document [<!ENTITY x \"boom\">]><Document Id=\"doc-1\">&x;</Document>"u8.ToArray();
         var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(dtdXml, signerTrust));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(dtdXml, signerTrust));
     }
 
-    [Fact]
+    [Test]
     public void Reject_UntrustedTimestampPolicyMissing_AndLibraryHasNoHttpOrLegacyXmlDependencies()
     {
         Assembly xadesAsm = typeof(XadesSigner).Assembly;
         string[] refs = [.. xadesAsm.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty)];
-        Assert.DoesNotContain(refs, r => r.Equals("System.Net.Http", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => r.Equals("System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => r.Equals("System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => r.Equals("System.Xml.XmlDocument", StringComparison.OrdinalIgnoreCase));
+        refs.Any(r => r.Equals("System.Net.Http", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => r.Equals("System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => r.Equals("System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => r.Equals("System.Xml.XmlDocument", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_BaselineT_RequiresTimestampTrustPolicyOrValidator()
     {
         byte[] signedBt = await SignEnvelopedLevelAsync(XadesLevel.BaselineT);
         var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
-        var ex = Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(
             signedBt,
             signerTrust,
             new XadesVerificationOptions { MinimumLevel = XadesLevel.BaselineT }));
-        Assert.Equal("CXML_XADES_TSA_TRUST_REQUIRED", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_TSA_TRUST_REQUIRED");
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_BaselineB_PerformsZeroOutboundNetworkCalls_AndCustomTimestampValidatorWorks()
     {
         byte[] signedLta = await SignEnvelopedLevelAsync(XadesLevel.BaselineLTA);
@@ -415,11 +411,11 @@ public sealed class XadesBaselineTests : IDisposable
                 RevocationTrustPolicy = caTrust,
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             });
-        Assert.True(validatorCalled);
-        Assert.Equal(XadesLevel.BaselineLTA, result.VerifiedLevel);
+        validatorCalled.ShouldBeTrue();
+        result.VerifiedLevel.ShouldBe(XadesLevel.BaselineLTA);
     }
 
-    [Fact]
+    [Test]
     public async Task RoundTrip_BaselineLT_CrlOnly_And_OcspOnly()
     {
         var creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
@@ -443,9 +439,9 @@ public sealed class XadesBaselineTests : IDisposable
                 RevocationProvider = _pki.CreateOfflineRevocationProvider(includeCrl: true, includeOcsp: false),
             });
         XadesVerificationResult crlRes = XadesVerifier.Verify(crlOnly, signerTrust, verifyOpts);
-        Assert.Equal(XadesLevel.BaselineLT, crlRes.VerifiedLevel);
-        Assert.Equal(1, crlRes.CrlValueCount);
-        Assert.Equal(0, crlRes.OcspValueCount);
+        crlRes.VerifiedLevel.ShouldBe(XadesLevel.BaselineLT);
+        crlRes.CrlValueCount.ShouldBe(1);
+        crlRes.OcspValueCount.ShouldBe(0);
 
         byte[] ocspOnly = await XadesSigner.SignAsync(
             SampleXml, creds, new XadesSigningOptions
@@ -456,12 +452,12 @@ public sealed class XadesBaselineTests : IDisposable
                 RevocationProvider = _pki.CreateOfflineRevocationProvider(includeCrl: false, includeOcsp: true),
             });
         XadesVerificationResult ocspRes = XadesVerifier.Verify(ocspOnly, signerTrust, verifyOpts);
-        Assert.Equal(XadesLevel.BaselineLT, ocspRes.VerifiedLevel);
-        Assert.Equal(0, ocspRes.CrlValueCount);
-        Assert.Equal(1, ocspRes.OcspValueCount);
+        ocspRes.VerifiedLevel.ShouldBe(XadesLevel.BaselineLT);
+        ocspRes.CrlValueCount.ShouldBe(0);
+        ocspRes.OcspValueCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_UnsignedRevocationValues_ByDefault_And_NoPromotionWithoutVerifiedSignatures()
     {
         byte[] signedLt = await SignEnvelopedLevelAsync(XadesLevel.BaselineLT);
@@ -469,7 +465,7 @@ public sealed class XadesBaselineTests : IDisposable
         var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
 
         // Default RequireRevocationSignatures is true -> missing RevocationTrustPolicy fails closed.
-        var ex = Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(
             signedLt,
             signerTrust,
             new XadesVerificationOptions
@@ -478,7 +474,7 @@ public sealed class XadesBaselineTests : IDisposable
                 TimestampTrustPolicy = tsaTrust,
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             }));
-        Assert.Equal("CXML_XADES_REVOCATION_TRUST_REQUIRED", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_REVOCATION_TRUST_REQUIRED");
 
         // Even when RequireRevocationSignatures = false, VerifiedLevel MUST NOT promote above BaselineT.
         XadesVerificationResult res = XadesVerifier.Verify(
@@ -491,10 +487,10 @@ public sealed class XadesBaselineTests : IDisposable
                 RequireRevocationSignatures = false,
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             });
-        Assert.Equal(XadesLevel.BaselineT, res.VerifiedLevel);
+        res.VerifiedLevel.ShouldBe(XadesLevel.BaselineT);
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_ExpiredCrl_CriticalCrlExt_And_NegativeCrlSerial()
     {
         var creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
@@ -516,7 +512,7 @@ public sealed class XadesBaselineTests : IDisposable
             TimestampClient = _pki.CreateOfflineTsaClient(),
             RevocationProvider = new StaticRevProvider(new XadesRevocationMaterial([_pki.CaCert.RawData], [expiredCrl], [])),
         });
-        Assert.Equal("CXML_XADES_CRL_EXPIRED", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signedExpired, signerTrust, verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signedExpired, signerTrust, verifyOpts)).FailureCode.ShouldBe("CXML_XADES_CRL_EXPIRED");
 
         byte[] critCrl = SyntheticPki.CreateSyntheticCrlDer(_pki.CaRsa, _pki.CaCert, _pki.BaseTimeUtc.AddHours(-1), _pki.BaseTimeUtc.AddDays(7), includeCriticalExtension: true);
         byte[] signedCrit = await XadesSigner.SignAsync(SampleXml, creds, new XadesSigningOptions
@@ -525,7 +521,7 @@ public sealed class XadesBaselineTests : IDisposable
             TimestampClient = _pki.CreateOfflineTsaClient(),
             RevocationProvider = new StaticRevProvider(new XadesRevocationMaterial([_pki.CaCert.RawData], [critCrl], [])),
         });
-        Assert.Equal("CXML_XADES_CRL_UNHANDLED_CRITICAL_EXT", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signedCrit, signerTrust, verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signedCrit, signerTrust, verifyOpts)).FailureCode.ShouldBe("CXML_XADES_CRL_UNHANDLED_CRITICAL_EXT");
 
         byte[] negCrl = SyntheticPki.CreateSyntheticCrlDer(_pki.CaRsa, _pki.CaCert, _pki.BaseTimeUtc.AddHours(-1), _pki.BaseTimeUtc.AddDays(7), includeNegativeSerial: true);
         byte[] signedNeg = await XadesSigner.SignAsync(SampleXml, creds, new XadesSigningOptions
@@ -534,10 +530,10 @@ public sealed class XadesBaselineTests : IDisposable
             TimestampClient = _pki.CreateOfflineTsaClient(),
             RevocationProvider = new StaticRevProvider(new XadesRevocationMaterial([_pki.CaCert.RawData], [negCrl], [])),
         });
-        Assert.Equal("CXML_XADES_CRL_INVALID_SERIAL", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signedNeg, signerTrust, verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signedNeg, signerTrust, verifyOpts)).FailureCode.ShouldBe("CXML_XADES_CRL_INVALID_SERIAL");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_OcspUnknown_Expired_And_WrongIssuer()
     {
         var creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
@@ -559,7 +555,7 @@ public sealed class XadesBaselineTests : IDisposable
             TimestampClient = _pki.CreateOfflineTsaClient(),
             RevocationProvider = new StaticRevProvider(new XadesRevocationMaterial([_pki.CaCert.RawData], [], [unknownOcsp])),
         });
-        Assert.Equal("CXML_XADES_OCSP_CERT_UNKNOWN", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signedUnk, signerTrust, verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signedUnk, signerTrust, verifyOpts)).FailureCode.ShouldBe("CXML_XADES_OCSP_CERT_UNKNOWN");
 
         byte[] expiredOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(_pki.CaRsa, _pki.CaCert, _pki.SignerRsaCert, _pki.BaseTimeUtc.AddDays(-5), nextUpdateUtc: _pki.BaseTimeUtc.AddDays(-1));
         byte[] signedExp = await XadesSigner.SignAsync(SampleXml, creds, new XadesSigningOptions
@@ -568,7 +564,7 @@ public sealed class XadesBaselineTests : IDisposable
             TimestampClient = _pki.CreateOfflineTsaClient(),
             RevocationProvider = new StaticRevProvider(new XadesRevocationMaterial([_pki.CaCert.RawData], [], [expiredOcsp])),
         });
-        Assert.Equal("CXML_XADES_OCSP_EXPIRED", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signedExp, signerTrust, verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signedExp, signerTrust, verifyOpts)).FailureCode.ShouldBe("CXML_XADES_OCSP_EXPIRED");
 
         // OCSP covering OtherRsaCert (not SignerRsaCert) -> must not promote to BaselineLT.
         byte[] wrongTargetOcsp = SyntheticPki.CreateSyntheticOcspResponseDer(_pki.CaRsa, _pki.CaCert, _pki.OtherRsaCert, _pki.BaseTimeUtc);
@@ -578,10 +574,10 @@ public sealed class XadesBaselineTests : IDisposable
             TimestampClient = _pki.CreateOfflineTsaClient(),
             RevocationProvider = new StaticRevProvider(new XadesRevocationMaterial([_pki.CaCert.RawData], [], [wrongTargetOcsp])),
         });
-        Assert.Equal("CXML_XADES_LEVEL_NOT_MET", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signedWrong, signerTrust, verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signedWrong, signerTrust, verifyOpts)).FailureCode.ShouldBe("CXML_XADES_LEVEL_NOT_MET");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_WrongIssuerCrl_NotCoveringSigner()
     {
         using var rogueCaRsa = RSA.Create(2048);
@@ -600,16 +596,16 @@ public sealed class XadesBaselineTests : IDisposable
         var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
         var rogueTrust = new PinnedCertificateTrustPolicy([rogueCaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: false);
 
-        Assert.Equal("CXML_XADES_LEVEL_NOT_MET", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signed, signerTrust, new XadesVerificationOptions
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signed, signerTrust, new XadesVerificationOptions
         {
             MinimumLevel = XadesLevel.BaselineLT,
             TimestampTrustPolicy = tsaTrust,
             RevocationTrustPolicy = rogueTrust,
             EvaluationTimeUtc = _pki.BaseTimeUtc,
-        })).FailureCode);
+        })).FailureCode.ShouldBe("CXML_XADES_LEVEL_NOT_MET");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_TsaCertWithoutCriticalTimeStampingEku()
     {
         using var noEkuRsa = RSA.Create(2048);
@@ -618,12 +614,12 @@ public sealed class XadesBaselineTests : IDisposable
         byte[] token = XadesTimestampCodec.CreateSyntheticTimestampToken(imprint, XmlDigestAlgorithm.Sha256, XmlSigningCredentials.FromRsa(noEkuRsa, noEkuCert), _pki.BaseTimeUtc);
         var trust = new PinnedCertificateTrustPolicy([noEkuCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
 
-        var ex = Assert.Throws<XmlSecurityException>(() => XadesTimestampCodec.ParseAndValidateTimestampToken(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesTimestampCodec.ParseAndValidateTimestampToken(
             token, imprint, [XmlDigestAlgorithm.Sha256], XadesLimits.Default, trust, null, 2048, _pki.BaseTimeUtc));
-        Assert.Equal("CXML_XADES_TSA_MISSING_EKU", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_XADES_TSA_MISSING_EKU");
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_ArchiveTimeStamp_StrippedValidationData_And_AppendedAfterAts()
     {
         byte[] signedLta = await SignEnvelopedLevelAsync(XadesLevel.BaselineLTA);
@@ -643,7 +639,7 @@ public sealed class XadesBaselineTests : IDisposable
         int cvStart = xml.IndexOf("<xades:CertificateValues>", StringComparison.Ordinal);
         int cvEnd = xml.IndexOf("</xades:CertificateValues>", StringComparison.Ordinal) + "</xades:CertificateValues>".Length;
         string stripped = xml.Remove(cvStart, cvEnd - cvStart);
-        Assert.Equal("CXML_XADES_TST_IMPRINT_MISMATCH", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(Encoding.UTF8.GetBytes(stripped), signerTrust, verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(Encoding.UTF8.GetBytes(stripped), signerTrust, verifyOpts)).FailureCode.ShouldBe("CXML_XADES_TST_IMPRINT_MISMATCH");
 
         // Move CertificateValues & RevocationValues AFTER ArchiveTimeStamp (re-sign ATS would be needed; even with valid ATS over just STS, moving them must NOT promote to LTA).
         int rvStart = xml.IndexOf("<xades:RevocationValues>", StringComparison.Ordinal);
@@ -653,10 +649,10 @@ public sealed class XadesBaselineTests : IDisposable
         string withoutCvRv = xml.Remove(cvStart, rvEnd - cvStart);
         // Append cv+rv after </xades141:ArchiveTimeStamp>
         string reordered = withoutCvRv.Replace("</xades141:ArchiveTimeStamp>", "</xades141:ArchiveTimeStamp>" + cvBlock + rvBlock, StringComparison.Ordinal);
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(Encoding.UTF8.GetBytes(reordered), signerTrust, verifyOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(Encoding.UTF8.GetBytes(reordered), signerTrust, verifyOpts));
     }
 
-    [Fact]
+    [Test]
     public async Task Reject_DuplicateUnsignedProperties_RetrievalMethod_MultipleSignatures_And_DuplicateC14n()
     {
         byte[] signed = await SignEnvelopedBBAsync();
@@ -664,7 +660,7 @@ public sealed class XadesBaselineTests : IDisposable
 
         // ds:RetrievalMethod
         string withRetrieval = xml.Replace("</KeyInfo>", "<RetrievalMethod URI=\"http://example.invalid/key\"/></KeyInfo>", StringComparison.Ordinal);
-        Assert.Equal("CXML_XADES_RETRIEVAL_METHOD_REJECTED", Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(withRetrieval))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(withRetrieval))).FailureCode.ShouldBe("CXML_XADES_RETRIEVAL_METHOD_REJECTED");
 
         // Multiple ds:Signature
         int sigStart = xml.IndexOf("<Signature ", StringComparison.Ordinal);
@@ -674,14 +670,14 @@ public sealed class XadesBaselineTests : IDisposable
             .Replace("xmldsig-sigval-1", "xmldsig-sigval-2", StringComparison.Ordinal)
             .Replace("xades-signedprops-1", "xades-signedprops-2", StringComparison.Ordinal);
         string withTwoSigs = xml.Replace("</Document>", secondSig + "</Document>", StringComparison.Ordinal);
-        Assert.Equal("CXML_XADES_SIGNATURE_COUNT_INVALID", Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(withTwoSigs))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(withTwoSigs))).FailureCode.ShouldBe("CXML_XADES_SIGNATURE_COUNT_INVALID");
 
         // Duplicate CanonicalizationMethod inside SignedInfo
         string dupC14n = xml.Replace(
             "<CanonicalizationMethod Algorithm=\"http://www.w3.org/2006/12/xml-c14n11\"/>",
             "<CanonicalizationMethod Algorithm=\"http://www.w3.org/2006/12/xml-c14n11\"/><CanonicalizationMethod Algorithm=\"http://www.w3.org/2006/12/xml-c14n11\"/>",
             StringComparison.Ordinal);
-        Assert.Equal("CXML_XADES_DUPLICATE_C14N", Assert.Throws<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(dupC14n))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => VerifyDefault(Encoding.UTF8.GetBytes(dupC14n))).FailureCode.ShouldBe("CXML_XADES_DUPLICATE_C14N");
 
         // Duplicate UnsignedProperties
         byte[] signedBt = await SignEnvelopedLevelAsync(XadesLevel.BaselineT);
@@ -689,7 +685,7 @@ public sealed class XadesBaselineTests : IDisposable
         string dupUp = btXml.Replace("</xades:QualifyingProperties>", "<xades:UnsignedProperties><xades:UnsignedSignatureProperties/></xades:UnsignedProperties></xades:QualifyingProperties>", StringComparison.Ordinal);
         var tsaTrust = new PinnedCertificateTrustPolicy([_pki.TsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
         var signerTrust = new PinnedCertificateTrustPolicy([_pki.SignerRsaCert], new FixedTimeProvider(_pki.BaseTimeUtc), requireDigitalSignatureKeyUsage: true);
-        Assert.Equal("CXML_XADES_DUPLICATE_UNSIGNED_PROPS", Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(Encoding.UTF8.GetBytes(dupUp), signerTrust, new XadesVerificationOptions { TimestampTrustPolicy = tsaTrust, EvaluationTimeUtc = _pki.BaseTimeUtc })).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(Encoding.UTF8.GetBytes(dupUp), signerTrust, new XadesVerificationOptions { TimestampTrustPolicy = tsaTrust, EvaluationTimeUtc = _pki.BaseTimeUtc })).FailureCode.ShouldBe("CXML_XADES_DUPLICATE_UNSIGNED_PROPS");
     }
 
     private sealed class StaticRevProvider(XadesRevocationMaterial material) : IXadesRevocationProvider
@@ -741,11 +737,11 @@ public sealed class XadesBaselineTests : IDisposable
         string close = $"</{elementQName}>";
         int s = xml.IndexOf(open, StringComparison.Ordinal);
         int e = xml.IndexOf(close, s, StringComparison.Ordinal);
-        Assert.True(s >= 0 && e > s, $"Element {elementQName} not found.");
+        (s >= 0 && e > s).ShouldBeTrue($"Element {elementQName} not found.");
         return xml[..(s + open.Length)] + newInnerText + xml[e..];
     }
 
-    [Fact]
+    [Test]
     public async Task VerifyDetached_SynchronouslyCanceledStream_ThrowsOperationCanceledException()
     {
         byte[] payload = "hello detached"u8.ToArray();
@@ -760,14 +756,14 @@ public sealed class XadesBaselineTests : IDisposable
 
         using var stream = new SyncCanceledReadStream();
         var res = XmlDetachedResource.FromBinary("doc.bin", stream);
-        Assert.ThrowsAny<OperationCanceledException>(() => XadesVerifier.VerifyDetached(
+        Should.Throw<OperationCanceledException>(() => XadesVerifier.VerifyDetached(
             sig,
             [res],
             signerTrust,
             new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc }));
     }
 
-    [Fact]
+    [Test]
     public async Task VerifyDetached_PipeReader_RejectsWithoutReading_AndVerifyDetachedAsync_Succeeds()
     {
         byte[] payload = "hello detached pipe"u8.ToArray();
@@ -787,16 +783,16 @@ public sealed class XadesBaselineTests : IDisposable
         var resource = XmlDetachedResource.FromBinary("doc.bin", trackingReader);
         var opts = new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc };
 
-        Assert.Throws<InvalidOperationException>(() => XadesVerifier.VerifyDetached(sig, [resource], signerTrust, opts));
-        Assert.Equal(0, trackingReader.ReadAsyncCalls);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XadesVerifier.VerifyDetached(sig, [resource], signerTrust, opts));
+        trackingReader.ReadAsyncCalls.ShouldBe(0);
 
         // Same unconsumed resource must verify cleanly via VerifyDetachedAsync.
         XadesVerificationResult result = await XadesVerifier.VerifyDetachedAsync(sig, [resource], signerTrust, opts);
-        Assert.Equal(XadesPackaging.Detached, result.Packaging);
-        Assert.True(trackingReader.ReadAsyncCalls > 0);
+        result.Packaging.ShouldBe(XadesPackaging.Detached);
+        (trackingReader.ReadAsyncCalls > 0).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task VerifyDetachedAsync_AsyncStreamAndCancellation_Work()
     {
         byte[] payload = "hello async stream detached"u8.ToArray();
@@ -814,18 +810,18 @@ public sealed class XadesBaselineTests : IDisposable
         {
             var resource = XmlDetachedResource.FromBinary("doc.bin", asyncStream);
             XadesVerificationResult result = await XadesVerifier.VerifyDetachedAsync(sig, [resource], signerTrust, opts);
-            Assert.Equal(XadesPackaging.Detached, result.Packaging);
+            result.Packaging.ShouldBe(XadesPackaging.Detached);
         }
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         using var canceledStream = new AsyncOnlyReadStream(payload);
         var canceledResource = XmlDetachedResource.FromBinary("doc.bin", canceledStream);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await XadesVerifier.VerifyDetachedAsync(sig, [canceledResource], signerTrust, opts, cts.Token));
     }
 
-    [Fact]
+    [Test]
     public async Task InspectDetachedBinarySignature_RejectsDuplicateTargetUriAndTransforms()
     {
         byte[] payload = "hello binary"u8.ToArray();
@@ -843,37 +839,37 @@ public sealed class XadesBaselineTests : IDisposable
         int refEnd = xml.IndexOf("</Reference>", refStart, StringComparison.Ordinal) + "</Reference>".Length;
         string refFrag = xml[refStart..refEnd];
         byte[] dupXml = Encoding.UTF8.GetBytes(xml.Insert(refEnd, refFrag));
-        XmlSecurityException dupEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(dupXml));
-        Assert.Equal("CXML_XADES_DUPLICATE_REFERENCE", dupEx.FailureCode);
+        XmlSecurityException dupEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(dupXml));
+        dupEx.FailureCode.ShouldBe("CXML_XADES_DUPLICATE_REFERENCE");
 
         // Non-empty ds:Transforms on detached binary reference
         string withTransform = xml.Replace(
             "<DigestMethod ",
             "<Transforms><Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/></Transforms><DigestMethod ",
             StringComparison.Ordinal);
-        XmlSecurityException trEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withTransform)));
-        Assert.Equal("CXML_XADES_TRANSFORM_MISMATCH", trEx.FailureCode);
+        XmlSecurityException trEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withTransform)));
+        trEx.FailureCode.ShouldBe("CXML_XADES_TRANSFORM_MISMATCH");
 
         // Empty <Transforms/> element on detached binary reference
         string withEmptyTransforms = xml.Replace(
             "<DigestMethod ",
             "<Transforms/><DigestMethod ",
             StringComparison.Ordinal);
-        XmlSecurityException emptyTrEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyTransforms)));
-        Assert.Equal("CXML_XADES_TRANSFORM_MISMATCH", emptyTrEx.FailureCode);
+        XmlSecurityException emptyTrEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyTransforms)));
+        emptyTrEx.FailureCode.ShouldBe("CXML_XADES_TRANSFORM_MISMATCH");
 
         // Empty URI="" on detached binary reference must throw XmlSecurityException (not ArgumentException)
         string withEmptyUri = xml.Replace("URI=\"doc.bin\"", "URI=\"\"", StringComparison.Ordinal);
-        XmlSecurityException emptyUriEx = Assert.Throws<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyUri)));
-        Assert.Equal("CXML_XADES_INVALID_REF_URI", emptyUriEx.FailureCode);
+        XmlSecurityException emptyUriEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.InspectDetachedBinarySignature(Encoding.UTF8.GetBytes(withEmptyUri)));
+        emptyUriEx.FailureCode.ShouldBe("CXML_XADES_INVALID_REF_URI");
     }
 
-    [Fact]
+    [Test]
     public async Task SignDetachedAsync_EnforcesTighterMaxDetachedPayloadBytes_AndRejectsOutOfRange()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = -1 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = int.MaxValue });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = -1 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDetachedPayloadBytes = int.MaxValue });
 
         byte[] payload = new byte[64];
         XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(_pki.SignerRsa, _pki.SignerRsaCert);
@@ -884,12 +880,12 @@ public sealed class XadesBaselineTests : IDisposable
             Limits = new XadesLimits { MaxInputBytes = 2 * 1024 * 1024, MaxDetachedPayloadBytes = 10 },
         };
 
-        XmlSecurityException ex = await Assert.ThrowsAsync<XmlSecurityException>(() =>
+        XmlSecurityException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(() =>
             XadesSigner.SignDetachedAsync("doc.bin", payload, XmlDetachedContentKind.BinaryOctets, creds, opts).AsTask());
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public async Task DetachedCanonicalizedXml_SupportsInclusiveNamespacePrefixes_ExcC14n_AndRejectsInclusiveC14n()
     {
         byte[] detachedXml = "<doc xmlns=\"urn:def\" xmlns:soap=\"urn:soap\" xmlns:unused=\"urn:u\"><item/></doc>"u8.ToArray();
@@ -900,7 +896,7 @@ public sealed class XadesBaselineTests : IDisposable
 
         // Reject Inclusive C14N with non-empty InclusiveNamespacePrefixes
         var badRes = XmlDetachedResource.FromXml("payload.xml", detachedXml, ["soap"]);
-        await Assert.ThrowsAsync<ArgumentException>(() => XadesSigner.SignDetachedAsync(
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => XadesSigner.SignDetachedAsync(
             [badRes],
             creds,
             new XadesSigningOptions
@@ -926,8 +922,8 @@ public sealed class XadesBaselineTests : IDisposable
             });
 
         string sigText = Encoding.UTF8.GetString(sig);
-        Assert.Contains("InclusiveNamespaces", sigText, StringComparison.Ordinal);
-        Assert.Contains("PrefixList=\"soap #default\"", sigText, StringComparison.Ordinal);
+        sigText.ShouldContain("InclusiveNamespaces",Shouldly.Case.Sensitive);
+        sigText.ShouldContain("PrefixList=\"soap #default\"",Shouldly.Case.Sensitive);
 
         var verifyRes = XmlDetachedResource.FromXml("payload.xml", detachedXml, ["soap", "#default"]);
         XadesVerificationResult result = XadesVerifier.VerifyDetached(
@@ -941,11 +937,11 @@ public sealed class XadesBaselineTests : IDisposable
                 RevocationTrustPolicy = caTrust,
                 EvaluationTimeUtc = _pki.BaseTimeUtc,
             });
-        Assert.Equal(XadesLevel.BaselineLTA, result.VerifiedLevel);
+        result.VerifiedLevel.ShouldBe(XadesLevel.BaselineLTA);
 
         // Tampering with PrefixList must fail verification
         byte[] tampered = Encoding.UTF8.GetBytes(sigText.Replace("PrefixList=\"soap #default\"", "PrefixList=\"unused\"", StringComparison.Ordinal));
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
             tampered,
             [XmlDetachedResource.FromXml("payload.xml", detachedXml, ["unused"])],
             signerTrust,
@@ -958,7 +954,7 @@ public sealed class XadesBaselineTests : IDisposable
             }));
     }
 
-    [Fact]
+    [Test]
     public async Task XadesLta_InheritedNamespaceAndXmlLangWithSpecialChars_RoundTripsViaUtf8XmlWriter()
     {
         byte[] xmlWithEscapedAncestorAttrs = Encoding.UTF8.GetBytes(
@@ -984,7 +980,7 @@ public sealed class XadesBaselineTests : IDisposable
             RevocationTrustPolicy = caTrust,
             EvaluationTimeUtc = _pki.BaseTimeUtc,
         });
-        Assert.Equal(XadesLevel.BaselineLTA, verified.VerifiedLevel);
+        verified.VerifiedLevel.ShouldBe(XadesLevel.BaselineLTA);
     }
 
     private sealed class SyncCanceledReadStream : Stream
@@ -1018,24 +1014,24 @@ public sealed class XadesBaselineTests : IDisposable
         public override bool TryRead(out ReadResult result) => inner.TryRead(out result);
     }
 
-    [Fact]
+    [Test]
     public void DecodeBase64Bounded_HandlesStackPooledWhitespaceLimitsAndInvalid()
     {
         byte[] small = RandomNumberGenerator.GetBytes(120);
         string smallB64 = "  \n" + Convert.ToBase64String(small) + "\r\n ";
-        Assert.Equal(small, XadesXmlHelpers.DecodeBase64Bounded(smallB64, 120, "STX_TEST_LIMIT"));
+        XadesXmlHelpers.DecodeBase64Bounded(smallB64, 120, "STX_TEST_LIMIT").ShouldBe(small);
 
         byte[] large = RandomNumberGenerator.GetBytes(400);
         string largeB64 = Convert.ToBase64String(large);
-        Assert.Equal(large, XadesXmlHelpers.DecodeBase64Bounded(largeB64, 400, "STX_TEST_LIMIT"));
+        XadesXmlHelpers.DecodeBase64Bounded(largeB64, 400, "STX_TEST_LIMIT").ShouldBe(large);
 
-        XmlSecurityException overLimit = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException overLimit = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesXmlHelpers.DecodeBase64Bounded(largeB64, 399, "STX_TEST_LIMIT"));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, overLimit.FailureKind);
+        overLimit.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
-        XmlSecurityException invalid = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException invalid = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesXmlHelpers.DecodeBase64Bounded("not!base64", 128, "STX_TEST_LIMIT"));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, invalid.FailureKind);
+        invalid.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
     }
 
     private sealed class AsyncOnlyReadStream(byte[] data) : Stream
@@ -1078,7 +1074,7 @@ public sealed class XadesBaselineTests : IDisposable
         }
     }
 
-    [Fact]
+    [Test]
     public async Task SignAsync_And_Verify_ThrowImmediately_WhenPreCanceled()
     {
         (XmlSigningCredentials creds, X509Certificate2 signerCert) = GetSigner(XmlSignatureAlgorithm.RsaSha256);
@@ -1096,7 +1092,7 @@ public sealed class XadesBaselineTests : IDisposable
 
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await XadesSigner.SignAsync(SampleXml, creds, signOpts, cts.Token));
-        Assert.ThrowsAny<OperationCanceledException>(() => XadesVerifier.Verify(signed, signerTrust, new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc }, cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await XadesSigner.SignAsync(SampleXml, creds, signOpts, cts.Token));
+        Should.Throw<OperationCanceledException>(() => XadesVerifier.Verify(signed, signerTrust, new XadesVerificationOptions { EvaluationTimeUtc = _pki.BaseTimeUtc }, cts.Token));
     }
 }

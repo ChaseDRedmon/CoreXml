@@ -1,8 +1,8 @@
-using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
-using Xunit;
-using RecordingReader = CoreXml.Tests.CandidateReaderTests.RecordingReader;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -30,32 +30,28 @@ public sealed class CandidateDocumentTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         foreach (string document in documents) yield return [buffer, document];
     }
-
-    [Theory]
-    [MemberData(nameof(Documents))]
+    [TestCaseSource(nameof(Documents))]
     public void Bounded_native_document_event_and_attribute_traces_match(int buffer, string document)
     {
-        using var candidate = new StandardXmlReader(new StringReader(document), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+        using var candidate = new Utf16ConformanceXmlReader(new StringReader(document), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
         using var native = XmlReader.Create(new StringReader(document), new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
-        Assert.Equal(Trace(native), Trace(candidate));
-        Assert.Equal(CoreXmlReadState.EndOfFile, candidate.ReadState);
-        Assert.True(candidate.EOF);
-        Assert.False(candidate.Read());
+        Trace(candidate).ShouldBe(Trace(native));
+        candidate.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+        candidate.EOF.ShouldBeTrue();
+        candidate.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("1.0")]
-    [InlineData("1.00")]
-    [InlineData("1.1")]
-    [InlineData("1.7")]
-    [InlineData("1.123456789")]
+    [TestCase("1.0")]
+    [TestCase("1.00")]
+    [TestCase("1.1")]
+    [TestCase("1.7")]
+    [TestCase("1.123456789")]
     public void Complete_fifth_edition_version_tokens_are_accepted_without_native_retry(string version)
     {
-        using var reader = new StandardXmlReader(new StringReader($"<?xml version='{version}'?><r/>"), bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.True(reader.Read());
-        Assert.Equal(version, reader.GetAttribute("version"));
-        Assert.True(reader.Read());
-        Assert.False(reader.Read());
+        using var reader = new Utf16ConformanceXmlReader(new StringReader($"<?xml version='{version}'?><r/>"), bufferSize: 1, historicalExperimentalSemantics: true);
+        reader.Read().ShouldBeTrue();
+        reader.GetAttribute("version").ShouldBe(version);
+        reader.Read().ShouldBeTrue();
+        reader.Read().ShouldBeFalse();
     }
 
     public static IEnumerable<object[]> BadDocuments()
@@ -88,14 +84,12 @@ public sealed class CandidateDocumentTests
         foreach (int buffer in new[] { 1, 7, 64 })
         foreach (string document in documents) yield return [buffer, document];
     }
-
-    [Theory]
-    [MemberData(nameof(BadDocuments))]
+    [TestCaseSource(nameof(BadDocuments))]
     public void Malformed_or_strict_profile_documents_fault_terminally(int buffer, string document)
     {
         using var source = new RecordingReader(document);
-        using var reader = new StandardXmlReader(source, allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
-        var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+        using var reader = new Utf16ConformanceXmlReader(source, allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader));
         var boundaryReason = document switch
         {
             "<!DOCTYPE r [<!ENTITY e '<a>'>]><r>&e;</a></r>" => EntityBoundaryFailureReason.ReplacementEndsWithUnclosedElement,
@@ -104,168 +98,152 @@ public sealed class CandidateDocumentTests
         };
         if (boundaryReason is { } reason)
         {
-            Assert.Equal(ParserErrorCode.EntityBoundaryMismatch, error.Code);
-            Assert.Equal(reason, error.EntityBoundaryReason);
-            Assert.True(error.IsInGeneralEntityReplacement); Assert.True(error.Location.EntityId > 0);
+            error.Code.ShouldBe(ParserErrorCode.EntityBoundaryMismatch);
+            error.EntityBoundaryReason.ShouldBe(reason);
+            error.IsInGeneralEntityReplacement.ShouldBe(true); (error.Location.EntityId > 0).ShouldBeTrue();
         }
-        else if (string.Equals(document, "<r></x>", StringComparison.Ordinal)) Assert.Null(error.EntityBoundaryReason);
+        else if (string.Equals(document, "<r></x>", StringComparison.Ordinal)) error.EntityBoundaryReason.ShouldBeNull();
         AssertTerminal(reader, source);
     }
-
-    // Construct invalid UTF-16 in the test, not theory discovery's serialized string payload.
-    [Theory]
-    [InlineData(0xD800)]
-    [InlineData(0xDC00)]
-    [InlineData(0xFFFE)]
-    [InlineData(0xFFFF)]
-    [InlineData(0x0001)]
+    [TestCase(0xD800)]
+    [TestCase(0xDC00)]
+    [TestCase(0xFFFE)]
+    [TestCase(0xFFFF)]
+    [TestCase(0x0001)]
     public void Invalid_XML_code_units_in_text_and_attributes_fault_without_replacement(int codeUnit)
     {
         foreach (int buffer in new[] { 1, 7, 64 })
         foreach (string document in new[] { "<r>" + (char)codeUnit + "</r>", "<r a='" + (char)codeUnit + "'/>" })
         {
             using var source = new RecordingReader(document);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(ParserErrorCode.MalformedSubset);
             AssertTerminal(reader, source);
         }
     }
-
-    [Theory]
-    [InlineData("<!DOCTYPE r SYSTEM 'file:///must-not-open'><r/>")]
-    [InlineData("<!DOCTYPE r PUBLIC 'id' 'https://must-not-request.invalid/'><r/>")]
-    [InlineData("<!DOCTYPE r [<!ENTITY % e SYSTEM 'https://must-not-request.invalid/'>%e;]><r/>")]
+    [TestCase("<!DOCTYPE r SYSTEM 'file:///must-not-open'><r/>")]
+    [TestCase("<!DOCTYPE r PUBLIC 'id' 'https://must-not-request.invalid/'><r/>")]
+    [TestCase("<!DOCTYPE r [<!ENTITY % e SYSTEM 'https://must-not-request.invalid/'>%e;]><r/>")]
     public void External_identifiers_are_denied_before_any_resolver_or_uri_operation(string document)
     {
         using var source = new RecordingReader(document, 1);
-        using var reader = new StandardXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.Equal(ParserErrorCode.ExternalResource, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
+        using var reader = new Utf16ConformanceXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(ParserErrorCode.ExternalResource);
         AssertTerminal(reader, source);
     }
-
-    [Theory]
-    [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///must-not-open'>]><r/>")]
-    [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///must-not-open' NDATA n>]><r/>")]
+    [TestCase("<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///must-not-open'>]><r/>")]
+    [TestCase("<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///must-not-open' NDATA n>]><r/>")]
     public void Unused_external_or_unparsed_declarations_are_inert_document_metadata(string document)
     {
         using var source = new RecordingReader(document, 1);
-        using var reader = new StandardXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         Drain(reader);
-        Assert.True(reader.Dtd!.Entities[("e", false)].IsExternal);
-        Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-        Assert.False(source.IsDisposed);
+        reader.Dtd!.Entities[("e", false)].IsExternal.ShouldBeTrue();
+        reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+        source.IsDisposed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Dtd_is_prohibited_by_default_but_fifth_edition_names_are_supported()
     {
-        using var prohibited = new StandardXmlReader(new StringReader("<!DOCTYPE r><r/>"), historicalExperimentalSemantics: true);
-        Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() => prohibited.Read()).Code);
-        using var supported = new StandardXmlReader(new StringReader("<\u037F/>"), historicalExperimentalSemantics: true);
-        Assert.True(supported.Read());
-        Assert.Equal("\u037F", supported.LocalName);
-        Assert.False(supported.Read());
-        Assert.Equal(CoreXmlReadState.EndOfFile, supported.ReadState);
+        using var prohibited = new Utf16ConformanceXmlReader(new StringReader("<!DOCTYPE r><r/>"), historicalExperimentalSemantics: true);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => prohibited.Read()).Code.ShouldBe(ParserErrorCode.DtdProhibited);
+        using var supported = new Utf16ConformanceXmlReader(new StringReader("<\u037F/>"), historicalExperimentalSemantics: true);
+        supported.Read().ShouldBeTrue();
+        supported.LocalName.ShouldBe("\u037F");
+        supported.Read().ShouldBeFalse();
+        supported.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(7)]
-    [InlineData(64)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(7)]
+    [TestCase(64)]
     public void Shared_subset_and_document_budgets_have_no_reparse_or_reset(int buffer)
     {
         const string replacement = "<!ENTITY e 'xy'><!ATTLIST r d CDATA '&e;'>";
         const string document = "<!DOCTYPE r [<!ENTITY % p \"" + replacement + "\">%p;]><r>&e;&e;</r>";
         // Include 1 + "d".Length + "xy".Length (4) for the materialized DTD default attribute (#417).
         int expanded = replacement.Length + 6 + 4;
-        using var exact = new StandardXmlReader(new StringReader(document), true,
+        using var exact = new Utf16ConformanceXmlReader(new StringReader(document), true,
             documentLimit: document.Length + expanded, entityLimit: expanded, bufferSize: buffer, historicalExperimentalSemantics: true);
         Drain(exact);
-        Assert.Equal(document.Length + expanded, exact.Input.Budget.DocumentCharacters);
-        Assert.Equal(expanded, exact.Input.Budget.EntityCharacters);
-        Assert.NotNull(exact.Dtd);
-        Assert.True(exact.Dtd.Attributes[("r", "d")].Origin.IsFromParameterEntity);
-        Assert.True(exact.Dtd.Entities[("e", false)].Origin!.Value.IsFromParameterEntity);
+        exact.Input.Budget.DocumentCharacters.ShouldBe(document.Length + expanded);
+        exact.Input.Budget.EntityCharacters.ShouldBe(expanded);
+        exact.Dtd.ShouldNotBeNull();
+        exact.Dtd.Attributes[("r", "d")].Origin.IsFromParameterEntity.ShouldBeTrue();
+        exact.Dtd.Entities[("e", false)].Origin!.Value.IsFromParameterEntity.ShouldBeTrue();
         foreach (bool documentQuota in new[] { true, false })
         {
             using var source = new RecordingReader(document);
-            using var excess = new StandardXmlReader(source, true,
+            using var excess = new Utf16ConformanceXmlReader(source, true,
                 documentLimit: document.Length + expanded - (documentQuota ? 1 : 0),
                 entityLimit: expanded - (documentQuota ? 0 : 1), bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.Equal(documentQuota ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit,
-                Assert.Throws<ParserFailure>(() => Drain(excess)).Code);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(excess)).Code.ShouldBe(documentQuota ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit);
             AssertTerminal(excess, source);
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(64)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(64)]
     public void Element_depth_is_independent_from_entity_and_content_model_depth(int depth)
     {
         string document = string.Concat(Enumerable.Repeat("<r>", depth)) + string.Concat(Enumerable.Repeat("</r>", depth));
-        using var exact = new StandardXmlReader(new StringReader(document), elementDepthLimit: depth, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var exact = new Utf16ConformanceXmlReader(new StringReader(document), elementDepthLimit: depth, bufferSize: 1, historicalExperimentalSemantics: true);
         Drain(exact);
-        using var excess = new StandardXmlReader(new StringReader("<r>" + document + "</r>"), elementDepthLimit: depth, historicalExperimentalSemantics: true);
-        Assert.Equal(ParserErrorCode.ElementNestingLimit, Assert.Throws<ParserFailure>(() => Drain(excess)).Code);
-        using var model = new StandardXmlReader(new StringReader("<!DOCTYPE r [<!ELEMENT r ((a))>]><r/>"), true, contentModelDepthLimit: 1, historicalExperimentalSemantics: true);
-        Assert.Equal(ParserErrorCode.ContentModelNestingLimit, Assert.Throws<ParserFailure>(() => model.Read()).Code);
+        using var excess = new Utf16ConformanceXmlReader(new StringReader("<r>" + document + "</r>"), elementDepthLimit: depth, historicalExperimentalSemantics: true);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(excess)).Code.ShouldBe(ParserErrorCode.ElementNestingLimit);
+        using var model = new Utf16ConformanceXmlReader(new StringReader("<!DOCTYPE r [<!ELEMENT r ((a))>]><r/>"), true, contentModelDepthLimit: 1, historicalExperimentalSemantics: true);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => model.Read()).Code.ShouldBe(ParserErrorCode.ContentModelNestingLimit);
     }
-
-    [Theory]
-    [InlineData("<!ENTITY e '&e;'>", "&e;", "RecursiveEntity")]
-    [InlineData("<!ENTITY a '&b;'><!ENTITY b 'x'>", "&a;", "EntityNestingLimit")]
+    [TestCase("<!ENTITY e '&e;'>","&e;","RecursiveEntity")]
+    [TestCase("<!ENTITY a '&b;'><!ENTITY b 'x'>","&a;","EntityNestingLimit")]
     public void General_expansion_reuses_shared_recursion_and_depth_policy(string declarations, string text, string code)
     {
-        using var reader = new StandardXmlReader(new StringReader($"<!DOCTYPE r [{declarations}]><r>{text}</r>"), true, entityDepthLimit: 1, historicalExperimentalSemantics: true);
-        Assert.Equal(Enum.Parse<ParserErrorCode>(code), Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
-        Assert.Equal(0, reader.Input.EntityDepth);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader($"<!DOCTYPE r [{declarations}]><r>{text}</r>"), true, entityDepthLimit: 1, historicalExperimentalSemantics: true);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
+        reader.Input.EntityDepth.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Internal_subset_value_uses_XML_EOL_normalization_even_for_lone_CR_in_literals()
     {
         const string subset = "<!ENTITY e 'a\rb'><!--x\ry-->";
-        using var reader = new StandardXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&e;</r>"), true, bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.True(reader.Read());
-        Assert.Equal(subset.Replace('\r', '\n'), reader.Value);
-        Assert.Equal("a\nb", reader.Dtd!.Entities[("e", false)].Text);
-        Assert.True(reader.Read());
-        Assert.True(reader.Read());
-        Assert.Equal("a\nb", reader.Value);
-        Assert.True(reader.Read());
-        Assert.False(reader.Read());
+        using var reader = new Utf16ConformanceXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&e;</r>"), true, bufferSize: 1, historicalExperimentalSemantics: true);
+        reader.Read().ShouldBeTrue();
+        reader.Value.ShouldBe(subset.Replace('\r', '\n'));
+        reader.Dtd!.Entities[("e", false)].Text.ShouldBe("a\nb");
+        reader.Read().ShouldBeTrue();
+        reader.Read().ShouldBeTrue();
+        reader.Value.ShouldBe("a\nb");
+        reader.Read().ShouldBeTrue();
+        reader.Read().ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Root_refills_and_entity_token_eof_do_not_consume_parent_completion()
     {
         using var source = new RecordingReader("<r><a/>tail</r>", 1);
-        using var reader = new StandardXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.True(reader.Read());
-        Assert.Equal(3, source.Supplied);
+        using var reader = new Utf16ConformanceXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
+        reader.Read().ShouldBeTrue();
+        source.Supplied.ShouldBe(3);
         const string prefix = "<!DOCTYPE r [<!ENTITY e '<a'>]><r>&e;";
         using var other = new RecordingReader(prefix + "/></r>", 1);
-        using var bad = new StandardXmlReader(other, true, bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.Throws<ParserFailure>(() => Drain(bad));
-        Assert.Equal(prefix.Length, other.Supplied);
+        using var bad = new Utf16ConformanceXmlReader(other, true, bufferSize: 1, historicalExperimentalSemantics: true);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(bad));
+        other.Supplied.ShouldBe(prefix.Length);
         AssertTerminal(bad, other);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(6)]
     public void Swallowed_source_callback_reentry_still_faults_the_reader(int operation)
     {
         using var source = new RecordingReader("<r/>") { SwallowCallbackError = true };
-        using var reader = new StandardXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
         source.BeforeRead = () =>
         {
             switch (operation)
@@ -279,17 +257,17 @@ public sealed class CandidateDocumentTests
                 case 6: reader.ResolveEntity(); break;
             }
         };
-        Assert.Equal(ParserErrorCode.ReentrantOperation, Assert.Throws<ParserFailure>(() => reader.Read()).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read()).Code.ShouldBe(ParserErrorCode.ReentrantOperation);
         AssertTerminal(reader, source);
     }
 
-    [Fact]
+    [Test]
     public void Escaping_source_exception_identity_and_caller_ownership_are_preserved()
     {
         var failure = new IOException("source failure");
         using var source = new RecordingReader("<r/>") { BeforeRead = () => throw failure };
-        using var reader = new StandardXmlReader(source, historicalExperimentalSemantics: true);
-        Assert.Same(failure, Assert.Throws<IOException>(() => reader.Read()));
+        using var reader = new Utf16ConformanceXmlReader(source, historicalExperimentalSemantics: true);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => reader.Read()).ShouldBeSameAs(failure);
         AssertTerminal(reader, source);
     }
 
@@ -326,19 +304,19 @@ public sealed class CandidateDocumentTests
     }
 
     private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
-    private static void AssertTerminal(StandardXmlReader reader, RecordingReader source)
+    private static void AssertTerminal(Utf16ConformanceXmlReader reader, RecordingReader source)
     {
         int calls = source.Requests.Count;
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(reader.EOF);
-        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-        Assert.Equal(0, reader.Input.EntityDepth);
-        Assert.False(reader.Read());
-        Assert.False(reader.Read());
-        Assert.Equal(calls, source.Requests.Count);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.EOF.ShouldBeFalse();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+        reader.Input.EntityDepth.ShouldBe(0);
+        reader.Read().ShouldBeFalse();
+        reader.Read().ShouldBeFalse();
+        source.Requests.Count.ShouldBe(calls);
         reader.Close();
         reader.Close();
-        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
-        Assert.False(source.IsDisposed);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Closed);
+        source.IsDisposed.ShouldBeFalse();
     }
 }

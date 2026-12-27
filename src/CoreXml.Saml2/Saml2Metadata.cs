@@ -457,32 +457,32 @@ public static class Saml2MetadataReader
             nsResolver.PushScope();
             for (int i = 0; i < pendingAttrs.Count; i++)
             {
-                var a = pendingAttrs[i];
-                if (!a.IsNsDecl)
+                var (Prefix, LocalName, Value, IsNsDecl) = pendingAttrs[i];
+                if (!IsNsDecl)
                     continue;
-                string nsPrefix = a.Prefix.Length == 0 ? string.Empty : a.LocalName;
-                nsResolver.Declare(nsPrefix.AsSpan(), a.Value.AsSpan());
+                string nsPrefix = Prefix.Length == 0 ? string.Empty : LocalName;
+                nsResolver.Declare(nsPrefix.AsSpan(), Value.AsSpan());
             }
 
             string elemNs = nsResolver.LookupNamespaceOrEmpty(pPrefix.AsSpan(), isAttribute: false);
             nsResolver.BeginAttributeCheck();
             for (int i = 0; i < pendingAttrs.Count; i++)
             {
-                var a = pendingAttrs[i];
-                if (a.IsNsDecl)
+                var (Prefix, LocalName, Value, IsNsDecl) = pendingAttrs[i];
+                if (IsNsDecl)
                     continue;
-                string attrNs = a.Prefix.Length == 0 ? string.Empty : nsResolver.LookupNamespaceOrEmpty(a.Prefix.AsSpan(), isAttribute: true);
-                if (!nsResolver.TryAddExpandedAttribute(attrNs, a.LocalName))
+                string attrNs = Prefix.Length == 0 ? string.Empty : nsResolver.LookupNamespaceOrEmpty(Prefix.AsSpan(), isAttribute: true);
+                if (!nsResolver.TryAddExpandedAttribute(attrNs, LocalName))
                     throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_DUPLICATE_ATTRIBUTE");
-                if (attrNs.Length == 0 && string.Equals(a.LocalName, "ID", StringComparison.Ordinal))
+                if (attrNs.Length == 0 && string.Equals(LocalName, "ID", StringComparison.Ordinal))
                 {
-                    if (string.IsNullOrWhiteSpace(a.Value))
+                    if (string.IsNullOrWhiteSpace(Value))
                         throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_EMPTY_ID");
-                    if (!XmlName.IsValidNCName(a.Value))
+                    if (!XmlName.IsValidNCName(Value))
                         throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_ID");
                     if (seenIds.Count >= limits.MaxIdsInDocument)
                         throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_IDS");
-                    if (!seenIds.Add(a.Value))
+                    if (!seenIds.Add(Value))
                         throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_DUPLICATE_ID");
                 }
             }
@@ -716,9 +716,9 @@ public static class Saml2MetadataReader
         {
             for (int i = 0; i < pendingAttrs.Count; i++)
             {
-                var a = pendingAttrs[i];
-                if (!a.IsNsDecl && a.Prefix.Length == 0 && string.Equals(a.LocalName, localName, StringComparison.Ordinal))
-                    return a.Value;
+                var (Prefix, LocalName, Value, IsNsDecl) = pendingAttrs[i];
+                if (!IsNsDecl && Prefix.Length == 0 && string.Equals(LocalName, localName, StringComparison.Ordinal))
+                    return Value;
             }
             return null;
         }

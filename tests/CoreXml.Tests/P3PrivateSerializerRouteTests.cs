@@ -1,24 +1,23 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class P3PrivateSerializerRouteTests
 {
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
-    [InlineData(5)]
-    [InlineData(6)]
-    [InlineData(7)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    [TestCase(6)]
+    [TestCase(7)]
     public void Eight_actual_private_synchronous_routes_preserve_wire_root_values_and_ownership(int route)
     {
         bool metadata = route % 4 >= 2;
@@ -46,25 +45,25 @@ public sealed class P3PrivateSerializerRouteTests
         }
         if (route < 4)
         {
-            if (route % 2 == 0) Assert.Equal(Encoding.UTF8.GetBytes(wire), stream.ToArray());
-            else Assert.Equal(wire, output.ToString());
+            if (route % 2 == 0) stream.ToArray().ShouldBe(Encoding.UTF8.GetBytes(wire));
+            else output.ToString().ShouldBe(wire);
         }
         else
         {
-            var read = Assert.IsType<Payload>(result);
-            Assert.Equal(17, read.Value);
-            Assert.Equal("é<&😀", read.Label);
-            if (route % 2 == 0) Assert.Equal(stream.Length, stream.Position);
-            else Assert.Equal(-1, text.Peek());
+            var read = result.ShouldBeOfType<Payload>();
+            read.Value.ShouldBe(17);
+            read.Label.ShouldBe("é<&😀");
+            if (route % 2 == 0) stream.Position.ShouldBe(stream.Length);
+            else text.Peek().ShouldBe(-1);
         }
-        Assert.True(options.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => options.WriteIndented = true);
-        Assert.True(stream.CanRead);
-        Assert.False(text.Closed);
-        Assert.False(output.Closed);
+        options.IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.WriteIndented = true);
+        stream.CanRead.ShouldBeTrue();
+        text.Closed.ShouldBeFalse();
+        output.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Private_async_scalar_routes_use_real_awaited_reads_and_literal_values()
     {
         await Scalar("<?xml version='1.0'?><Int32>-17</Int32><!--tail-->", -17);
@@ -73,17 +72,15 @@ public sealed class P3PrivateSerializerRouteTests
         await Scalar<string>("<String xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", null);
     }
 
-    [Fact]
+    [Test]
     public async Task Private_async_lists_keep_scalar_nil_empty_and_single_use_contracts()
     {
         await List<int?>("<List><Item>1</Item><Item xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/><Item>-3</Item></List><!--tail-->", [1, null, -3]);
         await List("<List><Item>true</Item><Item>false</Item></List>", new[] { true, false });
         await List<string>("<List><Item>a&amp;b</Item><Item></Item><Item xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/></List>", ["a&b", "", null]);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Private_async_admission_rejects_unsupported_contract_before_transport(bool list)
     {
         var gates = new P3RefillGates();
@@ -92,17 +89,15 @@ public sealed class P3PrivateSerializerRouteTests
         // DTD-enabled options remain synchronously rejected before any transport read.
         var options = new XmlSerializerOptions { AllowDtd = true };
         if (list)
-            Assert.Throws<NotSupportedException>(() => S.DeserializeAsyncEnumerable<Payload>(input, options));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.DeserializeAsyncEnumerable<Payload>(input, options));
         else
-            await Assert.ThrowsAsync<NotSupportedException>(() => S.DeserializeAsync<Payload>(input, options).AsTask());
-        Assert.True(options.IsReadOnly);
-        Assert.Equal(0, gates.Reads);
-        Assert.False(input.Closed);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => S.DeserializeAsync<Payload>(input, options).AsTask());
+        options.IsReadOnly.ShouldBeTrue();
+        gates.Reads.ShouldBe(0);
+        input.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Private_async_cancellation_settles_pending_refill_without_closing_input(bool list)
     {
         var gates = new P3RefillGates();
@@ -115,18 +110,18 @@ public sealed class P3PrivateSerializerRouteTests
         var release = await gates.Next();
         try
         {
-            Assert.Equal(cancellation.Token, gates.LastToken);
+            gates.LastToken.ShouldBe(cancellation.Token);
             cancellation.Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.Equal(1, gates.Active);
-            Assert.False(input.Closed);
+            pending.IsCompleted.ShouldBeFalse();
+            gates.Active.ShouldBe(1);
+            input.Closed.ShouldBeFalse();
         }
         finally { release.TrySetResult(); }
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(P3RefillGates.Limit));
+        await Should.ThrowAsync<OperationCanceledException>(() => pending.WaitAsync(P3RefillGates.Limit));
         if (iterator is not null) await iterator.DisposeAsync();
-        Assert.Equal(0, gates.Active);
-        Assert.True(options.IsReadOnly);
-        Assert.False(input.Closed);
+        gates.Active.ShouldBe(0);
+        options.IsReadOnly.ShouldBeTrue();
+        input.Closed.ShouldBeFalse();
     }
 
     private static async Task Scalar<T>(string xml, T? expected)
@@ -136,11 +131,11 @@ public sealed class P3PrivateSerializerRouteTests
         var options = new XmlSerializerOptions();
         var operation = S.DeserializeAsync<T>(input, options).AsTask();
         await gates.Drive(operation);
-        Assert.Equal(expected, await operation);
-        Assert.True(gates.Eof);
-        Assert.Equal(0, gates.Active);
-        Assert.True(options.IsReadOnly);
-        Assert.False(input.Closed);
+        (await operation).ShouldBe(expected);
+        gates.Eof.ShouldBeTrue();
+        gates.Active.ShouldBe(0);
+        options.IsReadOnly.ShouldBeTrue();
+        input.Closed.ShouldBeFalse();
     }
 
     private static async Task List<T>(string xml, T?[] expected)
@@ -149,9 +144,9 @@ public sealed class P3PrivateSerializerRouteTests
         using var input = new P3AwaitedStream(xml, gates);
         var options = new XmlSerializerOptions();
         var source = S.DeserializeAsyncEnumerable<T>(input, options);
-        Assert.Equal(0, gates.Reads); // Cold until the first pull.
+        gates.Reads.ShouldBe(0); // Cold until the first pull.
         var iterator = source.GetAsyncEnumerator();
-        Assert.Throws<InvalidOperationException>(() => source.GetAsyncEnumerator());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => source.GetAsyncEnumerator());
         var values = new List<T?>();
         async Task ReadAll()
         {
@@ -159,11 +154,11 @@ public sealed class P3PrivateSerializerRouteTests
                 while (await iterator.MoveNextAsync()) values.Add(iterator.Current);
         }
         await gates.Drive(ReadAll());
-        Assert.Equal(expected, values);
-        Assert.True(gates.Eof);
-        Assert.Equal(0, gates.Active);
-        Assert.True(options.IsReadOnly);
-        Assert.False(input.Closed);
+        values.ShouldBe(expected);
+        gates.Eof.ShouldBeTrue();
+        gates.Active.ShouldBe(0);
+        options.IsReadOnly.ShouldBeTrue();
+        input.Closed.ShouldBeFalse();
     }
 
     [XmlRoot("route")]

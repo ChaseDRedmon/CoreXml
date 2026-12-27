@@ -1,6 +1,5 @@
-using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -9,15 +8,15 @@ internal static class OwnedReaderFailureAssertions
 {
     internal static void AssertParserFailure(XmlProcessingException error, ParserErrorCode code, string rawMessage)
     {
-        var cause = Assert.IsType<ParserFailure>(error.InnerException);
-        Assert.Equal(code, cause.Code); Assert.Equal(rawMessage, cause.RawMessage);
-        Assert.Contains(rawMessage, error.Message);
+        var cause = error.InnerException.ShouldBeOfType<ParserFailure>();
+        cause.Code.ShouldBe(code); cause.RawMessage.ShouldBe(rawMessage);
+        error.Message.ShouldContain(rawMessage,Shouldly.Case.Sensitive);
     }
 
     internal static void AssertOwnedFailure(XmlProcessingException error, ParserErrorCode code)
     {
-        var cause = Assert.IsType<ParserFailure>(error.InnerException);
-        Assert.Equal(code, cause.Code);
+        var cause = error.InnerException.ShouldBeOfType<ParserFailure>();
+        cause.Code.ShouldBe(code);
         string expected = code switch
         {
             ParserErrorCode.DocumentLimit => "XML document character limit exceeded.",
@@ -28,7 +27,7 @@ internal static class OwnedReaderFailureAssertions
             ParserErrorCode.UnsupportedEncoding => "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.",
             _ => throw new ArgumentOutOfRangeException(nameof(code))
         };
-        Assert.Equal(expected, cause.RawMessage);
-        Assert.Equal(new XmlProcessingException(expected, null, cause.LineNumber, cause.LinePosition).Message, error.Message);
+        cause.RawMessage.ShouldBe(expected);
+        error.Message.ShouldBe(new XmlProcessingException(expected, null, cause.LineNumber, cause.LinePosition).Message);
     }
 }

@@ -20,7 +20,7 @@ public sealed class KmlReader : IDisposable
     private readonly KmlOptions _options;
     private readonly Utf8XmlReaderOptions _readerOptions;
     private readonly Utf8XmlNamespaceResolver _namespaces;
-    private readonly List<PendingAttr> _pendingAttrs = new(8);
+    private readonly List<PendingAttr> _pendingAttrs = [with(8)];
 
     private Utf8XmlReaderState _state;
     private bool _disposed;
@@ -95,7 +95,7 @@ public sealed class KmlReader : IDisposable
     {
         ArgumentNullException.ThrowIfNull(xml);
         if (xml.Length == 0)
-            return Read(ReadOnlySpan<byte>.Empty, options);
+            return Read([], options);
 
         KmlOptions effective = options ?? KmlOptions.Default;
         effective.Validate();
@@ -139,7 +139,7 @@ public sealed class KmlReader : IDisposable
     public KmlDocument ReadDocument()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var parser = new KmlDocumentParser(ReadOnlySpan<byte>.Empty, _streamBuffer, _options, _readerOptions, _namespaces, _pendingAttrs, _state, _featureCount, _coordinateCount);
+        var parser = new KmlDocumentParser([], _streamBuffer, _options, _readerOptions, _namespaces, _pendingAttrs, _state, _featureCount, _coordinateCount);
         try
         {
             return parser.ReadDocument();
@@ -888,7 +888,7 @@ public sealed class KmlReader : IDisposable
 
             int c1 = tuple.IndexOf(',');
             if (c1 < 0)
-                throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid KML coordinate tuple '{tuple.ToString()}'.");
+                throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid KML coordinate tuple '{tuple}'.");
             ReadOnlySpan<char> rest = tuple[(c1 + 1)..];
             int c2 = rest.IndexOf(',');
             ReadOnlySpan<char> lonSpan = tuple[..c1];
@@ -900,7 +900,7 @@ public sealed class KmlReader : IDisposable
             {
                 ReadOnlySpan<char> altSpan = rest[(c2 + 1)..];
                 if (altSpan.IndexOf(',') >= 0)
-                    throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Too many components in KML coordinate '{tuple.ToString()}'.");
+                    throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Too many components in KML coordinate '{tuple}'.");
                 alt = ParseFiniteCoord(altSpan, "altitude");
             }
 
@@ -955,7 +955,7 @@ public sealed class KmlReader : IDisposable
     private static double ParseFiniteCoord(ReadOnlySpan<char> text, string component)
     {
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || !double.IsFinite(value))
-            throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid finite KML {component} '{text.ToString()}'.");
+            throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid finite KML {component} '{text}'.");
         return value;
     }
 

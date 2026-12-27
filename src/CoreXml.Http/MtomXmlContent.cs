@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
-using CoreXml;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;

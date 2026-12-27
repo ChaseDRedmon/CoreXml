@@ -3,21 +3,22 @@
 
 using System.Net;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
+// CoreWCF's ServiceMetadataBehavior/WSDL exporter is not safe when multiple parameterized cases export concurrently.
+[NonParallelizable]
 public sealed class SoapBoundaryTests
 {
     private static readonly XNamespace App = SoapBoundaryHost.Namespace;
     private static readonly XNamespace Xsd = "http://www.w3.org/2001/XMLSchema";
     private static readonly XName Nil = XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance");
-
-    [Theory]
-    [InlineData(11, false)]
-    [InlineData(11, true)]
-    [InlineData(12, false)]
-    [InlineData(12, true)]
+    [TestCase(11,false)]
+    [TestCase(11,true)]
+    [TestCase(12,false)]
+    [TestCase(12,true)]
     public async Task Metadata_nulls_body_order_and_typed_faults_over_http(int soap, bool adapter)
     {
         var host = new SoapBoundaryHost(soap, adapter);
@@ -33,18 +34,18 @@ public sealed class SoapBoundaryTests
                 int before = host.Service.Calls;
                 using var response = await client.SendAsync(request);
                 string raw = await response.Content.ReadAsStringAsync();
-                Assert.True(response.StatusCode == status, $"Expected {status}, got {response.StatusCode} for {await request.Content.ReadAsStringAsync()}. Reply {raw}");
-                Assert.Equal(before + calls, host.Service.Calls);
+                (response.StatusCode == status).ShouldBeTrue($"Expected {status}, got {response.StatusCode} for {await request.Content.ReadAsStringAsync()}. Reply {raw}");
+                host.Service.Calls.ShouldBe(before + calls);
                 var root = XElement.Parse(raw);
-                Assert.Equal(env + "Envelope", root.Name);
+                root.Name.ShouldBe(env + "Envelope");
                 return root;
             }
         }
 
         XElement Body(XElement document, XName expected)
         {
-            var part = Assert.Single(document.Element(env + "Body").Elements());
-            Assert.Equal(expected, part.Name);
+            var part = document.Element(env + "Body").Elements().ShouldHaveSingleItem();
+            part.Name.ShouldBe(expected);
             return part;
         }
 
@@ -52,34 +53,34 @@ public sealed class SoapBoundaryTests
         // would miss differences between CoreWCF's exporter and the active formatter.
         string rawWsdl = await client.GetStringAsync("/boundary?singleWsdl");
         var wsdl = XElement.Parse(rawWsdl);
-        Assert.Equal(XName.Get("definitions", "http://schemas.xmlsoap.org/wsdl/"), wsdl.Name);
+        wsdl.Name.ShouldBe(XName.Get("definitions", "http://schemas.xmlsoap.org/wsdl/"));
         var declarations = wsdl.Descendants(Xsd + "schema")
             .Where(s => string.Equals((string)s.Attribute("targetNamespace"), App.NamespaceName, StringComparison.Ordinal)).Elements(Xsd + "element");
         void Schema(string wrapper, string part, bool nillable)
         {
-            var root = Assert.Single(declarations, e => string.Equals((string)e.Attribute("name"), wrapper, StringComparison.Ordinal));
-            var field = Assert.Single(root.Descendants(Xsd + "element"), e => string.Equals((string)e.Attribute("name"), part, StringComparison.Ordinal));
-            Assert.Equal(nillable, (bool?)field.Attribute("nillable") ?? false);
-            if (!nillable) Assert.Equal("0", (string)field.Attribute("minOccurs"));
+            var root = declarations.Where(e => string.Equals((string)e.Attribute("name"), wrapper, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            var field = root.Descendants(Xsd + "element").Where(e => string.Equals((string)e.Attribute("name"), part, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            ((bool?)field.Attribute("nillable") ?? false).ShouldBe(nillable);
+            if (!nillable) ((string)field.Attribute("minOccurs")).ShouldBe("0");
         }
         Schema("Echo", "text", false);
         Schema("Echo", "count", true);
         Schema("EchoResponse", "EchoResult", false);
         Schema("Number", "value", true);
         Schema("NumberResponse", "NumberResult", true);
-        Assert.DoesNotContain("AdapterCode", rawWsdl, StringComparison.Ordinal);
-        Assert.Contains("XmlCode", rawWsdl, StringComparison.Ordinal);
+        rawWsdl.ShouldNotContain("AdapterCode",Case.Sensitive);
+        rawWsdl.ShouldContain("XmlCode",Case.Sensitive);
 
         static void CheckNull(XElement parent, XName name, bool emitted)
         {
             if (!emitted)
             {
-                Assert.Empty(parent.Elements(name));
+                parent.Elements(name).ShouldBeEmpty();
                 return;
             }
-            var part = Assert.Single(parent.Elements(name));
-            Assert.True((bool)part.Attribute(Nil));
-            Assert.Empty(part.Nodes());
+            var part = parent.Elements(name).ShouldHaveSingleItem();
+            ((bool)part.Attribute(Nil)).ShouldBeTrue();
+            part.Nodes().ShouldBeEmpty();
         }
 
         // The dispatch formatter also implements IClientMessageFormatter. Send its
@@ -99,7 +100,7 @@ public sealed class SoapBoundaryTests
         var header = host.Serialize("Header", new BoundaryHeader { Id = 7 });
         CheckNull(XElement.Parse(header).Element(env + "Header") ?? new XElement("absent"), App + "Ticket", adapter);
         reply = await Send(host.Post("Header", header), HttpStatusCode.OK);
-        Assert.Equal(7, (int)Body(reply, App + "Packet").Element(App + "Id"));
+        ((int)Body(reply, App + "Packet").Element(App + "Id")).ShouldBe(7);
         CheckNull(reply.Element(env + "Header") ?? new XElement("absent"), App + "Ticket", adapter);
 
         foreach (var (parts, result, invalid) in new[]
@@ -117,11 +118,11 @@ public sealed class SoapBoundaryTests
             {
                 var fault = Body(reply, env + "Fault");
                 var code = soap == 11 ? fault.Element("faultcode") : fault.Element(env + "Code").Element(env + "Value");
-                Assert.Equal(env + (soap == 11 ? "Client" : "Sender"), Resolve(code));
+                Resolve(code).ShouldBe(env + (soap == 11 ? "Client" : "Sender"));
             }
             else
             {
-                Assert.Equal(result, (string)Body(reply, App + "EchoResponse").Element(App + "EchoResult"));
+                ((string)Body(reply, App + "EchoResponse").Element(App + "EchoResult")).ShouldBe(result);
             }
         }
 
@@ -134,11 +135,11 @@ public sealed class SoapBoundaryTests
             host.Formatter(op);
             reply = await Send(host.Request(op, ""), HttpStatusCode.InternalServerError);
             var fault = Body(reply, env + "Fault");
-            var issue = Assert.Single(fault.Element(soap == 11 ? "detail" : env + "Detail").Elements());
-            Assert.Equal(App + detail, issue.Name);
-            var member = Assert.Single(issue.Elements());
-            Assert.Equal(App + name, member.Name);
-            Assert.Equal(value, (int)member);
+            var issue = fault.Element(soap == 11 ? "detail" : env + "Detail").Elements().ShouldHaveSingleItem();
+            issue.Name.ShouldBe(App + detail);
+            var member = issue.Elements().ShouldHaveSingleItem();
+            member.Name.ShouldBe(App + name);
+            ((int)member).ShouldBe(value);
         }
         await app.StopAsync();
     }

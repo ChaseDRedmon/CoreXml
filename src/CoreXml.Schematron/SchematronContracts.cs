@@ -116,7 +116,7 @@ public sealed class SchematronFinding
 
     /// <inheritdoc/>
     public override string ToString() =>
-        string.Create(CultureInfo.InvariantCulture, $"[{Severity} {Kind}] {Location} ({AssertionId ?? PatternId ?? "rule"}): {Message}");
+        $"[{Severity} {Kind}] {Location} ({AssertionId ?? PatternId ?? "rule"}): {Message}";
 }
 
 /// <summary>Validation report produced by evaluating a <see cref="SchematronSchema"/> against an XML document.</summary>
@@ -208,7 +208,7 @@ public interface ISchematronIncludeResolver
 /// <summary>In-memory dictionary-backed <see cref="ISchematronIncludeResolver"/> with zero filesystem or network I/O.</summary>
 public sealed class DictionarySchematronIncludeResolver : ISchematronIncludeResolver
 {
-    private readonly Dictionary<string, ReadOnlyMemory<byte>> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ReadOnlyMemory<byte>> _entries = [with(StringComparer.Ordinal)];
 
     /// <summary>Registers an included Schematron fragment as UTF-8 bytes.</summary>
     public DictionarySchematronIncludeResolver Add(string href, ReadOnlyMemory<byte> utf8Xml)

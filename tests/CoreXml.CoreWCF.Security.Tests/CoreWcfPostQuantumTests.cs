@@ -3,9 +3,9 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -13,7 +13,7 @@ public sealed class CoreWcfPostQuantumTests
 {
     private static readonly DateTimeOffset BaseTime = new(2026, 8, 15, 12, 0, 0, TimeSpan.Zero);
 
-    [Fact]
+    [Test]
     public async Task Soap12_Signed_And_SignThenEncrypt_And_Swa_Cnsa20_RoundTrip()
     {
         if (!MLDsa.IsSupported || !MLKem.IsSupported)
@@ -46,7 +46,7 @@ public sealed class CoreWcfPostQuantumTests
             TimeProvider = clock,
         }))
         {
-            Assert.Equal("urn:example:pq", valSigned.Context.VerifiedAction);
+            valSigned.Context.VerifiedAction.ShouldBe("urn:example:pq");
         }
 
         // SignThenEncrypt
@@ -57,7 +57,7 @@ public sealed class CoreWcfPostQuantumTests
             EncryptionRecipient = XmlEncryptionRecipient.FromMlKem(recipientKem, "pq-rec"),
             TimeProvider = clock,
         });
-        Assert.DoesNotContain("pq-secret", Encoding.UTF8.GetString(encMsg), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(encMsg).ShouldNotContain("pq-secret",Case.Sensitive);
 
         using (ValidatedSoapEnvelope valEnc = await WsSecuritySoapProtector.ValidateAsync(encMsg, new WsSecuritySoapValidationOptions
         {
@@ -67,8 +67,8 @@ public sealed class CoreWcfPostQuantumTests
             TimeProvider = clock,
         }))
         {
-            Assert.True(valEnc.Context.WasEncrypted);
-            Assert.Equal("urn:example:pq", valEnc.Context.VerifiedAction);
+            valEnc.Context.WasEncrypted.ShouldBeTrue();
+            valEnc.Context.VerifiedAction.ShouldBe("urn:example:pq");
         }
 
         // SwA content-only SignThenEncrypt
@@ -98,8 +98,8 @@ public sealed class CoreWcfPostQuantumTests
                 KeyMaterialResolver = StaticKeyMaterialResolver.FromMlKem(recipientKem, "pq-rec"),
                 TimeProvider = clock,
             });
-        Assert.Single(valSwa.Attachments);
-        Assert.Equal(attachmentPayload, valSwa.Attachments[0].ToArray());
+        valSwa.Attachments.ShouldHaveSingleItem();
+        valSwa.Attachments[0].ToArray().ShouldBe(attachmentPayload);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

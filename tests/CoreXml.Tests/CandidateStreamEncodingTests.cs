@@ -1,8 +1,9 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -29,58 +30,50 @@ public sealed class CandidateStreamEncodingTests
         foreach (string name in new[] { "utf8", "windows-1252", "shift_jis" })
             yield return [$"<?xml version='1.0' encoding='{name}'?><r/>", "UnsupportedEncoding", 7];
     }
-
-    [Theory]
-    [MemberData(nameof(ValidCases))]
+    [TestCaseSource(nameof(ValidCases))]
     public void Declared_fixed_allowlist_decodes_across_byte_and_character_chunks(string name, string document, int buffer, int chunk)
     {
         byte[] bytes = Encode(name, document, preamble: false);
         using var stream = new ChunkStream(bytes, chunk);
-        using var reader = new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
-        Assert.Equal($"XmlDeclaration|xml|version='1.0' encoding='{name}'\nElement|r|\nText||ascii\nEndElement|r|", Trace(reader));
-        Assert.True(stream.CanRead);
+        using var reader = new Utf16ConformanceXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
+        Trace(reader).ShouldBe($"XmlDeclaration|xml|version='1.0' encoding='{name}'\nElement|r|\nText||ascii\nEndElement|r|");
+        stream.CanRead.ShouldBeTrue();
     }
-
-    [Theory]
-    [MemberData(nameof(InvalidCases))]
+    [TestCaseSource(nameof(InvalidCases))]
     public void Missing_declaration_or_non_allowlisted_name_fails_closed(string document, string code, int buffer)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
-        using var reader = new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
-        ParserFailure error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-        Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
+        using var reader = new Utf16ConformanceXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
+        ParserFailure error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
+        error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
     }
-
-    [Theory]
-    [InlineData("latin1")]
-    [InlineData("ascii")]
+    [TestCase("latin1")]
+    [TestCase("ascii")]
     public void Previously_unsupported_alias_empty_document_is_accepted(string name)
     {
         string document = $"<?xml version='1.0' encoding='{name}'?><r/>";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
-        using var reader = new StandardXmlReader(stream, bufferSize: 7, historicalExperimentalSemantics: true);
-        Assert.Equal($"XmlDeclaration|xml|version='1.0' encoding='{name}'\nElement|r|", Trace(reader));
-        Assert.True(reader.EOF);
+        using var reader = new Utf16ConformanceXmlReader(stream, bufferSize: 7, historicalExperimentalSemantics: true);
+        Trace(reader).ShouldBe($"XmlDeclaration|xml|version='1.0' encoding='{name}'\nElement|r|");
+        reader.EOF.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("utf-8", "utf-8")]
-    [InlineData("utf-16le", "utf-16le")]
-    [InlineData("utf-16be", "utf-16be")]
-    [InlineData("utf-32le", "utf-32le")]
-    [InlineData("utf-32be", "utf-32be")]
-    [InlineData("iso-8859-1", "iso-8859-1")]
-    [InlineData("us-ascii", "us-ascii")]
+    [TestCase("utf-8","utf-8")]
+    [TestCase("utf-16le","utf-16le")]
+    [TestCase("utf-16be","utf-16be")]
+    [TestCase("utf-32le","utf-32le")]
+    [TestCase("utf-32be","utf-32be")]
+    [TestCase("iso-8859-1","iso-8859-1")]
+    [TestCase("us-ascii","us-ascii")]
     public void Canonical_supported_encodings_match_native_ascii_event_trace(string name, string declarationName)
     {
         string document = $"<?xml version='1.0' encoding='{declarationName}'?><r a='v'>text</r>";
         byte[] bytes = Encode(name, document, preamble: false);
-        using var candidate = new StandardXmlReader(new MemoryStream(bytes), bufferSize: 2, historicalExperimentalSemantics: true);
+        using var candidate = new Utf16ConformanceXmlReader(new MemoryStream(bytes), bufferSize: 2, historicalExperimentalSemantics: true);
         using var native = XmlReader.Create(new MemoryStream(bytes), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-        Assert.Equal(Trace(native), Trace(candidate));
+        Trace(candidate).ShouldBe(Trace(native));
     }
 
-    [Fact]
+    [Test]
     public void Latin1_payload_immediately_after_declaration_is_not_decoded_as_utf8()
     {
         string declaration = "<?xml version='1.0' encoding='iso-8859-1'?>";
@@ -94,21 +87,19 @@ public sealed class CandidateStreamEncodingTests
             bytes.Write(Encoding.ASCII.GetBytes("</r>"));
             bytes.Position = 0;
             using var source = new ChunkStream(bytes.ToArray(), chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.Equal("é", ReadText(reader));
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            ReadText(reader).ShouldBe("é");
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1")]
-    [InlineData("iso_8859-1")]
-    [InlineData("latin1")]
-    [InlineData("l1")]
-    [InlineData("ibm819")]
-    [InlineData("cp819")]
-    [InlineData("csisolatin1")]
-    [InlineData("us-ascii")]
-    [InlineData("ascii")]
+    [TestCase("iso-8859-1")]
+    [TestCase("iso_8859-1")]
+    [TestCase("latin1")]
+    [TestCase("l1")]
+    [TestCase("ibm819")]
+    [TestCase("cp819")]
+    [TestCase("csisolatin1")]
+    [TestCase("us-ascii")]
+    [TestCase("ascii")]
     public void Alias_selection_is_case_insensitive_and_ASCII_remains_strict(string name)
     {
         foreach (string alias in new[] { name, name.ToUpperInvariant() })
@@ -117,34 +108,34 @@ public sealed class CandidateStreamEncodingTests
             byte[] prefix = Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{alias}'?><r>");
             byte[] bytes = [.. prefix, 0x80, .. Encoding.ASCII.GetBytes("</r>")];
             using var source = new ChunkStream(bytes, 1);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             if (name is "ascii" or "us-ascii")
             {
-                var error = Assert.Throws<ParserFailure>(() => Trace(reader));
-                Assert.Equal(ParserErrorCode.InvalidEncoding, error.Code);
-                Assert.IsType<DecoderFallbackException>(error.InnerException);
-                Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
+                var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Trace(reader));
+                error.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
+                error.InnerException.ShouldBeOfType<DecoderFallbackException>();
+                reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Read().ShouldBeFalse();
             }
             else
             {
-                Assert.Equal("\u0080", ReadText(reader));
+                ReadText(reader).ShouldBe("\u0080");
                 while (reader.Read()) { }
-                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Unknown_long_EncName_remains_unsupported_with_a_bounded_label()
     {
         string name = new('x', 80);
         using var source = new ChunkStream(Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{name}'?><r/>"), 1);
-        using var reader = new StandardXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
-        var error = Assert.Throws<ParserFailure>(() => Trace(reader));
-        Assert.Equal(ParserErrorCode.UnsupportedEncoding, error.Code);
-        Assert.Contains(new string('x', 64) + "...", error.Message);
-        Assert.DoesNotContain(name, error.Message);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        using var reader = new Utf16ConformanceXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Trace(reader));
+        error.Code.ShouldBe(ParserErrorCode.UnsupportedEncoding);
+        error.Message.ShouldContain(new string('x', 64) + "...",Shouldly.Case.Sensitive);
+        error.Message.ShouldNotContain(name,Shouldly.Case.Sensitive);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Read().ShouldBeFalse();
     }
 
     private static byte[] Encode(string name, string value, bool preamble)
@@ -169,7 +160,7 @@ public sealed class CandidateStreamEncodingTests
     private static string ReadText(CoreXmlReader reader)
     {
         while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) return reader.Value;
-        throw new Xunit.Sdk.XunitException("Expected text node.");
+        throw new ShouldAssertException("Expected text node.");
     }
 
     private static string Trace(CoreXmlReader reader)

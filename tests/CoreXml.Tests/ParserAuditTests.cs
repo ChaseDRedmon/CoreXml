@@ -4,7 +4,9 @@ using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using XmlParserAudit;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -14,21 +16,21 @@ public sealed class ParserAuditTests
         Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "../../..")),
         "packs", "Microsoft.NETCore.App.Ref", Auditor.ReferencePack.Version, "ref", "net10.0");
 
-    [Fact]
+    [Test]
     public void Source_verification_accepts_only_exact_hash_and_bounded_size()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("source");
         var pin = new SourcePin("test.cs", Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
         Auditor.Verify(pin, bytes);
         bytes[0] ^= 1;
-        Assert.Throws<InvalidDataException>(() => Auditor.Verify(pin, bytes));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Auditor.Verify(pin, bytes));
 
         byte[] large = new byte[1024 * 1024 + 1];
         var oversized = new SourcePin("large.cs", Convert.ToHexString(SHA256.HashData(large)));
-        Assert.Throws<InvalidDataException>(() => Auditor.Verify(oversized, large));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Auditor.Verify(oversized, large));
     }
 
-    [Fact]
+    [Test]
     public void Controlled_compile_retains_hidden_and_error_diagnostics_without_duplicates()
     {
         var compilation = CSharpCompilation.Create("DiagnosticsProbe",
@@ -37,62 +39,60 @@ public sealed class ParserAuditTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var output = new MemoryStream();
         var emit = compilation.Emit(output);
-        Assert.False(emit.Success);
+        emit.Success.ShouldBeFalse();
         var descriptions = Auditor.Describe(compilation.GetDiagnostics().Concat(emit.Diagnostics));
-        Assert.Equal("Hidden", Assert.Single(descriptions, d => string.Equals(d.Id, "CS8019", StringComparison.Ordinal)).Severity);
-        Assert.Equal("Error", Assert.Single(descriptions, d => string.Equals(d.Id, "CS0246", StringComparison.Ordinal)).Severity);
-        Assert.Equal(descriptions.Length, descriptions.Distinct().Count());
+        descriptions.Where(d => string.Equals(d.Id, "CS8019", StringComparison.Ordinal)).ShouldHaveSingleItem().Severity.ShouldBe("Hidden");
+        descriptions.Where(d => string.Equals(d.Id, "CS0246", StringComparison.Ordinal)).ShouldHaveSingleItem().Severity.ShouldBe("Error");
+        descriptions.Distinct().Count().ShouldBe(descriptions.Length);
     }
 
-    [Fact]
+    [Test]
     public void Reference_inventory_accepts_genuine_facades_and_rejects_additions_and_substitution()
     {
         using var files = new ReferenceFiles(ReferenceDirectory);
-        Assert.Equal(167, Auditor.LoadReferences(files.References).Length);
+        Auditor.LoadReferences(files.References).Length.ShouldBe(167);
 
         File.Copy(typeof(ParserAuditTests).Assembly.Location, files.Extra);
-        Assert.Throws<InvalidDataException>(() => Auditor.LoadReferences(files.References));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Auditor.LoadReferences(files.References));
         File.Delete(files.Extra);
 
         string changed = Path.Combine(files.References, "System.Xml.ReaderWriter.dll");
         File.WriteAllText(changed, "not the pinned reference assembly");
-        Assert.Throws<InvalidDataException>(() => Auditor.LoadReferences(files.References));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Auditor.LoadReferences(files.References));
 
         File.Copy(Path.Combine(ReferenceDirectory, "System.Xml.ReaderWriter.dll"), changed, overwrite: true);
-        Assert.Equal(167, Auditor.LoadReferences(files.References).Length);
+        Auditor.LoadReferences(files.References).Length.ShouldBe(167);
         File.WriteAllText(files.Manifest, "<FileList/>");
-        Assert.Contains("manifest hash", Assert.Throws<InvalidDataException>(() => Auditor.LoadReferences(files.References)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Auditor.LoadReferences(files.References)).Message.ShouldContain("manifest hash",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Runtime_assemblies_are_not_accepted_as_public_reference_pack()
     {
-        Assert.Throws<InvalidDataException>(() => Auditor.LoadReferences(RuntimeEnvironment.GetRuntimeDirectory()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Auditor.LoadReferences(RuntimeEnvironment.GetRuntimeDirectory()));
     }
-
-    [Theory]
-    [InlineData("r", true)]
-    [InlineData("bad name", false)]
+    [TestCase("r",true)]
+    [TestCase("bad name",false)]
     public void Boundary_probe_reports_each_independent_native_and_metadata_check(string name, bool success)
     {
         var result = Auditor.ProbeName(name);
-        Assert.Equal(name, result.Name);
+        result.Name.ShouldBe(name);
         foreach (var probe in new[] { result.Reader, result.Writer, result.VerifyNCName, result.RootMetadata, result.MemberMetadata })
         {
-            Assert.Equal(success, probe.Success);
-            Assert.Equal(success, probe.ErrorType is null);
-            Assert.Equal(success, probe.Message is null);
+            probe.Success.ShouldBe(success);
+            (probe.ErrorType is null).ShouldBe(success);
+            (probe.Message is null).ShouldBe(success);
         }
     }
 
-    [Fact]
+    [Test]
     public void Report_boundary_does_not_confuse_sibling_with_child()
     {
         string root = Path.Combine(Path.GetTempPath(), "parser-input");
-        Assert.True(Auditor.IsWithin(root, Path.Combine(root, "report.json")));
-        Assert.True(Auditor.IsWithin(root, root));
-        Assert.False(Auditor.IsWithin(root, root + "-sibling"));
-        Assert.False(Auditor.IsWithin(root, Path.Combine(root, "..", "report.json")));
+        Auditor.IsWithin(root, Path.Combine(root, "report.json")).ShouldBeTrue();
+        Auditor.IsWithin(root, root).ShouldBeTrue();
+        Auditor.IsWithin(root, root + "-sibling").ShouldBeFalse();
+        Auditor.IsWithin(root, Path.Combine(root, "..", "report.json")).ShouldBeFalse();
     }
 
     private sealed class ReferenceFiles : IDisposable

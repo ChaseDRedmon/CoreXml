@@ -117,10 +117,9 @@ public sealed class XmlZipXmlPartReader : IDisposable
 
             while (true)
             {
-                int written;
                 try
                 {
-                    if (Utf8XmlReader.TryUnescapeUtf8(raw, _tokenType, _options.Version, dest, out written))
+                    if (Utf8XmlReader.TryUnescapeUtf8(raw, _tokenType, _options.Version, dest, out int written))
                         return System.Text.Encoding.UTF8.GetString(dest[..written]);
                 }
                 catch (FormatException ex)

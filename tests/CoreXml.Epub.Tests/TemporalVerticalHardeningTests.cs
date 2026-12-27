@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text;
-using CoreXml.Epub;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Epub.Tests;
 
@@ -82,47 +82,41 @@ public sealed class TemporalVerticalHardeningTests
           <body><seq id="s1" epub:textref="ch1.xhtml"><par id="p1"><text src="ch1.xhtml#p1"/><audio src="audio/ch1.mp3" {audioAttrs}/></par></seq></body>
         </smil>
         """;
-
-    [Theory]
-    [InlineData("<meta property=\"dcterms:modified\">2026-01-01T00:00:00.1Z</meta>", "EPUB_OPF_INVALID_MODIFIED")]
-    [InlineData("<meta property=\"dcterms:modified\">2026-01-01T00:00:00+00:00</meta>", "EPUB_OPF_INVALID_MODIFIED")]
-    [InlineData("<meta property=\"dcterms:modified\">2025-02-29T00:00:00Z</meta>", "EPUB_OPF_INVALID_MODIFIED")]
-    [InlineData("<meta property=\"dcterms:modified\" refines=\"\">2025-02-29T00:00:00Z</meta>", "EPUB_OPF_INVALID_MODIFIED")]
-    [InlineData("<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta><meta property=\"dcterms:modified\">2026-01-02T00:00:00Z</meta>", "EPUB_OPF_DUPLICATE_MODIFIED")]
-    [InlineData("<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta><meta property=\"dcterms:modified\" refines=\"\">2026-01-02T00:00:00Z</meta>", "EPUB_OPF_DUPLICATE_MODIFIED")]
+    [TestCase("<meta property=\"dcterms:modified\">2026-01-01T00:00:00.1Z</meta>","EPUB_OPF_INVALID_MODIFIED")]
+    [TestCase("<meta property=\"dcterms:modified\">2026-01-01T00:00:00+00:00</meta>","EPUB_OPF_INVALID_MODIFIED")]
+    [TestCase("<meta property=\"dcterms:modified\">2025-02-29T00:00:00Z</meta>","EPUB_OPF_INVALID_MODIFIED")]
+    [TestCase("<meta property=\"dcterms:modified\" refines=\"\">2025-02-29T00:00:00Z</meta>","EPUB_OPF_INVALID_MODIFIED")]
+    [TestCase("<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta><meta property=\"dcterms:modified\">2026-01-02T00:00:00Z</meta>","EPUB_OPF_DUPLICATE_MODIFIED")]
+    [TestCase("<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta><meta property=\"dcterms:modified\" refines=\"\">2026-01-02T00:00:00Z</meta>","EPUB_OPF_DUPLICATE_MODIFIED")]
     public void Validator_RejectsInvalidOrDuplicateDctermsModified(string metaXml, string expectedCode)
     {
         using MemoryStream ms = BuildEpub(BuildOpf(metaXml), BuildSmil("clipBegin=\"0s\" clipEnd=\"1s\""));
         using EpubPackage pkg = EpubPackage.Open(ms);
         EpubValidationResult res = EpubValidator.Validate(pkg);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, expectedCode, StringComparison.Ordinal) && d.Severity == EpubSeverity.Error);
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.Code, expectedCode, StringComparison.Ordinal) && d.Severity == EpubSeverity.Error).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("clipBegin=\"1s\" clipEnd=\"1s\"")]
-    [InlineData("clipBegin=\"2s\" clipEnd=\"1500ms\"")]
-    [InlineData("clipBegin=\"-1s\" clipEnd=\"2s\"")]
-    [InlineData("clipBegin=\"0:60:00\" clipEnd=\"1:01:00\"")]
-    [InlineData("clipBegin=\"01:00.5\" clipEnd=\"01:00.50\"")]
+    [TestCase("clipBegin=\"1s\" clipEnd=\"1s\"")]
+    [TestCase("clipBegin=\"2s\" clipEnd=\"1500ms\"")]
+    [TestCase("clipBegin=\"-1s\" clipEnd=\"2s\"")]
+    [TestCase("clipBegin=\"0:60:00\" clipEnd=\"1:01:00\"")]
+    [TestCase("clipBegin=\"01:00.5\" clipEnd=\"01:00.50\"")]
     public void Validator_RejectsInvalidOrNonIncreasingSmilClipTimes(string audioAttrs)
     {
         using MemoryStream ms = BuildEpub(BuildOpf("<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>"), BuildSmil(audioAttrs));
         using EpubPackage pkg = EpubPackage.Open(ms);
         EpubValidationResult res = EpubValidator.Validate(pkg);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "EPUB_SMIL_INVALID_CLIP_TIME", StringComparison.Ordinal) && d.Severity == EpubSeverity.Error);
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_SMIL_INVALID_CLIP_TIME", StringComparison.Ordinal) && d.Severity == EpubSeverity.Error).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("clipBegin=\"0:00:00.5\" clipEnd=\"00:01.0\"")]
-    [InlineData("clipBegin=\"500ms\" clipEnd=\"0.02min\"")]
-    [InlineData("clipBegin=\"0.5s\" clipEnd=\"0.001h\"")]
+    [TestCase("clipBegin=\"0:00:00.5\" clipEnd=\"00:01.0\"")]
+    [TestCase("clipBegin=\"500ms\" clipEnd=\"0.02min\"")]
+    [TestCase("clipBegin=\"0.5s\" clipEnd=\"0.001h\"")]
     public void Validator_AcceptsValidIncreasingSmilClipTimes(string audioAttrs)
     {
         using MemoryStream ms = BuildEpub(BuildOpf("<meta property=\"dcterms:modified\">2026-01-01T00:00:00Z</meta>"), BuildSmil(audioAttrs));
         using EpubPackage pkg = EpubPackage.Open(ms);
         EpubValidationResult res = EpubValidator.Validate(pkg);
-        Assert.True(res.IsValid, string.Join("; ", res.Diagnostics));
+        res.IsValid.ShouldBeTrue(string.Join("; ", res.Diagnostics));
     }
 }

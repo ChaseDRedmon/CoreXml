@@ -1,9 +1,10 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -11,14 +12,12 @@ namespace CoreXml.Tests;
 public sealed class Utf8BomDeclarationTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
-
-    [Theory]
-    [InlineData("iso-8859-1")]
-    [InlineData("latin1")]
-    [InlineData("ISO_8859-1")]
-    [InlineData("us-ascii")]
-    [InlineData("utf-16")]
-    [InlineData("utf-16BE")]
+    [TestCase("iso-8859-1")]
+    [TestCase("latin1")]
+    [TestCase("ISO_8859-1")]
+    [TestCase("us-ascii")]
+    [TestCase("utf-16")]
+    [TestCase("utf-16BE")]
     public async Task Utf8_bom_rejects_incompatible_declaration_before_content(string encoding)
     {
         for (int route = 0; route < 4; route++)
@@ -28,47 +27,43 @@ public sealed class Utf8BomDeclarationTests
             // The same declaration failure must precede even deliberately invalid content.
             using var stream = new Input(Utf8(Declaration(encoding) + (malformed ? "<" : Body(route, "ok")), true), chunk, route >= 2);
             // Retire native binder/async diagnostic comparisons: all four routes now use the owned parser.
-            var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, stream));
+            var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, stream));
             OwnedReaderFailureAssertions.AssertParserFailure(error, ParserErrorCode.InvalidEncoding,
 string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 requires a matching byte-order mark."
                     : "XML encoding declaration contradicts the byte-order mark or signature.");
-            Assert.False(stream.Closed);
-            if (route >= 2) Assert.True(stream.AsyncReads > 0);
+            stream.Closed.ShouldBeFalse();
+            if (route >= 2) (stream.AsyncReads > 0).ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("UTF-8")]
-    [InlineData("utf-8")]
-    [InlineData("uTf-8")]
+    [TestCase(null)]
+    [TestCase("UTF-8")]
+    [TestCase("utf-8")]
+    [TestCase("uTf-8")]
     public async Task Utf8_bom_controls_preserve_non_ascii_content(string? encoding)
     {
         for (int route = 0; route < 4; route++)
         {
             using var stream = new Input(Utf8((encoding is null ? "" : Declaration(encoding)) + Body(route, "éΩ"), true), 1, route >= 2);
-            Assert.Equal("éΩ", await Read(route, stream));
-            Assert.False(stream.Closed);
+            (await Read(route, stream)).ShouldBe("éΩ");
+            stream.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void Public_reader_rejects_canonical_latin1_before_exposing_declaration()
     {
         // Valid ASCII content rules out a later decoding/content error as the cause.
         using var stream = new Input(Utf8(Declaration("iso-8859-1") + "<String>ok</String>", true), 1, false);
         using var reader = HistoricalNativeReaderFactory.CreateReader(stream, new XmlSerializerOptions());
-        var error = Assert.Throws<XmlException>(() => reader.Read());
-        Assert.Contains("UTF-8 byte order mark", error.Message, StringComparison.Ordinal);
-        Assert.Equal(new XmlException("The XML encoding declaration conflicts with the UTF-8 byte order mark.",
-            null, error.LineNumber, error.LinePosition).Message, error.Message);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(stream.Closed);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.Read());
+        error.Message.ShouldContain("UTF-8 byte order mark",Shouldly.Case.Sensitive);
+        error.Message.ShouldBe(new XmlException("The XML encoding declaration conflicts with the UTF-8 byte order mark.",
+            null, error.LineNumber, error.LinePosition).Message);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("latin1")]
-    [InlineData("ISO_8859-1")]
+    [TestCase("latin1")]
+    [TestCase("ISO_8859-1")]
     public async Task Supported_latin1_aliases_without_bom_preserve_content(string encoding)
     {
         for (int route = 0; route < 4; route++)
@@ -77,14 +72,12 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
             AssertHistoricalValue(route, bytes, "é");
             using var stream = new Input(bytes, 1, route >= 2);
             await AssertUnsupported(route, stream);
-            Assert.False(stream.Closed);
+            stream.Closed.ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("utf8")]
-    [InlineData("unicode-1-1-utf-8")]
-    [InlineData("x-stx-unknown-encoding")]
+    [TestCase("utf8")]
+    [TestCase("unicode-1-1-utf-8")]
+    [TestCase("x-stx-unknown-encoding")]
     public async Task Other_names_match_native_on_identical_bytes(string encoding)
     {
         for (int route = 0; route < 4; route++)
@@ -92,7 +85,7 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
         {
             byte[] bytes = Utf8(Declaration(encoding) + Body(route, "éΩ"), bom);
             string? nativeValue = null;
-            var nativeError = Xunit.Record.Exception(() =>
+            var nativeError = TestRecord.Exception(() =>
             {
                 using var nativeStream = new MemoryStream(bytes);
                 using var native = XmlReader.Create(nativeStream, new XmlReaderSettings { XmlResolver = null });
@@ -105,28 +98,28 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
             using (var historicalStream = new Input(bytes, 1, false))
             {
                 string? historicalValue = null;
-                var historicalError = Xunit.Record.Exception(() => { historicalValue = ReadHistorical(route, historicalStream); });
+                var historicalError = TestRecord.Exception(() => { historicalValue = ReadHistorical(route, historicalStream); });
                 if (nativeError is null)
                 {
-                    Assert.Equal("éΩ", nativeValue);
-                    Assert.Null(historicalError);
-                    Assert.Equal(nativeValue, historicalValue);
+                    nativeValue.ShouldBe("éΩ");
+                    historicalError.ShouldBeNull();
+                    historicalValue.ShouldBe(nativeValue);
                 }
                 else
                 {
-                    Assert.NotNull(historicalError);
-                    Assert.Equal(nativeError.GetType(), historicalError.GetType());
-                    Assert.Equal(nativeError.Message, historicalError.Message);
+                    historicalError.ShouldNotBeNull();
+                    historicalError.GetType().ShouldBe(nativeError.GetType());
+                    historicalError.Message.ShouldBe(nativeError.Message);
                 }
-                Assert.False(historicalStream.Closed);
+                historicalStream.Closed.ShouldBeFalse();
             }
             using var stream = new Input(bytes, 1, route >= 2);
             await AssertUnsupported(route, stream);
-            Assert.False(stream.Closed);
+            stream.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task No_bom_latin1_and_utf16_bom_remain_encoding_aware()
     {
         for (int route = 0; route < 4; route++)
@@ -137,12 +130,12 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
             AssertHistoricalValue(route, bytes, "é");
             using var stream = new Input(bytes, 1, route >= 2);
             if (encoding.Equals(Encoding.Latin1)) await AssertUnsupported(route, stream);
-            else Assert.Equal("é", await Read(route, stream));
-            Assert.False(stream.Closed);
+            else (await Read(route, stream)).ShouldBe("é");
+            stream.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Current_stream_position_is_the_logical_start()
     {
         for (int route = 0; route < 4; route++)
@@ -156,26 +149,26 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
                 historicalStream.Position = 4;
                 if (incompatible)
                 {
-                    var historicalError = Assert.Throws<XmlException>(() => ReadHistorical(route, historicalStream));
-                    Assert.Contains("UTF-8 byte order mark", historicalError.Message, StringComparison.Ordinal);
-                    Assert.Equal(new XmlException("The XML encoding declaration conflicts with the UTF-8 byte order mark.",
-                        null, historicalError.LineNumber, historicalError.LinePosition).Message, historicalError.Message);
+                    var historicalError = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => ReadHistorical(route, historicalStream));
+                    historicalError.Message.ShouldContain("UTF-8 byte order mark",Shouldly.Case.Sensitive);
+                    historicalError.Message.ShouldBe(new XmlException("The XML encoding declaration conflicts with the UTF-8 byte order mark.",
+                        null, historicalError.LineNumber, historicalError.LinePosition).Message);
                 }
-                else Assert.Equal("é", ReadHistorical(route, historicalStream));
-                Assert.True(historicalStream.CanRead);
+                else ReadHistorical(route, historicalStream).ShouldBe("é");
+                historicalStream.CanRead.ShouldBeTrue();
             }
             if (incompatible)
             {
-                var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, stream));
+                var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, stream));
                 OwnedReaderFailureAssertions.AssertParserFailure(error, ParserErrorCode.InvalidEncoding,
                     "XML encoding declaration contradicts the byte-order mark or signature.");
             }
-            else Assert.Equal("é", await Read(route, stream));
-            Assert.True(stream.CanRead);
+            else (await Read(route, stream)).ShouldBe("é");
+            stream.CanRead.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Interior_bom_is_content_not_an_encoding_signal()
     {
         for (int route = 0; route < 4; route++)
@@ -186,11 +179,11 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
             AssertHistoricalValue(route, bytes, "ï»¿");
             using var stream = new Input(bytes, 1, route >= 2);
             await AssertUnsupported(route, stream);
-            Assert.False(stream.Closed);
+            stream.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void TextReader_has_no_observable_byte_order_mark_or_original_encoding()
     {
         string xml = Declaration("iso-8859-1") + "<String>éΩ</String>";
@@ -198,44 +191,40 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
         using (var reader = new XmlSerializerOptions().CreateReader(text))
         {
             reader.MoveToContent();
-            Assert.Equal("éΩ", reader.ReadElementContentAsString());
-            Assert.False(reader.Read());
+            reader.ReadElementContentAsString().ShouldBe("éΩ");
+            reader.Read().ShouldBeFalse();
         }
-        Assert.Equal(-1, text.Peek()); // Reader disposal must not close borrowed decoded input.
-        Assert.Equal("éΩ", XmlSerializer.Deserialize<string>(xml));
+        text.Peek().ShouldBe(-1); // Reader disposal must not close borrowed decoded input.
+        XmlSerializer.Deserialize<string>(xml).ShouldBe("éΩ");
     }
-
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
+    [TestCase(2)]
+    [TestCase(3)]
     public async Task Prefix_reads_propagate_transport_fault_and_cancellation_without_closing(int route)
     {
         var fault = new IOException("BOM prefix read failed");
         using (var stream = new Input(Utf8(Declaration("utf-8") + Body(route, "ok"), true), 1, true) { FaultAt = 2, Fault = fault })
         {
-            Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Read(route, stream)));
-            Assert.False(stream.Closed);
-            Assert.True(stream.AsyncReads > 0);
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Read(route, stream))).ShouldBeSameAs(fault);
+            stream.Closed.ShouldBeFalse();
+            (stream.AsyncReads > 0).ShouldBeTrue();
         }
         using var cts = new CancellationTokenSource();
         using var canceled = new Input(Utf8(Declaration("utf-8") + Body(route, "ok"), true), 1, true)
         { FaultAt = 2, Cancel = cts };
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Read(route, canceled, cts.Token));
-        Assert.True(canceled.LastToken.IsCancellationRequested);
-        Assert.False(canceled.Closed);
-        Assert.True(canceled.AsyncReads > 0);
+        await Should.ThrowAsync<OperationCanceledException>(() => Read(route, canceled, cts.Token));
+        canceled.LastToken.IsCancellationRequested.ShouldBeTrue();
+        canceled.Closed.ShouldBeFalse();
+        (canceled.AsyncReads > 0).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
+    [TestCase(2)]
+    [TestCase(3)]
     public async Task Prefix_reads_reject_negative_transport_count_without_closing(int route)
     {
         using var stream = new Input(Utf8(Declaration("utf-8") + Body(route, "ok"), true), 1, true)
         { FaultAt = 2, InvalidCount = true };
-        await Assert.ThrowsAsync<IOException>(() => Read(route, stream));
-        Assert.False(stream.Closed);
-        Assert.True(stream.AsyncReads > 0);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Read(route, stream));
+        stream.Closed.ShouldBeFalse();
+        (stream.AsyncReads > 0).ShouldBeTrue();
     }
 
     private static string Declaration(string encoding) => $"<?xml version='1.0' encoding='{encoding}'?>";
@@ -246,39 +235,39 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
     {
         // Each old decoding positive gets identical bytes on fresh synchronous borrowed input.
         using var stream = new Input(bytes, 1, false);
-        Assert.Equal(expected, ReadHistorical(route, stream));
-        Assert.False(stream.Closed);
+        ReadHistorical(route, stream).ShouldBe(expected);
+        stream.Closed.ShouldBeFalse();
     }
 
     private static string ReadHistorical(int route, Stream stream)
     {
         using var reader = HistoricalNativeReaderFactory.CreateReader(stream, new XmlSerializerOptions());
-        Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-        Assert.Equal(route == 3 ? "List" : "String", reader.LocalName);
-        Assert.Equal(string.Empty, reader.NamespaceURI);
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+        reader.LocalName.ShouldBe(route == 3 ? "List" : "String");
+        reader.NamespaceURI.ShouldBe(string.Empty);
         if (route == 3)
         {
             reader.ReadStartElement("List");
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("Item", reader.LocalName);
-            Assert.Equal(string.Empty, reader.NamespaceURI);
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.LocalName.ShouldBe("Item");
+            reader.NamespaceURI.ShouldBe(string.Empty);
         }
         string value = reader.ReadElementContentAsString();
         if (route == 3)
         {
-            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-            Assert.Equal("List", reader.LocalName);
-            Assert.Equal(string.Empty, reader.NamespaceURI);
+            reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+            reader.LocalName.ShouldBe("List");
+            reader.NamespaceURI.ShouldBe(string.Empty);
             reader.ReadEndElement();
         }
-        Assert.False(reader.Read());
-        Assert.True(reader.EOF);
+        reader.Read().ShouldBeFalse();
+        reader.EOF.ShouldBeTrue();
         return value;
     }
 
     private static async Task AssertUnsupported(int route, Stream stream)
     {
-        var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, stream));
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(route, stream));
         OwnedReaderFailureAssertions.AssertOwnedFailure(error, ParserErrorCode.UnsupportedEncoding);
     }
 
@@ -296,7 +285,7 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
                 {
                     reader.MoveToContent();
                     string value = reader.ReadElementContentAsString();
-                    Assert.False(reader.Read());
+                    reader.Read().ShouldBeFalse();
                     return value;
                 }
             case 1: return XmlSerializer.Deserialize<string>(stream, options);
@@ -304,9 +293,9 @@ string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 re
             default:
                 await using (var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(stream, options, token).GetAsyncEnumerator(CancellationToken.None))
                 {
-                    Assert.True(await iterator.MoveNextAsync());
+                    (await iterator.MoveNextAsync()).ShouldBeTrue();
                     string? value = iterator.Current;
-                    Assert.False(await iterator.MoveNextAsync());
+                    (await iterator.MoveNextAsync()).ShouldBeFalse();
                     return value;
                 }
         }

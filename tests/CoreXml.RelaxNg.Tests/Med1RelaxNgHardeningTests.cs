@@ -1,9 +1,9 @@
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.RelaxNg.Tests;
 
@@ -15,7 +15,7 @@ public sealed class Med1RelaxNgHardeningTests
 
     // ---- #1304: RelaxNgCompactParser strict UTF-8 regression tests ----
 
-    [Fact]
+    [Test]
     public void RelaxNgCompactParser_MalformedUtf8Bytes_ThrowsRelaxNgExceptionCompactSyntaxError()
     {
         byte[][] malformed =
@@ -27,53 +27,53 @@ public sealed class Med1RelaxNgHardeningTests
 
         foreach (byte[] payload in malformed)
         {
-            RelaxNgException compactEx = Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileCompact(payload));
-            Assert.Equal(RelaxNgErrorCode.CompactSyntaxError, compactEx.ErrorCode);
+            RelaxNgException compactEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileCompact(payload));
+            compactEx.ErrorCode.ShouldBe(RelaxNgErrorCode.CompactSyntaxError);
 
-            RelaxNgException autoEx = Assert.Throws<RelaxNgException>(() => RelaxNgSchema.Compile(payload, RelaxNgSyntax.Auto));
-            Assert.Equal(RelaxNgErrorCode.CompactSyntaxError, autoEx.ErrorCode);
+            RelaxNgException autoEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.Compile(payload, RelaxNgSyntax.Auto));
+            autoEx.ErrorCode.ShouldBe(RelaxNgErrorCode.CompactSyntaxError);
         }
     }
 
     // ---- #1305: Leading U+FEFF rejected across string entry points ----
 
-    [Fact]
+    [Test]
     public void RelaxNgAndNvdl_StringEntryPoints_RejectLeadingUfeff()
     {
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.Compile("\uFEFF" + ValidRng));
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileXml("\uFEFF" + ValidRng));
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileCompact("\uFEFF" + ValidRnc));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.Compile("\uFEFF" + ValidRng));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileXml("\uFEFF" + ValidRng));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileCompact("\uFEFF" + ValidRnc));
 
         var resolver = new DictionaryRelaxNgResourceResolver();
-        Assert.Throws<RelaxNgException>(() => resolver.Add("bom.rng", "\uFEFF" + ValidRng));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => resolver.Add("bom.rng", "\uFEFF" + ValidRng));
 
-        Assert.Throws<RelaxNgException>(() => NvdlSchema.Compile("\uFEFF" + ValidNvdl));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => NvdlSchema.Compile("\uFEFF" + ValidNvdl));
 
         RelaxNgSchema rng = RelaxNgSchema.CompileXml(ValidRng);
         RelaxNgValidationResult rngRes = rng.Validate("\uFEFF<r>ok</r>");
-        Assert.False(rngRes.IsValid);
-        Assert.Contains(rngRes.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError);
+        rngRes.IsValid.ShouldBeFalse();
+        rngRes.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError).ShouldBeTrue();
 
         NvdlSchema nvdl = NvdlSchema.Compile(ValidNvdl);
         NvdlValidationResult nvdlRes = nvdl.Validate("\uFEFF<r>ok</r>");
-        Assert.False(nvdlRes.IsValid);
-        Assert.Contains(nvdlRes.Diagnostics, d => string.Equals(d.Code, "xml-well-formed", StringComparison.Ordinal));
+        nvdlRes.IsValid.ShouldBeFalse();
+        nvdlRes.Diagnostics.Any(d => string.Equals(d.Code, "xml-well-formed", StringComparison.Ordinal)).ShouldBeTrue();
 
         // UTF-8 BOM byte spans remain valid.
         byte[] bomBytes = [0xEF, 0xBB, 0xBF, .. "<r>ok</r>"u8];
-        Assert.True(rng.Validate(bomBytes).IsValid);
-        Assert.True(nvdl.Validate(bomBytes).IsValid);
+        rng.Validate(bomBytes).IsValid.ShouldBeTrue();
+        nvdl.Validate(bomBytes).IsValid.ShouldBeTrue();
     }
 
     // ---- #1307: Reject <?xml version="1.1"?> under XmlVersion.Xml10 ----
 
-    [Fact]
+    [Test]
     public async Task RelaxNgAndNvdl_RejectXml11DeclarationUnderXml10()
     {
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileXml("<?xml version=\"1.1\"?>" + ValidRng));
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileXml(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?>" + ValidRng)));
-        Assert.Throws<RelaxNgException>(() => NvdlSchema.Compile("<?xml version=\"1.1\"?>" + ValidNvdl));
-        Assert.Throws<RelaxNgException>(() => NvdlSchema.Compile(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?>" + ValidNvdl)));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileXml("<?xml version=\"1.1\"?>" + ValidRng));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileXml(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?>" + ValidRng)));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => NvdlSchema.Compile("<?xml version=\"1.1\"?>" + ValidNvdl));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => NvdlSchema.Compile(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?>" + ValidNvdl)));
 
         RelaxNgSchema rng = RelaxNgSchema.CompileXml(ValidRng);
         NvdlSchema nvdl = NvdlSchema.Compile(ValidNvdl);
@@ -111,21 +111,21 @@ public sealed class Med1RelaxNgHardeningTests
         // Normal XML 1.0 streams/pipes still validate cleanly after prefix peeking.
         byte[] validUtf8 = "<r>ok</r>"u8.ToArray();
         using (var trickleOk = new OneByteReadStream(validUtf8))
-            Assert.True(rng.Validate(trickleOk).IsValid);
+            rng.Validate(trickleOk).IsValid.ShouldBeTrue();
         using (var trickleOkAsync = new OneByteReadStream(validUtf8))
-            Assert.True((await rng.ValidateAsync(trickleOkAsync)).IsValid);
+            (await rng.ValidateAsync(trickleOkAsync)).IsValid.ShouldBeTrue();
 
         var okPipe = new Pipe();
         await okPipe.Writer.WriteAsync(validUtf8);
         await okPipe.Writer.CompleteAsync();
-        Assert.True((await rng.ValidateAsync(okPipe.Reader)).IsValid);
+        (await rng.ValidateAsync(okPipe.Reader)).IsValid.ShouldBeTrue();
         await okPipe.Reader.CompleteAsync();
 
-        Assert.False(nvdl.Validate(xml11Doc).IsValid);
-        Assert.False(nvdl.Validate(xml11Utf8).IsValid);
+        nvdl.Validate(xml11Doc).IsValid.ShouldBeFalse();
+        nvdl.Validate(xml11Utf8).IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task NvdlStreamingOverloads_RejectXml11DeclarationWithXmlVersionCode()
     {
         NvdlSchema nvdl = NvdlSchema.Compile(ValidNvdl);
@@ -167,7 +167,7 @@ public sealed class Med1RelaxNgHardeningTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task RelaxNgStreamingOverloads_LongWhitespaceInXml11Declaration_StillRejected()
     {
         RelaxNgSchema rng = RelaxNgSchema.CompileXml(ValidRng);
@@ -194,7 +194,7 @@ public sealed class Med1RelaxNgHardeningTests
         AssertInvalidRng(rng.Validate(ref reader));
     }
 
-    [Fact]
+    [Test]
     public void RelaxNgIncludeAndExternalRef_Xml11SubSchema_ThrowsRelaxNgExceptionXmlSyntaxError()
     {
         const string xml11SubGrammar = "<?xml version=\"1.1\"?><grammar xmlns='http://relaxng.org/ns/structure/1.0'><start><element name='r'><text/></element></start></grammar>";
@@ -207,44 +207,44 @@ public sealed class Med1RelaxNgHardeningTests
         var opts = new RelaxNgCompilationOptions { ResourceResolver = resolver };
 
         const string includeHost = "<grammar xmlns='http://relaxng.org/ns/structure/1.0'><include href='sub-grammar.rng'/></grammar>";
-        RelaxNgException incEx = Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileXml(includeHost, opts));
-        Assert.Equal(RelaxNgErrorCode.XmlSyntaxError, incEx.ErrorCode);
+        RelaxNgException incEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileXml(includeHost, opts));
+        incEx.ErrorCode.ShouldBe(RelaxNgErrorCode.XmlSyntaxError);
 
         const string extRefHost = "<externalRef xmlns='http://relaxng.org/ns/structure/1.0' href='sub-pattern.rng'/>";
-        RelaxNgException extEx = Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileXml(extRefHost, opts));
-        Assert.Equal(RelaxNgErrorCode.XmlSyntaxError, extEx.ErrorCode);
+        RelaxNgException extEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileXml(extRefHost, opts));
+        extEx.ErrorCode.ShouldBe(RelaxNgErrorCode.XmlSyntaxError);
 
         const string nvdlHost = "<rules xmlns='http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0'><namespace ns=''><validate schema='sub-pattern.rng'/></namespace></rules>";
-        RelaxNgException nvdlEx = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException nvdlEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             NvdlSchema.Compile(nvdlHost, new NvdlCompilationOptions { ResourceResolver = resolver }));
-        Assert.Equal(RelaxNgErrorCode.XmlSyntaxError, nvdlEx.ErrorCode);
+        nvdlEx.ErrorCode.ShouldBe(RelaxNgErrorCode.XmlSyntaxError);
     }
 
-    [Fact]
+    [Test]
     public void RelaxNgCompactParser_SingleUtf8BomAccepted_DoubleUtf8BomRejected()
     {
         byte[] singleBom = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(ValidRnc)];
         RelaxNgSchema ok = RelaxNgSchema.CompileCompact(singleBom);
-        Assert.True(ok.Validate("<r>ok</r>").IsValid);
+        ok.Validate("<r>ok</r>").IsValid.ShouldBeTrue();
 
         byte[] doubleBom = [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(ValidRnc)];
-        RelaxNgException compactEx = Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileCompact(doubleBom));
-        Assert.Equal(RelaxNgErrorCode.CompactSyntaxError, compactEx.ErrorCode);
+        RelaxNgException compactEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileCompact(doubleBom));
+        compactEx.ErrorCode.ShouldBe(RelaxNgErrorCode.CompactSyntaxError);
 
-        RelaxNgException autoEx = Assert.Throws<RelaxNgException>(() => RelaxNgSchema.Compile(doubleBom, RelaxNgSyntax.Auto));
-        Assert.Equal(RelaxNgErrorCode.CompactSyntaxError, autoEx.ErrorCode);
+        RelaxNgException autoEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.Compile(doubleBom, RelaxNgSyntax.Auto));
+        autoEx.ErrorCode.ShouldBe(RelaxNgErrorCode.CompactSyntaxError);
     }
 
     private static void AssertInvalidNvdlXmlVersion(NvdlValidationResult result)
     {
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "xml-version", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "xml-version", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
     private static void AssertInvalidRng(RelaxNgValidationResult result)
     {
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError);
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError).ShouldBeTrue();
     }
 
     private sealed class OneByteReadStream(byte[] data) : Stream

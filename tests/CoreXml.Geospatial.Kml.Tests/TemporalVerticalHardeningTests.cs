@@ -1,5 +1,6 @@
-using CoreXml.Geospatial.Kml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Kml.Tests;
 
@@ -18,31 +19,27 @@ public sealed class TemporalVerticalHardeningTests
           </Document>
         </kml>
         """;
-
-    [Theory]
-    [InlineData("<when/>")]
-    [InlineData("<when>2026</when>")]
-    [InlineData("<when>2026-05</when>")]
-    [InlineData("<when>2024-02-29</when>")]
-    [InlineData("<when>2026-05-01Z</when>")]
-    [InlineData("<when>2026-05-01T12:30:45.5+02:00</when>")]
-    [InlineData("<when>2026-05-01T24:00:00.000Z</when>")]
+    [TestCase("<when/>")]
+    [TestCase("<when>2026</when>")]
+    [TestCase("<when>2026-05</when>")]
+    [TestCase("<when>2024-02-29</when>")]
+    [TestCase("<when>2026-05-01Z</when>")]
+    [TestCase("<when>2026-05-01T12:30:45.5+02:00</when>")]
+    [TestCase("<when>2026-05-01T24:00:00.000Z</when>")]
     public void KmlReader_GxTrack_AcceptsValidDateTimeFormsAndEmptyWhen(string whenXml)
     {
         KmlDocument doc = KmlReader.Read(BuildTrackKml(whenXml));
-        Assert.Single(Assert.IsType<KmlContainer>(doc.Feature).Features);
+        doc.Feature.ShouldBeOfType<KmlContainer>().Features.ShouldHaveSingleItem();
     }
-
-    [Theory]
-    [InlineData("<when>0000</when>")]
-    [InlineData("<when>2026-13</when>")]
-    [InlineData("<when>2025-02-29</when>")]
-    [InlineData("<when>2026-05-01T24:00:01Z</when>")]
-    [InlineData("<when>2026-05-01T12:00:00z</when>")]
-    [InlineData("<when>not-a-date</when>")]
+    [TestCase("<when>0000</when>")]
+    [TestCase("<when>2026-13</when>")]
+    [TestCase("<when>2025-02-29</when>")]
+    [TestCase("<when>2026-05-01T24:00:01Z</when>")]
+    [TestCase("<when>2026-05-01T12:00:00z</when>")]
+    [TestCase("<when>not-a-date</when>")]
     public void KmlReader_GxTrack_RejectsInvalidWhenValues(string whenXml)
     {
-        KmlException ex = Assert.Throws<KmlException>(() => KmlReader.Read(BuildTrackKml(whenXml)));
-        Assert.Equal(KmlFailureKind.InvalidStructure, ex.FailureKind);
+        KmlException ex = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(BuildTrackKml(whenXml)));
+        ex.FailureKind.ShouldBe(KmlFailureKind.InvalidStructure);
     }
 }

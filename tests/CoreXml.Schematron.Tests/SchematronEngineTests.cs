@@ -1,13 +1,14 @@
 using CoreXml.Dom;
-using CoreXml.Schematron;
 using CoreXml.XPath;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schematron.Tests;
 
 public sealed class SchematronEngineTests
 {
-    [Fact]
+    [Test]
     public void Ccda_R21_Conformance_With_Current_Let_Diagnostics_And_ValueOf()
     {
         const string ccdaSch = """
@@ -49,8 +50,8 @@ public sealed class SchematronEngineTests
             """;
 
         SchematronSchema schema = SchematronSchema.Compile(ccdaSch);
-        Assert.Equal("Synthetic C-CDA R2.1 Continuity of Care Document Rules", schema.Title);
-        Assert.Equal(2, schema.PatternCount);
+        schema.Title.ShouldBe("Synthetic C-CDA R2.1 Continuity of Care Document Rules");
+        schema.PatternCount.ShouldBe(2);
 
         const string validCcda = """
             <ClinicalDocument xmlns="urn:hl7-org:v3">
@@ -74,11 +75,11 @@ public sealed class SchematronEngineTests
             """;
 
         SchematronReport validReport = schema.Validate(validCcda);
-        Assert.True(validReport.IsValid);
-        Assert.Single(validReport.Findings); // INFO-CCD-1 report only
-        Assert.Equal(SchematronFindingKind.SuccessfulReport, validReport.Findings[0].Kind);
-        Assert.Equal(SchematronSeverity.Information, validReport.Findings[0].Severity);
-        Assert.Contains("Found 1 structured sections.", validReport.Findings[0].Message, StringComparison.Ordinal);
+        validReport.IsValid.ShouldBeTrue();
+        validReport.Findings.ShouldHaveSingleItem(); // INFO-CCD-1 report only
+        validReport.Findings[0].Kind.ShouldBe(SchematronFindingKind.SuccessfulReport);
+        validReport.Findings[0].Severity.ShouldBe(SchematronSeverity.Information);
+        validReport.Findings[0].Message.ShouldContain("Found 1 structured sections.",Shouldly.Case.Sensitive);
 
         // Break templateId and LOINC code -> 2 errors with rendered <value-of>, <name>, and <diagnostic>
         string invalidCcda = validCcda
@@ -86,16 +87,16 @@ public sealed class SchematronEngineTests
             .Replace("48765-2", "00000-0", StringComparison.Ordinal);
 
         SchematronReport invalidReport = schema.Validate(invalidCcda);
-        Assert.False(invalidReport.IsValid);
+        invalidReport.IsValid.ShouldBeFalse();
         SchematronFinding[] errors = invalidReport.Findings.Where(static f => f.Severity == SchematronSeverity.Error).ToArray();
-        Assert.Equal(2, errors.Length);
-        Assert.Equal("CONF-CCD-1", errors[0].AssertionId);
-        Assert.Contains("Missing template root 2.16.840.1.113883.10.20.22.1.2", errors[0].Message, StringComparison.Ordinal);
-        Assert.Equal("CONF-ALLERGY-1", errors[1].AssertionId);
-        Assert.Contains("found 00000-0", errors[1].Message, StringComparison.Ordinal);
+        errors.Length.ShouldBe(2);
+        errors[0].AssertionId.ShouldBe("CONF-CCD-1");
+        errors[0].Message.ShouldContain("Missing template root 2.16.840.1.113883.10.20.22.1.2",Shouldly.Case.Sensitive);
+        errors[1].AssertionId.ShouldBe("CONF-ALLERGY-1");
+        errors[1].Message.ShouldContain("found 00000-0",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void AbstractPatterns_AbstractRules_Phases_And_RuleFiringPrecedence_Work_Correctly()
     {
         const string fhirSch = """
@@ -149,8 +150,8 @@ public sealed class SchematronEngineTests
             """;
 
         SchematronSchema schema = SchematronSchema.Compile(fhirSch);
-        Assert.Equal("core", schema.DefaultPhase);
-        Assert.Equal(["core", "strict"], schema.Phases);
+        schema.DefaultPhase.ShouldBe("core");
+        schema.Phases.ShouldBe(["core", "strict"]);
 
         const string fhirXml = """
             <Patient xmlns="http://hl7.org/fhir">
@@ -165,19 +166,19 @@ public sealed class SchematronEngineTests
 
         // Default phase "core": minLen=2, official name matches r-official so r-fallback MUST NOT fire!
         SchematronReport coreReport = schema.Validate(fhirXml);
-        Assert.True(coreReport.IsValid);
-        Assert.Empty(coreReport.Findings);
+        coreReport.IsValid.ShouldBeTrue();
+        coreReport.Findings.ShouldBeEmpty();
 
         // Explicit phase "strict": minLen=4 fails P1, and p-strict-only requires birthDate!
         SchematronReport strictReport = schema.Validate(fhirXml, new SchematronValidationOptions { Phase = "strict" });
-        Assert.False(strictReport.IsValid);
-        Assert.Equal("strict", strictReport.Phase);
-        Assert.Equal(2, strictReport.Findings.Count);
-        Assert.Contains("target 'f:Patient/f:id'", strictReport.Findings[0].Message, StringComparison.Ordinal);
-        Assert.Equal("strict-1", strictReport.Findings[1].AssertionId);
+        strictReport.IsValid.ShouldBeFalse();
+        strictReport.Phase.ShouldBe("strict");
+        strictReport.Findings.Count.ShouldBe(2);
+        strictReport.Findings[0].Message.ShouldContain("target 'f:Patient/f:id'",Shouldly.Case.Sensitive);
+        strictReport.Findings[1].AssertionId.ShouldBe("strict-1");
     }
 
-    [Fact]
+    [Test]
     public void Security_FailClosed_Include_QueryBinding_Cycles_And_Budgets()
     {
         // 1. Unsupported XPath 2 / XSLT 2 queryBinding fails closed
@@ -186,8 +187,8 @@ public sealed class SchematronEngineTests
               <pattern><rule context="/"><assert test="true()">ok</assert></rule></pattern>
             </schema>
             """;
-        SchematronException qbEx = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(xslt2Sch));
-        Assert.Equal("CXML_SCH_UNSUPPORTED_QUERY_BINDING", qbEx.FailureCode);
+        SchematronException qbEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(xslt2Sch));
+        qbEx.FailureCode.ShouldBe("CXML_SCH_UNSUPPORTED_QUERY_BINDING");
 
         // 2. <include> fails closed by default (zero filesystem/network I/O)
         const string includeSch = """
@@ -195,8 +196,8 @@ public sealed class SchematronEngineTests
               <include href="rules.sch"/>
             </schema>
             """;
-        SchematronException incEx = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(includeSch));
-        Assert.Equal("CXML_SCH_INCLUDE_DISABLED", incEx.FailureCode);
+        SchematronException incEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(includeSch));
+        incEx.FailureCode.ShouldBe("CXML_SCH_INCLUDE_DISABLED");
 
         // 3. Explicit DictionarySchematronIncludeResolver works cleanly
         var resolver = new DictionarySchematronIncludeResolver()
@@ -206,8 +207,8 @@ public sealed class SchematronEngineTests
                 </pattern>
                 """);
         SchematronSchema included = SchematronSchema.Compile(includeSch, new SchematronCompilationOptions { IncludeResolver = resolver });
-        Assert.True(included.Validate("<Root ok=\"1\"/>").IsValid);
-        Assert.False(included.Validate("<Root ok=\"0\"/>").IsValid);
+        included.Validate("<Root ok=\"1\"/>").IsValid.ShouldBeTrue();
+        included.Validate("<Root ok=\"0\"/>").IsValid.ShouldBeFalse();
 
         // 4. Abstract rule cycle fails closed at compile time
         const string cycleSch = """
@@ -219,8 +220,8 @@ public sealed class SchematronEngineTests
               </pattern>
             </schema>
             """;
-        SchematronException cycEx = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(cycleSch));
-        Assert.Equal("CXML_SCH_ABSTRACT_RULE_CYCLE", cycEx.FailureCode);
+        SchematronException cycEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(cycleSch));
+        cycEx.FailureCode.ShouldBe("CXML_SCH_ABSTRACT_RULE_CYCLE");
 
         // 5. Runtime budgets (MaxFindings + MaxXPathSteps + CancellationToken)
         const string multiFailSch = """
@@ -234,17 +235,17 @@ public sealed class SchematronEngineTests
             """;
         SchematronSchema multiSchema = SchematronSchema.Compile(multiFailSch);
         SchematronReport capped = multiSchema.Validate("<Root><Item/><Item/><Item/><Item/></Root>", new SchematronValidationOptions { MaxFindings = 2 });
-        Assert.False(capped.IsValid);
-        Assert.True(capped.Truncated);
-        Assert.Equal(2, capped.Findings.Count);
+        capped.IsValid.ShouldBeFalse();
+        capped.Truncated.ShouldBeTrue();
+        capped.Findings.Count.ShouldBe(2);
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
-        Assert.Throws<OperationCanceledException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<OperationCanceledException>(() =>
             multiSchema.Validate("<Root><Item/></Root>", new SchematronValidationOptions { CancellationToken = cts.Token }));
 
         // Tight XPath step budget throws XmlXPathException(LimitExceeded)
-        Assert.Throws<XmlXPathException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             multiSchema.Validate("<Root><Item/><Item/><Item/></Root>", new SchematronValidationOptions { MaxXPathSteps = 1 }));
 
         // 6. Exponential <extends> DAG DoS fails fast inside FlattenRule
@@ -260,9 +261,9 @@ public sealed class SchematronEngineTests
               </pattern>
             </schema>
             """;
-        SchematronException dagEx = Assert.Throws<SchematronException>(() =>
+        SchematronException dagEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() =>
             SchematronSchema.Compile(dagSch, new SchematronCompilationOptions { MaxAssertions = 32 }));
-        Assert.Equal("CXML_SCH_LIMIT_ASSERTIONS", dagEx.FailureCode);
+        dagEx.FailureCode.ShouldBe("CXML_SCH_LIMIT_ASSERTIONS");
 
         // 7. <include> inside <rule> fails closed when IncludeResolver is null, and MaxEvaluatedRules does not overshoot
         const string ruleIncludeSch = """
@@ -270,14 +271,14 @@ public sealed class SchematronEngineTests
               <pattern><rule context="/"><include href="a.sch"/></rule></pattern>
             </schema>
             """;
-        Assert.Equal("CXML_SCH_INCLUDE_DISABLED", Assert.Throws<SchematronException>(() => SchematronSchema.Compile(ruleIncludeSch)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(ruleIncludeSch)).FailureCode.ShouldBe("CXML_SCH_INCLUDE_DISABLED");
 
         SchematronReport ruleCapped = multiSchema.Validate("<Root><Item/><Item/><Item/></Root>", new SchematronValidationOptions { MaxEvaluatedRules = 2 });
-        Assert.True(ruleCapped.Truncated);
-        Assert.Equal(2, ruleCapped.RulesEvaluated);
+        ruleCapped.Truncated.ShouldBeTrue();
+        ruleCapped.RulesEvaluated.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Compiled_Schema_Is_ThreadSafe_Across_Concurrent_Validations()
     {
         const string sch = """
@@ -297,31 +298,31 @@ public sealed class SchematronEngineTests
             string xml = i % 2 == 0 ? "<Record val=\"10\"/>" : "<Record val=\"-5\"/>";
             using XmlDocument doc = XmlDocument.Parse(xml);
             SchematronReport report = compiled.Validate(doc);
-            Assert.Equal(i % 2 == 0, report.IsValid);
+            report.IsValid.ShouldBe(i % 2 == 0);
         });
     }
 
-    [Fact]
+    [Test]
     public void DictionarySchematronIncludeResolver_ReturnsNullForMissingHref_AndFailsClosedOnCompile()
     {
         var resolver = new DictionarySchematronIncludeResolver()
             .Add("present.sch", "<pattern xmlns=\"http://purl.oclc.org/dsdl/schematron\"/>");
 
         ReadOnlyMemory<byte>? missing = resolver.ResolveInclude("missing.sch");
-        Assert.False(missing.HasValue);
-        Assert.Null(missing);
+        missing.HasValue.ShouldBeFalse();
+        missing.ShouldBeNull();
 
         ReadOnlyMemory<byte>? present = resolver.ResolveInclude("present.sch");
-        Assert.True(present.HasValue);
-        Assert.True(present.Value.Length > 0);
+        present.HasValue.ShouldBeTrue();
+        (present.Value.Length > 0).ShouldBeTrue();
 
         const string includeMissingSch = """
             <schema xmlns="http://purl.oclc.org/dsdl/schematron">
               <include href="missing.sch"/>
             </schema>
             """;
-        SchematronException ex = Assert.Throws<SchematronException>(() =>
+        SchematronException ex = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() =>
             SchematronSchema.Compile(includeMissingSch, new SchematronCompilationOptions { IncludeResolver = resolver }));
-        Assert.Equal("CXML_SCH_INCLUDE_NOT_FOUND", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_SCH_INCLUDE_NOT_FOUND");
     }
 }

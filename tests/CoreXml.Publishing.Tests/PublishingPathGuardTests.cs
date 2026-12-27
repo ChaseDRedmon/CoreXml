@@ -1,30 +1,30 @@
 using System.Text;
 using CoreXml.Catalogs;
-using CoreXml.Publishing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Publishing.Tests;
 
 public sealed class PublishingPathGuardTests
 {
-    [Theory]
-    [InlineData("file://host/share", PublishingFailureKind.NetworkSchemeProhibited)]
-    [InlineData("file://host/share/topic.dita", PublishingFailureKind.NetworkSchemeProhibited)]
-    [InlineData("  file://host/share/topic.dita  ", PublishingFailureKind.NetworkSchemeProhibited)]
-    [InlineData("file://host/share/topic.dita#sec1", PublishingFailureKind.NetworkSchemeProhibited)]
-    [InlineData("file:///etc/passwd", PublishingFailureKind.NetworkSchemeProhibited)]
-    [InlineData("//host/share/topic.dita", PublishingFailureKind.NetworkSchemeProhibited)]
-    [InlineData("https://evil.example/topic.dita", PublishingFailureKind.NetworkSchemeProhibited)]
-    [InlineData(@"\\host\share\topic.dita", PublishingFailureKind.PathTraversal)]
-    [InlineData("/etc/passwd", PublishingFailureKind.PathTraversal)]
-    [InlineData("C:/Windows/win.ini", PublishingFailureKind.PathTraversal)]
-    [InlineData("../outside.dita", PublishingFailureKind.PathTraversal)]
+    [TestCase("file://host/share",PublishingFailureKind.NetworkSchemeProhibited)]
+    [TestCase("file://host/share/topic.dita",PublishingFailureKind.NetworkSchemeProhibited)]
+    [TestCase("  file://host/share/topic.dita  ",PublishingFailureKind.NetworkSchemeProhibited)]
+    [TestCase("file://host/share/topic.dita#sec1",PublishingFailureKind.NetworkSchemeProhibited)]
+    [TestCase("file:///etc/passwd",PublishingFailureKind.NetworkSchemeProhibited)]
+    [TestCase("//host/share/topic.dita",PublishingFailureKind.NetworkSchemeProhibited)]
+    [TestCase("https://evil.example/topic.dita",PublishingFailureKind.NetworkSchemeProhibited)]
+    [TestCase(@"\\host\share\topic.dita",PublishingFailureKind.PathTraversal)]
+    [TestCase("/etc/passwd",PublishingFailureKind.PathTraversal)]
+    [TestCase("C:/Windows/win.ini",PublishingFailureKind.PathTraversal)]
+    [TestCase("../outside.dita",PublishingFailureKind.PathTraversal)]
     public void DitaMapResolver_ClassifiesDisallowedReferencesConsistently(string disallowedRef, PublishingFailureKind expectedKind)
     {
         // Root map URI classification.
         var emptyResolver = new DitaMapResolver(static _ => null);
-        PublishingException rootEx = Assert.Throws<PublishingException>(() => emptyResolver.Resolve(disallowedRef));
-        Assert.Equal(expectedKind, rootEx.FailureKind);
+        PublishingException rootEx = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => emptyResolver.Resolve(disallowedRef));
+        rootEx.FailureKind.ShouldBe(expectedKind);
 
         // Nested topicref href classification.
         var content = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -38,19 +38,17 @@ public sealed class PublishingPathGuardTests
 
             return null;
         });
-        PublishingException hrefEx = Assert.Throws<PublishingException>(() => mapResolver.Resolve("main.ditamap"));
-        Assert.Equal(expectedKind, hrefEx.FailureKind);
+        PublishingException hrefEx = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => mapResolver.Resolve("main.ditamap"));
+        hrefEx.FailureKind.ShouldBe(expectedKind);
     }
-
-    [Theory]
-    [InlineData("file://host/share", "DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
-    [InlineData("file://host/share/ch1.xml", "DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
-    [InlineData("file:///etc/passwd", "DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
-    [InlineData("//host/share/ch1.xml", "DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
-    [InlineData("https://evil.example/ch1.xml", "DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
-    [InlineData(@"\\host\share\ch1.xml", "DOCBOOK_ASSEMBLY_PathTraversal")]
-    [InlineData("/etc/passwd", "DOCBOOK_ASSEMBLY_PathTraversal")]
-    [InlineData("../outside.xml", "DOCBOOK_ASSEMBLY_PathTraversal")]
+    [TestCase("file://host/share","DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
+    [TestCase("file://host/share/ch1.xml","DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
+    [TestCase("file:///etc/passwd","DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
+    [TestCase("//host/share/ch1.xml","DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
+    [TestCase("https://evil.example/ch1.xml","DOCBOOK_ASSEMBLY_NetworkSchemeProhibited")]
+    [TestCase(@"\\host\share\ch1.xml","DOCBOOK_ASSEMBLY_PathTraversal")]
+    [TestCase("/etc/passwd","DOCBOOK_ASSEMBLY_PathTraversal")]
+    [TestCase("../outside.xml","DOCBOOK_ASSEMBLY_PathTraversal")]
     public void DocBookAssemblyProcessor_ClassifiesDisallowedFilerefConsistently(string disallowedFileref, string expectedDiagnosticCode)
     {
         var includeResolver = new CatalogIncludeResolver(XmlCatalog.Parse("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"/>"), static _ => null);
@@ -66,7 +64,7 @@ public sealed class PublishingPathGuardTests
             """);
 
         DocBookProcessResult result = DocBookAssemblyProcessor.Process(assemblyXml, includeResolver);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, expectedDiagnosticCode, StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => string.Equals(d.Code, expectedDiagnosticCode, StringComparison.Ordinal)).ShouldBeTrue();
     }
 }

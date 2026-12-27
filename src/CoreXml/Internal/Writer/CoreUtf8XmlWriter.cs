@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.Internal.Writer;
 
@@ -64,6 +63,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     private string? _attribute;
     private long _stagedCharacters;
     private int _depth;
+    private int _minElementDepth;
     private long _uriWorkCharacters;
     private bool _startOpen, _busy, _closed, _failed, _completed;
     private CoreXmlWriteState _state = CoreXmlWriteState.Start;
@@ -75,7 +75,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
         bool nmTokenContent = false, bool nameContent = false, bool characterReferenceContent = false,
         bool predefinedEntityReferenceContent = false, bool splitCDataSections = false)
-        : this(sink, maxDepth, maxNameLength, maxAttributes, (long)maxDocumentBytes,
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes,
             namespaceAware, autoAttributePrefixes, documentOperations, scalarRawText,
             explicitNamespaceDeclarations, qualifiedNameContent, base64Content, binHexContent,
             nmTokenContent, nameContent, characterReferenceContent, predefinedEntityReferenceContent,
@@ -166,6 +166,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         _attribute = null;
         _stagedCharacters = 0;
         _depth = 0;
+        _minElementDepth = 0;
         _uriWorkCharacters = 0;
         _startOpen = false;
         _failed = false;
@@ -345,6 +346,12 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     }
 
     public override CoreXmlWriteState WriteState => _closed ? CoreXmlWriteState.Closed : _failed ? CoreXmlWriteState.Error : _state;
+    internal int Depth => _depth;
+    internal int MinElementDepth
+    {
+        get => _minElementDepth;
+        set => _minElementDepth = value;
+    }
     public override string XmlLang => !_closed && !_failed && _contextsActive && _contexts!.Count != 0
         ? _contexts[^1].Lang : string.Empty;
     public override CoreXmlSpace XmlSpace => !_closed && !_failed && _contextsActive && _contexts!.Count != 0
@@ -462,7 +469,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         NoAttribute();
         if (_settings is not null)
         {
-            if (prefix is null) prefix = ns is null ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
+            prefix ??= ns is null ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
             ns ??= LookupNamespaceCore(prefix) ?? string.Empty;
         }
         Name(prefix, localName, ns, false);
@@ -511,6 +518,8 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     private void EndCore(bool full)
     {
         NoAttribute();
+        if (_depth <= _minElementDepth)
+            ThrowHelper.ThrowInvalidOperationException("Converter cannot close an ancestor element.");
         SettleBase64();
         if (full) _writer.FullEndElement();
         else _writer.EndElement();
@@ -545,11 +554,9 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         NoAttribute();
         if (_settings is not null)
         {
-            if (prefix is null)
-                prefix = ns is null || (string.Equals(localName, "xmlns", StringComparison.Ordinal) && string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal))
+            prefix ??= ns is null || (string.Equals(localName, "xmlns", StringComparison.Ordinal) && string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal))
                     ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
-            if (ns is null)
-                ns = prefix.Length == 0
+            ns ??= prefix.Length == 0
                     ? string.Empty
                     : LookupNamespaceCore(prefix)
                         ?? throw new ArgumentException($"The prefix '{prefix}' is not defined.", nameof(prefix));
@@ -576,7 +583,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         }
         if (_asyncStage) Reserve(QNameLength(prefix, localName));
         string name = QName(prefix, localName);
-        var attrs = _attributes ??= new HashSet<string>(StringComparer.Ordinal);
+        var attrs = _attributes ??= [with(StringComparer.Ordinal)];
         if (attrs.Count == _maxAttributes || !attrs.Add(name))
             ThrowHelper.ThrowArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
         if (!_asyncStage) Reserve(name.Length);
@@ -650,8 +657,8 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             )
         {
             MaterializeContexts(_depth);
-            var context = _contexts![^1];
-            _contexts[^1] = (language ? value : context.Lang, space ? acceptedSpace : context.Space);
+            var (Lang, Space) = _contexts![^1];
+            _contexts[^1] = (language ? value : Lang, space ? acceptedSpace : Space);
         }
         ClearAttribute();
         _state = CoreXmlWriteState.Element;

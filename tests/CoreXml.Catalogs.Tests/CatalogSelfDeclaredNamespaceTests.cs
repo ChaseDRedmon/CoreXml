@@ -1,11 +1,12 @@
-using CoreXml.Catalogs;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Catalogs.Tests;
 
 public sealed class CatalogSelfDeclaredNamespaceTests
 {
-    [Fact]
+    [Test]
     public void Parse_RecognizesSelfDeclaredDefaultAndPrefixedChildNamespaces_AndIgnoresUndeclaredChildren()
     {
         const string xml = """
@@ -27,16 +28,16 @@ public sealed class CatalogSelfDeclaredNamespaceTests
 
         XmlCatalog catalog = XmlCatalog.Parse(xml, baseUri: "file:///catalogs/self-ns.xml");
 
-        Assert.True(catalog.TryResolveSystem("http://example.invalid/default-self.xsd", out string? defaultSelf));
-        Assert.Equal("file:///schemas/default-self.xsd", defaultSelf);
-        Assert.True(catalog.TryResolveSystem("http://example.invalid/prefixed-self.xsd", out string? prefixedSelf));
-        Assert.Equal("file:///schemas/prefixed-self.xsd", prefixedSelf);
-        Assert.True(catalog.TryResolvePublic("-//Example//SELF//EN", out string? pubSelf));
-        Assert.Equal("file:///schemas/self.dtd", pubSelf);
-        Assert.False(catalog.TryResolveSystem("http://example.invalid/undeclared.xsd", out _));
+        catalog.TryResolveSystem("http://example.invalid/default-self.xsd", out string? defaultSelf).ShouldBeTrue();
+        defaultSelf.ShouldBe("file:///schemas/default-self.xsd");
+        catalog.TryResolveSystem("http://example.invalid/prefixed-self.xsd", out string? prefixedSelf).ShouldBeTrue();
+        prefixedSelf.ShouldBe("file:///schemas/prefixed-self.xsd");
+        catalog.TryResolvePublic("-//Example//SELF//EN", out string? pubSelf).ShouldBeTrue();
+        pubSelf.ShouldBe("file:///schemas/self.dtd");
+        catalog.TryResolveSystem("http://example.invalid/undeclared.xsd", out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Parse_ChildWithXmlnsEmptyInsideDefaultNamespaceCatalog_IsIgnored()
     {
         const string xml = """
@@ -51,20 +52,18 @@ public sealed class CatalogSelfDeclaredNamespaceTests
 
         XmlCatalog catalog = XmlCatalog.Parse(xml, baseUri: "file:///catalogs/empty-ns.xml");
 
-        Assert.False(catalog.TryResolveSystem("http://example.invalid/should-ignore.xsd", out _));
-        Assert.True(catalog.TryResolveSystem("http://example.invalid/should-keep.xsd", out string? kept));
-        Assert.Equal("file:///schemas/kept.xsd", kept);
+        catalog.TryResolveSystem("http://example.invalid/should-ignore.xsd", out _).ShouldBeFalse();
+        catalog.TryResolveSystem("http://example.invalid/should-keep.xsd", out string? kept).ShouldBeTrue();
+        kept.ShouldBe("file:///schemas/kept.xsd");
     }
-
-    [Theory]
-    [InlineData("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\" ghost:attr=\"1\"/>")]
-    [InlineData("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system ghost:attr=\"1\" systemId=\"http://example.invalid/a.xsd\" uri=\"file:///schemas/a.xsd\"/></catalog>")]
-    [InlineData("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><ghost:system systemId=\"http://example.invalid/a.xsd\" uri=\"file:///schemas/a.xsd\"/></catalog>")]
+    [TestCase("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\" ghost:attr=\"1\"/>")]
+    [TestCase("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system ghost:attr=\"1\" systemId=\"http://example.invalid/a.xsd\" uri=\"file:///schemas/a.xsd\"/></catalog>")]
+    [TestCase("<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><ghost:system systemId=\"http://example.invalid/a.xsd\" uri=\"file:///schemas/a.xsd\"/></catalog>")]
     public void Parse_UnboundElementOrAttributePrefix_ThrowsSyntaxError(string xml)
     {
-        XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+        XmlCatalogException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             XmlCatalog.Parse(xml, baseUri: "file:///catalogs/unbound.xml"));
-        Assert.Equal(XmlCatalogFailureKind.SyntaxError, ex.FailureKind);
-        Assert.Contains("Undeclared XML namespace prefix", ex.Message, StringComparison.Ordinal);
+        ex.FailureKind.ShouldBe(XmlCatalogFailureKind.SyntaxError);
+        ex.Message.ShouldContain("Undeclared XML namespace prefix",Shouldly.Case.Sensitive);
     }
 }

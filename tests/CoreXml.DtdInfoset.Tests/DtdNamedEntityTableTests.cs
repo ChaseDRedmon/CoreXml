@@ -1,52 +1,52 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Catalogs;
-using CoreXml.DtdInfoset;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.DtdInfoset.Tests;
 
 public sealed class DtdNamedEntityTableTests
 {
-    [Fact]
+    [Test]
     public void MathMlAndJats_IsLargeValidAndExcludesPredefinedEntities()
     {
         DtdNamedEntityTable table = DtdNamedEntityTable.MathMlAndJats;
-        Assert.True(table.Count >= 150, $"Expected >= 150 MathML/JATS entities, got {table.Count}.");
+        (table.Count >= 150).ShouldBeTrue($"Expected >= 150 MathML/JATS entities, got {table.Count}.");
 
         foreach (string predefined in new[] { "lt", "gt", "amp", "apos", "quot" })
         {
-            Assert.False(table.TryGetValue(predefined, out _));
+            table.TryGetValue(predefined, out _).ShouldBeFalse();
         }
 
-        Assert.True(table.TryGetValue("phi", out string? phi));
-        Assert.True(table.TryGetValue("varphi", out string? varphi));
-        Assert.Equal("\u03D5", phi);
-        Assert.Equal("\u03C6", varphi);
-        Assert.False(string.Equals(phi, varphi, StringComparison.Ordinal));
+        table.TryGetValue("phi", out string? phi).ShouldBeTrue();
+        table.TryGetValue("varphi", out string? varphi).ShouldBeTrue();
+        phi.ShouldBe("\u03D5");
+        varphi.ShouldBe("\u03C6");
+        string.Equals(phi, varphi, StringComparison.Ordinal).ShouldBeFalse();
 
         foreach (KeyValuePair<string, string> entry in table.Entities)
         {
-            Assert.True(XmlName.IsValidNCName(entry.Key), $"Invalid NCName: {entry.Key}");
-            Assert.True(XmlName.IsValidXmlChars(entry.Value, XmlVersion.Xml10), $"Invalid XML 1.0 chars for {entry.Key}");
+            XmlName.IsValidNCName(entry.Key).ShouldBeTrue($"Invalid NCName: {entry.Key}");
+            XmlName.IsValidXmlChars(entry.Value, XmlVersion.Xml10).ShouldBeTrue($"Invalid XML 1.0 chars for {entry.Key}");
         }
     }
 
-    [Fact]
+    [Test]
     public void Create_RejectsPredefinedInvalidNamesIllegalCharsDuplicatesAndLimits()
     {
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("amp", "&")]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("lt", "<")]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("1bad", "x")]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("a:b", "x")]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("bad", "\0")]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("sur", "\uD800")]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("big", new string('a', 65))]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("dup", "a"), new("dup", "b")]));
-        Assert.Throws<ArgumentException>(() => DtdNamedEntityTable.Create([new("a", "1"), new("b", "2")], maxEntries: 1));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("amp", "&")]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("lt", "<")]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("1bad", "x")]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("a:b", "x")]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("bad", "\0")]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("sur", "\uD800")]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("big", new string('a', 65))]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("dup", "a"), new("dup", "b")]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => DtdNamedEntityTable.Create([new("a", "1"), new("b", "2")], maxEntries: 1));
     }
 
-    [Fact]
+    [Test]
     public void MathMlAndJats_ResolvesWithoutIo_AndLeavesCommentsCDataPisUntouched()
     {
         const string xml = """
@@ -68,22 +68,22 @@ public sealed class DtdNamedEntityTableTests
         };
 
         using DtdInfosetDocument infoset = DtdInfosetReader.Parse(xml, options);
-        Assert.Equal("1 \u00D7 2 \u2264 3", infoset.Document.RootElement.GetAttribute("note"));
-        Assert.True(infoset.Document.RootElement.TryGetElement("p", out var p));
-        Assert.Equal("\u03B1 + \u03B2 = \u03B3\u2014\u00A9\u00A0\u221E\u2192\u2200", p.GetInnerText());
+        infoset.Document.RootElement.GetAttribute("note").ShouldBe("1 \u00D7 2 \u2264 3");
+        infoset.Document.RootElement.TryGetElement("p", out var p).ShouldBeTrue();
+        p.GetInnerText().ShouldBe("\u03B1 + \u03B2 = \u03B3\u2014\u00A9\u00A0\u221E\u2192\u2200");
 
-        Assert.True(infoset.Document.RootElement.TryGetElement("raw", out var raw));
-        Assert.Equal("&alpha; &mdash; untouched", raw.GetInnerText());
+        infoset.Document.RootElement.TryGetElement("raw", out var raw).ShouldBeTrue();
+        raw.GetInnerText().ShouldBe("&alpha; &mdash; untouched");
 
         string utf8 = Encoding.UTF8.GetString(infoset.Utf8Bytes.Span);
-        Assert.Contains("<?style &alpha;?>", utf8, StringComparison.Ordinal);
-        Assert.Contains("<!-- &beta; -->", utf8, StringComparison.Ordinal);
-        Assert.Contains("<!-- &delta; untouched -->", utf8, StringComparison.Ordinal);
-        Assert.Contains("<?pi &epsilon; untouched?>", utf8, StringComparison.Ordinal);
-        Assert.DoesNotContain("<!DOCTYPE", utf8, StringComparison.Ordinal);
+        utf8.ShouldContain("<?style &alpha;?>",Shouldly.Case.Sensitive);
+        utf8.ShouldContain("<!-- &beta; -->",Shouldly.Case.Sensitive);
+        utf8.ShouldContain("<!-- &delta; untouched -->",Shouldly.Case.Sensitive);
+        utf8.ShouldContain("<?pi &epsilon; untouched?>",Shouldly.Case.Sensitive);
+        utf8.ShouldNotContain("<!DOCTYPE",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void NamedEntityTable_RejectsNonAllowlisted_RespectsStandaloneYes_AndDtdOverrides()
     {
         var options = new DtdInfosetOptions
@@ -92,10 +92,10 @@ public sealed class DtdNamedEntityTableTests
         };
 
         // Non-allowlisted entity is rejected.
-        Assert.Throws<XmlProcessingException>(() => DtdInfosetReader.Parse("<doc>&nonexistent;</doc>", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DtdInfosetReader.Parse("<doc>&nonexistent;</doc>", options));
 
         // XML 1.0 §2.9 standalone="yes" refuses undeclared external entities even with NamedEntityTable.
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             DtdInfosetReader.Parse("<?xml version=\"1.0\" standalone=\"yes\"?><doc>&alpha;</doc>", options));
 
         // Internal DTD declaration takes precedence over NamedEntityTable (first-declaration-wins).
@@ -103,7 +103,7 @@ public sealed class DtdNamedEntityTableTests
             "<!DOCTYPE doc [<!ENTITY alpha \"CUSTOM\">]><doc>&alpha;|&beta;</doc>",
             options))
         {
-            Assert.Equal("CUSTOM|\u03B2", internalWin.Document.RootElement.GetInnerText());
+            internalWin.Document.RootElement.GetInnerText().ShouldBe("CUSTOM|\u03B2");
         }
 
         // Catalog-jailed external DTD takes precedence over NamedEntityTable with MaxExternalResources = 1 and MaxExternalEntityDepth = 1.
@@ -122,7 +122,7 @@ public sealed class DtdNamedEntityTableTests
                 NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
             }))
         {
-            Assert.Equal("EXT|\u03B2", extWin.Document.RootElement.GetInnerText());
+            extWin.Document.RootElement.GetInnerText().ShouldBe("EXT|\u03B2");
         }
 
         // Direct CatalogExternalResourceResolver also takes the single-slot trailing-entity fast path.
@@ -140,7 +140,7 @@ public sealed class DtdNamedEntityTableTests
                 NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
             }))
         {
-            Assert.Equal("DIRECT|\u03B2", directWin.Document.RootElement.GetInnerText());
+            directWin.Document.RootElement.GetInnerText().ShouldBe("DIRECT|\u03B2");
         }
 
         // Opaque custom IXmlExternalResourceResolver (not CatalogJailedDtdResolver or CatalogExternalResourceResolver) also respects precedence via wrapper PE.
@@ -153,8 +153,8 @@ public sealed class DtdNamedEntityTableTests
                 NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
             }))
         {
-            Assert.Equal("OPAQUE|\u03B2", opaqueWin.Document.RootElement.GetInnerText());
-            Assert.Equal(1, customResolver.ExternalSubsetRequests);
+            opaqueWin.Document.RootElement.GetInnerText().ShouldBe("OPAQUE|\u03B2");
+            customResolver.ExternalSubsetRequests.ShouldBe(1);
         }
 
         // Internal-subset declarations of old predictable PE names cannot hijack opaque wrapper or PE fallback.
@@ -173,12 +173,12 @@ public sealed class DtdNamedEntityTableTests
                 NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
             }))
         {
-            Assert.Equal("REAL_EXT|\u03B2", notHijacked.Document.RootElement.GetInnerText());
-            Assert.Equal(1, hijackGuardResolver.ExternalSubsetRequests);
+            notHijacked.Document.RootElement.GetInnerText().ShouldBe("REAL_EXT|\u03B2");
+            hijackGuardResolver.ExternalSubsetRequests.ShouldBe(1);
         }
     }
 
-    [Fact]
+    [Test]
     public void NonAsciiTable_WithNonUtf8Dtd_UsesPerInstanceVirtualParameterEntityFallback_AndEbcdicThrows()
     {
         DtdNamedEntityTable nonAscii = DtdNamedEntityTable.Create([new KeyValuePair<string, string>("caf\u00E9", "\u2615")]);
@@ -197,8 +197,8 @@ public sealed class DtdNamedEntityTableTests
         using Stream appended = NamedEntityAugmentingResolver.CreateAppendedStream(latin1Dtd, nonAscii, augmenting.NeRefPeName);
         using var sr = new StreamReader(appended, Encoding.ASCII);
         string combined = sr.ReadToEnd();
-        Assert.Contains($"<!ENTITY % {augmenting.NeRefPeName} SYSTEM \"{NamedEntityAugmentingResolver.VirtualSubsetUri}\">", combined, StringComparison.Ordinal);
-        Assert.Contains($"%{augmenting.NeRefPeName};", combined, StringComparison.Ordinal);
+        combined.ShouldContain($"<!ENTITY % {augmenting.NeRefPeName} SYSTEM \"{NamedEntityAugmentingResolver.VirtualSubsetUri}\">",Shouldly.Case.Sensitive);
+        combined.ShouldContain($"%{augmenting.NeRefPeName};",Shouldly.Case.Sensitive);
 
         // Matching per-instance PE request resolves to the in-memory numeric-charref table; wrong name fails closed.
         using XmlExternalResource? matched = augmenting.Resolve(new XmlExternalResourceRequest(
@@ -206,15 +206,15 @@ public sealed class DtdNamedEntityTableTests
             augmenting.NeRefPeName,
             publicId: null,
             NamedEntityAugmentingResolver.VirtualSubsetUri));
-        Assert.NotNull(matched);
-        Assert.Equal(NamedEntityAugmentingResolver.VirtualSubsetUri, matched.ResolvedUri);
+        matched.ShouldNotBeNull();
+        matched.ResolvedUri.ShouldBe(NamedEntityAugmentingResolver.VirtualSubsetUri);
 
-        var wrongPeEx = Assert.Throws<XmlCatalogException>(() => augmenting.Resolve(new XmlExternalResourceRequest(
+        var wrongPeEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => augmenting.Resolve(new XmlExternalResourceRequest(
             XmlExternalResourceKind.ExternalParameterEntity,
             "__stx_dtd_infoset_ne_ref",
             publicId: null,
             NamedEntityAugmentingResolver.VirtualSubsetUri)));
-        Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, wrongPeEx.FailureKind);
+        wrongPeEx.FailureKind.ShouldBe(XmlCatalogFailureKind.NetworkSchemeProhibited);
 
         // End-to-end Parse with non-ASCII custom table + ISO-8859-1 external DTD (MaxExternalResources = 2, MaxExternalEntityDepth = 2).
         using (DtdInfosetDocument endToEnd = DtdInfosetReader.Parse(
@@ -227,16 +227,16 @@ public sealed class DtdNamedEntityTableTests
                 NamedEntityTable = nonAscii,
             }))
         {
-            Assert.Equal("\u2615", endToEnd.Document.RootElement.GetInnerText());
+            endToEnd.Document.RootElement.GetInnerText().ShouldBe("\u2615");
         }
 
         // EBCDIC external DTD signature throws explicitly instead of silently dropping named entities.
         byte[] ebcdicPrefix = [0x4C, 0x6F, 0xA7, 0x94, 0x40];
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             NamedEntityAugmentingResolver.CreateAppendedStream(ebcdicPrefix, nonAscii, augmenting.NeRefPeName));
     }
 
-    [Fact]
+    [Test]
     public void NamedEntityTable_SupportsEmptyDoctypeAndUtf16Streams()
     {
         var options = new DtdInfosetOptions
@@ -246,24 +246,24 @@ public sealed class DtdNamedEntityTableTests
 
         using (DtdInfosetDocument emptyDt = DtdInfosetReader.Parse("<!DOCTYPE doc><doc>&Omega;</doc>", options))
         {
-            Assert.Equal("\u03A9", emptyDt.Document.RootElement.GetInnerText());
+            emptyDt.Document.RootElement.GetInnerText().ShouldBe("\u03A9");
         }
 
         byte[] utf16Bytes = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16\"?><doc>&lambda;</doc>")];
         using (var ms = new MemoryStream(utf16Bytes))
         using (DtdInfosetDocument fromUtf16 = DtdInfosetReader.Parse(ms, options))
         {
-            Assert.Equal("\u03BB", fromUtf16.Document.RootElement.GetInnerText());
+            fromUtf16.Document.RootElement.GetInnerText().ShouldBe("\u03BB");
         }
     }
 
-    [Fact]
+    [Test]
     public void Empty_ReturnsSharedZeroEntryTable()
     {
         DtdNamedEntityTable empty = DtdNamedEntityTable.Empty;
-        Assert.Equal(0, empty.Count);
-        Assert.Empty(empty.Entities);
-        Assert.False(empty.TryGetValue("nbsp", out _));
+        empty.Count.ShouldBe(0);
+        empty.Entities.ShouldBeEmpty();
+        empty.TryGetValue("nbsp", out _).ShouldBeFalse();
     }
 
     private sealed class CustomOpaqueResolver(string dtdText) : IXmlExternalResourceResolver

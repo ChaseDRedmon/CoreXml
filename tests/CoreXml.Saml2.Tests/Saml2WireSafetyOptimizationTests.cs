@@ -1,12 +1,13 @@
 using System.Text;
-using CoreXml.Saml2;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Saml2.Tests;
 
 public sealed class Saml2WireSafetyOptimizationTests
 {
-    [Fact]
+    [Test]
     public void Self_closing_root_and_assertion_elements_preserve_scope_and_capture_ids()
     {
         byte[] responseXml = """
@@ -20,23 +21,23 @@ public sealed class Saml2WireSafetyOptimizationTests
             """u8.ToArray();
 
         Saml2XmlScanner.WireInspectionResult result = Saml2XmlScanner.InspectWireSafety(responseXml, Saml2Limits.Default);
-        Assert.Equal("Response", result.RootLocalName);
-        Assert.Equal(Saml2Constants.ProtocolNamespace, result.RootNamespaceUri);
-        Assert.Equal("_resp1", result.RootId);
-        Assert.Equal(1, result.SignatureCount);
-        Assert.True(result.RootHasDirectSignature);
-        Assert.Equal(1, result.DirectAssertionCount);
-        Assert.Equal("_assert1", result.DirectAssertionId);
-        Assert.Equal(1, result.TotalAssertionCount);
-        Assert.False(result.DirectAssertionHasDirectSignature);
+        result.RootLocalName.ShouldBe("Response");
+        result.RootNamespaceUri.ShouldBe(Saml2Constants.ProtocolNamespace);
+        result.RootId.ShouldBe("_resp1");
+        result.SignatureCount.ShouldBe(1);
+        result.RootHasDirectSignature.ShouldBeTrue();
+        result.DirectAssertionCount.ShouldBe(1);
+        result.DirectAssertionId.ShouldBe("_assert1");
+        result.TotalAssertionCount.ShouldBe(1);
+        result.DirectAssertionHasDirectSignature.ShouldBeFalse();
 
         byte[] emptyRoot = """<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="_empty"/>"""u8.ToArray();
         Saml2XmlScanner.WireInspectionResult emptyResult = Saml2XmlScanner.InspectWireSafety(emptyRoot, Saml2Limits.Default);
-        Assert.Equal("Response", emptyResult.RootLocalName);
-        Assert.Equal("_empty", emptyResult.RootId);
+        emptyResult.RootLocalName.ShouldBe("Response");
+        emptyResult.RootId.ShouldBe("_empty");
     }
 
-    [Fact]
+    [Test]
     public void Duplicate_expanded_attribute_across_prefixes_is_rejected()
     {
         byte[] xml = """
@@ -46,11 +47,11 @@ public sealed class Saml2WireSafetyOptimizationTests
                             a:dup="1" b:dup="2"/>
             """u8.ToArray();
 
-        Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(xml, Saml2Limits.Default));
-        Assert.Equal("CXML_SAML2_DUPLICATE_ATTRIBUTE", ex.FailureCode);
+        Saml2Exception ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(xml, Saml2Limits.Default));
+        ex.FailureCode.ShouldBe("CXML_SAML2_DUPLICATE_ATTRIBUTE");
     }
 
-    [Fact]
+    [Test]
     public void Pooled_id_set_handles_growth_duplicates_unicode_whitespace_and_limit()
     {
         var sb = new StringBuilder();
@@ -60,15 +61,15 @@ public sealed class Saml2WireSafetyOptimizationTests
         sb.Append("</samlp:Response>");
 
         Saml2XmlScanner.WireInspectionResult ok = Saml2XmlScanner.InspectWireSafety(Encoding.UTF8.GetBytes(sb.ToString()), Saml2Limits.Default);
-        Assert.Equal(40, ok.DirectAssertionCount);
+        ok.DirectAssertionCount.ShouldBe(40);
 
         sb.Replace("</samlp:Response>", "<saml:Assertion ID=\"_id_0_long_suffix_to_grow_arena\"/></samlp:Response>");
-        Saml2Exception dupEx = Assert.Throws<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(Encoding.UTF8.GetBytes(sb.ToString()), Saml2Limits.Default));
-        Assert.Equal("CXML_SAML2_DUPLICATE_ID", dupEx.FailureCode);
+        Saml2Exception dupEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(Encoding.UTF8.GetBytes(sb.ToString()), Saml2Limits.Default));
+        dupEx.FailureCode.ShouldBe("CXML_SAML2_DUPLICATE_ID");
 
         byte[] nbspId = """<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="&#xA0;  "/>"""u8.ToArray();
-        Saml2Exception emptyEx = Assert.Throws<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(nbspId, Saml2Limits.Default));
-        Assert.Equal("CXML_SAML2_EMPTY_ID", emptyEx.FailureCode);
+        Saml2Exception emptyEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(nbspId, Saml2Limits.Default));
+        emptyEx.FailureCode.ShouldBe("CXML_SAML2_EMPTY_ID");
 
         var lowLimits = new Saml2Limits { MaxIdsInDocument = 3 };
         byte[] fourIds = """
@@ -78,11 +79,11 @@ public sealed class Saml2WireSafetyOptimizationTests
               <saml:Assertion ID="_4"/>
             </samlp:Response>
             """u8.ToArray();
-        Saml2Exception limitEx = Assert.Throws<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(fourIds, lowLimits));
-        Assert.Equal("CXML_SAML2_LIMIT_IDS", limitEx.FailureCode);
+        Saml2Exception limitEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(fourIds, lowLimits));
+        limitEx.FailureCode.ShouldBe("CXML_SAML2_LIMIT_IDS");
     }
 
-    [Fact]
+    [Test]
     public void Comment_and_pi_injection_rules_and_deep_nesting_gt_64_work_accurately()
     {
         byte[] commentAllowed = """
@@ -101,13 +102,13 @@ public sealed class Saml2WireSafetyOptimizationTests
             """<ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Certificate>a<!--x-->b</ds:X509Certificate></ds:KeyInfo>""",
         })
         {
-            Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(Encoding.UTF8.GetBytes(forbiddenXml), Saml2Limits.Default));
-            Assert.Equal("CXML_SAML2_COMMENT_INJECTION", ex.FailureCode);
+            Saml2Exception ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(Encoding.UTF8.GetBytes(forbiddenXml), Saml2Limits.Default));
+            ex.FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
         }
 
         byte[] piForbidden = """<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><saml:Issuer>a<?pi x?>b</saml:Issuer></saml:Assertion>"""u8.ToArray();
-        Saml2Exception piEx = Assert.Throws<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(piForbidden, Saml2Limits.Default));
-        Assert.Equal("CXML_SAML2_PI_INJECTION", piEx.FailureCode);
+        Saml2Exception piEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2XmlScanner.InspectWireSafety(piForbidden, Saml2Limits.Default));
+        piEx.FailureCode.ShouldBe("CXML_SAML2_PI_INJECTION");
 
         var deep = new StringBuilder();
         deep.Append("""<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol">""");
@@ -120,7 +121,7 @@ public sealed class Saml2WireSafetyOptimizationTests
         Saml2XmlScanner.WireInspectionResult deepRes = Saml2XmlScanner.InspectWireSafety(
             Encoding.UTF8.GetBytes(deep.ToString()),
             new Saml2Limits { MaxDepth = 80 });
-        Assert.Equal("Response", deepRes.RootLocalName);
+        deepRes.RootLocalName.ShouldBe("Response");
 
         // Verify comment injection at the exact inlineFrames/overflowFrames seam (depths 64 & 65) and pop/re-push across 64.
         foreach (int targetDepth in new[] { 64, 65 })
@@ -134,9 +135,9 @@ public sealed class Saml2WireSafetyOptimizationTests
                 seam.Append("</e").Append(i).Append('>');
             seam.Append("</saml:Assertion>");
 
-            Saml2Exception seamEx = Assert.Throws<Saml2Exception>(() =>
+            Saml2Exception seamEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
                 Saml2XmlScanner.InspectWireSafety(Encoding.UTF8.GetBytes(seam.ToString()), new Saml2Limits { MaxDepth = 80 }));
-            Assert.Equal("CXML_SAML2_COMMENT_INJECTION", seamEx.FailureCode);
+            seamEx.FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
         }
     }
 }

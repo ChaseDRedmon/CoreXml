@@ -744,7 +744,7 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                         ISymbol? streamSym = ExtractReferencedSymbol(inv.Arguments[0].Value);
                         if (streamSym is not null)
                         {
-                            asicInputs ??= new Dictionary<ISymbol, int>(SymbolEqualityComparer.Default);
+                            asicInputs ??= [with(SymbolEqualityComparer.Default)];
                             if (!asicInputs.ContainsKey(streamSym))
                             {
                                 asicInputs[streamSym] = inv.Syntax.Span.End;

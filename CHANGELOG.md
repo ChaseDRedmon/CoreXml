@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+Pre-1.0 `0.3.0` release of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.
+
+### Added
+- **Full SourceGen, DataContract & Reflection Fast-Path Parity (`#1347`–`#1351`; PRs `#1371`, `#1372`, `#1374`–`#1377`):**
+  - Extended `CoreXml.SourceGeneration` direct UTF-8 `TrySerialize`/`TryDeserialize`/`CoreReader`/`CoreWriter` fast paths to cover all extended scalars (`char`, `Half`, `Int128`, `UInt128`, `DateOnly`, `TimeOnly`, `Uri`, `Version`, `XmlHexBinary`, `Memory<byte>`, `ReadOnlyMemory<byte>`, and `.NET 11` `BFloat16`/`Decimal32`/`Decimal64`/`Decimal128`), `[Flags]` and wide enums (`>256` members, `ulong > long.MaxValue`, non-ASCII `[XmlEnum]`), set/collection containers (`HashSet<T>`, `ISet<T>`, `IReadOnlySet<T>`, `Collection<T>`, `ImmutableArray<T>`, `IReadOnlyCollection<T>`) with nullable reference/value collection items (`List<int?>`, `Order?[]?`), mapped fields, compile-time naming policies (`CamelCase`/`SnakeCase`/`KebabCase`), `WhenWritingDefault`/`Never`, `[XmlUnmappedMemberHandling]`, `internal` models, root scalars/collections, and `DataContract` fast-path parity (enums, `DateTimeOffset`, extended scalars, modern collections, `init`-only setters).
+- **Polymorphic, C# 15 `closed`, Choice, Union & Value-Type Fast Paths (`#1352`–`#1355`; PRs `#1370`, `#1379`, `#1383`, `#1385`, `#1387`–`#1392`):**
+  - Added direct UTF-8 fast paths in Reflection and SourceGen for polymorphic hierarchies (`[XmlPolymorphic]`/`[XmlDerivedType]`/`[XmlInclude]`/`[KnownType]`/`xsi:type`/C# 15 `closed` hierarchies), choice properties & heterogeneous `[XmlArrayItem(typeof(...))]` collections, C#/F# discriminated unions (`[Union]`/`[XmlUnion]`), zero-boxing user `struct` / `readonly record struct` DTOs (root, nested, nullable, and collection items), nested positional records & parameterized constructors with child objects/collections, and `ValueTuple<...>` / `Tuple<...>` / `KeyValuePair<K, V>`.
+- **Inline Dictionaries, Modern Collections & Modern BCL Scalars (`#1356`–`#1357`; PRs `#1369`, `#1373`, `#1380`, `#1382`, `#1384`, `#1386`):**
+  - Accelerated inline `Dictionary<string, T>` / `IReadOnlyDictionary<string, T>` properties directly on Tier-1 Reflection, SourceGen, and DataContract fast paths.
+  - Added built-in `CollectionShape` and fast-path support for `FrozenSet<T>`, `FrozenDictionary<string, TValue>`, and `ReadOnlyCollection<T>`.
+  - Added built-in lexical parsing/formatting and fast-path support for `BigInteger`, `System.Text.Rune`, `IPAddress`, `IPNetwork`, `IPEndPoint`, `TimeZoneInfo`, `CultureInfo`, `Complex`, `ArraySegment<byte>`, `XmlQualifiedName`, and `XmlExpandedName`.
+- **Leaf Converter & Option Bailout Cliff Elimination (`#1358`; PRs `#1378`, `#1381`, `#1393`):**
+  - Eliminated whole-model fast-path bailouts for leaf `[XmlConverter]` members, NativeAOT interpreted `ReflectionFastRead`, `PropertyNameCaseInsensitive`, `UseCollectionPropertyNameAsItemName`, `RespectNullableAnnotations`, and `ApplyDefaultValuesOnRead`.
+- **O(1) Input Route Classifier, Tier-1 XML Declaration Support & Precomputed Option Flags (`#1437`, `#1440`, `#1441`, `#1442`):**
+  - Added `XmlInputRouteClassifier` (`FastUtf8Eligible` / `GeneralUtf8Only` / `ConformanceFallback` + `IsFastCharHeaderEligible`) to route straight to the target reader tier without redundant fallbacks or wasted transcoding.
+  - Added strict leading UTF-8 BOM + `<?xml version="1.0" [encoding="utf-8"] [standalone="yes|no"]?>` + leading-whitespace handling directly in `FastXmlReader.SkipRootOpenTag()` (keeping real-world prolog payloads on Tier 1: **4.3×–14.4×** faster than `0.2.0`).
+  - Extracted per-model `[MethodImpl(MethodImplOptions.NoInlining)]` read helpers (`__TryDeserializeModel_*`, `__TryDeserializeRoot_*`, `__xmlDcTryDeserializeModel_*`) in multi-model `XmlSerializerContext`s, eliminating multi-KB stack-frame zeroing and speeding up `GeneratedDefaultRead` by **-5.4% to -75.7%** vs. `0.2.0`.
+  - Precomputed zero-boxing `uint` `XmlFastPathOptionFlags` in `XmlSerializerOptions.MakeReadOnly()`, enabled `WriteIndented = true` on unbounded `IBufferWriter<byte>` and `CoreXmlWriter` fast paths, wired `TrySerializeToCoreWriter` onto `XmlTypeInfo` overloads, and added bounded single-flush Tier-1 `TrySerializeToStream` support for writable non-`MemoryStream` streams (`FileStream`, `NetworkStream`, `BufferedStream`).
+
+### Fixed
+- Fixed concurrent first-use `DynamicMethod` compilation and cold plan-publication race in `ReflectionFastRead` / `ReflectionFastWrite` (`#1422`; PRs `#1425`–`#1426`).
+- Added `RuntimeHelpers.TryEnsureSufficientExecutionStack()` recursion guards in `XmlSerializer.Read.cs` and stabilized cross-platform CI concurrency/PGO tests (`#1438`, `#1440`).
+- Fixed `stx-workflow verify-packages` generated-context detection for Allman brace formatting (`#1439`).
+
+### Changed
+- **Source Generator & Internal Cleanup (PRs `#1395`–`#1403`, `#1428`–`#1436`):** Migrated `CoreXml.SourceGeneration` emitters onto `SourceWriter`/`BlockScope`, added `CoreXml.Libraries.slnx` and `LibrariesDebug`/`LibrariesRelease` solution configurations, removed unused `using` directives and redundant suppressions across the repo, and renamed internal reader classes (`XmlByteReader` → `Utf8CoreXmlReader`, `StandardXmlReader` → `Utf16ConformanceXmlReader`) with full tier-ladder documentation in `docs/ENGINEERING.md`.
+- **Test Suite Modernization (`#1404`–`#1413`; PRs `#1414`–`#1421`, `#1423`–`#1424`):** Migrated all **58** test projects from xUnit/VSTest onto **NUnit 5 + Shouldly + native Microsoft.Testing.Platform (MTP)**, split monolithic `CoreXml.Tests` into 4 focused projects (`CoreXml.Tests`, `CoreXml.Serialization.Tests`, `CoreXml.SourceGeneration.Tests`, `CoreXml.Corpus.Tests`), and eliminated redundant BCL SHA-256 disk hashing and default PE-image disk writes.
+- Added root `TRIBUTES.md` (repo-only, excluded from NuGet packages; PR `#1427`).
+
 ## [0.2.0] - 2026-12-25
 
 Pre-1.0 `0.2.0` release of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.

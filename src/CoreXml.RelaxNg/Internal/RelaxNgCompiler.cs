@@ -225,7 +225,7 @@ internal static class RelaxNgCompiler
         private readonly List<Dictionary<string, string>> _scopeStack = [];
         private int _nextScopeId;
 
-        internal Dictionary<string, PatternAst> FlatDefines { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, PatternAst> FlatDefines { get; } = [with(StringComparer.Ordinal)];
 
         internal PatternAst Flatten(PatternAst root, ref int loadedDocuments, ref long totalBytes, ref int patternCount)
         {
@@ -491,7 +491,7 @@ internal static class RelaxNgCompiler
 
         private readonly Dictionary<string, PatternAst> _defines = defines;
         private readonly RelaxNgCompilationOptions _options = options;
-        private readonly HashSet<ElementPatternAst> _checkedElements = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<ElementPatternAst> _checkedElements = [with(ReferenceEqualityComparer.Instance)];
         private readonly Dictionary<(string Name, ContextFlags Ctx, bool InOneOrMore), ContentType> _refCheckMemo = [];
         private int _steps;
 
@@ -499,7 +499,7 @@ internal static class RelaxNgCompiler
         {
             // Compute defines reachable from <start> (ISO/IEC 19757-2 §4.18 strips unreachable defines before §7 checks)
             var reachable = new HashSet<string>(StringComparer.Ordinal);
-            CollectReachable(start, reachable, new HashSet<PatternAst>(ReferenceEqualityComparer.Instance), depth: 0);
+            CollectReachable(start, reachable, [with(ReferenceEqualityComparer.Instance)], depth: 0);
 
             // §7.1: Check unguarded recursion cycles (every cycle must pass through an <element>)
             var visiting = new HashSet<string>(StringComparer.Ordinal);
@@ -508,7 +508,7 @@ internal static class RelaxNgCompiler
                 CheckUnguardedCycles(name, visiting, verifiedSafe);
 
             // Check structural path restrictions & content types starting at <start>
-            _ = CheckNode(start, ContextFlags.Start, inOneOrMore: false, new HashSet<string>(StringComparer.Ordinal), depth: 0);
+            _ = CheckNode(start, ContextFlags.Start, inOneOrMore: false, [with(StringComparer.Ordinal)], depth: 0);
             return reachable;
         }
 
@@ -762,8 +762,8 @@ internal static class RelaxNgCompiler
         {
             var leftAttrs = new List<CompiledNameClass>();
             var rightAttrs = new List<CompiledNameClass>();
-            CollectDirectAttributeNameClasses(left, leftAttrs, new HashSet<string>(StringComparer.Ordinal), depth);
-            CollectDirectAttributeNameClasses(right, rightAttrs, new HashSet<string>(StringComparer.Ordinal), depth);
+            CollectDirectAttributeNameClasses(left, leftAttrs, [with(StringComparer.Ordinal)], depth);
+            CollectDirectAttributeNameClasses(right, rightAttrs, [with(StringComparer.Ordinal)], depth);
             if (leftAttrs.Count == 0 || rightAttrs.Count == 0)
                 return;
             for (int i = 0; i < leftAttrs.Count; i++)
@@ -850,7 +850,7 @@ internal static class RelaxNgCompiler
         private readonly Dictionary<CompiledDatatype, int> _datatypeIntern = [];
         private readonly List<ValueEntry> _values = [];
         private readonly List<DefaultAttrEntry> _defaultAttrs = [];
-        private readonly Dictionary<string, int> _defIndexMap = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _defIndexMap = [with(StringComparer.Ordinal)];
         private readonly List<int> _defPatternIds = [];
         private int _steps;
 
@@ -1027,7 +1027,7 @@ internal static class RelaxNgCompiler
                 {
                     int defIdx = _defIndexMap[r.Name];
                     // Expand non-element-guarded refs eagerly with memoization; keep Ref nodes only inside Element bodies.
-                    if (underElement && ContainsElement(_defines[r.Name], new HashSet<string>(StringComparer.Ordinal)))
+                    if (underElement && ContainsElement(_defines[r.Name], [with(StringComparer.Ordinal)]))
                         return Intern(PatternNodeKind.Ref, 0, 0, defIdx, -1, nullable: false);
                     var memoKey = (r.Name, underElement);
                     if (_refExpandMemo.TryGetValue(memoKey, out int cached))

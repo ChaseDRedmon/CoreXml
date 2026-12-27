@@ -147,18 +147,18 @@ internal static class Crc32Helper
         Vector128<ulong> mask32 = Vector128.Create(0x00000000FFFFFFFFUL, 0x0000000000000000UL);
 
         Vector128<ulong> x0 = Vector128.Create(data).AsUInt64();
-        Vector128<ulong> x1 = Vector128.Create(data.Slice(16)).AsUInt64();
-        Vector128<ulong> x2 = Vector128.Create(data.Slice(32)).AsUInt64();
-        Vector128<ulong> x3 = Vector128.Create(data.Slice(48)).AsUInt64();
+        Vector128<ulong> x1 = Vector128.Create(data[16..]).AsUInt64();
+        Vector128<ulong> x2 = Vector128.Create(data[32..]).AsUInt64();
+        Vector128<ulong> x3 = Vector128.Create(data[48..]).AsUInt64();
         x0 ^= Vector128.CreateScalar(~crc).AsUInt64();
 
         int offset = 64;
         while (data.Length - offset >= 64)
         {
-            x0 = FoldVec(x0, Vector128.Create(data.Slice(offset)).AsUInt64(), k1k2);
-            x1 = FoldVec(x1, Vector128.Create(data.Slice(offset + 16)).AsUInt64(), k1k2);
-            x2 = FoldVec(x2, Vector128.Create(data.Slice(offset + 32)).AsUInt64(), k1k2);
-            x3 = FoldVec(x3, Vector128.Create(data.Slice(offset + 48)).AsUInt64(), k1k2);
+            x0 = FoldVec(x0, Vector128.Create(data[offset..]).AsUInt64(), k1k2);
+            x1 = FoldVec(x1, Vector128.Create(data[(offset + 16)..]).AsUInt64(), k1k2);
+            x2 = FoldVec(x2, Vector128.Create(data[(offset + 32)..]).AsUInt64(), k1k2);
+            x3 = FoldVec(x3, Vector128.Create(data[(offset + 48)..]).AsUInt64(), k1k2);
             offset += 64;
         }
 
@@ -170,7 +170,7 @@ internal static class Crc32Helper
 
         while (data.Length - offset >= 16)
         {
-            acc = FoldVec(acc, Vector128.Create(data.Slice(offset)).AsUInt64(), k3k4);
+            acc = FoldVec(acc, Vector128.Create(data[offset..]).AsUInt64(), k3k4);
             offset += 16;
         }
 

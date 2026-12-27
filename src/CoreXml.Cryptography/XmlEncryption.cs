@@ -1,8 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal;
@@ -46,7 +44,6 @@ public static partial class XmlEncryption
             XmlExpectedReference.ValidateNcNameId(encryptedDataId, nameof(encryptedDataId));
 
         XmlEncryptionOptions effective = options ?? XmlEncryptionOptions.Default;
-        XmlEncryptionProfile profile = effective.Profile;
         XmlSecurityLimits limits = effective.Limits;
 
         ValidateEncryptionConfiguration(mode, effective);
@@ -97,7 +94,7 @@ public static partial class XmlEncryption
             {
                 spliceStart = elemStart;
                 spliceEnd = elemEnd;
-                ReadOnlySpan<byte> rawElem = utf8.Slice(elemStart, elemEnd - elemStart);
+                ReadOnlySpan<byte> rawElem = utf8[elemStart..elemEnd];
                 augmentedPlaintext = InjectMissingAncestorNamespaces(rawElem, missingNsDecl);
                 plaintext = augmentedPlaintext is not null ? augmentedPlaintext.AsSpan() : rawElem;
             }
@@ -118,7 +115,7 @@ public static partial class XmlEncryption
                     int contentEnd = FindCloseTagStartBracket(utf8, contentStart, elemEnd);
                     spliceStart = contentStart;
                     spliceEnd = contentEnd;
-                    plaintext = utf8.Slice(contentStart, contentEnd - contentStart);
+                    plaintext = utf8[contentStart..contentEnd];
                 }
             }
 
@@ -1433,7 +1430,6 @@ public static partial class XmlEncryption
         options.Profile.CryptoProviders.TryGetContentEncryptionProvider(contentAlgUri, out IXmlContentEncryptionProvider? customEnc);
         options.Profile.CryptoProviders.TryGetKeyManagementProvider(kmAlgUri, out IXmlKeyManagementProvider? customKm);
 
-        XmlContentEncryptionAlgorithm contentAlg = default;
         int keyBytes;
         if (customEnc is not null)
         {
@@ -1441,7 +1437,7 @@ public static partial class XmlEncryption
             if (keyBytes <= 0)
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENC_ALG");
         }
-        else if (XmlSecurityAlgorithmUris.TryParseContentEncryptionAlgorithm(contentAlgUri, out contentAlg))
+        else if (XmlSecurityAlgorithmUris.TryParseContentEncryptionAlgorithm(contentAlgUri, out XmlContentEncryptionAlgorithm contentAlg))
         {
             keyBytes = contentAlg == XmlContentEncryptionAlgorithm.Aes256Gcm ? 32 : 16;
         }
@@ -1458,7 +1454,7 @@ public static partial class XmlEncryption
         byte[] cek = ArrayPool<byte>.Shared.Rent(keyBytes);
         byte[]? rentedWireCipher = null;
         byte[]? customCipherBytes = null;
-        int wireCipherLen = 0;
+        int wireCipherLen;
         byte[]? wrappedKey = null;
         byte[]? originatorPub = null;
         string? originatorCurveOid = null;

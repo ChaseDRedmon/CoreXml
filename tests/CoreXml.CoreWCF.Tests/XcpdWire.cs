@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -81,14 +81,14 @@ internal static class XcpdWire
         using var response = await client.PostAsync(destination, content);
         byte[] result = await response.Content.ReadAsByteArrayAsync();
         Capture(capture, "reply", result);
-        Assert.True(response.StatusCode == HttpStatusCode.OK, Encoding.UTF8.GetString(result));
-        Assert.Equal("application/soap+xml", response.Content.Headers.ContentType.MediaType);
+        (response.StatusCode == HttpStatusCode.OK).ShouldBeTrue(Encoding.UTF8.GetString(result));
+        response.Content.Headers.ContentType.MediaType.ShouldBe("application/soap+xml");
         XElement received = XElement.Load(new MemoryStream(result), LoadOptions.PreserveWhitespace);
-        Assert.Equal(Soap + "Envelope", received.Name);
-        XElement header = Assert.Single(received.Elements(Soap + "Header"));
-        Assert.Equal(reply, Assert.Single(header.Elements(Wsa + "Action")).Value);
-        Assert.Equal(messageId, Assert.Single(header.Elements(Wsa + "RelatesTo")).Value);
-        return Assert.Single(Assert.Single(received.Elements(Soap + "Body")).Elements());
+        received.Name.ShouldBe(Soap + "Envelope");
+        XElement header = received.Elements(Soap + "Header").ShouldHaveSingleItem();
+        header.Elements(Wsa + "Action").ShouldHaveSingleItem().Value.ShouldBe(reply);
+        header.Elements(Wsa + "RelatesTo").ShouldHaveSingleItem().Value.ShouldBe(messageId);
+        return received.Elements(Soap + "Body").ShouldHaveSingleItem().Elements().ShouldHaveSingleItem();
     }
 
     internal static void Capture(string capture, string direction, byte[] bytes)

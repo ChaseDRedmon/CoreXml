@@ -1,20 +1,19 @@
-using CoreXml.LegalDocML;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.LegalDocML.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Theory]
-    [InlineData("/akn/us/act/0000/1")]
-    [InlineData("/akn/us/act/2024/1/eng@0000")]
-    [InlineData("/akn/us/act/2024/1/eng@2025-02-29")]
+    [TestCase("/akn/us/act/0000/1")]
+    [TestCase("/akn/us/act/2024/1/eng@0000")]
+    [TestCase("/akn/us/act/2024/1/eng@2025-02-29")]
     public void FrbrUri_RejectsZeroYearAndInvalidVersionDates(string uri)
     {
-        Assert.False(FrbrUri.TryParse(uri, out _));
+        FrbrUri.TryParse(uri, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void AkomaNtoso_EmitsInvalidDateForMissingOrMalformedEventRefAndPeriodDate()
     {
         const string xml = """
@@ -38,11 +37,11 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         AkomaNtosoDocument doc = AkomaNtosoDocument.Parse(xml);
-        Assert.False(doc.IsValid);
-        Assert.Contains(doc.Diagnostics, d => string.Equals(d.Code, "AKN-INVALID-DATE", StringComparison.Ordinal) && d.Location.Contains("e1", StringComparison.Ordinal));
-        Assert.Contains(doc.Diagnostics, d => string.Equals(d.Code, "AKN-INVALID-DATE", StringComparison.Ordinal) && d.Location.Contains("e2", StringComparison.Ordinal));
-        Assert.Contains(doc.Diagnostics, d => string.Equals(d.Code, "AKN-INVALID-DATE", StringComparison.Ordinal) && d.Location.Contains("i2", StringComparison.Ordinal));
-        Assert.Equal(new DateOnly(2026, 3, 1), Assert.Single(doc.Amendments, a => string.Equals(a.Id, "i1", StringComparison.Ordinal)).EffectiveDate);
-        Assert.Null(Assert.Single(doc.Amendments, a => string.Equals(a.Id, "i2", StringComparison.Ordinal)).EffectiveDate);
+        doc.IsValid.ShouldBeFalse();
+        doc.Diagnostics.Any(d => string.Equals(d.Code, "AKN-INVALID-DATE", StringComparison.Ordinal) && d.Location.Contains("e1", StringComparison.Ordinal)).ShouldBeTrue();
+        doc.Diagnostics.Any(d => string.Equals(d.Code, "AKN-INVALID-DATE", StringComparison.Ordinal) && d.Location.Contains("e2", StringComparison.Ordinal)).ShouldBeTrue();
+        doc.Diagnostics.Any(d => string.Equals(d.Code, "AKN-INVALID-DATE", StringComparison.Ordinal) && d.Location.Contains("i2", StringComparison.Ordinal)).ShouldBeTrue();
+        doc.Amendments.Where(a => string.Equals(a.Id, "i1", StringComparison.Ordinal)).ShouldHaveSingleItem().EffectiveDate.ShouldBe(new DateOnly(2026, 3, 1));
+        doc.Amendments.Where(a => string.Equals(a.Id, "i2", StringComparison.Ordinal)).ShouldHaveSingleItem().EffectiveDate.ShouldBeNull();
     }
 }

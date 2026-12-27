@@ -1,4 +1,3 @@
-using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
 using CoreXml.Packaging.Asic;
 using CoreXml.XPath2;

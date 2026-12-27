@@ -62,6 +62,14 @@ internal static partial class NumericCompat
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static partial T ParseValue<T>(string text) where T : struct
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ThrowHelper.ThrowNotAScalarXmlValue(typeof(T));
+        return default;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static partial bool TryParseBoxedSafe(string text, Type actualType, out object? parsed)
     {
         parsed = null;

@@ -2,7 +2,6 @@ using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
-using System.Net.Http;
 using System.Net.Sockets;
 
 namespace CoreXml.Linking;
@@ -267,8 +266,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
 
         if (httpMessageHandler is not null)
         {
-            if (httpMessageHandler is SocketsHttpHandler { AllowAutoRedirect: true } ||
-                httpMessageHandler is HttpClientHandler { AllowAutoRedirect: true })
+            if (httpMessageHandler is SocketsHttpHandler { AllowAutoRedirect: true } or HttpClientHandler { AllowAutoRedirect: true })
             {
                 throw new ArgumentException(
                     "Caller-supplied HttpMessageHandler must disable AllowAutoRedirect so redirects can be re-validated against SSRF policy.",

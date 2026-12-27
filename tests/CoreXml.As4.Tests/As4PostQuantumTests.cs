@@ -4,9 +4,9 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.As4.Tests;
 
@@ -14,7 +14,7 @@ public sealed class As4PostQuantumTests
 {
     private static readonly DateTimeOffset BaseTime = new(2026, 8, 15, 12, 0, 0, TimeSpan.Zero);
 
-    [Fact]
+    [Test]
     public async Task As4_Cnsa20_EncryptedCompressed_RoundTrip_And_SignedNrrReceipt()
     {
         if (!MLDsa.IsSupported || !MLKem.IsSupported)
@@ -49,7 +49,7 @@ public sealed class As4PostQuantumTests
         });
 
         byte[] wire = await sent.ToWireBytesAsync();
-        Assert.DoesNotContain("INV-PQ-1", Encoding.UTF8.GetString(wire), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(wire).ShouldNotContain("INV-PQ-1",Shouldly.Case.Sensitive);
 
         using var wireStream = new NonSeekableStream(wire);
         using As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
@@ -62,9 +62,9 @@ public sealed class As4PostQuantumTests
                 KeyMaterialResolver = StaticKeyMaterialResolver.FromMlKem(rxKem, "rx-kem-pq"),
                 TimeProvider = clock,
             });
-        Assert.True(received.WasSigned);
-        Assert.True(received.WasEncrypted);
-        Assert.Equal(payload, received.Attachments[0].ToArray());
+        received.WasSigned.ShouldBeTrue();
+        received.WasEncrypted.ShouldBeTrue();
+        received.Attachments[0].ToArray().ShouldBe(payload);
 
         byte[] receiptSoap = await As4ReceiptBuilder.BuildReceiptSoapAsync(
             received,
@@ -111,32 +111,32 @@ public sealed class As4PostQuantumTests
                 KeyMaterialResolver = StaticKeyMaterialResolver.FromMlKem(rxKem, "rx-kem-pq"),
                 TimeProvider = clock,
             });
-        Assert.Equal(payload, receivedTransition.Attachments[0].ToArray());
+        receivedTransition.Attachments[0].ToArray().ShouldBe(payload);
     }
 
-    [Fact]
+    [Test]
     public void As4_DeprecatedFactories_And_Curve25519MinimumRsaKeySize()
     {
         MethodInfo m115 = typeof(As4PMode).GetMethod(nameof(As4PMode.CreateEDelivery115), BindingFlags.Public | BindingFlags.Static)!;
         XmlAlgorithmLifecycleAttribute? attr115 = m115.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
-        Assert.NotNull(attr115);
-        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr115!.Stage);
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr115.SecurityTier);
-        Assert.Equal(nameof(As4PMode.CreateEDelivery115StrictClassical), attr115.Replacement);
-        Assert.Equal("2.0", attr115.TargetEvictionVersion);
+        attr115.ShouldNotBeNull();
+        attr115!.Stage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
+        attr115.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        attr115.Replacement.ShouldBe(nameof(As4PMode.CreateEDelivery115StrictClassical));
+        attr115.TargetEvictionVersion.ShouldBe("2.0");
 
         MethodInfo m20 = typeof(As4PMode).GetMethod(nameof(As4PMode.CreateEDelivery20), BindingFlags.Public | BindingFlags.Static)!;
         XmlAlgorithmLifecycleAttribute? attr20 = m20.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
-        Assert.NotNull(attr20);
-        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr20!.Stage);
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr20.SecurityTier);
-        Assert.Equal(nameof(As4PMode.CreateEDelivery20StrictClassical), attr20.Replacement);
-        Assert.Equal("2.0", attr20.TargetEvictionVersion);
+        attr20.ShouldNotBeNull();
+        attr20!.Stage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
+        attr20.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        attr20.Replacement.ShouldBe(nameof(As4PMode.CreateEDelivery20StrictClassical));
+        attr20.TargetEvictionVersion.ShouldBe("2.0");
 
-        Assert.Equal(3072, As4SecurityProfile.EDelivery20Curve25519.MinimumRsaKeySizeBits);
-        Assert.Equal(3072, As4SecurityProfile.EDelivery20Curve25519.KeyConstraints.MinimumRsaKeySizeBits);
+        As4SecurityProfile.EDelivery20Curve25519.MinimumRsaKeySizeBits.ShouldBe(3072);
+        As4SecurityProfile.EDelivery20Curve25519.KeyConstraints.MinimumRsaKeySizeBits.ShouldBe(3072);
 
-        Assert.Equal(3072, As4SecurityProfile.EDelivery20StrictClassical.MinimumRsaKeySizeBits);
-        Assert.False(As4SecurityProfile.EDelivery20StrictClassical.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256));
+        As4SecurityProfile.EDelivery20StrictClassical.MinimumRsaKeySizeBits.ShouldBe(3072);
+        As4SecurityProfile.EDelivery20StrictClassical.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256).ShouldBeFalse();
     }
 }

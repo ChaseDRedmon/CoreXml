@@ -2,13 +2,13 @@
 
 `CoreXml` is a high-performance XML stack for modern .NET (`net10.0` and `net11.0`) with a security-focused posture. It combines reflection and Roslyn source-generated serialization, SIMD-accelerated UTF-8 token APIs, streaming `PipeReader`/`PipeWriter` I/O, and modular companion packages for query, validation, SOAP/HTTP, XML cryptography, and industry standards.
 
-**Pre-1.0** · `0.2.0` · [Getting Started](docs/GETTING-STARTED.md) · [Packages](docs/PACKAGES.md) · [Benchmarks](docs/BENCHMARKS.md) · [Docs Hub](docs/README.md) · [MIT](LICENSE)
+**Pre-1.0** · `0.3.0` · [Getting Started](docs/GETTING-STARTED.md) · [Packages](docs/PACKAGES.md) · [Benchmarks](docs/BENCHMARKS.md) · [Docs Hub](docs/README.md) · [MIT](LICENSE)
 
 ## Highlights
 
-- **AOT-ready serialization:** Reflection and Roslyn source generation (`XmlSerializerContext`) with `DataContract`, unions, polymorphism, and reference preservation ([Feature Map & Guide](docs/FEATURES.md)).
-- **Zero-allocation UTF-8 & streaming I/O:** SIMD-accelerated `Utf8XmlReader`/`Utf8XmlWriter` plus `Stream`, `PipeReader`/`PipeWriter`, `IAsyncEnumerable`, and MTOM/XOP ([UTF-8 Tokens](docs/FEATURES.md#utf-8-token-and-buffer-apis)).
-- **Security-focused defaults:** `AllowDtd = false`, bounded depth/size/entity quotas, XML 1.0 (4e/5e) & XML 1.1, and fail-closed profiles ([Conformance](docs/CONFORMANCE.md), [Security](SECURITY.md)).
+- **AOT-ready serialization:** Reflection and Roslyn source generation (`XmlSerializerContext`) with full Tier-1 UTF-8 fast-path parity across `DataContract`, polymorphism (including C# 15 `closed` hierarchies), C#/F# unions, choices, value-type `struct`/`record struct` DTOs, inline dictionaries, modern BCL scalars & frozen/immutable collections, and reference preservation ([Feature Map & Guide](docs/FEATURES.md)).
+- **Zero-allocation UTF-8 & streaming I/O:** SIMD-accelerated `Utf8XmlReader`/`Utf8XmlWriter` plus O(1) input route classification, Tier-1 XML 1.0 declaration prolog support, `Stream`, `PipeReader`/`PipeWriter`, `IAsyncEnumerable`, and MTOM/XOP ([UTF-8 Tokens](docs/FEATURES.md#utf-8-token-and-buffer-apis)).
+- **Security-focused defaults:** `AllowDtd = false`, zero `unsafe` blocks (`<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`), strong-name signed assemblies (`PublicKeyToken=cb1b1974a756f606`), default pooled-buffer zeroing, bounded depth/size/entity quotas, XML 1.0 (4e/5e) & XML 1.1, and fail-closed profiles ([Conformance](docs/CONFORMANCE.md), [Security](SECURITY.md)).
 - **DOM, query & validation:** Read-only `XmlDocument`, mutable `XmlElementNode`, lossless `Trivia`, plus XPath 1.0/2.0, XSD 1.0, ISO Schematron, and RELAX NG/NVDL.
 - **Modular ecosystem:** 51 NuGet packages covering HTTP, ASP.NET Core, CoreWCF SOAP, XML Cryptography (classical & post-quantum ML-DSA/ML-KEM), SAML 2.0, AS4, Zstandard, JSON/FHIR, and industry formats ([Package Catalog](docs/PACKAGES.md)).
 - **Migration tooling:** 145 Roslyn diagnostics (`CXML*`), 11 generator rules (`CXMLG*`), and 86 automated code fixes for `System.Xml` migration and AOT fast paths ([Analyzer Guide](docs/analyzers/README.md)).
@@ -40,9 +40,10 @@ See [Getting Started](docs/GETTING-STARTED.md) for reflection usage, `PipeReader
 
 | Workload | Headline Result |
 | --- | --- |
+| **Isolated serializer & DOM (`0.3.0`)** | **9.3×–9.9×** faster writes (`99%–100%` fewer bytes) and **7.6×–8.2×** faster reads (`98%–99.4%` fewer bytes) vs. `System.Xml.XmlSerializer`; read-only `XmlDocument` **1.4×–2.6×** faster |
+| **`0.3.0` Tier-1 routing & fast paths (vs. `0.2.0`)** | XML declaration prolog reads **4.3×–14.4×** faster (`-78%` to `-98%` alloc); polymorphic writes **11.6×** faster; multi-model `GeneratedDefaultRead` **-5.4% to -75.7%**; case-insensitive nested read **-81%** |
+| **ASP.NET Core MVC & CoreWCF SOAP (`0.3.0`)** | ASP.NET Core MVC **4.79×** geomean faster (**77.1%** fewer bytes, up to **69,754 req/s**); CoreWCF SOAP **2.23×** geomean faster (up to **45,483 req/s**, **3.27×** on flat SOAP); overall 38-workload E2E **3.2×–3.3×** faster |
 | **PubMed 198.79 MB scan (1T / 24T)** | `0.533 GiB/s` (`0 B` alloc; **1.72×** vs `System.Xml`, **1.21×** vs Rust `quick-xml`, **3.31×** vs `libxml2`); scales to **`5.082 GiB/s`** at 24T |
-| **E2E HTTP, MVC & CoreWCF (38 workloads)** | **3.2×–3.3× faster**, **58%–60%** fewer allocated bytes (source gen vs native `System.Xml`) |
-| **Isolated serializer & DOM** | **5.3×–10.0× faster** with **98%–100%** fewer bytes; read-only `XmlDocument` **1.4×–2.6× faster** |
 | **Streaming Exc-C14N & XMLDSig** | **3.8×–5.5× faster**, **>99.9%** fewer GC allocations on large clinical XML |
 
 See [Benchmarks Overview](docs/BENCHMARKS.md), [PubMed Cross-Language Report](benchmarks/CoreXml.PubMedBenchmarks/results/summary.md), and [TechEmpower Benchmark](benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
@@ -55,16 +56,19 @@ Browse the full list by domain in the **[Package Catalog (`docs/PACKAGES.md`)](d
 
 ## Build & Test
 
-`global.json` pins SDK `11.0.101` (`net10.0` + `net11.0`, **55 active test suites** across `CoreXml.slnx` and `CoreXml.CoreWCF.slnx`):
+`global.json` pins SDK `11.0.101` (`net10.0` + `net11.0`, **58 active NUnit 5 / Microsoft.Testing.Platform test suites** across `CoreXml.slnx` and `CoreXml.CoreWCF.slnx`):
 
 ```sh
+dotnet build CoreXml.Libraries.slnx -c Release          # libraries only (or: dotnet build CoreXml.slnx -c LibrariesRelease)
 dotnet build CoreXml.slnx -c Release
 dotnet build CoreXml.CoreWCF.slnx -c Release
-dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release --filter "Category!=Corpus"
+dotnet test --project tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Serialization.Tests/CoreXml.Serialization.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj -c Release
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for W3C 20130923 corpus setup and full test suite commands.
 
 ## Documentation & License
 
-[Documentation Hub](docs/README.md) · [Engineering Workflow](docs/ENGINEERING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE) · [Third-Party Notices](THIRD-PARTY-NOTICES.md)
+[Documentation Hub](docs/README.md) · [Engineering Workflow](docs/ENGINEERING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE) · [Third-Party Notices](THIRD-PARTY-NOTICES.md) · [Tributes](TRIBUTES.md)

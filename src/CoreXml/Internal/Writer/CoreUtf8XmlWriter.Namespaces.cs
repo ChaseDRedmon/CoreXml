@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using CoreXml.Internal;
 
 namespace CoreXml.Internal.Writer;
 
@@ -35,7 +34,7 @@ internal sealed partial class CoreUtf8XmlWriter
         string.IsNullOrEmpty(prefix) ? localName : prefix + ":" + localName;
 
     private static long QNameLength(string? prefix, string localName) =>
-        (long)localName.Length + (string.IsNullOrEmpty(prefix) ? 0L : (long)prefix.Length + 1);
+        localName.Length + (string.IsNullOrEmpty(prefix) ? 0L : (long)prefix.Length + 1);
 
     private void CheckUri(string uri)
     {
@@ -92,12 +91,12 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     {
         if (_namespacesActive) return;
         _namespacesActive = true;
-        _scopeFrames ??= new List<ScopeFrame>();
-        _scopeEntries ??= new List<(string Prefix, string Uri)>();
+        _scopeFrames ??= [];
+        _scopeEntries ??= [];
         if (_settings is not null)
         {
-            _namespaceHistory ??= new List<(string Prefix, string Uri)>();
-            _namespaceScopeStarts ??= new List<int>();
+            _namespaceHistory ??= [];
+            _namespaceScopeStarts ??= [];
         }
         for (int i = 0; i < existingDepth; i++)
         {
@@ -200,7 +199,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     {
         if (_contextsActive) return;
         _contextsActive = true;
-        _contexts ??= new List<(string Lang, CoreXmlSpace Space)>();
+        _contexts ??= [];
         for (int i = 0; i < existingDepth; i++)
             _contexts.Add((string.Empty, CoreXmlSpace.None));
     }
@@ -227,13 +226,13 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         long declarationNameLength = prefix.Length == 0 ? 5L : 6L + prefix.Length;
         if (_asyncStage && declarationNameLength > _maxNameLength)
             ThrowHelper.ThrowArgumentException("Namespace declaration name exceeds the name quota.", nameof(prefix));
-        Reserve((long)uri.Length + (_asyncStage ? declarationNameLength : 0L));
+        Reserve(uri.Length + (_asyncStage ? declarationNameLength : 0L));
         if (_asyncStage) ChargeUriWork(uri.Length); // Core's retained declaration hashes this URI too.
         string name = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
         if (_settings is not null) _writer.AutomaticNamespaceDeclaration(name, uri);
         else
             _writer.Attribute(name, uri);
-        if (_explicitNamespaceDeclarations) (_generatedDeclarations ??= new HashSet<string>(StringComparer.Ordinal)).Add(prefix);
+        if (_explicitNamespaceDeclarations) (_generatedDeclarations ??= [with(StringComparer.Ordinal)]).Add(prefix);
     }
 
     private bool DeclarationName(string? prefix, string localName, string? ns)
@@ -288,7 +287,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
                 if (_depth > 0) ChargeUriWork(1);
                 return string.Empty;
             }
-            if (_depth > 0) ChargeUriWork((long)_depth * (1L + prefix.Length));
+            if (_depth > 0) ChargeUriWork(_depth * (1L + prefix.Length));
             return string.Equals(prefix, "xml", StringComparison.Ordinal) ? XmlNamespace : string.Equals(prefix, "xmlns", StringComparison.Ordinal) ? XmlnsNamespace : null;
         }
         for (int i = _scopeFrames!.Count - 1; i >= 0; i--)
@@ -413,7 +412,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
                     if (chargeVisits && _depth > 0) ChargeUriWork(1);
                     return string.Empty;
                 }
-                if (_depth > 0) ChargeUriWork((long)_depth * ((chargeVisits ? 1L : 0L) + ns.Length));
+                if (_depth > 0) ChargeUriWork(_depth * ((chargeVisits ? 1L : 0L) + ns.Length));
                 return string.Equals(ns, XmlNamespace, StringComparison.Ordinal) ? "xml" : string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal) ? "xmlns" : null;
             }
             if (string.Equals(ns, XmlNamespace, StringComparison.Ordinal)) return "xml";
@@ -457,7 +456,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
                 }
                 else
                 {
-                    shadowed = new HashSet<string>(StringComparer.Ordinal) { firstNonEmptyPrefix, binding.Prefix };
+                    shadowed = [with(StringComparer.Ordinal), firstNonEmptyPrefix, binding.Prefix];
                     visible = true;
                 }
                 // Native stops at the newest URI match, even if that alias is shadowed.

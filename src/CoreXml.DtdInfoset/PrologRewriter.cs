@@ -798,7 +798,6 @@ internal static class PrologRewriter
                     return true;
                 }
 
-                seenDoctype = true;
                 pos += 9;
                 while (pos < len && IsXmlSpace(src.PeekCodeUnit(pos)))
                 {
@@ -1103,7 +1102,6 @@ internal static class PrologRewriter
                     return true;
                 }
 
-                seenDoctype = true;
                 pos += 9;
                 while (pos < len && IsXmlSpace(src.PeekCodeUnit(pos)))
                 {

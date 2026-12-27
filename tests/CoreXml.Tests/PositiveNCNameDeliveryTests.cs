@@ -1,7 +1,6 @@
 using System.Text;
-using CoreXml;
-using Xunit;
-using static CoreXml.Tests.P3InternalDtdValidationTests;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -165,15 +164,15 @@ public sealed class PositiveNCNameDeliveryTests
             starts.CopyTo(characters, 0);
             Add(characters, FifthAdditional);
         }
-        Assert.False(starts[':']);
-        Assert.False(characters[':']);
+        starts[':'].ShouldBeFalse();
+        characters[':'].ShouldBeFalse();
 
         const int maxNames = 4096;
         var names = new List<string>(maxNames);
         int startCount = 0, continuationOnlyCount = 0;
         for (int scalar = 0; scalar < characters.Length; scalar++)
         {
-            if (starts[scalar]) Assert.True(characters[scalar]);
+            if (starts[scalar]) characters[scalar].ShouldBeTrue();
             if (!characters[scalar]) continue;
             string symbol = char.ConvertFromUtf32(scalar);
             // Each admitted start is also exercised in the continuation position.
@@ -195,12 +194,10 @@ public sealed class PositiveNCNameDeliveryTests
             }
         }
         if (names.Count != 0) yield return names.ToArray();
-        Assert.Equal(fourth ? 34515 : 971505, startCount);
-        Assert.Equal(fourth ? 606 : 127, continuationOnlyCount);
+        startCount.ShouldBe(fourth ? 34515 : 971505);
+        continuationOnlyCount.ShouldBe(fourth ? 606 : 127);
     }
-
-    [Theory]
-    [MemberData(nameof(Routes))]
+    [TestCaseSource(nameof(Routes))]
     public void Every_admitted_NCName_scalar_is_delivered_in_positive_name_positions(
         Xml10Edition edition, bool eventReader, bool decoded)
     {
@@ -212,52 +209,52 @@ public sealed class PositiveNCNameDeliveryTests
             var xml = new StringBuilder(32768).Append("<r>");
             foreach (string name in names) xml.Append('<').Append(name).Append("/>");
             xml.Append("</r>");
-            Assert.InRange(names.Length, 1, 4096);
-            Assert.True(xml.Length <= 28679);
+            names.Length.ShouldBeInRange(1,4096);
+            (xml.Length <= 28679).ShouldBeTrue();
             string document = xml.ToString();
             byte[] bytes = new UTF8Encoding(false, true).GetBytes(document);
-            Assert.True(bytes.Length <= 45063);
+            (bytes.Length <= 45063).ShouldBeTrue();
             using var input = new BorrowedStream(bytes);
             using var text = new BorrowedText(document);
             using (var reader = decoded
                 ? (eventReader ? options.CreateEventReader(text) : options.CreateReader(text))
                 : (eventReader ? options.CreateEventReader(input) : options.CreateReader(input)))
             {
-                Assert.True(options.IsReadOnly);
-                var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
-                Assert.Equal(edition, settings.XmlEdition);
-                Assert.Equal(eventReader, settings.EventObservation);
-                Assert.False(settings.AllowDtd);
-                Assert.False(settings.CloseInput);
+                options.IsReadOnly.ShouldBeTrue();
+                var settings = reader.Settings.ShouldBeOfType<CoreXmlReaderSettings>();
+                settings.XmlEdition.ShouldBe(edition);
+                settings.EventObservation.ShouldBe(eventReader);
+                settings.AllowDtd.ShouldBeFalse();
+                settings.CloseInput.ShouldBeFalse();
                 CheckNode(reader, CoreXmlNodeType.Element, 0, "r", false);
                 foreach (string name in names)
                     CheckNode(reader, CoreXmlNodeType.Element, 1, name, true);
                 CheckNode(reader, CoreXmlNodeType.EndElement, 0, "r", false);
-                Assert.False(reader.Read());
-                Assert.True(reader.EOF);
-                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-                Assert.False(reader.Read());
+                reader.Read().ShouldBeFalse();
+                reader.EOF.ShouldBeTrue();
+                reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+                reader.Read().ShouldBeFalse();
             }
-            Assert.Equal(0, input.Disposals);
-            Assert.Equal(0, text.Disposals);
+            input.Disposals.ShouldBe(0);
+            text.Disposals.ShouldBe(0);
             if (decoded)
             {
-                Assert.True(text.Reads > 0);
-                Assert.Equal(0, input.Reads);
-                Assert.Equal(-1, text.Peek());
+                (text.Reads > 0).ShouldBeTrue();
+                input.Reads.ShouldBe(0);
+                text.Peek().ShouldBe(-1);
             }
             else
             {
-                Assert.True(input.CanRead);
-                Assert.True(input.Reads > 0);
-                Assert.Equal(0, text.Reads);
-                Assert.Equal(-1, input.ReadByte());
+                input.CanRead.ShouldBeTrue();
+                (input.Reads > 0).ShouldBeTrue();
+                text.Reads.ShouldBe(0);
+                input.ReadByte().ShouldBe(-1);
             }
             children += names.Length;
             documents++;
         }
-        Assert.Equal(fourth ? 35121 : 971632, children);
-        Assert.Equal(fourth ? 9 : 238, documents);
+        children.ShouldBe(fourth ? 35121 : 971632);
+        documents.ShouldBe(fourth ? 9 : 238);
     }
 
     private static void Add(bool[] set, (int First, int Last)[] ranges)
@@ -269,15 +266,15 @@ public sealed class PositiveNCNameDeliveryTests
 
     private static void CheckNode(CoreXmlReader reader, CoreXmlNodeType type, int depth, string name, bool empty)
     {
-        Assert.True(reader.Read());
-        Assert.Equal(type, reader.NodeType);
-        Assert.Equal(depth, reader.Depth);
-        Assert.Equal(name, reader.Name);
-        Assert.Equal(name, reader.LocalName);
-        Assert.Equal("", reader.Prefix);
-        Assert.Equal("", reader.NamespaceURI);
-        Assert.Equal("", reader.Value);
-        Assert.Equal(empty, reader.IsEmptyElement);
-        Assert.Equal(0, reader.AttributeCount);
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(type);
+        reader.Depth.ShouldBe(depth);
+        reader.Name.ShouldBe(name);
+        reader.LocalName.ShouldBe(name);
+        reader.Prefix.ShouldBe("");
+        reader.NamespaceURI.ShouldBe("");
+        reader.Value.ShouldBe("");
+        reader.IsEmptyElement.ShouldBe(empty);
+        reader.AttributeCount.ShouldBe(0);
     }
 }

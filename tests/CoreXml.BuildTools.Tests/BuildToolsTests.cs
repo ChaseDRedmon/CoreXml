@@ -1,8 +1,8 @@
 using System.Text;
-using CoreXml;
-using CoreXml.BuildTools;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.BuildTools.Tests;
 
@@ -22,30 +22,30 @@ public sealed class BuildToolsTests
         "  </ItemGroup>\r\n" +
         "</Project>\r\n";
 
-    [Fact]
+    [Test]
     public void MsBuildProjectEditor_DirectoryPackagesProps_preserves_untouched_bytes_and_expressions()
     {
         byte[] source = Encoding.UTF8.GetBytes(SampleDirectoryPackagesProps);
         MsBuildProjectEditor editor = MsBuildProjectEditor.Parse(source);
 
-        Assert.True(editor.IsDirectoryPackagesProps);
-        Assert.Equal(2, editor.GetPackageVersions().Count);
-        Assert.Equal("$(BasePkgVersion)", editor.GetPackageVersions()[1].Version);
-        Assert.Equal("'$(TargetFramework)' == 'net10.0'", editor.GetPackageVersions()[1].Condition);
+        editor.IsDirectoryPackagesProps.ShouldBeTrue();
+        editor.GetPackageVersions().Count.ShouldBe(2);
+        editor.GetPackageVersions()[1].Version.ShouldBe("$(BasePkgVersion)");
+        editor.GetPackageVersions()[1].Condition.ShouldBe("'$(TargetFramework)' == 'net10.0'");
 
         editor.SetPackageVersion("Foo.Bar", "2.5.0");
         byte[] patched = editor.ToUtf8Bytes();
         string patchedText = Encoding.UTF8.GetString(patched);
 
         string expected = SampleDirectoryPackagesProps.Replace("Version='1.0.0'", "Version='2.5.0'", StringComparison.Ordinal);
-        Assert.Equal(expected, patchedText);
+        patchedText.ShouldBe(expected);
 
         // Oracle equivalence check
         var xdoc = XDocument.Parse(patchedText, LoadOptions.PreserveWhitespace);
-        Assert.Equal("2.5.0", xdoc.Descendants("PackageVersion").First().Attribute("Version")?.Value);
+        (xdoc.Descendants("PackageVersion").First().Attribute("Version")?.Value).ShouldBe("2.5.0");
     }
 
-    [Fact]
+    [Test]
     public void MsBuildProjectEditor_Csproj_handles_properties_refs_imports_and_never_executes_targets()
     {
         const string csproj = """
@@ -79,14 +79,14 @@ public sealed class BuildToolsTests
             var policy = new BuildPathContainmentPolicy(tempRoot);
             MsBuildProjectEditor editor = MsBuildProjectEditor.Parse(csproj);
 
-            Assert.Equal(["TargetFramework", "Nullable"], editor.GetProperties().Select(static p => p.Name).ToArray());
+            editor.GetProperties().Select(static p => p.Name).ToArray().ShouldBe(["TargetFramework", "Nullable"]);
             IReadOnlyList<BuildPathValidationResult> imports = editor.ValidateImports(policy, "src/app");
-            Assert.Single(imports);
-            Assert.True(imports[0].IsAllowed);
+            imports.ShouldHaveSingleItem();
+            imports[0].IsAllowed.ShouldBeTrue();
 
             IReadOnlyList<BuildPathValidationResult> projRefs = editor.ValidateProjectReferences(policy, "src/app");
-            Assert.Single(projRefs);
-            Assert.True(projRefs[0].IsAllowed);
+            projRefs.ShouldHaveSingleItem();
+            projRefs[0].IsAllowed.ShouldBeTrue();
 
             editor.SetPackageReferenceVersion("Alpha", "1.1.0");
             editor.SetPackageReferenceVersion("Beta", "3.2.0");
@@ -94,12 +94,12 @@ public sealed class BuildToolsTests
             editor.AddPackageReference("Gamma", "0.9.0");
 
             string result = editor.ToXmlString();
-            Assert.Contains("Version=\"1.1.0\"", result, StringComparison.Ordinal);
-            Assert.Contains("<Version>3.2.0</Version>", result, StringComparison.Ordinal);
-            Assert.Contains("<Nullable>disable</Nullable>", result, StringComparison.Ordinal);
-            Assert.Contains("Include=\"Gamma\" Version=\"0.9.0\"", result, StringComparison.Ordinal);
-            Assert.Contains("<!-- Keep comment &amp; order -->", result, StringComparison.Ordinal);
-            Assert.Contains("<Exec Command=\"echo should-never-run\" />", result, StringComparison.Ordinal);
+            result.ShouldContain("Version=\"1.1.0\"",Shouldly.Case.Sensitive);
+            result.ShouldContain("<Version>3.2.0</Version>",Shouldly.Case.Sensitive);
+            result.ShouldContain("<Nullable>disable</Nullable>",Shouldly.Case.Sensitive);
+            result.ShouldContain("Include=\"Gamma\" Version=\"0.9.0\"",Shouldly.Case.Sensitive);
+            result.ShouldContain("<!-- Keep comment &amp; order -->",Shouldly.Case.Sensitive);
+            result.ShouldContain("<Exec Command=\"echo should-never-run\" />",Shouldly.Case.Sensitive);
         }
         finally
         {
@@ -107,12 +107,12 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void MsBuildProjectEditor_rejects_dtd_xxe_and_escaping_import()
     {
         const string xxe = "<!DOCTYPE Project [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><Project><PropertyGroup><A>&xxe;</A></PropertyGroup></Project>";
-        XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() => MsBuildProjectEditor.Parse(xxe));
-        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, ex.FailureKind);
+        XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => MsBuildProjectEditor.Parse(xxe));
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
 
         string tempRoot = CreateTempDirectory();
         try
@@ -120,9 +120,9 @@ public sealed class BuildToolsTests
             var policy = new BuildPathContainmentPolicy(tempRoot);
             MsBuildProjectEditor editor = MsBuildProjectEditor.Parse("<Project><Import Project=\"../../evil.props\" /></Project>");
             IReadOnlyList<BuildPathValidationResult> checks = editor.ValidateImports(policy);
-            Assert.Single(checks);
-            Assert.False(checks[0].IsAllowed);
-            Assert.Equal(BuildPathViolationKind.ParentTraversal, checks[0].ViolationKind);
+            checks.ShouldHaveSingleItem();
+            checks[0].IsAllowed.ShouldBeFalse();
+            checks[0].ViolationKind.ShouldBe(BuildPathViolationKind.ParentTraversal);
         }
         finally
         {
@@ -130,7 +130,7 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void MsBuildProjectEditor_ParseFile_rejects_symlink()
     {
         string tempRoot = CreateTempDirectory();
@@ -143,8 +143,8 @@ public sealed class BuildToolsTests
             File.CreateSymbolicLink(linkPath, outsideFile);
 
             var policy = new BuildPathContainmentPolicy(tempRoot, checkFilesystemSymlinks: true);
-            BuildPathContainmentException ex = Assert.Throws<BuildPathContainmentException>(() => MsBuildProjectEditor.ParseFile("linked.props", policy));
-            Assert.Equal(BuildPathViolationKind.SymlinkDetected, ex.ViolationKind);
+            BuildPathContainmentException ex = ShouldlyTestExtensions.ShouldThrowExact<BuildPathContainmentException>(() => MsBuildProjectEditor.ParseFile("linked.props", policy));
+            ex.ViolationKind.ShouldBe(BuildPathViolationKind.SymlinkDetected);
         }
         finally
         {
@@ -153,7 +153,7 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void SlnxDocument_minimal_diff_edits_and_containment()
     {
         const string slnx =
@@ -177,19 +177,19 @@ public sealed class BuildToolsTests
             var policy = new BuildPathContainmentPolicy(tempRoot);
             SlnxDocument doc = SlnxDocument.Parse(slnx);
 
-            Assert.Single(doc.Projects);
-            Assert.Single(doc.Folders);
-            Assert.All(doc.ValidateProjectPaths(policy), static r => Assert.True(r.IsAllowed));
-            Assert.All(doc.ValidateFilePaths(policy), static r => Assert.True(r.IsAllowed));
+            doc.Projects.ShouldHaveSingleItem();
+            doc.Folders.ShouldHaveSingleItem();
+            doc.ValidateProjectPaths(policy).ShouldAllMatch(static r => r.IsAllowed.ShouldBeTrue());
+            doc.ValidateFilePaths(policy).ShouldAllMatch(static r => r.IsAllowed.ShouldBeTrue());
 
             doc.AddProject("src/Lib/Lib.csproj", folderName: "/src/", containment: policy);
             string patched = doc.ToXmlString();
-            Assert.Contains("<!-- Keep header -->", patched, StringComparison.Ordinal);
-            Assert.Contains("<Project Path=\"src/App/App.csproj\" />", patched, StringComparison.Ordinal);
-            Assert.Contains("<Project Path=\"src/Lib/Lib.csproj\"/>", patched, StringComparison.Ordinal);
+            patched.ShouldContain("<!-- Keep header -->",Shouldly.Case.Sensitive);
+            patched.ShouldContain("<Project Path=\"src/App/App.csproj\" />",Shouldly.Case.Sensitive);
+            patched.ShouldContain("<Project Path=\"src/Lib/Lib.csproj\"/>",Shouldly.Case.Sensitive);
 
-            Assert.Throws<BuildPathContainmentException>(() => doc.AddProject("../escape/Evil.csproj", containment: policy));
-            Assert.Throws<XmlProcessingException>(() => SlnxDocument.Parse("<!DOCTYPE Solution []><Solution />"));
+            ShouldlyTestExtensions.ShouldThrowExact<BuildPathContainmentException>(() => doc.AddProject("../escape/Evil.csproj", containment: policy));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SlnxDocument.Parse("<!DOCTYPE Solution []><Solution />"));
         }
         finally
         {
@@ -197,7 +197,7 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void NuspecDocument_supports_201305_and_unnamespaced_and_checks_file_src()
     {
         const string nsNuspec = """
@@ -223,29 +223,29 @@ public sealed class BuildToolsTests
             var policy = new BuildPathContainmentPolicy(tempRoot);
 
             NuspecDocument doc = NuspecDocument.Parse(nsNuspec);
-            Assert.Equal(NuspecDocument.Nuspec201305Namespace, doc.NamespaceUri);
-            Assert.Equal("1.0.0", doc.Version);
+            doc.NamespaceUri.ShouldBe(NuspecDocument.Nuspec201305Namespace);
+            doc.Version.ShouldBe("1.0.0");
 
             IReadOnlyList<BuildPathValidationResult> fileChecks = doc.ValidateFiles(policy);
-            Assert.Equal(2, fileChecks.Count);
-            Assert.True(fileChecks[0].IsAllowed);
-            Assert.False(fileChecks[1].IsAllowed);
-            Assert.Equal(BuildPathViolationKind.ParentTraversal, fileChecks[1].ViolationKind);
+            fileChecks.Count.ShouldBe(2);
+            fileChecks[0].IsAllowed.ShouldBeTrue();
+            fileChecks[1].IsAllowed.ShouldBeFalse();
+            fileChecks[1].ViolationKind.ShouldBe(BuildPathViolationKind.ParentTraversal);
 
             doc.SetVersion("2.0.0");
             doc.RemoveFile("../../secret.key");
             string patched = doc.ToXmlString();
-            Assert.Contains("<version>2.0.0</version>", patched, StringComparison.Ordinal);
-            Assert.DoesNotContain("secret.key", patched, StringComparison.Ordinal);
+            patched.ShouldContain("<version>2.0.0</version>",Shouldly.Case.Sensitive);
+            patched.ShouldNotContain("secret.key",Shouldly.Case.Sensitive);
 
             // Unnamespaced also accepted
             NuspecDocument plain = NuspecDocument.Parse("<package><metadata><id>A</id><version>0.1.0</version></metadata></package>");
-            Assert.Equal(string.Empty, plain.NamespaceUri);
-            Assert.Equal("0.1.0", plain.Version);
+            plain.NamespaceUri.ShouldBe(string.Empty);
+            plain.Version.ShouldBe("0.1.0");
 
             // Unsupported namespace rejected
-            Assert.Throws<FormatException>(() => NuspecDocument.Parse("<package xmlns=\"http://example.invalid/bad\"><metadata/></package>"));
-            Assert.Throws<XmlProcessingException>(() => NuspecDocument.Parse("<!DOCTYPE package []><package><metadata/></package>"));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => NuspecDocument.Parse("<package xmlns=\"http://example.invalid/bad\"><metadata/></package>"));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => NuspecDocument.Parse("<!DOCTYPE package []><package><metadata/></package>"));
         }
         finally
         {
@@ -253,7 +253,7 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void MavenPomEditor_supports_400_and_410_and_validates_paths()
     {
         const string pom400 = """
@@ -293,32 +293,32 @@ public sealed class BuildToolsTests
             var policy = new BuildPathContainmentPolicy(tempRoot);
 
             MavenPomEditor pom = MavenPomEditor.Parse(pom400);
-            Assert.Equal("4.0.0", pom.ModelVersion);
+            pom.ModelVersion.ShouldBe("4.0.0");
             IReadOnlyList<BuildPathValidationResult> checks = pom.ValidatePaths(policy);
-            Assert.Equal(3, checks.Count);
-            Assert.Equal(BuildPathViolationKind.ParentTraversal, checks[0].ViolationKind);
-            Assert.True(checks[1].IsAllowed);
-            Assert.Equal(BuildPathViolationKind.AbsoluteOrRootedPath, checks[2].ViolationKind);
+            checks.Count.ShouldBe(3);
+            checks[0].ViolationKind.ShouldBe(BuildPathViolationKind.ParentTraversal);
+            checks[1].IsAllowed.ShouldBeTrue();
+            checks[2].ViolationKind.ShouldBe(BuildPathViolationKind.AbsoluteOrRootedPath);
 
             MavenPropertyInterpolator interp = MavenPropertyInterpolator.FromPom(pom);
-            Assert.Equal("2.0.0", interp.Interpolate("${dep.ver}"));
-            Assert.Equal("com.example:service:1.2.3", interp.Interpolate("${project.groupId}:${project.artifactId}:${project.version}"));
+            interp.Interpolate("${dep.ver}").ShouldBe("2.0.0");
+            interp.Interpolate("${project.groupId}:${project.artifactId}:${project.version}").ShouldBe("com.example:service:1.2.3");
 
             pom.SetVersion("1.3.0");
             pom.SetProperty("dep.ver", "2.1.0");
             string patched = pom.ToXmlString();
-            Assert.Contains("<!-- Preserve Maven comment -->", patched, StringComparison.Ordinal);
-            Assert.Contains("<version>1.3.0</version>", patched, StringComparison.Ordinal);
-            Assert.Contains("<dep.ver>2.1.0</dep.ver>", patched, StringComparison.Ordinal);
-            Assert.Contains("<version>${dep.ver}</version>", patched, StringComparison.Ordinal);
+            patched.ShouldContain("<!-- Preserve Maven comment -->",Shouldly.Case.Sensitive);
+            patched.ShouldContain("<version>1.3.0</version>",Shouldly.Case.Sensitive);
+            patched.ShouldContain("<dep.ver>2.1.0</dep.ver>",Shouldly.Case.Sensitive);
+            patched.ShouldContain("<version>${dep.ver}</version>",Shouldly.Case.Sensitive);
 
             // 4.1.0 build POM
             const string pom410 = "<project xmlns=\"http://maven.apache.org/POM/4.1.0\"><modelVersion>4.1.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version></project>";
             MavenPomEditor buildPom = MavenPomEditor.Parse(pom410);
-            Assert.Equal("4.1.0", buildPom.ModelVersion);
-            Assert.Equal(MavenPomEditor.Pom410Namespace, buildPom.NamespaceUri);
+            buildPom.ModelVersion.ShouldBe("4.1.0");
+            buildPom.NamespaceUri.ShouldBe(MavenPomEditor.Pom410Namespace);
 
-            Assert.Throws<XmlProcessingException>(() => MavenPomEditor.Parse("<!DOCTYPE project []><project/>"));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => MavenPomEditor.Parse("<!DOCTYPE project []><project/>"));
         }
         finally
         {
@@ -326,7 +326,7 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void MavenPropertyInterpolator_stops_cycles_and_exponential_expansion_bombs()
     {
         var cycle = new MavenPropertyInterpolator(new Dictionary<string, string>(StringComparer.Ordinal)
@@ -334,16 +334,14 @@ public sealed class BuildToolsTests
             ["a"] = "${b}",
             ["b"] = "${a}",
         });
-        MavenInterpolationException cycleEx = Assert.Throws<MavenInterpolationException>(() => cycle.Interpolate("${a}"));
-        Assert.Equal(MavenInterpolationFailureKind.CycleDetected, cycleEx.FailureKind);
+        MavenInterpolationException cycleEx = ShouldlyTestExtensions.ShouldThrowExact<MavenInterpolationException>(() => cycle.Interpolate("${a}"));
+        cycleEx.FailureKind.ShouldBe(MavenInterpolationFailureKind.CycleDetected);
 
         var selfCycle = new MavenPropertyInterpolator(new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["self"] = "x-${self}",
         });
-        Assert.Equal(
-            MavenInterpolationFailureKind.CycleDetected,
-            Assert.Throws<MavenInterpolationException>(() => selfCycle.Interpolate("${self}")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<MavenInterpolationException>(() => selfCycle.Interpolate("${self}")).FailureKind.ShouldBe(            MavenInterpolationFailureKind.CycleDetected);
 
         var bomb = new MavenPropertyInterpolator(
             new Dictionary<string, string>(StringComparer.Ordinal)
@@ -360,8 +358,8 @@ public sealed class BuildToolsTests
                 ["p9"] = "BOOM",
             },
             new MavenInterpolationOptions { MaxDepth = 16, MaxExpansions = 100, MaxOutputLength = 4096 });
-        MavenInterpolationException bombEx = Assert.Throws<MavenInterpolationException>(() => bomb.Interpolate("${p0}"));
-        Assert.Equal(MavenInterpolationFailureKind.MaxExpansionsExceeded, bombEx.FailureKind);
+        MavenInterpolationException bombEx = ShouldlyTestExtensions.ShouldThrowExact<MavenInterpolationException>(() => bomb.Interpolate("${p0}"));
+        bombEx.FailureKind.ShouldBe(MavenInterpolationFailureKind.MaxExpansionsExceeded);
 
         var lengthBomb = new MavenPropertyInterpolator(
             new Dictionary<string, string>(StringComparer.Ordinal)
@@ -369,9 +367,7 @@ public sealed class BuildToolsTests
                 ["big"] = new string('A', 200),
             },
             new MavenInterpolationOptions { MaxOutputLength = 100 });
-        Assert.Equal(
-            MavenInterpolationFailureKind.MaxOutputLengthExceeded,
-            Assert.Throws<MavenInterpolationException>(() => lengthBomb.Interpolate("${big}")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<MavenInterpolationException>(() => lengthBomb.Interpolate("${big}")).FailureKind.ShouldBe(            MavenInterpolationFailureKind.MaxOutputLengthExceeded);
 
         var depthBomb = new MavenPropertyInterpolator(
             new Dictionary<string, string>(StringComparer.Ordinal)
@@ -381,9 +377,7 @@ public sealed class BuildToolsTests
                 ["d3"] = "ok",
             },
             new MavenInterpolationOptions { MaxDepth = 2 });
-        Assert.Equal(
-            MavenInterpolationFailureKind.MaxDepthExceeded,
-            Assert.Throws<MavenInterpolationException>(() => depthBomb.Interpolate("${d1}")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<MavenInterpolationException>(() => depthBomb.Interpolate("${d1}")).FailureKind.ShouldBe(            MavenInterpolationFailureKind.MaxDepthExceeded);
 
         // Diamond reuse is allowed when within bounds
         var diamond = new MavenPropertyInterpolator(new Dictionary<string, string>(StringComparer.Ordinal)
@@ -391,48 +385,42 @@ public sealed class BuildToolsTests
             ["base"] = "1.0",
             ["pair"] = "${base}-${base}",
         });
-        Assert.Equal("1.0-1.0", diamond.Interpolate("${pair}"));
-        Assert.Equal("${missing}", diamond.Interpolate("${missing}"));
+        diamond.Interpolate("${pair}").ShouldBe("1.0-1.0");
+        diamond.Interpolate("${missing}").ShouldBe("${missing}");
 
         var strict = new MavenPropertyInterpolator(
             new Dictionary<string, string>(StringComparer.Ordinal),
             new MavenInterpolationOptions { FailOnUnresolved = true });
-        Assert.Equal(
-            MavenInterpolationFailureKind.UnresolvedProperty,
-            Assert.Throws<MavenInterpolationException>(() => strict.Interpolate("${missing}")).FailureKind);
-        Assert.Equal(
-            MavenInterpolationFailureKind.MalformedExpression,
-            Assert.Throws<MavenInterpolationException>(() => strict.Interpolate("${unclosed")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<MavenInterpolationException>(() => strict.Interpolate("${missing}")).FailureKind.ShouldBe(            MavenInterpolationFailureKind.UnresolvedProperty);
+        ShouldlyTestExtensions.ShouldThrowExact<MavenInterpolationException>(() => strict.Interpolate("${unclosed")).FailureKind.ShouldBe(            MavenInterpolationFailureKind.MalformedExpression);
     }
-
-    [Theory]
-    [InlineData("", BuildPathViolationKind.EmptyPath)]
-    [InlineData("   ", BuildPathViolationKind.EmptyPath)]
-    [InlineData("a\0b.props", BuildPathViolationKind.ControlCharacter)]
-    [InlineData("file:///etc/passwd", BuildPathViolationKind.UriScheme)]
-    [InlineData("file://host/share", BuildPathViolationKind.UriScheme)]
-    [InlineData("file://host/share/a.props", BuildPathViolationKind.UriScheme)]
-    [InlineData("https://example.invalid/a.props", BuildPathViolationKind.UriScheme)]
-    [InlineData("jar:file:///x.jar!/a.xml", BuildPathViolationKind.UriScheme)]
-    [InlineData(@"\\server\share\a.props", BuildPathViolationKind.UncPath)]
-    [InlineData("//server/share/a.props", BuildPathViolationKind.UncPath)]
-    [InlineData("/etc/passwd", BuildPathViolationKind.AbsoluteOrRootedPath)]
-    [InlineData(@"\windows\win.ini", BuildPathViolationKind.AbsoluteOrRootedPath)]
-    [InlineData(@"C:\Windows\System32\a.props", BuildPathViolationKind.AbsoluteOrRootedPath)]
-    [InlineData("C:relative.props", BuildPathViolationKind.DriveRelativePath)]
-    [InlineData("../outside.props", BuildPathViolationKind.ParentTraversal)]
-    [InlineData(@"a\..\..\outside.props", BuildPathViolationKind.ParentTraversal)]
-    [InlineData("a/../b.props", BuildPathViolationKind.ParentTraversal)]
-    [InlineData("$(Evil)/a.props", BuildPathViolationKind.UnresolvedPropertyExpression)]
-    [InlineData("${evil}/a.props", BuildPathViolationKind.UnresolvedPropertyExpression)]
+    [TestCase("",BuildPathViolationKind.EmptyPath)]
+    [TestCase("   ",BuildPathViolationKind.EmptyPath)]
+    [TestCase("a\0b.props",BuildPathViolationKind.ControlCharacter)]
+    [TestCase("file:///etc/passwd",BuildPathViolationKind.UriScheme)]
+    [TestCase("file://host/share",BuildPathViolationKind.UriScheme)]
+    [TestCase("file://host/share/a.props",BuildPathViolationKind.UriScheme)]
+    [TestCase("https://example.invalid/a.props",BuildPathViolationKind.UriScheme)]
+    [TestCase("jar:file:///x.jar!/a.xml",BuildPathViolationKind.UriScheme)]
+    [TestCase(@"\\server\share\a.props",BuildPathViolationKind.UncPath)]
+    [TestCase("//server/share/a.props",BuildPathViolationKind.UncPath)]
+    [TestCase("/etc/passwd",BuildPathViolationKind.AbsoluteOrRootedPath)]
+    [TestCase(@"\windows\win.ini",BuildPathViolationKind.AbsoluteOrRootedPath)]
+    [TestCase(@"C:\Windows\System32\a.props",BuildPathViolationKind.AbsoluteOrRootedPath)]
+    [TestCase("C:relative.props",BuildPathViolationKind.DriveRelativePath)]
+    [TestCase("../outside.props",BuildPathViolationKind.ParentTraversal)]
+    [TestCase(@"a\..\..\outside.props",BuildPathViolationKind.ParentTraversal)]
+    [TestCase("a/../b.props",BuildPathViolationKind.ParentTraversal)]
+    [TestCase("$(Evil)/a.props",BuildPathViolationKind.UnresolvedPropertyExpression)]
+    [TestCase("${evil}/a.props",BuildPathViolationKind.UnresolvedPropertyExpression)]
     public void BuildPathContainmentPolicy_blocks_disallowed_paths(string path, BuildPathViolationKind expected)
     {
         BuildPathValidationResult result = BuildPathContainmentPolicy.ValidateLexical(path);
-        Assert.False(result.IsAllowed);
-        Assert.Equal(expected, result.ViolationKind);
+        result.IsAllowed.ShouldBeFalse();
+        result.ViolationKind.ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void BuildPathContainmentPolicy_blocks_directory_and_dangling_symlinks()
     {
         string tempRoot = CreateTempDirectory();
@@ -446,15 +434,15 @@ public sealed class BuildToolsTests
             File.CreateSymbolicLink(Path.Combine(tempRoot, "dangling"), Path.Combine(outsideRoot, "missing"));
 
             var policy = new BuildPathContainmentPolicy(tempRoot, checkFilesystemSymlinks: true);
-            Assert.Equal(BuildPathViolationKind.SymlinkDetected, policy.Evaluate("dirlink/a.props").ViolationKind);
-            Assert.Equal(BuildPathViolationKind.SymlinkDetected, policy.Evaluate("dangling").ViolationKind);
+            policy.Evaluate("dirlink/a.props").ViolationKind.ShouldBe(BuildPathViolationKind.SymlinkDetected);
+            policy.Evaluate("dangling").ViolationKind.ShouldBe(BuildPathViolationKind.SymlinkDetected);
 
             string safeFile = Path.Combine(tempRoot, "safe", "ok.props");
             Directory.CreateDirectory(Path.GetDirectoryName(safeFile)!);
             File.WriteAllText(safeFile, "<Project />");
             BuildPathValidationResult ok = policy.Evaluate("safe/ok.props");
-            Assert.True(ok.IsAllowed);
-            Assert.Equal("safe/ok.props", ok.NormalizedRelativePath);
+            ok.IsAllowed.ShouldBeTrue();
+            ok.NormalizedRelativePath.ShouldBe("safe/ok.props");
         }
         finally
         {
@@ -463,7 +451,7 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void MsBuildProjectEditor_InsertItem_does_not_leak_unconditional_items_into_conditional_groups()
     {
         const string csproj = """
@@ -482,41 +470,41 @@ public sealed class BuildToolsTests
 
         MsBuildProjectEditor reparsed = MsBuildProjectEditor.Parse(editor.ToXmlString());
         MsBuildItemEntry shared = reparsed.GetPackageReferences().Single(static r => string.Equals(r.Include, "Shared", StringComparison.Ordinal));
-        Assert.Null(shared.ParentCondition);
+        shared.ParentCondition.ShouldBeNull();
 
         MsBuildItemEntry winOnly = reparsed.GetPackageReferences().Single(static r => string.Equals(r.Include, "WinOnly", StringComparison.Ordinal));
-        Assert.Equal("'$(OS)' == 'Windows_NT'", winOnly.ParentCondition);
+        winOnly.ParentCondition.ShouldBe("'$(OS)' == 'Windows_NT'");
 
         // Conditional insert targets matching conditional group
         reparsed.AddPackageReference("WinExtra", "1.1.0", condition: "'$(OS)' == 'Windows_NT'");
         MsBuildProjectEditor reparsed2 = MsBuildProjectEditor.Parse(reparsed.ToXmlString());
         MsBuildItemEntry winExtra = reparsed2.GetPackageReferences().Single(static r => string.Equals(r.Include, "WinExtra", StringComparison.Ordinal));
-        Assert.Equal("'$(OS)' == 'Windows_NT'", winExtra.ParentCondition);
+        winExtra.ParentCondition.ShouldBe("'$(OS)' == 'Windows_NT'");
     }
 
-    [Fact]
+    [Test]
     public void Empty_self_closing_containers_and_prefixed_inserts_do_not_duplicate()
     {
         MsBuildProjectEditor msbuild = MsBuildProjectEditor.Parse("<Project><PropertyGroup /><ItemGroup /></Project>");
         msbuild.SetProperty("Nullable", "enable");
         msbuild.AddPackageReference("Foo", "1.0.0");
         var msXdoc = XDocument.Parse(msbuild.ToXmlString());
-        Assert.Single(msXdoc.Descendants("PropertyGroup"));
-        Assert.Single(msXdoc.Descendants("ItemGroup"));
+        msXdoc.Descendants("PropertyGroup").ShouldHaveSingleItem();
+        msXdoc.Descendants("ItemGroup").ShouldHaveSingleItem();
 
         SlnxDocument slnx = SlnxDocument.Parse("<Solution><Folder Name=\"/src/\" /></Solution>");
         slnx.AddProject("src/App/App.csproj", folderName: "/src/");
         var slnxXdoc = XDocument.Parse(slnx.ToXmlString());
-        Assert.Single(slnxXdoc.Descendants("Folder"));
-        Assert.Equal("/src/", slnxXdoc.Descendants("Folder").Single().Attribute("Name")?.Value);
+        slnxXdoc.Descendants("Folder").ShouldHaveSingleItem();
+        (slnxXdoc.Descendants("Folder").Single().Attribute("Name")?.Value).ShouldBe("/src/");
 
         NuspecDocument nuspec = NuspecDocument.Parse(
             "<n:package xmlns:n=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\"><n:metadata><n:id>A</n:id><n:version>1.0</n:version></n:metadata><n:files /></n:package>");
         nuspec.AddFile("lib/a.dll", "lib/net10.0");
         string nuspecText = nuspec.ToXmlString();
         var nuspecXdoc = XDocument.Parse(nuspecText);
-        Assert.Single(nuspecXdoc.Root!.Elements(), static e => string.Equals(e.Name.LocalName, "files", StringComparison.Ordinal));
-        Assert.Contains("<n:file ", nuspecText, StringComparison.Ordinal);
+        nuspecXdoc.Root!.Elements().Where(static e => string.Equals(e.Name.LocalName, "files", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        nuspecText.ShouldContain("<n:file ",Shouldly.Case.Sensitive);
 
         MavenPomEditor pom = MavenPomEditor.Parse(
             "<m:project xmlns:m=\"http://maven.apache.org/POM/4.0.0\"><m:modelVersion>4.0.0</m:modelVersion><m:groupId>g</m:groupId><m:artifactId>a</m:artifactId><m:version>1.0</m:version><m:properties /><m:modules /><m:dependencies><m:dependency><m:groupId>og</m:groupId><m:artifactId>oa</m:artifactId></m:dependency></m:dependencies></m:project>");
@@ -525,17 +513,17 @@ public sealed class BuildToolsTests
         pom.SetDependencyVersion("og", "oa", "2.0");
         string pomText = pom.ToXmlString();
         var pomXdoc = XDocument.Parse(pomText);
-        Assert.Single(pomXdoc.Root!.Elements(), static e => string.Equals(e.Name.LocalName, "properties", StringComparison.Ordinal));
-        Assert.Single(pomXdoc.Root!.Elements(), static e => string.Equals(e.Name.LocalName, "modules", StringComparison.Ordinal));
-        Assert.Contains("<m:k>v</m:k>", pomText, StringComparison.Ordinal);
-        Assert.Contains("<m:module>mod-a</m:module>", pomText, StringComparison.Ordinal);
-        Assert.Contains("<m:version>2.0</m:version>", pomText, StringComparison.Ordinal);
+        pomXdoc.Root!.Elements().Where(static e => string.Equals(e.Name.LocalName, "properties", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        pomXdoc.Root!.Elements().Where(static e => string.Equals(e.Name.LocalName, "modules", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        pomText.ShouldContain("<m:k>v</m:k>",Shouldly.Case.Sensitive);
+        pomText.ShouldContain("<m:module>mod-a</m:module>",Shouldly.Case.Sensitive);
+        pomText.ShouldContain("<m:version>2.0</m:version>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void BuildPathContainmentPolicy_blocks_DEL_and_sibling_prefix_confusion()
     {
-        Assert.Equal(BuildPathViolationKind.ControlCharacter, BuildPathContainmentPolicy.ValidateLexical("a\u007Fb.props").ViolationKind);
+        BuildPathContainmentPolicy.ValidateLexical("a\u007Fb.props").ViolationKind.ShouldBe(BuildPathViolationKind.ControlCharacter);
 
         string baseParent = CreateTempDirectory();
         string repo = Path.Combine(baseParent, "repo");
@@ -548,38 +536,38 @@ public sealed class BuildToolsTests
 
             var policy = new BuildPathContainmentPolicy(repo, checkFilesystemSymlinks: true);
             BuildPathValidationResult escape = policy.Evaluate("../repo2/secret.props");
-            Assert.False(escape.IsAllowed);
-            Assert.Equal(BuildPathViolationKind.ParentTraversal, escape.ViolationKind);
+            escape.IsAllowed.ShouldBeFalse();
+            escape.ViolationKind.ShouldBe(BuildPathViolationKind.ParentTraversal);
 
             string absoluteSibling = Path.Combine(repo2, "secret.props");
             BuildPathValidationResult absCheck = policy.Evaluate(absoluteSibling);
-            Assert.False(absCheck.IsAllowed);
-            Assert.Equal(BuildPathViolationKind.AbsoluteOrRootedPath, absCheck.ViolationKind);
+            absCheck.IsAllowed.ShouldBeFalse();
+            absCheck.ViolationKind.ShouldBe(BuildPathViolationKind.AbsoluteOrRootedPath);
 
             // '#' is treated as literal filename content, never stripped as a URI fragment.
             BuildPathValidationResult hashTraversal = policy.Evaluate("dir/file#../../etc/passwd");
-            Assert.False(hashTraversal.IsAllowed);
-            Assert.Equal(BuildPathViolationKind.ParentTraversal, hashTraversal.ViolationKind);
+            hashTraversal.IsAllowed.ShouldBeFalse();
+            hashTraversal.ViolationKind.ShouldBe(BuildPathViolationKind.ParentTraversal);
 
             BuildPathValidationResult hashLiteral = policy.Evaluate("dir/file#v2.txt");
-            Assert.True(hashLiteral.IsAllowed);
-            Assert.Equal("dir/file#v2.txt", hashLiteral.NormalizedRelativePath);
+            hashLiteral.IsAllowed.ShouldBeTrue();
+            hashLiteral.NormalizedRelativePath.ShouldBe("dir/file#v2.txt");
 
             // Explicit file:// URI scheme with remote authority classifies as UriScheme across Evaluate and ctor,
             // while pure UNC prefixes (\\host\share and //host/share) remain UncPath.
-            Assert.Equal(BuildPathViolationKind.UriScheme, policy.Evaluate("file://host/share").ViolationKind);
-            Assert.Equal(BuildPathViolationKind.UriScheme, policy.Evaluate("file://host/share/a.props").ViolationKind);
-            Assert.Equal(BuildPathViolationKind.UncPath, policy.Evaluate(@"\\host\share\a.props").ViolationKind);
-            Assert.Equal(BuildPathViolationKind.UncPath, policy.Evaluate("//host/share/a.props").ViolationKind);
+            policy.Evaluate("file://host/share").ViolationKind.ShouldBe(BuildPathViolationKind.UriScheme);
+            policy.Evaluate("file://host/share/a.props").ViolationKind.ShouldBe(BuildPathViolationKind.UriScheme);
+            policy.Evaluate(@"\\host\share\a.props").ViolationKind.ShouldBe(BuildPathViolationKind.UncPath);
+            policy.Evaluate("//host/share/a.props").ViolationKind.ShouldBe(BuildPathViolationKind.UncPath);
 
-            BuildPathContainmentException fileRootEx = Assert.Throws<BuildPathContainmentException>(() => new BuildPathContainmentPolicy("file://host/share"));
-            Assert.Equal(BuildPathViolationKind.UriScheme, fileRootEx.ViolationKind);
+            BuildPathContainmentException fileRootEx = ShouldlyTestExtensions.ShouldThrowExact<BuildPathContainmentException>(() => new BuildPathContainmentPolicy("file://host/share"));
+            fileRootEx.ViolationKind.ShouldBe(BuildPathViolationKind.UriScheme);
 
-            BuildPathContainmentException uncBackslashEx = Assert.Throws<BuildPathContainmentException>(() => new BuildPathContainmentPolicy(@"\\host\share"));
-            Assert.Equal(BuildPathViolationKind.UncPath, uncBackslashEx.ViolationKind);
+            BuildPathContainmentException uncBackslashEx = ShouldlyTestExtensions.ShouldThrowExact<BuildPathContainmentException>(() => new BuildPathContainmentPolicy(@"\\host\share"));
+            uncBackslashEx.ViolationKind.ShouldBe(BuildPathViolationKind.UncPath);
 
-            BuildPathContainmentException uncSlashEx = Assert.Throws<BuildPathContainmentException>(() => new BuildPathContainmentPolicy("//host/share"));
-            Assert.Equal(BuildPathViolationKind.UncPath, uncSlashEx.ViolationKind);
+            BuildPathContainmentException uncSlashEx = ShouldlyTestExtensions.ShouldThrowExact<BuildPathContainmentException>(() => new BuildPathContainmentPolicy("//host/share"));
+            uncSlashEx.ViolationKind.ShouldBe(BuildPathViolationKind.UncPath);
         }
         finally
         {
@@ -587,7 +575,7 @@ public sealed class BuildToolsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void BuildTools_editors_auto_escape_and_prevent_xml_injection_on_insert()
     {
         const string payload = "a&b<c>\"d\"'e'";
@@ -597,39 +585,39 @@ public sealed class BuildToolsTests
         msbuild.SetProperty("NewProp", payload);
         msbuild.AddPackageReference("Pkg\"Id&<1>", "1.0&\"<2>", condition: condPayload);
         string msPatched = msbuild.ToXmlString();
-        Assert.Contains("\r\n    <NewProp>", msPatched, StringComparison.Ordinal);
+        msPatched.ShouldContain("\r\n    <NewProp>",Shouldly.Case.Sensitive);
         var msDoc = XDocument.Parse(msPatched, LoadOptions.PreserveWhitespace);
-        Assert.Equal(payload, msDoc.Descendants("NewProp").Single().Value);
+        msDoc.Descendants("NewProp").Single().Value.ShouldBe(payload);
         XElement pkgRef = msDoc.Descendants("PackageReference").Single();
-        Assert.Equal("Pkg\"Id&<1>", pkgRef.Attribute("Include")?.Value);
-        Assert.Equal("1.0&\"<2>", pkgRef.Attribute("Version")?.Value);
-        Assert.Equal(condPayload, pkgRef.Attribute("Condition")?.Value);
+        (pkgRef.Attribute("Include")?.Value).ShouldBe("Pkg\"Id&<1>");
+        (pkgRef.Attribute("Version")?.Value).ShouldBe("1.0&\"<2>");
+        (pkgRef.Attribute("Condition")?.Value).ShouldBe(condPayload);
 
         SlnxDocument slnx = SlnxDocument.Parse("<Solution>\r\n  <Project Path=\"a.csproj\" />\r\n</Solution>\r\n");
         slnx.AddProject("sub/b&c.csproj", folderName: "/f\"<1>/", typeId: "t\"&");
         var slnxDoc = XDocument.Parse(slnx.ToXmlString(), LoadOptions.PreserveWhitespace);
         XElement folder = slnxDoc.Descendants("Folder").Single();
-        Assert.Equal("/f\"<1>/", folder.Attribute("Name")?.Value);
-        Assert.Equal("sub/b&c.csproj", folder.Element("Project")?.Attribute("Path")?.Value);
-        Assert.Equal("t\"&", folder.Element("Project")?.Attribute("Type")?.Value);
+        (folder.Attribute("Name")?.Value).ShouldBe("/f\"<1>/");
+        (folder.Element("Project")?.Attribute("Path")?.Value).ShouldBe("sub/b&c.csproj");
+        (folder.Element("Project")?.Attribute("Type")?.Value).ShouldBe("t\"&");
 
         NuspecDocument nuspec = NuspecDocument.Parse("<package><metadata><id>A</id><version>1.0</version></metadata></package>");
         nuspec.SetMetadataValue("description", payload);
         nuspec.AddFile("lib/a&b.dll", "lib/net10.0\"<x>", exclude: "*.tmp\"&");
         var nuspecDoc = XDocument.Parse(nuspec.ToXmlString(), LoadOptions.PreserveWhitespace);
-        Assert.Equal(payload, nuspecDoc.Descendants("description").Single().Value);
+        nuspecDoc.Descendants("description").Single().Value.ShouldBe(payload);
         XElement fileElem = nuspecDoc.Descendants("file").Single();
-        Assert.Equal("lib/a&b.dll", fileElem.Attribute("src")?.Value);
-        Assert.Equal("lib/net10.0\"<x>", fileElem.Attribute("target")?.Value);
-        Assert.Equal("*.tmp\"&", fileElem.Attribute("exclude")?.Value);
+        (fileElem.Attribute("src")?.Value).ShouldBe("lib/a&b.dll");
+        (fileElem.Attribute("target")?.Value).ShouldBe("lib/net10.0\"<x>");
+        (fileElem.Attribute("exclude")?.Value).ShouldBe("*.tmp\"&");
 
         MavenPomEditor pom = MavenPomEditor.Parse("<project xmlns=\"http://maven.apache.org/POM/4.0.0\"><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1.0</version></project>");
         pom.SetProperty("p.val", payload);
         pom.AddModule("mod&<1>");
         var pomDoc = XDocument.Parse(pom.ToXmlString(), LoadOptions.PreserveWhitespace);
         XNamespace mns = MavenPomEditor.Pom400Namespace;
-        Assert.Equal(payload, pomDoc.Descendants(mns + "p.val").Single().Value);
-        Assert.Equal("mod&<1>", pomDoc.Descendants(mns + "module").Single().Value);
+        pomDoc.Descendants(mns + "p.val").Single().Value.ShouldBe(payload);
+        pomDoc.Descendants(mns + "module").Single().Value.ShouldBe("mod&<1>");
     }
 
     private static string CreateTempDirectory()

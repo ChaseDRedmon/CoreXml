@@ -1,7 +1,6 @@
 using System.IO.Pipelines;
 using System.Runtime.Serialization;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 
 namespace CoreXml.Fuzzing.Targets;
 

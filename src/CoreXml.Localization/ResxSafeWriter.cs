@@ -171,12 +171,7 @@ public static class ResxSafeWriter
             return patcher.ToUtf8Bytes();
         }
 
-        XmlTriviaElement? anchor = LocalizationXmlHelper.FindLastChildElement(doc.Root);
-        if (anchor is null)
-        {
-            throw new ResxSecurityException(ResxSecurityFailureKind.MalformedEntry, name, null, "Cannot append an entry to an empty <root> element.");
-        }
-
+        XmlTriviaElement? anchor = LocalizationXmlHelper.FindLastChildElement(doc.Root) ?? throw new ResxSecurityException(ResxSecurityFailureKind.MalformedEntry, name, null, "Cannot append an entry to an empty <root> element.");
         string nl = doc.DetectNewline();
         string entryIndent = nl + anchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = entryIndent + "  ";

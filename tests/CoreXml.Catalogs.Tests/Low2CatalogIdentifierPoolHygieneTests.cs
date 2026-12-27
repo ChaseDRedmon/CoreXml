@@ -1,12 +1,12 @@
 using System.Text;
-using CoreXml.Catalogs;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Catalogs.Tests;
 
 public sealed class Low2CatalogIdentifierPoolHygieneTests
 {
-    [Fact]
+    [Test]
     public void DeepRelativeUriNormalization_ExceedingInitial64SegmentStackBuffer_ResolvesAccurately()
     {
         // Build a base URI with > 130 segments so RemoveDotSegmentsSpan grows its rented segment arrays twice (64 -> 128 -> 256).
@@ -25,8 +25,8 @@ public sealed class Low2CatalogIdentifierPoolHygieneTests
             """;
 
         XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
-        Assert.True(catalog.TryResolveUri("urn:low2:deep", out string? resolved));
-        Assert.NotNull(resolved);
+        catalog.TryResolveUri("urn:low2:deep", out string? resolved).ShouldBeTrue();
+        resolved.ShouldNotBeNull();
 
         // Expect 134 segments (seg0..seg133) + target.xsd because of one leading "../".
         var expectedSb = new StringBuilder("https://example.invalid/");
@@ -36,13 +36,13 @@ public sealed class Low2CatalogIdentifierPoolHygieneTests
         }
         expectedSb.Append("target.xsd");
 
-        Assert.Equal(expectedSb.ToString(), resolved);
+        resolved.ShouldBe(expectedSb.ToString());
 
         // Repeat across multiple iterations to ensure pooled int[] buffers are returned cleanly and never cross-contaminate.
         for (int iter = 0; iter < 16; iter++)
         {
-            Assert.True(catalog.TryResolveUri("urn:low2:deep", out string? iterResolved));
-            Assert.Equal(expectedSb.ToString(), iterResolved);
+            catalog.TryResolveUri("urn:low2:deep", out string? iterResolved).ShouldBeTrue();
+            iterResolved.ShouldBe(expectedSb.ToString());
         }
     }
 }

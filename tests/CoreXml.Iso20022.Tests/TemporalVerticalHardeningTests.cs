@@ -1,13 +1,14 @@
 using System.Buffers;
 using System.Text;
-using CoreXml.Iso20022;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Iso20022.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Fact]
+    [Test]
     public void EnvelopeWriter_PreservesFractionalTicks_AndKeepsWholeSecondUnchanged()
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -29,12 +30,12 @@ public sealed class TemporalVerticalHardeningTests
         }
 
         string xml = Encoding.UTF8.GetString(buffer.WrittenSpan);
-        Assert.Contains("<CreDt>2026-06-15T10:20:30.1234567Z</CreDt>", xml, StringComparison.Ordinal);
-        Assert.Contains("<WholeSec>2026-06-15T10:20:30Z</WholeSec>", xml, StringComparison.Ordinal);
-        Assert.Contains("<FracSec>2026-06-15T10:20:30.5Z</FracSec>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<CreDt>2026-06-15T10:20:30.1234567Z</CreDt>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<WholeSec>2026-06-15T10:20:30Z</WholeSec>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<FracSec>2026-06-15T10:20:30.5Z</FracSec>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void EnvelopeWriter_RawCreationDateTime_PreservesFractionalTicks()
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -54,32 +55,32 @@ public sealed class TemporalVerticalHardeningTests
         }
 
         string xml = Encoding.UTF8.GetString(buffer.WrittenSpan);
-        Assert.Contains("<CreDt>2026-06-15T10:20:30.0042Z</CreDt>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<CreDt>2026-06-15T10:20:30.0042Z</CreDt>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void DateTimeValidator_Utf8_ThrowsOnNegativeMaxFractionDigits()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             Iso20022DateTimeValidator.TryParseUtc("2026-06-15T10:20:30Z"u8, out _, out _, maxFractionDigits: -1));
     }
 
-    [Fact]
+    [Test]
     public void DateTimeValidator_Utf8_HandlesLongTrailingZerosBeyond64Bytes_AndBoundsHugeLimits()
     {
         byte[] longZeros = Encoding.UTF8.GetBytes("2026-06-15T10:20:30.1234567" + new string('0', 80) + "Z");
-        Assert.True(Iso20022DateTimeValidator.TryParseUtc(longZeros, out DateTimeOffset utc, out Iso20022ValidationDiagnostic? err, maxFractionDigits: 120));
-        Assert.Null(err);
-        Assert.Equal(new DateTimeOffset(2026, 6, 15, 10, 20, 30, TimeSpan.Zero).AddTicks(1234567), utc);
+        Iso20022DateTimeValidator.TryParseUtc(longZeros, out DateTimeOffset utc, out Iso20022ValidationDiagnostic? err, maxFractionDigits: 120).ShouldBeTrue();
+        err.ShouldBeNull();
+        utc.ShouldBe(new DateTimeOffset(2026, 6, 15, 10, 20, 30, TimeSpan.Zero).AddTicks(1234567));
 
         // Non-zero sub-tick beyond 7 digits fails closed even when length > 64.
         byte[] nonZeroSubTick = Encoding.UTF8.GetBytes("2026-06-15T10:20:30.1234567" + new string('0', 60) + "1Z");
-        Assert.False(Iso20022DateTimeValidator.TryParseUtc(nonZeroSubTick, out _, out Iso20022ValidationDiagnostic? errSub, maxFractionDigits: 120));
-        Assert.Equal(Iso20022ErrorCode.DateTimeFormatViolation, errSub!.ErrorCode);
+        Iso20022DateTimeValidator.TryParseUtc(nonZeroSubTick, out _, out Iso20022ValidationDiagnostic? errSub, maxFractionDigits: 120).ShouldBeFalse();
+        errSub!.ErrorCode.ShouldBe(Iso20022ErrorCode.DateTimeFormatViolation);
 
         // Huge maxFractionDigits must not overflow or allocate unboundedly.
-        Assert.True(Iso20022DateTimeValidator.TryParseUtc("2026-06-15T10:20:30.5Z"u8, out _, out _, maxFractionDigits: int.MaxValue));
+        Iso20022DateTimeValidator.TryParseUtc("2026-06-15T10:20:30.5Z"u8, out _, out _, maxFractionDigits: int.MaxValue).ShouldBeTrue();
         byte[] tooLong = Encoding.UTF8.GetBytes("2026-06-15T10:20:30." + new string('0', 4100) + "Z");
-        Assert.False(Iso20022DateTimeValidator.TryParseUtc(tooLong, out _, out _, maxFractionDigits: int.MaxValue));
+        Iso20022DateTimeValidator.TryParseUtc(tooLong, out _, out _, maxFractionDigits: int.MaxValue).ShouldBeFalse();
     }
 }

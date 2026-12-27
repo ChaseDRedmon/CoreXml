@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using CoreXml.As4;
 using CoreXml.Cryptography;
 
 namespace CoreXml.As4.Tests;

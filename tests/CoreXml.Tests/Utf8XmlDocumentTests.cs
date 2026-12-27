@@ -1,39 +1,39 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlDocumentTests
 {
-    [Fact]
+    [Test]
     public void Views_use_expanded_names_and_only_return_direct_children()
     {
         using var doc = XmlDocument.Parse(
             "<r xmlns='urn:root' id='root'><p:a p:id='A&amp;B' id='' xmlns:p='urn:leaf'><deep/></p:a><b xmlns=''/><c/></r>"u8);
         XmlElementView root = doc.RootElement;
-        Assert.Equal("urn:root", root.NamespaceUri);
-        Assert.Equal("root", root.GetAttribute("id"));
-        Assert.Null(root.GetAttribute("id", "urn:root"));
+        root.NamespaceUri.ShouldBe("urn:root");
+        root.GetAttribute("id").ShouldBe("root");
+        root.GetAttribute("id", "urn:root").ShouldBeNull();
         XmlElementView[] children = root.EnumerateElements().ToArray();
-        Assert.Equal(new[] { "a", "b", "c" }, children.Select(c => c.LocalName), StringComparer.Ordinal);
-        Assert.Equal("p", children[0].Prefix);
-        Assert.Equal("urn:leaf", children[0].NamespaceUri);
-        Assert.Equal("A&B", children[0].GetAttribute("id", "urn:leaf"));
-        Assert.Equal("", children[0].GetAttribute("id"));
-        Assert.Equal("urn:root", Assert.Single(children[0].EnumerateElements()).NamespaceUri);
-        Assert.Equal("", children[1].NamespaceUri);
-        Assert.Equal("urn:root", children[2].NamespaceUri);
+        NUnit.Framework.Assert.That(children.Select(c => c.LocalName), Is.EqualTo(new[] { "a", "b", "c" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        children[0].Prefix.ShouldBe("p");
+        children[0].NamespaceUri.ShouldBe("urn:leaf");
+        children[0].GetAttribute("id", "urn:leaf").ShouldBe("A&B");
+        children[0].GetAttribute("id").ShouldBe("");
+        children[0].EnumerateElements().ShouldHaveSingleItem().NamespaceUri.ShouldBe("urn:root");
+        children[1].NamespaceUri.ShouldBe("");
+        children[2].NamespaceUri.ShouldBe("urn:root");
     }
 
-    [Fact]
+    [Test]
     public void Raw_subtree_owns_its_bytes_and_excludes_the_prolog_epilog_and_siblings()
     {
         const string subtree = "<p:x a='&#65;'  >a\r\n<!--discard--><?pi discard?><z />b</p:x>";
@@ -42,50 +42,50 @@ public sealed class Utf8XmlDocumentTests
         using var doc = XmlDocument.Parse(bytes, new Utf8XmlReaderOptions { SkipComments = true, SkipProcessingInstructions = true });
         Array.Clear(bytes);
         XmlElementView first = doc.RootElement.EnumerateElements().First();
-        Assert.Equal(root, Raw(doc.RootElement));
-        Assert.Equal(subtree, Raw(first));
-        Assert.Equal("<z />", Raw(Assert.Single(first.EnumerateElements())));
-        Assert.Equal("<y/>", Raw(doc.RootElement.EnumerateElements().Last()));
-        Assert.Equal("a\nb", first.GetInnerText());
-        Assert.Equal("A", first.GetAttribute("a"));
+        Raw(doc.RootElement).ShouldBe(root);
+        Raw(first).ShouldBe(subtree);
+        Raw(first.EnumerateElements().ShouldHaveSingleItem()).ShouldBe("<z />");
+        Raw(doc.RootElement.EnumerateElements().Last()).ShouldBe("<y/>");
+        first.GetInnerText().ShouldBe("a\nb");
+        first.GetAttribute("a").ShouldBe("A");
         var replay = ParseWritten(first);
-        Assert.Equal(XName.Get("x", "urn:leaf"), replay.Name);
-        Assert.Equal("a\nb", replay.Value);
-        Assert.Empty(replay.Nodes().OfType<XComment>());
-        Assert.Empty(replay.Nodes().OfType<XProcessingInstruction>());
+        replay.Name.ShouldBe(XName.Get("x", "urn:leaf"));
+        replay.Value.ShouldBe("a\nb");
+        replay.Nodes().OfType<XComment>().ShouldBeEmpty();
+        replay.Nodes().OfType<XProcessingInstruction>().ShouldBeEmpty();
         Span<byte> tooShort = stackalloc byte[1] { 0x42 };
-        Assert.False(first.TryCopyRawUtf8(tooShort, out int written));
-        Assert.Equal(0, written);
-        Assert.Equal(0x42, tooShort[0]);
+        first.TryCopyRawUtf8(tooShort, out int written).ShouldBeFalse();
+        written.ShouldBe(0);
+        tooShort[0].ShouldBe((byte)0x42);
     }
 
-    [Fact]
+    [Test]
     public void Mixed_content_matches_a_separate_reader_and_replays_lexical_events()
     {
         const string xml = "<r>A&amp;B<!--comment--><b><![CDATA[<body>&]]></b><?pi value?>\r\n&#x1F603; tail</r>";
         using var doc = XmlDocument.Parse(Encoding.UTF8.GetBytes(xml));
         var expected = XElement.Parse(xml, LoadOptions.PreserveWhitespace);
-        Assert.Equal(expected.Value, doc.RootElement.GetInnerText());
+        doc.RootElement.GetInnerText().ShouldBe(expected.Value);
         var output = ParseWritten(doc.RootElement);
-        Assert.Equal(expected.Value, output.Value);
-        Assert.Equal("comment", Assert.Single(output.Nodes().OfType<XComment>()).Value);
-        Assert.IsType<XCData>(Assert.Single(Assert.Single(output.Elements()).Nodes()));
-        Assert.Equal("value", Assert.Single(output.Nodes().OfType<XProcessingInstruction>()).Data);
+        output.Value.ShouldBe(expected.Value);
+        output.Nodes().OfType<XComment>().ShouldHaveSingleItem().Value.ShouldBe("comment");
+        output.Elements().ShouldHaveSingleItem().Nodes().ShouldHaveSingleItem().ShouldBeOfType<XCData>();
+        output.Nodes().OfType<XProcessingInstruction>().ShouldHaveSingleItem().Data.ShouldBe("value");
     }
 
-    [Fact]
+    [Test]
     public void Replay_preserves_inherited_shadowed_and_value_only_bindings()
     {
         using var doc = XmlDocument.Parse(
             "<outer xmlns='urn:one' xmlns:p='urn:old' xmlns:q='urn:q'><mid xmlns:p='urn:new'><p:x v='q:T'><y/></p:x></mid></outer>"u8);
-        XmlElementView child = Assert.Single(Assert.Single(doc.RootElement.EnumerateElements()).EnumerateElements());
+        XmlElementView child = doc.RootElement.EnumerateElements().ShouldHaveSingleItem().EnumerateElements().ShouldHaveSingleItem();
         var output = ParseWritten(child);
-        Assert.Equal(XName.Get("x", "urn:new"), output.Name);
-        Assert.Equal("urn:q", output.GetNamespaceOfPrefix("q")?.NamespaceName);
-        Assert.Equal(XName.Get("y", "urn:one"), Assert.Single(output.Elements()).Name);
+        output.Name.ShouldBe(XName.Get("x", "urn:new"));
+        (output.GetNamespaceOfPrefix("q")?.NamespaceName).ShouldBe("urn:q");
+        output.Elements().ShouldHaveSingleItem().Name.ShouldBe(XName.Get("y", "urn:one"));
     }
 
-    [Fact]
+    [Test]
     public void Replay_below_a_foreign_default_namespace_resets_unqualified_names()
     {
         using var doc = XmlDocument.Parse("<plain><item/></plain>"u8);
@@ -97,84 +97,79 @@ public sealed class Utf8XmlDocumentTests
         writer.EndElement();
         writer.Complete();
         var root = XElement.Parse(Encoding.UTF8.GetString(buffer.WrittenSpan));
-        Assert.Equal(XName.Get("wrapper", "urn:host"), root.Name);
-        Assert.Equal(XName.Get("plain"), Assert.Single(root.Elements()).Name);
-        Assert.Equal(XName.Get("item"), Assert.Single(root.Elements().Elements()).Name);
+        root.Name.ShouldBe(XName.Get("wrapper", "urn:host"));
+        root.Elements().ShouldHaveSingleItem().Name.ShouldBe(XName.Get("plain"));
+        root.Elements().Elements().ShouldHaveSingleItem().Name.ShouldBe(XName.Get("item"));
     }
 
-    [Fact]
+    [Test]
     public void Index_growth_and_long_escaped_text_do_not_lose_order()
     {
         string encoded = string.Concat(Enumerable.Repeat("&amp;β", 150));
         string xml = "<r>" + string.Concat(Enumerable.Range(0, 80).Select(i => FormattableString.Invariant($"<i n='{i}'>{encoded}</i>"))) + "</r>";
         using var doc = XmlDocument.Parse(Encoding.UTF8.GetBytes(xml));
-        Assert.Equal(80, doc.RootElement.EnumerateElements().Count());
-        Assert.Equal("79", doc.RootElement.EnumerateElements().Last().GetAttribute("n"));
-        Assert.Equal(XElement.Parse(xml).Value, doc.RootElement.GetInnerText());
+        doc.RootElement.EnumerateElements().Count().ShouldBe(80);
+        doc.RootElement.EnumerateElements().Last().GetAttribute("n").ShouldBe("79");
+        doc.RootElement.GetInnerText().ShouldBe(XElement.Parse(xml).Value);
     }
 
-    [Fact]
+    [Test]
     public void Disposal_invalidates_views_and_lazy_enumeration_but_not_copies()
     {
         var doc = XmlDocument.Parse("<r><c/></r>"u8);
         XmlElementView root = doc.RootElement;
         var children = root.EnumerateElements();
-        var child = Assert.Single(children);
+        var child = children.ShouldHaveSingleItem();
         string copy = Raw(child);
         doc.Dispose();
         doc.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => doc.RootElement);
-        Assert.Throws<ObjectDisposedException>(() => child.LocalName);
-        Assert.Throws<ObjectDisposedException>(() => child.GetInnerText());
-        Assert.Throws<ObjectDisposedException>(() => Raw(child));
-        Assert.Throws<ObjectDisposedException>(() => children.ToArray());
-        Assert.Equal("<c/>", copy);
-        Assert.Throws<InvalidOperationException>(() => default(XmlElementView).LocalName);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=doc.RootElement);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=child.LocalName);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => child.GetInnerText());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => Raw(child));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => children.ToArray());
+        copy.ShouldBe("<c/>");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _=default(XmlElementView).LocalName);
     }
-
-    [Theory]
-    [InlineData("<p:root/>")]
-    [InlineData("<r xmlns:a='urn:x' xmlns:b='urn:x' a:i='1' b:i='2'/>")]
-    [InlineData("<r xmlns:xml='urn:not-xml'/>")]
-    [InlineData("<r xmlns:p=''/>")]
-    [InlineData("<r><child></r>")]
-    [InlineData("<r/><extra/>")]
-    [InlineData("<r/>trailing")]
+    [TestCase("<p:root/>")]
+    [TestCase("<r xmlns:a='urn:x' xmlns:b='urn:x' a:i='1' b:i='2'/>")]
+    [TestCase("<r xmlns:xml='urn:not-xml'/>")]
+    [TestCase("<r xmlns:p=''/>")]
+    [TestCase("<r><child></r>")]
+    [TestCase("<r/><extra/>")]
+    [TestCase("<r/>trailing")]
     public void Rejects_malformed_documents_and_invalid_namespace_bindings(string xml) =>
-        Assert.Throws<FormatException>(() => XmlDocument.Parse(Encoding.UTF8.GetBytes(xml)));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlDocument.Parse(Encoding.UTF8.GetBytes(xml)));
 
-    [Fact]
+    [Test]
     public void Honors_reader_and_document_limits()
     {
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded,
-            Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<r><x/></r>"u8, new Utf8XmlReaderOptions { MaxDepth = 1 })).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<r x='1'/>"u8, new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind);
-        Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded,
-            Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<long/>"u8, new Utf8XmlReaderOptions { MaxNameLength = 2 })).FailureKind);
-        XmlProcessingException spanEx = Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse("<r/> "u8, maxDocumentBytes: 4));
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, spanEx.FailureKind);
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlDocument.Parse("<r/>"u8, maxDocumentBytes: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlDocument.Parse("<r><x/></r>"u8, new Utf8XmlReaderOptions { MaxDepth = 1 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlDocument.Parse("<r x='1'/>"u8, new Utf8XmlReaderOptions { MaxAttributes = 0 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlDocument.Parse("<long/>"u8, new Utf8XmlReaderOptions { MaxNameLength = 2 })).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
+        XmlProcessingException spanEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlDocument.Parse("<r/> "u8, maxDocumentBytes: 4));
+        spanEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlDocument.Parse("<r/>"u8, maxDocumentBytes: 0));
         using var exact = XmlDocument.Parse("<r/>"u8, maxDocumentBytes: 4);
-        Assert.Equal("r", exact.RootElement.LocalName);
+        exact.RootElement.LocalName.ShouldBe("r");
     }
 
-    [Fact]
+    [Test]
     public void Reader_edition_controls_supplementary_element_names()
     {
         using var fifth = XmlDocument.Parse("<\U00010000/>"u8);
-        Assert.Equal("\U00010000", fifth.RootElement.LocalName);
+        fifth.RootElement.LocalName.ShouldBe("\U00010000");
         var fourth = new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth };
-        Assert.Throws<FormatException>(() => XmlDocument.Parse("<\U00010000/>"u8, fourth));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlDocument.Parse("<\U00010000/>"u8, fourth));
         using var common = XmlDocument.Parse("<shared/>"u8, fourth);
-        Assert.Equal("shared", common.RootElement.LocalName);
+        common.RootElement.LocalName.ShouldBe("shared");
     }
 
     private static string Raw(XmlElementView view)
     {
         byte[] data = new byte[view.RawUtf8Length];
-        Assert.True(view.TryCopyRawUtf8(data, out int written));
-        Assert.Equal(data.Length, written);
+        view.TryCopyRawUtf8(data, out int written).ShouldBeTrue();
+        written.ShouldBe(data.Length);
         return Encoding.UTF8.GetString(data);
     }
 
@@ -187,69 +182,69 @@ public sealed class Utf8XmlDocumentTests
         return XElement.Parse(Encoding.UTF8.GetString(buffer.WrittenSpan), LoadOptions.PreserveWhitespace);
     }
 
-    [Fact]
+    [Test]
     public void Enumerates_attributes_mixed_nodes_filtered_elements_and_zero_alloc_span_checks()
     {
         const string xml = "<r xmlns='urn:root' xmlns:p='urn:p' a='1' p:b='x&amp;y'>lead<!--c--><p:item k='v'><![CDATA[cd]]></p:item><?pi data?> <item/>tail</r>";
         using var doc = XmlDocument.Parse(xml);
         XmlElementView root = doc.RootElement;
 
-        Assert.Null(root.Parent);
-        Assert.True(root.HasAttributes);
-        Assert.True(root.LocalNameEquals("r"u8));
-        Assert.True(root.LocalNameEquals("r".AsSpan()));
-        Assert.True(root.NamespaceUriEquals("urn:root".AsSpan()));
-        Assert.False(root.LocalNameEquals("other"u8));
+        root.Parent.ShouldBeNull();
+        root.HasAttributes.ShouldBeTrue();
+        root.LocalNameEquals("r"u8).ShouldBeTrue();
+        root.LocalNameEquals("r".AsSpan()).ShouldBeTrue();
+        root.NamespaceUriEquals("urn:root".AsSpan()).ShouldBeTrue();
+        root.LocalNameEquals("other"u8).ShouldBeFalse();
 
         // EnumerateAttributes excludes xmlns declarations
         var attrs = new List<(string Local, string Prefix, string Ns, string Val)>();
         foreach (XmlAttributeView attr in root.EnumerateAttributes())
             attrs.Add((attr.LocalName, attr.Prefix, attr.NamespaceUri, attr.Value));
-        Assert.Equal(2, attrs.Count);
-        Assert.Equal(("a", "", "", "1"), attrs[0]);
-        Assert.Equal(("b", "p", "urn:p", "x&y"), attrs[1]);
+        attrs.Count.ShouldBe(2);
+        attrs[0].ShouldBe(("a", "", "", "1"));
+        attrs[1].ShouldBe(("b", "p", "urn:p", "x&y"));
 
         XmlAttributeView secondAttr = root.EnumerateAttributes().Last();
-        Assert.True(secondAttr.LocalNameEquals("b"u8));
-        Assert.True(secondAttr.ValueEquals("x&y"u8));
-        Assert.True(secondAttr.ValueEquals("x&y".AsSpan()));
-        Assert.Equal(secondAttr, root.EnumerateAttributes().Skip(1).First());
-        Assert.True(root.TryGetAttribute("b", out string? bVal, "urn:p"));
-        Assert.Equal("x&y", bVal);
-        Assert.False(root.TryGetAttribute("missing", out _));
+        secondAttr.LocalNameEquals("b"u8).ShouldBeTrue();
+        secondAttr.ValueEquals("x&y"u8).ShouldBeTrue();
+        secondAttr.ValueEquals("x&y".AsSpan()).ShouldBeTrue();
+        root.EnumerateAttributes().Skip(1).First().ShouldBe(secondAttr);
+        root.TryGetAttribute("b", out string? bVal, "urn:p").ShouldBeTrue();
+        bVal.ShouldBe("x&y");
+        root.TryGetAttribute("missing", out _).ShouldBeFalse();
 
         // EnumerateNodes exposes exact mixed-content order
         var nodes = new List<(XmlDomNodeKind Kind, string Target, string Value)>();
         foreach (XmlNodeView node in root.EnumerateNodes())
             nodes.Add((node.Kind, node.Target, node.Value));
-        Assert.Equal(7, nodes.Count);
-        Assert.Equal((XmlDomNodeKind.Text, "", "lead"), nodes[0]);
-        Assert.Equal((XmlDomNodeKind.Comment, "", "c"), nodes[1]);
-        Assert.Equal((XmlDomNodeKind.Element, "", "cd"), nodes[2]);
-        Assert.Equal((XmlDomNodeKind.ProcessingInstruction, "pi", "data"), nodes[3]);
-        Assert.Equal((XmlDomNodeKind.Text, "", " "), nodes[4]);
-        Assert.Equal((XmlDomNodeKind.Element, "", ""), nodes[5]);
-        Assert.Equal((XmlDomNodeKind.Text, "", "tail"), nodes[6]);
+        nodes.Count.ShouldBe(7);
+        nodes[0].ShouldBe((XmlDomNodeKind.Text, "", "lead"));
+        nodes[1].ShouldBe((XmlDomNodeKind.Comment, "", "c"));
+        nodes[2].ShouldBe((XmlDomNodeKind.Element, "", "cd"));
+        nodes[3].ShouldBe((XmlDomNodeKind.ProcessingInstruction, "pi", "data"));
+        nodes[4].ShouldBe((XmlDomNodeKind.Text, "", " "));
+        nodes[5].ShouldBe((XmlDomNodeKind.Element, "", ""));
+        nodes[6].ShouldBe((XmlDomNodeKind.Text, "", "tail"));
 
         XmlNodeView elemNode = root.EnumerateNodes().Skip(2).First();
         XmlElementView pItem = elemNode.AsElement();
-        Assert.Equal(root, pItem.Parent);
-        Assert.Equal("item", pItem.LocalName);
-        Assert.Equal("urn:p", pItem.NamespaceUri);
-        Assert.Throws<InvalidOperationException>(() => root.EnumerateNodes().First().AsElement());
+        pItem.Parent.ShouldBe(root);
+        pItem.LocalName.ShouldBe("item");
+        pItem.NamespaceUri.ShouldBe("urn:p");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => root.EnumerateNodes().First().AsElement());
 
         // Filtered element enumeration and TryGetElement
-        Assert.True(root.TryGetElement("item", out XmlElementView matched, "urn:p"));
-        Assert.Equal(pItem, matched);
-        Assert.True(matched == pItem && !(matched != pItem));
-        Assert.Single(root.EnumerateElements("item", "urn:p"));
-        Assert.Single(root.EnumerateElements("item", "urn:root"));
-        Assert.Empty(root.EnumerateElements("item", "urn:missing"));
-        Assert.Throws<InvalidOperationException>(() => default(XmlAttributeView).Value);
-        Assert.Throws<InvalidOperationException>(() => default(XmlNodeView).Kind);
+        root.TryGetElement("item", out XmlElementView matched, "urn:p").ShouldBeTrue();
+        matched.ShouldBe(pItem);
+        (matched == pItem && !(matched != pItem)).ShouldBeTrue();
+        root.EnumerateElements("item", "urn:p").ShouldHaveSingleItem();
+        root.EnumerateElements("item", "urn:root").ShouldHaveSingleItem();
+        root.EnumerateElements("item", "urn:missing").ShouldBeEmpty();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _=default(XmlAttributeView).Value);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _=default(XmlNodeView).Kind);
     }
 
-    [Fact]
+    [Test]
     public async Task Parse_and_ParseAsync_support_memory_sequence_string_stream_and_pipe_without_closing()
     {
         const string xml = "<root xmlns:p='urn:t'><p:child id='7'>hello</p:child></root>";
@@ -257,38 +252,38 @@ public sealed class Utf8XmlDocumentTests
 
         // ReadOnlyMemory<byte>
         using (var memDoc = XmlDocument.Parse(bytes.AsMemory()))
-            Assert.Equal("hello", memDoc.RootElement.GetInnerText());
+            memDoc.RootElement.GetInnerText().ShouldBe("hello");
 
         // Multi-segment ReadOnlySequence<byte>
         var firstSeg = new ByteSegment(bytes.AsMemory(0, 15));
         var lastSeg = firstSeg.Append(bytes.AsMemory(15, 20)).Append(bytes.AsMemory(35));
         var seq = new ReadOnlySequence<byte>(firstSeg, 0, lastSeg, lastSeg.Memory.Length);
         using (var seqDoc = XmlDocument.Parse(seq))
-            Assert.Equal("7", seqDoc.RootElement.EnumerateElements().First().GetAttribute("id"));
+            seqDoc.RootElement.EnumerateElements().First().GetAttribute("id").ShouldBe("7");
 
         // string
         using (var strDoc = XmlDocument.Parse(xml))
-            Assert.Equal("root", strDoc.RootElement.LocalName);
+            strDoc.RootElement.LocalName.ShouldBe("root");
 
         // Sync Stream (leaves stream open)
         using (var ms = new MemoryStream(bytes))
         {
             using var streamDoc = XmlDocument.Parse(ms);
-            Assert.True(ms.CanRead);
-            Assert.Equal("hello", streamDoc.RootElement.GetInnerText());
+            ms.CanRead.ShouldBeTrue();
+            streamDoc.RootElement.GetInnerText().ShouldBe("hello");
         }
 
         // Async Stream (leaves stream open + respects maxDocumentBytes)
         using (var ms = new MemoryStream(bytes))
         {
             using var asyncStreamDoc = await XmlDocument.ParseAsync(ms);
-            Assert.True(ms.CanRead);
-            Assert.Equal("hello", asyncStreamDoc.RootElement.GetInnerText());
+            ms.CanRead.ShouldBeTrue();
+            asyncStreamDoc.RootElement.GetInnerText().ShouldBe("hello");
         }
         using (var overStream = new MemoryStream(bytes))
         {
-            XmlProcessingException ex = await Assert.ThrowsAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(overStream, maxDocumentBytes: 10).AsTask());
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            XmlProcessingException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(overStream, maxDocumentBytes: 10).AsTask());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // Async PipeReader (chunked + leaves PipeReader uncompleted + enforces limit)
@@ -298,24 +293,22 @@ public sealed class Utf8XmlDocumentTests
         await pipe.Writer.WriteAsync(bytes.AsMemory(18));
         await pipe.Writer.CompleteAsync();
         using (var pipeDoc = await XmlDocument.ParseAsync(pipe.Reader))
-            Assert.Equal("hello", pipeDoc.RootElement.GetInnerText());
+            pipeDoc.RootElement.GetInnerText().ShouldBe("hello");
         await pipe.Reader.CompleteAsync();
 
         var overPipe = new Pipe();
         await overPipe.Writer.WriteAsync(bytes);
         await overPipe.Writer.CompleteAsync();
-        XmlProcessingException pipeEx = await Assert.ThrowsAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(overPipe.Reader, maxDocumentBytes: 10).AsTask());
-        Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, pipeEx.FailureKind);
+        XmlProcessingException pipeEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(overPipe.Reader, maxDocumentBytes: 10).AsTask());
+        pipeEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         await overPipe.Reader.CompleteAsync();
     }
-
-    [Theory]
-    [InlineData("<?xml version='1.1'?><r/>")]
-    [InlineData("<?xml version='1.0' encoding='ISO-8859-1'?><r/>")]
+    [TestCase("<?xml version='1.1'?><r/>")]
+    [TestCase("<?xml version='1.0' encoding='ISO-8859-1'?><r/>")]
     public void Rejects_xml11_and_non_utf8_declarations(string xml) =>
-        Assert.Throws<NotSupportedException>(() => XmlDocument.Parse(Encoding.UTF8.GetBytes(xml)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlDocument.Parse(Encoding.UTF8.GetBytes(xml)));
 
-    [Fact]
+    [Test]
     public void Interoperates_with_CoreXmlWriter_and_XmlElementNode()
     {
         const string xml = "<outer xmlns='urn:one' xmlns:p='urn:p'><p:sub attr='v'>hi<b>!</b><!--c--></p:sub></outer>";
@@ -331,10 +324,10 @@ public sealed class Utf8XmlDocumentTests
                 coreWriter.Flush();
             }
             var coreParsed = XElement.Parse(Encoding.UTF8.GetString(ms.ToArray()), LoadOptions.PreserveWhitespace);
-            Assert.Equal(XName.Get("sub", "urn:p"), coreParsed.Name);
-            Assert.Equal("v", coreParsed.Attribute("attr")?.Value);
-            Assert.Equal("hi!", coreParsed.Value);
-            Assert.Equal("c", Assert.Single(coreParsed.Nodes().OfType<XComment>()).Value);
+            coreParsed.Name.ShouldBe(XName.Get("sub", "urn:p"));
+            (coreParsed.Attribute("attr")?.Value).ShouldBe("v");
+            coreParsed.Value.ShouldBe("hi!");
+            coreParsed.Nodes().OfType<XComment>().ShouldHaveSingleItem().Value.ShouldBe("c");
         }
 
         // ToElementNode() -> XmlSerializer round-trip inside a typed wrapper
@@ -342,12 +335,12 @@ public sealed class Utf8XmlDocumentTests
         var wrapper = new DomNodeEnvelope { Sub = node };
         string serialized = XmlSerializer.Serialize(wrapper);
         var roundTripped = XmlSerializer.Deserialize<DomNodeEnvelope>(serialized);
-        Assert.NotNull(roundTripped?.Sub);
+        (roundTripped?.Sub).ShouldNotBeNull();
         string again = XmlSerializer.Serialize(roundTripped!);
-        Assert.Equal(serialized, again);
+        again.ShouldBe(serialized);
     }
 
-    [Fact]
+    [Test]
     public void WriteTo_CoreXmlWriter_preserves_unprefixed_shadowing_and_default_namespace_resets()
     {
         // 1. Unprefixed child shadowing an ancestor prefix bound to the same URI must stay unprefixed and never collide.
@@ -361,10 +354,10 @@ public sealed class Utf8XmlDocumentTests
             }
             string xml = Encoding.UTF8.GetString(ms.ToArray());
             var parsed = XElement.Parse(xml);
-            XElement child = Assert.Single(parsed.Elements());
-            Assert.Equal(XName.Get("child", "urn:one"), child.Name);
-            Assert.Equal("v", child.Attribute(XName.Get("k", "urn:two"))?.Value);
-            Assert.DoesNotContain("<a:child", xml, StringComparison.Ordinal);
+            XElement child = parsed.Elements().ShouldHaveSingleItem();
+            child.Name.ShouldBe(XName.Get("child", "urn:one"));
+            (child.Attribute(XName.Get("k", "urn:two"))?.Value).ShouldBe("v");
+            xml.ShouldNotContain("<a:child",Shouldly.Case.Sensitive);
         }
 
         // 2. Root replay of plain XML must not emit spurious xmlns="".
@@ -377,8 +370,8 @@ public sealed class Utf8XmlDocumentTests
                 cw.Flush();
             }
             string xml = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.DoesNotContain("xmlns", xml, StringComparison.Ordinal);
-            Assert.Equal(XName.Get("plain"), XElement.Parse(xml).Name);
+            xml.ShouldNotContain("xmlns",Shouldly.Case.Sensitive);
+            XElement.Parse(xml).Name.ShouldBe(XName.Get("plain"));
         }
 
         // 3. Prefixed subtree without default namespace replayed under foreign default namespace must reset xmlns="".
@@ -393,51 +386,51 @@ public sealed class Utf8XmlDocumentTests
                 cw.Flush();
             }
             var parsed = XElement.Parse(Encoding.UTF8.GetString(ms.ToArray()));
-            Assert.Equal(XName.Get("wrapper", "urn:host"), parsed.Name);
-            XElement sub = Assert.Single(parsed.Elements());
-            Assert.Equal(XName.Get("sub", "urn:p"), sub.Name);
-            Assert.Equal(XName.Get("item"), Assert.Single(sub.Elements()).Name);
+            parsed.Name.ShouldBe(XName.Get("wrapper", "urn:host"));
+            XElement sub = parsed.Elements().ShouldHaveSingleItem();
+            sub.Name.ShouldBe(XName.Get("sub", "urn:p"));
+            sub.Elements().ShouldHaveSingleItem().Name.ShouldBe(XName.Get("item"));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Rejects_unpaired_surrogates_wide_duplicate_attrs_and_exact_nonseekable_stream_limits()
     {
         // Unpaired UTF-16 surrogate rejected by Parse(string)
-        Assert.Throws<FormatException>(() => XmlDocument.Parse("<r>\uD800</r>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlDocument.Parse("<r>\uD800</r>"));
 
         // Duplicate expanded attribute name with > 16 ordinary attributes
         var sb = new StringBuilder("<r xmlns:a='urn:dup' xmlns:b='urn:dup'");
         for (int i = 0; i < 18; i++)
             sb.Append(FormattableString.Invariant($" k{i}='v'"));
         sb.Append(" a:dup='1' b:dup='2'/>");
-        Assert.Throws<FormatException>(() => XmlDocument.Parse(sb.ToString()));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlDocument.Parse(sb.ToString()));
 
         // Non-seekable stream at exact maxDocumentBytes and maxDocumentBytes + 1 (sync & async)
         byte[] exactBytes = "<root><x>1</x></root>"u8.ToArray();
         using (var ns = new NonSeekableStream(exactBytes))
         {
             using var doc = XmlDocument.Parse(ns, maxDocumentBytes: exactBytes.Length);
-            Assert.Equal("1", doc.RootElement.GetInnerText());
+            doc.RootElement.GetInnerText().ShouldBe("1");
         }
         using (var ns = new NonSeekableStream(exactBytes))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() => XmlDocument.Parse(ns, maxDocumentBytes: exactBytes.Length - 1));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlDocument.Parse(ns, maxDocumentBytes: exactBytes.Length - 1));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
         using (var ns = new NonSeekableStream(exactBytes))
         {
             using var doc = await XmlDocument.ParseAsync(ns, maxDocumentBytes: exactBytes.Length);
-            Assert.Equal("1", doc.RootElement.GetInnerText());
+            doc.RootElement.GetInnerText().ShouldBe("1");
         }
         using (var ns = new NonSeekableStream(exactBytes))
         {
-            XmlProcessingException ex = await Assert.ThrowsAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(ns, maxDocumentBytes: exactBytes.Length - 1).AsTask());
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            XmlProcessingException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => XmlDocument.ParseAsync(ns, maxDocumentBytes: exactBytes.Length - 1).AsTask());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Concurrent_readonly_navigation_is_thread_safe()
     {
         string xml = "<root xmlns:p='urn:t'>" +
@@ -451,20 +444,20 @@ public sealed class Utf8XmlDocumentTests
                 int idx = 0;
                 foreach (XmlElementView el in doc.RootElement.EnumerateElements())
                 {
-                    Assert.Equal(FormattableString.Invariant($"e{idx}"), el.LocalName);
-                    Assert.Equal("p", el.Prefix);
-                    Assert.Equal("urn:t", el.NamespaceUri);
-                    Assert.Equal(FormattableString.Invariant($"v{idx}"), el.GetAttribute(FormattableString.Invariant($"a{idx}"), "urn:t"));
-                    Assert.Equal(FormattableString.Invariant($"t{idx}"), el.GetInnerText());
+                    el.LocalName.ShouldBe(FormattableString.Invariant($"e{idx}"));
+                    el.Prefix.ShouldBe("p");
+                    el.NamespaceUri.ShouldBe("urn:t");
+                    el.GetAttribute(FormattableString.Invariant($"a{idx}"), "urn:t").ShouldBe(FormattableString.Invariant($"v{idx}"));
+                    el.GetInnerText().ShouldBe(FormattableString.Invariant($"t{idx}"));
                     idx++;
                 }
-                Assert.Equal(32, idx);
+                idx.ShouldBe(32);
             }
         })).ToArray();
         await Task.WhenAll(tasks);
     }
 
-    [Fact]
+    [Test]
     public void ElementAndAttributeViews_ExposeZeroCopyUtf8SpansOffsetsAndNamespaceUriEquals()
     {
         const string xml =
@@ -486,9 +479,9 @@ public sealed class Utf8XmlDocumentTests
             rootView = doc.RootElement;
 
             // NamespaceUriEquals(ReadOnlySpan<byte>) — default, non-ASCII UTF-8, empty, invalid UTF-8
-            Assert.True(rootView.NamespaceUriEquals("urn:default"u8));
-            Assert.False(rootView.NamespaceUriEquals("urn:other"u8));
-            Assert.False(rootView.NamespaceUriEquals(ReadOnlySpan<byte>.Empty));
+            rootView.NamespaceUriEquals("urn:default"u8).ShouldBeTrue();
+            rootView.NamespaceUriEquals("urn:other"u8).ShouldBeFalse();
+            rootView.NamespaceUriEquals(ReadOnlySpan<byte>.Empty).ShouldBeFalse();
 
             // Zero-allocation check on NamespaceUriEquals(ReadOnlySpan<byte>) and RawUtf8Span
             for (int i = 0; i < 40; i++)
@@ -500,54 +493,54 @@ public sealed class Utf8XmlDocumentTests
             bool eq = rootView.NamespaceUriEquals("urn:default"u8);
             int spanLen = rootView.RawUtf8Span.Length;
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.True(eq);
-            Assert.Equal(rootView.RawUtf8Length, spanLen);
-            Assert.Equal(0L, allocated);
+            eq.ShouldBeTrue();
+            spanLen.ShouldBe(rootView.RawUtf8Length);
+            allocated.ShouldBe(0L);
 
             // Exact raw UTF-8 span and start-tag end offset on root (with BOM!)
-            Assert.Equal(full.AsSpan(rootView.RawUtf8StartOffset, rootView.RawUtf8Length).ToArray(), rootView.RawUtf8Span.ToArray());
+            rootView.RawUtf8Span.ToArray().ShouldBe(full.AsSpan(rootView.RawUtf8StartOffset, rootView.RawUtf8Length).ToArray());
             string rootStartTag = Encoding.UTF8.GetString(full.AsSpan(rootView.RawUtf8StartOffset, rootView.StartTagEndOffset - rootView.RawUtf8StartOffset));
-            Assert.Equal("<Root xmlns=\"urn:default\" xmlns:u=\"urn:café:🚀\" u:tag=\"v1\">", rootStartTag);
+            rootStartTag.ShouldBe("<Root xmlns=\"urn:default\" xmlns:u=\"urn:café:🚀\" u:tag=\"v1\">");
 
             // Attribute NamespaceUriEquals(ReadOnlySpan<byte>) & chars
             attrView = rootView.EnumerateAttributes().Single();
-            Assert.True(attrView.LocalNameEquals("tag"u8));
-            Assert.True(attrView.NamespaceUriEquals("urn:café:🚀"u8));
-            Assert.True(attrView.NamespaceUriEquals("urn:café:🚀".AsSpan()));
-            Assert.False(attrView.NamespaceUriEquals([0xFF, 0xFE])); // Invalid UTF-8 never matches
+            attrView.LocalNameEquals("tag"u8).ShouldBeTrue();
+            attrView.NamespaceUriEquals("urn:café:🚀"u8).ShouldBeTrue();
+            attrView.NamespaceUriEquals("urn:café:🚀".AsSpan()).ShouldBeTrue();
+            attrView.NamespaceUriEquals([0xFF, 0xFE]).ShouldBeFalse(); // Invalid UTF-8 never matches
 
             XmlElementView[] children = rootView.EnumerateElements().ToArray();
-            Assert.Equal(4, children.Length);
+            children.Length.ShouldBe(4);
 
             // Self-closing <Empty/>
-            Assert.Equal("<Empty/>", Encoding.UTF8.GetString(children[0].RawUtf8Span));
-            Assert.Equal(children[0].RawUtf8StartOffset + children[0].RawUtf8Length, children[0].StartTagEndOffset);
+            Encoding.UTF8.GetString(children[0].RawUtf8Span).ShouldBe("<Empty/>");
+            children[0].StartTagEndOffset.ShouldBe(children[0].RawUtf8StartOffset + children[0].RawUtf8Length);
 
             // Non-ASCII namespace URI + empty attrs + '>' inside attr value + trailing whitespace before '>'
-            Assert.True(children[1].NamespaceUriEquals("urn:café:🚀"u8));
-            Assert.False(children[1].NamespaceUriEquals("urn:café"u8));
-            Assert.Equal("<u:Item a=\"\" b='' gt=\"x>y\" >hello</u:Item>", Encoding.UTF8.GetString(children[1].RawUtf8Span));
+            children[1].NamespaceUriEquals("urn:café:🚀"u8).ShouldBeTrue();
+            children[1].NamespaceUriEquals("urn:café"u8).ShouldBeFalse();
+            Encoding.UTF8.GetString(children[1].RawUtf8Span).ShouldBe("<u:Item a=\"\" b='' gt=\"x>y\" >hello</u:Item>");
             string itemStartTag = Encoding.UTF8.GetString(full.AsSpan(children[1].RawUtf8StartOffset, children[1].StartTagEndOffset - children[1].RawUtf8StartOffset));
-            Assert.Equal("<u:Item a=\"\" b='' gt=\"x>y\" >", itemStartTag);
+            itemStartTag.ShouldBe("<u:Item a=\"\" b='' gt=\"x>y\" >");
 
             // Non-self-closing element whose LAST attribute is empty (exercises attr.Length == 0 path in StartTagEndOffset)
-            Assert.Equal("<LastEmpty a=\"x>y\" b = \"\">body</LastEmpty>", Encoding.UTF8.GetString(children[2].RawUtf8Span));
+            Encoding.UTF8.GetString(children[2].RawUtf8Span).ShouldBe("<LastEmpty a=\"x>y\" b = \"\">body</LastEmpty>");
             string lastEmptyStartTag = Encoding.UTF8.GetString(full.AsSpan(children[2].RawUtf8StartOffset, children[2].StartTagEndOffset - children[2].RawUtf8StartOffset));
-            Assert.Equal("<LastEmpty a=\"x>y\" b = \"\">", lastEmptyStartTag);
+            lastEmptyStartTag.ShouldBe("<LastEmpty a=\"x>y\" b = \"\">");
 
             // Empty namespace undeclaration + self-closing with space
-            Assert.True(children[3].NamespaceUriEquals(ReadOnlySpan<byte>.Empty));
-            Assert.False(children[3].NamespaceUriEquals("urn:default"u8));
-            Assert.Equal("<Bare xmlns=\"\" />", Encoding.UTF8.GetString(children[3].RawUtf8Span));
-            Assert.Equal(children[3].RawUtf8StartOffset + children[3].RawUtf8Length, children[3].StartTagEndOffset);
+            children[3].NamespaceUriEquals(ReadOnlySpan<byte>.Empty).ShouldBeTrue();
+            children[3].NamespaceUriEquals("urn:default"u8).ShouldBeFalse();
+            Encoding.UTF8.GetString(children[3].RawUtf8Span).ShouldBe("<Bare xmlns=\"\" />");
+            children[3].StartTagEndOffset.ShouldBe(children[3].RawUtf8StartOffset + children[3].RawUtf8Length);
         }
 
         // Disposal safety: accessing spans, offsets, or namespace comparisons after Dispose() throws ObjectDisposedException
-        Assert.Throws<ObjectDisposedException>(() => _ = rootView.RawUtf8StartOffset);
-        Assert.Throws<ObjectDisposedException>(() => _ = rootView.StartTagEndOffset);
-        Assert.Throws<ObjectDisposedException>(() => _ = rootView.RawUtf8Span.Length);
-        Assert.Throws<ObjectDisposedException>(() => rootView.NamespaceUriEquals("urn:default"u8));
-        Assert.Throws<ObjectDisposedException>(() => attrView.NamespaceUriEquals("urn:café:🚀"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = rootView.RawUtf8StartOffset);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = rootView.StartTagEndOffset);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = rootView.RawUtf8Span.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => rootView.NamespaceUriEquals("urn:default"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => attrView.NamespaceUriEquals("urn:café:🚀"u8));
     }
 
     private sealed class NonSeekableStream(byte[] data) : Stream

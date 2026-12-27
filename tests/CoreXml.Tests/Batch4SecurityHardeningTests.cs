@@ -6,8 +6,10 @@ using CoreXml.Dom;
 using CoreXml.Internal;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -121,7 +123,7 @@ public sealed class Batch4SecurityHardeningTests
 
     // ---- #1269: CoreXmlReader MaxDepth & iterative ReadXElement ----
 
-    [Fact]
+    [Test]
     public void Issue1269_CustomCoreXmlReader_EnforcesSerializerOptionsMaxDepthOnSelfReferentialDto()
     {
         var sb = new StringBuilder();
@@ -139,12 +141,12 @@ public sealed class Batch4SecurityHardeningTests
         using var inner = highReaderOpts.CreateReader(sr);
         using var zeroDepthReader = new ConstantZeroDepthCoreXmlReader(inner);
 
-        XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<RecursiveNode>(zeroDepthReader, strictSerializerOpts));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Issue1269_CustomCoreXmlReader_EnforcesMaxDepthOnFastPlanAndSkippedUnmappedSubtree()
     {
         const string shallowXml = "<FlatDto><Name>ok</Name></FlatDto>";
@@ -159,9 +161,9 @@ public sealed class Batch4SecurityHardeningTests
         using (var inner = highReaderOpts.CreateReader(sr))
         using (var reader = new ConstantZeroDepthCoreXmlReader(inner))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 S.Deserialize<FlatDto>(reader, depth1Opts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // Unmapped subtree nested past MaxDepth=3 must be rejected during bounded skip (custom reader)
@@ -169,31 +171,31 @@ public sealed class Batch4SecurityHardeningTests
         using (var inner = highReaderOpts.CreateReader(sr))
         using (var reader = new ConstantZeroDepthCoreXmlReader(inner))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 S.Deserialize<FlatDto>(reader, depth3Opts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // Unwrapped DepthLimitedXmlReader (TextReader) with MaxDepth=64 must still honor serializer options MaxDepth=3
         using (var sr = new StringReader(unmappedDeepXml))
         using (var reader = highReaderOpts.CreateReader(sr))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 S.Deserialize<FlatDto>(reader, depth3Opts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
-        // Unwrapped XmlByteReader (Stream) with MaxDepth=64 must still honor serializer options MaxDepth=3
+        // Unwrapped Utf8CoreXmlReader (Stream) with MaxDepth=64 must still honor serializer options MaxDepth=3
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(unmappedDeepXml)))
         using (var reader = highReaderOpts.CreateReader(ms))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 S.Deserialize<FlatDto>(reader, depth3Opts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue1269_IterativeReadXElement_EnforcesMaxDepthAndHandlesDeepNestingWithoutStackOverflow()
     {
         static string BuildNestedExtXml(int depth)
@@ -215,19 +217,19 @@ public sealed class Batch4SecurityHardeningTests
         using (var inner = highReaderOpts.CreateReader(sr))
         using (var reader = new ConstantZeroDepthCoreXmlReader(inner))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 S.Deserialize<ExtensionHostDto>(reader, strictOpts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // Deep iterative nesting within MaxDepth=1024 succeeds without stack overflow
         string deepXml = BuildNestedExtXml(600);
         ExtensionHostDto? parsed = S.Deserialize<ExtensionHostDto>(deepXml, highReaderOpts);
-        Assert.NotNull(parsed);
-        Assert.Equal("ok", parsed.Title);
-        XElement ext = Assert.Single(parsed.Extra!);
-        Assert.Equal("Ext", ext.Name.LocalName);
-        Assert.Equal("leaf", ext.Value);
+        parsed.ShouldNotBeNull();
+        parsed.Title.ShouldBe("ok");
+        XElement ext = (parsed.Extra!).ShouldHaveSingleItem();
+        ext.Name.LocalName.ShouldBe("Ext");
+        ext.Value.ShouldBe("leaf");
     }
 
     // ---- #1275: XmlPooledBufferWriter WrittenMemory snapshot, Reset version, & CopyToAsync lease ----
@@ -261,7 +263,7 @@ public sealed class Batch4SecurityHardeningTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1275_XmlPooledBufferWriter_WrittenMemoryIsolation_ResetInvalidation_AndDeferredDispose()
     {
         var writer = new XmlPooledBufferWriter(initialCapacity: 64, zeroBuffersOnDispose: true);
@@ -278,23 +280,23 @@ public sealed class Batch4SecurityHardeningTests
         Span<byte> more = writer.GetSpan(4096);
         more[..2048].Fill((byte)'Z');
         writer.Advance(2048);
-        Assert.Equal(payload, snapshot.ToArray());
+        snapshot.ToArray().ShouldBe(payload);
 
         // 2. PooledBufferReadStream invalidates cleanly on owner.Reset()
         using Stream staleReadStream = writer.AsReadStream(leaveOpen: true);
-        Assert.True(staleReadStream.CanRead);
+        staleReadStream.CanRead.ShouldBeTrue();
         writer.Reset();
-        Assert.False(staleReadStream.CanRead);
-        Assert.Throws<InvalidOperationException>(() => staleReadStream.Read(new byte[4], 0, 4));
-        Assert.Throws<InvalidOperationException>(() => _ = staleReadStream.Length);
-        Assert.Equal(payload, snapshot.ToArray());
+        staleReadStream.CanRead.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _ = staleReadStream.Read(new byte[4], 0, 4));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _ = staleReadStream.Length);
+        snapshot.ToArray().ShouldBe(payload);
 
         // 3. Concurrent Dispose() during suspended CopyToAsync defers ArrayPool.Return until WriteAsync settles
         Span<byte> freshSpan = writer.GetSpan(payload.Length);
         payload.CopyTo(freshSpan);
         writer.Advance(payload.Length);
         byte[] liveBacking = writer.GetBackingArrayForTests();
-        Assert.NotSame(initialBacking, liveBacking);
+        liveBacking.ShouldNotBeSameAs(initialBacking);
 
         using Stream readStream = writer.AsReadStream(leaveOpen: true);
         using var blockingSink = new BlockingWriteStream();
@@ -303,21 +305,21 @@ public sealed class Batch4SecurityHardeningTests
 
         // Dispose while CopyToAsync is suspended inside WriteAsync: backing buffer must NOT be zeroed yet!
         writer.Dispose();
-        Assert.Equal(payload, liveBacking.AsSpan(0, payload.Length).ToArray());
+        liveBacking.AsSpan(0, payload.Length).ToArray().ShouldBe(payload);
 
         blockingSink.ReleaseWrite();
         await copyTask;
 
         // Captured bytes matched intact payload, and backing buffer is zeroed & returned once CopyToAsync exits
-        Assert.Equal(payload, blockingSink.CapturedBytes);
+        blockingSink.CapturedBytes.ShouldBe(payload);
         for (int i = 0; i < payload.Length; i++)
-            Assert.Equal((byte)0, liveBacking[i]);
-        Assert.Equal(payload, snapshot.ToArray());
+            liveBacking[i].ShouldBe((byte)0);
+        snapshot.ToArray().ShouldBe(payload);
     }
 
     // ---- #1279: Sync & Async XmlMtomSerializer DTD prohibition ----
 
-    [Fact]
+    [Test]
     public async Task Issue1279_XmlMtomSerializer_RejectsAllowDtdAndExternalDtdResolver()
     {
         using var ms = new MemoryStream();
@@ -328,28 +330,28 @@ public sealed class Batch4SecurityHardeningTests
         var allowDtdCtx = new Batch4MtomContext(new XmlSerializerOptions { AllowDtd = true });
         var extDtdCtx = new Batch4MtomContext(new XmlSerializerOptions { ExternalDtdResolver = new DummyDtdResolver() });
 
-        Assert.Throws<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, allowDtd));
-        Assert.Throws<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, extDtd));
-        Assert.Throws<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, allowDtdCtx));
-        Assert.Throws<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, extDtdCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, allowDtd));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, extDtd));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, allowDtdCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlMtomSerializer.Deserialize<Batch4MtomDto>(ms, ct, extDtdCtx));
 
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, allowDtd).AsTask());
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, extDtd).AsTask());
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, allowDtdCtx).AsTask());
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, extDtdCtx).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, allowDtd).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, extDtd).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, allowDtdCtx).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => XmlMtomSerializer.DeserializeAsync<Batch4MtomDto>(ms, ct, extDtdCtx).AsTask());
     }
 
     // ---- #1281: Value-free parse errors (no raw sensitive token leakage) ----
 
-    [Fact]
+    [Test]
     public void Issue1281_MalformedSensitiveTokens_NeverLeakInCoreXmlExceptionMessages()
     {
         static void AssertNoSecret(Action action)
         {
-            Exception? ex = Xunit.Record.Exception(action);
-            Assert.NotNull(ex);
+            Exception? ex = TestRecord.Exception(action);
+            ex.ShouldNotBeNull();
             for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
-                Assert.DoesNotContain(SecretToken, cur.Message, StringComparison.Ordinal);
+                cur.Message.ShouldNotContain(SecretToken,Shouldly.Case.Sensitive);
         }
 
         AssertNoSecret(() => S.Deserialize<bool>($"<Boolean>{SecretToken}</Boolean>"));
@@ -394,11 +396,11 @@ public sealed class Batch4SecurityHardeningTests
         AssertNoSecret(() => S.Deserialize<RecursiveNode>(
             $"<RecursiveNode xmlns:r='urn:system-text-xml:references:v1' r:id='{SecretToken}'/>",
             new XmlSerializerOptions { ReferenceHandler = new ThrowingAddReferenceHandler() }));
-        XmlProcessingException customRefEx = Assert.Throws<XmlProcessingException>(() => S.Deserialize<RecursiveNode>(
+        XmlProcessingException customRefEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<RecursiveNode>(
             $"<RecursiveNode xmlns:r='urn:system-text-xml:references:v1' r:id='{SecretToken}'/>",
             new XmlSerializerOptions { ReferenceHandler = new ThrowingAddReferenceHandler() }));
-        Assert.DoesNotContain(SecretToken, customRefEx.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("ResolverInternalDetail", customRefEx.Message, StringComparison.Ordinal);
+        customRefEx.Message.ShouldNotContain(SecretToken,Shouldly.Case.Sensitive);
+        customRefEx.Message.ShouldNotContain("ResolverInternalDetail",Shouldly.Case.Sensitive);
         AssertNoSecret(() => CoreXml.Dom.XmlDocument.Parse(
             $"<root xml:id='1{SecretToken}'/>",
             new XmlDocumentOptions { XmlIdMode = XmlIdProcessingMode.Strict }));
@@ -477,7 +479,7 @@ public sealed class Batch4SecurityHardeningTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1282_SectionBodyStream_DisposesProperly_InvalidatesOnCanceledDrain_AndDefersDisposeDuringPendingRead()
     {
         // 1. Disposing SectionBodyStream sets CanRead = false and rejects reads, while reader still drains to next section
@@ -489,18 +491,18 @@ public sealed class Batch4SecurityHardeningTests
         using (var reader = new XmlMultipartReader(ms, "bnd"))
         {
             XmlMultipartSection? s1 = reader.ReadNextSection();
-            Assert.NotNull(s1);
-            Assert.True(s1.Body.CanRead);
+            s1.ShouldNotBeNull();
+            s1.Body.CanRead.ShouldBeTrue();
             byte[] small = new byte[5];
-            Assert.Equal(5, s1.Body.Read(small, 0, 5));
+            s1.Body.Read(small, 0, 5).ShouldBe(5);
             s1.Body.Dispose();
-            Assert.False(s1.Body.CanRead);
-            Assert.Throws<ObjectDisposedException>(() => s1.Body.Read(small, 0, 1));
+            s1.Body.CanRead.ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = s1.Body.Read(small, 0, 1));
 
             XmlMultipartSection? s2 = reader.ReadNextSection();
-            Assert.NotNull(s2);
+            s2.ShouldNotBeNull();
             using var sr = new StreamReader(s2.Body, Encoding.ASCII);
-            Assert.Equal("hello-part-two", await sr.ReadToEndAsync());
+            (await sr.ReadToEndAsync()).ShouldBe("hello-part-two");
         }
 
         // 2. Canceled DrainAsync invalidates the prior SectionBodyStream immediately
@@ -511,12 +513,12 @@ public sealed class Batch4SecurityHardeningTests
         using (var reader = new XmlMultipartReader(slow, "bnd"))
         {
             XmlMultipartSection? s1 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s1);
+            s1.ShouldNotBeNull();
             using var cts = new CancellationTokenSource();
             slow.CancelOnNextRead(cts);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.ReadNextSectionAsync(cts.Token).AsTask());
-            Assert.False(s1.Body.CanRead);
-            Assert.Throws<InvalidOperationException>(() => s1.Body.Read(new byte[4], 0, 4));
+            await Should.ThrowAsync<OperationCanceledException>(() => reader.ReadNextSectionAsync(cts.Token).AsTask());
+            s1.Body.CanRead.ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _ = s1.Body.Read(new byte[4], 0, 4));
         }
 
         // 3. Dispose() racing an uncooperative pending Stream.ReadAsync does not throw or corrupt before completion
@@ -530,12 +532,12 @@ public sealed class Batch4SecurityHardeningTests
 
         // Late completion writes into the still-owned buffer; reader observes disposed and cleans up cleanly
         uncooperative.WriteLateAndComplete("--bnd--\r\n"u8);
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => pendingRead);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(() => pendingRead);
     }
 
     // ---- #1283: Dom.XmlDocument concurrent read/dispose safety & PendingBuffer<T> copy safety ----
 
-    [Fact]
+    [Test]
     public async Task Issue1283_DomXmlDocument_ConcurrentTraversalsAndDispose_NeverCorruptOrFaultUnexpectedly()
     {
         var sb = new StringBuilder("<root xmlns:p='urn:test'>");
@@ -558,7 +560,7 @@ public sealed class Batch4SecurityHardeningTests
                     for (int iter = 0; iter < 16; iter++)
                     {
                         string inner = root.GetInnerText();
-                        Assert.StartsWith("text-0", inner, StringComparison.Ordinal);
+                        inner.ShouldStartWith("text-0",Shouldly.Case.Sensitive);
                         _ = root.EnumerateNamespaces();
                         _ = root.ToElementNode();
                         using var bw = new XmlPooledBufferWriter(256);
@@ -582,11 +584,11 @@ public sealed class Batch4SecurityHardeningTests
 
             startGate.Set();
             await Task.WhenAll(readerTask, disposeTask);
-            Assert.Throws<ObjectDisposedException>(() => _ = root.GetInnerText());
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = root.GetInnerText());
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue1283_PendingBuffer_ValueCopyDoubleDisposeAndStaleCopyAccess_FailClosed()
     {
         // Case 1: Page-sliced value-type buffer (1-2 elements)
@@ -596,9 +598,9 @@ public sealed class Batch4SecurityHardeningTests
         PendingBuffer<int> smallCopy = small;
 
         small.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => _ = smallCopy.Span.Length);
-        Assert.Throws<ObjectDisposedException>(() => _ = smallCopy.MutableSpan.Length);
-        Assert.Throws<ObjectDisposedException>(() => _ = smallCopy.AddSlot());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = smallCopy.Span.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = smallCopy.MutableSpan.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = smallCopy.AddSlot());
         smallCopy.Dispose(); // idempotent, no double-return
 
         // Case 2: Grown exclusive RentalBox buffer (>2 elements)
@@ -608,9 +610,9 @@ public sealed class Batch4SecurityHardeningTests
         PendingBuffer<int> grownCopy = grown;
 
         grown.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => _ = grownCopy.Span.Length);
-        Assert.Throws<ObjectDisposedException>(() => _ = grownCopy.MutableSpan.Length);
-        Assert.Throws<ObjectDisposedException>(() => _ = grownCopy.AddSlot());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = grownCopy.Span.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = grownCopy.MutableSpan.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = grownCopy.AddSlot());
         grownCopy.Dispose(); // idempotent, no double-return
 
         // Case 3: Reference-type RentalBox buffer
@@ -619,7 +621,7 @@ public sealed class Batch4SecurityHardeningTests
         PendingBuffer<string> refsCopy = refs;
 
         refs.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => _ = refsCopy.Span.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = refsCopy.Span.Length);
         refsCopy.Dispose();
     }
 
@@ -636,7 +638,7 @@ public sealed class Batch4SecurityHardeningTests
         public override object ResolveReference(string referenceId) => throw new InvalidOperationException();
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1283_DomXmlDocument_ConcurrentDeserializeViewAndDispose_NeverCorrupts()
     {
         byte[] utf8 = "<FlatDto><Name>safe-payload-value</Name></FlatDto>"u8.ToArray();
@@ -654,7 +656,7 @@ public sealed class Batch4SecurityHardeningTests
                     for (int i = 0; i < 64; i++)
                     {
                         FlatDto? dto = root.Deserialize<FlatDto>();
-                        Assert.Equal("safe-payload-value", dto?.Name);
+                        (dto?.Name).ShouldBe("safe-payload-value");
                     }
                 }
                 catch (ObjectDisposedException)
@@ -672,11 +674,11 @@ public sealed class Batch4SecurityHardeningTests
 
             startGate.Set();
             await Task.WhenAll(readerTask, disposeTask);
-            Assert.Throws<ObjectDisposedException>(() => root.Deserialize<FlatDto>());
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => root.Deserialize<FlatDto>());
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1283_PendingBuffer_CrossThreadReleaseAndGrow_NeverCorruptsLiveSlices()
     {
         for (int round = 0; round < 40; round++)
@@ -701,9 +703,9 @@ public sealed class Batch4SecurityHardeningTests
                 startGate.Wait();
                 for (int i = 0; i < 8; i++)
                     slice0.AddSlot() = 500 + i;
-                Assert.Equal(101, slice0.Span[0]);
-                Assert.Equal(202, slice0.Span[1]);
-                Assert.Equal(507, slice0.Span[9]);
+                slice0.Span[0].ShouldBe(101);
+                slice0.Span[1].ShouldBe(202);
+                slice0.Span[9].ShouldBe(507);
                 slice0.Dispose();
             });
 

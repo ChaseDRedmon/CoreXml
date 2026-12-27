@@ -18,7 +18,7 @@ public static partial class XmlSerializer
             // prefixed aliases once per owner element, including QName-only ones.
             if (prefix.Length == 0 || prefix is "xml" or "xmlns") continue;
             XmlElementNode.Builder.ChargeBinding(ref remaining, prefix.Length, uri.Length);
-            (result ??= new Dictionary<string, string>(StringComparer.Ordinal)).Add(prefix, uri);
+            (result ??= [with(StringComparer.Ordinal)]).Add(prefix, uri);
         }
         namespaceBudget = remaining;
         return result;
@@ -34,7 +34,7 @@ public static partial class XmlSerializer
         foreach ((string prefix, string uri) in ownerScope)
         {
             if (ContainsQNamePrefixToken(value, prefix))
-                (referenced ??= new Dictionary<string, string>(StringComparer.Ordinal)).Add(prefix, uri);
+                (referenced ??= [with(StringComparer.Ordinal)]).Add(prefix, uri);
         }
         return referenced;
     }
@@ -150,7 +150,7 @@ public static partial class XmlSerializer
                         return string.Equals(list[j].Uri, uri, StringComparison.Ordinal);
                 }
             }
-            (list ??= new List<(string, string)>(4)).Add((prefix, uri));
+            (list ??= [with(4)]).Add((prefix, uri));
             return true;
         }
     }
@@ -170,8 +170,7 @@ public static partial class XmlSerializer
 
         for (int i = 0; i < count; i++)
         {
-            XmlAttributeNode? attribute = attributes[i];
-            if (attribute is null) throw new InvalidOperationException("A wildcard attribute cannot be null.");
+            XmlAttributeNode? attribute = attributes[i] ?? throw new InvalidOperationException("A wildcard attribute cannot be null.");
             CheckWildcardAttribute(attribute.LocalName, attribute.NamespaceUri, options);
             if (lookup.ContainsKey((attribute.LocalName, attribute.NamespaceUri, XmlMemberKind.Attribute)))
                 throw new InvalidOperationException("A wildcard attribute duplicates a declared or previously written name.");
@@ -286,7 +285,7 @@ public static partial class XmlSerializer
                     return;
                 }
             }
-            (small ??= new List<(string, string, bool)>(4)).Add((prefix, uri, requiredByValue));
+            (small ??= [with(4)]).Add((prefix, uri, requiredByValue));
         }
     }
 

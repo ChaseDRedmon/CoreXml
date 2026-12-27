@@ -1,7 +1,8 @@
 using System.Text;
-using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
@@ -32,34 +33,34 @@ public sealed class EbMs3HeaderSerializerTests
             ],
             Mpc: "http://example.invalid/mpc/invoices");
 
-    [Fact]
+    [Test]
     public void UserMessage_RoundTrips_AllFields()
     {
         var input = new EbMs3Messaging(UserMessage: CreateSampleUserMessage(), WsuId: "msg-wsu-1");
         byte[] utf8 = EbMs3HeaderSerializer.SerializeToUtf8Bytes(input);
         EbMs3Messaging parsed = EbMs3HeaderSerializer.Parse(utf8);
 
-        Assert.Null(parsed.SignalMessage);
-        Assert.Equal("msg-wsu-1", parsed.WsuId);
-        Assert.NotNull(parsed.UserMessage);
+        parsed.SignalMessage.ShouldBeNull();
+        parsed.WsuId.ShouldBe("msg-wsu-1");
+        parsed.UserMessage.ShouldNotBeNull();
         EbMs3UserMessage u = parsed.UserMessage!;
-        Assert.Equal("http://example.invalid/mpc/invoices", u.Mpc);
-        Assert.Equal("msg-1@sender.example.invalid", u.MessageInfo.MessageId);
-        Assert.Equal("ref-0@sender.example.invalid", u.MessageInfo.RefToMessageId);
-        Assert.Equal("urn:oasis:names:tc:ebcore:partyid-type:unregistered:sender", u.PartyInfo.From.PartyIds[0].Value);
-        Assert.Equal("sender-type", u.PartyInfo.From.PartyIds[0].Type);
-        Assert.Equal("urn:example:agreement:1", u.CollaborationInfo.AgreementRef!.Value);
-        Assert.Equal("pmode-1", u.CollaborationInfo.AgreementRef.PMode);
-        Assert.Equal("urn:example:as4:service", u.CollaborationInfo.Service.Value);
-        Assert.Equal("SubmitDocument", u.CollaborationInfo.Action);
-        Assert.Equal("conv-42", u.CollaborationInfo.ConversationId);
-        Assert.Equal(2, u.MessageProperties!.Count);
-        Assert.Single(u.PayloadInfo!);
-        Assert.Equal("cid:payload-1@sender.example.invalid", u.PayloadInfo![0].Href);
-        Assert.Equal(2, u.PayloadInfo[0].PartProperties!.Count);
+        u.Mpc.ShouldBe("http://example.invalid/mpc/invoices");
+        u.MessageInfo.MessageId.ShouldBe("msg-1@sender.example.invalid");
+        u.MessageInfo.RefToMessageId.ShouldBe("ref-0@sender.example.invalid");
+        u.PartyInfo.From.PartyIds[0].Value.ShouldBe("urn:oasis:names:tc:ebcore:partyid-type:unregistered:sender");
+        u.PartyInfo.From.PartyIds[0].Type.ShouldBe("sender-type");
+        u.CollaborationInfo.AgreementRef!.Value.ShouldBe("urn:example:agreement:1");
+        u.CollaborationInfo.AgreementRef.PMode.ShouldBe("pmode-1");
+        u.CollaborationInfo.Service.Value.ShouldBe("urn:example:as4:service");
+        u.CollaborationInfo.Action.ShouldBe("SubmitDocument");
+        u.CollaborationInfo.ConversationId.ShouldBe("conv-42");
+        u.MessageProperties!.Count.ShouldBe(2);
+        (u.PayloadInfo!).ShouldHaveSingleItem();
+        u.PayloadInfo![0].Href.ShouldBe("cid:payload-1@sender.example.invalid");
+        u.PayloadInfo[0].PartProperties!.Count.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void SignalMessage_Receipt_RoundTrips_NrrInformation()
     {
         string digestB64 = Convert.ToBase64String(new byte[32]);
@@ -81,23 +82,23 @@ public sealed class EbMs3HeaderSerializerTests
         byte[] utf8 = EbMs3HeaderSerializer.SerializeToUtf8Bytes(receipt);
         EbMs3Messaging parsed = EbMs3HeaderSerializer.Parse(utf8);
 
-        Assert.Null(parsed.UserMessage);
-        Assert.NotNull(parsed.SignalMessage?.Receipt);
-        Assert.Equal("msg-1@tx.example.invalid", parsed.SignalMessage!.MessageInfo.RefToMessageId);
-        Assert.Equal(2, parsed.SignalMessage.Receipt!.References.Count);
-        Assert.Equal("#msg-1", parsed.SignalMessage.Receipt.References[0].Uri);
-        Assert.Equal("eb", parsed.SignalMessage.Receipt.References[0].InclusiveNamespacesPrefixList);
-        Assert.Equal("cid:att-1@tx.example.invalid", parsed.SignalMessage.Receipt.References[1].Uri);
+        parsed.UserMessage.ShouldBeNull();
+        (parsed.SignalMessage?.Receipt).ShouldNotBeNull();
+        parsed.SignalMessage!.MessageInfo.RefToMessageId.ShouldBe("msg-1@tx.example.invalid");
+        parsed.SignalMessage.Receipt!.References.Count.ShouldBe(2);
+        parsed.SignalMessage.Receipt.References[0].Uri.ShouldBe("#msg-1");
+        parsed.SignalMessage.Receipt.References[0].InclusiveNamespacesPrefixList.ShouldBe("eb");
+        parsed.SignalMessage.Receipt.References[1].Uri.ShouldBe("cid:att-1@tx.example.invalid");
     }
 
-    [Fact]
+    [Test]
     public void SignalMessage_PullRequest_And_Error_RoundTrip()
     {
         var pull = new EbMs3Messaging(SignalMessage: new EbMs3SignalMessage(
             new EbMs3MessageInfo(DateTimeOffset.UtcNow, "pull-1@rx.example.invalid"),
             PullRequest: new EbMs3PullRequest("http://example.invalid/mpc/pull")));
         EbMs3Messaging parsedPull = EbMs3HeaderSerializer.Parse(EbMs3HeaderSerializer.SerializeToUtf8Bytes(pull));
-        Assert.Equal("http://example.invalid/mpc/pull", parsedPull.SignalMessage!.PullRequest!.Mpc);
+        parsedPull.SignalMessage!.PullRequest!.Mpc.ShouldBe("http://example.invalid/mpc/pull");
 
         var err = new EbMs3Messaging(SignalMessage: new EbMs3SignalMessage(
             new EbMs3MessageInfo(DateTimeOffset.UtcNow, "err-1@rx.example.invalid", "msg-9@tx.example.invalid"),
@@ -113,17 +114,15 @@ public sealed class EbMs3HeaderSerializerTests
                     "en")
             ]));
         EbMs3Messaging parsedErr = EbMs3HeaderSerializer.Parse(EbMs3HeaderSerializer.SerializeToUtf8Bytes(err));
-        EbMs3Error e = Assert.Single(parsedErr.SignalMessage!.Errors!);
-        Assert.Equal("EBMS:0004", e.ErrorCode);
-        Assert.Equal("failure", e.Severity);
-        Assert.Equal("Other", e.ShortDescription);
-        Assert.Equal("Invalid signature", e.Description);
-        Assert.Equal("msg-9@tx.example.invalid", e.RefToMessageInError);
-        Assert.Equal("en", e.DescriptionLanguage);
+        EbMs3Error e = (parsedErr.SignalMessage!.Errors!).ShouldHaveSingleItem();
+        e.ErrorCode.ShouldBe("EBMS:0004");
+        e.Severity.ShouldBe("failure");
+        e.ShortDescription.ShouldBe("Other");
+        e.Description.ShouldBe("Invalid signature");
+        e.RefToMessageInError.ShouldBe("msg-9@tx.example.invalid");
+        e.DescriptionLanguage.ShouldBe("en");
     }
-
-    [Theory]
-    [InlineData("AS4_DUPLICATE_MSGID", """
+    [TestCase("AS4_DUPLICATE_MSGID","""
         <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
           <eb:UserMessage>
             <eb:MessageInfo>
@@ -138,8 +137,8 @@ public sealed class EbMs3HeaderSerializerTests
             <eb:CollaborationInfo><eb:Service>S</eb:Service><eb:Action>A</eb:Action><eb:ConversationId>C</eb:ConversationId></eb:CollaborationInfo>
           </eb:UserMessage>
         </eb:Messaging>
-        """, As4FailureKind.DuplicateElement)]
-    [InlineData("AS4_DUPLICATE_CID", """
+        """,As4FailureKind.DuplicateElement)]
+    [TestCase("AS4_DUPLICATE_CID","""
         <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
           <eb:UserMessage>
             <eb:MessageInfo><eb:Timestamp>2026-12-19T04:00:00Z</eb:Timestamp><eb:MessageId>m1</eb:MessageId></eb:MessageInfo>
@@ -154,8 +153,8 @@ public sealed class EbMs3HeaderSerializerTests
             </eb:PayloadInfo>
           </eb:UserMessage>
         </eb:Messaging>
-        """, As4FailureKind.DuplicateContentId)]
-    [InlineData("AS4_COMMENT_IN_ID", """
+        """,As4FailureKind.DuplicateContentId)]
+    [TestCase("AS4_COMMENT_IN_ID","""
         <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
           <eb:UserMessage>
             <eb:MessageInfo><eb:Timestamp>2026-12-19T04:00:00Z</eb:Timestamp><eb:MessageId>m<!--evil-->1</eb:MessageId></eb:MessageInfo>
@@ -166,12 +165,12 @@ public sealed class EbMs3HeaderSerializerTests
             <eb:CollaborationInfo><eb:Service>S</eb:Service><eb:Action>A</eb:Action><eb:ConversationId>C</eb:ConversationId></eb:CollaborationInfo>
           </eb:UserMessage>
         </eb:Messaging>
-        """, As4FailureKind.InvalidMessage)]
-    [InlineData("AS4_DTD", """
+        """,As4FailureKind.InvalidMessage)]
+    [TestCase("AS4_DTD","""
         <!DOCTYPE foo [<!ENTITY xxe "bar">]>
         <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"/>
-        """, As4FailureKind.InvalidMessage)]
-    [InlineData("AS4_BOTH_USER_AND_SIGNAL", """
+        """,As4FailureKind.InvalidMessage)]
+    [TestCase("AS4_BOTH_USER_AND_SIGNAL","""
         <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/">
           <eb:UserMessage>
             <eb:MessageInfo><eb:Timestamp>2026-12-19T04:00:00Z</eb:Timestamp><eb:MessageId>m1</eb:MessageId></eb:MessageInfo>
@@ -186,14 +185,14 @@ public sealed class EbMs3HeaderSerializerTests
             <eb:PullRequest/>
           </eb:SignalMessage>
         </eb:Messaging>
-        """, As4FailureKind.DuplicateElement)]
+        """,As4FailureKind.DuplicateElement)]
     public void Parse_Rejects_Invalid_Or_Duplicate_Structures(string _, string xml, As4FailureKind expectedKind)
     {
-        As4Exception ex = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal(expectedKind, ex.FailureKind);
+        As4Exception ex = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
+        ex.FailureKind.ShouldBe(expectedKind);
     }
 
-    [Fact]
+    [Test]
     public void Parse_Rejects_Banned_Sha1_Digest_In_Receipt()
     {
         string xml = $"""
@@ -214,24 +213,22 @@ public sealed class EbMs3HeaderSerializerTests
             </eb:Messaging>
             """;
 
-        As4Exception ex = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal(As4FailureKind.AlgorithmNotAllowed, ex.FailureKind);
+        As4Exception ex = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
+        ex.FailureKind.ShouldBe(As4FailureKind.AlgorithmNotAllowed);
     }
-
-    [Theory]
-    [InlineData("undeclared-elem", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"><x:Bad/></eb:Messaging>""", "AS4_UNDECLARED_NAMESPACE")]
-    [InlineData("undeclared-attr", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" x:bad="1"/>""", "AS4_UNDECLARED_NAMESPACE")]
-    [InlineData("bad-xml-prefix", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:xml="http://wrong.invalid"/>""", "AS4_MALFORMED_XML")]
-    [InlineData("reserved-xmlns", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""", "AS4_MALFORMED_XML")]
-    [InlineData("prefix-undeclare-xml10", """<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:p="urn:p"><eb:SignalMessage xmlns:p=""/></eb:Messaging>""", "AS4_MALFORMED_XML")]
+    [TestCase("undeclared-elem","""<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"><x:Bad/></eb:Messaging>""","AS4_UNDECLARED_NAMESPACE")]
+    [TestCase("undeclared-attr","""<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" x:bad="1"/>""","AS4_UNDECLARED_NAMESPACE")]
+    [TestCase("bad-xml-prefix","""<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:xml="http://wrong.invalid"/>""","AS4_MALFORMED_XML")]
+    [TestCase("reserved-xmlns","""<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:xmlns="http://www.w3.org/2000/xmlns/"/>""","AS4_MALFORMED_XML")]
+    [TestCase("prefix-undeclare-xml10","""<eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/" xmlns:p="urn:p"><eb:SignalMessage xmlns:p=""/></eb:Messaging>""","AS4_MALFORMED_XML")]
     public void Parse_Enforces_Namespaces10_Rules(string _, string xml, string expectedCode)
     {
-        As4Exception ex = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal(As4FailureKind.InvalidMessage, ex.FailureKind);
-        Assert.Equal(expectedCode, ex.FailureCode);
+        As4Exception ex = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(xml)));
+        ex.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        ex.FailureCode.ShouldBe(expectedCode);
     }
 
-    [Fact]
+    [Test]
     public void Parse_Handles_DefaultNamespace_UnprefixedAttr_XmlPrefix_And_DuplicateExpandedAttr()
     {
         const string validXml = """
@@ -246,8 +243,8 @@ public sealed class EbMs3HeaderSerializerTests
             </Messaging>
             """;
         EbMs3Messaging parsed = EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(validXml));
-        Assert.Equal("urn:mpc", parsed.SignalMessage!.PullRequest!.Mpc);
-        Assert.Equal("en", parsed.SignalMessage.Errors![0].DescriptionLanguage);
+        parsed.SignalMessage!.PullRequest!.Mpc.ShouldBe("urn:mpc");
+        parsed.SignalMessage.Errors![0].DescriptionLanguage.ShouldBe("en");
 
         const string dupExpandedXml = """
             <eb:Messaging xmlns:eb="http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"
@@ -255,8 +252,8 @@ public sealed class EbMs3HeaderSerializerTests
                           xmlns:b="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
                           a:Id="id1" b:Id="id2"/>
             """;
-        As4Exception ex = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(dupExpandedXml)));
-        Assert.Equal(As4FailureKind.DuplicateElement, ex.FailureKind);
-        Assert.Equal("AS4_DUPLICATE_ATTRIBUTE", ex.FailureCode);
+        As4Exception ex = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() => EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(dupExpandedXml)));
+        ex.FailureKind.ShouldBe(As4FailureKind.DuplicateElement);
+        ex.FailureCode.ShouldBe("AS4_DUPLICATE_ATTRIBUTE");
     }
 }

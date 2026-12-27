@@ -1,7 +1,7 @@
 using CoreXml.Analyzers.Json;
 using CoreXml.CodeFixes.Json;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Json;
 
@@ -13,7 +13,7 @@ public sealed class XmlJsonAnalyzerTests
         AnalyzerTestHarness.JsonAspNetCoreXmlReference,
     ];
 
-    [Fact]
+    [Test]
     public async Task STX4040_UncachedFhirDirectoryBridge_HoistsToStaticReadonlyField()
     {
         const string source = """
@@ -54,7 +54,7 @@ public sealed class XmlJsonAnalyzerTests
             additionalReferences: s_jsonRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4041_InvalidOptionsAndFhirConstraints_ReportWarnings()
     {
         const string source = """
@@ -90,7 +90,7 @@ public sealed class XmlJsonAnalyzerTests
             additionalReferences: s_jsonRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4042_FromOptionsWhenContextExists_RewritesToFromContext()
     {
         const string source = """
@@ -143,7 +143,7 @@ public sealed class XmlJsonAnalyzerTests
             globalOptions: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["build_property.PublishAot"] = "true" });
     }
 
-    [Fact]
+    [Test]
     public async Task STX4043_FromMetadataWithoutResolver_And_DictionaryModel_ReportWarnings()
     {
         const string source = """
@@ -172,7 +172,7 @@ public sealed class XmlJsonAnalyzerTests
             additionalReferences: s_jsonRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4044_And_STX4045_PocoRoundTrip_And_NewtonsoftMigration_ReportInfo()
     {
         const string source = """

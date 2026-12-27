@@ -4,10 +4,11 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -20,7 +21,7 @@ public sealed partial class SimdGuardPageTests
 {
     private const int MaxLength = 136;
 
-    [Fact]
+    [Test]
     public void GuardPageAllocator_IsActiveOnLinuxAndWindows()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
@@ -29,16 +30,16 @@ public sealed partial class SimdGuardPageTests
         using var buffer = GuardPageBuffer.Create();
         Span<byte> trailing = buffer.TrailingSpan<byte>(64);
         trailing.Fill(0x5A);
-        Assert.Equal(0x5A, trailing[0]);
-        Assert.Equal(0x5A, trailing[^1]);
+        trailing[0].ShouldBe((byte)0x5A);
+        trailing[^1].ShouldBe((byte)0x5A);
 
         Span<byte> leading = buffer.LeadingSpan<byte>(64);
         leading.Fill(0xA5);
-        Assert.Equal(0xA5, leading[0]);
-        Assert.Equal(0xA5, leading[^1]);
+        leading[0].ShouldBe((byte)0xA5);
+        leading[^1].ShouldBe((byte)0xA5);
     }
 
-    [Fact]
+    [Test]
     public void XmlByteScan_HasNoForbiddenXmlBytes_AndReverseLastIndexOfNonSpace_RespectGuardPages()
     {
         using var buffer = GuardPageBuffer.Create();
@@ -48,13 +49,13 @@ public sealed partial class SimdGuardPageTests
             // Forward scan with trailing guard page: all valid ASCII.
             Span<byte> trailing = buffer.TrailingSpan<byte>(len);
             trailing.Fill((byte)'a');
-            Assert.True(XmlByteScan.HasNoForbiddenXmlBytes(trailing));
+            XmlByteScan.HasNoForbiddenXmlBytes(trailing).ShouldBeTrue();
 
             // Forbidden control byte at final lane.
             if (len > 0)
             {
                 trailing[len - 1] = 0x0B;
-                Assert.False(XmlByteScan.HasNoForbiddenXmlBytes(trailing));
+                XmlByteScan.HasNoForbiddenXmlBytes(trailing).ShouldBeFalse();
                 trailing[len - 1] = (byte)'a';
             }
 
@@ -64,28 +65,28 @@ public sealed partial class SimdGuardPageTests
                 trailing[len - 3] = 0xEF;
                 trailing[len - 2] = 0xBF;
                 trailing[len - 1] = 0xBE;
-                Assert.False(XmlByteScan.HasNoForbiddenXmlBytes(trailing));
+                XmlByteScan.HasNoForbiddenXmlBytes(trailing).ShouldBeFalse();
 
                 trailing[len - 1] = 0xBF;
-                Assert.False(XmlByteScan.HasNoForbiddenXmlBytes(trailing));
+                XmlByteScan.HasNoForbiddenXmlBytes(trailing).ShouldBeFalse();
 
                 trailing[len - 1] = 0xBD; // U+FFFD is legal
-                Assert.True(XmlByteScan.HasNoForbiddenXmlBytes(trailing));
+                XmlByteScan.HasNoForbiddenXmlBytes(trailing).ShouldBeTrue();
             }
 
             // Reverse scan with leading guard page (inaccessible page immediately before index 0).
             Span<byte> leading = buffer.LeadingSpan<byte>(len);
             leading.Fill((byte)' ');
-            Assert.Equal(-1, XmlByteScan.LastIndexOfNonSpace(leading));
+            XmlByteScan.LastIndexOfNonSpace(leading).ShouldBe(-1);
             if (len > 0)
             {
                 leading[0] = (byte)'X';
-                Assert.Equal(0, XmlByteScan.LastIndexOfNonSpace(leading));
+                XmlByteScan.LastIndexOfNonSpace(leading).ShouldBe(0);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlCharacterScan_ValidPrefixLength_AndCountCrLf_RespectGuardPages()
     {
         using var buffer = GuardPageBuffer.Create();
@@ -96,16 +97,16 @@ public sealed partial class SimdGuardPageTests
             trailing.Fill('x');
             int validLen = XmlCharacterScan.ValidPrefixLength(trailing);
             if (Vector128.IsHardwareAccelerated || Vector64.IsHardwareAccelerated)
-                Assert.Equal(len, validLen);
+                validLen.ShouldBe(len);
             else
-                Assert.Equal(0, validLen);
+                validLen.ShouldBe(0);
 
             // Trailing high surrogate at the very last element must not over-read.
             if (len > 0)
             {
                 trailing[len - 1] = '\uD800';
                 int prefix = XmlCharacterScan.ValidPrefixLength(trailing);
-                Assert.True(prefix <= len - 1);
+                (prefix <= len - 1).ShouldBeTrue();
                 trailing[len - 1] = 'x';
 
                 // Leading '\t' (< 0x20) forces IndexOfAnyExceptInRange to return 0 so len >= 64
@@ -113,15 +114,15 @@ public sealed partial class SimdGuardPageTests
                 trailing[0] = '\t';
                 int tabValidLen = XmlCharacterScan.ValidPrefixLength(trailing);
                 if (Vector128.IsHardwareAccelerated || Vector64.IsHardwareAccelerated)
-                    Assert.Equal(len, tabValidLen);
+                    tabValidLen.ShouldBe(len);
                 else
-                    Assert.Equal(0, tabValidLen);
+                    tabValidLen.ShouldBe(0);
 
                 if (len >= 2)
                 {
                     trailing[len - 1] = '\uD800';
                     int tabPrefix = XmlCharacterScan.ValidPrefixLength(trailing);
-                    Assert.True(tabPrefix <= len - 1);
+                    (tabPrefix <= len - 1).ShouldBeTrue();
                     trailing[len - 1] = 'x';
                 }
                 trailing[0] = 'x';
@@ -135,16 +136,16 @@ public sealed partial class SimdGuardPageTests
                 if ((i & 1) == 1)
                     expectedCrLf++;
             }
-            Assert.Equal(expectedCrLf, XmlCharacterScan.CountCrLf(trailing));
+            XmlCharacterScan.CountCrLf(trailing).ShouldBe(expectedCrLf);
 
             // Leading guard page check as well.
             Span<char> leading = buffer.LeadingSpan<char>(len);
             trailing.CopyTo(leading);
-            Assert.Equal(expectedCrLf, XmlCharacterScan.CountCrLf(leading));
+            XmlCharacterScan.CountCrLf(leading).ShouldBe(expectedCrLf);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlBase64Whitespace_AllKernels_RespectGuardPages()
     {
         using var srcBuf = GuardPageBuffer.Create();
@@ -157,11 +158,11 @@ public sealed partial class SimdGuardPageTests
 
             // All Base64 characters (no markup, no whitespace).
             src.Fill((byte)'A');
-            Assert.Equal(-1, XmlBase64Whitespace.FindMarkup(src, out int firstSpecial));
-            Assert.Equal(-1, firstSpecial);
-            Assert.Equal(0, XmlBase64Whitespace.WhitespaceCount(src));
-            Assert.Equal(len, XmlBase64Whitespace.RemoveSpacing(src, dst));
-            Assert.True(src.SequenceEqual(dst));
+            XmlBase64Whitespace.FindMarkup(src, out int firstSpecial).ShouldBe(-1);
+            firstSpecial.ShouldBe(-1);
+            XmlBase64Whitespace.WhitespaceCount(src).ShouldBe(0);
+            XmlBase64Whitespace.RemoveSpacing(src, dst).ShouldBe(len);
+            src.SequenceEqual(dst).ShouldBeTrue();
 
             // Mix of XML whitespace every 5th byte + '<' at final byte for FindMarkup.
             int expectedSpaces = 0;
@@ -183,28 +184,28 @@ public sealed partial class SimdGuardPageTests
                 }
             }
 
-            Assert.Equal(expectedSpaces, XmlBase64Whitespace.WhitespaceCount(src));
+            XmlBase64Whitespace.WhitespaceCount(src).ShouldBe(expectedSpaces);
             int written = XmlBase64Whitespace.RemoveSpacing(src, dst);
-            Assert.Equal(len - expectedSpaces, written);
+            written.ShouldBe(len - expectedSpaces);
             for (int i = 0; i < written; i++)
-                Assert.Equal((byte)'B', dst[i]);
+                dst[i].ShouldBe((byte)'B');
 
             // In-place compaction against trailing guard page.
             int inPlaceWritten = XmlBase64Whitespace.RemoveSpacing(src, src);
-            Assert.Equal(len - expectedSpaces, inPlaceWritten);
+            inPlaceWritten.ShouldBe(len - expectedSpaces);
 
             // Markup terminator '<' at final byte (exercises 2x-unrolled + overlapping tail).
             src.Fill((byte)'C');
             if (len > 0)
             {
                 src[len - 1] = (byte)'<';
-                Assert.Equal(len - 1, XmlBase64Whitespace.FindMarkup(src, out int fs));
-                Assert.Equal(-1, fs);
+                XmlBase64Whitespace.FindMarkup(src, out int fs).ShouldBe(len - 1);
+                fs.ShouldBe(-1);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlAsciiWrite_TextAndAttribute_RespectGuardPages()
     {
         using var srcBuf = GuardPageBuffer.Create();
@@ -220,27 +221,27 @@ public sealed partial class SimdGuardPageTests
 
             int expected = len < 16 ? 0 : len;
             int textWritten = XmlAsciiWrite.ValidateAndNarrowPlainText(src, dst);
-            Assert.Equal(expected, textWritten);
+            textWritten.ShouldBe(expected);
             for (int i = 0; i < textWritten; i++)
-                Assert.Equal((byte)src[i], dst[i]);
+                dst[i].ShouldBe((byte)src[i]);
 
             int attrWritten = XmlAsciiWrite.ValidateAndNarrowPlainAttribute(src, dst);
-            Assert.Equal(expected, attrWritten);
+            attrWritten.ShouldBe(expected);
             for (int i = 0; i < attrWritten; i++)
-                Assert.Equal((byte)src[i], dst[i]);
+                dst[i].ShouldBe((byte)src[i]);
 
             // Escape at final character stops before the escape without over-reading/over-writing.
             if (len >= 16)
             {
                 src[len - 1] = '&';
-                Assert.Equal(len - 1, XmlAsciiWrite.ValidateAndNarrowPlainText(src, dst));
+                XmlAsciiWrite.ValidateAndNarrowPlainText(src, dst).ShouldBe(len - 1);
                 src[len - 1] = '"';
-                Assert.Equal(len - 1, XmlAsciiWrite.ValidateAndNarrowPlainAttribute(src, dst));
+                XmlAsciiWrite.ValidateAndNarrowPlainAttribute(src, dst).ShouldBe(len - 1);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlEscapeScan_AttributeExpansion_AndTrimPlainSuffix_RespectGuardPages()
     {
         using var byteBuf = GuardPageBuffer.Create();
@@ -272,22 +273,22 @@ public sealed partial class SimdGuardPageTests
                 };
             }
 
-            Assert.Equal(expectedExtra, XmlEscapeScan.AttributeExpansion(bytes));
-            Assert.Equal(expectedExtra, XmlEscapeScan.AttributeExpansion(chars));
+            XmlEscapeScan.AttributeExpansion(bytes).ShouldBe(expectedExtra);
+            XmlEscapeScan.AttributeExpansion(chars).ShouldBe(expectedExtra);
 
             // Reverse scan against leading guard page.
             Span<byte> leading = byteBuf.LeadingSpan<byte>(len);
             leading.Fill((byte)'a');
-            Assert.True(XmlEscapeScan.TrimPlainAttributeSuffix(leading).IsEmpty);
+            XmlEscapeScan.TrimPlainAttributeSuffix(leading).IsEmpty.ShouldBeTrue();
             if (len > 0)
             {
                 leading[0] = (byte)'"';
-                Assert.Equal(1, XmlEscapeScan.TrimPlainAttributeSuffix(leading).Length);
+                XmlEscapeScan.TrimPlainAttributeSuffix(leading).Length.ShouldBe(1);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlUtf8Transcoder_TwoByteAndThreeByte_RespectGuardPages()
     {
         using var srcBuf = GuardPageBuffer.Create();
@@ -305,15 +306,15 @@ public sealed partial class SimdGuardPageTests
             int consumed2 = XmlUtf8Transcoder.EncodeUniformPrefix(src2, dst2, out int written2);
             if (twoAccel && len >= 64)
             {
-                Assert.Equal(len, consumed2);
-                Assert.Equal(len * 2, written2);
-                Assert.Equal(0xC3, dst2[0]);
-                Assert.Equal(0xA9, dst2[^1]);
+                consumed2.ShouldBe(len);
+                written2.ShouldBe(len * 2);
+                dst2[0].ShouldBe((byte)0xC3);
+                dst2[^1].ShouldBe((byte)0xA9);
             }
             else
             {
-                Assert.Equal(0, consumed2);
-                Assert.Equal(0, written2);
+                consumed2.ShouldBe(0);
+                written2.ShouldBe(0);
             }
 
             // 3-byte UTF-8 ('漢' = U+6F22 -> E6 BC A2)
@@ -323,20 +324,20 @@ public sealed partial class SimdGuardPageTests
             int consumed3 = XmlUtf8Transcoder.EncodeUniformPrefix(src3, dst3, out int written3);
             if (threeAccel && len >= 64)
             {
-                Assert.Equal(len, consumed3);
-                Assert.Equal(len * 3, written3);
-                Assert.Equal(0xE6, dst3[0]);
-                Assert.Equal(0xA2, dst3[^1]);
+                consumed3.ShouldBe(len);
+                written3.ShouldBe(len * 3);
+                dst3[0].ShouldBe((byte)0xE6);
+                dst3[^1].ShouldBe((byte)0xA2);
             }
             else
             {
-                Assert.Equal(0, consumed3);
-                Assert.Equal(0, written3);
+                consumed3.ShouldBe(0);
+                written3.ShouldBe(0);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlBufferedScan_CountLineBreaks_AndCountText_RespectGuardPages()
     {
         using var buf = GuardPageBuffer.Create();
@@ -345,11 +346,11 @@ public sealed partial class SimdGuardPageTests
         {
             Span<char> trailing = buf.TrailingSpan<char>(len);
             trailing.Fill('m');
-            Assert.Equal(len, XmlBufferedScan.CountText(trailing));
+            XmlBufferedScan.CountText(trailing).ShouldBe(len);
             if (len > 0)
             {
                 trailing[len - 1] = '<';
-                Assert.Equal(len - 1, XmlBufferedScan.CountText(trailing));
+                XmlBufferedScan.CountText(trailing).ShouldBe(len - 1);
             }
 
             int expectedLines = 0;
@@ -380,12 +381,12 @@ public sealed partial class SimdGuardPageTests
             }
 
             int lines = XmlBufferedScan.CountLineBreaks(trailing, previousCr: false, out int column);
-            Assert.Equal(expectedLines, lines);
-            Assert.Equal(len - lastBreak, column);
+            lines.ShouldBe(expectedLines);
+            column.ShouldBe(len - lastBreak);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlSingleByteDecoder_Windows1252_AndLatin1_RespectGuardPages()
     {
         using var srcBuf = GuardPageBuffer.Create();
@@ -400,18 +401,18 @@ public sealed partial class SimdGuardPageTests
                 src[i] = (byte)(0x20 + (i % 0x80)); // covers ASCII + 0x80..0x9F CP1252 specials
 
             int latinWritten = XmlSingleByteDecoder.Decode(src, dst, windows1252: false);
-            Assert.Equal(len, latinWritten);
+            latinWritten.ShouldBe(len);
             for (int i = 0; i < len; i++)
-                Assert.Equal((char)src[i], dst[i]);
+                dst[i].ShouldBe((char)src[i]);
 
             int expectedLen = XmlTranscodingReadStream.Windows1252.GetChars(src, expectedChars.AsSpan(0, len));
             int cp1252Written = XmlSingleByteDecoder.Decode(src, dst, windows1252: true);
-            Assert.Equal(expectedLen, cp1252Written);
-            Assert.True(dst.SequenceEqual(expectedChars.AsSpan(0, len)));
+            cp1252Written.ShouldBe(expectedLen);
+            dst.SequenceEqual(expectedChars.AsSpan(0, len)).ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlEncoding_CountUtf16Chars_RespectsGuardPagesAndMatchesUtf8GetCharCount()
     {
         using var buf = GuardPageBuffer.Create();
@@ -426,7 +427,7 @@ public sealed partial class SimdGuardPageTests
         {
             Span<byte> ascii = buf.TrailingSpan<byte>(len);
             ascii.Fill((byte)'x');
-            Assert.Equal(len, XmlEncoding.CountUtf16Chars(ascii));
+            XmlEncoding.CountUtf16Chars(ascii).ShouldBe(len);
 
             // Take a prefix that ends on a valid UTF-8 scalar boundary.
             int validLen = len;
@@ -437,7 +438,7 @@ public sealed partial class SimdGuardPageTests
 
             Span<byte> mixed = buf.TrailingSpan<byte>(validLen);
             mixedSource.AsSpan(0, validLen).CopyTo(mixed);
-            Assert.Equal(Encoding.UTF8.GetCharCount(mixed), XmlEncoding.CountUtf16Chars(mixed));
+            XmlEncoding.CountUtf16Chars(mixed).ShouldBe(Encoding.UTF8.GetCharCount(mixed));
         }
 
         // Scalar parity across lengths 0..4096 (ASCII, 2-byte, 3-byte, 4-byte, and mixed).
@@ -452,7 +453,7 @@ public sealed partial class SimdGuardPageTests
         while (testLen <= 4096)
         {
             ReadOnlySpan<byte> slice = allMixed.AsSpan(0, testLen);
-            Assert.Equal(Encoding.UTF8.GetCharCount(slice), XmlEncoding.CountUtf16Chars(slice));
+            XmlEncoding.CountUtf16Chars(slice).ShouldBe(Encoding.UTF8.GetCharCount(slice));
 
             // Advance to next valid UTF-8 scalar boundary.
             if (testLen == allMixed.Length)
@@ -470,10 +471,10 @@ public sealed partial class SimdGuardPageTests
         byte[] pureAscii = new byte[4097];
         Array.Fill(pureAscii, (byte)'A');
         for (int len = 0; len <= 4096; len += 17)
-            Assert.Equal(len, XmlEncoding.CountUtf16Chars(pureAscii.AsSpan(0, len)));
+            XmlEncoding.CountUtf16Chars(pureAscii.AsSpan(0, len)).ShouldBe(len);
     }
 
-    [Fact]
+    [Test]
     public void XmlWhitespace_AndXmlName_AndXml11Validators_MatchScalarParityAcrossBoundaries()
     {
         using var srcBuf = GuardPageBuffer.Create();
@@ -501,10 +502,10 @@ public sealed partial class SimdGuardPageTests
             }
 
             int written = XmlWhitespace.Remove(src, dst);
-            Assert.Equal(expected.ToString(), new string(dst[..written]));
+            new string(dst[..written]).ShouldBe(expected.ToString());
 
             int inPlaceWritten = XmlWhitespace.Remove(src, src);
-            Assert.Equal(expected.ToString(), new string(src[..inPlaceWritten]));
+            new string(src[..inPlaceWritten]).ShouldBe(expected.ToString());
         }
 
         // XmlWhitespace.Replace & Remove scalar parity across 0..4096.
@@ -518,12 +519,12 @@ public sealed partial class SimdGuardPageTests
             string s = new(raw);
 
             string expectedReplace = s.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
-            Assert.Equal(expectedReplace, XmlWhitespace.Replace(s));
+            XmlWhitespace.Replace(s).ShouldBe(expectedReplace);
 
             string expectedRemove = string.Concat(raw.Where(static c => c is not (' ' or '\t' or '\r' or '\n')));
             char[] remDst = new char[len];
             int remWritten = XmlWhitespace.Remove(s.AsSpan(), remDst);
-            Assert.Equal(expectedRemove, new string(remDst, 0, remWritten));
+            new string(remDst, 0, remWritten).ShouldBe(expectedRemove);
         }
 
         // XmlName.IsValidName / IsValidNmToken / IsValidXmlChars parity across boundaries up to 4096.
@@ -531,41 +532,41 @@ public sealed partial class SimdGuardPageTests
         {
             if (len == 0)
             {
-                Assert.False(XmlName.IsValidName(string.Empty));
-                Assert.False(XmlName.IsValidNmToken(string.Empty));
-                Assert.True(XmlName.IsValidXmlChars(string.Empty, XmlVersion.Xml10));
-                Assert.True(XmlName.IsValidXmlChars(string.Empty, XmlVersion.Xml11));
+                XmlName.IsValidName(string.Empty).ShouldBeFalse();
+                XmlName.IsValidNmToken(string.Empty).ShouldBeFalse();
+                XmlName.IsValidXmlChars(string.Empty, XmlVersion.Xml10).ShouldBeTrue();
+                XmlName.IsValidXmlChars(string.Empty, XmlVersion.Xml11).ShouldBeTrue();
                 continue;
             }
 
             string asciiName = "ns:" + new string('a', Math.Max(0, len - 3));
             asciiName = asciiName[..len];
-            Assert.True(XmlName.IsValidName(asciiName, Xml10Edition.Fifth));
-            Assert.True(XmlName.IsValidName(asciiName, Xml10Edition.Fourth));
-            Assert.True(XmlName.IsValidNmToken(asciiName, Xml10Edition.Fifth));
-            Assert.True(XmlName.IsValidXmlChars(asciiName, XmlVersion.Xml10));
-            Assert.True(XmlName.IsValidXmlChars(asciiName, XmlVersion.Xml11));
+            XmlName.IsValidName(asciiName, Xml10Edition.Fifth).ShouldBeTrue();
+            XmlName.IsValidName(asciiName, Xml10Edition.Fourth).ShouldBeTrue();
+            XmlName.IsValidNmToken(asciiName, Xml10Edition.Fifth).ShouldBeTrue();
+            XmlName.IsValidXmlChars(asciiName, XmlVersion.Xml10).ShouldBeTrue();
+            XmlName.IsValidXmlChars(asciiName, XmlVersion.Xml11).ShouldBeTrue();
 
             if (len >= 2)
             {
                 string digitStart = "1" + new string('a', len - 1);
-                Assert.False(XmlName.IsValidName(digitStart, Xml10Edition.Fifth));
-                Assert.True(XmlName.IsValidNmToken(digitStart, Xml10Edition.Fifth));
+                XmlName.IsValidName(digitStart, Xml10Edition.Fifth).ShouldBeFalse();
+                XmlName.IsValidNmToken(digitStart, Xml10Edition.Fifth).ShouldBeTrue();
 
                 string fifthOnlyTail = new string('a', len - 1) + "\u037F";
-                Assert.True(XmlName.IsValidName(fifthOnlyTail, Xml10Edition.Fifth));
-                Assert.False(XmlName.IsValidName(fifthOnlyTail, Xml10Edition.Fourth));
-                Assert.True(XmlName.IsValidNmToken(fifthOnlyTail, Xml10Edition.Fifth));
-                Assert.False(XmlName.IsValidNmToken(fifthOnlyTail, Xml10Edition.Fourth));
+                XmlName.IsValidName(fifthOnlyTail, Xml10Edition.Fifth).ShouldBeTrue();
+                XmlName.IsValidName(fifthOnlyTail, Xml10Edition.Fourth).ShouldBeFalse();
+                XmlName.IsValidNmToken(fifthOnlyTail, Xml10Edition.Fifth).ShouldBeTrue();
+                XmlName.IsValidNmToken(fifthOnlyTail, Xml10Edition.Fourth).ShouldBeFalse();
             }
 
             // XML 1.0 vs XML 1.1 C0 control and surrogate boundary at tail.
             string withCtrl = new string('x', len - 1) + "\u000B";
-            Assert.False(XmlName.IsValidXmlChars(withCtrl, XmlVersion.Xml10));
-            Assert.True(XmlName.IsValidXmlChars(withCtrl, XmlVersion.Xml11));
-            Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(withCtrl.AsSpan()));
+            XmlName.IsValidXmlChars(withCtrl, XmlVersion.Xml10).ShouldBeFalse();
+            XmlName.IsValidXmlChars(withCtrl, XmlVersion.Xml11).ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(withCtrl.AsSpan()));
             Utf8XmlWriter.ValidateXml11Characters(withCtrl.AsSpan());
-            Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateXml11LiteralCharacters(withCtrl.AsSpan()));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateXml11LiteralCharacters(withCtrl.AsSpan()));
         }
     }
 

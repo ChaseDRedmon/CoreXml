@@ -1,12 +1,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.IO;
 using System.Text;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -70,7 +69,7 @@ namespace CoreXml.CoreWCF.Tests
         private const string Hl7Ns = "urn:hl7-org:v3";
         private const string RimNs = "urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0";
 
-        [Fact]
+        [Test]
         public void StxXmlSerializer_ContextOptionsNamespaces_HoistsPrefixesInSoapBodyAndHeader_AndRoundTripsQName()
         {
             P18HoistedCoreWcfContext context = P18HoistedCoreWcfContext.CreateHoisted();
@@ -84,11 +83,11 @@ namespace CoreXml.CoreWCF.Tests
             // Simulate SOAP wrapper serialization through XmlDictionaryCoreXmlWriter (CoreWCF's exact path)
             // using GetContextPartOptions + XmlRootOverride.
             XmlSerializerOptions partOptions = CoreXmlWcfSerializer.GetContextPartOptions(context);
-            Assert.NotNull(partOptions.Namespaces);
-            Assert.True(partOptions.Namespaces.TryGetNamespace("hl7", out string hl7));
-            Assert.Equal(Hl7Ns, hl7);
-            Assert.True(partOptions.Namespaces.TryGetNamespace("rim", out string rim));
-            Assert.Equal(RimNs, rim);
+            partOptions.Namespaces.ShouldNotBeNull();
+            partOptions.Namespaces.TryGetNamespace("hl7", out string hl7).ShouldBeTrue();
+            hl7.ShouldBe(Hl7Ns);
+            partOptions.Namespaces.TryGetNamespace("rim", out string rim).ShouldBeTrue();
+            rim.ShouldBe(RimNs);
 
             var rootOverride = new XmlRootOverride(
                 rootName: "ClinicalQuery",
@@ -125,12 +124,12 @@ namespace CoreXml.CoreWCF.Tests
             }
 
             string soapXml = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.Contains("<hl7:SecurityContext", soapXml, StringComparison.Ordinal);
-            Assert.Contains("<rim:role>rim:Physician</rim:role>", soapXml, StringComparison.Ordinal);
-            Assert.Contains("<hl7:ClinicalQuery", soapXml, StringComparison.Ordinal);
-            Assert.Contains("typeCode=\"hl7:CD\"", soapXml, StringComparison.Ordinal);
-            Assert.Contains("<hl7:code>hl7:QueryCode</hl7:code>", soapXml, StringComparison.Ordinal);
-            Assert.Contains("<rim:rimId>urn:uuid:1234</rim:rimId>", soapXml, StringComparison.Ordinal);
+            soapXml.ShouldContain("<hl7:SecurityContext",Case.Sensitive);
+            soapXml.ShouldContain("<rim:role>rim:Physician</rim:role>",Case.Sensitive);
+            soapXml.ShouldContain("<hl7:ClinicalQuery",Case.Sensitive);
+            soapXml.ShouldContain("typeCode=\"hl7:CD\"",Case.Sensitive);
+            soapXml.ShouldContain("<hl7:code>hl7:QueryCode</hl7:code>",Case.Sensitive);
+            soapXml.ShouldContain("<rim:rimId>urn:uuid:1234</rim:rimId>",Case.Sensitive);
 
             // Round-trip both header and body through XmlDictionaryCoreXmlReader.
             ms.Position = 0;
@@ -143,11 +142,11 @@ namespace CoreXml.CoreWCF.Tests
             headerReader.Reset(dictReader, partOptions);
             var parsedHeader = XmlSerializer.Deserialize<SoapHoistedHeader>(headerReader, new XmlRootOverride("SecurityContext", Hl7Ns, Hl7Ns), partOptions);
             headerReader.Detach();
-            Assert.NotNull(parsedHeader);
-            Assert.Equal(new XmlQualifiedName("Physician", RimNs), parsedHeader.Role);
-            Assert.NotNull(parsedHeader.Namespaces);
-            Assert.True(parsedHeader.Namespaces.TryGetNamespace("rim", out string parsedRim));
-            Assert.Equal(RimNs, parsedRim);
+            parsedHeader.ShouldNotBeNull();
+            parsedHeader.Role.ShouldBe(new XmlQualifiedName("Physician", RimNs));
+            parsedHeader.Namespaces.ShouldNotBeNull();
+            parsedHeader.Namespaces.TryGetNamespace("rim", out string parsedRim).ShouldBeTrue();
+            parsedRim.ShouldBe(RimNs);
 
             dictReader.ReadEndElement(); // soap:Header
             dictReader.ReadStartElement("Body", "http://www.w3.org/2003/05/soap-envelope");
@@ -156,13 +155,13 @@ namespace CoreXml.CoreWCF.Tests
             bodyReader.Reset(dictReader, partOptions);
             var parsedQuery = XmlSerializer.Deserialize<SoapHoistedQuery>(bodyReader, rootOverride, partOptions);
             bodyReader.Detach();
-            Assert.NotNull(parsedQuery);
-            Assert.Equal(new XmlQualifiedName("CD", Hl7Ns), parsedQuery.TypeCode);
-            Assert.Equal(new XmlQualifiedName("QueryCode", Hl7Ns), parsedQuery.Code);
-            Assert.Equal("urn:uuid:1234", parsedQuery.RimId);
+            parsedQuery.ShouldNotBeNull();
+            parsedQuery.TypeCode.ShouldBe(new XmlQualifiedName("CD", Hl7Ns));
+            parsedQuery.Code.ShouldBe(new XmlQualifiedName("QueryCode", Hl7Ns));
+            parsedQuery.RimId.ShouldBe("urn:uuid:1234");
         }
 
-        [Fact]
+        [Test]
         public void XmlDictionaryCoreXmlWriter_MultipleUnhoistedQNameAttributesAndText_DoNotCollidePrefixes()
         {
             var options = new XmlSerializerOptions
@@ -195,10 +194,10 @@ namespace CoreXml.CoreWCF.Tests
             var roundTripped = XmlSerializer.Deserialize<SoapMultiUnhoistedQName>(coreReader, rootOverride, options);
             coreReader.Detach();
 
-            Assert.NotNull(roundTripped);
-            Assert.Equal(payload.First, roundTripped.First);
-            Assert.Equal(payload.Second, roundTripped.Second);
-            Assert.Equal(payload.Body, roundTripped.Body);
+            roundTripped.ShouldNotBeNull();
+            roundTripped.First.ShouldBe(payload.First);
+            roundTripped.Second.ShouldBe(payload.Second);
+            roundTripped.Body.ShouldBe(payload.Body);
         }
     }
 }

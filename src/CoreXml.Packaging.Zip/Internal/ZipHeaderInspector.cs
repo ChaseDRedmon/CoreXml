@@ -73,7 +73,7 @@ internal static class ZipHeaderInspector
             throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "Central directory offset or size is out of bounds.");
 
         var entries = new List<XmlZipEntryInfo>((int)Math.Min(totalEntries, 256));
-        directoryEntries = new List<string>();
+        directoryEntries = [];
         var exactSeen = new HashSet<string>(StringComparer.Ordinal);
         var caseSeen = new HashSet<string>(StringComparer.Ordinal);
 
@@ -185,7 +185,7 @@ internal static class ZipHeaderInspector
                 {
                     throw new XmlZipPackageException(
                         XmlZipPackageFailureKind.InvalidArchive,
-                        string.Create(CultureInfo.InvariantCulture, $"Local file header compression method ({localMethod}) does not match central directory method ({method}) for '{rawName}'."),
+                        $"Local file header compression method ({localMethod}) does not match central directory method ({method}) for '{rawName}'.",
                         rawName);
                 }
 
@@ -272,7 +272,7 @@ internal static class ZipHeaderInspector
                     {
                         throw new XmlZipPackageException(
                             XmlZipPackageFailureKind.InvalidArchive,
-                            string.Create(CultureInfo.InvariantCulture, $"Directory entry '{rawName}' must be stored (compression method 0), found cd={method}, local={localMethod}."),
+                            $"Directory entry '{rawName}' must be stored (compression method 0), found cd={method}, local={localMethod}.",
                             dirNormalized);
                     }
 

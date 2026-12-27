@@ -1,9 +1,9 @@
 using System.IO.Pipelines;
-using System.Linq;
 using System.Text;
-using CoreXml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -12,12 +12,10 @@ public sealed partial class MemoryBackedStreamsTests
     private static PipeReader SegmentedTextPipe(string xml, params int[] sizes) =>
         PipeReader.Create(BuildSegmentedSequence(Encoding.UTF8.GetBytes(xml), sizes,
             includeEmptySegments: true, slicePrefix: 2, sliceSuffix: 3));
-
-    [Theory]
-    [InlineData(16)]
-    [InlineData(32)]
-    [InlineData(64)]
-    [InlineData(511)]
+    [TestCase(16)]
+    [TestCase(32)]
+    [TestCase(64)]
+    [TestCase(511)]
     public async Task Multilingual_text_across_vector_tails_counts_supplementary_scalars_twice(int width)
     {
         for (int split = 0; split < 4; split++)
@@ -32,18 +30,16 @@ public sealed partial class MemoryBackedStreamsTests
             {
                 var options = new XmlSerializerOptions { MaxCharactersInDocument = xml.Length };
                 var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, options);
-                Assert.Equal(expected, result!.Label);
+                result!.Label.ShouldBe(expected);
             }
             finally { await pipe.CompleteAsync(); }
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(997)]
-    [InlineData(65536)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(997)]
+    [TestCase(65536)]
     public async Task Segmented_size_and_document_quota_count_the_same_utf16_units(int chunk)
     {
         string value = string.Concat(Enumerable.Repeat("😀β漢a𐐀", 731));
@@ -57,23 +53,21 @@ public sealed partial class MemoryBackedStreamsTests
                 if (limit == xml.Length)
                 {
                     var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, options);
-                    Assert.Equal(value, result!.Label);
+                    result!.Label.ShouldBe(value);
                 }
                 else
                 {
-                    await Assert.ThrowsAsync<XmlProcessingException>(() =>
+                    await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
                         Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, options).AsTask());
                 }
             }
             finally { await pipe.CompleteAsync(); }
         }
     }
-
-    [Theory]
-    [InlineData(1, 1)]
-    [InlineData(4095, 2)]
-    [InlineData(4095 + 32768, 37)]
-    [InlineData(1_048_576, 997)]
+    [TestCase(1,1)]
+    [TestCase(4095,2)]
+    [TestCase(4095 + 32768,37)]
+    [TestCase(1_048_576,997)]
     public async Task Segmented_utf8_keeps_scalars_across_segments_and_character_pages(int prefix, int chunk)
     {
         string expected = new string('a', prefix) + "𐐀ä漢😀🌊é";
@@ -86,18 +80,16 @@ public sealed partial class MemoryBackedStreamsTests
                 var result = generated
                     ? await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, StreamingReadContext.Default)
                     : await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe);
-                Assert.NotNull(result);
-                Assert.Equal(expected, result.Label);
-                Assert.True(result.Active);
+                result.ShouldNotBeNull();
+                result.Label.ShouldBe(expected);
+                result.Active.ShouldBeTrue();
             }
             finally { await pipe.CompleteAsync(); }
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(17)]
-    [InlineData(65536)]
+    [TestCase(1)]
+    [TestCase(17)]
+    [TestCase(65536)]
     public async Task Normalization_boundaries_keep_references_crlf_and_cdata_distinct(int chunk)
     {
         string reference = "&#x" + new string('0', 57) + "1F600;";
@@ -114,16 +106,14 @@ public sealed partial class MemoryBackedStreamsTests
             try
             {
                 var value = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, StreamingReadContext.Default);
-                Assert.Equal(expected, value!.Label);
+                value!.Label.ShouldBe(expected);
             }
             finally { await pipe.CompleteAsync(); }
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2051)]
-    [InlineData(65536)]
+    [TestCase(1)]
+    [TestCase(2051)]
+    [TestCase(65536)]
     public async Task Completed_escaped_token_decodes_into_the_final_string(int chunk)
     {
         string prefix = new('q', 2047);
@@ -134,14 +124,14 @@ public sealed partial class MemoryBackedStreamsTests
         try
         {
             var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(pipe, StreamingReadContext.Default);
-            Assert.NotNull(result);
-            Assert.Equal(expected, result.Label);
-            Assert.True(result.Active);
+            result.ShouldNotBeNull();
+            result.Label.ShouldBe(expected);
+            result.Active.ShouldBeTrue();
         }
         finally { await pipe.CompleteAsync(); }
     }
 
-    [Fact]
+    [Test]
     public async Task Segmented_text_before_a_comment_still_uses_the_page_boundary_path()
     {
         string prefix = new('a', 4095);
@@ -150,16 +140,14 @@ public sealed partial class MemoryBackedStreamsTests
         try
         {
             var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(reader);
-            Assert.Equal(prefix + "𐐀end", result!.Label);
+            result!.Label.ShouldBe(prefix + "𐐀end");
         }
         finally { await reader.CompleteAsync(); }
     }
-
-    [Theory]
-    [InlineData(4096 + 1)]
-    [InlineData(4096 + 32768 - 1)]
-    [InlineData(4096 + 32768)]
-    [InlineData(4096 + 32768 * 17 + 27)]
+    [TestCase(4096 + 1)]
+    [TestCase(4096 + 32768 - 1)]
+    [TestCase(4096 + 32768)]
+    [TestCase(4096 + 32768 * 17 + 27)]
     public async Task Interrupted_ascii_pages_promote_only_the_prefix_before_unicode(int prefixSize)
     {
         string prefix = new('a', prefixSize);
@@ -170,33 +158,31 @@ public sealed partial class MemoryBackedStreamsTests
         try
         {
             var result = await Serializer.DeserializeAsync<StreamReadEnvelope>(reader);
-            Assert.NotNull(result);
-            Assert.Equal(prefix + "𐐀&é" + suffix, result.Label);
-            Assert.True(result.Active);
+            result.ShouldNotBeNull();
+            result.Label.ShouldBe(prefix + "𐐀&é" + suffix);
+            result.Active.ShouldBeTrue();
         }
         finally { await reader.CompleteAsync(); }
     }
 
-    [Fact]
+    [Test]
     public async Task Interrupted_ascii_values_release_their_suffix_after_each_member()
     {
         string large = new('v', 97000);
         var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
         await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes($"<StreamReadItem><Name>{large}"));
         var result = Serializer.DeserializeAsync<StreamReadItem>(pipe.Reader, StreamingReadContext.Default);
-        Assert.False(result.IsCompleted);
+        result.IsCompleted.ShouldBeFalse();
         await pipe.Writer.WriteAsync("</Name><Sku>42</Sku></StreamReadItem>"u8.ToArray());
         await pipe.Writer.CompleteAsync();
         var item = await result;
-        Assert.NotNull(item);
-        Assert.Equal(large, item.Name);
-        Assert.Equal(42, item.Sku);
+        item.ShouldNotBeNull();
+        item.Name.ShouldBe(large);
+        item.Sku.ShouldBe(42);
         await pipe.Reader.CompleteAsync();
     }
-
-    [Theory]
-    [InlineData("TQ==", "M")]
-    [InlineData("TWE=", "Ma")]
+    [TestCase("TQ==","M")]
+    [TestCase("TWE=","Ma")]
     public async Task Normalization_preserves_base64_padding_before_trailing_space(string tail, string text)
     {
         string body = new string('A', 2040) + tail + "\r   ";
@@ -205,23 +191,21 @@ public sealed partial class MemoryBackedStreamsTests
         {
             var result = await Serializer.DeserializeAsync<StreamBinaryHolder>(valid);
             byte[] expected = [.. new byte[1530], .. Encoding.ASCII.GetBytes(text)];
-            Assert.Equal(expected, result!.Raw);
+            result!.Raw.ShouldBe(expected);
         }
         finally { await valid.CompleteAsync(); }
 
         var malformed = SegmentedTextPipe($"<StreamBinaryHolder><Raw>{body}TQ==</Raw></StreamBinaryHolder>", 19);
         try
         {
-            await Assert.ThrowsAsync<FormatException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() =>
                 Serializer.DeserializeAsync<StreamBinaryHolder>(malformed).AsTask());
         }
         finally { await malformed.CompleteAsync(); }
     }
-
-    [Theory]
-    [InlineData(2047)]
-    [InlineData(2045)]
-    [InlineData(4094)]
+    [TestCase(2047)]
+    [TestCase(2045)]
+    [TestCase(4094)]
     public async Task Normalized_binary_text_preserves_carry_and_padding(int split)
     {
         byte[] data = new byte[4099];
@@ -231,14 +215,14 @@ public sealed partial class MemoryBackedStreamsTests
         try
         {
             var result = await Serializer.DeserializeAsync<StreamBinaryHolder>(pipe);
-            Assert.Equal(data, result!.Raw);
+            result!.Raw.ShouldBe(data);
         }
         finally { await pipe.CompleteAsync(); }
 
         var malformed = SegmentedTextPipe($"<StreamBinaryHolder><Raw>{value}&#65;</Raw></StreamBinaryHolder>", 3);
         try
         {
-            await Assert.ThrowsAsync<FormatException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() =>
                 Serializer.DeserializeAsync<StreamBinaryHolder>(malformed).AsTask());
         }
         finally { await malformed.CompleteAsync(); }

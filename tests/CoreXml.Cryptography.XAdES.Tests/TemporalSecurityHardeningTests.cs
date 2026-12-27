@@ -1,24 +1,23 @@
 using System.Text;
-using CoreXml.Cryptography;
-using CoreXml.Cryptography.XAdES;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.XAdES.Tests;
 
 public sealed class TemporalSecurityHardeningTests
 {
-    [Theory]
-    [InlineData("")]
-    [InlineData("23:59:59")]
-    [InlineData("14:00:00Z")]
-    [InlineData("2026-06-15T12:00:00")]
-    [InlineData("2026-06-15T12:00:00z")]
-    [InlineData("2026-06-15T24:01:00Z")]
-    [InlineData("2026-06-15T12:60:00Z")]
-    [InlineData("2025-02-29T12:00:00Z")]
-    [InlineData("2026-06-15T12:00:00+14:01")]
-    [InlineData("2026-06-15T12:00:00+00:60")]
-    [InlineData("2026-06-15T12:00:00Z<x/>")]
+    [TestCase("")]
+    [TestCase("23:59:59")]
+    [TestCase("14:00:00Z")]
+    [TestCase("2026-06-15T12:00:00")]
+    [TestCase("2026-06-15T12:00:00z")]
+    [TestCase("2026-06-15T24:01:00Z")]
+    [TestCase("2026-06-15T12:60:00Z")]
+    [TestCase("2025-02-29T12:00:00Z")]
+    [TestCase("2026-06-15T12:00:00+14:01")]
+    [TestCase("2026-06-15T12:00:00+00:60")]
+    [TestCase("2026-06-15T12:00:00Z<x/>")]
     public async Task Xades_MalformedOrChildElementSigningTime_FailsClosed(string badSigningTime)
     {
         using var pki = new SyntheticPki();
@@ -34,16 +33,16 @@ public sealed class TemporalSecurityHardeningTests
 
         string xml = Encoding.UTF8.GetString(signed);
         int openStart = xml.IndexOf("<xades:SigningTime>", StringComparison.Ordinal);
-        Assert.True(openStart >= 0);
+        (openStart >= 0).ShouldBeTrue();
         int contentStart = openStart + "<xades:SigningTime>".Length;
         int closeStart = xml.IndexOf("</xades:SigningTime>", contentStart, StringComparison.Ordinal);
-        Assert.True(closeStart >= contentStart);
+        (closeStart >= contentStart).ShouldBeTrue();
         string mutated = xml[..contentStart] + badSigningTime + xml[closeStart..];
 
         // Re-sign the mutated SignedProperties digest? Wait: SigningTime check runs BEFORE SignedProperties digest check!
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(Encoding.UTF8.GetBytes(mutated), trust));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, ex.FailureKind);
-        Assert.Equal("CXML_XADES_INVALID_SIGNING_TIME", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        ex.FailureCode.ShouldBe("CXML_XADES_INVALID_SIGNING_TIME");
     }
 }

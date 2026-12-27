@@ -1,14 +1,15 @@
-using CoreXml.Geospatial.Kml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Kml.Tests;
 
 public sealed class High1StrictUtf8Tests
 {
-    [Fact]
+    [Test]
     public void KmlReader_ReadStringWithUnpairedSurrogate_ThrowsKmlInvalidXml()
     {
-        KmlException ex = Assert.Throws<KmlException>(() => KmlReader.Read("<kml>bad\uD800</kml>"));
-        Assert.Equal(KmlFailureKind.InvalidXml, ex.FailureKind);
+        KmlException ex = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read("<kml>bad\uD800</kml>"));
+        ex.FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
     }
 }

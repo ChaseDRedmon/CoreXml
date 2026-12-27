@@ -249,12 +249,7 @@ public sealed class MavenPomEditor
             return this;
         }
 
-        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
-        if (rootAnchor is null)
-        {
-            throw new InvalidOperationException("Cannot insert <properties> into an empty <project> element.");
-        }
-
+        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root) ?? throw new InvalidOperationException("Cannot insert <properties> into an empty <project> element.");
         string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         string propsName = prefix.Length > 0 ? prefix + "properties" : "properties";
@@ -293,12 +288,7 @@ public sealed class MavenPomEditor
                     return this;
                 }
 
-                XmlTriviaElement? last = BuildToolsXmlHelper.FindLastChildElement(dep.Element);
-                if (last is null)
-                {
-                    throw new InvalidOperationException("Cannot insert <version> into an empty <dependency> element.");
-                }
-
+                XmlTriviaElement? last = BuildToolsXmlHelper.FindLastChildElement(dep.Element) ?? throw new InvalidOperationException("Cannot insert <version> into an empty <dependency> element.");
                 string depPrefix = BuildToolsXmlHelper.PrefixOf(dep.Element);
                 string versionElemName = depPrefix.Length > 0 ? depPrefix + "version" : "version";
                 string indent = _newline + last.DetectLeadingIndent("      ", requireLineBreak: true);
@@ -320,10 +310,7 @@ public sealed class MavenPomEditor
     public MavenPomEditor AddModule(string modulePath, BuildPathContainmentPolicy? containment = null, string? pomRelativeDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(modulePath);
-        if (containment is not null)
-        {
-            containment.ResolveAndEnsureContained(modulePath, pomRelativeDirectory);
-        }
+        containment?.ResolveAndEnsureContained(modulePath, pomRelativeDirectory);
 
         XmlTriviaElement? modules = Document.Root.ElementByLocalName("modules");
         string prefix = modules is not null
@@ -355,12 +342,7 @@ public sealed class MavenPomEditor
             return this;
         }
 
-        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
-        if (rootAnchor is null)
-        {
-            throw new InvalidOperationException("Cannot insert <modules> into an empty <project> element.");
-        }
-
+        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root) ?? throw new InvalidOperationException("Cannot insert <modules> into an empty <project> element.");
         string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         string modulesName = prefix.Length > 0 ? prefix + "modules" : "modules";

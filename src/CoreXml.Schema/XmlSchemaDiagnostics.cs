@@ -61,7 +61,7 @@ public enum XmlSchemaErrorCode
     /// <summary>A simple-type value was not in the allowed <c>xs:enumeration</c> value space.</summary>
     EnumerationMismatch = 14,
 
-    /// <summary>An element or attribute value did not match its <c>fixed</c> constraint.</summary>
+    /// <summary>An element or attribute value did not match its <see langword="fixed"/> constraint.</summary>
     FixedValueMismatch = 15,
 
     /// <summary>An <c>xsi:nil</c> attribute was disallowed or a nilled element had non-empty content.</summary>
@@ -230,8 +230,8 @@ public interface IXmlSchemaResolver
 /// <summary>In-memory dictionary-backed <see cref="IXmlSchemaResolver"/> with zero file system or network access.</summary>
 public sealed class DictionaryXmlSchemaResolver : IXmlSchemaResolver
 {
-    private readonly Dictionary<string, ReadOnlyMemory<byte>> _byLocation = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ReadOnlyMemory<byte>> _byNamespace = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ReadOnlyMemory<byte>> _byLocation = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<string, ReadOnlyMemory<byte>> _byNamespace = [with(StringComparer.Ordinal)];
 
     /// <summary>Registers a schema document by <paramref name="schemaLocation"/> and/or <paramref name="targetNamespace"/>.</summary>
     public DictionaryXmlSchemaResolver Add(string? schemaLocation, ReadOnlyMemory<byte> utf8Schema, string? targetNamespace = null)

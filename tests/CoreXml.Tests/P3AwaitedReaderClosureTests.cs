@@ -1,18 +1,17 @@
 using System.Text;
 using CoreXml.Internal.Reader;
 using System.Threading.Channels;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class P3AwaitedReaderClosureTests
 {
-    [Theory]
-    [InlineData(false, 1)]
-    [InlineData(false, 3)]
-    [InlineData(true, 1)]
-    [InlineData(true, 3)]
+    [TestCase(false,1)]
+    [TestCase(false,3)]
+    [TestCase(true,1)]
+    [TestCase(true,3)]
     public async Task Actual_Core_candidate_awaits_split_grammar_through_EOF(bool bytes, int chunk)
     {
         const string subset = "<!ELEMENT p:root (#PCDATA)><!ATTLIST p:root label CDATA 'default'><!ENTITY word 'hello'>";
@@ -21,8 +20,8 @@ public sealed class P3AwaitedReaderClosureTests
         var gates = new P3RefillGates();
         using var stream = new P3AwaitedStream(xml, gates, chunk);
         using var text = new P3AwaitedTextReader(xml, gates, chunk);
-        using var reader = bytes ? new StandardXmlReader(stream, allowDtd: true, bufferSize: 1)
-            : new StandardXmlReader(text, allowDtd: true, bufferSize: 1);
+        using var reader = bytes ? new Utf16ConformanceXmlReader(stream, allowDtd: true, bufferSize: 1)
+            : new Utf16ConformanceXmlReader(text, allowDtd: true, bufferSize: 1);
         var nodes = new List<(CoreXmlNodeType Type, string Name, string Value)>();
         async Task ReadAll()
         {
@@ -30,18 +29,18 @@ public sealed class P3AwaitedReaderClosureTests
             {
                 nodes.Add((reader.NodeType, reader.Name, reader.Value));
                 if (reader.NodeType != CoreXmlNodeType.Element) continue;
-                Assert.Equal("root", reader.LocalName);
-                Assert.Equal("urn:p", reader.NamespaceURI);
-                Assert.Equal("urn:p", reader.LookupNamespace("p"));
-                Assert.Equal("éA&", reader.GetAttribute("a"));
-                Assert.Equal("default", reader.GetAttribute("label"));
-                Assert.True(reader.MoveToAttribute("label"));
-                Assert.True(reader.IsDefault);
-                Assert.True(reader.MoveToElement());
+                reader.LocalName.ShouldBe("root");
+                reader.NamespaceURI.ShouldBe("urn:p");
+                reader.LookupNamespace("p").ShouldBe("urn:p");
+                reader.GetAttribute("a").ShouldBe("éA&");
+                reader.GetAttribute("label").ShouldBe("default");
+                reader.MoveToAttribute("label").ShouldBeTrue();
+                reader.IsDefault.ShouldBeTrue();
+                reader.MoveToElement().ShouldBeTrue();
             }
         }
         await gates.Drive(ReadAll());
-        Assert.Equal(new[] {
+        nodes.ShouldBe(new[] {
             (CoreXmlNodeType.XmlDeclaration, "xml", "version='1.0'"),
             (CoreXmlNodeType.Comment, "", "before"),
             (CoreXmlNodeType.ProcessingInstruction, "note", "ready"),
@@ -50,22 +49,20 @@ public sealed class P3AwaitedReaderClosureTests
             (CoreXmlNodeType.Text, "", "hello"),
             (CoreXmlNodeType.CDATA, "", "<é😀>"),
             (CoreXmlNodeType.EndElement, "p:root", ""),
-            (CoreXmlNodeType.Comment, "", "after") }, nodes);
-        Assert.True(reader.EOF);
-        Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-        Assert.True(gates.Eof);
-        Assert.True(gates.Reads > 10);
-        Assert.Equal(0, gates.Active);
+            (CoreXmlNodeType.Comment, "", "after") });
+        reader.EOF.ShouldBeTrue();
+        reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+        gates.Eof.ShouldBeTrue();
+        (gates.Reads > 10).ShouldBeTrue();
+        gates.Active.ShouldBe(0);
         reader.Close();
-        Assert.False(stream.Closed);
-        Assert.False(text.Closed);
+        stream.Closed.ShouldBeFalse();
+        text.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, 17, 8)]
-    [InlineData(Xml10Edition.Fifth, 31, 22)]
-    [InlineData(Xml10Edition.Fourth, 4096, 4087)]
-    [InlineData(Xml10Edition.Fifth, 4096, 4087)]
+    [TestCase(Xml10Edition.Fourth,17,8)]
+    [TestCase(Xml10Edition.Fifth,31,22)]
+    [TestCase(Xml10Edition.Fourth,4096,4087)]
+    [TestCase(Xml10Edition.Fifth,4096,4087)]
     public async Task Configured_ASCII_runs_preserve_split_supplementary_text_and_exact_budget(Xml10Edition edition, int chunk, int prefixLength)
     {
         string prefix = new('a', prefixLength), suffix = new('z', 64);
@@ -73,47 +70,45 @@ public sealed class P3AwaitedReaderClosureTests
         string expected = prefix + "😀" + suffix + "&\n";
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
         var options = new XmlSerializerOptions { XmlEdition = edition, MaxCharactersInDocument = xml.Length };
-        Assert.Equal(expected, XmlSerializer.Deserialize<string>(bytes.AsSpan(), options));
+        XmlSerializer.Deserialize<string>(bytes.AsSpan(), options).ShouldBe(expected);
         var gates = new P3RefillGates();
         using var stream = new P3AwaitedStream(xml, gates, chunk);
         var pending = XmlSerializer.DeserializeAsync<string>(stream, options).AsTask();
         await gates.Drive(pending);
-        Assert.Equal(expected, await pending);
-        Assert.True(gates.Eof);
-        Assert.True(gates.Reads > 10);
-        Assert.Equal(0, gates.Active);
-        Assert.False(stream.Closed);
+        (await pending).ShouldBe(expected);
+        gates.Eof.ShouldBeTrue();
+        (gates.Reads > 10).ShouldBeTrue();
+        gates.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Cancellation_waits_for_the_borrowed_refill_to_settle(bool bytes)
     {
         var gates = new P3RefillGates();
         using var stream = new P3AwaitedStream("<root/>", gates);
         using var text = new P3AwaitedTextReader("<root/>", gates);
-        using var reader = bytes ? new StandardXmlReader(stream, bufferSize: 1) : new StandardXmlReader(text, bufferSize: 1);
+        using var reader = bytes ? new Utf16ConformanceXmlReader(stream, bufferSize: 1) : new Utf16ConformanceXmlReader(text, bufferSize: 1);
         using var cancellation = new CancellationTokenSource();
         Task<bool> pending = reader.ReadAsync(cancellation.Token).AsTask();
         var release = await gates.Next();
         try
         {
-            Assert.False(pending.IsCompleted);
-            Assert.Equal(cancellation.Token, gates.LastToken);
+            pending.IsCompleted.ShouldBeFalse();
+            gates.LastToken.ShouldBe(cancellation.Token);
             cancellation.Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.Equal(1, gates.Active);
-            Assert.False(stream.Closed);
-            Assert.False(text.Closed);
+            pending.IsCompleted.ShouldBeFalse();
+            gates.Active.ShouldBe(1);
+            stream.Closed.ShouldBeFalse();
+            text.Closed.ShouldBeFalse();
         }
         finally { release.TrySetResult(); }
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(P3RefillGates.Limit));
-        Assert.Equal(0, gates.Active);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+        await Should.ThrowAsync<OperationCanceledException>(() => pending.WaitAsync(P3RefillGates.Limit));
+        gates.Active.ShouldBe(0);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         reader.Close();
-        Assert.False(stream.Closed);
-        Assert.False(text.Closed);
+        stream.Closed.ShouldBeFalse();
+        text.Closed.ShouldBeFalse();
     }
 }
 
@@ -138,7 +133,7 @@ internal sealed class P3RefillGates
             if (!released)
             {
                 var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                Assert.True(requests.Writer.TryWrite(gate));
+                requests.Writer.TryWrite(gate).ShouldBeTrue();
                 await gate.Task.ConfigureAwait(false); // Deliberately settles before observing cancellation.
             }
             token.ThrowIfCancellationRequested();
@@ -157,7 +152,7 @@ internal sealed class P3RefillGates
                 await Task.WhenAny(operation, requests.Reader.WaitToReadAsync().AsTask()).WaitAsync(Limit);
                 while (requests.Reader.TryRead(out var gate))
                 {
-                    try { Assert.False(operation.IsCompleted); }
+                    try { operation.IsCompleted.ShouldBeFalse(); }
                     finally { gate.TrySetResult(); }
                 }
             }

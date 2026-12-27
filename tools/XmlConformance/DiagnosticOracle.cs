@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace XmlConformance;
 
 internal sealed record DiagnosticCase(string Id, string RelativePath, string Sha256, int Length,

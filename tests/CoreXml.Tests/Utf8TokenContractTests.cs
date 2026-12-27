@@ -1,63 +1,61 @@
-using System;
 using System.Buffers;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class Utf8TokenContractTests
 {
-    [Fact]
+    [Test]
     public void Writer_literal_bytes_and_callback_reentry()
     {
         var sink = new CallbackSink();
         var w = new Utf8XmlWriter(sink, 8, 64, 8, 4096, lexicalMode: true);
-        sink.Callback = () => Assert.Throws<InvalidOperationException>(() => w.StartElement("bad"));
+        sink.Callback = () => ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.StartElement("bad"));
         w.XmlDeclaration(true, false); w.StartElement("r"); w.Attribute("a", "\r\n\t<&\"");
         w.Text("é😀\r<&>"); w.ProcessingInstruction("p", "data"); w.CData("x<y"); w.Comment("ok"); w.EndElement(); w.Complete();
         byte[] expected = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?><r a=\"&#xD;&#xA;&#x9;&lt;&amp;&quot;\">é😀&#xD;&lt;&amp;&gt;<?p data?><![CDATA[x<y]]><!--ok--></r>"u8.ToArray();
-        Assert.Equal(expected, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal((long)expected.Length, w.BytesWritten);
-        Assert.True(sink.Calls > 0);
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(expected);
+        w.BytesWritten.ShouldBe((long)expected.Length);
+        (sink.Calls > 0).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Escaping_sink_failure_is_terminal_and_not_retried()
     {
         var sink = new CallbackSink();
         var error = new InvalidOperationException("sink");
         sink.Callback = () => throw error;
         var w = new Utf8XmlWriter(sink, 8, 64, 8, 4096);
-        Assert.Same(error, Assert.Throws<InvalidOperationException>(() => w.StartElement("r")));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.StartElement("r")).ShouldBeSameAs(error);
         sink.Callback = () => throw new Exception("must not call sink again");
-        Assert.Throws<InvalidOperationException>(() => w.StartElement("r"));
-        Assert.Empty(sink.Buffer.WrittenSpan.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.StartElement("r"));
+        sink.Buffer.WrittenSpan.ToArray().ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void Namespace_writer_validates_before_current_tag_sink_effects()
     {
         var sink = new ArrayBufferWriter<byte>();
         var w = new Utf8XmlWriter(sink, 8, 64, 8, 4096, namespaceMode: true);
         w.StartElement("r"); w.Attribute("xmlns:p", "u"); w.Attribute("xmlns:q", "u");
         w.Attribute("p:a", "1"); w.Attribute("q:a", "2");
-        Assert.Empty(sink.WrittenSpan.ToArray());
-        Assert.Throws<FormatException>(() => w.EndElement());
-        Assert.Empty(sink.WrittenSpan.ToArray());
-        Assert.Throws<InvalidOperationException>(() => w.Complete());
+        sink.WrittenSpan.ToArray().ShouldBeEmpty();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => w.EndElement());
+        sink.WrittenSpan.ToArray().ShouldBeEmpty();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.Complete());
     }
-
-    [Theory]
-    [InlineData(" data")]
-    [InlineData("\tdata")]
-    [InlineData("x?>y")]
+    [TestCase(" data")]
+    [TestCase("\tdata")]
+    [TestCase("x?>y")]
     public void Writer_rejects_ambiguous_pi_data(string data)
     {
         var sink = new ArrayBufferWriter<byte>();
         var w = new Utf8XmlWriter(sink, 8, 64, 8, 4096, lexicalMode: true);
-        Assert.Throws<ArgumentException>(() => w.ProcessingInstruction("p", data));
-        Assert.Empty(sink.WrittenSpan.ToArray());
-        Assert.Throws<InvalidOperationException>(() => w.StartElement("r"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.ProcessingInstruction("p", data));
+        sink.WrittenSpan.ToArray().ShouldBeEmpty();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.StartElement("r"));
     }
 
     private sealed class CallbackSink : IBufferWriter<byte>

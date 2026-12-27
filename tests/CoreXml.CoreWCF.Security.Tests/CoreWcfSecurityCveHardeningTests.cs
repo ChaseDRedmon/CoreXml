@@ -2,10 +2,11 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Xml.Linq;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
 using Microsoft.AspNetCore.Http;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -15,7 +16,7 @@ public sealed class CoreWcfSecurityCveHardeningTests
     private const string WsseNs = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
     private const string Saml2Ns = "urn:oasis:names:tc:SAML:2.0:assertion";
 
-    [Fact]
+    [Test]
     public void XuaValidator_Rejects_Comments_In_AttributeValue_And_AuthnContextClassRef()
     {
         using RSA rsa = RSA.Create(2048);
@@ -35,19 +36,19 @@ public sealed class CoreWcfSecurityCveHardeningTests
             rsa,
             "_xua_attr_comment",
             extraAttributeValue: "admin<!--spoof-->user");
-        XmlSecurityException ex1 = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedWithAttrComment));
-        Assert.Equal("CXML_XUA_COMMENT_INJECTION", ex1.FailureCode);
+        XmlSecurityException ex1 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(signedWithAttrComment));
+        ex1.FailureCode.ShouldBe("CXML_XUA_COMMENT_INJECTION");
 
         byte[] signedWithAuthnComment = BuildSignedSoapEnvelope(
             cert,
             rsa,
             "_xua_authn_comment",
             authnContextClassRef: "urn:oasis:names:tc:SAML:2.0:ac:classes:<!--c-->PasswordProtectedTransport");
-        XmlSecurityException ex2 = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedWithAuthnComment));
-        Assert.Equal("CXML_XUA_COMMENT_INJECTION", ex2.FailureCode);
+        XmlSecurityException ex2 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(signedWithAuthnComment));
+        ex2.FailureCode.ShouldBe("CXML_XUA_COMMENT_INJECTION");
     }
 
-    [Fact]
+    [Test]
     public async Task XuaSoapSecurityMiddleware_Default_Strips_Security_Header_And_OptIn_Replaces_With_Canonical_Verified()
     {
         using RSA rsa = RSA.Create(2048);
@@ -69,7 +70,7 @@ public sealed class CoreWcfSecurityCveHardeningTests
             ReplayCache = new BoundedMemoryReplayCache(16),
             TimeProvider = clock,
         };
-        Assert.True(stripOptions.StripVerifiedSecurityHeader);
+        stripOptions.StripVerifiedSecurityHeader.ShouldBeTrue();
 
         var stripMw = new XuaSoapSecurityMiddleware(async ctx =>
         {
@@ -83,11 +84,11 @@ public sealed class CoreWcfSecurityCveHardeningTests
         ctx1.Request.Body = new MemoryStream(soapBytes);
         await stripMw.InvokeAsync(ctx1);
 
-        Assert.NotNull(downstreamStrippedBody);
-        Assert.DoesNotContain("wsse:Security", downstreamStrippedBody, StringComparison.Ordinal);
-        Assert.DoesNotContain("Assertion", downstreamStrippedBody, StringComparison.Ordinal);
-        Assert.DoesNotContain("untrusted-security-comment", downstreamStrippedBody, StringComparison.Ordinal);
-        Assert.Contains("<Ping/>", downstreamStrippedBody, StringComparison.Ordinal);
+        downstreamStrippedBody.ShouldNotBeNull();
+        downstreamStrippedBody.ShouldNotContain("wsse:Security",Case.Sensitive);
+        downstreamStrippedBody.ShouldNotContain("Assertion",Case.Sensitive);
+        downstreamStrippedBody.ShouldNotContain("untrusted-security-comment",Case.Sensitive);
+        downstreamStrippedBody.ShouldContain("<Ping/>",Case.Sensitive);
 
         // 2. Opt-in StripVerifiedSecurityHeader = false -> downstream receives canonical verified assertion WITHOUT comments or ds:Signature
         string? downstreamCanonicalBody = null;
@@ -112,11 +113,11 @@ public sealed class CoreWcfSecurityCveHardeningTests
         ctx2.Request.Body = new MemoryStream(soapBytes);
         await keepMw.InvokeAsync(ctx2);
 
-        Assert.NotNull(downstreamCanonicalBody);
-        Assert.Contains("<wsse:Security", downstreamCanonicalBody, StringComparison.Ordinal);
-        Assert.Contains("ID=\"_xua_mw_strip\"", downstreamCanonicalBody, StringComparison.Ordinal);
-        Assert.DoesNotContain("untrusted-security-comment", downstreamCanonicalBody, StringComparison.Ordinal);
-        Assert.DoesNotContain("SignatureValue", downstreamCanonicalBody, StringComparison.Ordinal);
+        downstreamCanonicalBody.ShouldNotBeNull();
+        downstreamCanonicalBody.ShouldContain("<wsse:Security",Case.Sensitive);
+        downstreamCanonicalBody.ShouldContain("ID=\"_xua_mw_strip\"",Case.Sensitive);
+        downstreamCanonicalBody.ShouldNotContain("untrusted-security-comment",Case.Sensitive);
+        downstreamCanonicalBody.ShouldNotContain("SignatureValue",Case.Sensitive);
 
         // 3. Default-namespace SOAP Envelope with StripVerifiedSecurityHeader = false MUST reset xmlns="" on <wsse:Security>
         //    so SOAP namespace never leaks into unqualified child elements inside the verified assertion.
@@ -142,14 +143,14 @@ public sealed class CoreWcfSecurityCveHardeningTests
         ctx3.Request.Body = new MemoryStream(defaultNsSoap);
         await defNsMw.InvokeAsync(ctx3);
 
-        Assert.NotNull(downstreamDefaultNsBody);
+        downstreamDefaultNsBody.ShouldNotBeNull();
         XDocument parsed = XDocument.Parse(downstreamDefaultNsBody);
         XElement? roleElem = parsed.Descendants().SingleOrDefault(e => string.Equals(e.Name.LocalName, "UnqualifiedRole", StringComparison.Ordinal));
-        Assert.NotNull(roleElem);
-        Assert.Equal(string.Empty, roleElem.Name.NamespaceName);
+        roleElem.ShouldNotBeNull();
+        roleElem.Name.NamespaceName.ShouldBe(string.Empty);
     }
 
-    [Fact]
+    [Test]
     public async Task WsSecuritySoapProtector_Rejects_CrossAttribute_Id_Collision_Between_WsuId_And_XmlId_Or_Id()
     {
         using RSA rsa = RSA.Create(2048);
@@ -187,15 +188,15 @@ public sealed class CoreWcfSecurityCveHardeningTests
 
         // Collision via xml:id="body-1"
         string xmlIdCollision = signedXml.Replace("<Ping/>", "<Ping xml:id=\"body-1\"/>", StringComparison.Ordinal);
-        XmlSecurityException ex1 = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException ex1 = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(Encoding.UTF8.GetBytes(xmlIdCollision), valOpts));
-        Assert.Equal("CXML_WSSEC_DUPLICATE_ID", ex1.FailureCode);
+        ex1.FailureCode.ShouldBe("CXML_WSSEC_DUPLICATE_ID");
 
         // Collision via Id="body-1"
         string plainIdCollision = signedXml.Replace("<Ping/>", "<Ping Id=\"body-1\"/>", StringComparison.Ordinal);
-        XmlSecurityException ex2 = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException ex2 = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(Encoding.UTF8.GetBytes(plainIdCollision), valOpts));
-        Assert.Equal("CXML_WSSEC_DUPLICATE_ID", ex2.FailureCode);
+        ex2.FailureCode.ShouldBe("CXML_WSSEC_DUPLICATE_ID");
     }
 
     private static byte[] BuildSignedSoapEnvelope(

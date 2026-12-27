@@ -1,4 +1,3 @@
-using CoreXml.Internal;
 using System.Text;
 
 namespace CoreXml.XInclude;

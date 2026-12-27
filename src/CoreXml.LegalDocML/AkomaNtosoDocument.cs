@@ -84,7 +84,7 @@ public sealed class AkomaNtosoInlineSpan
     /// <summary>Gets the inline text content.</summary>
     public string Text { get; }
 
-    /// <summary>Gets a value indicating whether this span represents an inline XML element (for example <c>ins</c>, <c>del</c>, or <c>ref</c>).</summary>
+    /// <summary>Gets a value indicating whether this span represents an inline XML element (for example <c>ins</c>, <c>del</c>, or <see langword="ref"/>).</summary>
     public bool IsElement { get; }
 
     /// <summary>Gets the inline element local name, if <see cref="IsElement"/> is <see langword="true"/>.</summary>

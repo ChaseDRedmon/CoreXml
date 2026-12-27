@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using CoreXml.CoreWCF;
 using CoreXml.Healthcare.Contracts.Carequality;
 using CoreXml.Healthcare.Contracts.Tefca;
 using System.Xml;
@@ -9,13 +8,13 @@ using System.Xml.Linq;
 using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Configuration;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -139,10 +138,9 @@ public sealed class CarequalitySoap12ServiceImpl :
 
 public sealed class CarequalitySoap12Tests
 {
-    [Theory]
-    [InlineData("native")]
-    [InlineData("stx-reflection")]
-    [InlineData("stx-sourcegen")]
+    [TestCase("native")]
+    [TestCase("stx-reflection")]
+    [TestCase("stx-sourcegen")]
     public async Task CoreWcf_Soap12_Qbdx_round_trips_Xua_Saml2_header_and_Ccda_Iti39(string mode)
     {
         using IWebHost host = StartSoap12Host();
@@ -164,25 +162,25 @@ public sealed class CarequalitySoap12Tests
         var iti55Req = TefcaSyntheticFixtures.CreateIti55Request();
         string r55Body = ExtractSoap12BodyXml(await PostSoap12Async(http, path, toUrl, TefcaNamespaces.Iti55Action, wsseHeader, StxSerializer.Serialize(iti55Req, CarequalityXmlContext.Default)));
         var iti55Resp = StxSerializer.Deserialize<Iti55PatientDiscoveryResponse>(r55Body, CarequalityXmlContext.Default);
-        Assert.Equal(iti55Req.Id.Extension, iti55Resp.Acknowledgement.TargetMessage.Id.Extension);
+        iti55Resp.Acknowledgement.TargetMessage.Id.Extension.ShouldBe(iti55Req.Id.Extension);
 
         // 2. ITI-38 + XUA SAML 2.0
         var iti38Req = TefcaSyntheticFixtures.CreateIti38Request();
         string r38Body = ExtractSoap12BodyXml(await PostSoap12Async(http, path, toUrl, TefcaNamespaces.Iti38Action, wsseHeader, StxSerializer.Serialize(iti38Req, CarequalityXmlContext.Default)));
         var iti38Resp = StxSerializer.Deserialize<Iti38AdhocQueryResponse>(r38Body, CarequalityXmlContext.Default);
-        Assert.Equal(5, iti38Resp.RegistryObjectList.ExtrinsicObjects.Count);
+        iti38Resp.RegistryObjectList.ExtrinsicObjects.Count.ShouldBe(5);
 
         // 3. ITI-39 + XUA SAML 2.0 -> unwrap the synthetic C-CDA-shaped benchmark document
         var iti39Req = TefcaSyntheticFixtures.CreateIti39Request();
         string r39Body = ExtractSoap12BodyXml(await PostSoap12Async(http, path, toUrl, TefcaNamespaces.Iti39Action, wsseHeader, StxSerializer.Serialize(iti39Req, CarequalityXmlContext.Default)));
         var iti39Resp = StxSerializer.Deserialize<Iti39RetrieveDocumentSetResponse>(r39Body, CarequalityXmlContext.Default);
         var ccda = StxSerializer.Deserialize<CcdaClinicalDocument>(iti39Resp.DocumentResponses[0].Document.AsSpan(), CarequalityXmlContext.Default);
-        Assert.NotNull(ccda);
-        Assert.Equal(5, ccda.Component.StructuredBody.Components.Count);
-        Assert.Equal(6, ccda.Component.StructuredBody.Components[0].Section.Entries.Count);
+        ccda.ShouldNotBeNull();
+        ccda.Component.StructuredBody.Components.Count.ShouldBe(5);
+        ccda.Component.StructuredBody.Components[0].Section.Entries.Count.ShouldBe(6);
     }
 
-    [Fact]
+    [Test]
     public void WsseSecurity_and_Qbdx_body_are_canonicalization_safe_under_StartCanonicalization()
     {
         var security = CarequalitySyntheticFixtures.CreateXuaSecurityHeader();
@@ -217,16 +215,16 @@ public sealed class CarequalitySoap12Tests
 
         byte[] reflC14n = SerializeCanonical(useSourceGen: false);
         byte[] sgC14n = SerializeCanonical(useSourceGen: true);
-        Assert.True(reflC14n.Length > 1_500);
-        Assert.True(sgC14n.Length > 1_500);
+        (reflC14n.Length > 1_500).ShouldBeTrue();
+        (sgC14n.Length > 1_500).ShouldBeTrue();
 
         // Exclusive C14N expands self-closing elements (e.g. <PurposeOfUse ...></PurposeOfUse>) and preserves well-formed XML
         string sgC14nText = Encoding.UTF8.GetString(sgC14n);
-        Assert.Contains("TREATMENT", sgC14nText, StringComparison.Ordinal);
-        Assert.Contains("</PurposeOfUse>", sgC14nText, StringComparison.Ordinal);
-        Assert.Contains("$XDSDocumentEntryPatientId", sgC14nText, StringComparison.Ordinal);
+        sgC14nText.ShouldContain("TREATMENT",Case.Sensitive);
+        sgC14nText.ShouldContain("</PurposeOfUse>",Case.Sensitive);
+        sgC14nText.ShouldContain("$XDSDocumentEntryPatientId",Case.Sensitive);
         // Repeated canonicalization under SourceGen is deterministic byte-for-byte
-        Assert.Equal(sgC14n, SerializeCanonical(useSourceGen: true));
+        SerializeCanonical(useSourceGen: true).ShouldBe(sgC14n);
     }
 
     private static string AddSoap12MustUnderstand(string wsseXml)
@@ -267,7 +265,7 @@ public sealed class CarequalitySoap12Tests
 
         using HttpResponseMessage resp = await http.SendAsync(req);
         string respBody = await resp.Content.ReadAsStringAsync();
-        Assert.True(resp.StatusCode == HttpStatusCode.OK, $"Carequality SOAP 1.2 {action} failed ({(int)resp.StatusCode}): {respBody}");
+        (resp.StatusCode == HttpStatusCode.OK).ShouldBeTrue($"Carequality SOAP 1.2 {action} failed ({(int)resp.StatusCode}): {respBody}");
         return respBody;
     }
 

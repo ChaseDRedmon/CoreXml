@@ -1,10 +1,11 @@
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
-using CoreXml.Niem;
 using CoreXml.Packaging.Zip;
 using CoreXml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Niem.Tests;
 
@@ -42,12 +43,12 @@ public sealed class NiemTests
         </xs:schema>
         """;
 
-    [Fact]
+    [Test]
     public void CtasValidator_AcceptsValidNiem52And60_AndRejectsViolations()
     {
         NiemValidationResult ok60 = NiemConformanceTargetValidator.ValidateSchema(TypesXsd60, NiemVersion.Niem60);
-        Assert.True(ok60.IsValid, string.Join("; ", ok60.Diagnostics));
-        Assert.Equal(NiemVersion.Niem60, ok60.Version);
+        ok60.IsValid.ShouldBeTrue(string.Join("; ", ok60.Diagnostics));
+        ok60.Version.ShouldBe(NiemVersion.Niem60);
 
         const string valid52 = """
             <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -58,7 +59,7 @@ public sealed class NiemTests
               <xs:complexType name="PersonExtType"><xs:sequence/></xs:complexType>
             </xs:schema>
             """;
-        Assert.True(NiemConformanceTargetValidator.ValidateSchema(valid52, NiemVersion.Niem52).IsValid);
+        NiemConformanceTargetValidator.ValidateSchema(valid52, NiemVersion.Niem52).IsValid.ShouldBeTrue();
 
         const string mismatch = """
             <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -72,15 +73,15 @@ public sealed class NiemTests
             </xs:schema>
             """;
         NiemValidationResult bad = NiemConformanceTargetValidator.ValidateSchema(mismatch);
-        Assert.False(bad.IsValid);
-        Assert.Contains(bad.Diagnostics, d => string.Equals(d.Code, "CTAS-VERSION-MISMATCH", StringComparison.Ordinal));
-        Assert.Contains(bad.Diagnostics, d => string.Equals(d.Code, "NDR-TYPE-SUFFIX", StringComparison.Ordinal));
-        Assert.Contains(bad.Diagnostics, d => string.Equals(d.Code, "NDR-NO-XS-ALL", StringComparison.Ordinal));
-        Assert.Contains(bad.Diagnostics, d => string.Equals(d.Code, "NDR-NO-ANON-TYPE", StringComparison.Ordinal));
-        Assert.Contains(bad.Diagnostics, d => string.Equals(d.Code, "NDR-NO-REDEFINE", StringComparison.Ordinal));
+        bad.IsValid.ShouldBeFalse();
+        bad.Diagnostics.Any(d => string.Equals(d.Code, "CTAS-VERSION-MISMATCH", StringComparison.Ordinal)).ShouldBeTrue();
+        bad.Diagnostics.Any(d => string.Equals(d.Code, "NDR-TYPE-SUFFIX", StringComparison.Ordinal)).ShouldBeTrue();
+        bad.Diagnostics.Any(d => string.Equals(d.Code, "NDR-NO-XS-ALL", StringComparison.Ordinal)).ShouldBeTrue();
+        bad.Diagnostics.Any(d => string.Equals(d.Code, "NDR-NO-ANON-TYPE", StringComparison.Ordinal)).ShouldBeTrue();
+        bad.Diagnostics.Any(d => string.Equals(d.Code, "NDR-NO-REDEFINE", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void NiemIepdReader_OfflineZip_CompilesViaCatalogAndValidatesInstances()
     {
         using var zipStream = new MemoryStream();
@@ -93,18 +94,18 @@ public sealed class NiemTests
 
         zipStream.Position = 0;
         NiemIepdPackage pkg = NiemIepdReader.ReadFromZip(zipStream);
-        Assert.Equal(NiemVersion.Niem60, pkg.Version);
-        Assert.True(pkg.ValidateAllSchemas(NiemVersion.Niem60).IsValid);
+        pkg.Version.ShouldBe(NiemVersion.Niem60);
+        pkg.ValidateAllSchemas(NiemVersion.Niem60).IsValid.ShouldBeTrue();
 
         const string validInstance = "<CaseExchange xmlns=\"http://example.invalid/niem/exchange/6.0/\"><CaseId xmlns=\"http://example.invalid/niem/types/6.0/\">CASE-1</CaseId></CaseExchange>";
         XmlSchemaValidationResult instOk = pkg.ValidateInstance("xsd/exchange.xsd", Encoding.UTF8.GetBytes(validInstance));
-        Assert.True(instOk.IsValid, string.Join("; ", instOk.Diagnostics));
+        instOk.IsValid.ShouldBeTrue(string.Join("; ", instOk.Diagnostics));
 
         const string badInstance = "<CaseExchange xmlns=\"http://example.invalid/niem/exchange/6.0/\"><Wrong/></CaseExchange>";
-        Assert.False(pkg.ValidateInstance("xsd/exchange.xsd", Encoding.UTF8.GetBytes(badInstance)).IsValid);
+        pkg.ValidateInstance("xsd/exchange.xsd", Encoding.UTF8.GetBytes(badInstance)).IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void NiemIepdReader_Directory_ValidAndRejectsDanglingSymlinkAndSiblingEscape()
     {
         string tempParent = Path.Combine(Path.GetTempPath(), $"stx-niem-{Guid.NewGuid():N}");
@@ -121,27 +122,27 @@ public sealed class NiemTests
             File.WriteAllText(Path.Combine(siblingDir, "secret.xsd"), TypesXsd60);
 
             NiemIepdPackage pkg = NiemIepdReader.ReadFromDirectory(iepdDir);
-            Assert.True(pkg.ValidateAllSchemas(NiemVersion.Niem60).IsValid);
+            pkg.ValidateAllSchemas(NiemVersion.Niem60).IsValid.ShouldBeTrue();
 
             string dangling = Path.Combine(iepdDir, "xsd", "dangling.xsd");
             File.CreateSymbolicLink(dangling, Path.Combine(siblingDir, "does-not-exist.xsd"));
-            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
             File.Delete(dangling);
 
             string escape = Path.Combine(iepdDir, "xsd", "escape.xsd");
             File.CreateSymbolicLink(escape, Path.Combine(siblingDir, "secret.xsd"));
-            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
             File.Delete(escape);
 
             // Symlink ancestor directory and link/../real_dir collapse bypass attempts must be refused before GetFullPath.
             string symDir = Path.Combine(tempParent, "sym_iepd");
             Directory.CreateSymbolicLink(symDir, iepdDir);
-            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(symDir, "xsd")));
-            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(symDir, "..", "iepd")));
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(symDir, "xsd")));
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(symDir, "..", "iepd")));
 
             // Ambiguous dual catalog files must be rejected.
             File.WriteAllText(Path.Combine(iepdDir, "catalog.xml"), CatalogXml);
-            Assert.Throws<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
         }
         finally
         {
@@ -149,7 +150,7 @@ public sealed class NiemTests
         }
     }
 
-    [Fact]
+    [Test]
     public void NiemIepdReader_ReadFromDirectory_FailsClosedOnVanishedEntriesAndDanglingSymlinks()
     {
         string tempParent = Path.Combine(Path.GetTempPath(), $"stx-niem-toctou-{Guid.NewGuid():N}");
@@ -169,16 +170,16 @@ public sealed class NiemTests
             File.WriteAllText(secretFile, TypesXsd60);
 
             // Missing non-symlink root directory throws DirectoryNotFoundException.
-            Assert.Throws<DirectoryNotFoundException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(tempParent, "missing-root")));
+            ShouldlyTestExtensions.ShouldThrowExact<DirectoryNotFoundException>(() => NiemIepdReader.ReadFromDirectory(Path.Combine(tempParent, "missing-root")));
 
             // Dangling directory symlink inside the IEPD fails closed with UnauthorizedAccessException.
             string danglingDir = Path.Combine(iepdDir, "dangling-sub");
             Directory.CreateSymbolicLink(danglingDir, Path.Combine(siblingDir, "nonexistent-dir"));
-            Assert.Throws<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => NiemIepdReader.ReadFromDirectory(iepdDir));
             DeleteDirectorySymlink(danglingDir);
 
             // 1. Enumerated file vanishes before inspection -> fails closed with UnauthorizedAccessException.
-            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
                 iepdDir,
                 beforeInspectEntry: fsi =>
                 {
@@ -188,7 +189,7 @@ public sealed class NiemTests
             File.WriteAllText(typesFile, TypesXsd60);
 
             // 2. Enumerated file vanishes after inspection and right before open -> fails closed with UnauthorizedAccessException.
-            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
                 iepdDir,
                 beforeOpenFile: path =>
                 {
@@ -198,7 +199,7 @@ public sealed class NiemTests
             File.WriteAllText(typesFile, TypesXsd60);
 
             // 3. Enumerated file is swapped for a symlink before inspection -> fails closed with UnauthorizedAccessException.
-            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
                 iepdDir,
                 beforeInspectEntry: fsi =>
                 {
@@ -212,7 +213,7 @@ public sealed class NiemTests
             File.WriteAllText(typesFile, TypesXsd60);
 
             // 4. Enumerated subdirectory vanishes before inspection -> fails closed with UnauthorizedAccessException.
-            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
                 iepdDir,
                 beforeInspectEntry: fsi =>
                 {
@@ -223,7 +224,7 @@ public sealed class NiemTests
             File.WriteAllText(typesFile, TypesXsd60);
 
             // 5. Queued subdirectory vanishes between enqueue and enumeration -> fails closed with UnauthorizedAccessException.
-            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
                 iepdDir,
                 beforeEnumerateDirectory: dir =>
                 {
@@ -234,7 +235,7 @@ public sealed class NiemTests
             File.WriteAllText(typesFile, TypesXsd60);
 
             // 6. Queued subdirectory is swapped for a symlink between enqueue and enumeration -> fails closed with UnauthorizedAccessException.
-            Assert.Throws<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
+            ShouldlyTestExtensions.ShouldThrowExact<UnauthorizedAccessException>(() => InvokeReadFromDirectoryCore(
                 iepdDir,
                 beforeEnumerateDirectory: dir =>
                 {
@@ -250,7 +251,7 @@ public sealed class NiemTests
 
             // Restored clean directory still loads successfully.
             NiemIepdPackage ok = NiemIepdReader.ReadFromDirectory(iepdDir);
-            Assert.Single(ok.SchemaPaths);
+            ok.SchemaPaths.ShouldHaveSingleItem();
         }
         finally
         {
@@ -289,7 +290,7 @@ public sealed class NiemTests
         }
     }
 
-    [Fact]
+    [Test]
     public void NiemIepdReader_ZipRejectsTraversalAndBomb()
     {
         using var slipZip = new MemoryStream();
@@ -301,7 +302,7 @@ public sealed class NiemTests
         }
 
         slipZip.Position = 0;
-        Assert.ThrowsAny<Exception>(() => NiemIepdReader.ReadFromZip(slipZip));
+        Should.Throw<Exception>(() => NiemIepdReader.ReadFromZip(slipZip));
 
         using var bombZip = new MemoryStream();
         using (var rawBomb = new ZipArchive(bombZip, ZipArchiveMode.Create, leaveOpen: true))
@@ -312,19 +313,19 @@ public sealed class NiemTests
         }
 
         bombZip.Position = 0;
-        Assert.ThrowsAny<Exception>(() => NiemIepdReader.ReadFromZip(bombZip, new NiemIepdOptions { MaxCompressionRatio = 5.0 }));
+        Should.Throw<Exception>(() => NiemIepdReader.ReadFromZip(bombZip, new NiemIepdOptions { MaxCompressionRatio = 5.0 }));
     }
 
-    [Fact]
+    [Test]
     public void Niem_RefusesDtdAndXxe()
     {
         const string xxe = "<!DOCTYPE schema [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\">&e;</xs:schema>";
         NiemValidationResult res = NiemConformanceTargetValidator.ValidateSchema(xxe);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "NIEM-DTD-PROHIBITED", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.Code, "NIEM-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void NiemIepdPackage_CompileSchema_UsesSystemFallbackOnlyWhenUriNotMapped()
     {
         const string catalogXml = """
@@ -348,13 +349,13 @@ public sealed class NiemTests
 
         // NotMapped URI falls through to <system>
         XmlCompiledSchema sysSchema = pkg.CompileSchema("http://example.invalid/niem/sys-only.xsd");
-        Assert.NotNull(sysSchema);
+        sysSchema.ShouldNotBeNull();
 
         // MappedNotFound URI fails closed without falling through to <system>
-        Assert.Throws<FileNotFoundException>(() => pkg.CompileSchema("http://example.invalid/niem/broken.xsd"));
+        ShouldlyTestExtensions.ShouldThrowExact<FileNotFoundException>(() => pkg.CompileSchema("http://example.invalid/niem/broken.xsd"));
     }
 
-    [Fact]
+    [Test]
     public void NiemIepdReader_ReadFromDirectory_EnforcesExactMaxBytesBoundaryAndZeroByteAtCap()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "stx-niem-cap-" + Guid.NewGuid().ToString("N"));
@@ -370,16 +371,16 @@ public sealed class NiemTests
                 MaxSchemaBytes = schemaBytes.Length,
                 MaxTotalBytes = schemaBytes.Length,
             });
-            Assert.Single(exact.SchemaPaths);
-            Assert.Single(exact.SamplePaths);
+            exact.SchemaPaths.ShouldHaveSingleItem();
+            exact.SamplePaths.ShouldHaveSingleItem();
 
-            Assert.Throws<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(tempDir, new NiemIepdOptions
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(tempDir, new NiemIepdOptions
             {
                 MaxSchemaBytes = schemaBytes.Length - 1,
                 MaxTotalBytes = schemaBytes.Length,
             }));
 
-            Assert.Throws<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(tempDir, new NiemIepdOptions
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => NiemIepdReader.ReadFromDirectory(tempDir, new NiemIepdOptions
             {
                 MaxSchemaBytes = schemaBytes.Length,
                 MaxTotalBytes = schemaBytes.Length - 1,

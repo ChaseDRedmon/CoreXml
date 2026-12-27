@@ -1,6 +1,7 @@
 using System.Text;
-using CoreXml.Geospatial.Gpx;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Gpx.Tests;
 
@@ -8,67 +9,67 @@ public sealed class Med4MaxDocumentBytesTests
 {
     private const string MinimalGpx = "<gpx version=\"1.1\" creator=\"Med4\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"45\" lon=\"-122\"><name>A</name></wpt></gpx>";
 
-    [Fact]
+    [Test]
     public void Issue1319_GpxReader_EnforcesMaxDocumentBytesAcrossSpanMemoryStringAndStream()
     {
         byte[] exactBytes = Encoding.UTF8.GetBytes(MinimalGpx);
         var exactOpts = new GpxOptions { MaxDocumentBytes = exactBytes.Length };
 
         // Exact limit succeeds across all entry points.
-        Assert.NotNull(GpxReader.Read(exactBytes.AsSpan(), exactOpts));
-        Assert.NotNull(GpxReader.Read(MinimalGpx, exactOpts));
+        GpxReader.Read(exactBytes.AsSpan(), exactOpts).ShouldNotBeNull();
+        GpxReader.Read(MinimalGpx, exactOpts).ShouldNotBeNull();
         using (var memExact = new GpxReader(exactBytes.AsMemory(), exactOpts))
-            Assert.NotNull(memExact.ReadDocument());
+            memExact.ReadDocument().ShouldNotBeNull();
         using (var msExact = new MemoryStream(exactBytes, writable: false))
-            Assert.NotNull(GpxReader.Read(msExact, exactOpts));
+            GpxReader.Read(msExact, exactOpts).ShouldNotBeNull();
         using (var shortExact = new ChunkedTrackingStream(exactBytes, maxChunk: 1))
-            Assert.NotNull(GpxReader.Read(shortExact, exactOpts));
+            GpxReader.Read(shortExact, exactOpts).ShouldNotBeNull();
 
         // 1 byte over the limit fails closed with LimitExceeded across all entry points.
         var strictOpts = new GpxOptions { MaxDocumentBytes = exactBytes.Length - 1 };
 
-        Assert.Equal(GpxFailureKind.LimitExceeded, Assert.Throws<GpxException>(() => GpxReader.Read(exactBytes.AsSpan(), strictOpts)).FailureKind);
-        Assert.Equal(GpxFailureKind.LimitExceeded, Assert.Throws<GpxException>(() => GpxReader.Read(MinimalGpx, strictOpts)).FailureKind);
-        Assert.Equal(GpxFailureKind.LimitExceeded, Assert.Throws<GpxException>(() => new GpxReader(exactBytes.AsMemory(), strictOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(exactBytes.AsSpan(), strictOpts)).FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(MinimalGpx, strictOpts)).FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => new GpxReader(exactBytes.AsMemory(), strictOpts)).FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
 
         using (var msOver = new MemoryStream(exactBytes, writable: false))
-            Assert.Equal(GpxFailureKind.LimitExceeded, Assert.Throws<GpxException>(() => GpxReader.Read(msOver, strictOpts)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(msOver, strictOpts)).FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
 
         using var shortOver = new ChunkedTrackingStream(exactBytes, maxChunk: 1);
-        Assert.Equal(GpxFailureKind.LimitExceeded, Assert.Throws<GpxException>(() => GpxReader.Read(shortOver, strictOpts, leaveOpen: true)).FailureKind);
-        Assert.False(shortOver.Disposed);
-        Assert.Equal(strictOpts.MaxDocumentBytes + 1, shortOver.TotalBytesDelivered);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(shortOver, strictOpts, leaveOpen: true)).FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
+        shortOver.Disposed.ShouldBeFalse();
+        shortOver.TotalBytesDelivered.ShouldBe(strictOpts.MaxDocumentBytes + 1);
     }
 
-    [Fact]
+    [Test]
     public void Issue1319_GpxReader_StreamDisposalAndInfiniteStreamBoundedBudget()
     {
         var opts = new GpxOptions { MaxDocumentBytes = 160 };
         var infinite = new InfiniteFillerStream(Encoding.UTF8.GetBytes("<gpx version=\"1.1\" creator=\"Med4\" xmlns=\"http://www.topografix.com/GPX/1/1\"><metadata><desc>"));
 
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(infinite, opts, leaveOpen: false));
-        Assert.Equal(GpxFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.True(infinite.Disposed);
-        Assert.Equal(opts.MaxDocumentBytes + 1, infinite.TotalBytesDelivered);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(infinite, opts, leaveOpen: false));
+        ex.FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
+        infinite.Disposed.ShouldBeTrue();
+        infinite.TotalBytesDelivered.ShouldBe(opts.MaxDocumentBytes + 1);
     }
 
-    [Fact]
+    [Test]
     public void Issue1319_GpxReader_MultibyteUtf8String_EnforcesUtf8ByteBudget()
     {
         string xml = "<gpx version=\"1.1\" creator=\"Med4\" xmlns=\"http://www.topografix.com/GPX/1/1\"><metadata><name>αβγδεζηθικλμνξοπρστυφχψω</name></metadata></gpx>";
         int utf8Len = Encoding.UTF8.GetByteCount(xml);
-        Assert.True(xml.Length < utf8Len);
+        (xml.Length < utf8Len).ShouldBeTrue();
 
         var opts = new GpxOptions { MaxDocumentBytes = xml.Length };
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xml, opts));
-        Assert.Equal(GpxFailureKind.LimitExceeded, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xml, opts));
+        ex.FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
 
         // long.MaxValue MaxDocumentBytes must not overflow remaining calculations.
         using var msMax = new MemoryStream(Encoding.UTF8.GetBytes(MinimalGpx), writable: false);
-        Assert.NotNull(GpxReader.Read(msMax, new GpxOptions { MaxDocumentBytes = long.MaxValue }));
+        GpxReader.Read(msMax, new GpxOptions { MaxDocumentBytes = long.MaxValue }).ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Issue1319_GpxReader_MultiCdataElementText_IsCappedByTextBudget()
     {
         const int chunkChars = 1024 * 1024;
@@ -80,9 +81,9 @@ public sealed class Med4MaxDocumentBytesTests
         sb.Append("</desc></metadata></gpx>");
 
         byte[] utf8 = Encoding.UTF8.GetBytes(sb.ToString());
-        Assert.Equal(GpxFailureKind.LimitExceeded, Assert.Throws<GpxException>(() => GpxReader.Read(utf8.AsSpan())).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(utf8.AsSpan())).FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
         using var ms = new MemoryStream(utf8, writable: false);
-        Assert.Equal(GpxFailureKind.LimitExceeded, Assert.Throws<GpxException>(() => GpxReader.Read(ms)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(ms)).FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
     }
 
     private sealed class ChunkedTrackingStream(byte[] data, int maxChunk) : Stream

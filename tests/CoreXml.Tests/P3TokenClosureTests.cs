@@ -1,14 +1,10 @@
 using System.Buffers;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
-using CoreXml;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Xml;
-using Xunit;
 using W = CoreXml.Utf8XmlWriter;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -19,10 +15,8 @@ public sealed class P3TokenClosureTests
         new(sink, 8, 64, 16, quota, ns, lexical);
     private static Utf8XmlStreamWriter StreamWriter(Stream sink, int stage = 16384, bool ns = false,
         bool lexical = false, long quota = 65536) => new(sink, 8, 64, 16, quota, stage, ns, lexical);
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Utf8_values_match_string_escaping_and_native_values(bool ns)
     {
         const string attribute = "\r\n\t<&\"'>é😀\uFEFF";
@@ -36,8 +30,8 @@ public sealed class P3TokenClosureTests
         utf8.StartElement("r"); utf8.AttributeUtf8("a", Encoding.UTF8.GetBytes(attribute));
         utf8.TextUtf8(Encoding.UTF8.GetBytes(text)); utf8.TextUtf8("]]"u8); utf8.TextUtf8(">"u8);
         utf8.EndElement(); utf8.Complete();
-        Assert.Equal(expected.WrittenSpan.ToArray(), actual.WrittenSpan.ToArray());
-        Assert.Equal((long)actual.WrittenCount, utf8.BytesWritten);
+        actual.WrittenSpan.ToArray().ShouldBe(expected.WrittenSpan.ToArray());
+        utf8.BytesWritten.ShouldBe((long)actual.WrittenCount);
         using var output = new MemoryStream();
         var asynchronous = StreamWriter(output, ns: ns);
         await asynchronous.StartElementAsync("r");
@@ -45,19 +39,17 @@ public sealed class P3TokenClosureTests
         await asynchronous.TextUtf8Async(Encoding.UTF8.GetBytes(text));
         await asynchronous.TextUtf8Async("]]"u8.ToArray()); await asynchronous.TextUtf8Async(">"u8.ToArray());
         await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
-        Assert.Equal(expected.WrittenSpan.ToArray(), output.ToArray());
-        Assert.Equal(output.Length, asynchronous.BytesWritten);
-        Assert.Equal(output.Length, asynchronous.CompletedWriteBytes);
+        output.ToArray().ShouldBe(expected.WrittenSpan.ToArray());
+        asynchronous.BytesWritten.ShouldBe(output.Length);
+        asynchronous.CompletedWriteBytes.ShouldBe(output.Length);
         using var native = Native(output.ToArray());
-        Assert.Equal(XmlNodeType.Element, native.MoveToContent());
-        Assert.Equal(attribute, native.GetAttribute("a"));
-        Assert.Equal(text + "]]>", native.ReadElementContentAsString());
-        Assert.False(native.Read()); Assert.True(native.EOF);
+        native.MoveToContent().ShouldBe(XmlNodeType.Element);
+        native.GetAttribute("a").ShouldBe(attribute);
+        native.ReadElementContentAsString().ShouldBe(text + "]]>");
+        native.Read().ShouldBeFalse(); native.EOF.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Invalid_utf8_values_do_not_commit_a_pending_namespace_tag(bool attribute)
     {
         foreach (byte[] value in new[] { new byte[] { 0xC0 }, new byte[] { 0xE2, 0x82 }, new byte[] { 0 } })
@@ -65,16 +57,16 @@ public sealed class P3TokenClosureTests
             var sink = new ArrayBufferWriter<byte>();
             var writer = Writer(sink, ns: true);
             writer.StartElement("r");
-            Assert.ThrowsAny<ArgumentException>(() =>
+            Should.Throw<ArgumentException>(() =>
             {
                 if (attribute) writer.AttributeUtf8("a", value); else writer.TextUtf8(value);
             });
-            Assert.Equal(0L, writer.BytesWritten); Assert.Equal(0, sink.WrittenCount);
-            Assert.Throws<InvalidOperationException>(() => writer.EndElement());
+            writer.BytesWritten.ShouldBe(0L); sink.WrittenCount.ShouldBe(0);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.EndElement());
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Text_range_ignores_outside_surrogates_but_not_split_pairs()
     {
         const string value = "\uD800é😀<&\r\uDC00";
@@ -82,41 +74,39 @@ public sealed class P3TokenClosureTests
         var writer = Writer(sink);
         writer.StartElement("r"); writer.Text(value, 1, value.Length - 2); writer.EndElement(); writer.Complete();
         byte[] expected = "<r>é😀&lt;&amp;&#xD;</r>"u8.ToArray();
-        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expected);
         using var stream = new MemoryStream();
         var asyncWriter = StreamWriter(stream);
         await asyncWriter.StartElementAsync("r"); await asyncWriter.TextAsync(value, 1, value.Length - 2);
         await asyncWriter.EndElementAsync(); await asyncWriter.CompleteAsync();
-        Assert.Equal(expected, stream.ToArray());
+        stream.ToArray().ShouldBe(expected);
         foreach ((int index, int count) in new[] { (-1, 1), (0, -1), (int.MaxValue, 1), (1, int.MaxValue) })
         {
             var invalid = Writer(new ArrayBufferWriter<byte>()); invalid.StartElement("r");
-            Assert.Throws<ArgumentOutOfRangeException>(() => invalid.Text(value, index, count));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => invalid.Text(value, index, count));
         }
         foreach ((int index, int count) in new[] { (2, 1), (3, 1) })
         {
             var invalid = Writer(new ArrayBufferWriter<byte>()); invalid.StartElement("r");
-            Assert.Throws<ArgumentException>(() => invalid.Text(value, index, count));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => invalid.Text(value, index, count));
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(511)]
-    [InlineData(512)]
-    [InlineData(513)]
-    [InlineData(767)]
-    [InlineData(768)]
-    [InlineData(769)]
-    [InlineData(2047)]
-    [InlineData(2048)]
-    [InlineData(2049)]
-    [InlineData(3071)]
-    [InlineData(3072)]
-    [InlineData(3073)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(511)]
+    [TestCase(512)]
+    [TestCase(513)]
+    [TestCase(767)]
+    [TestCase(768)]
+    [TestCase(769)]
+    [TestCase(2047)]
+    [TestCase(2048)]
+    [TestCase(2049)]
+    [TestCase(3071)]
+    [TestCase(3072)]
+    [TestCase(3073)]
     public async Task Binary_values_have_standard_encoding_across_internal_chunks(int length)
     {
         byte[] source = Enumerable.Range(0, length + 2).Select(i => (byte)(i % 256)).ToArray();
@@ -129,118 +119,110 @@ public sealed class P3TokenClosureTests
             writer.StartElement("r");
             if (base64) writer.Base64Value(source.AsSpan(1, length)); else writer.BinHex(source.AsSpan(1, length));
             writer.EndElement(); writer.Complete();
-            Assert.Equal(expected, sink.WrittenSpan.ToArray());
-            Assert.Equal((long)expected.Length, writer.BytesWritten);
+            sink.WrittenSpan.ToArray().ShouldBe(expected);
+            writer.BytesWritten.ShouldBe((long)expected.Length);
             using var stream = new MemoryStream(); var asynchronous = StreamWriter(stream);
             await asynchronous.StartElementAsync("r");
             if (base64) await asynchronous.Base64ValueAsync(source.AsMemory(1, length));
             else await asynchronous.BinHexAsync(source.AsMemory(1, length));
             await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
-            Assert.Equal(expected, stream.ToArray());
-            Assert.Equal(stream.Length, asynchronous.CompletedWriteBytes);
+            stream.ToArray().ShouldBe(expected);
+            asynchronous.CompletedWriteBytes.ShouldBe(stream.Length);
             using var native = Native(expected); native.MoveToContent();
-            Assert.Equal(encoded, native.ReadElementContentAsString()); Assert.False(native.Read()); Assert.True(native.EOF);
+            native.ReadElementContentAsString().ShouldBe(encoded); native.Read().ShouldBeFalse(); native.EOF.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Core_base64_values_do_not_carry_between_calls_and_empty_values_seal_tags()
     {
         using var sink = new MemoryStream(); var writer = StreamWriter(sink);
         await writer.StartElementAsync("r");
         await writer.Base64ValueAsync(new byte[] { 1 }); await writer.Base64ValueAsync(new byte[] { 2, 3 });
         await writer.EndElementAsync(); await writer.CompleteAsync();
-        Assert.Equal("<r>AQ==AgM=</r>"u8.ToArray(), sink.ToArray());
+        sink.ToArray().ShouldBe("<r>AQ==AgM=</r>"u8.ToArray());
         foreach (bool base64 in new[] { false, true })
         {
             var buffer = new ArrayBufferWriter<byte>(); var empty = Writer(buffer); empty.StartElement("r");
             if (base64) empty.Base64Value([]); else empty.BinHex([]);
             empty.EndElement(); empty.Complete();
-            Assert.Equal("<r></r>"u8.ToArray(), buffer.WrittenSpan.ToArray());
+            buffer.WrittenSpan.ToArray().ShouldBe("<r></r>"u8.ToArray());
         }
     }
-
-    [Theory]
-    [InlineData(false, 3, 1)]
-    [InlineData(false, 4, 2)]
-    [InlineData(false, 5, 2)]
-    [InlineData(true, 3, 0)]
-    [InlineData(true, 4, 3)]
-    [InlineData(true, 7, 3)]
-    [InlineData(true, 8, 6)]
+    [TestCase(false,3,1)]
+    [TestCase(false,4,2)]
+    [TestCase(false,5,2)]
+    [TestCase(true,3,0)]
+    [TestCase(true,4,3)]
+    [TestCase(true,7,3)]
+    [TestCase(true,8,6)]
     public async Task Binary_stage_capacity_checks_raw_length_before_borrowing_memory(bool base64, int capacity, int fits)
     {
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, capacity);
         await writer.StartElementAsync("r"); await writer.TextAsync(""); // Exclude pending markup from the value stage.
         byte[] value = Enumerable.Range(0, fits).Select(i => (byte)i).ToArray();
         if (base64) await writer.Base64ValueAsync(value); else await writer.BinHexAsync(value);
-        Assert.Equal(3 + (base64 ? 4 * ((fits + 2) / 3) : 2 * fits), stream.Length);
-        Assert.Equal(stream.Length, writer.BytesWritten); Assert.Equal(stream.Length, writer.CompletedWriteBytes);
+        stream.Length.ShouldBe(3 + (base64 ? 4 * ((fits + 2) / 3) : 2 * fits));
+        writer.BytesWritten.ShouldBe(stream.Length); writer.CompletedWriteBytes.ShouldBe(stream.Length);
         using var refusedStream = new MemoryStream(); var refused = StreamWriter(refusedStream, capacity);
         using var memory = new UnreadableMemory(fits + 1);
         // No element is open: the raw staging preflight must still win before GetSpan or model state.
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () =>
         {
             if (base64) await refused.Base64ValueAsync(memory.Borrowed); else await refused.BinHexAsync(memory.Borrowed);
         });
-        Assert.Contains("staging budget", error.Message);
-        Assert.Equal(0, memory.Reads); Assert.Equal(0L, refused.BytesWritten);
-        Assert.Equal(0L, refused.CompletedWriteBytes); Assert.Empty(refusedStream.ToArray());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => refused.StartElementAsync("r").AsTask());
+        error.Message.ShouldContain("staging budget",Shouldly.Case.Sensitive);
+        memory.Reads.ShouldBe(0); refused.BytesWritten.ShouldBe(0L);
+        refused.CompletedWriteBytes.ShouldBe(0L); refusedStream.ToArray().ShouldBeEmpty();
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => refused.StartElementAsync("r").AsTask());
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Utf8_stage_preflight_does_not_touch_oversized_memory(bool attribute)
     {
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, 4);
         using var memory = new UnreadableMemory(5);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () =>
         {
             if (attribute) await writer.AttributeUtf8Async("a", memory.Borrowed);
             else await writer.TextUtf8Async(memory.Borrowed);
         });
-        Assert.Contains("staging budget", error.Message); Assert.Equal(0, memory.Reads);
-        Assert.Equal(0L, writer.BytesWritten); Assert.Equal(0L, writer.CompletedWriteBytes); Assert.Empty(stream.ToArray());
+        error.Message.ShouldContain("staging budget",Shouldly.Case.Sensitive); memory.Reads.ShouldBe(0);
+        writer.BytesWritten.ShouldBe(0L); writer.CompletedWriteBytes.ShouldBe(0L); stream.ToArray().ShouldBeEmpty();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Exact_raw_utf8_length_does_not_bypass_escaping_or_markup_budget(bool attribute)
     {
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, 4);
         await writer.StartElementAsync("r");
         byte[] before = stream.ToArray(); long completed = writer.CompletedWriteBytes;
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () =>
         {
             if (attribute) await writer.AttributeUtf8Async("a", "&&&&"u8.ToArray());
             else await writer.TextUtf8Async("&&&&"u8.ToArray());
         });
-        Assert.Equal(before, stream.ToArray()); Assert.Equal(completed, writer.CompletedWriteBytes);
-        Assert.True(writer.BytesWritten >= completed); // Private staging may have a partial model prefix.
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask());
+        stream.ToArray().ShouldBe(before); writer.CompletedWriteBytes.ShouldBe(completed);
+        (writer.BytesWritten >= completed).ShouldBeTrue(); // Private staging may have a partial model prefix.
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask());
     }
 
-    [Fact]
+    [Test]
     public async Task Exact_ascii_stage_succeeds_but_pending_markup_still_counts_for_binary()
     {
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, 4);
         await writer.StartElementAsync("r"); await writer.TextAsync("");
         await writer.TextUtf8Async("abcd"u8.ToArray()); await writer.EndElementAsync(); await writer.CompleteAsync();
-        Assert.Equal("<r>abcd</r>"u8.ToArray(), stream.ToArray());
-        Assert.Equal(stream.Length, writer.BytesWritten); Assert.Equal(stream.Length, writer.CompletedWriteBytes);
+        stream.ToArray().ShouldBe("<r>abcd</r>"u8.ToArray());
+        writer.BytesWritten.ShouldBe(stream.Length); writer.CompletedWriteBytes.ShouldBe(stream.Length);
         using var pending = new MemoryStream(); var binary = StreamWriter(pending, 4);
         await binary.StartElementAsync("r");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => binary.Base64ValueAsync(new byte[] { 1, 2, 3 }).AsTask());
-        Assert.Equal("<r"u8.ToArray(), pending.ToArray());
-        Assert.Equal(2L, binary.CompletedWriteBytes); Assert.Equal(3L, binary.BytesWritten);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => binary.Base64ValueAsync(new byte[] { 1, 2, 3 }).AsTask());
+        pending.ToArray().ShouldBe("<r"u8.ToArray());
+        binary.CompletedWriteBytes.ShouldBe(2L); binary.BytesWritten.ShouldBe(3L);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Completed_writes_exclude_pending_bytes_but_include_success_before_cancellation(bool cancelAfterWrite)
     {
         using var cancellation = new CancellationTokenSource();
@@ -250,11 +232,11 @@ public sealed class P3TokenClosureTests
         try
         {
             await stream.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.False(operation.IsCompleted); Assert.Equal(0L, writer.CompletedWriteBytes);
+            operation.IsCompleted.ShouldBeFalse(); writer.CompletedWriteBytes.ShouldBe(0L);
             using var canceled = new CancellationTokenSource(); canceled.Cancel();
             using var memory = new UnreadableMemory(9);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.TextUtf8Async(memory.Borrowed, canceled.Token).AsTask());
-            Assert.Equal(0, memory.Reads); // Busy wins over pre-cancel and raw-length preflight.
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.TextUtf8Async(memory.Borrowed, canceled.Token).AsTask());
+            memory.Reads.ShouldBe(0); // Busy wins over pre-cancel and raw-length preflight.
         }
         finally
         {
@@ -264,59 +246,55 @@ public sealed class P3TokenClosureTests
         }
         if (cancelAfterWrite)
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation.WaitAsync(TimeSpan.FromSeconds(10)));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask());
-            Assert.Equal("<r"u8.ToArray(), stream.ToArray());
-            Assert.Equal(2L, writer.BytesWritten); Assert.Equal(2L, writer.CompletedWriteBytes);
+            await Should.ThrowAsync<OperationCanceledException>(() => operation.WaitAsync(TimeSpan.FromSeconds(10)));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask());
+            stream.ToArray().ShouldBe("<r"u8.ToArray());
+            writer.BytesWritten.ShouldBe(2L); writer.CompletedWriteBytes.ShouldBe(2L);
         }
         else
         {
             await operation.WaitAsync(TimeSpan.FromSeconds(10));
             await writer.EndElementAsync(); await writer.CompleteAsync();
-            Assert.Equal("<r/>"u8.ToArray(), stream.ToArray());
-            Assert.Equal(4L, writer.BytesWritten); Assert.Equal(4L, writer.CompletedWriteBytes);
+            stream.ToArray().ShouldBe("<r/>"u8.ToArray());
+            writer.BytesWritten.ShouldBe(4L); writer.CompletedWriteBytes.ShouldBe(4L);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Precancelled_utf8_operation_does_not_borrow_memory_or_emit_bytes()
     {
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, 4);
         using var memory = new UnreadableMemory(5);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.TextUtf8Async(memory.Borrowed, cancellation.Token).AsTask());
-        Assert.Equal(0, memory.Reads); Assert.Equal(0L, writer.BytesWritten); Assert.Equal(0L, writer.CompletedWriteBytes);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask());
-        Assert.Empty(stream.ToArray());
+        await Should.ThrowAsync<OperationCanceledException>(() => writer.TextUtf8Async(memory.Borrowed, cancellation.Token).AsTask());
+        memory.Reads.ShouldBe(0); writer.BytesWritten.ShouldBe(0L); writer.CompletedWriteBytes.ShouldBe(0L);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask());
+        stream.ToArray().ShouldBeEmpty();
     }
-
-    [Theory]
-    [InlineData(7, 7, true)]
-    [InlineData(6, 7, false)]
-    [InlineData(7, 6, false)]
+    [TestCase(7,7,true)]
+    [TestCase(6,7,false)]
+    [TestCase(7,6,false)]
     public async Task Namespace_full_end_reserves_whole_wire_before_transport(int stage, int quota, bool fits)
     {
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, stage, ns: true, quota: quota);
         await writer.StartElementAsync("r");
-        Assert.Empty(stream.ToArray()); Assert.Equal(0L, writer.CompletedWriteBytes);
+        stream.ToArray().ShouldBeEmpty(); writer.CompletedWriteBytes.ShouldBe(0L);
         if (fits)
         {
             await writer.FullEndElementAsync(); await writer.CompleteAsync();
-            Assert.Equal("<r></r>"u8.ToArray(), stream.ToArray());
-            Assert.Equal(7L, writer.BytesWritten); Assert.Equal(7L, writer.CompletedWriteBytes);
+            stream.ToArray().ShouldBe("<r></r>"u8.ToArray());
+            writer.BytesWritten.ShouldBe(7L); writer.CompletedWriteBytes.ShouldBe(7L);
         }
         else
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(() => writer.FullEndElementAsync().AsTask());
-            Assert.Empty(stream.ToArray()); Assert.Equal(0L, writer.BytesWritten); Assert.Equal(0L, writer.CompletedWriteBytes);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => writer.FullEndElementAsync().AsTask());
+            stream.ToArray().ShouldBeEmpty(); writer.BytesWritten.ShouldBe(0L); writer.CompletedWriteBytes.ShouldBe(0L);
         }
     }
-
-    [Theory]
-    [InlineData("1.0")]
-    [InlineData("1.00")]
-    [InlineData("1.7")]
-    [InlineData("1.1")]
+    [TestCase("1.0")]
+    [TestCase("1.00")]
+    [TestCase("1.7")]
+    [TestCase("1.1")]
     public async Task Preamble_version_and_document_whitespace_have_exact_wire_and_admitted_counts(string version)
     {
         string declaration = "<?xml version=\"" + version + "\" encoding=\"UTF-8\" standalone=\"no\"?>";
@@ -324,12 +302,12 @@ public sealed class P3TokenClosureTests
         var sink = new ArrayBufferWriter<byte>(); var sync = Writer(sink, lexical: true);
         sync.Utf8Preamble(); sync.Xml10Declaration(version, true, false); sync.DocumentWhitespace("\r\n");
         sync.StartElement("r"); sync.FullEndElement(); sync.DocumentWhitespace("\t"); sync.Complete();
-        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expected);
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, lexical: true);
         await writer.Utf8PreambleAsync(); await writer.Xml10DeclarationAsync(version, true, false);
         await writer.DocumentWhitespaceAsync("\r\n"); await writer.StartElementAsync("r");
         await writer.FullEndElementAsync(); await writer.DocumentWhitespaceAsync("\t"); await writer.CompleteAsync();
-        Assert.Equal(expected, stream.ToArray()); Assert.Equal(stream.Length, writer.CompletedWriteBytes);
+        stream.ToArray().ShouldBe(expected); writer.CompletedWriteBytes.ShouldBe(stream.Length);
         var reader = new Utf8XmlReader(expected, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }));
         var kinds = new List<XmlTokenType>();
         var wsValues = new List<string>();
@@ -339,33 +317,31 @@ public sealed class P3TokenClosureTests
             if (reader.TokenType == XmlTokenType.Whitespace)
                 wsValues.Add(reader.GetString());
         }
-        Assert.Equal(expected.Length, reader.BytesConsumed);
-        Assert.Equal(new[] { XmlTokenType.XmlDeclaration, XmlTokenType.Whitespace, XmlTokenType.StartElement,
-            XmlTokenType.EndElement, XmlTokenType.Whitespace }, kinds);
-        Assert.Equal(new[] { "\n", "\t" }, wsValues, StringComparer.Ordinal);
+        reader.BytesConsumed.ShouldBe(expected.Length);
+        kinds.ShouldBe(new[] { XmlTokenType.XmlDeclaration, XmlTokenType.Whitespace, XmlTokenType.StartElement,
+            XmlTokenType.EndElement, XmlTokenType.Whitespace });
+        NUnit.Framework.Assert.That(wsValues, Is.EqualTo(new[] { "\n", "\t" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
-
-    [Theory]
-    [InlineData(2, false)]
-    [InlineData(3, true)]
+    [TestCase(2,false)]
+    [TestCase(3,true)]
     public async Task Preamble_stage_boundary_and_repeated_operation_are_terminal(int stage, bool fits)
     {
         using var stream = new MemoryStream(); var writer = StreamWriter(stream, stage, lexical: true);
         if (!fits)
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.Utf8PreambleAsync().AsTask());
-            Assert.Empty(stream.ToArray()); Assert.Equal(0L, writer.CompletedWriteBytes);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.Utf8PreambleAsync().AsTask());
+            stream.ToArray().ShouldBeEmpty(); writer.CompletedWriteBytes.ShouldBe(0L);
         }
         else
         {
-            await writer.Utf8PreambleAsync(); Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, stream.ToArray());
-            Assert.Equal(3L, writer.BytesWritten); Assert.Equal(3L, writer.CompletedWriteBytes);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.Utf8PreambleAsync().AsTask());
-            Assert.Equal(3L, stream.Length);
+            await writer.Utf8PreambleAsync(); stream.ToArray().ShouldBe(new byte[] { 0xEF, 0xBB, 0xBF });
+            writer.BytesWritten.ShouldBe(3L); writer.CompletedWriteBytes.ShouldBe(3L);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.Utf8PreambleAsync().AsTask());
+            stream.Length.ShouldBe(3L);
         }
     }
 
-    [Fact]
+    [Test]
     public void Supplementary_names_and_nested_prefix_rebinding_restore_parent_identity()
     {
         var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, ns: true);
@@ -373,31 +349,29 @@ public sealed class P3TokenClosureTests
         writer.StartElement("p:c"); writer.Attribute("xmlns:p", "v"); writer.FullEndElement();
         writer.StartElement("p:d"); writer.EndElement(); writer.FullEndElement(); writer.Complete();
         byte[] expected = "<p:\U00010000 xmlns:p=\"u\"><p:c xmlns:p=\"v\"></p:c><p:d/></p:\U00010000>"u8.ToArray();
-        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expected);
         var tokens = PullTokenTestHelper.ReadAll(expected);
         var elements = tokens.Where(t => t.Kind is PullTokenKind.StartElement or PullTokenKind.EndElement).ToArray();
-        Assert.Equal(new[] { "p:\U00010000", "p:c", "p:c", "p:d", "p:d", "p:\U00010000" }, elements.Select(t => t.Name), StringComparer.Ordinal);
-        Assert.Equal(new[] { "u", "v", "v", "u", "u", "u" }, elements.Select(t => t.NamespaceUri), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(elements.Select(t => t.Name), Is.EqualTo(new[] { "p:\U00010000", "p:c", "p:c", "p:d", "p:d", "p:\U00010000" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(elements.Select(t => t.NamespaceUri), Is.EqualTo(new[] { "u", "v", "v", "u", "u", "u" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
-    [Fact]
+    [Test]
     public void Predefined_references_and_split_cdata_preserve_native_text_without_raw_markup()
     {
         var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, lexical: true);
         writer.StartElement("r");
         foreach (string name in new[] { "lt", "gt", "amp", "apos", "quot" }) writer.PredefinedEntityReference(name);
         writer.CDataSections("x]]>y]]>z"); writer.EndElement(); writer.Complete();
-        Assert.Equal("<r>&lt;&gt;&amp;&apos;&quot;<![CDATA[x]]]]><![CDATA[>y]]]]><![CDATA[>z]]></r>"u8.ToArray(), sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe("<r>&lt;&gt;&amp;&apos;&quot;<![CDATA[x]]]]><![CDATA[>y]]]]><![CDATA[>z]]></r>"u8.ToArray());
         using var native = Native(sink.WrittenSpan.ToArray()); native.MoveToContent();
-        Assert.Equal("<>&'\"x]]>y]]>z", native.ReadElementContentAsString()); Assert.False(native.Read());
+        native.ReadElementContentAsString().ShouldBe("<>&'\"x]]>y]]>z"); native.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("lt", "&lt;", "<")]
-    [InlineData("gt", "&gt;", ">")]
-    [InlineData("amp", "&amp;", "&")]
-    [InlineData("apos", "&apos;", "'")]
-    [InlineData("quot", "&quot;", "\"")]
+    [TestCase("lt","&lt;","<")]
+    [TestCase("gt","&gt;",">")]
+    [TestCase("amp","&amp;","&")]
+    [TestCase("apos","&apos;","'")]
+    [TestCase("quot","&quot;","\"")]
     public async Task Each_predefined_reference_has_literal_wire_and_native_typed_readback(string name, string wire, string value)
     {
         byte[] expected = Encoding.UTF8.GetBytes("<r>" + wire + "</r>");
@@ -405,41 +379,39 @@ public sealed class P3TokenClosureTests
         {
             var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, ns, lexical: true);
             writer.StartElement("r"); writer.PredefinedEntityReference(name); writer.EndElement(); writer.Complete();
-            Assert.Equal(expected, sink.WrittenSpan.ToArray());
+            sink.WrittenSpan.ToArray().ShouldBe(expected);
             using var stream = new MemoryStream(); var asynchronous = StreamWriter(stream, ns: ns, lexical: true);
             await asynchronous.StartElementAsync("r"); await asynchronous.PredefinedEntityReferenceAsync(name);
             await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
-            Assert.Equal(expected, stream.ToArray()); Assert.Equal(stream.Length, asynchronous.CompletedWriteBytes);
+            stream.ToArray().ShouldBe(expected); asynchronous.CompletedWriteBytes.ShouldBe(stream.Length);
             using var native = Native(stream.ToArray()); native.MoveToContent();
-            Assert.Equal(value, Assert.IsType<string>(native.ReadElementContentAs(typeof(string), null!)));
-            Assert.True(native.EOF);
+            native.ReadElementContentAs(typeof(string), null!).ShouldBeOfType<string>().ShouldBe(value);
+            native.EOF.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("", "<![CDATA[]]>")]
-    [InlineData("a<&é", "<![CDATA[a<&é]]>")]
-    [InlineData("a]]>b]]>c", "<![CDATA[a]]]]><![CDATA[>b]]]]><![CDATA[>c]]>")]
+    [TestCase("","<![CDATA[]]>")]
+    [TestCase("a<&é","<![CDATA[a<&é]]>")]
+    [TestCase("a]]>b]]>c","<![CDATA[a]]]]><![CDATA[>b]]]]><![CDATA[>c]]>")]
     public async Task Split_cdata_retains_lexical_sections_and_concatenated_content(string value, string wire)
     {
         byte[] expected = Encoding.UTF8.GetBytes("<r>" + wire + "</r>");
         var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, lexical: true);
         writer.StartElement("r"); writer.CDataSections(value); writer.EndElement(); writer.Complete();
-        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expected);
         using var stream = new MemoryStream(); var asynchronous = StreamWriter(stream, lexical: true);
         await asynchronous.StartElementAsync("r"); await asynchronous.CDataSectionsAsync(value);
         await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
-        Assert.Equal(expected, stream.ToArray());
+        stream.ToArray().ShouldBe(expected);
         var tokens = PullTokenTestHelper.ReadAll(expected, resolveNamespaces: false);
-        Assert.Equal(PullTokenKind.StartElement, tokens[0].Kind); Assert.Equal(PullTokenKind.EndElement, tokens[^1].Kind);
-        Assert.All(tokens[1..^1], token => Assert.Equal(PullTokenKind.CData, token.Kind));
+        tokens[0].Kind.ShouldBe(PullTokenKind.StartElement); tokens[^1].Kind.ShouldBe(PullTokenKind.EndElement);
+        tokens[1..^1].ShouldAllMatch(token => token.Kind.ShouldBe(PullTokenKind.CData));
         string[] sections = string.Equals(value, "a]]>b]]>c", StringComparison.Ordinal) ? new[] { "a]]", ">b]]", ">c" } : new[] { value };
-        Assert.Equal(sections, tokens[1..^1].Select(token => token.Value), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(tokens[1..^1].Select(token => token.Value), Is.EqualTo(sections).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         using var native = Native(expected); native.MoveToContent();
-        Assert.Equal(value, native.ReadElementContentAsString()); Assert.True(native.EOF);
+        native.ReadElementContentAsString().ShouldBe(value); native.EOF.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Document_xml_s_is_literal_on_wire_and_normalized_only_when_preserved()
     {
         const string prolog = " \t\r\n\r", epilog = "\r\n\t ";
@@ -447,23 +419,23 @@ public sealed class P3TokenClosureTests
         var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, lexical: true);
         writer.DocumentWhitespace(prolog); writer.StartElement("r"); writer.EndElement();
         writer.DocumentWhitespace(epilog); writer.Complete();
-        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expected);
         using var output = new MemoryStream(); var asynchronous = StreamWriter(output, lexical: true);
         await asynchronous.DocumentWhitespaceAsync(prolog); await asynchronous.StartElementAsync("r");
         await asynchronous.EndElementAsync(); await asynchronous.DocumentWhitespaceAsync(epilog); await asynchronous.CompleteAsync();
-        Assert.Equal(expected, output.ToArray());
+        output.ToArray().ShouldBe(expected);
 
         var rKeep = new Utf8XmlReader(expected, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = false }));
         var kept = new List<(XmlTokenType Kind, string Value)>();
         while (rKeep.Read()) kept.Add((rKeep.TokenType, rKeep.TokenType == XmlTokenType.Whitespace ? rKeep.GetString() : ""));
-        Assert.Equal(new[] { XmlTokenType.Whitespace, XmlTokenType.StartElement, XmlTokenType.EndElement, XmlTokenType.Whitespace }, kept.Select(t => t.Kind));
-        Assert.Equal(" \t\n\n", kept[0].Value); Assert.Equal("\n\t ", kept[^1].Value);
-        Assert.Equal(expected.Length, rKeep.BytesConsumed);
+        kept.Select(t => t.Kind).ShouldBe(new[] { XmlTokenType.Whitespace, XmlTokenType.StartElement, XmlTokenType.EndElement, XmlTokenType.Whitespace });
+        kept[0].Value.ShouldBe(" \t\n\n"); kept[^1].Value.ShouldBe("\n\t ");
+        rKeep.BytesConsumed.ShouldBe(expected.Length);
 
         var rSkip = new Utf8XmlReader(expected, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = true }));
         var skipped = new List<XmlTokenType>();
         while (rSkip.Read()) skipped.Add(rSkip.TokenType);
-        Assert.Equal(new[] { XmlTokenType.StartElement, XmlTokenType.EndElement }, skipped);
+        skipped.ShouldBe(new[] { XmlTokenType.StartElement, XmlTokenType.EndElement });
     }
 
     private static XmlReader Native(byte[] bytes) => XmlReader.Create(new MemoryStream(bytes, writable: false),

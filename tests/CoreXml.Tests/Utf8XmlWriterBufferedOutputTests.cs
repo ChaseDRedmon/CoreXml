@@ -1,8 +1,9 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -117,7 +118,7 @@ public sealed class Utf8XmlWriterBufferedOutputTests
         w.Complete();
     }
 
-    [Fact]
+    [Test]
     public void Buffered_and_immediate_modes_produce_identical_bytes_across_all_apis()
     {
         var immediateSink = new ArrayBufferWriter<byte>();
@@ -131,14 +132,14 @@ public sealed class Utf8XmlWriterBufferedOutputTests
         using (var w = new Utf8XmlWriter(bufferedSink, optsBuf))
         {
             WriteFullDocument(w);
-            Assert.Equal(0, w.BytesPending);
-            Assert.Equal(bufferedSink.WrittenCount, w.BytesWritten);
+            w.BytesPending.ShouldBe(0);
+            w.BytesWritten.ShouldBe(bufferedSink.WrittenCount);
         }
 
-        Assert.Equal(immediateSink.WrittenSpan.ToArray(), bufferedSink.WrittenSpan.ToArray());
+        bufferedSink.WrittenSpan.ToArray().ShouldBe(immediateSink.WrittenSpan.ToArray());
     }
 
-    [Fact]
+    [Test]
     public void Buffered_mode_matches_immediate_in_namespace_fragment_xml11_and_fourth_edition()
     {
         var immNs = new ArrayBufferWriter<byte>();
@@ -147,7 +148,7 @@ public sealed class Utf8XmlWriterBufferedOutputTests
             WriteNamespaceDocument(w);
         using (var w = new Utf8XmlWriter(bufNs, new XmlWriterOptions { NamespaceMode = true, LexicalMode = true, BufferedOutput = true }))
             WriteNamespaceDocument(w);
-        Assert.Equal(immNs.WrittenSpan.ToArray(), bufNs.WrittenSpan.ToArray());
+        bufNs.WrittenSpan.ToArray().ShouldBe(immNs.WrittenSpan.ToArray());
 
         var immFrag = new ArrayBufferWriter<byte>();
         var bufFrag = new ArrayBufferWriter<byte>();
@@ -161,7 +162,7 @@ public sealed class Utf8XmlWriterBufferedOutputTests
             WriteFrag(w);
         using (var w = new Utf8XmlWriter(bufFrag, new XmlWriterOptions { FragmentMode = true, BufferedOutput = true }))
             WriteFrag(w);
-        Assert.Equal(immFrag.WrittenSpan.ToArray(), bufFrag.WrittenSpan.ToArray());
+        bufFrag.WrittenSpan.ToArray().ShouldBe(immFrag.WrittenSpan.ToArray());
 
         var imm11 = new ArrayBufferWriter<byte>();
         var buf11 = new ArrayBufferWriter<byte>();
@@ -175,7 +176,7 @@ public sealed class Utf8XmlWriterBufferedOutputTests
             Write11(w);
         using (var w = new Utf8XmlWriter(buf11, new XmlWriterOptions { LexicalMode = true, XmlVersion = XmlVersion.Xml11, BufferedOutput = true }))
             Write11(w);
-        Assert.Equal(imm11.WrittenSpan.ToArray(), buf11.WrittenSpan.ToArray());
+        buf11.WrittenSpan.ToArray().ShouldBe(imm11.WrittenSpan.ToArray());
 
         var imm4e = new ArrayBufferWriter<byte>();
         var buf4e = new ArrayBufferWriter<byte>();
@@ -189,21 +190,21 @@ public sealed class Utf8XmlWriterBufferedOutputTests
             Write4e(w);
         using (var w = new Utf8XmlWriter(buf4e, new XmlWriterOptions { LexicalMode = true, XmlEdition = Xml10Edition.Fourth, BufferedOutput = true }))
             Write4e(w);
-        Assert.Equal(imm4e.WrittenSpan.ToArray(), buf4e.WrittenSpan.ToArray());
+        buf4e.WrittenSpan.ToArray().ShouldBe(imm4e.WrittenSpan.ToArray());
     }
 
-    [Fact]
+    [Test]
     public void Immediate_mode_retains_zero_flush_visibility_and_buffered_mode_defers_until_flush_or_complete()
     {
         var immSink = new TrackingBufferWriter(256);
         using (var w = new Utf8XmlWriter(immSink, new XmlWriterOptions { BufferedOutput = false }))
         {
             w.StartElement("root");
-            Assert.True(immSink.WrittenBytes > 0);
-            Assert.Equal(0, w.BytesPending);
+            (immSink.WrittenBytes > 0).ShouldBeTrue();
+            w.BytesPending.ShouldBe(0);
             w.Flush(); // no-op
             w.Text("hi");
-            Assert.True(immSink.WrittenBytes > 5);
+            (immSink.WrittenBytes > 5).ShouldBeTrue();
             w.EndElement();
             w.Complete();
             w.Flush(); // no-op after Complete
@@ -213,36 +214,36 @@ public sealed class Utf8XmlWriterBufferedOutputTests
         using (var w = new Utf8XmlWriter(bufSink, new XmlWriterOptions { BufferedOutput = true }))
         {
             w.StartElement("root");
-            Assert.Equal(0, bufSink.WrittenBytes);
-            Assert.Equal(0, bufSink.AdvanceCalls);
-            Assert.Equal(5, w.BytesPending);
-            Assert.Equal(5, w.BytesWritten);
+            bufSink.WrittenBytes.ShouldBe(0);
+            bufSink.AdvanceCalls.ShouldBe(0);
+            w.BytesPending.ShouldBe(5);
+            w.BytesWritten.ShouldBe(5);
 
             w.Text("hello");
-            Assert.Equal(0, bufSink.WrittenBytes);
-            Assert.Equal(11, w.BytesPending); // "<root>hello"
+            bufSink.WrittenBytes.ShouldBe(0);
+            w.BytesPending.ShouldBe(11); // "<root>hello"
 
             w.Flush();
-            Assert.Equal(11, bufSink.WrittenBytes);
-            Assert.Equal(1, bufSink.AdvanceCalls);
-            Assert.Equal(0, w.BytesPending);
+            bufSink.WrittenBytes.ShouldBe(11);
+            bufSink.AdvanceCalls.ShouldBe(1);
+            w.BytesPending.ShouldBe(0);
 
             w.EndElement();
-            Assert.Equal(11, bufSink.WrittenBytes);
-            Assert.Equal(7, w.BytesPending); // "</root>"
+            bufSink.WrittenBytes.ShouldBe(11);
+            w.BytesPending.ShouldBe(7); // "</root>"
 
             w.Complete();
-            Assert.Equal(18, bufSink.WrittenBytes);
-            Assert.Equal(2, bufSink.AdvanceCalls);
-            Assert.Equal(0, w.BytesPending);
+            bufSink.WrittenBytes.ShouldBe(18);
+            bufSink.AdvanceCalls.ShouldBe(2);
+            w.BytesPending.ShouldBe(0);
             w.Flush(); // no-op after Complete
-            Assert.Equal(2, bufSink.AdvanceCalls);
+            bufSink.AdvanceCalls.ShouldBe(2);
         }
 
-        Assert.Equal("<root>hello</root>", Encoding.UTF8.GetString(bufSink.ToArray()));
+        Encoding.UTF8.GetString(bufSink.ToArray()).ShouldBe("<root>hello</root>");
     }
 
-    [Fact]
+    [Test]
     public void Small_chunks_and_non_array_memory_manager_produce_exact_output()
     {
         var expectedSink = new ArrayBufferWriter<byte>();
@@ -254,17 +255,17 @@ public sealed class Utf8XmlWriterBufferedOutputTests
         var smallSink = new TrackingBufferWriter(17);
         using (var w = new Utf8XmlWriter(smallSink, new XmlWriterOptions { LexicalMode = true, BufferedOutput = true }))
             WriteFullDocument(w);
-        Assert.Equal(expected, smallSink.ToArray());
-        Assert.True(smallSink.GetMemoryCalls > 10);
+        smallSink.ToArray().ShouldBe(expected);
+        (smallSink.GetMemoryCalls > 10).ShouldBeTrue();
 
         // Non-array MemoryManager exercises the _chunkArray == null fallback path.
         using var nonArraySink = new NonArrayBufferWriter(32);
         using (var w = new Utf8XmlWriter(nonArraySink, new XmlWriterOptions { LexicalMode = true, BufferedOutput = true }))
             WriteFullDocument(w);
-        Assert.Equal(expected, nonArraySink.ToArray());
+        nonArraySink.ToArray().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task PipeWriter_works_with_buffered_output_and_incremental_flush()
     {
         var pipe = new Pipe();
@@ -289,11 +290,11 @@ public sealed class Utf8XmlWriterBufferedOutputTests
         pipe.Reader.AdvanceTo(read.Buffer.End);
         await pipe.Reader.CompleteAsync();
 
-        Assert.StartsWith("<root><item>0</item>", xml, StringComparison.Ordinal);
-        Assert.EndsWith("<item>49</item></root>", xml, StringComparison.Ordinal);
+        xml.ShouldStartWith("<root><item>0</item>",Shouldly.Case.Sensitive);
+        xml.ShouldEndWith("<item>49</item></root>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Reset_and_Dispose_discard_uncommitted_bytes_without_advancing_sink()
     {
         var sink1 = new TrackingBufferWriter(256);
@@ -301,43 +302,43 @@ public sealed class Utf8XmlWriterBufferedOutputTests
         using var w = new Utf8XmlWriter(sink1, new XmlWriterOptions { BufferedOutput = true });
 
         w.StartElement("abandoned");
-        Assert.True(w.BytesPending > 0);
-        Assert.Equal(0, sink1.WrittenBytes);
+        (w.BytesPending > 0).ShouldBeTrue();
+        sink1.WrittenBytes.ShouldBe(0);
 
         // Reset with same sink discards pending bytes without advancing.
         w.Reset();
-        Assert.Equal(0, w.BytesPending);
-        Assert.Equal(0, sink1.WrittenBytes);
-        Assert.Equal(0, sink1.AdvanceCalls);
+        w.BytesPending.ShouldBe(0);
+        sink1.WrittenBytes.ShouldBe(0);
+        sink1.AdvanceCalls.ShouldBe(0);
 
         // Switch to immediate mode via Reset(sink2, options).
         w.Reset(sink2, new XmlWriterOptions { BufferedOutput = false });
         w.StartElement("ok");
-        Assert.True(sink2.WrittenBytes > 0);
+        (sink2.WrittenBytes > 0).ShouldBeTrue();
         w.EndElement();
         w.Complete();
 
         // Dispose with pending buffered bytes must NOT advance sink.
         w.Reset(sink1, new XmlWriterOptions { BufferedOutput = true });
         w.StartElement("never-flushed");
-        Assert.True(w.BytesPending > 0);
+        (w.BytesPending > 0).ShouldBeTrue();
         w.Dispose();
-        Assert.Equal(0, sink1.WrittenBytes);
-        Assert.Equal(0, sink1.AdvanceCalls);
-        Assert.Throws<ObjectDisposedException>(() => w.Flush());
+        sink1.WrittenBytes.ShouldBe(0);
+        sink1.AdvanceCalls.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => w.Flush());
     }
 
-    [Fact]
+    [Test]
     public void Reentrancy_sink_failures_and_quota_enforcement_fail_closed()
     {
         // Reentrancy inside GetMemory, Advance on Flush, AND Advance+GetMemory during RefillBufferedChunk
         var reenterSink = new ReentrantBufferWriter();
         using (var w = new Utf8XmlWriter(reenterSink, new XmlWriterOptions { BufferedOutput = true }))
         {
-            reenterSink.OnGetMemory = () => Assert.Throws<InvalidOperationException>(() => w.Flush());
+            reenterSink.OnGetMemory = () => ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.Flush());
             w.StartElement("r");
             reenterSink.OnGetMemory = null;
-            reenterSink.OnAdvance = () => Assert.Throws<InvalidOperationException>(() => w.Flush());
+            reenterSink.OnAdvance = () => ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.Flush());
             w.EndElement();
             w.Complete();
         }
@@ -347,25 +348,25 @@ public sealed class Utf8XmlWriterBufferedOutputTests
         using (var w = new Utf8XmlWriter(refillSink, new XmlWriterOptions { BufferedOutput = true }))
         {
             w.StartElement("root"); // 5 B buffered
-            refillSink.OnAdvance = () => Assert.Throws<InvalidOperationException>(() => w.Text("x"));
-            refillSink.OnGetMemory = () => Assert.Throws<InvalidOperationException>(() => w.EndElement());
+            refillSink.OnAdvance = () => ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.Text("x"));
+            refillSink.OnGetMemory = () => ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.EndElement());
             w.Text("0123456789abcdef"); // forces refill (> 16 B remaining)
             refillSink.OnAdvance = null;
             refillSink.OnGetMemory = null;
             w.EndElement();
             w.Complete();
         }
-        Assert.Equal("<root>0123456789abcdef</root>", Encoding.UTF8.GetString(refillSink.ToArray()));
+        Encoding.UTF8.GetString(refillSink.ToArray()).ShouldBe("<root>0123456789abcdef</root>");
 
         // Advance throwing during Flush faults writer
         var throwSink = new TrackingBufferWriter(256) { ThrowOnAdvance = true };
         using (var w = new Utf8XmlWriter(throwSink, new XmlWriterOptions { BufferedOutput = true }))
         {
             w.StartElement("r");
-            Assert.Throws<IOException>(() => w.Flush());
-            Assert.Equal(0, w.BytesPending);
-            Assert.Throws<InvalidOperationException>(() => w.Flush());
-            Assert.Throws<InvalidOperationException>(() => w.EndElement());
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => w.Flush());
+            w.BytesPending.ShouldBe(0);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.Flush());
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => w.EndElement());
         }
 
         // MaxDocumentBytes enforced exactly
@@ -377,37 +378,37 @@ public sealed class Utf8XmlWriterBufferedOutputTests
             w.EndElement(); // 4 B -> 10 B exact
             w.Complete();
         }
-        Assert.Equal("<a>123</a>", Encoding.UTF8.GetString(exact.WrittenSpan));
+        Encoding.UTF8.GetString(exact.WrittenSpan).ShouldBe("<a>123</a>");
 
         var over = new ArrayBufferWriter<byte>();
         using (var w = new Utf8XmlWriter(over, new XmlWriterOptions { BufferedOutput = true, MaxDocumentBytes = 9 }))
         {
             w.StartElement("a");
             w.Text("123");
-            Assert.Throws<XmlProcessingException>(() => w.EndElement());
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => w.EndElement());
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Utf8XmlStreamWriter_ignores_BufferedOutput_to_preserve_atomic_staging()
     {
         using var ms = new MemoryStream();
         var opts = new XmlWriterOptions { BufferedOutput = true };
         await using var sw = new Utf8XmlStreamWriter(ms, opts);
         await sw.StartElementAsync("root");
-        Assert.True(ms.Length > 0);
+        (ms.Length > 0).ShouldBeTrue();
         await sw.TextAsync("hello");
         await sw.EndElementAsync();
         await sw.CompleteAsync();
-        Assert.Equal("<root>hello</root>", Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe("<root>hello</root>");
 
         ms.SetLength(0);
         sw.Reset(ms, new XmlWriterOptions { BufferedOutput = true });
         await sw.StartElementAsync("r2");
-        Assert.True(ms.Length > 0);
+        (ms.Length > 0).ShouldBeTrue();
         await sw.EndElementAsync();
         await sw.CompleteAsync();
-        Assert.Equal("<r2/>", Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe("<r2/>");
     }
 
     private sealed class TrackingBufferWriter(int maxChunkSize) : IBufferWriter<byte>

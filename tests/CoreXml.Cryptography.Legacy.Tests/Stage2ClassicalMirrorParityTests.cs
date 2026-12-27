@@ -3,13 +3,11 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
 using CoreXml.CoreWCF.Security;
-using CoreXml.Cryptography;
-using CoreXml.Cryptography.Legacy;
 using CoreXml.Saml2;
-using Xunit;
 using StxXmlEnc = CoreXml.Cryptography.XmlEncryption;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Cryptography.Legacy.Tests;
 
@@ -66,7 +64,7 @@ public sealed class Stage2ClassicalMirrorParityTests
             "<s:Body><Ping/></s:Body></s:Envelope>");
     }
 
-    [Fact]
+    [Test]
     public void All_LegacyMirror_Attributes_Resolve_To_Active_LegacyCompat_Mirrors_With_Matching_Types()
     {
         var expected = new (Type DeclaringType, string PropertyName, string MirrorName)[]
@@ -95,21 +93,21 @@ public sealed class Stage2ClassicalMirrorParityTests
         foreach ((Type declaringType, string propertyName, string mirrorName) in expected)
         {
             PropertyInfo? srcProp = declaringType.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static);
-            Assert.NotNull(srcProp);
+            srcProp.ShouldNotBeNull();
             var srcAttr = srcProp!.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
-            Assert.NotNull(srcAttr);
-            Assert.Equal(XmlCryptoLifecycleStage.Deprecated, srcAttr!.Stage);
-            Assert.Equal(MirrorPrefix + mirrorName, srcAttr.LegacyMirror);
+            srcAttr.ShouldNotBeNull();
+            srcAttr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
+            srcAttr.LegacyMirror.ShouldBe(MirrorPrefix + mirrorName);
 
             PropertyInfo? mirrorProp = typeof(XmlLegacyProfiles).GetProperty(mirrorName, BindingFlags.Public | BindingFlags.Static);
-            Assert.NotNull(mirrorProp);
-            Assert.Equal(srcProp.PropertyType, mirrorProp!.PropertyType);
-            Assert.True(mirrorProp.PropertyType == typeof(XmlSignatureProfile) || mirrorProp.PropertyType == typeof(XmlEncryptionProfile));
+            mirrorProp.ShouldNotBeNull();
+            mirrorProp!.PropertyType.ShouldBe(srcProp.PropertyType);
+            (mirrorProp.PropertyType == typeof(XmlSignatureProfile) || mirrorProp.PropertyType == typeof(XmlEncryptionProfile)).ShouldBeTrue();
 
             var mirrorAttr = mirrorProp.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>(inherit: false);
-            Assert.NotNull(mirrorAttr);
-            Assert.Equal(XmlCryptoLifecycleStage.Active, mirrorAttr!.Stage);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, mirrorAttr.SecurityTier);
+            mirrorAttr.ShouldNotBeNull();
+            mirrorAttr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Active);
+            mirrorAttr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
 
         // Verify no WsSecuritySoapProfile- or SoapAttachmentSecurityProfile-typed property carries LegacyMirror.
@@ -132,31 +130,29 @@ public sealed class Stage2ClassicalMirrorParityTests
                 if (attr?.LegacyMirror is not null)
                 {
                     totalMirrored++;
-                    Assert.Contains((type, prop.Name), expectedSet);
-                    Assert.True(
-                        prop.PropertyType == typeof(XmlSignatureProfile) || prop.PropertyType == typeof(XmlEncryptionProfile),
-                        $"{type.Name}.{prop.Name} has unsupported LegacyMirror return type {prop.PropertyType.Name}.");
+                    expectedSet.ShouldContain((type, prop.Name));
+                    (prop.PropertyType == typeof(XmlSignatureProfile) || prop.PropertyType == typeof(XmlEncryptionProfile)).ShouldBeTrue(                        $"{type.Name}.{prop.Name} has unsupported LegacyMirror return type {prop.PropertyType.Name}.");
                 }
             }
         }
-        Assert.Equal(expected.Length, totalMirrored);
+        totalMirrored.ShouldBe(expected.Length);
     }
 
-    [Fact]
+    [Test]
     public void Stage2ClassicalMirrorSignature_Matches_Core_Enveloped_Profiles()
     {
         var clock = new FixedClock(BaseTime);
         XmlSignatureProfile mirror = XmlLegacyProfiles.Stage2ClassicalMirrorSignature;
 
-        Assert.Equal(XmlIdAttributeRule.Id, mirror.IdAttributeRule);
-        Assert.Equal([XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments], mirror.RequiredTransforms);
-        Assert.True(mirror.AllowWholeDocumentReference);
-        Assert.True(mirror.AllowSameDocumentIdReference);
-        Assert.False(mirror.AllowMultipleReferences);
-        Assert.True(mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaSha256));
-        Assert.True(mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.EcdsaSha256));
-        Assert.True(mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaPssSha256));
-        Assert.True(mirror.IsDigestAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Sha256));
+        mirror.IdAttributeRule.ShouldBe(XmlIdAttributeRule.Id);
+        mirror.RequiredTransforms.ShouldBe([XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments]);
+        mirror.AllowWholeDocumentReference.ShouldBeTrue();
+        mirror.AllowSameDocumentIdReference.ShouldBeTrue();
+        mirror.AllowMultipleReferences.ShouldBeFalse();
+        mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaSha256).ShouldBeTrue();
+        mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.EcdsaSha256).ShouldBeTrue();
+        mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaPssSha256).ShouldBeTrue();
+        mirror.IsDigestAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Sha256).ShouldBeTrue();
 
         using X509Certificate2 rsa2048 = CreateRsaCert("CN=m-env-rsa.example.invalid", 2048);
         using X509Certificate2 p256 = CreateP256Cert("CN=m-env-p256.example.invalid");
@@ -176,8 +172,8 @@ public sealed class Stage2ClassicalMirrorParityTests
             byte[] signedByCore = XmlEnvelopedSignature.Sign(xml, target, XmlSigningCredentials.FromCertificate(cert), new XmlSigningOptions { Profile = core });
             using (VerifiedXmlSelection ver = XmlEnvelopedSignature.Verify(signedByCore, target, trust, new XmlVerificationOptions { Profile = mirror }))
             {
-                Assert.Equal(algUri, ver.AlgorithmUri);
-                Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, ver.SecurityTier);
+                ver.AlgorithmUri.ShouldBe(algUri);
+                ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
             }
 
             byte[] signedByMirror = XmlEnvelopedSignature.Sign(
@@ -185,13 +181,13 @@ public sealed class Stage2ClassicalMirrorParityTests
                 new XmlSigningOptions { Profile = mirror, SignatureAlgorithmUri = algUri });
             using (VerifiedXmlSelection ver = XmlEnvelopedSignature.Verify(signedByMirror, target, trust, new XmlVerificationOptions { Profile = core }))
             {
-                Assert.Equal(algUri, ver.AlgorithmUri);
+                ver.AlgorithmUri.ShouldBe(algUri);
             }
         }
 
         // Dedicated C14N 1.1 mirror achieves full bidirectional round-trip parity.
         XmlSignatureProfile c14n11Mirror = XmlLegacyProfiles.Stage2ClassicalMirrorSignatureC14n11;
-        Assert.Equal([XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.InclusiveC14n11WithoutComments], c14n11Mirror.RequiredTransforms);
+        c14n11Mirror.RequiredTransforms.ShouldBe([XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.InclusiveC14n11WithoutComments]);
         byte[] c14n11Signed = XmlEnvelopedSignature.Sign(
             xml, target, XmlSigningCredentials.FromCertificate(rsa2048),
             new XmlSigningOptions
@@ -203,8 +199,8 @@ public sealed class Stage2ClassicalMirrorParityTests
             c14n11Signed, target, new PinnedCertificateTrustPolicy([rsa2048], clock),
             new XmlVerificationOptions { Profile = c14n11Mirror }))
         {
-            Assert.Equal(XmlSecurityAlgorithmUris.RsaSha256, ver.AlgorithmUri);
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, ver.SecurityTier);
+            ver.AlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.RsaSha256);
+            ver.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
         }
         byte[] c14n11SignedByMirror = XmlEnvelopedSignature.Sign(
             xml, target, XmlSigningCredentials.FromCertificate(rsa2048),
@@ -217,21 +213,21 @@ public sealed class Stage2ClassicalMirrorParityTests
             c14n11SignedByMirror, target, new PinnedCertificateTrustPolicy([rsa2048], clock),
             new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedRsaSha256C14n11V1 }))
         {
-            Assert.Equal(XmlSecurityAlgorithmUris.RsaSha256, ver.AlgorithmUri);
+            ver.AlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.RsaSha256);
         }
     }
 
-    [Fact]
+    [Test]
     public void Stage2ClassicalMirrorSaml2Signature_Matches_Saml2_Profiles()
     {
         var clock = new FixedClock(BaseTime);
         XmlSignatureProfile mirror = XmlLegacyProfiles.Stage2ClassicalMirrorSaml2Signature;
 
-        Assert.Equal(XmlIdAttributeRule.SamlId, mirror.IdAttributeRule);
-        Assert.Equal([XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments], mirror.RequiredTransforms);
-        Assert.False(mirror.AllowWholeDocumentReference);
-        Assert.True(mirror.AllowSameDocumentIdReference);
-        Assert.False(mirror.AllowMultipleReferences);
+        mirror.IdAttributeRule.ShouldBe(XmlIdAttributeRule.SamlId);
+        mirror.RequiredTransforms.ShouldBe([XmlTransformAlgorithm.EnvelopedSignature, XmlTransformAlgorithm.ExclusiveC14n10WithoutComments]);
+        mirror.AllowWholeDocumentReference.ShouldBeFalse();
+        mirror.AllowSameDocumentIdReference.ShouldBeTrue();
+        mirror.AllowMultipleReferences.ShouldBeFalse();
         foreach (string sigUri in new[]
         {
             XmlSecurityAlgorithmUris.RsaSha256,
@@ -245,11 +241,11 @@ public sealed class Stage2ClassicalMirrorParityTests
             XmlSecurityAlgorithmUris.EcdsaSha512,
         })
         {
-            Assert.True(mirror.IsSignatureAlgorithmUriAllowed(sigUri), $"Expected SAML2 mirror to allow {sigUri}");
+            mirror.IsSignatureAlgorithmUriAllowed(sigUri).ShouldBeTrue($"Expected SAML2 mirror to allow {sigUri}");
         }
         foreach (string digUri in new[] { XmlSecurityAlgorithmUris.Sha256, XmlSecurityAlgorithmUris.Sha384, XmlSecurityAlgorithmUris.Sha512 })
         {
-            Assert.True(mirror.IsDigestAlgorithmUriAllowed(digUri), $"Expected SAML2 mirror to allow {digUri}");
+            mirror.IsDigestAlgorithmUriAllowed(digUri).ShouldBeTrue($"Expected SAML2 mirror to allow {digUri}");
         }
 
         using X509Certificate2 rsa2048 = CreateRsaCert("CN=m-saml-rsa.example.invalid", 2048);
@@ -287,7 +283,7 @@ public sealed class Stage2ClassicalMirrorParityTests
                 VerificationMode = XuaVerificationMode.SingleVerify,
                 TimeProvider = clock,
             });
-            Assert.Equal(id, mirrorValidator.Validate(signedByCore).AssertionId);
+            mirrorValidator.Validate(signedByCore).AssertionId.ShouldBe(id);
 
             byte[] signedByMirror = XmlEnvelopedSignature.Sign(
                 envelope, selTarget, XmlSigningCredentials.FromCertificate(cert),
@@ -301,25 +297,25 @@ public sealed class Stage2ClassicalMirrorParityTests
                 VerificationMode = XuaVerificationMode.SingleVerify,
                 TimeProvider = clock,
             });
-            Assert.Equal(id, coreValidator.Validate(signedByMirror).AssertionId);
+            coreValidator.Validate(signedByMirror).AssertionId.ShouldBe(id);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Stage2ClassicalMirrorWsSecuritySignature_Matches_WsSecurity_Profile()
     {
         var clock = new FixedClock(BaseTime);
         XmlSignatureProfile mirror = XmlLegacyProfiles.Stage2ClassicalMirrorWsSecuritySignature;
 
-        Assert.Equal(XmlIdAttributeRule.WsuId, mirror.IdAttributeRule);
-        Assert.Equal([XmlTransformAlgorithm.ExclusiveC14n10WithoutComments], mirror.RequiredTransforms);
-        Assert.False(mirror.AllowWholeDocumentReference);
-        Assert.True(mirror.AllowSameDocumentIdReference);
-        Assert.True(mirror.AllowMultipleReferences);
-        Assert.False(mirror.AllowDetachedReferences);
-        Assert.False(mirror.AllowContentIdReferences);
-        Assert.True(mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaSha256));
-        Assert.True(mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.EcdsaSha256));
+        mirror.IdAttributeRule.ShouldBe(XmlIdAttributeRule.WsuId);
+        mirror.RequiredTransforms.ShouldBe([XmlTransformAlgorithm.ExclusiveC14n10WithoutComments]);
+        mirror.AllowWholeDocumentReference.ShouldBeFalse();
+        mirror.AllowSameDocumentIdReference.ShouldBeTrue();
+        mirror.AllowMultipleReferences.ShouldBeTrue();
+        mirror.AllowDetachedReferences.ShouldBeFalse();
+        mirror.AllowContentIdReferences.ShouldBeFalse();
+        mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaSha256).ShouldBeTrue();
+        mirror.IsSignatureAlgorithmUriAllowed(XmlSecurityAlgorithmUris.EcdsaSha256).ShouldBeTrue();
 
         using X509Certificate2 rsa2048 = CreateRsaCert("CN=m-wssec-rsa.example.invalid", 2048);
         using X509Certificate2 p256 = CreateP256Cert("CN=m-wssec-p256.example.invalid");
@@ -346,7 +342,7 @@ public sealed class Stage2ClassicalMirrorParityTests
                 TimeProvider = clock,
             }))
         {
-            Assert.Equal("urn:example:echo", val.Context.VerifiedAction);
+            val.Context.VerifiedAction.ShouldBe("urn:example:echo");
         }
 
         byte[] rsaProtectedByMirror = await WsSecuritySoapProtector.ProtectAsync(
@@ -366,7 +362,7 @@ public sealed class Stage2ClassicalMirrorParityTests
                 TimeProvider = clock,
             }))
         {
-            Assert.Equal("urn:example:echo", val.Context.VerifiedAction);
+            val.Context.VerifiedAction.ShouldBe("urn:example:echo");
         }
 
         byte[] ecProtectedByMirror = await WsSecuritySoapProtector.ProtectAsync(
@@ -387,24 +383,24 @@ public sealed class Stage2ClassicalMirrorParityTests
                 TimeProvider = clock,
             }))
         {
-            Assert.Equal("urn:example:echo", val.Context.VerifiedAction);
+            val.Context.VerifiedAction.ShouldBe("urn:example:echo");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Stage2ClassicalMirrorMultiReferenceSignature_Matches_MultiReference_And_Attachment_Profiles()
     {
         var clock = new FixedClock(BaseTime);
         XmlSignatureProfile mirror = XmlLegacyProfiles.Stage2ClassicalMirrorMultiReferenceSignature;
 
-        Assert.Equal(XmlIdAttributeRule.WsuId, mirror.IdAttributeRule);
-        Assert.True(mirror.IsIdAttributeRuleAllowed(XmlIdAttributeRule.Id));
-        Assert.Empty(mirror.RequiredTransforms);
-        Assert.False(mirror.AllowWholeDocumentReference);
-        Assert.True(mirror.AllowSameDocumentIdReference);
-        Assert.True(mirror.AllowMultipleReferences);
-        Assert.True(mirror.AllowDetachedReferences);
-        Assert.True(mirror.AllowContentIdReferences);
+        mirror.IdAttributeRule.ShouldBe(XmlIdAttributeRule.WsuId);
+        mirror.IsIdAttributeRuleAllowed(XmlIdAttributeRule.Id).ShouldBeTrue();
+        mirror.RequiredTransforms.ShouldBeEmpty();
+        mirror.AllowWholeDocumentReference.ShouldBeFalse();
+        mirror.AllowSameDocumentIdReference.ShouldBeTrue();
+        mirror.AllowMultipleReferences.ShouldBeTrue();
+        mirror.AllowDetachedReferences.ShouldBeTrue();
+        mirror.AllowContentIdReferences.ShouldBeTrue();
 
         foreach (string sigUri in new[]
         {
@@ -419,11 +415,11 @@ public sealed class Stage2ClassicalMirrorParityTests
             XmlSecurityAlgorithmUris.EcdsaSha512,
         })
         {
-            Assert.True(mirror.IsSignatureAlgorithmUriAllowed(sigUri), $"Expected signature URI allowed: {sigUri}");
+            mirror.IsSignatureAlgorithmUriAllowed(sigUri).ShouldBeTrue($"Expected signature URI allowed: {sigUri}");
         }
         foreach (string digUri in new[] { XmlSecurityAlgorithmUris.Sha256, XmlSecurityAlgorithmUris.Sha384, XmlSecurityAlgorithmUris.Sha512 })
         {
-            Assert.True(mirror.IsDigestAlgorithmUriAllowed(digUri), $"Expected digest URI allowed: {digUri}");
+            mirror.IsDigestAlgorithmUriAllowed(digUri).ShouldBeTrue($"Expected digest URI allowed: {digUri}");
         }
 
         using X509Certificate2 rsa2048 = CreateRsaCert("CN=m-mref-rsa.example.invalid", 2048);
@@ -457,7 +453,7 @@ public sealed class Stage2ClassicalMirrorParityTests
             using (VerifiedXmlSignatureBundle verified = XmlStreamingSignature.VerifyMultiReference(
                 signedByCore, expectedRefs, sigParent, trust, new XmlVerificationOptions { Profile = mirror }))
             {
-                Assert.Equal(2, verified.References.Count);
+                verified.References.Count.ShouldBe(2);
             }
 
             byte[] signedByMirror = await XmlStreamingSignature.SignMultiReferenceAsync(
@@ -471,7 +467,7 @@ public sealed class Stage2ClassicalMirrorParityTests
             using (VerifiedXmlSignatureBundle verified = XmlStreamingSignature.VerifyMultiReference(
                 signedByMirror, expectedRefs, sigParent, trust, new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceModernExcC14nV1 }))
             {
-                Assert.Equal(2, verified.References.Count);
+                verified.References.Count.ShouldBe(2);
             }
         }
 
@@ -509,23 +505,23 @@ public sealed class Stage2ClassicalMirrorParityTests
                 TimeProvider = clock,
             }))
         {
-            Assert.Single(pkg.Attachments);
-            Assert.Equal(attPayload, pkg.Attachments[0].ToArray());
+            pkg.Attachments.ShouldHaveSingleItem();
+            pkg.Attachments[0].ToArray().ShouldBe(attPayload);
         }
     }
 
-    [Fact]
+    [Test]
     public void Stage2ClassicalMirrorEncryption_Matches_Core_And_Saml2_Profiles()
     {
         XmlEncryptionProfile mirror = XmlLegacyProfiles.Stage2ClassicalMirrorEncryption;
 
-        Assert.True(mirror.IsContentEncryptionAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Aes256Gcm));
-        Assert.True(mirror.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Stage2Aes128Gcm));
-        Assert.True(mirror.IsKeyManagementAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaOaep11));
-        Assert.True(mirror.AllowElementReplacement);
-        Assert.True(mirror.AllowContentReplacement);
-        Assert.False(mirror.AllowDetachedCipherReference);
-        Assert.Equal(2048, mirror.MinimumRsaKeySizeBits);
+        mirror.IsContentEncryptionAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Aes256Gcm).ShouldBeTrue();
+        mirror.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Stage2Aes128Gcm).ShouldBeTrue();
+        mirror.IsKeyManagementAlgorithmUriAllowed(XmlSecurityAlgorithmUris.RsaOaep11).ShouldBeTrue();
+        mirror.AllowElementReplacement.ShouldBeTrue();
+        mirror.AllowContentReplacement.ShouldBeTrue();
+        mirror.AllowDetachedCipherReference.ShouldBeFalse();
+        mirror.MinimumRsaKeySizeBits.ShouldBe(2048);
 
         using X509Certificate2 rsa2048 = CreateRsaCert("CN=m-enc-rsa.example.invalid", 2048);
         byte[] xml = "<Doc xmlns=\"urn:menc\"><Secret>mirror-enc</Secret></Doc>"u8.ToArray();
@@ -542,7 +538,7 @@ public sealed class Stage2ClassicalMirrorParityTests
                 encByCore, EncSel, StaticKeyMaterialResolver.FromCertificate(rsa2048, "m-k1"),
                 new XmlDecryptionOptions { Profile = mirror }))
             {
-                Assert.Contains("mirror-enc", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldContain("mirror-enc",Shouldly.Case.Sensitive);
             }
 
             byte[] encByMirrorDefault = StxXmlEnc.Encrypt(
@@ -552,8 +548,8 @@ public sealed class Stage2ClassicalMirrorParityTests
                 encByMirrorDefault, EncSel, StaticKeyMaterialResolver.FromCertificate(rsa2048, "m-k1"),
                 new XmlDecryptionOptions { Profile = mirror }))
             {
-                Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, dec.SecurityTier);
-                Assert.Contains("mirror-enc", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                dec.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+                Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldContain("mirror-enc",Shouldly.Case.Sensitive);
             }
 
             byte[] encByMirror256 = StxXmlEnc.Encrypt(
@@ -563,24 +559,24 @@ public sealed class Stage2ClassicalMirrorParityTests
                 encByMirror256, EncSel, StaticKeyMaterialResolver.FromCertificate(rsa2048, "m-k1"),
                 new XmlDecryptionOptions { Profile = Saml2EncryptionProfiles.Aes256GcmRsaOaepSha256V1 }))
             {
-                Assert.Contains("mirror-enc", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldContain("mirror-enc",Shouldly.Case.Sensitive);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Stage2ClassicalMirrorEcdhP256Encryption_Matches_Ecdh_Profiles()
     {
         XmlEncryptionProfile mirror = XmlLegacyProfiles.Stage2ClassicalMirrorEcdhP256Encryption;
 
-        Assert.True(mirror.IsContentEncryptionAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Aes256Gcm));
-        Assert.True(mirror.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Stage2Aes128Gcm));
-        Assert.Contains(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap, mirror.AllowedKeyManagementAlgorithms);
-        Assert.Contains(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap, mirror.AllowedKeyManagementAlgorithms);
-        Assert.True(mirror.AllowElementReplacement);
-        Assert.True(mirror.AllowContentReplacement);
-        Assert.False(mirror.AllowDetachedCipherReference);
-        Assert.True(mirror.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256));
+        mirror.IsContentEncryptionAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Aes256Gcm).ShouldBeTrue();
+        mirror.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Stage2Aes128Gcm).ShouldBeTrue();
+        mirror.AllowedKeyManagementAlgorithms.ShouldContain(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap);
+        mirror.AllowedKeyManagementAlgorithms.ShouldContain(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap);
+        mirror.AllowElementReplacement.ShouldBeTrue();
+        mirror.AllowContentReplacement.ShouldBeTrue();
+        mirror.AllowDetachedCipherReference.ShouldBeFalse();
+        mirror.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256).ShouldBeTrue();
 
         using ECDiffieHellman ecdhKey = CreateEcdhP256Key();
         byte[] xml = "<Doc xmlns=\"urn:mecdh\"><Secret>mirror-ecdh</Secret></Doc>"u8.ToArray();
@@ -605,8 +601,8 @@ public sealed class Stage2ClassicalMirrorParityTests
                     encByCore, encSel, StaticKeyMaterialResolver.FromEcdh(ecdhKey, "ecdh-k1"),
                     new XmlDecryptionOptions { Profile = mirror }))
                 {
-                    Assert.Equal(expectedTier, dec.SecurityTier);
-                    Assert.Contains("mirror-ecdh", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                    dec.SecurityTier.ShouldBe(expectedTier);
+                    Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldContain("mirror-ecdh",Shouldly.Case.Sensitive);
                 }
 
                 byte[] encByMirror = StxXmlEnc.Encrypt(
@@ -622,25 +618,25 @@ public sealed class Stage2ClassicalMirrorParityTests
                     encByMirror, encSel, StaticKeyMaterialResolver.FromEcdh(ecdhKey, "ecdh-k1"),
                     new XmlDecryptionOptions { Profile = core }))
                 {
-                    Assert.Contains("mirror-ecdh", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
+                    Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldContain("mirror-ecdh",Shouldly.Case.Sensitive);
                 }
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Stage2ClassicalMirrorDetachedEncryption_Matches_Detached_Profiles()
     {
         XmlEncryptionProfile mirror = XmlLegacyProfiles.Stage2ClassicalMirrorDetachedEncryption;
 
-        Assert.True(mirror.AllowDetachedCipherReference);
-        Assert.False(mirror.AllowElementReplacement);
-        Assert.False(mirror.AllowContentReplacement);
-        Assert.True(mirror.IsContentEncryptionAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Aes256Gcm));
-        Assert.True(mirror.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Stage2Aes128Gcm));
-        Assert.Contains(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256, mirror.AllowedKeyManagementAlgorithms);
-        Assert.Contains(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap, mirror.AllowedKeyManagementAlgorithms);
-        Assert.True(mirror.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256));
+        mirror.AllowDetachedCipherReference.ShouldBeTrue();
+        mirror.AllowElementReplacement.ShouldBeFalse();
+        mirror.AllowContentReplacement.ShouldBeFalse();
+        mirror.IsContentEncryptionAlgorithmUriAllowed(XmlSecurityAlgorithmUris.Aes256Gcm).ShouldBeTrue();
+        mirror.IsContentEncryptionAlgorithmUriAllowed(XmlLegacyAlgorithmUris.Stage2Aes128Gcm).ShouldBeTrue();
+        mirror.AllowedKeyManagementAlgorithms.ShouldContain(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256);
+        mirror.AllowedKeyManagementAlgorithms.ShouldContain(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap);
+        mirror.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256).ShouldBeTrue();
 
         using X509Certificate2 rsa2048 = CreateRsaCert("CN=m-det-rsa.example.invalid", 2048);
         using ECDiffieHellman ecdhKey = CreateEcdhP256Key();
@@ -657,7 +653,7 @@ public sealed class Stage2ClassicalMirrorParityTests
             using DetachedDecryptedBinaryResult dec = StxXmlEnc.DecryptDetachedBinary(
                 encCore.CipherPayload.Span, descs[0], StaticKeyMaterialResolver.FromCertificate(rsa2048, "det-rsa"),
                 new XmlDecryptionOptions { Profile = mirror });
-            Assert.Equal(payload, dec.Plaintext.ToArray());
+            dec.Plaintext.ToArray().ShouldBe(payload);
         }
 
         using (DetachedEncryptedBinaryResult encMirrorRsa = StxXmlEnc.EncryptDetachedBinary(
@@ -670,7 +666,7 @@ public sealed class Stage2ClassicalMirrorParityTests
             using DetachedDecryptedBinaryResult dec = StxXmlEnc.DecryptDetachedBinary(
                 encMirrorRsa.CipherPayload.Span, descs[0], StaticKeyMaterialResolver.FromCertificate(rsa2048, "det-rsa"),
                 new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 });
-            Assert.Equal(payload, dec.Plaintext.ToArray());
+            dec.Plaintext.ToArray().ShouldBe(payload);
         }
 
         // ECDH-ES P-256 + AES-256-GCM cross-interop
@@ -684,7 +680,7 @@ public sealed class Stage2ClassicalMirrorParityTests
             using DetachedDecryptedBinaryResult dec = StxXmlEnc.DecryptDetachedBinary(
                 encCoreEcdh.CipherPayload.Span, descs[0], StaticKeyMaterialResolver.FromEcdh(ecdhKey, "det-ecdh"),
                 new XmlDecryptionOptions { Profile = mirror });
-            Assert.Equal(payload, dec.Plaintext.ToArray());
+            dec.Plaintext.ToArray().ShouldBe(payload);
         }
 
         using (DetachedEncryptedBinaryResult encMirrorEcdh = StxXmlEnc.EncryptDetachedBinary(
@@ -697,7 +693,7 @@ public sealed class Stage2ClassicalMirrorParityTests
             using DetachedDecryptedBinaryResult dec = StxXmlEnc.DecryptDetachedBinary(
                 encMirrorEcdh.CipherPayload.Span, descs[0], StaticKeyMaterialResolver.FromEcdh(ecdhKey, "det-ecdh"),
                 new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1 });
-            Assert.Equal(payload, dec.Plaintext.ToArray());
+            dec.Plaintext.ToArray().ShouldBe(payload);
         }
 
         // Stage-2 AES-128-GCM detached roundtrip (RSA & ECDH)
@@ -721,8 +717,8 @@ public sealed class Stage2ClassicalMirrorParityTests
             using DetachedDecryptedBinaryResult dec = StxXmlEnc.DecryptDetachedBinary(
                 enc128.CipherPayload.Span, descs[0], Resolver,
                 new XmlDecryptionOptions { Profile = mirror });
-            Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, dec.SecurityTier);
-            Assert.Equal(payload, dec.Plaintext.ToArray());
+            dec.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+            dec.Plaintext.ToArray().ShouldBe(payload);
         }
     }
 }
