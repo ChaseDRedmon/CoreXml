@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;

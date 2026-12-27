@@ -1,5 +1,4 @@
 using System.Buffers;
-using CoreXml;
 using CoreXml.Serialization;
 using NUnit.Framework;
 using Shouldly;

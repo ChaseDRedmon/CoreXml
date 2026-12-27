@@ -1,7 +1,5 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization.Metadata;
-using System.Xml;
 using Serializer = CoreXml.XmlSerializer;
 using JsonMetadata = System.Text.Json.Serialization.Metadata;
 using NUnit.Framework;

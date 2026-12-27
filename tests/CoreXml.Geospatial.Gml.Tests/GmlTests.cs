@@ -1,7 +1,6 @@
 using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.Dom;
-using CoreXml.Geospatial.Gml;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

@@ -1,6 +1,4 @@
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

@@ -1,4 +1,3 @@
-using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;

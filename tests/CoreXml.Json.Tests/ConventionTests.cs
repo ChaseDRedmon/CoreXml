@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Text.Json;
-using CoreXml.Json;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Shouldly;

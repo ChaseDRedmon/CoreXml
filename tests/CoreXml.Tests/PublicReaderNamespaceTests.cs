@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
 using NUnit.Framework;

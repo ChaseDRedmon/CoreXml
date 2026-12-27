@@ -1,6 +1,5 @@
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using System.Xml.Linq;
 using BclXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;

@@ -1,4 +1,14 @@
-using System.Reflection;using System.Reflection.Metadata;using System.Reflection.Metadata.Ecma335;using System.Reflection.PortableExecutable;using System.Buffers.Binary;using System.Runtime.Loader;using CoreXml;using CoreXml.SourceGeneration;using Microsoft.CodeAnalysis;using Microsoft.CodeAnalysis.CSharp;using Microsoft.CodeAnalysis.CSharp.Syntax;using static CoreXml.Tests.OpaqueGeneratorReferences;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Buffers.Binary;
+using System.Runtime.Loader;
+using CoreXml.SourceGeneration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static CoreXml.Tests.OpaqueGeneratorReferences;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

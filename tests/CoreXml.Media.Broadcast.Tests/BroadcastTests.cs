@@ -1,4 +1,3 @@
-using CoreXml.Media.Broadcast;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

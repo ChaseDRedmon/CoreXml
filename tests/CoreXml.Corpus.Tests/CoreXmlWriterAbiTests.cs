@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Reflection;
-using CoreXml;
 using CoreXml.Serialization;
 using System.Xml;
 using CoreWriter = CoreXml.Internal.Writer.CoreUtf8XmlWriter;

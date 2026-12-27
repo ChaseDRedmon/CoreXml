@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml.Localization;
 using NUnit.Framework;
 using Shouldly;
 

@@ -4,7 +4,6 @@ using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.RuleIndexMetadataAudit;
-using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;
 

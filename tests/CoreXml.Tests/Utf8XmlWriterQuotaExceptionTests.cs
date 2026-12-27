@@ -1,5 +1,4 @@
 using System.Buffers;
-using CoreXml;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;

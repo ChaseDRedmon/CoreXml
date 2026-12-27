@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Text;
-using CoreXml.Geospatial.Kml;
 using CoreXml.Linking;
 using NUnit.Framework;
 using Shouldly;

@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;

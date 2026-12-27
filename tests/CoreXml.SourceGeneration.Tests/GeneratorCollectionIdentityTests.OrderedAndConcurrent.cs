@@ -1,10 +1,6 @@
-using System.Collections.Immutable;
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Runtime.Loader;
-using CoreXml;
-using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

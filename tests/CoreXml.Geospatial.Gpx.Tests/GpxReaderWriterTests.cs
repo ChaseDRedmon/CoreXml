@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml.Geospatial.Gpx;
 using CoreXml.Nodes;
 using NUnit.Framework;
 using Shouldly;

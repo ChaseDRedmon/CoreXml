@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Runtime.Loader;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using Microsoft.CodeAnalysis;

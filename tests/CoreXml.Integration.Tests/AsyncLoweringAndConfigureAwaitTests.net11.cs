@@ -1,5 +1,4 @@
 using CoreXml.TestSupport;
-using NUnit.Framework;
 using Shouldly;
 
 namespace CoreXml.Integration.Tests;

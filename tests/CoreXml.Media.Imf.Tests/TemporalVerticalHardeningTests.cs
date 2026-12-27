@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml.Media.Imf;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

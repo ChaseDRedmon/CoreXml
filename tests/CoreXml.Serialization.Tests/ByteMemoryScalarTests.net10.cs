@@ -2,7 +2,6 @@ using System.Text;
 using Bytes = System.Memory<byte>;
 using ReadOnlyBytes = System.ReadOnlyMemory<byte>;
 using Serializer = CoreXml.XmlSerializer;
-using NUnit.Framework;
 using Shouldly;
 
 namespace CoreXml.Tests;

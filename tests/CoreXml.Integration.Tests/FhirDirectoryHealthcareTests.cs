@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using CoreXml.Http;
 using System.Text;
-using CoreXml;
 using CoreXml.AspNetCore;
 using CoreXml.Healthcare.Contracts.Fhir;
 using CoreXml.Serialization;

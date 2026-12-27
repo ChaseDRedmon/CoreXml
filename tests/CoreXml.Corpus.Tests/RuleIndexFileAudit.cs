@@ -1,7 +1,5 @@
-using System.Text.Json;
 using XmlConformance;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
-using NUnit.Framework;
 using Shouldly;
 
 namespace CoreXml.Tests;

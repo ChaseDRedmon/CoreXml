@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Json;
-using CoreXml.Json.AspNetCore;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
 using NUnit.Framework;

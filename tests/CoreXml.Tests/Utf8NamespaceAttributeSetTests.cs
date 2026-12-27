@@ -1,6 +1,4 @@
-using System;
 using System.Buffers;
-using System.Collections.Generic;
 using System.Text;
 using W = CoreXml.Utf8XmlWriter;
 using Scope = CoreXml.Utf8XmlNamespaceScope;

@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Text;
-using CoreXml.Epub;
 using NUnit.Framework;
 using Shouldly;
 

@@ -8,7 +8,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

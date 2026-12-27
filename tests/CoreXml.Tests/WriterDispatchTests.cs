@@ -1,6 +1,5 @@
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
 using static CoreXml.Tests.WcfBclInteropContractsTests;

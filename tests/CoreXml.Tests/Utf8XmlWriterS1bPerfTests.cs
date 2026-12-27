@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
-using System.Text.Unicode;
 using CoreXml.Internal;
 using NUnit.Framework;
 using Shouldly;

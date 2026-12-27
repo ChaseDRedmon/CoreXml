@@ -10,7 +10,6 @@ using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using S = CoreXml.XmlSerializer;
 using NUnit.Framework;
 using Shouldly;

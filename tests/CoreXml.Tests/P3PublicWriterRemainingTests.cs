@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization.Metadata;
 using S = CoreXml.XmlSerializer;
 using NUnit.Framework;

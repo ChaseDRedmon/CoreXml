@@ -6,7 +6,6 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Net;
-using System.Net.Http;
 using System.Net.Http.Headers;
 using CoreXml.Http;
 using CoreXml.Mtom;
@@ -16,7 +15,6 @@ using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
 using CoreXml.AspNetCore;
 using CoreXml.Catalogs;
 #if NET11_0_OR_GREATER

@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.IO;
 using CoreXml.Mtom;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

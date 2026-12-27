@@ -1,17 +1,12 @@
 using System.Buffers;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
-using System.IO;
 using System.Text;
-using System.Threading.Tasks;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

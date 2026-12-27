@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.DtdInfoset;
-using CoreXml.Publishing;
 using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
 using NUnit.Framework;

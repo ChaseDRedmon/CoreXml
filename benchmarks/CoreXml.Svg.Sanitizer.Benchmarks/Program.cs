@@ -3,7 +3,6 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml.Svg.Sanitizer;
 using System.Xml;
 using System.Xml.Linq;
 using BenchmarkDotNet.Attributes;

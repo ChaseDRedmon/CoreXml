@@ -3,7 +3,6 @@ using CoreXml.Serialization;
 using NativeXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;
 using NativeXmlElement = System.Xml.Serialization.XmlElementAttribute;
 using NativeXmlRoot = System.Xml.Serialization.XmlRootAttribute;
-using NUnit.Framework;
 using Shouldly;
 
 namespace CoreXml.Integration.Tests;

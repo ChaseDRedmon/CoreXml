@@ -1,10 +1,8 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using CoreXml.Fpml;
-using CoreXml.Xbrl;
 using System.Xml;
 
 namespace CoreXml.Xbrl.Benchmarks;

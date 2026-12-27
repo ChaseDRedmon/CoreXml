@@ -1,7 +1,4 @@
 using System.Text;
-using CoreXml;
-using CoreXml.Xbrl;
-using CoreXml.XPath;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

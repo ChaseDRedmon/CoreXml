@@ -1,5 +1,4 @@
 using System.Collections;
-using CoreXml;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

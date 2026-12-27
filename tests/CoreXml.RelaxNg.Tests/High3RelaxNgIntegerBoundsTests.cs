@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using CoreXml.RelaxNg;
 using NUnit.Framework;
 using Shouldly;
 

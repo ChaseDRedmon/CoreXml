@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
-using CoreXml.Schematron;
 using CoreXml.XPath;
 using NUnit.Framework;
 using Shouldly;

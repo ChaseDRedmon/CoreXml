@@ -2,7 +2,6 @@ using System.Buffers;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;

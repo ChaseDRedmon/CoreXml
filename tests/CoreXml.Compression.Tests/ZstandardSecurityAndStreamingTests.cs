@@ -3,7 +3,6 @@ using System.Globalization;
 using System.IO.Compression;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml.Compression;
 using CoreXml.Serialization;
 using NUnit.Framework;
 using Shouldly;

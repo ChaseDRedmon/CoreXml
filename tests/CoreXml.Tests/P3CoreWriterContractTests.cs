@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using WriteState = CoreXml.CoreXmlWriteState;
 using CoreWriter = CoreXml.Internal.Writer.CoreUtf8XmlWriter;
 using NUnit.Framework;

@@ -1,7 +1,5 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
-using CoreXml.DtdInfoset;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

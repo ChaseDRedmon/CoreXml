@@ -1,10 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Runtime.Serialization;
-using System.Text;
 using System.Xml;
 using System.Xml.Schema;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using IXmlSerializable = System.Xml.Serialization.IXmlSerializable;

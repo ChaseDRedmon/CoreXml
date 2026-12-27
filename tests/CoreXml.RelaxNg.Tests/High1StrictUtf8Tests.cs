@@ -1,4 +1,3 @@
-using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
 using NUnit.Framework;
 using Shouldly;

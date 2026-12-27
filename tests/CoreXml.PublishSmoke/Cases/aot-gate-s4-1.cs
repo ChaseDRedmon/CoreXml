@@ -1,7 +1,5 @@
 using System.IO.Compression;
 using System.Text;
-using CoreXml;
-using CoreXml.Dom;
 using CoreXml.Fpml;
 using CoreXml.Xbrl;
 

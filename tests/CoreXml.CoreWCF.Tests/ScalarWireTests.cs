@@ -13,8 +13,6 @@
 // Note: inside this namespace, unqualified XmlSerializer resolves to CoreXml's
 // static serializer; the BCL oracle type is aliased explicitly below.
 
-using System;
-using System.IO;
 using System.Text;
 using System.Xml;
 using BclXmlSerializer = System.Xml.Serialization.XmlSerializer;

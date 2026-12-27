@@ -1,7 +1,6 @@
 using System.IO.Pipelines;
 using System.Runtime.InteropServices;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;

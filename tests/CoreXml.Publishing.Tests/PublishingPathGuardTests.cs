@@ -1,6 +1,5 @@
 using System.Text;
 using CoreXml.Catalogs;
-using CoreXml.Publishing;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

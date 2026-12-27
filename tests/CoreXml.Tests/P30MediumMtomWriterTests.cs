@@ -1,8 +1,5 @@
-using System;
-using System.IO;
 using System.Text;
 using CoreXml.Mtom;
-using System.Threading.Tasks;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

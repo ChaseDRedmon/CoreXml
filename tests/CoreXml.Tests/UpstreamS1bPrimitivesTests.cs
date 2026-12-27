@@ -1,9 +1,5 @@
 using System.Buffers;
-using System.IO;
 using System.Text;
-using CoreXml;
-using System.Threading;
-using System.Threading.Tasks;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

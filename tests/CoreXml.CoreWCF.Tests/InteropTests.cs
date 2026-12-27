@@ -11,8 +11,6 @@
 // configuration (adapter client -> stock server) is NOT exercised in this suite.
 // Each test makes one call through the STX-serialized server and asserts the value
 // matches what was sent.
-using System;
-using System.IO;
 using System.Net;
 using System.ServiceModel;
 using System.Text;

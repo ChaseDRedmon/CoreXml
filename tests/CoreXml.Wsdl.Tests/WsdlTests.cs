@@ -1,6 +1,5 @@
 using System.Text;
 using CoreXml.Catalogs;
-using CoreXml.Wsdl;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;

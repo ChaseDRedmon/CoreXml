@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.Schema;
 using System.Xml;
 using System.Xml.Schema;
 using StxSchemaSet = CoreXml.Schema.XmlSchemaSet;

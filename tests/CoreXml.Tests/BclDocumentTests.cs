@@ -1,5 +1,4 @@
 using System.Xml;
-using System.Xml.Serialization;
 using P4Performance;
 using NUnit.Framework;
 using Shouldly;

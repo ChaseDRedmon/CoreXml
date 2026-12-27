@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Cryptography;
 using CoreXml.XPath;
 using NUnit.Framework;
 using Shouldly;

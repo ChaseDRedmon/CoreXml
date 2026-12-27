@@ -1,7 +1,5 @@
 using System.Buffers;
-using CoreXml;
 using CoreXml.Internal.Writer;
-using System.Xml;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

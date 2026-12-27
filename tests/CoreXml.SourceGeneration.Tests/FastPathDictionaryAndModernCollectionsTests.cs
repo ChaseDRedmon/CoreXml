@@ -13,7 +13,6 @@ using System.Xml;
 using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using S = CoreXml.XmlSerializer;
 using NUnit.Framework;
 using Shouldly;

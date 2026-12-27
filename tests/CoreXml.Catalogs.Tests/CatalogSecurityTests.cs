@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml.Catalogs;
 using CoreXml.XInclude;
 using NUnit.Framework;
 using Shouldly;

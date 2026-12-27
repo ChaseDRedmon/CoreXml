@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml.BuildTools;
 using CoreXml.Localization;
 using System.Xml.Linq;
 using SystemXmlDocument = System.Xml.XmlDocument;

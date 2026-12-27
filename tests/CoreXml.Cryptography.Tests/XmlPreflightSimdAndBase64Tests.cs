@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using CoreXml.Cryptography;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

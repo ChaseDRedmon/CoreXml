@@ -1,8 +1,4 @@
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Cryptography;
-using CoreXml.Cryptography.XAdES;
 using CoreXml.Dom;
 using NUnit.Framework;
 using Shouldly;

@@ -1,7 +1,3 @@
-using System.Collections.Generic;
-using System.Text;
-using CoreXml;
-using CoreXml.Xbrl;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

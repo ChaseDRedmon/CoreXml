@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
-using CoreXml.As4;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

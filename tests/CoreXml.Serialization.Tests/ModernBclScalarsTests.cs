@@ -4,7 +4,6 @@ using System.Net;
 using System.Numerics;
 using System.Text;
 using System.Xml.Linq;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.Serialization;
 using S = CoreXml.XmlSerializer;

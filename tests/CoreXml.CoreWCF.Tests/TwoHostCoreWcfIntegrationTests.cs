@@ -3,13 +3,10 @@
 
 #nullable enable
 
-using System;
 using System.Globalization;
-using System.Linq;
 using System.Net;
 using System.ServiceModel;
 using CoreXml.Serialization;
-using System.Threading.Tasks;
 using global::CoreWCF.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;

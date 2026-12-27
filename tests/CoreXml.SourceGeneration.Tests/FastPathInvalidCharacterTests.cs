@@ -1,11 +1,7 @@
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using CoreXml;
 using CoreXml.Serialization;
 using S = CoreXml.XmlSerializer;
 using NUnit.Framework;

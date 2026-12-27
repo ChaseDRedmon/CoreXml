@@ -1,6 +1,5 @@
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using Serializer = CoreXml.XmlSerializer;
 using NUnit.Framework;
 using Shouldly;

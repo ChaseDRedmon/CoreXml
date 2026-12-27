@@ -1,7 +1,5 @@
 using System.Globalization;
 using System.Text;
-using CoreXml;
-using CoreXml.Localization;
 using CoreXml.Trivia;
 using NUnit.Framework;
 using Shouldly;

@@ -4,7 +4,6 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.As4;
 using CoreXml.Cryptography;
 using NUnit.Framework;
 using Shouldly;

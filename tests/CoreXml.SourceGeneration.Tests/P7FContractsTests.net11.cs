@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.IO.Pipelines;
 using System.Numerics;
 using System.Text.Json;
-using CoreXml;
 using CoreXml.Serialization;
 using NUnit.Framework;
 using Shouldly;

@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Xml;
 using System.Xml.Linq;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using Serializer = CoreXml.XmlSerializer;

@@ -1,6 +1,5 @@
 using System.Text;
 using CoreXml.Dom;
-using CoreXml.S1000D;
 using CoreXml.Schematron;
 using CoreXml.XPath2;
 using NUnit.Framework;

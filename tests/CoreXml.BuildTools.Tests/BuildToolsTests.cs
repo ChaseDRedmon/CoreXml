@@ -1,6 +1,4 @@
 using System.Text;
-using CoreXml;
-using CoreXml.BuildTools;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Shouldly;

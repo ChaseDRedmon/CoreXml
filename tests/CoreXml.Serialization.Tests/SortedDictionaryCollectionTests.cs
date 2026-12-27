@@ -2,7 +2,6 @@
 using System.Collections;
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;

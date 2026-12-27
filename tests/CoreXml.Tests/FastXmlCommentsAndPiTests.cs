@@ -1,8 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using S = CoreXml.XmlSerializer;

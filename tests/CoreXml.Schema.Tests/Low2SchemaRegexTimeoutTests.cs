@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using CoreXml.Schema;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

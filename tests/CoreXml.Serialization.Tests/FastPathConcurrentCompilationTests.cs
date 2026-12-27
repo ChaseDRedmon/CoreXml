@@ -1,9 +1,7 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using CoreXml;
 using CoreXml.Internal;
-using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using NUnit.Framework;
 using Shouldly;

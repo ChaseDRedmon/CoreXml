@@ -1,8 +1,6 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using System.Xml;
 using S = CoreXml.XmlSerializer;
 using NUnit.Framework;
 using Shouldly;

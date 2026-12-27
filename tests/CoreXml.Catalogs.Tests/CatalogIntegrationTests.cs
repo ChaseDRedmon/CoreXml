@@ -1,6 +1,4 @@
 using System.Text;
-using CoreXml;
-using CoreXml.Catalogs;
 using CoreXml.Schema;
 using CoreXml.XInclude;
 using NUnit.Framework;

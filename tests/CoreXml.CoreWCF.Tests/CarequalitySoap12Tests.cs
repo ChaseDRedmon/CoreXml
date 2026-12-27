@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using CoreXml.CoreWCF;
 using CoreXml.Healthcare.Contracts.Carequality;
 using CoreXml.Healthcare.Contracts.Tefca;
 using System.Xml;
@@ -9,7 +8,6 @@ using System.Xml.Linq;
 using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Configuration;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;

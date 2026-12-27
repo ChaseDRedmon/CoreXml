@@ -1,7 +1,6 @@
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
 using System.Security.Cryptography;
-using CoreXml;
 using System.Xml;
 using StxSerializer = CoreXml.XmlSerializer;
 

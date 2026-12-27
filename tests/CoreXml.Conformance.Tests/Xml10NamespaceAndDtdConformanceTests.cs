@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using NUnit.Framework;
 using Shouldly;
 using static CoreXml.TestSupport.ShouldlyTestExtensions;

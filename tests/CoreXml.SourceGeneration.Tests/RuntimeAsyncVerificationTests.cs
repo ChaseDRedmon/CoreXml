@@ -1,10 +1,7 @@
-using System.Buffers;
 using System.IO.Pipelines;
-using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

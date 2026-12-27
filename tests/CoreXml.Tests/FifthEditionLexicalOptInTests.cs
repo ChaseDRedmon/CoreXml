@@ -1,8 +1,4 @@
 using System.Buffers;
-using System.IO;
-using System.Linq;
-using System.Text;
-using CoreXml;
 using CoreXml.Internal.Writer;
 using System.Xml;
 using System.Xml.Linq;

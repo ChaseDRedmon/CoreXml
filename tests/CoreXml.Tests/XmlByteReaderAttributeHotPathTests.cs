@@ -1,7 +1,5 @@
 using System.Globalization;
-using System.IO;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
 using NUnit.Framework;

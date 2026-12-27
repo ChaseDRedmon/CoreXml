@@ -1,8 +1,6 @@
 using System.Buffers;
 using System.IO.Compression;
 using System.IO.Pipelines;
-using CoreXml;
-using CoreXml.Compression;
 using CoreXml.Serialization;
 using CoreXml.TestSupport;
 using NUnit.Framework;

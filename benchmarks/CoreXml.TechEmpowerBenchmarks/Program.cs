@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
-using CoreXml;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Hosting;
 

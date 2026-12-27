@@ -5,8 +5,6 @@ using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
 using CoreXml.Serialization;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
 using NUnit.Framework;

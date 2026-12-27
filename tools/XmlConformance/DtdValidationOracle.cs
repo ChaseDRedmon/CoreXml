@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace XmlConformance;
 
 internal sealed record DtdFilePin(string Path, string Sha256, int Length);

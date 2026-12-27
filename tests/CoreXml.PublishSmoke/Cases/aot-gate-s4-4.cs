@@ -1,4 +1,3 @@
-using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.DtdInfoset;
 using CoreXml.Epub;

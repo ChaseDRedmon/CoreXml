@@ -4,7 +4,6 @@ using XmlConformance;
 using static CoreXml.Tests.NativeDtdAuditContractTests;
 using static CoreXml.Tests.NativeDtdCorpusAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
-using NUnit.Framework;
 
 namespace CoreXml.Tests;
 

@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.XInclude;
 using NUnit.Framework;
