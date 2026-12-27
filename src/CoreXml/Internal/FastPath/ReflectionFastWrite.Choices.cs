@@ -1101,13 +1101,13 @@ internal static partial class ReflectionFastWrite
     // CoreXmlWriter Support for Choices & ArrayItemRules
     // -------------------------------------------------------------------------
 
-    private static void WriteChoicePropertyToCoreWriter(
+    private static bool WriteChoicePropertyToCoreWriter(
         FastWriteProp p, object owner, object? member, CoreXmlWriter writer, int depth,
         XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
         ref List<object>? activeCycles)
     {
         if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
-            return;
+            return false;
         FastWriteChoiceInfo choice = p.ChoiceInfo!;
 
         if (member is null)
@@ -1115,26 +1115,25 @@ internal static partial class ReflectionFastWrite
             switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
             {
                 case NullWriteAction.Omit:
-                    return;
+                    return false;
                 case NullWriteAction.ThrowNullable:
                     ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
-                    return;
+                    return false;
                 default:
                     if (p.IsRequired)
                         ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");
-                    return;
+                    return false;
             }
         }
 
         if (p.ShouldOmitNonNull(member, ignoreDefault))
-            return;
+            return false;
 
         if (!choice.IsCollection)
         {
             object? idVal = choice.Identifier?.Get(owner);
             FastWriteChoiceBranch branch = choice.ResolveWriteBranch(member, idVal, options);
-            WriteSingleElementToCoreWriter(branch.ElementProp, owner, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
-            return;
+            return WriteSingleElementToCoreWriter(branch.ElementProp, owner, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
         }
 
         if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
@@ -1149,6 +1148,7 @@ internal static partial class ReflectionFastWrite
             }
         }
         (activeCycles ??= []).Add(member);
+        bool wroteAny = false;
         try
         {
             List<object>? idValues = choice.Identifier is { } idInfo ? XmlChoiceInfo.ReadIdentifierValues(idInfo.Get(owner)) : null;
@@ -1163,11 +1163,13 @@ internal static partial class ReflectionFastWrite
                     idVal = idValues[idx];
                 }
                 FastWriteChoiceBranch branch = choice.ResolveWriteBranch(item, idVal, options);
-                WriteSingleElementToCoreWriter(branch.ElementProp, owner, item, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                if (WriteSingleElementToCoreWriter(branch.ElementProp, owner, item, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles))
+                    wroteAny = true;
                 idx++;
             }
             if (idValues is not null && idx != idValues.Count)
                 ThrowHelper.ThrowInvalidOperationException($"Choice identifier collection for '{p.Name}' has more elements than the choice collection.");
+            return wroteAny;
         }
         finally
         {
@@ -1199,8 +1201,11 @@ internal static partial class ReflectionFastWrite
         }
         try
         {
+            bool indented = options is { WriteIndented: true };
+            if (indented) XmlSerializer.WriteLayoutForSlot(writer, depth + 1, options!);
             writer.WriteStartElement(p.Name, p.NamespaceUri);
             int itemParentDepth = depth + 1;
+            bool wroteItem = false;
 
             if (level.CollectionKind == FastCollectionKind.Array)
             {
@@ -1210,7 +1215,8 @@ internal static partial class ReflectionFastWrite
                     object? item = arr.GetValue(i);
                     FastWriteArrayItemBranch? branch = level.ResolveItemBranch(item, out bool skipNull);
                     if (skipNull) continue;
-                    WriteSingleElementToCoreWriter(branch!.ElementProp, collectionObj, item, writer, itemParentDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                    if (WriteSingleElementToCoreWriter(branch!.ElementProp, collectionObj, item, writer, itemParentDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles))
+                        wroteItem = true;
                 }
             }
             else if (p.IsExactList(collectionObj))
@@ -1221,7 +1227,8 @@ internal static partial class ReflectionFastWrite
                     object? item = list[i];
                     FastWriteArrayItemBranch? branch = level.ResolveItemBranch(item, out bool skipNull);
                     if (skipNull) continue;
-                    WriteSingleElementToCoreWriter(branch!.ElementProp, collectionObj, item, writer, itemParentDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                    if (WriteSingleElementToCoreWriter(branch!.ElementProp, collectionObj, item, writer, itemParentDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles))
+                        wroteItem = true;
                 }
             }
             else
@@ -1231,10 +1238,12 @@ internal static partial class ReflectionFastWrite
                     ValidateListItem(level.DeclaredItemType, item);
                     FastWriteArrayItemBranch? branch = level.ResolveItemBranch(item, out bool skipNull);
                     if (skipNull) continue;
-                    WriteSingleElementToCoreWriter(branch!.ElementProp, collectionObj, item, writer, itemParentDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                    if (WriteSingleElementToCoreWriter(branch!.ElementProp, collectionObj, item, writer, itemParentDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles))
+                        wroteItem = true;
                 }
             }
 
+            if (indented && wroteItem) XmlSerializer.WriteLayoutForSlot(writer, itemParentDepth, options!);
             writer.WriteEndElement();
         }
         finally

@@ -216,8 +216,7 @@ internal static partial class ReflectionFastWrite
     private static bool TrySerializeRootScalarOrCollectionToBufferWriter(
         object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, IBufferWriter<byte> destination)
     {
-        if (options.WriteIndented ||
-            !TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: true, out FastRootWriteEntry? entry))
+        if (!TryGetEligibleRootWriteEntry(value, type, options, rootInfo, requireCountableForStreaming: true, out FastRootWriteEntry? entry))
         {
             return false;
         }

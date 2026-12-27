@@ -9,6 +9,22 @@ namespace CoreXml;
 
 public enum XmlUnmappedMemberHandling { Skip, Disallow }
 
+internal static class XmlFastPathOptionFlags
+{
+    internal const uint None = 0;
+    internal const uint ConvertersSafeForFastPath = 1u << 0;
+    internal const uint HasDataContractDateTimeOffset = 1u << 1;
+    internal const uint HasDataContractEnumConverter = 1u << 2;
+    internal const uint HasCustomConverters = 1u << 3;
+    internal const uint HasAnyConverters = 1u << 4;
+    internal const uint HasNamespacePrefixes = 1u << 5;
+    internal const uint FastWriteDataContractEligible = 1u << 6;
+    internal const uint FastWriteStrictEligible = 1u << 7;
+    internal const uint SimpleFastWriteCacheEligible = 1u << 8;
+    internal const uint FastReadEligible = 1u << 9;
+    internal const uint SimpleFastReadCacheEligible = 1u << 10;
+}
+
 /// <summary>Configure before first use. Concurrent reads/serialization are supported after freezing.</summary>
 public sealed class XmlSerializerOptions
 {
@@ -47,6 +63,7 @@ public sealed class XmlSerializerOptions
     private readonly UnionClassifierCollection _unionClassifiers;
     private volatile XmlConverter[]? _frozenConverters;
     private volatile XmlUnionTypeClassifierFactory[]? _frozenUnionClassifiers;
+    private uint _fastPathFlags;
     private volatile ConcurrentDictionary<Type, XmlConverter?>? _resolvedConverters;
     private volatile ConcurrentDictionary<Type, XmlConverter?>? _resolvedTypeAttributeConverters;
     private volatile ConcurrentDictionary<Type, object>? _streamingReadPlans;
@@ -429,6 +446,7 @@ public sealed class XmlSerializerOptions
     public XmlSerializerNamespaces? Namespaces { get => _namespaces; set { VerifyMutable(); _namespaces = value; } }
     internal XmlSerializerNamespaces? FrozenNamespaces => _frozenNamespaces;
     internal bool HasNamespacePrefixes => _frozenNamespaces is { Count: > 0 } || _namespaces is { Count: > 0 };
+    internal uint FastPathFlags => _isReadOnly ? _fastPathFlags : ComputeFastPathFlags(_converters);
     internal System.Collections.Concurrent.ConcurrentDictionary<XmlTypeInfo, object>? PrefixedFastWritePlans;
     public IList<XmlConverter> Converters => _converters;
     public IList<XmlUnionTypeClassifierFactory> UnionClassifiers => _unionClassifiers;
@@ -485,6 +503,72 @@ public sealed class XmlSerializerOptions
                 break;
             }
         }
+        _fastPathFlags = ComputeFastPathFlags(frozen);
+    }
+
+    private uint ComputeFastPathFlags(IList<XmlConverter> converters)
+    {
+        uint flags = XmlFastPathOptionFlags.None;
+        bool hasAnyConverters = converters.Count != 0;
+        if (hasAnyConverters)
+            flags |= XmlFastPathOptionFlags.HasAnyConverters;
+
+        bool convertersSafe = Internal.ReflectionFastCommon.AnalyzeConvertersCore(
+            converters,
+            out bool hasDcDto,
+            out bool hasDcEnum,
+            out bool hasCustom);
+        if (convertersSafe)
+            flags |= XmlFastPathOptionFlags.ConvertersSafeForFastPath;
+        if (hasDcDto)
+            flags |= XmlFastPathOptionFlags.HasDataContractDateTimeOffset;
+        if (hasDcEnum)
+            flags |= XmlFastPathOptionFlags.HasDataContractEnumConverter;
+        if (hasCustom)
+            flags |= XmlFastPathOptionFlags.HasCustomConverters;
+
+        bool hasNsPrefixes = _frozenNamespaces is { Count: > 0 } || _namespaces is { Count: > 0 };
+        if (hasNsPrefixes)
+            flags |= XmlFastPathOptionFlags.HasNamespacePrefixes;
+
+        bool isXml11 = _xmlVersion == XmlVersion.Xml11;
+        bool refNull = _referenceHandler is null;
+        bool refDcOnly = refNull || ReferenceEquals(_referenceHandler, XmlReferenceHandler.PreserveDataContractIsReference);
+        bool fastWriteBase = !isXml11 &&
+            !_ignoreReferenceCycles &&
+            _xopResolver is null &&
+            _defaultIgnoreCondition is (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault);
+
+        if (fastWriteBase && convertersSafe && refDcOnly)
+        {
+            flags |= XmlFastPathOptionFlags.FastWriteDataContractEligible;
+            if (!hasAnyConverters && !hasNsPrefixes && !_useCollectionPropertyNameAsItemName &&
+                !_inferClosedTypePolymorphism && !UsesNestedDiscriminator && _unionClassifiers.Count == 0)
+            {
+                flags |= XmlFastPathOptionFlags.SimpleFastWriteCacheEligible;
+            }
+        }
+        if (fastWriteBase && !hasAnyConverters && refNull)
+            flags |= XmlFastPathOptionFlags.FastWriteStrictEligible;
+
+        bool fastReadEligible = !isXml11 &&
+            convertersSafe &&
+            (!PreservesReferences || ReferenceEquals(_referenceHandler, XmlReferenceHandler.PreserveDataContractIsReference)) &&
+            _xopResolver is null &&
+            _unmapped is (XmlUnmappedMemberHandling.Skip or XmlUnmappedMemberHandling.Disallow) &&
+            !_allowDtd;
+        if (fastReadEligible)
+        {
+            flags |= XmlFastPathOptionFlags.FastReadEligible;
+            if (!hasAnyConverters && !_useCollectionPropertyNameAsItemName && !_preserveInitOnlyPropertyDefaults &&
+                !_inferClosedTypePolymorphism && !UsesNestedDiscriminator && !_propertyNameCaseInsensitive &&
+                _unionClassifiers.Count == 0)
+            {
+                flags |= XmlFastPathOptionFlags.SimpleFastReadCacheEligible;
+            }
+        }
+
+        return flags;
     }
 
     internal XmlUnionTypeClassifierFactory[] GetFrozenUnionClassifiers() =>

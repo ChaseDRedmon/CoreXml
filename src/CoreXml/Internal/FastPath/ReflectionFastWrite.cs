@@ -1269,7 +1269,8 @@ internal static partial class ReflectionFastWrite
         if (!typeof(T).IsValueType)
             return TrySerializeToStream(stream, value, typeof(T), options, rootInfo, allowCollections);
 
-        if (!Platform.StreamCompat.IsDirectMemoryWriteStream(stream))
+        bool isDirectMemory = Platform.StreamCompat.IsDirectMemoryWriteStream(stream);
+        if (!isDirectMemory && (!stream.CanWrite || options.WriteIndented))
             return false;
         if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
             return TrySerializeToStream(stream, value, typeof(T), options, rootInfo, allowCollections);
@@ -1280,6 +1281,18 @@ internal static partial class ReflectionFastWrite
             return false;
         if (!allowCollections && plan.HasCollections)
             return false;
+        if (!isDirectMemory)
+        {
+            object? boxed = value;
+            if (boxed is null)
+            {
+                if (plan.RootNilTag.Length > options.DefaultBufferSize) return false;
+            }
+            else if (!IsPlanWithinBudget(plan, boxed, options.DefaultBufferSize))
+            {
+                return false;
+            }
+        }
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
@@ -1287,6 +1300,8 @@ internal static partial class ReflectionFastWrite
         try
         {
             if (!TryWriteRootTyped(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
+                return false;
+            if (!isDirectMemory && sb.Length > options.DefaultBufferSize)
                 return false;
             stream.Write(sb.WrittenSpan);
             return true;
@@ -1302,39 +1317,47 @@ internal static partial class ReflectionFastWrite
     internal static bool TrySerializeToStream(Stream stream, object? value, Type type, XmlSerializerOptions options,
         XmlTypeInfo? rootInfo, bool allowCollections = true)
     {
-        // Only buffer into FastUtf8Buffer for exact BCL in-memory writable streams (MemoryStream, and
-        // WritableMemoryStream on net11.0+) with pure compiler-generated auto-property getters, so custom
-        // Stream subclasses and throwing getters preserve incremental partial-output and writer-cleanup
-        // contracts on the general CoreUtf8XmlWriter path.
-        if (!Platform.StreamCompat.IsDirectMemoryWriteStream(stream))
+        // Unbounded FastUtf8Buffer writes are restricted to exact BCL in-memory writable streams
+        // (MemoryStream, and WritableMemoryStream on net11.0+). For other writable streams (FileStream,
+        // NetworkStream, BufferedStream, custom Stream subclasses), only pure CanPrecompute payloads
+        // proven to fit within a single options.DefaultBufferSize flush use FastUtf8Buffer, preserving
+        // incremental flushing, bounded memory, and partial-output / fault contracts identically to
+        // CoreUtf8XmlWriter.
+        bool isDirectMemory = Platform.StreamCompat.IsDirectMemoryWriteStream(stream);
+        if (!isDirectMemory && (!stream.CanWrite || options.WriteIndented))
             return false;
         if (value is null)
         {
             if (Nullable.GetUnderlyingType(type) is { } underlying &&
                 ReflectionFastCommon.IsSupportedStructTypeCached(underlying) &&
                 TryGetEligibleStructPlan(underlying, type, options, rootInfo, out FastWritePlan? nilPlan) &&
-                nilPlan!.CanPrecompute)
+                nilPlan!.CanPrecompute &&
+                (isDirectMemory || nilPlan.RootNilTag.Length <= options.DefaultBufferSize))
             {
                 stream.Write(nilPlan.RootNilTag);
                 return true;
             }
-            return TrySerializeRootScalarOrCollectionToStream(stream, value, type, options, rootInfo, allowCollections);
+            return isDirectMemory && TrySerializeRootScalarOrCollectionToStream(stream, value, type, options, rootInfo, allowCollections);
         }
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) ||
-            (!plan!.CanPrecompute && !(plan.IsCyclicGraph && plan.AllAutoProperties && !plan.HasRequiredAttributes && !plan.HasLeafConverters)))
-            return TrySerializeRootScalarOrCollectionToStream(stream, value, type, options, rootInfo, allowCollections);
+            (!plan!.CanPrecompute && !(isDirectMemory && plan.IsCyclicGraph && plan.AllAutoProperties && !plan.HasRequiredAttributes && !plan.HasLeafConverters)))
+            return isDirectMemory && TrySerializeRootScalarOrCollectionToStream(stream, value, type, options, rootInfo, allowCollections);
         // Preserve partial stream output when a user DictionaryKeyPolicy throws or collides mid-serialization.
         if (plan.HasDictionaries && options.DictionaryKeyPolicy is not null)
             return false;
         // A List<T> property may hold a subclass whose enumerator cancels the
         // operation. Let the async writer check its token between items.
         if (!allowCollections && plan.HasCollections) return false;
+        if (!isDirectMemory && !IsPlanWithinBudget(plan, value!, options.DefaultBufferSize))
+            return false;
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
         var sb = new FastUtf8Buffer(init);
         try
         {
             if (!TryWriteRoot(plan, value!, options, ref sb))
+                return false;
+            if (!isDirectMemory && sb.Length > options.DefaultBufferSize)
                 return false;
             stream.Write(sb.WrittenSpan);
             return true;
@@ -1427,7 +1450,6 @@ internal static partial class ReflectionFastWrite
         if (rootOverride.OmitRootElement ||
             rootOverride.DefaultElementNamespace is not null ||
             rootOverride.Namespaces is { Count: > 0 } ||
-            options.WriteIndented ||
             options.HasNamespacePrefixes)
             return false;
         if (!TryGetEligiblePlan(value, type, options, rootInfo: null, out FastWritePlan? plan) || !plan!.CanPrecompute || plan.PolymorphicTable is not null || plan.UnionTable is not null)
@@ -1535,9 +1557,10 @@ internal static partial class ReflectionFastWrite
             sb.WriteByte((byte)'"');
         }
 
+        bool indented = options.WriteIndented;
         int tagEnd = sb.Length;
         sb.WriteByte((byte)'>');
-        WriteBodyDispatch(plan, value, ref sb, rootNs, depth: 0, options, indented: false, ignoreNull, ignoreDefault, ref scope);
+        WriteBodyDispatch(plan, value, ref sb, rootNs, depth: 0, options, indented: indented, ignoreNull, ignoreDefault, ref scope);
         if (scope.DeclinedCollision || sb.Declined) return false;
         if (sb.Length > tagEnd + 1)
         {
@@ -1567,7 +1590,7 @@ internal static partial class ReflectionFastWrite
         if (!typeof(T).IsValueType)
             return TrySerializeToBufferWriterBounded(value, typeof(T), options, rootInfo, destination, maxBytes);
 
-        if (maxBytes <= 0 || options.WriteIndented)
+        if (maxBytes <= 0 || (options.WriteIndented && maxBytes != int.MaxValue))
             return false;
         if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
             return TrySerializeToBufferWriterBounded(value, typeof(T), options, rootInfo, destination, maxBytes);
@@ -1637,7 +1660,7 @@ internal static partial class ReflectionFastWrite
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TrySerializeToBufferWriterBounded(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, IBufferWriter<byte> destination, int maxBytes)
     {
-        if (maxBytes <= 0 || options.WriteIndented)
+        if (maxBytes <= 0 || (options.WriteIndented && maxBytes != int.MaxValue))
             return false;
         if (value is null)
         {
@@ -2037,12 +2060,7 @@ internal static partial class ReflectionFastWrite
         if (rootInfo is null &&
             !type.IsValueType &&
             value.GetType() == type &&
-            options.Converters.Count == 0 &&
-            !options.HasNamespacePrefixes &&
-            !options.UseCollectionPropertyNameAsItemName &&
-            !options.InferClosedTypePolymorphism &&
-            !options.UsesNestedDiscriminator &&
-            options.UnionClassifiers.Count == 0 &&
+            (options.FastPathFlags & XmlFastPathOptionFlags.SimpleFastWriteCacheEligible) != 0 &&
             options.TryGetCachedTypeInfo(type, out XmlTypeInfo? cachedInfo) &&
             Volatile.Read(ref cachedInfo.FastWritePlan) is FastWritePlan cachedPlan &&
             cachedInfo.Converter is null &&

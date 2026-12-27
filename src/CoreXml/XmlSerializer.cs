@@ -878,6 +878,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, typeof(T), options, typeInfo))
+            return;
         WriteRoot(writer, value, typeof(T), options, typeInfo, disposeWriter: false);
     }
 
@@ -891,6 +893,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, typeInfo))
+            return;
         WriteRoot(writer, value, type, options, typeInfo, disposeWriter: false);
     }
 

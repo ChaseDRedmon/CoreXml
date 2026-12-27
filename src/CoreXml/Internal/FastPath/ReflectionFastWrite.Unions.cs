@@ -1509,11 +1509,13 @@ internal static partial class ReflectionFastWrite
 
         try
         {
+            bool indented = options is { WriteIndented: true };
             writer.WriteStartElement(elemName, elemNs);
 
             if (table.IsFSharp)
             {
-                WriteFSharpUnionToCoreWriter(table, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                bool wroteFs = WriteFSharpUnionToCoreWriter(table, value, writer, depth, options, indented, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                if (indented && wroteFs) XmlSerializer.WriteLayoutForSlot(writer, depth, options!);
                 writer.WriteEndElement();
                 return;
             }
@@ -1539,7 +1541,8 @@ internal static partial class ReflectionFastWrite
 
             if (table.Representation == XmlUnionRepresentation.Tagged)
             {
-                WriteSingleElementToCoreWriter(caseEntry.TaggedElementProp!, value, caseValue, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                bool wroteTagged = WriteSingleElementToCoreWriter(caseEntry.TaggedElementProp!, value, caseValue, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                if (indented && wroteTagged) XmlSerializer.WriteLayoutForSlot(writer, depth, options!);
                 writer.WriteEndElement();
                 return;
             }
@@ -1547,6 +1550,7 @@ internal static partial class ReflectionFastWrite
             if (table.Representation == XmlUnionRepresentation.DiscriminatorAttribute)
                 WriteUnionDiscriminatorToCoreWriter(writer, table, caseEntry.Name);
 
+            bool wroteCaseChild = false;
             if (caseEntry.DirectScalar != FastScalarKind.None)
             {
                 WriteDirectUnionScalarToCoreWriter(writer, caseEntry.DirectScalar, caseEntry.ActualCaseType, caseValue, options);
@@ -1569,7 +1573,7 @@ internal static partial class ReflectionFastWrite
                 }
                 try
                 {
-                    WriteBodyToCoreWriterInterpreted(child, caseValue, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                    wroteCaseChild = WriteBodyToCoreWriterInterpreted(child, caseValue, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
                 }
                 finally
                 {
@@ -1577,6 +1581,7 @@ internal static partial class ReflectionFastWrite
                         activeCycles!.RemoveAt(activeCycles.Count - 1);
                 }
             }
+            if (indented && wroteCaseChild) XmlSerializer.WriteLayoutForSlot(writer, depth, options!);
             writer.WriteEndElement();
         }
         finally
@@ -1586,9 +1591,9 @@ internal static partial class ReflectionFastWrite
         }
     }
 
-    private static void WriteFSharpUnionToCoreWriter(
+    private static bool WriteFSharpUnionToCoreWriter(
         FastUnionWriteTable table, object value, CoreXmlWriter writer, int depth,
-        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
         ref List<object>? activeCycles)
     {
         int tag = table.FSharpReadTag!(value);
@@ -1602,28 +1607,35 @@ internal static partial class ReflectionFastWrite
         {
             if (options is not null && depth + 1 >= options.MaxDepth)
                 ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            if (indented) XmlSerializer.WriteLayoutForSlot(writer, depth + 1, options!);
             writer.WriteStartElement(caseEntry.XmlName, caseEntry.NamespaceUri);
             WriteFSharpAttrFieldsToCoreWriter(caseEntry.AttrFields, fieldValues, writer);
+            bool wroteField = false;
             for (int i = 0; i < caseEntry.ElemFields.Length; i++)
             {
                 FastFSharpUnionWriteField f = caseEntry.ElemFields[i];
                 object? val = fieldValues[f.FieldIndex];
                 if (val is null && legacyIgnoreNull) continue;
-                WriteSingleElementToCoreWriter(f.ElementProp!, value, val, writer, depth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                if (WriteSingleElementToCoreWriter(f.ElementProp!, value, val, writer, depth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles))
+                    wroteField = true;
             }
+            if (indented && wroteField) XmlSerializer.WriteLayoutForSlot(writer, depth + 1, options!);
             writer.WriteEndElement();
-            return;
+            return true;
         }
 
         WriteUnionDiscriminatorToCoreWriter(writer, table, caseEntry.XmlName);
         WriteFSharpAttrFieldsToCoreWriter(caseEntry.AttrFields, fieldValues, writer);
+        bool wroteDiscField = false;
         for (int i = 0; i < caseEntry.ElemFields.Length; i++)
         {
             FastFSharpUnionWriteField f = caseEntry.ElemFields[i];
             object? val = fieldValues[f.FieldIndex];
             if (val is null && legacyIgnoreNull) continue;
-            WriteSingleElementToCoreWriter(f.ElementProp!, value, val, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            if (WriteSingleElementToCoreWriter(f.ElementProp!, value, val, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles))
+                wroteDiscField = true;
         }
+        return wroteDiscField;
     }
 
     private static void WriteFSharpAttrFieldsToCoreWriter(FastFSharpUnionWriteField[] attrFields, object?[] fieldValues, CoreXmlWriter writer)
