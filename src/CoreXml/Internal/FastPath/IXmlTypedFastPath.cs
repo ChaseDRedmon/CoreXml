@@ -33,7 +33,7 @@ internal static class XmlTypedFastPathDispatch
         out T? value)
     {
         XmlSerializerOptions options = context.Options;
-        if (options.IsXml11 ||
+        if (XmlInputRouteClassifier.ClassifyUtf8ByteHeader(xml, options) != XmlByteRouteKind.FastUtf8Eligible ||
             (options.PreservesReferences && !ReflectionFastCommon.IsPreserveDataContractIsReference(options)) ||
             options.XopResolver is not null ||
             (options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
@@ -82,9 +82,8 @@ internal static class XmlTypedFastPathDispatch
             value = default;
             return false;
         }
-        _ = context.Options;
         // Decoded text must not silently strip a leading U+FEFF (which UTF-8 encoding would turn into a UTF-8 BOM).
-        if (xml.IsEmpty || xml.Length > 4 * 1024 * 1024 || xml[0] == '\uFEFF')
+        if (xml.Length > 4 * 1024 * 1024 || !XmlInputRouteClassifier.IsFastCharHeaderEligible(xml, context.Options))
         {
             value = default;
             return false;

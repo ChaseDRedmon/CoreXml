@@ -47,15 +47,8 @@ public static partial class XmlSerializer
     {
         if (options.IsXml11 || bytes.IsEmpty) return false;
         bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-        if (!utf8Bom)
-        {
-            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to Utf16ConformanceXmlReader.
-            if (bytes[0] is 0x00 or 0x4C ||
-                (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
-                                       (bytes[0] == 0xFE && bytes[1] == 0xFF) ||
-                                       bytes[1] == 0x00)))
-                return false;
-        }
+        if (!utf8Bom && Internal.XmlInputRouteClassifier.HasNonUtf8ByteSignature(bytes))
+            return false;
 
         ReadOnlySpan<byte> payload = utf8Bom ? bytes[3..] : bytes;
         if (payload.IsEmpty || (options.MaxCharactersInDocument < int.MaxValue && payload.Length > options.MaxCharactersInDocument * 3L))
@@ -74,91 +67,17 @@ public static partial class XmlSerializer
             return false;
 
         // Validate any leading XML declaration (version 1.0, UTF-8 encoding, well-formed syntax) in O(1).
-        if (payload.Length >= 5 && payload[0] == (byte)'<' && payload[1] == (byte)'?' &&
-            (payload[2] | 0x20) == (byte)'x' && (payload[3] | 0x20) == (byte)'m' && (payload[4] | 0x20) == (byte)'l' &&
-            (payload.Length == 5 || Internal.Utf8XmlPrimitives.IsXmlSpace(payload[5]) || payload[5] == (byte)'?'))
+        if (Internal.XmlInputRouteClassifier.StartsWithXmlDeclMarker(payload))
         {
-            if (!IsLeadingXmlDeclarationCompatible(payload, options.XmlEdition == Xml10Edition.Fourth))
+            if (!Internal.XmlInputRouteClassifier.TrySkipLeadingUtf8Xml10Declaration(
+                    payload,
+                    fourthEdition: options.XmlEdition == Xml10Edition.Fourth,
+                    requireVersion10Only: false,
+                    out _))
                 return false;
         }
 
         return true;
-    }
-
-    private static bool IsLeadingXmlDeclarationCompatible(ReadOnlySpan<byte> payload, bool fourthEdition)
-    {
-        if (payload[2] != (byte)'x' || payload[3] != (byte)'m' || payload[4] != (byte)'l')
-            return false;
-        int searchLen = Math.Min(payload.Length, 256);
-        int closeIdx = payload[..searchLen].IndexOf("?>"u8);
-        if (closeIdx < 5) return false;
-        ReadOnlySpan<byte> s = payload[5..closeIdx];
-        if (!SkipDeclWs(ref s)) return false;
-        if (!TryReadDeclPseudoAttr(ref s, "version"u8, out ReadOnlySpan<byte> version))
-            return false;
-        if (fourthEdition)
-        {
-            if (!version.SequenceEqual("1.0"u8)) return false;
-        }
-        else
-        {
-            if (version.Length < 3 || version[0] != (byte)'1' || version[1] != (byte)'.' ||
-                version[2..].ContainsAnyExceptInRange((byte)'0', (byte)'9') ||
-                version.SequenceEqual("1.1"u8))
-                return false;
-        }
-
-        bool hadWs = SkipDeclWs(ref s);
-        if (!s.IsEmpty && s[0] == (byte)'e')
-        {
-            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "encoding"u8, out ReadOnlySpan<byte> enc))
-                return false;
-            if (enc.Length != 5 ||
-                (enc[0] | 0x20) != (byte)'u' || (enc[1] | 0x20) != (byte)'t' ||
-                (enc[2] | 0x20) != (byte)'f' || enc[3] != (byte)'-' || enc[4] != (byte)'8')
-                return false;
-            hadWs = SkipDeclWs(ref s);
-        }
-
-        if (!s.IsEmpty && s[0] == (byte)'s')
-        {
-            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "standalone"u8, out ReadOnlySpan<byte> sd))
-                return false;
-            if (!sd.SequenceEqual("yes"u8) && !sd.SequenceEqual("no"u8))
-                return false;
-            SkipDeclWs(ref s);
-        }
-
-        return s.IsEmpty;
-
-        static bool SkipDeclWs(ref ReadOnlySpan<byte> span)
-        {
-            int i = 0;
-            while (i < span.Length && Internal.Utf8XmlPrimitives.IsXmlSpace(span[i])) i++;
-            if (i == 0) return false;
-            span = span[i..];
-            return true;
-        }
-
-        static bool TryReadDeclPseudoAttr(ref ReadOnlySpan<byte> span, ReadOnlySpan<byte> name, out ReadOnlySpan<byte> value)
-        {
-            value = default;
-            if (!span.StartsWith(name)) return false;
-            span = span[name.Length..];
-            SkipDeclWs(ref span);
-            if (span.IsEmpty || span[0] != (byte)'=') return false;
-            span = span[1..];
-            SkipDeclWs(ref span);
-            if (span.IsEmpty) return false;
-            byte quote = span[0];
-            if (quote is not ((byte)'"' or (byte)'\'')) return false;
-            span = span[1..];
-            int close = span.IndexOf(quote);
-            if (close < 0) return false;
-            value = span[..close];
-            span = span[(close + 1)..];
-            return true;
-        }
     }
 
     // Shared production binding seam; callers supply prepared options and either an owned reader or a caller-owned CoreXmlReader.

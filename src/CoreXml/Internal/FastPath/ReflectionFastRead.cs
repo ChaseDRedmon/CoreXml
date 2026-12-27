@@ -735,7 +735,7 @@ internal static partial class ReflectionFastRead
         value = default;
         options ??= XmlSerializer.DefaultOptions;
         options.MakeReadOnly();
-        if (xml.IsEmpty || xml[0] == '\uFEFF' || xml.Length > options.MaxCharactersInDocument)
+        if (!XmlInputRouteClassifier.IsFastCharHeaderEligible(xml, options))
             return false;
         if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastReadPlan? plan, requireCachedPlan))
             return false;
@@ -765,7 +765,7 @@ internal static partial class ReflectionFastRead
         value = null;
         options ??= XmlSerializer.DefaultOptions;
         options.MakeReadOnly();
-        if (xml.IsEmpty || xml[0] == '\uFEFF' || xml.Length > options.MaxCharactersInDocument)
+        if (!XmlInputRouteClassifier.IsFastCharHeaderEligible(xml, options))
             return false;
         FastRootReadEntry? rootEntry = null;
         if (!TryGetEligiblePlan(returnType, options, rootInfo, out FastReadPlan? plan, requireCachedPlan) &&
@@ -838,10 +838,21 @@ internal static partial class ReflectionFastRead
             if (pos < 0 || pos >= seg.Count) return false;
             int len = seg.Count - (int)pos;
             if (len > options.MaxCharactersInDocument) return false;
-            if (!TryDeserializeSpanWithTypedPlan(seg.AsSpan((int)pos, len), plan!, options, allowNil, out value))
-                return false;
-            ms.Position = seg.Count;
-            return true;
+            ReadOnlySpan<byte> span = seg.AsSpan((int)pos, len);
+            XmlByteRouteKind route = XmlInputRouteClassifier.ClassifyUtf8ByteHeader(span, options);
+            if (route == XmlByteRouteKind.FastUtf8Eligible &&
+                TryDeserializeSpanWithTypedPlan(span, plan!, options, allowNil, out value))
+            {
+                ms.Position = seg.Count;
+                return true;
+            }
+            if (route != XmlByteRouteKind.ConformanceFallback &&
+                XmlSerializer.TryDeserializeStreamWithByteReader(xml, typeof(T), options, rootInfo, out object? boxed))
+            {
+                value = (T?)boxed;
+                return true;
+            }
+            return false;
         }
 
         if (!xml.CanSeek || !xml.CanRead) return false;
@@ -893,12 +904,23 @@ internal static partial class ReflectionFastRead
             if (pos < 0 || pos >= seg.Count) return false;
             int len = seg.Count - (int)pos;
             if (len > options.MaxCharactersInDocument) return false;
-            bool ok = plan is not null
-                ? TryDeserializeSpanWithPlan(seg.AsSpan((int)pos, len), plan, options, allowNil, out value)
-                : TryDeserializeSpanWithRootEntry(seg.AsSpan((int)pos, len), rootEntry!, options, out value);
-            if (!ok) return false;
-            ms.Position = seg.Count;
-            return true;
+            ReadOnlySpan<byte> span = seg.AsSpan((int)pos, len);
+            XmlByteRouteKind route = XmlInputRouteClassifier.ClassifyUtf8ByteHeader(span, options);
+            if (route == XmlByteRouteKind.FastUtf8Eligible)
+            {
+                bool ok = plan is not null
+                    ? TryDeserializeSpanWithPlan(span, plan, options, allowNil, out value)
+                    : TryDeserializeSpanWithRootEntry(span, rootEntry!, options, out value);
+                if (ok)
+                {
+                    ms.Position = seg.Count;
+                    return true;
+                }
+            }
+            if (route != XmlByteRouteKind.ConformanceFallback &&
+                XmlSerializer.TryDeserializeStreamWithByteReader(xml, returnType, options, rootInfo, out value))
+                return true;
+            return false;
         }
 
         if (!xml.CanSeek || !xml.CanRead) return false;
@@ -1011,17 +1033,14 @@ internal static partial class ReflectionFastRead
         ReadOnlySpan<byte> utf8Xml, FastReadPlan plan, XmlSerializerOptions options, bool allowNil, out T? value)
     {
         value = default;
+        if (XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options) != XmlByteRouteKind.FastUtf8Eligible)
+            return false;
         if (utf8Xml.Length > options.MaxCharactersFromEntities && utf8Xml.IndexOf((byte)'&') >= 0)
             return false;
         if (!(plan.HasPolymorphismInGraph || plan.HasXsiTypeUnionInGraph) && options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
             return false;
         if (options.PreservesReferences &&
             (ContainsPrefixedAttributeName(utf8Xml, ":Id"u8) || ContainsPrefixedAttributeName(utf8Xml, ":Ref"u8)))
-            return false;
-        if (utf8Xml is [0xEF, 0xBB, 0xBF, ..])
-            utf8Xml = utf8Xml[3..];
-        utf8Xml = utf8Xml.TrimStart(" \t\r\n"u8);
-        if (utf8Xml.IsEmpty || utf8Xml[0] != (byte)'<')
             return false;
 
         FastDiscriminatorMode discMode = ReflectionFastCommon.GetDiscriminatorMode(options);
@@ -1090,17 +1109,14 @@ internal static partial class ReflectionFastRead
         string? expectedRootName, string? expectedRootNs, bool allowNil, out object? value)
     {
         value = null;
+        if (XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options) != XmlByteRouteKind.FastUtf8Eligible)
+            return false;
         if (utf8Xml.Length > options.MaxCharactersFromEntities && utf8Xml.IndexOf((byte)'&') >= 0)
             return false;
         if (!(plan.HasPolymorphismInGraph || plan.HasXsiTypeUnionInGraph) && options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
             return false;
         if (options.PreservesReferences &&
             (ContainsPrefixedAttributeName(utf8Xml, ":Id"u8) || ContainsPrefixedAttributeName(utf8Xml, ":Ref"u8)))
-            return false;
-        if (utf8Xml is [0xEF, 0xBB, 0xBF, ..])
-            utf8Xml = utf8Xml[3..];
-        utf8Xml = utf8Xml.TrimStart(" \t\r\n"u8);
-        if (utf8Xml.IsEmpty || utf8Xml[0] != (byte)'<')
             return false;
 
         FastDiscriminatorMode discMode = ReflectionFastCommon.GetDiscriminatorMode(options);

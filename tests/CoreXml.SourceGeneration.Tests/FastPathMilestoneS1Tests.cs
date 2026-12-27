@@ -185,10 +185,11 @@ public sealed class FastPathMilestoneS1Tests
     }
 
     [Test]
-    public void ValidXmlDeclaration_DeclinesToReflection_AndSucceeds()
+    public void ValidXmlDeclaration_AcceptsOnFastPath_AndSucceeds()
     {
         byte[] xml = Utf8("<?xml version=\"1.0\" encoding=\"utf-8\"?><S1Simple><Value>7</Value></S1Simple>");
-        Ctx.TryDeserialize(typeof(S1Simple), xml, out _).ShouldBeFalse();
+        Ctx.TryDeserialize(typeof(S1Simple), xml, out object? fast).ShouldBeTrue();
+        ((S1Simple)fast!).Value.ShouldBe(7);
         var result = S.Deserialize<S1Simple>(xml, Ctx);
         result.ShouldNotBeNull();
         result!.Value.ShouldBe(7);
@@ -495,11 +496,21 @@ public sealed class FastPathMilestoneS1Tests
         ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), Ctx));
         ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), new XmlSerializerOptions()));
     }
-    [TestCase("   <S1Simple><Value>12</Value></S1Simple>",12)]
+    [Test]
+    public void Gate2_ValidPrologWhitespace_AcceptsOnFastPath()
+    {
+        byte[] xml = Utf8("   <S1Simple><Value>12</Value></S1Simple>");
+        Ctx.TryDeserialize(typeof(S1Simple), xml, out object? fast).ShouldBeTrue();
+        ((S1Simple)fast!).Value.ShouldBe(12);
+        var r = S.Deserialize<S1Simple>(xml, Ctx);
+        r.ShouldNotBeNull();
+        r!.Value.ShouldBe(12);
+    }
+
     [TestCase("<!-- prolog --><S1Simple><Value>13</Value></S1Simple>",13)]
     [TestCase("<?pi?><S1Simple><Value>14</Value></S1Simple>",14)]
     [TestCase("<?pi a=\"b\"?><S1Simple><Value>15</Value></S1Simple>",15)]
-    public void Gate2_ValidPrologWhitespaceAndComment_DeclineAndSucceedViaReflection(string xml, int expected)
+    public void Gate2_ValidPrologCommentAndPi_DeclineAndSucceedViaReflection(string xml, int expected)
     {
         Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _).ShouldBeFalse();
         var r = S.Deserialize<S1Simple>(Utf8(xml), Ctx);

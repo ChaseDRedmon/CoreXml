@@ -285,10 +285,12 @@ public static partial class XmlSerializer
         ValidateRootOverride(rootOverride, options, allowOmitRootElement: false);
         if (rootOverride.IsDefault) return Deserialize(utf8Xml, returnType, options);
 
-        if (Internal.ReflectionFastRead.TryDeserializeSpanWithRootOverride(utf8Xml, returnType, rootOverride, options, out object? fastValue))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpanWithRootOverride(utf8Xml, returnType, rootOverride, options, out object? fastValue))
             return fastValue;
 
-        if (ByteReaderEligible(utf8Xml, options))
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try

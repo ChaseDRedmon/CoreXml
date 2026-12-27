@@ -196,17 +196,14 @@ internal static partial class ReflectionFastRead
         out object? value)
     {
         value = null;
+        if (XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options) != XmlByteRouteKind.FastUtf8Eligible)
+            return false;
         if (utf8Xml.Length > options.MaxCharactersFromEntities && utf8Xml.IndexOf((byte)'&') >= 0)
             return false;
         if (!(entry.HasPolymorphismInGraph || entry.HasXsiTypeUnionInGraph) && options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
             return false;
         if (options.PreservesReferences &&
             (ContainsPrefixedAttributeName(utf8Xml, ":Id"u8) || ContainsPrefixedAttributeName(utf8Xml, ":Ref"u8)))
-            return false;
-        if (utf8Xml is [0xEF, 0xBB, 0xBF, ..])
-            utf8Xml = utf8Xml[3..];
-        utf8Xml = utf8Xml.TrimStart(" \t\r\n"u8);
-        if (utf8Xml.IsEmpty || utf8Xml[0] != (byte)'<')
             return false;
 
         FastDiscriminatorMode discMode = ReflectionFastCommon.GetDiscriminatorMode(options);

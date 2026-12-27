@@ -392,7 +392,7 @@ public static partial class XmlSerializer
         XmlTypeInfo? explicitRootInfo, bool hasExplicitTypeInfo, XmlSerializerContext? context, out object? value)
     {
         value = null;
-        if (span.IsEmpty || HasNonUtf8Signature(span))
+        if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(span, options) != Internal.XmlByteRouteKind.FastUtf8Eligible)
             return false;
         if (span.Length > options.MaxCharactersFromEntities && span.IndexOf((byte)'&') >= 0)
             return false;
@@ -514,9 +514,6 @@ public static partial class XmlSerializer
             return false;
         }
     }
-
-    private static bool HasNonUtf8Signature(ReadOnlySpan<byte> span) =>
-        span[0] is 0 or 0xFE or 0xFF or 0x4C || (span.Length >= 2 && span[1] == 0);
 
     /// <summary>
     /// Asynchronously deserializes from a <see cref="PipeReader"/> whose transport metadata explicitly declared UTF-8
