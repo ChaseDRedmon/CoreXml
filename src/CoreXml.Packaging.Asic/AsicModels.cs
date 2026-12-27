@@ -215,7 +215,7 @@ public sealed record AsicLimits
             MaxObjects = 16,
             MaxDecodedBase64Bytes = maxDecoded,
             MaxExpandedCanonicalBytes = maxDecoded,
-            MaxAggregateWorkUnits = Math.Max(2_000_000L, (long)maxXmlInput * 4L + 100_000L),
+            MaxAggregateWorkUnits = Math.Max(2_000_000L, maxXmlInput * 4L + 100_000L),
         };
     }
 

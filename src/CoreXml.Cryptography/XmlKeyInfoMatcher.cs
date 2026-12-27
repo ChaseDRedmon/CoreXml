@@ -188,7 +188,7 @@ public static class XmlKeyInfoMatcher
                     {
                         if (ecNamedCurve != EcCurveKind.None)
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_KEYINFO_DUPLICATE_EC_CURVE");
-                        if (!startTag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "URI"u8, out ReadOnlySpan<byte> uriUtf8) || uriUtf8.IsEmpty)
+                        if (!startTag.TryGetAttributeValue([], "URI"u8, out ReadOnlySpan<byte> uriUtf8) || uriUtf8.IsEmpty)
                             ecNamedCurve = EcCurveKind.Missing;
                         else
                             ecNamedCurve = ClassifyEcCurve(uriUtf8);

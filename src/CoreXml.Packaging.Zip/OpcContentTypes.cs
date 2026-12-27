@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Text;
 
 namespace CoreXml.Packaging.Zip;
 
@@ -15,8 +14,8 @@ public sealed class OpcContentTypes
     /// <summary>The ECMA-376 content-types XML namespace URI.</summary>
     public const string NamespaceUri = "http://schemas.openxmlformats.org/package/2006/content-types";
 
-    private readonly Dictionary<string, string> _defaults = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _overrides = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _defaults = [with(StringComparer.OrdinalIgnoreCase)];
+    private readonly Dictionary<string, string> _overrides = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Gets the default extension-to-media-type mappings.</summary>
     public IReadOnlyDictionary<string, string> Defaults => _defaults;

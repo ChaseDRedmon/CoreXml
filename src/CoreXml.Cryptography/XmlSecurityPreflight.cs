@@ -246,7 +246,6 @@ public static partial class XmlSecurityPreflight
                 }
             }
         }
-        bool trackIds = idRule is not null || extraSpecs is not null;
 
         int nsMaxBindings = isFragmentMode
             ? SaturatingAdd(effectiveLimits.MaxNamespaceBindings, extraction.InheritedNamespaces.Length)
@@ -716,7 +715,7 @@ public static partial class XmlSecurityPreflight
                     }
                     if (canonicalActiveDepth > 0)
                     {
-                        long tagCanonicalBytes = ((long)elemNameByteLen * 2L) + 5L + localNsBytes + ordinaryAttrCanonicalBytes;
+                        long tagCanonicalBytes = (elemNameByteLen * 2L) + 5L + localNsBytes + ordinaryAttrCanonicalBytes;
                         ChargeCanonicalBytes(tagCanonicalBytes, ref canonicalEstimateBytes, effectiveLimits);
                     }
 
@@ -1109,15 +1108,15 @@ public static partial class XmlSecurityPreflight
                             parentIdx >= 0 && elementStack[parentIdx].IsTarget,
                             role,
                             parentRole,
-                            hasAlgorithmAttr ? arena.GetSpan(algorithmAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasAlgorithmAttr ? arena.GetSpan(algorithmAttrSlice) : [],
                             hasAlgorithmAttr,
-                            hasTypeAttr ? arena.GetSpan(typeAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasTypeAttr ? arena.GetSpan(typeAttrSlice) : [],
                             hasTypeAttr,
-                            hasUriAttr ? arena.GetSpan(uriAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasUriAttr ? arena.GetSpan(uriAttrSlice) : [],
                             hasUriAttr,
-                            hasIdAttr ? arena.GetSpan(idAttrValueSlice) : ReadOnlySpan<byte>.Empty,
+                            hasIdAttr ? arena.GetSpan(idAttrValueSlice) : [],
                             hasIdAttr,
-                            hasPrefixListAttr ? arena.GetSpan(prefixListAttrSlice) : ReadOnlySpan<byte>.Empty,
+                            hasPrefixListAttr ? arena.GetSpan(prefixListAttrSlice) : [],
                             hasPrefixListAttr,
                             signatureProfile,
                             encryptionProfile,
@@ -1383,10 +1382,10 @@ public static partial class XmlSecurityPreflight
                          or XmlTokenType.Comment or XmlTokenType.ProcessingInstruction)
                 {
                     ReadOnlySpan<byte> valSpan = reader.ValueSpan;
-                    ElementRole activeRole = elementStack.Count > 0 ? elementStack[elementStack.Count - 1].Role : ElementRole.None;
+                    ElementRole activeRole = elementStack.Count > 0 ? elementStack[^1].Role : ElementRole.None;
                     bool captureBase64 = reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace &&
                         IsBase64LeafRole(activeRole);
-                    bool inKeyInfo = elementStack.Count > 0 && elementStack[elementStack.Count - 1].InSignatureKeyInfo;
+                    bool inKeyInfo = elementStack.Count > 0 && elementStack[^1].InSignatureKeyInfo;
                     bool captureKeyName = reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace &&
                         activeRole == ElementRole.DsKeyName &&
                         ((inKeyInfo && firstKeyName is null) || extraction.ActiveKeyNameCapture);
@@ -1999,14 +1998,14 @@ public static partial class XmlSecurityPreflight
         if (tokenType == XmlTokenType.Comment)
         {
             ChargeDecodedChars(XmlEncoding.CountUtf16Chars(validUtf8), ref decodedChars, limits);
-            ChargeCanonicalBytes((long)validUtf8.Length + 7L, ref canonicalEstimateBytes, limits);
+            ChargeCanonicalBytes(validUtf8.Length + 7L, ref canonicalEstimateBytes, limits);
             return;
         }
 
         if (tokenType == XmlTokenType.ProcessingInstruction)
         {
             ChargeDecodedChars(XmlEncoding.CountUtf16Chars(validUtf8), ref decodedChars, limits);
-            ChargeCanonicalBytes((long)validUtf8.Length + 6L, ref canonicalEstimateBytes, limits);
+            ChargeCanonicalBytes(validUtf8.Length + 6L, ref canonicalEstimateBytes, limits);
             return;
         }
 

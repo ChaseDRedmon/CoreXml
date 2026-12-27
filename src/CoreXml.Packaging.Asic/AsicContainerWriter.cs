@@ -59,10 +59,7 @@ public static class AsicContainerWriter
         long totalPayloadBytes = 0;
         for (int i = 0; i < entries.Count; i++)
         {
-            AsicEntryInput? entry = entries[i];
-            if (entry is null)
-                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Entry at index {i} is null."), nameof(entries));
-
+            AsicEntryInput? entry = entries[i] ?? throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Entry at index {i} is null."), nameof(entries));
             _ = AsicUriCodec.ValidateEntryPath(entry.Path, limits.MaxPathLength, allowSubdirectories: effective.Kind == AsicContainerKind.AsicE);
             if (AsicUriCodec.IsMetaInfPath(entry.Path))
                 throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_PAYLOAD_METAINF_FORBIDDEN", "Payload entries cannot reside under META-INF/.", entry.Path);

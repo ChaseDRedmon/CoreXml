@@ -108,10 +108,7 @@ public sealed class XmlMlKemKeyManagementProvider : IXmlKeyManagementProvider
         if (cek.Length != context.ContentKeyByteLength || cek.Length < 16 || (cek.Length & 7) != 0)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_KEY");
 
-        MLKem? pub = AcquireRecipientPublicKey(recipient, out bool dispose);
-        if (pub is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE");
-
+        MLKem? pub = AcquireRecipientPublicKey(recipient, out bool dispose) ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE");
         StackBuffer32<byte> sharedSecretStorage = default;
         Span<byte> sharedSecret = sharedSecretStorage.AsSpan(SharedSecretByteLength);
         StackBuffer32<byte> kekStorage = default;

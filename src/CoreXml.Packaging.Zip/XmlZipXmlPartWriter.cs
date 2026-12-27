@@ -116,7 +116,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
     /// <summary>Writes a formatted 64-bit signed integer directly as UTF-8 element text.</summary>
     public void TextValue(long value) => EnsureSyncWriter().TextValue(value);
 
-    /// <summary>Writes an XML Schema boolean (<c>true</c> or <c>false</c>) directly as UTF-8 element text.</summary>
+    /// <summary>Writes an XML Schema boolean (<see langword="true"/> or <c>false</c>) directly as UTF-8 element text.</summary>
     public void TextValue(bool value) => EnsureSyncWriter().TextValue(value);
 
     /// <summary>Writes a formatted double directly as XML Schema UTF-8 element text.</summary>

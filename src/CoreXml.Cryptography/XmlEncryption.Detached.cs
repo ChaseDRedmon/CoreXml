@@ -59,7 +59,7 @@ public sealed class DetachedEncryptedBinaryResult : IDisposable
         byte[]? xml = EnterRead(out _);
         try
         {
-            return xml!.ToArray();
+            return [.. xml!];
         }
         finally
         {
@@ -380,8 +380,7 @@ public static partial class XmlEncryption
         if (!profile.IsContentEncryptionAlgorithmUriAllowed(contentAlgUri))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
 
-        IXmlContentEncryptionProvider? customContentProv = null;
-        bool isCustomContent = profile.CryptoProviders.TryGetContentEncryptionProvider(contentAlgUri, out customContentProv) &&
+        bool isCustomContent = profile.CryptoProviders.TryGetContentEncryptionProvider(contentAlgUri, out IXmlContentEncryptionProvider? customContentProv) &&
             customContentProv is not null;
         XmlContentEncryptionAlgorithm contentAlg = default;
         if (isCustomContent)
@@ -397,8 +396,7 @@ public static partial class XmlEncryption
         }
 
         string kmAlgUri = effective.ResolveKeyManagementAlgorithmUri();
-        IXmlKeyManagementProvider? customKmProv = null;
-        bool isCustomKm = profile.CryptoProviders.TryGetKeyManagementProvider(kmAlgUri, out customKmProv) &&
+        bool isCustomKm = profile.CryptoProviders.TryGetKeyManagementProvider(kmAlgUri, out IXmlKeyManagementProvider? customKmProv) &&
             customKmProv is not null;
         XmlKeyManagementAlgorithm keyMgmtAlg = default;
         if (isCustomKm)
@@ -742,8 +740,7 @@ public static partial class XmlEncryption
         if (!profile.IsContentEncryptionAlgorithmUriAllowed(contentAlgUri))
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
 
-        IXmlContentEncryptionProvider? customContentProv = null;
-        bool isCustomContent = profile.CryptoProviders.TryGetContentEncryptionProvider(contentAlgUri, out customContentProv) &&
+        bool isCustomContent = profile.CryptoProviders.TryGetContentEncryptionProvider(contentAlgUri, out IXmlContentEncryptionProvider? customContentProv) &&
             customContentProv is not null;
         XmlContentEncryptionAlgorithm contentAlg = default;
         if (isCustomContent)
@@ -759,8 +756,7 @@ public static partial class XmlEncryption
         }
 
         string kmAlgUri = descriptor.KeyManagementAlgorithmUri;
-        IXmlKeyManagementProvider? customKmProv = null;
-        bool isCustomKm = profile.CryptoProviders.TryGetKeyManagementProvider(kmAlgUri, out customKmProv) &&
+        bool isCustomKm = profile.CryptoProviders.TryGetKeyManagementProvider(kmAlgUri, out IXmlKeyManagementProvider? customKmProv) &&
             customKmProv is not null;
         if (isCustomKm)
         {
@@ -988,7 +984,7 @@ public static partial class XmlEncryption
         long workUnits = 0;
         long decodedChars = 0;
         long decodedBase64Bytes = 0;
-        int maxLeafChars = (int)Math.Min((long)limits.MaxDecodedBase64Bytes * 2L, 64 * 1024);
+        int maxLeafChars = (int)Math.Min(limits.MaxDecodedBase64Bytes * 2L, 64 * 1024);
 
         try
         {
@@ -1035,7 +1031,7 @@ public static partial class XmlEncryption
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_NAMESPACE_BINDINGS");
                             if (!XmlSecurityPreflight.IsAbsoluteNamespaceUri(avSpan))
                                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_RELATIVE_NAMESPACE_URI");
-                            nsResolver.Declare(ReadOnlySpan<byte>.Empty, avSpan);
+                            nsResolver.Declare([], avSpan);
                         }
                         else if (apSpan.SequenceEqual("xmlns"u8))
                         {
@@ -1448,8 +1444,7 @@ public static partial class XmlEncryption
                         ReadOnlySpan<byte> mgfAlgUtf8 = mgfAlgOff >= 0 ? algSpan.Slice(mgfAlgOff, mgfAlgLen) : default;
 
                         string contentAlgUriStr;
-                        XmlContentEncryptionAlgorithm parsedContentAlg = default;
-                        if (profile.IsContentEncryptionAlgorithmAllowed(contentAlgUtf8, out parsedContentAlg))
+                        if (profile.IsContentEncryptionAlgorithmAllowed(contentAlgUtf8, out XmlContentEncryptionAlgorithm parsedContentAlg))
                         {
                             contentAlgUriStr = XmlSecurityAlgorithmUris.GetUri(parsedContentAlg);
                         }

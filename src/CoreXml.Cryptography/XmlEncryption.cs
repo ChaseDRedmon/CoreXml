@@ -1,8 +1,6 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal;
@@ -46,7 +44,6 @@ public static partial class XmlEncryption
             XmlExpectedReference.ValidateNcNameId(encryptedDataId, nameof(encryptedDataId));
 
         XmlEncryptionOptions effective = options ?? XmlEncryptionOptions.Default;
-        XmlEncryptionProfile profile = effective.Profile;
         XmlSecurityLimits limits = effective.Limits;
 
         ValidateEncryptionConfiguration(mode, effective);
@@ -97,7 +94,7 @@ public static partial class XmlEncryption
             {
                 spliceStart = elemStart;
                 spliceEnd = elemEnd;
-                ReadOnlySpan<byte> rawElem = utf8.Slice(elemStart, elemEnd - elemStart);
+                ReadOnlySpan<byte> rawElem = utf8[elemStart..elemEnd];
                 augmentedPlaintext = InjectMissingAncestorNamespaces(rawElem, missingNsDecl);
                 plaintext = augmentedPlaintext is not null ? augmentedPlaintext.AsSpan() : rawElem;
             }
@@ -118,7 +115,7 @@ public static partial class XmlEncryption
                     int contentEnd = FindCloseTagStartBracket(utf8, contentStart, elemEnd);
                     spliceStart = contentStart;
                     spliceEnd = contentEnd;
-                    plaintext = utf8.Slice(contentStart, contentEnd - contentStart);
+                    plaintext = utf8[contentStart..contentEnd];
                 }
             }
 

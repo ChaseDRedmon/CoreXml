@@ -865,7 +865,7 @@ public static partial class XmlSecurityPreflight
                     if (!XmlName.IsValidNCName(idSpan))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_ID");
                     string objId = Encoding.UTF8.GetString(idSpan);
-                    ex.ObjectOrdinalsById ??= new Dictionary<string, int>(StringComparer.Ordinal);
+                    ex.ObjectOrdinalsById ??= [with(StringComparer.Ordinal)];
                     if (!ex.ObjectOrdinalsById.TryAdd(objId, elementOrdinal))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_SEC_DUPLICATE_ID");
                 }
@@ -914,7 +914,7 @@ public static partial class XmlSecurityPreflight
                     ex.ReferenceType = null;
                 }
                 ex.CurrentRefUri = hasUriAttr ? Encoding.UTF8.GetString(uriSpan) : null;
-                (ex.CurrentRefTransforms ??= new List<XmlTransformAlgorithm>(2)).Clear();
+                (ex.CurrentRefTransforms ??= [with(2)]).Clear();
                 ex.CurrentRefPrefixList = null;
                 ex.RefInclusiveCount = 0;
                 ex.CurrentRefDigestBytes = null;
@@ -1195,11 +1195,11 @@ public static partial class XmlSecurityPreflight
                     if (ex.CurrentRefDigestBytes is null || expectedLen <= 0 || ex.CurrentRefDigestBytes.Length != expectedLen)
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_INVALID_DIGEST_LENGTH");
 
-                    (ex.References ??= new List<MultiInspectedRef>(4)).Add(new MultiInspectedRef(
+                    (ex.References ??= [with(4)]).Add(new MultiInspectedRef(
                         ex.CurrentRefUri,
                         ex.CurrentRefDigestAlg,
                         ex.CurrentRefDigestBytes,
-                        ex.CurrentRefTransforms!.ToArray(),
+                        [.. ex.CurrentRefTransforms!],
                         ex.CurrentRefPrefixList,
                         ex.ReferenceType,
                         refDigestUri));
@@ -1469,7 +1469,7 @@ public static partial class XmlSecurityPreflight
         if (pickedCount == 0)
             return null;
 
-        using var buffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        using var buffer = new XmlPooledBufferWriter((int)Math.Min(pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
         StackBuffer128<byte> stackNameBufStorage = default;
         Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
         using (var xmlWriter = new Utf8XmlWriter(buffer, new XmlWriterOptions
