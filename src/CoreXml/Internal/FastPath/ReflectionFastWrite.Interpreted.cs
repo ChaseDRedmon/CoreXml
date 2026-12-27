@@ -98,7 +98,7 @@ internal static partial class ReflectionFastWrite
                 compiled(plan, value, ref sb, parentNs, depth, options, ignoreNull, ignoreDefault);
                 return;
             }
-            if (Volatile.Read(ref plan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref plan.HitCount) >= 2)
+            if (Volatile.Read(ref plan.CompilationState) != CompilationCompleted && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref plan.HitCount) >= 2)
             {
                 compiled = TryEnsureCompiledWriter(plan);
                 if (compiled is not null)

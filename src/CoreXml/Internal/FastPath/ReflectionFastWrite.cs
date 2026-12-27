@@ -551,17 +551,17 @@ internal static partial class ReflectionFastWrite
         internal readonly FastWritePlan?[] ChildPlans;
         internal int HitCount;
         internal volatile CompiledBodyWriter? CompiledBody;
-        internal int CompilationState;
+        internal int CompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
         internal volatile object? CompiledStructBody;
         internal volatile object? CompiledStructAttrs;
         internal volatile object? CompiledStructText;
         internal volatile object? CompiledStructRoot;
         internal volatile object? CompiledNullableStructRoot;
-        internal int StructCompilationState;
-        internal int NullableStructCompilationState;
+        internal int StructCompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
+        internal int NullableStructCompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
         internal int CoreWriterHitCount;
         internal volatile CompiledCoreBodyWriter? CompiledCoreWriter;
-        internal int CoreWriterCompilationState;
+        internal int CoreWriterCompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
 
         internal FastWritePlan(
             Type type, string rootName, string rootNamespace, string bodyDefaultNamespace, bool valid4e, int requiredMaxDepth,
@@ -2184,10 +2184,16 @@ internal static partial class ReflectionFastWrite
         FastWritePlan? built = BuildPlanEntry(info, options, allowNested, prefixes: null, bodyDefaultNs: info.RootName.Namespace, isDocumentRoot: true, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: true);
         if (built is not null)
         {
+            if (publishNonPolymorphicToInfo && !built.HasPolymorphismInGraph && !built.HasUnionInGraph)
+            {
+                if (Interlocked.CompareExchange(ref info.FastWritePlan, built, null) is FastWritePlan infoWinner &&
+                    IsCompatibleCachedWritePlan(infoWinner, options, useDataContractEnums, useDataContractDateTimeOffset))
+                {
+                    built = infoWinner;
+                }
+            }
             if (!cache.TryAdd(info, built) && cache.TryGetValue(info, out object? winner))
                 return winner as FastWritePlan;
-            if (publishNonPolymorphicToInfo && !built.HasPolymorphismInGraph && !built.HasUnionInGraph)
-                Volatile.Write(ref info.FastWritePlan, built);
         }
         else if (allowNested)
         {
@@ -2241,6 +2247,33 @@ internal static partial class ReflectionFastWrite
         return built;
     }
 
+    private static bool IsCompatibleCachedWritePlan(
+        FastWritePlan existing,
+        XmlSerializerOptions options,
+        bool useDataContractEnums,
+        bool useDataContractDateTimeOffset)
+    {
+        if (existing.ContextOwner is { } owner)
+        {
+            if (options.TypeInfoResolver is not XmlSerializerContext currentCtx ||
+                !owner.TryGetTarget(out var sourceCtx) ||
+                !ReferenceEquals(sourceCtx, currentCtx))
+            {
+                return false;
+            }
+        }
+        else if (existing.HasNestedChildren && options.TypeInfoResolver is XmlSerializerContext)
+        {
+            return false;
+        }
+        if (existing.HasRequiredAttributes && options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
+            return false;
+        if ((existing.HasEnums && existing.UseDataContractEnums != useDataContractEnums) ||
+            (existing.HasDateTimeOffset && existing.UseDataContractDateTimeOffset != useDataContractDateTimeOffset))
+            return false;
+        return true;
+    }
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static FastWritePlan? GetOrBuildPlan(
@@ -2285,11 +2318,18 @@ internal static partial class ReflectionFastWrite
         if (built is not null)
         {
             if ((session is null || !session.HasCycles) && !built.HasUnionInGraph)
-                Volatile.Write(ref info.FastWritePlan, built);
+            {
+                object? prior = Interlocked.CompareExchange(ref info.FastWritePlan, built, null);
+                if (prior is FastWritePlan winner &&
+                    IsCompatibleCachedWritePlan(winner, options, useDataContractEnums, useDataContractDateTimeOffset))
+                {
+                    return winner;
+                }
+            }
         }
         else if (session is null && allowNested)
         {
-            Volatile.Write(ref info.FastWritePlan, s_ineligibleSentinel);
+            Interlocked.CompareExchange(ref info.FastWritePlan, s_ineligibleSentinel, null);
         }
         return built;
     }

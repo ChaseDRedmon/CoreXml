@@ -22,6 +22,12 @@ internal static partial class ReflectionFastRead
     // JIT-Only DynamicMethod Compiled Object Reader
     // -------------------------------------------------------------------------
 
+    internal const int CompilationUncompiled = 0;
+    internal const int CompilationInProgress = 1;
+    internal const int CompilationCompleted = 2;
+
+    private static readonly Lock s_compileLock = new();
+
     private static readonly MethodInfo s_nextTag = typeof(FastXmlReader).GetMethod(nameof(FastXmlReader.NextTag))!;
     private static readonly MethodInfo s_getIsSelfClosing = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.IsSelfClosing))!.GetMethod!;
     private static readonly MethodInfo s_getHasAttributes = typeof(FastXmlReader).GetProperty(nameof(FastXmlReader.HasAttributes))!.GetMethod!;
@@ -231,25 +237,60 @@ internal static partial class ReflectionFastRead
 
     private static void PrecompileChildReadPlanTree(FastReadPlan cp)
     {
+        if (Volatile.Read(ref cp.CompilationState) == CompilationCompleted)
+            return;
+
         if (cp.UnionTable is { } unionTable)
         {
-            PrecompileUnionReadChildPlans(unionTable);
+            lock (s_compileLock)
+            {
+                if (cp.CompilationState != CompilationUncompiled)
+                    return;
+
+                int nextState = CompilationUncompiled;
+                cp.CompilationState = CompilationInProgress;
+                try
+                {
+                    PrecompileUnionReadChildPlans(unionTable);
+                    nextState = CompilationCompleted;
+                }
+                finally
+                {
+                    Volatile.Write(ref cp.CompilationState, nextState);
+                }
+            }
             return;
         }
         if (cp.PolymorphicTable is { } table)
         {
-            if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) == 0)
-                TryEnsureCompiledReader(bp);
-            FastPolymorphicReadEntry[] entries = table.Entries;
-            for (int i = 0; i < entries.Length; i++)
+            lock (s_compileLock)
             {
-                FastReadPlan dp = entries[i].DerivedPlan;
-                if (!dp.Type.IsValueType && Volatile.Read(ref dp.CompilationState) == 0)
-                    TryEnsureCompiledReader(dp);
+                if (cp.CompilationState != CompilationUncompiled)
+                    return;
+
+                int nextState = CompilationUncompiled;
+                cp.CompilationState = CompilationInProgress;
+                try
+                {
+                    if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) != CompilationCompleted)
+                        TryEnsureCompiledReader(bp);
+                    FastPolymorphicReadEntry[] entries = table.Entries;
+                    for (int i = 0; i < entries.Length; i++)
+                    {
+                        FastReadPlan dp = entries[i].DerivedPlan;
+                        if (!dp.Type.IsValueType && Volatile.Read(ref dp.CompilationState) != CompilationCompleted)
+                            TryEnsureCompiledReader(dp);
+                    }
+                    nextState = CompilationCompleted;
+                }
+                finally
+                {
+                    Volatile.Write(ref cp.CompilationState, nextState);
+                }
             }
             return;
         }
-        if (!cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
+        if (!cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) != CompilationCompleted)
             TryEnsureCompiledReader(cp);
     }
 
@@ -276,23 +317,44 @@ internal static partial class ReflectionFastRead
     private static CompiledObjectReader? TryEnsureCompiledReader(FastReadPlan plan)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
-        if (!CanCompileReadPlan(plan)) return null;
-        if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
+        if (Volatile.Read(ref plan.CompilationState) == CompilationCompleted)
             return plan.CompiledReader;
 
-        PrecompileChildReadPlans(plan);
+        lock (s_compileLock)
+        {
+            if (plan.CompilationState != CompilationUncompiled)
+                return plan.CompiledReader;
 
-        var dm = new DynamicMethod(
-            "StxFastRead_" + plan.Type.Name,
-            typeof(bool),
-            [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(object).MakeByRefType()],
-            typeof(ReflectionFastRead).Module,
-            skipVisibility: true);
+            int nextState = CompilationUncompiled;
+            plan.CompilationState = CompilationInProgress;
+            try
+            {
+                if (!CanCompileReadPlan(plan))
+                {
+                    nextState = CompilationCompleted;
+                    return null;
+                }
 
-        EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(object));
-        var compiled = dm.CreateDelegate<CompiledObjectReader>();
-        plan.CompiledReader = compiled;
-        return compiled;
+                PrecompileChildReadPlans(plan);
+
+                var dm = new DynamicMethod(
+                    "StxFastRead_" + plan.Type.Name,
+                    typeof(bool),
+                    [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(object).MakeByRefType()],
+                    typeof(ReflectionFastRead).Module,
+                    skipVisibility: true);
+
+                EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(object));
+                var compiled = dm.CreateDelegate<CompiledObjectReader>();
+                plan.CompiledReader = compiled;
+                nextState = CompilationCompleted;
+                return compiled;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.CompilationState, nextState);
+            }
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal helpers are instantiated on JIT.")]
@@ -300,24 +362,45 @@ internal static partial class ReflectionFastRead
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static CompiledTypedReader<T>? TryEnsureCompiledTypedReader<T>(FastReadPlan plan)
     {
-        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
-        if (typeof(T) != plan.Type || !CanCompileReadPlan(plan)) return null;
-        if (Interlocked.CompareExchange(ref plan.TypedStructCompilationState, 1, 0) != 0)
+        if (!RuntimeFeature.IsDynamicCodeSupported || typeof(T) != plan.Type) return null;
+        if (Volatile.Read(ref plan.TypedStructCompilationState) == CompilationCompleted)
             return (CompiledTypedReader<T>?)plan.CompiledTypedStructReader;
 
-        PrecompileChildReadPlans(plan);
+        lock (s_compileLock)
+        {
+            if (plan.TypedStructCompilationState != CompilationUncompiled)
+                return (CompiledTypedReader<T>?)plan.CompiledTypedStructReader;
 
-        var dm = new DynamicMethod(
-            "StxFastReadTyped_" + plan.Type.Name,
-            typeof(bool),
-            [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(T).MakeByRefType()],
-            typeof(ReflectionFastRead).Module,
-            skipVisibility: true);
+            int nextState = CompilationUncompiled;
+            plan.TypedStructCompilationState = CompilationInProgress;
+            try
+            {
+                if (!CanCompileReadPlan(plan))
+                {
+                    nextState = CompilationCompleted;
+                    return null;
+                }
 
-        EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(T));
-        var compiled = dm.CreateDelegate<CompiledTypedReader<T>>();
-        plan.CompiledTypedStructReader = compiled;
-        return compiled;
+                PrecompileChildReadPlans(plan);
+
+                var dm = new DynamicMethod(
+                    "StxFastReadTyped_" + plan.Type.Name,
+                    typeof(bool),
+                    [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(T).MakeByRefType()],
+                    typeof(ReflectionFastRead).Module,
+                    skipVisibility: true);
+
+                EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(T));
+                var compiled = dm.CreateDelegate<CompiledTypedReader<T>>();
+                plan.CompiledTypedStructReader = compiled;
+                nextState = CompilationCompleted;
+                return compiled;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.TypedStructCompilationState, nextState);
+            }
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal helpers are instantiated on JIT.")]
@@ -325,24 +408,45 @@ internal static partial class ReflectionFastRead
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static CompiledTypedReader<TNullable>? TryEnsureCompiledTypedNullableReader<TNullable>(FastReadPlan plan)
     {
-        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
-        if (Nullable.GetUnderlyingType(typeof(TNullable)) != plan.Type || !CanCompileReadPlan(plan)) return null;
-        if (Interlocked.CompareExchange(ref plan.TypedNullableStructCompilationState, 1, 0) != 0)
+        if (!RuntimeFeature.IsDynamicCodeSupported || Nullable.GetUnderlyingType(typeof(TNullable)) != plan.Type) return null;
+        if (Volatile.Read(ref plan.TypedNullableStructCompilationState) == CompilationCompleted)
             return (CompiledTypedReader<TNullable>?)plan.CompiledTypedNullableStructReader;
 
-        PrecompileChildReadPlans(plan);
+        lock (s_compileLock)
+        {
+            if (plan.TypedNullableStructCompilationState != CompilationUncompiled)
+                return (CompiledTypedReader<TNullable>?)plan.CompiledTypedNullableStructReader;
 
-        var dm = new DynamicMethod(
-            "StxFastReadNullable_" + plan.Type.Name,
-            typeof(bool),
-            [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(TNullable).MakeByRefType()],
-            typeof(ReflectionFastRead).Module,
-            skipVisibility: true);
+            int nextState = CompilationUncompiled;
+            plan.TypedNullableStructCompilationState = CompilationInProgress;
+            try
+            {
+                if (!CanCompileReadPlan(plan))
+                {
+                    nextState = CompilationCompleted;
+                    return null;
+                }
 
-        EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(TNullable));
-        var compiled = dm.CreateDelegate<CompiledTypedReader<TNullable>>();
-        plan.CompiledTypedNullableStructReader = compiled;
-        return compiled;
+                PrecompileChildReadPlans(plan);
+
+                var dm = new DynamicMethod(
+                    "StxFastReadNullable_" + plan.Type.Name,
+                    typeof(bool),
+                    [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(TNullable).MakeByRefType()],
+                    typeof(ReflectionFastRead).Module,
+                    skipVisibility: true);
+
+                EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(TNullable));
+                var compiled = dm.CreateDelegate<CompiledTypedReader<TNullable>>();
+                plan.CompiledTypedNullableStructReader = compiled;
+                nextState = CompilationCompleted;
+                return compiled;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.TypedNullableStructCompilationState, nextState);
+            }
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -352,7 +456,7 @@ internal static partial class ReflectionFastRead
         if (plan.RequiresDeferredMaterialization) return null;
         if (plan.CompiledTypedStructReader is CompiledTypedReader<TStruct> existing)
             return existing;
-        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref plan.TypedStructCompilationState) == 0)
+        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref plan.TypedStructCompilationState) != CompilationCompleted)
             return TryEnsureCompiledTypedReader<TStruct>(plan);
         return null;
     }
@@ -381,7 +485,7 @@ internal static partial class ReflectionFastRead
             {
                 if (plan.CompiledTypedNullableStructReader is CompiledTypedReader<T> compiledNull)
                     return compiledNull(plan, ref r, out result);
-                if (Volatile.Read(ref plan.TypedNullableStructCompilationState) == 0 && Interlocked.Increment(ref plan.HitCount) >= 2)
+                if (Volatile.Read(ref plan.TypedNullableStructCompilationState) != CompilationCompleted && Interlocked.Increment(ref plan.HitCount) >= 2)
                 {
                     CompiledTypedReader<T>? builtNull = TryEnsureCompiledTypedNullableReader<T>(plan);
                     if (builtNull is not null)
@@ -392,7 +496,7 @@ internal static partial class ReflectionFastRead
             {
                 if (plan.CompiledTypedStructReader is CompiledTypedReader<T> compiled)
                     return compiled(plan, ref r, out result);
-                if (Volatile.Read(ref plan.TypedStructCompilationState) == 0 && Interlocked.Increment(ref plan.HitCount) >= 2)
+                if (Volatile.Read(ref plan.TypedStructCompilationState) != CompilationCompleted && Interlocked.Increment(ref plan.HitCount) >= 2)
                 {
                     CompiledTypedReader<T>? built = TryEnsureCompiledTypedReader<T>(plan);
                     if (built is not null)
@@ -3344,7 +3448,7 @@ internal static partial class ReflectionFastRead
         string itemNs = p.ItemNamespace;
         bool isSpecial = childPlan.PolymorphicTable is not null || childPlan.UnionTable is not null;
         CompiledObjectReader? compiled = isSpecial ? null : childPlan.CompiledReader;
-        if (!isSpecial && compiled is null && Volatile.Read(ref childPlan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref childPlan.HitCount) >= 2)
+        if (!isSpecial && compiled is null && Volatile.Read(ref childPlan.CompilationState) != CompilationCompleted && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref childPlan.HitCount) >= 2)
             compiled = TryEnsureCompiledReader(childPlan);
 
         while (true)
