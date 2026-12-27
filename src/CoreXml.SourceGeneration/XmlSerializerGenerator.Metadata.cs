@@ -524,11 +524,21 @@ public sealed partial class XmlSerializerGenerator
 
             string readEditionOpts = editionCheck.Replace("Options.", "__opts.", StringComparison.Ordinal);
             string readInteropOpts = readInteropCheck.Replace("Options.", "__opts.", StringComparison.Ordinal);
+            int nonStructReadCount = 0;
+            foreach (var m in readModels)
+                if (m.TypeKind != TypeKind.Struct) nonStructReadCount++;
+            bool hasMultipleReadEntries = readModels.Count + fastReadRoots.Count > 1;
+            bool extractPerModelFrames = nonStructReadCount + fastReadRoots.Count > 1;
+            string helperExtraParams = (anyReqCtor ? ", bool __respectReqCtor" : "") + (hasPolyOrUnionRead ? ", in __PolyReadCtx __pctx" : "");
+            string helperExtraArgs = (anyReqCtor ? ", __respectReqCtor" : "") + (hasPolyOrUnionRead ? ", in __pctx" : "");
+
             foreach (var m in readModels)
             {
                 if (m.TypeKind != TypeKind.Struct) continue;
                 var full = ModelSymbolCache.Get(m).FullyQualifiedName;
                 var simple = FastMethodName(m);
+                if (hasMultipleReadEntries)
+                    w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
                 using (w.Method($"private bool __TryDeserializeTyped_{simple}(global::System.ReadOnlySpan<byte> xml, out {full} value)"))
                 {
                     w.WriteLine("var __opts = Options;");
@@ -546,6 +556,8 @@ public sealed partial class XmlSerializerGenerator
 
                 if (!IsExplicitMetadataNullableRoot(coreAssembly, rootRequests, m))
                 {
+                    if (hasMultipleReadEntries)
+                        w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
                     using (w.Method($"private bool __TryDeserializeTypedNull_{simple}(global::System.ReadOnlySpan<byte> xml, out {full}? value)"))
                     {
                         w.WriteLine("var __opts = Options;");
@@ -560,6 +572,25 @@ public sealed partial class XmlSerializerGenerator
                             w.WriteLine("var __pctx = new __PolyReadCtx(__opts);");
                         EmitRootReadModelBody(m, isNullableRoot: true, "{ value = null; return false; }");
                     }
+                }
+            }
+
+            if (extractPerModelFrames)
+            {
+                foreach (var m in readModels)
+                {
+                    if (m.TypeKind == TypeKind.Struct) continue;
+                    var simple = FastMethodName(m);
+                    w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
+                    using (w.Method($"private bool __TryDeserializeModel_{simple}(global::System.ReadOnlySpan<byte> xml, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem{helperExtraParams}, out object? value)"))
+                        EmitRootReadModelBody(m, isNullableRoot: false, "{ value = null; return false; }");
+                }
+                for (int ri = 0; ri < fastReadRoots.Count; ri++)
+                {
+                    var rootType = fastReadRoots[ri];
+                    w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
+                    using (w.Method($"private bool __TryDeserializeRoot_{ri.ToString(CultureInfo.InvariantCulture)}(global::System.ReadOnlySpan<byte> xml, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem{helperExtraParams}, out object? value)"))
+                        EmitFastReadRootEntryDispatch(w, coreAssembly, module, rootType, readModels, structModels, hasBuffers, ciCollisionModels, xmlLangModels, leafConvReadModels, dictReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, anyReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, readPolyAttrConflicts, activeUnionReadPlans, emitTypeCheck: false);
                 }
             }
 
@@ -591,12 +622,28 @@ public sealed partial class XmlSerializerGenerator
                             w.WriteLine($"if (type == typeof({full}?)) {{ if (__TryDeserializeTypedNull_{simple}(xml, out var __tv)) {{ value = __tv; return true; }} value = null; return false; }}");
                         continue;
                     }
-                    using (w.If($"type == typeof({full})"))
-                        EmitRootReadModelBody(m, isNullableRoot: false, "{ value = null; return false; }");
+                    if (extractPerModelFrames)
+                    {
+                        w.WriteLine($"if (type == typeof({full})) return __TryDeserializeModel_{simple}(xml, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{helperExtraArgs}, out value);");
+                    }
+                    else
+                    {
+                        using (w.If($"type == typeof({full})"))
+                            EmitRootReadModelBody(m, isNullableRoot: false, "{ value = null; return false; }");
+                    }
                 }
-                foreach (var rootType in fastReadRoots)
+                for (int ri = 0; ri < fastReadRoots.Count; ri++)
                 {
-                    EmitFastReadRootEntryDispatch(w, coreAssembly, module, rootType, readModels, structModels, hasBuffers, ciCollisionModels, xmlLangModels, leafConvReadModels, dictReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, anyReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, readPolyAttrConflicts, activeUnionReadPlans);
+                    var rootType = fastReadRoots[ri];
+                    if (extractPerModelFrames)
+                    {
+                        string rootFull = FormatTypeNoTupleNames(rootType, includeNullable: false);
+                        w.WriteLine($"if (type == typeof({rootFull})) return __TryDeserializeRoot_{ri.ToString(CultureInfo.InvariantCulture)}(xml, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{helperExtraArgs}, out value);");
+                    }
+                    else
+                    {
+                        EmitFastReadRootEntryDispatch(w, coreAssembly, module, rootType, readModels, structModels, hasBuffers, ciCollisionModels, xmlLangModels, leafConvReadModels, dictReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, anyReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, readPolyAttrConflicts, activeUnionReadPlans);
+                    }
                 }
                 w.WriteLine("value = null;");
                 w.WriteReturn("false");

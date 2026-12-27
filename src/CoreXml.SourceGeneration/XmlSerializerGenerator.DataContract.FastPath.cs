@@ -3936,6 +3936,12 @@ public sealed partial class XmlSerializerGenerator
             }
         }
 
+        int nonStructDcReadCount = 0;
+        foreach (int idx in fastReadIndices)
+            if (plans[idx].Type.TypeKind != TypeKind.Struct) nonStructDcReadCount++;
+        bool hasMultipleDcReadEntries = fastReadIndices.Count > 1;
+        bool extractDcPerModelFrames = nonStructDcReadCount > 1;
+
         foreach (int idx in fastReadIndices)
         {
             DcModelPlan plan = plans[idx];
@@ -3947,6 +3953,8 @@ public sealed partial class XmlSerializerGenerator
                 (modelsUsingEnums.Contains(idx) ? "out bool __hasDcEnums" : "out _") + ", " +
                 (modelsUsingDicts.Contains(idx) ? "out bool __hasDcDicts" : "out _") + ")";
 
+            if (hasMultipleDcReadEntries)
+                w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
             using (w.Method($"private bool __xmlDcTryDeserializeTyped_{idxStr}(global::System.ReadOnlySpan<byte> xml, out {full} value)"))
             {
                 w.WriteLine($"if ({dcReadGuardPrefix}!{localConvCall}) {{ value = default; return false; }}");
@@ -3959,6 +3967,8 @@ public sealed partial class XmlSerializerGenerator
                 EmitDcRootReadBody(idx, isNullableRoot: false, "{ value = default; return false; }");
             }
 
+            if (hasMultipleDcReadEntries)
+                w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
             using (w.Method($"private bool __xmlDcTryDeserializeTypedNull_{idxStr}(global::System.ReadOnlySpan<byte> xml, out {full}? value)"))
             {
                 w.WriteLine($"if ({dcReadGuardPrefix}!{localConvCall}) {{ value = null; return false; }}");
@@ -3969,6 +3979,19 @@ public sealed partial class XmlSerializerGenerator
                 if (modelsUsingDicts.Contains(idx))
                     w.WriteLine("if (!__hasDcDicts) { value = null; return false; }");
                 EmitDcRootReadBody(idx, isNullableRoot: true, "{ value = null; return false; }");
+            }
+        }
+
+        if (extractDcPerModelFrames)
+        {
+            foreach (int idx in fastReadIndices)
+            {
+                DcModelPlan plan = plans[idx];
+                if (plan.Type.TypeKind == TypeKind.Struct) continue;
+                string idxStr = idx.ToString(CultureInfo.InvariantCulture);
+                w.WriteAttribute("global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)");
+                using (w.Method($"private bool __xmlDcTryDeserializeModel_{idxStr}(global::System.ReadOnlySpan<byte> xml, out object? value)"))
+                    EmitDcRootReadBody(idx, isNullableRoot: false, "{ value = null; return false; }");
             }
         }
 
@@ -4005,7 +4028,10 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine("if (!__hasDcEnums) { value = null; return false; }");
                     if (modelsUsingDicts.Contains(idx))
                         w.WriteLine("if (!__hasDcDicts) { value = null; return false; }");
-                    EmitDcRootReadBody(idx, isNullableRoot: false, "{ value = null; return false; }");
+                    if (extractDcPerModelFrames)
+                        w.WriteLine($"return __xmlDcTryDeserializeModel_{idx.ToString(CultureInfo.InvariantCulture)}(xml, out value);");
+                    else
+                        EmitDcRootReadBody(idx, isNullableRoot: false, "{ value = null; return false; }");
                 }
             }
 

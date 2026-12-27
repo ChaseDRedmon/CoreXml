@@ -3699,7 +3699,8 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
         Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null,
+        bool emitTypeCheck = true)
     {
         bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
         string pctxArg = hasPolyRead ? ", in __pctx" : "";
@@ -3715,7 +3716,17 @@ public sealed partial class XmlSerializerGenerator
         string full = FormatTypeNoTupleNames(rootType, includeNullable: false);
         string rootName = GetRootScalarOrCollectionWireName(coreAssembly, rootType);
         bool canBeNull = rootType.IsReferenceType || IsNullableValueType(rootType);
-        using (w.If("type == typeof(" + full + ")"))
+        if (emitTypeCheck)
+        {
+            using (w.If("type == typeof(" + full + ")"))
+                EmitBody();
+        }
+        else
+        {
+            EmitBody();
+        }
+
+        void EmitBody()
         {
             if (polyAttrConflicts is { Count: > 0 })
                 EmitPolyAttrConflictCheck(w, CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), "{ value = null; return false; }");
@@ -4002,6 +4013,10 @@ public sealed partial class XmlSerializerGenerator
                         EmitModelCollectionBody();
                     }
                 }
+                else
+                {
+                    w.WriteLine("value = null; return false;");
+                }
             }
             else if (dictReadPlans.TryGet(rootType, out var rootDictPlan) && rootDictPlan is not null)
             {
@@ -4074,6 +4089,10 @@ public sealed partial class XmlSerializerGenerator
                             w.WriteLine($"value = {EmitScalarParse(coreAssembly, rootType, "__txt")}; return true;");
                         }
                     }
+                }
+                else
+                {
+                    w.WriteLine("value = null; return false;");
                 }
             }
         }
