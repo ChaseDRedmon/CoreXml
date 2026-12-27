@@ -20,7 +20,7 @@ public enum ManufacturingFailureKind
     MissingRequiredContent = 5,
     /// <summary>A numeric value overflowed or exceeded exact 28-digit decimal precision/scale.</summary>
     NumericPrecisionExceeded = 6,
-    /// <summary>A cyclic <c>ref</c> chain was detected in a STEP-XML graph.</summary>
+    /// <summary>A cyclic <see langword="ref"/> chain was detected in a STEP-XML graph.</summary>
     CyclicReferenceDetected = 7,
     /// <summary>A reference traversal exceeded depth or diamond-DAG visit limits.</summary>
     GraphAmplificationLimitExceeded = 8,

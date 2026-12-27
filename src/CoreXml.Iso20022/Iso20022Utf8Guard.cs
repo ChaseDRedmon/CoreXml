@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace CoreXml.Iso20022;
 
 /// <summary>
@@ -55,7 +53,7 @@ internal static class Iso20022Utf8Guard
             if (declEnd < 0)
                 return new(Iso20022ErrorCode.MalformedEnvelope, "Unterminated XML declaration.", position: 0);
 
-            ReadOnlySpan<byte> decl = utf8Bytes.Slice(5, declEnd - 5);
+            ReadOnlySpan<byte> decl = utf8Bytes[5..declEnd];
             if (TryExtractEncoding(decl, out ReadOnlySpan<byte> enc) && !enc.SequenceEqual("UTF-8"u8) && !AsciiEqualsIgnoreCase(enc, "UTF-8"u8))
                 return new(Iso20022ErrorCode.InvalidEncoding, "XML declaration must specify UTF-8 encoding (non-UTF-8 encodings are prohibited).", position: 0);
         }

@@ -161,7 +161,7 @@ internal static class As4MimeCodec
 
         var readerOptions = new XmlMultipartReaderOptions
         {
-            MaxParts = (int)Math.Min(int.MaxValue, (long)limits.MaxAttachments + 1L),
+            MaxParts = (int)Math.Min(int.MaxValue, limits.MaxAttachments + 1L),
             MaxHeaderBytes = limits.MaxHeaderBytes,
             MaxHeadersPerPart = 32,
             MaxPartBodyBytes = Math.Max(limits.MaxAttachmentBytes, limits.MaxEnvelopeBytes),
@@ -303,9 +303,7 @@ internal static class As4MimeCodec
         ValidateHeaderValue(boundary, "AS4_MIME_BOUNDARY_INJECTION");
         ValidateHeaderValue(startContentId, "AS4_MIME_START_CID_INJECTION");
 
-        string rootHeader = string.Create(
-            CultureInfo.InvariantCulture,
-            $"--{boundary}\r\nContent-ID: <{startContentId}>\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/soap+xml; charset=utf-8\r\n\r\n");
+        string rootHeader = $"--{boundary}\r\nContent-ID: <{startContentId}>\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/soap+xml; charset=utf-8\r\n\r\n";
         await output.WriteAsync(Encoding.ASCII.GetBytes(rootHeader), cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(soapEnvelopeUtf8, cancellationToken).ConfigureAwait(false);
 
@@ -315,14 +313,12 @@ internal static class As4MimeCodec
             ValidateHeaderValue(cid, "AS4_MIME_CID_INJECTION");
             ValidateHeaderValue(ct, "AS4_MIME_CT_INJECTION");
 
-            string partHeader = string.Create(
-                CultureInfo.InvariantCulture,
-                $"\r\n--{boundary}\r\nContent-ID: <{cid}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {ct}\r\n\r\n");
+            string partHeader = $"\r\n--{boundary}\r\nContent-ID: <{cid}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {ct}\r\n\r\n";
             await output.WriteAsync(Encoding.ASCII.GetBytes(partHeader), cancellationToken).ConfigureAwait(false);
             await payload.WritePayloadToAsync(output, cancellationToken).ConfigureAwait(false);
         }
 
-        string closing = string.Create(CultureInfo.InvariantCulture, $"\r\n--{boundary}--\r\n");
+        string closing = $"\r\n--{boundary}--\r\n";
         await output.WriteAsync(Encoding.ASCII.GetBytes(closing), cancellationToken).ConfigureAwait(false);
         await output.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
     }
@@ -331,8 +327,6 @@ internal static class As4MimeCodec
     {
         ValidateHeaderValue(boundary, "AS4_MIME_BOUNDARY_INJECTION");
         ValidateHeaderValue(startContentId, "AS4_MIME_START_CID_INJECTION");
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"multipart/related; type=\"application/soap+xml\"; start=\"<{startContentId}>\"; boundary=\"{boundary}\"");
+        return $"multipart/related; type=\"application/soap+xml\"; start=\"<{startContentId}>\"; boundary=\"{boundary}\"";
     }
 }

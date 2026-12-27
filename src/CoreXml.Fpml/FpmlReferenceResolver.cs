@@ -39,7 +39,7 @@ public sealed class FpmlReferenceGraph
         ArgumentNullException.ThrowIfNull(document);
         FpmlLimits effectiveLimits = limits is null ? FpmlLimits.Default.CloneValidated() : limits.CloneValidated();
 
-        int maxGraphNodes = (int)Math.Min(int.MaxValue, Math.Max((long)effectiveLimits.MaxReferences * 8L, 2_000_000L));
+        int maxGraphNodes = (int)Math.Min(int.MaxValue, Math.Max(effectiveLimits.MaxReferences * 8L, 2_000_000L));
         var linkOptions = new XmlLinkOptions
         {
             RejectDuplicateIds = true,

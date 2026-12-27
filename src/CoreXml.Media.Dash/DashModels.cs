@@ -72,7 +72,7 @@ public sealed class DashMpd
     /// <summary>Gets or sets the MPD namespace URI.</summary>
     public string NamespaceUri { get; set; } = MpdNamespace;
 
-    /// <summary>Gets or sets the MPD presentation type (<c>static</c> or <c>dynamic</c>).</summary>
+    /// <summary>Gets or sets the MPD presentation type (<see langword="static"/> or <c>dynamic</c>).</summary>
     public string Type { get; set; } = "static";
 
     /// <summary>Gets or sets the <c>profiles</c> attribute.</summary>

@@ -429,7 +429,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         {
             result = Zero;
             errorCode = "TTML_TIMECODE_OVERFLOW";
-            errorMessage = $"TTML time expression '{span.ToString()}' overflows exact rational bounds.";
+            errorMessage = $"TTML time expression '{span}' overflows exact rational bounds.";
             return false;
         }
     }
@@ -452,7 +452,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         if (!TryParseExactDecimal(numberSpan, out Int128 num, out Int128 den))
         {
             errorCode = "TTML_INVALID_OFFSET_TIME";
-            errorMessage = $"Invalid TTML offset time expression '{numberSpan.ToString()}'.";
+            errorMessage = $"Invalid TTML offset time expression '{numberSpan}'.";
             return false;
         }
 
@@ -490,7 +490,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
             (context.Timebase == TtmlTimebase.Clock && hh >= 24))
         {
             errorCode = "TTML_INVALID_CLOCK_TIME";
-            errorMessage = $"Invalid TTML clock time expression '{span.ToString()}'.";
+            errorMessage = $"Invalid TTML clock time expression '{span}'.";
             return false;
         }
 
@@ -584,7 +584,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         }
 
         errorCode = "TTML_INVALID_CLOCK_TIME";
-        errorMessage = $"Unexpected suffix in TTML clock time '{span.ToString()}'.";
+        errorMessage = $"Unexpected suffix in TTML clock time '{span}'.";
         return false;
     }
 

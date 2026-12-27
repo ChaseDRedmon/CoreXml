@@ -95,8 +95,7 @@ public sealed class GpxWriter : IDisposable
                 WriteRoute(rte);
             foreach (GpxTrack trk in document.Tracks)
                 WriteTrack(trk);
-            if (document.Extensions is not null)
-                document.Extensions.WriteTo(_writer);
+            document.Extensions?.WriteTo(_writer);
             Complete();
         }
         catch

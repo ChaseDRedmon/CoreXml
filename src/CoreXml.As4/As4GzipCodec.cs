@@ -267,9 +267,9 @@ public static class As4GzipCodec
     {
         byte xfl = level switch
         {
-            CompressionLevel.SmallestSize => (byte)2,
-            CompressionLevel.Fastest => (byte)4,
-            _ => (byte)0,
+            CompressionLevel.SmallestSize => 2,
+            CompressionLevel.Fastest => 4,
+            _ => 0,
         };
         ReadOnlySpan<byte> header = [GzipId1, GzipId2, GzipMethodDeflate, 0, 0, 0, 0, 0, xfl, 0xFF];
         output.Write(header);
@@ -395,7 +395,7 @@ public static class As4GzipCodec
     private static long SkipNullTerminatedSync(TrailerHoldbackStream stream)
     {
         byte singleByte = 0;
-        Span<byte> single = new Span<byte>(ref singleByte);
+        Span<byte> single = new(ref singleByte);
         for (int i = 1; i <= MaxHeaderFieldBytes; i++)
         {
             if (!stream.ReadExactRawSync(single))

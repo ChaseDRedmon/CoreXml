@@ -648,7 +648,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
             XmlZipPackageFailureKind.CompressionRatioExceeded or XmlZipPackageFailureKind.MaxEntriesExceeded or XmlZipPackageFailureKind.MaxEntryBytesExceeded or XmlZipPackageFailureKind.MaxTotalBytesExceeded => XbrlFailureKind.LimitExceeded,
             _ => XbrlFailureKind.InvalidPackage,
         };
-        return new XbrlException(kind, string.Create(CultureInfo.InvariantCulture, $"CXML_XBRL_ZIP_{ex.FailureKind}"), ex.Message, ex);
+        return new XbrlException(kind, $"CXML_XBRL_ZIP_{ex.FailureKind}", ex.Message, ex);
     }
 
     /// <inheritdoc />

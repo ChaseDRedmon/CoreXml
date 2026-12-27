@@ -319,7 +319,7 @@ internal static class StreamingTaxScanner
         while (end > start && IsXmlWhitespace(utf8[end - 1]))
             end--;
 
-        return utf8.Slice(start, end - start);
+        return utf8[start..end];
     }
 
     private static bool IsXmlWhitespace(byte b) =>

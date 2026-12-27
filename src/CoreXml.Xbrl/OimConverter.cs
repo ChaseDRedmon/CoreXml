@@ -332,7 +332,7 @@ public static class OimConverter
                 {
                     if (scenListElem.ValueKind != JsonValueKind.Array)
                         throw new XbrlException(XbrlFailureKind.OimError, "CXML_OIM_BAD_SCEN_DIMS", $"Fact '{factId}' stxScenarioDims must be an array.");
-                    explicitScenarioDims = new HashSet<string>(StringComparer.Ordinal);
+                    explicitScenarioDims = [with(StringComparer.Ordinal)];
                     foreach (JsonElement item in scenListElem.EnumerateArray())
                         explicitScenarioDims.Add(RequireJsonString(item, "stxScenarioDims[]", factId));
                 }
@@ -1110,7 +1110,7 @@ public static class OimConverter
                     rows.Add(row);
                     if (rows.Count > maxRows + 1)
                         throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_OIM_CSV_ROWS", "xBRL-CSV exceeded MaxCsvRows.");
-                    row = new List<string>(17);
+                    row = [with(17)];
                 }
                 else
                 {
@@ -1138,7 +1138,7 @@ public static class OimConverter
                     rows.Add(row);
                     if (rows.Count > maxRows + 1)
                         throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_OIM_CSV_ROWS", "xBRL-CSV exceeded MaxCsvRows.");
-                    row = new List<string>(17);
+                    row = [with(17)];
                 }
                 else
                 {

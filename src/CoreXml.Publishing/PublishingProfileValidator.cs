@@ -1,4 +1,3 @@
-using CoreXml.Catalogs;
 using CoreXml.Dom;
 using CoreXml.DtdInfoset;
 using CoreXml.Schematron;

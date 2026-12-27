@@ -329,16 +329,11 @@ public static class BrexValidator
         opts.Validate();
 
         var diagnostics = new List<S1000DDiagnostic>();
-        DmcCode? initialRef = BrexXmlHelpers.ExtractBrexDmRef(dataModuleDocument.RootElement, opts.PrivacySafeDiagnostics);
-        if (initialRef is null)
-        {
-            throw S1000DDiagnostics.Create(
+        DmcCode? initialRef = BrexXmlHelpers.ExtractBrexDmRef(dataModuleDocument.RootElement, opts.PrivacySafeDiagnostics) ?? throw S1000DDiagnostics.Create(
                 S1000DFailureKind.BrexReferenceNotFound,
                 "S1000D_BREX_REF_MISSING",
                 "Data module is missing a required brexDmRef reference.",
                 opts.PrivacySafeDiagnostics);
-        }
-
         List<BrexDocument> chain = ResolveBrexChain(initialRef, brexResolver, opts);
         var budget = new XmlXPathExecutionBudget(opts.MaxXPathSteps);
         var xpathDoc = XmlXPathDocument.Create(dataModuleDocument);

@@ -252,16 +252,11 @@ public sealed class CsdbPackageReader : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(dataModuleCode);
 
-        ReadOnlyMemory<byte>? dmBytes = TryReadDataModuleBytes(dataModuleCode);
-        if (dmBytes is null)
-        {
-            throw S1000DDiagnostics.Create(
+        ReadOnlyMemory<byte>? dmBytes = TryReadDataModuleBytes(dataModuleCode) ?? throw S1000DDiagnostics.Create(
                 S1000DFailureKind.AssetNotFound,
                 "S1000D_CSDB_DM_NOT_FOUND",
                 "Requested data module was not found in the CSDB.",
                 _options.PrivacySafeDiagnostics);
-        }
-
         return BrexValidator.Validate(dmBytes.Value.Span, TryReadDataModuleBytes, options);
     }
 
