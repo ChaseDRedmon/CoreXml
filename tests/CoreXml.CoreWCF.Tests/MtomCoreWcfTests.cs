@@ -101,6 +101,7 @@ namespace CoreXml.CoreWCF.Tests
         }
     }
 
+    [NonParallelizable]
     public sealed class MtomCoreWcfTests : IDisposable
     {
         private readonly IWebHost _host;
@@ -403,7 +404,8 @@ namespace CoreXml.CoreWCF.Tests
                 using HttpResponseMessage resp = await client.PostAsync("/xds/mtom12", content);
                 resp.StatusCode.ShouldBe(HttpStatusCode.OK);
                 string respCt = resp.Content.Headers.ContentType!.ToString();
-                using Stream respStream = await resp.Content.ReadAsStreamAsync();
+                byte[] respBytes = await resp.Content.ReadAsByteArrayAsync();
+                using var respStream = new MemoryStream(respBytes, writable: false);
                 using XmlMtomPackageReader respPkg = await XmlMtomPackageReader.ReadAsync(respStream, respCt);
                 Encoding.UTF8.GetString(respPkg.RootXmlBytes.Span).ShouldContain(expectedHash,Case.Sensitive);
                 return ExtractBoundary(respCt);

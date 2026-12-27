@@ -40,12 +40,15 @@ done
 
 cd "$ROOT_DIR"
 CORE_TESTS="tests/CoreXml.Tests/CoreXml.Tests.csproj"
+SOURCEGEN_TESTS="tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj"
 CRYPTO_TESTS="tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj"
-CORE_FILTER="FullyQualifiedName~SimdGuardPageTests|FullyQualifiedName~ScanTests|FullyQualifiedName~P22CoreSimdTests|FullyQualifiedName~XmlLiteralRunTests|FullyQualifiedName~XmlUtf8TranscoderTests|FullyQualifiedName~FastPathMilestoneS1Tests|FullyQualifiedName~AsyncStream|FullyQualifiedName~P23TextScalarEncodingTests|FullyQualifiedName~XmlSingleByteDecoderTests|FullyQualifiedName~XmlEncoding|FullyQualifiedName~XmlName|FullyQualifiedName~XmlWhitespace"
+CORE_FILTER="FullyQualifiedName~SimdGuardPageTests|FullyQualifiedName~ScanTests|FullyQualifiedName~P22CoreSimdTests|FullyQualifiedName~XmlLiteralRunTests|FullyQualifiedName~XmlUtf8TranscoderTests|FullyQualifiedName~AsyncStream|FullyQualifiedName~P23TextScalarEncodingTests|FullyQualifiedName~XmlSingleByteDecoderTests|FullyQualifiedName~XmlEncoding|FullyQualifiedName~XmlName|FullyQualifiedName~XmlWhitespace"
+SOURCEGEN_FILTER="FullyQualifiedName~FastPathMilestoneS1Tests"
 CRYPTO_FILTER="FullyQualifiedName~XmlPreflightSimdAndBase64Tests"
 
 echo "==> Building SIMD test projects ($CONFIGURATION)..."
 dotnet build "$CORE_TESTS" -c "$CONFIGURATION" --nologo -v minimal
+dotnet build "$SOURCEGEN_TESTS" -c "$CONFIGURATION" --nologo -v minimal
 dotnet build "$CRYPTO_TESTS" -c "$CONFIGURATION" --nologo -v minimal
 
 run_mode() {
@@ -55,8 +58,9 @@ run_mode() {
   echo "================================================================"
   echo "==> SIMD Matrix Mode: $label"
   echo "================================================================"
-  env "$@" dotnet test "$CORE_TESTS" -c "$CONFIGURATION" --no-build --nologo --filter "$CORE_FILTER"
-  env "$@" dotnet test "$CRYPTO_TESTS" -c "$CONFIGURATION" --no-build --nologo --filter "$CRYPTO_FILTER"
+  env "$@" dotnet test --project "$CORE_TESTS" -c "$CONFIGURATION" --no-build --filter "$CORE_FILTER"
+  env "$@" dotnet test --project "$SOURCEGEN_TESTS" -c "$CONFIGURATION" --no-build --filter "$SOURCEGEN_FILTER"
+  env "$@" dotnet test --project "$CRYPTO_TESTS" -c "$CONFIGURATION" --no-build --filter "$CRYPTO_FILTER"
 }
 
 run_mode "Default host ISA"
