@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.Geospatial.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Metadata.Tests;
 
@@ -85,35 +87,33 @@ public sealed class Iso19115MetadataTests
           </gmd:identificationInfo>
         </gmd:MD_Metadata>
         """;
-
-    [Theory]
-    [InlineData(Iso19115Profile.Iso19115Part3Edition2023, "ds-2023-001", "Elevation Grid 2026", Iso19115_3_2023)]
-    [InlineData(Iso19115Profile.Iso19115Part3Legacy, "ds-legacy-001", "Legacy Roads", Iso19115_3_Legacy)]
-    [InlineData(Iso19115Profile.Iso19139Gmd, "gmd-001", "GMD Rivers", Iso19139Gmd)]
+    [TestCase(Iso19115Profile.Iso19115Part3Edition2023,"ds-2023-001","Elevation Grid 2026",Iso19115_3_2023)]
+    [TestCase(Iso19115Profile.Iso19115Part3Legacy,"ds-legacy-001","Legacy Roads",Iso19115_3_Legacy)]
+    [TestCase(Iso19115Profile.Iso19139Gmd,"gmd-001","GMD Rivers",Iso19139Gmd)]
     public void Validate_PassesAcross2023LegacyAndGmdProfiles(Iso19115Profile expectedProfile, string expectedId, string expectedTitle, string xml)
     {
         Iso19115ValidationResult result = Iso19115MetadataValidator.Validate(xml);
-        Assert.True(result.IsValid, string.Join("; ", result.Issues.Select(i => i.Message)));
-        Assert.Equal(expectedProfile, result.Profile);
-        Assert.Equal(expectedId, result.Record.FileIdentifier);
-        Assert.Equal(expectedTitle, result.Record.Title);
-        Assert.NotNull(result.SchematronReport);
-        Assert.True(result.SchematronReport!.IsValid);
+        result.IsValid.ShouldBeTrue(string.Join("; ", result.Issues.Select(i => i.Message)));
+        result.Profile.ShouldBe(expectedProfile);
+        result.Record.FileIdentifier.ShouldBe(expectedId);
+        result.Record.Title.ShouldBe(expectedTitle);
+        result.SchematronReport.ShouldNotBeNull();
+        result.SchematronReport!.IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Validate_InspireSchematronXPath2_DetectsInvalidBoundingBox()
     {
         string bad = Iso19115_3_2023.Replace("<gco:Decimal>40.0</gco:Decimal>", "<gco:Decimal>60.0</gco:Decimal>", StringComparison.Ordinal);
         Iso19115ValidationResult result = Iso19115MetadataValidator.Validate(bad);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Issues, i => string.Equals(i.Code, "ISO19115_INVALID_BBOX", StringComparison.Ordinal));
-        Assert.NotNull(result.SchematronReport);
-        Assert.False(result.SchematronReport!.IsValid);
-        Assert.Contains(result.SchematronReport.Findings, f => string.Equals(f.AssertionId, "ins-bbox-lat", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Issues.Any(i => string.Equals(i.Code, "ISO19115_INVALID_BBOX", StringComparison.Ordinal)).ShouldBeTrue();
+        result.SchematronReport.ShouldNotBeNull();
+        result.SchematronReport!.IsValid.ShouldBeFalse();
+        result.SchematronReport.Findings.Any(f => string.Equals(f.AssertionId, "ins-bbox-lat", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Validate_SupportsOfflineCatalogBackedXsdValidation()
     {
         const string catalogXml = """
@@ -145,21 +145,19 @@ public sealed class Iso19115MetadataTests
             CatalogSchemaResolver = resolver,
         });
 
-        Assert.True(result.IsValid);
-        Assert.NotNull(result.SchemaResult);
-        Assert.True(result.SchemaResult!.IsValid);
+        result.IsValid.ShouldBeTrue();
+        result.SchemaResult.ShouldNotBeNull();
+        result.SchemaResult!.IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Read_RejectsDtdFailClosed()
     {
         const string dtd = "<!DOCTYPE mdb:MD_Metadata><mdb:MD_Metadata xmlns:mdb=\"https://schemas.isotc211.org/19115/-3/mdb/1.0\"/>";
-        Assert.Equal(Iso19115FailureKind.InvalidXml, Assert.Throws<Iso19115Exception>(() => Iso19115MetadataReader.Read(dtd)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<Iso19115Exception>(() => Iso19115MetadataReader.Read(dtd)).FailureKind.ShouldBe(Iso19115FailureKind.InvalidXml);
     }
-
-    [Theory]
-    [InlineData("https://schemas.isotc211.org/19115/-3/mdb/2.0", Iso19115Profile.Iso19115Part3Edition2023)]
-    [InlineData("http://standards.iso.org/iso/19115/-3/mdb/1.0", Iso19115Profile.Iso19115Part3Legacy)]
+    [TestCase("https://schemas.isotc211.org/19115/-3/mdb/2.0",Iso19115Profile.Iso19115Part3Edition2023)]
+    [TestCase("http://standards.iso.org/iso/19115/-3/mdb/1.0",Iso19115Profile.Iso19115Part3Legacy)]
     public void Validate_AppliesInspireSchematronOnAlternateMdbVersions(string mdbUri, Iso19115Profile expectedProfile)
     {
         string source = expectedProfile == Iso19115Profile.Iso19115Part3Edition2023
@@ -167,33 +165,31 @@ public sealed class Iso19115MetadataTests
             : Iso19115_3_Legacy.Replace(Iso19115Namespaces.MdbLegacy20, mdbUri, StringComparison.Ordinal);
 
         Iso19115ValidationResult ok = Iso19115MetadataValidator.Validate(source);
-        Assert.True(ok.IsValid);
-        Assert.Equal(expectedProfile, ok.Profile);
-        Assert.NotNull(ok.SchematronReport);
-        Assert.True(ok.SchematronReport!.RulesEvaluated > 0);
+        ok.IsValid.ShouldBeTrue();
+        ok.Profile.ShouldBe(expectedProfile);
+        ok.SchematronReport.ShouldNotBeNull();
+        (ok.SchematronReport!.RulesEvaluated > 0).ShouldBeTrue();
 
         string badDate = source
             .Replace("2026-05-01T12:00:00Z", "not-a-date", StringComparison.Ordinal)
             .Replace("2025-11-15", "not-a-date", StringComparison.Ordinal);
         Iso19115ValidationResult invalid = Iso19115MetadataValidator.Validate(badDate);
-        Assert.False(invalid.IsValid);
-        Assert.Contains(invalid.SchematronReport!.Findings, f => string.Equals(f.AssertionId, "ins-date", StringComparison.Ordinal));
+        invalid.IsValid.ShouldBeFalse();
+        invalid.SchematronReport!.Findings.Any(f => string.Equals(f.AssertionId, "ins-date", StringComparison.Ordinal)).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("NaN")]
-    [InlineData("Infinity")]
-    [InlineData("1e5")]
+    [TestCase("NaN")]
+    [TestCase("Infinity")]
+    [TestCase("1e5")]
     public void Validate_NonDecimalBoundingBox_ReportsDiagnosticsWithoutThrowing(string badValue)
     {
         string xml = Iso19115_3_2023.Replace("<gco:Decimal>-10.5</gco:Decimal>", $"<gco:Decimal>{badValue}</gco:Decimal>", StringComparison.Ordinal);
         Iso19115ValidationResult res = Iso19115MetadataValidator.Validate(xml);
-        Assert.False(res.IsValid);
-        Assert.NotNull(res.SchematronReport);
-        Assert.Contains(res.SchematronReport!.Findings, f => string.Equals(f.AssertionId, "ins-bbox-lon", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.SchematronReport.ShouldNotBeNull();
+        res.SchematronReport!.Findings.Any(f => string.Equals(f.AssertionId, "ins-bbox-lon", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ValidationResult_WarningOnlyIssuesStayValid_ErrorIssuesInvalidate()
     {
         Iso19115MetadataRecord record = Iso19115MetadataReader.Read(Iso19115_3_2023);
@@ -202,7 +198,7 @@ public sealed class Iso19115MetadataTests
             [new Iso19115ValidationIssue("W001", "Advisory warning.", IsError: false)],
             schemaResult: null,
             schematronReport: null);
-        Assert.True(warningOnly.IsValid);
+        warningOnly.IsValid.ShouldBeTrue();
 
         var withError = new Iso19115ValidationResult(
             record,
@@ -212,6 +208,6 @@ public sealed class Iso19115MetadataTests
             ],
             schemaResult: null,
             schematronReport: null);
-        Assert.False(withError.IsValid);
+        withError.IsValid.ShouldBeFalse();
     }
 }

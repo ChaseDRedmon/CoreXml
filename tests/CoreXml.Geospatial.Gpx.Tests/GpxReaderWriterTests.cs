@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml.Geospatial.Gpx;
 using CoreXml.Nodes;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Gpx.Tests;
 
@@ -56,47 +58,47 @@ public sealed class GpxReaderWriterTests
         </gpx>
         """;
 
-    [Fact]
+    [Test]
     public void RoundTrip_PreservesMetadataPointsRoutesTracksAndExtensions()
     {
         GpxDocument original = GpxReader.Read(SampleGpx);
-        Assert.Equal("1.1", original.Version);
-        Assert.Equal("STX-Test", original.Creator);
-        Assert.NotNull(original.Metadata);
-        Assert.Equal("Synthetic Ridge Loop", original.Metadata!.Name);
-        Assert.Equal("Survey Team", original.Metadata.AuthorName);
-        Assert.Single(original.Metadata.Links);
-        Assert.NotNull(original.Metadata.Bounds);
-        Assert.Single(original.Waypoints);
-        Assert.Equal(45.1234, original.Waypoints[0].Latitude, 6);
-        Assert.Equal(-121.7567, original.Waypoints[0].Longitude, 6);
-        Assert.Equal(1842.5, original.Waypoints[0].Elevation);
-        Assert.Equal(9, original.Waypoints[0].Satellites);
-        Assert.Single(original.Routes);
-        Assert.Single(original.Routes[0].Points);
-        Assert.Single(original.Tracks);
-        Assert.Equal(2, original.Tracks[0].Segments[0].Points.Count);
+        original.Version.ShouldBe("1.1");
+        original.Creator.ShouldBe("STX-Test");
+        original.Metadata.ShouldNotBeNull();
+        original.Metadata!.Name.ShouldBe("Synthetic Ridge Loop");
+        original.Metadata.AuthorName.ShouldBe("Survey Team");
+        original.Metadata.Links.ShouldHaveSingleItem();
+        original.Metadata.Bounds.ShouldNotBeNull();
+        original.Waypoints.ShouldHaveSingleItem();
+        Math.Round(original.Waypoints[0].Latitude, 6, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(45.1234, 6, MidpointRounding.AwayFromZero));
+        Math.Round(original.Waypoints[0].Longitude, 6, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(-121.7567, 6, MidpointRounding.AwayFromZero));
+        original.Waypoints[0].Elevation.ShouldBe(1842.5);
+        original.Waypoints[0].Satellites.ShouldBe(9);
+        original.Routes.ShouldHaveSingleItem();
+        original.Routes[0].Points.ShouldHaveSingleItem();
+        original.Tracks.ShouldHaveSingleItem();
+        original.Tracks[0].Segments[0].Points.Count.ShouldBe(2);
 
         XmlElementNode? tpExt = original.Tracks[0].Segments[0].Points[0].Extensions;
-        Assert.NotNull(tpExt);
-        Assert.Equal("extensions", tpExt!.LocalName);
-        Assert.NotNull(original.Extensions);
+        tpExt.ShouldNotBeNull();
+        tpExt!.LocalName.ShouldBe("extensions");
+        original.Extensions.ShouldNotBeNull();
 
         byte[] written = GpxWriter.WriteToUtf8Bytes(original);
         GpxDocument roundTripped = GpxReader.Read(written);
-        Assert.Equal(original.Creator, roundTripped.Creator);
-        Assert.Equal(original.Metadata.Name, roundTripped.Metadata!.Name);
-        Assert.Equal(original.Waypoints[0].Latitude, roundTripped.Waypoints[0].Latitude, 10);
-        Assert.Equal(original.Waypoints[0].Longitude, roundTripped.Waypoints[0].Longitude, 10);
-        Assert.Equal(original.Waypoints[0].Elevation, roundTripped.Waypoints[0].Elevation);
-        Assert.NotNull(roundTripped.Tracks[0].Segments[0].Points[0].Extensions);
+        roundTripped.Creator.ShouldBe(original.Creator);
+        roundTripped.Metadata!.Name.ShouldBe(original.Metadata.Name);
+        Math.Round(roundTripped.Waypoints[0].Latitude, 10, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(original.Waypoints[0].Latitude, 10, MidpointRounding.AwayFromZero));
+        Math.Round(roundTripped.Waypoints[0].Longitude, 10, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(original.Waypoints[0].Longitude, 10, MidpointRounding.AwayFromZero));
+        roundTripped.Waypoints[0].Elevation.ShouldBe(original.Waypoints[0].Elevation);
+        roundTripped.Tracks[0].Segments[0].Points[0].Extensions.ShouldNotBeNull();
         string rtXml = Encoding.UTF8.GetString(written);
-        Assert.Contains("gpxtpx:hr", rtXml, StringComparison.Ordinal);
-        Assert.Contains(">148<", rtXml, StringComparison.Ordinal);
-        Assert.Contains("source=\"synthetic\"", rtXml, StringComparison.Ordinal);
+        rtXml.ShouldContain("gpxtpx:hr",Shouldly.Case.Sensitive);
+        rtXml.ShouldContain(">148<",Shouldly.Case.Sensitive);
+        rtXml.ShouldContain("source=\"synthetic\"",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Streaming_TryReadNext_ReadsAllTopLevelItems()
     {
         byte[] bytes = Encoding.UTF8.GetBytes(SampleGpx);
@@ -106,80 +108,76 @@ public sealed class GpxReaderWriterTests
         while (reader.TryReadNext(out GpxItem item))
             kinds.Add(item.Kind);
 
-        Assert.Equal([GpxItemKind.Metadata, GpxItemKind.Waypoint, GpxItemKind.Route, GpxItemKind.Track, GpxItemKind.Extensions], kinds);
-        Assert.Equal(4, reader.PointCount);
+        kinds.ShouldBe([GpxItemKind.Metadata, GpxItemKind.Waypoint, GpxItemKind.Route, GpxItemKind.Track, GpxItemKind.Extensions]);
+        reader.PointCount.ShouldBe(4);
     }
-
-    [Theory]
-    [InlineData(90.001, 0.0)]
-    [InlineData(-90.001, 0.0)]
-    [InlineData(0.0, 180.001)]
-    [InlineData(0.0, -180.001)]
-    [InlineData(double.NaN, 0.0)]
-    [InlineData(0.0, double.PositiveInfinity)]
+    [TestCase(90.001,0.0)]
+    [TestCase(-90.001,0.0)]
+    [TestCase(0.0,180.001)]
+    [TestCase(0.0,-180.001)]
+    [TestCase(double.NaN,0.0)]
+    [TestCase(0.0,double.PositiveInfinity)]
     public void Read_RejectsOutOfBoundsOrNonFiniteLatLon(double lat, double lon)
     {
         string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"{GpxConstants.NamespaceUri}\"><wpt lat=\"{lat.ToString(System.Globalization.CultureInfo.InvariantCulture)}\" lon=\"{lon.ToString(System.Globalization.CultureInfo.InvariantCulture)}\"/></gpx>";
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xml));
-        Assert.Equal(GpxFailureKind.InvalidCoordinate, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xml));
+        ex.FailureKind.ShouldBe(GpxFailureKind.InvalidCoordinate);
     }
-
-    [Theory]
-    [InlineData("NaN")]
-    [InlineData("INF")]
-    [InlineData("-Infinity")]
+    [TestCase("NaN")]
+    [TestCase("INF")]
+    [TestCase("-Infinity")]
     public void Read_RejectsNonFiniteElevation(string ele)
     {
         string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"{GpxConstants.NamespaceUri}\"><wpt lat=\"10\" lon=\"20\"><ele>{ele}</ele></wpt></gpx>";
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xml));
-        Assert.Equal(GpxFailureKind.InvalidCoordinate, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xml));
+        ex.FailureKind.ShouldBe(GpxFailureKind.InvalidCoordinate);
     }
 
-    [Fact]
+    [Test]
     public void Read_EnforcesConfiguredElevationBounds()
     {
         const string xml = "<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"10\" lon=\"20\"><ele>9500</ele></wpt></gpx>";
         var options = new GpxOptions { MinElevation = -500, MaxElevation = 9000 };
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xml, options));
-        Assert.Equal(GpxFailureKind.InvalidCoordinate, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xml, options));
+        ex.FailureKind.ShouldBe(GpxFailureKind.InvalidCoordinate);
     }
 
-    [Fact]
+    [Test]
     public void Write_RejectsInvalidPoint()
     {
         var doc = new GpxDocument();
         doc.Waypoints.Add(new GpxPoint { Latitude = 95, Longitude = 0 });
-        GpxException ex = Assert.Throws<GpxException>(() => GpxWriter.WriteToUtf8Bytes(doc));
-        Assert.Equal(GpxFailureKind.InvalidCoordinate, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxWriter.WriteToUtf8Bytes(doc));
+        ex.FailureKind.ShouldBe(GpxFailureKind.InvalidCoordinate);
     }
 
-    [Fact]
+    [Test]
     public void Read_RejectsDtdAndXxeFailClosed()
     {
         const string xxe = "<!DOCTYPE gpx [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><gpx version=\"1.1\" creator=\"&x;\" xmlns=\"http://www.topografix.com/GPX/1/1\"/>";
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xxe));
-        Assert.Equal(GpxFailureKind.InvalidXml, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xxe));
+        ex.FailureKind.ShouldBe(GpxFailureKind.InvalidXml);
     }
 
-    [Fact]
+    [Test]
     public void Read_RejectsWrongVersionAndMissingCreator()
     {
         const string badVer = "<gpx version=\"1.0\" creator=\"x\" xmlns=\"http://www.topografix.com/GPX/1/1\"/>";
-        Assert.Equal(GpxFailureKind.InvalidStructure, Assert.Throws<GpxException>(() => GpxReader.Read(badVer)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(badVer)).FailureKind.ShouldBe(GpxFailureKind.InvalidStructure);
 
         const string noCreator = "<gpx version=\"1.1\" xmlns=\"http://www.topografix.com/GPX/1/1\"/>";
-        Assert.Equal(GpxFailureKind.InvalidStructure, Assert.Throws<GpxException>(() => GpxReader.Read(noCreator)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(noCreator)).FailureKind.ShouldBe(GpxFailureKind.InvalidStructure);
     }
 
-    [Fact]
+    [Test]
     public void Read_EnforcesMaxPointsLimit()
     {
         const string xml = "<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"/><wpt lat=\"3\" lon=\"4\"/></gpx>";
-        GpxException ex = Assert.Throws<GpxException>(() => GpxReader.Read(xml, new GpxOptions { MaxPoints = 1 }));
-        Assert.Equal(GpxFailureKind.LimitExceeded, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xml, new GpxOptions { MaxPoints = 1 }));
+        ex.FailureKind.ShouldBe(GpxFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Read_SkipsUnknownElementsWithoutTruncatingFollowingSiblings()
     {
         const string xml = """
@@ -190,23 +188,23 @@ public sealed class GpxReaderWriterTests
             </gpx>
             """;
         GpxDocument doc = GpxReader.Read(xml);
-        Assert.Equal(2, doc.Waypoints.Count);
-        Assert.Equal("AfterUnknown", doc.Waypoints[0].Name);
-        Assert.Equal("Second", doc.Waypoints[1].Name);
+        doc.Waypoints.Count.ShouldBe(2);
+        doc.Waypoints[0].Name.ShouldBe("AfterUnknown");
+        doc.Waypoints[1].Name.ShouldBe("Second");
     }
 
-    [Fact]
+    [Test]
     public void RoundTrip_PreservesXmlEscapedText()
     {
         var doc = new GpxDocument { Creator = "A & B <\"C\">" };
         doc.Waypoints.Add(new GpxPoint { Latitude = 1, Longitude = 2, Name = "Tom & Jerry <Peak> \"1\"" });
         byte[] utf8 = GpxWriter.WriteToUtf8Bytes(doc);
         GpxDocument rt = GpxReader.Read(utf8);
-        Assert.Equal(doc.Creator, rt.Creator);
-        Assert.Equal(doc.Waypoints[0].Name, rt.Waypoints[0].Name);
+        rt.Creator.ShouldBe(doc.Creator);
+        rt.Waypoints[0].Name.ShouldBe(doc.Waypoints[0].Name);
     }
 
-    [Fact]
+    [Test]
     public void WriteMetadata_RejectsInvertedBounds()
     {
         var doc = new GpxDocument
@@ -216,11 +214,11 @@ public sealed class GpxReaderWriterTests
                 Bounds = new GpxBounds { MinLatitude = 50, MaxLatitude = 40, MinLongitude = -10, MaxLongitude = 10 },
             },
         };
-        GpxException ex = Assert.Throws<GpxException>(() => GpxWriter.WriteToUtf8Bytes(doc));
-        Assert.Equal(GpxFailureKind.InvalidCoordinate, ex.FailureKind);
+        GpxException ex = ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxWriter.WriteToUtf8Bytes(doc));
+        ex.FailureKind.ShouldBe(GpxFailureKind.InvalidCoordinate);
     }
 
-    [Fact]
+    [Test]
     public void Read_AllowsMaxDepthAbove64()
     {
         var sb = new StringBuilder();
@@ -230,10 +228,10 @@ public sealed class GpxReaderWriterTests
         for (int i = 0; i < 70; i++) sb.Append("</d>");
         sb.Append("</extensions></gpx>");
         GpxDocument doc = GpxReader.Read(sb.ToString(), new GpxOptions { MaxDepth = 100 });
-        Assert.NotNull(doc.Extensions);
+        doc.Extensions.ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Read_TimestampParsing_UsesStrictXsdRulesAndNormalizesToUtc()
     {
         var expectedUtc = new DateTimeOffset(2026, 5, 1, 8, 0, 0, TimeSpan.Zero);
@@ -247,12 +245,12 @@ public sealed class GpxReaderWriterTests
         {
             string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><metadata><time>{valid}</time></metadata></gpx>";
             GpxDocument doc = GpxReader.Read(xml);
-            Assert.Equal(expectedUtc, doc.Metadata!.Time);
-            Assert.Equal(TimeSpan.Zero, doc.Metadata.Time!.Value.Offset);
+            doc.Metadata!.Time.ShouldBe(expectedUtc);
+            doc.Metadata.Time!.Value.Offset.ShouldBe(TimeSpan.Zero);
         }
 
         GpxDocument frac = GpxReader.Read("<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"><time>2026-05-01T08:00:00.1234567Z</time></wpt></gpx>");
-        Assert.Equal(expectedUtc.AddTicks(1234567), frac.Waypoints[0].Time);
+        frac.Waypoints[0].Time.ShouldBe(expectedUtc.AddTicks(1234567));
 
         // Zoneless boundary timestamps succeed deterministically regardless of host timezone.
         foreach ((string boundary, DateTimeOffset expectedBoundary) in new[]
@@ -263,8 +261,8 @@ public sealed class GpxReaderWriterTests
         {
             string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><metadata><time>{boundary}</time></metadata></gpx>";
             GpxDocument doc = GpxReader.Read(xml);
-            Assert.Equal(expectedBoundary, doc.Metadata!.Time);
-            Assert.Equal(TimeSpan.Zero, doc.Metadata.Time!.Value.Offset);
+            doc.Metadata!.Time.ShouldBe(expectedBoundary);
+            doc.Metadata.Time!.Value.Offset.ShouldBe(TimeSpan.Zero);
         }
 
         foreach (string bad in new[]
@@ -283,11 +281,11 @@ public sealed class GpxReaderWriterTests
         })
         {
             string xml = $"<gpx version=\"1.1\" creator=\"t\" xmlns=\"http://www.topografix.com/GPX/1/1\"><wpt lat=\"1\" lon=\"2\"><time>{bad}</time></wpt></gpx>";
-            Assert.Equal(GpxFailureKind.InvalidValue, Assert.Throws<GpxException>(() => GpxReader.Read(xml)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<GpxException>(() => GpxReader.Read(xml)).FailureKind.ShouldBe(GpxFailureKind.InvalidValue);
         }
     }
 
-    [Fact]
+    [Test]
     public void Write_LargeOutput_FlushesCorrectlyAndRespectsLeaveOpen()
     {
         var doc = new GpxDocument { Creator = "LargeTest" };
@@ -303,18 +301,18 @@ public sealed class GpxReaderWriterTests
         }
 
         byte[] expected = GpxWriter.WriteToUtf8Bytes(doc);
-        Assert.True(expected.Length > 65536);
+        (expected.Length > 65536).ShouldBeTrue();
 
         using (var keepOpen = new MemoryStream())
         {
             GpxWriter.Write(keepOpen, doc, leaveOpen: true);
-            Assert.True(keepOpen.CanWrite);
-            Assert.Equal(expected, keepOpen.ToArray());
+            keepOpen.CanWrite.ShouldBeTrue();
+            keepOpen.ToArray().ShouldBe(expected);
         }
 
         var autoClose = new MemoryStream();
         GpxWriter.Write(autoClose, doc, leaveOpen: false);
-        Assert.False(autoClose.CanWrite);
-        Assert.Throws<ObjectDisposedException>(() => autoClose.WriteByte(0));
+        autoClose.CanWrite.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => autoClose.WriteByte(0));
     }
 }

@@ -1,44 +1,45 @@
 using CoreXml.Media.TimedText;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Media.TimedText.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Theory]
-    [InlineData("+1s")]
-    [InlineData("-1s")]
-    [InlineData(".5s")]
-    [InlineData("1.s")]
-    [InlineData("00:00:01:1")]
+    [TestCase("+1s")]
+    [TestCase("-1s")]
+    [TestCase(".5s")]
+    [TestCase("1.s")]
+    [TestCase("00:00:01:1")]
     public void TtmlTimecode_RejectsSignedMalformedOffsetAndShortFrame(string expr)
     {
-        Assert.False(TtmlTimecode.TryParse(expr, out _));
+        TtmlTimecode.TryParse(expr, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void TtmlTimecode_RejectsHours24PlusOnlyForClockTimebase()
     {
         var clockCtx = new TtmlTimecodeContext { Timebase = TtmlTimebase.Clock };
         var mediaCtx = new TtmlTimecodeContext { Timebase = TtmlTimebase.Media };
-        Assert.False(TtmlTimecode.TryParse("24:00:00", out _, clockCtx));
-        Assert.True(TtmlTimecode.TryParse("24:00:00", out _, mediaCtx));
+        TtmlTimecode.TryParse("24:00:00", out _, clockCtx).ShouldBeFalse();
+        TtmlTimecode.TryParse("24:00:00", out _, mediaCtx).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void TtmlTimecode_Int128MinValue_SafeFormatting_CheckedNegation_AndClockOverflow()
     {
         TtmlTimecode min = TtmlTimecode.FromRational(Int128.MinValue, 1);
-        Assert.StartsWith("-", min.FormatOffsetSeconds(), StringComparison.Ordinal);
-        Assert.Throws<OverflowException>(() => -min);
-        Assert.Throws<OverflowException>(() => TtmlTimecode.FromRational(Int128.MinValue, Int128.MinValue));
-        Assert.Equal((Int128)3, TtmlTimecode.FromRational(Int128.MinValue, 3).Denominator);
+        min.FormatOffsetSeconds().ShouldStartWith("-",Shouldly.Case.Sensitive);
+        ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => _=-min);
+        ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => TtmlTimecode.FromRational(Int128.MinValue, Int128.MinValue));
+        TtmlTimecode.FromRational(Int128.MinValue, 3).Denominator.ShouldBe((Int128)3);
 
         TtmlTimecode huge = TtmlTimecode.FromRational(Int128.MaxValue / 2, 1);
-        Assert.Equal("TTML_TIMECODE_OVERFLOW", Assert.Throws<TtmlFormatException>(() => huge.FormatClockTime(TtmlTimecodeContext.Default)).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => huge.FormatClockTime(TtmlTimecodeContext.Default)).ErrorCode.ShouldBe("TTML_TIMECODE_OVERFLOW");
     }
 
-    [Fact]
+    [Test]
     public void TtmlDocument_AndEbuTtdValidator_HandleDurWithEnd_AndValidateContainerSpanTiming()
     {
         const string bothEndAndDur = """
@@ -51,26 +52,26 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         TtmlDocument doc = TtmlDocument.Parse(bothEndAndDur);
-        Assert.Equal(TtmlTimecode.FromSeconds(4), doc.Cues[0].End);
-        Assert.Equal(TtmlTimecode.FromSeconds(3), doc.Cues[1].End);
+        doc.Cues[0].End.ShouldBe(TtmlTimecode.FromSeconds(4));
+        doc.Cues[1].End.ShouldBe(TtmlTimecode.FromSeconds(3));
 
         TtmlValidationResult ebu = EbuTtdValidator.Validate(doc);
-        Assert.False(ebu.IsValid);
-        Assert.Contains(ebu.Issues, i => string.Equals(i.Code, "EBUTTD_CUE_DUR_FORBIDDEN", StringComparison.Ordinal) && string.Equals(i.Location, "c1", StringComparison.Ordinal));
-        Assert.Contains(ebu.Issues, i => string.Equals(i.Code, "EBUTTD_CUE_TIMING_REQUIRED", StringComparison.Ordinal) && string.Equals(i.Location, "c2", StringComparison.Ordinal));
+        ebu.IsValid.ShouldBeFalse();
+        ebu.Issues.Any(i => string.Equals(i.Code, "EBUTTD_CUE_DUR_FORBIDDEN", StringComparison.Ordinal) && string.Equals(i.Location, "c1", StringComparison.Ordinal)).ShouldBeTrue();
+        ebu.Issues.Any(i => string.Equals(i.Code, "EBUTTD_CUE_TIMING_REQUIRED", StringComparison.Ordinal) && string.Equals(i.Location, "c2", StringComparison.Ordinal)).ShouldBeTrue();
 
         const string badSpan = """
             <tt xmlns="http://www.w3.org/ns/ttml" xml:lang="en">
               <body><div><p begin="0s" end="2s"><span dur="bad">hi</span></p></div></body>
             </tt>
             """;
-        Assert.Throws<TtmlFormatException>(() => TtmlDocument.Parse(badSpan));
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlDocument.Parse(badSpan));
 
         const string badBodyDur = """
             <tt xmlns="http://www.w3.org/ns/ttml" xml:lang="en">
               <body dur="+5s"><div><p begin="0s" end="2s">hi</p></div></body>
             </tt>
             """;
-        Assert.Throws<TtmlFormatException>(() => TtmlDocument.Parse(badBodyDur));
+        ShouldlyTestExtensions.ShouldThrowExact<TtmlFormatException>(() => TtmlDocument.Parse(badBodyDur));
     }
 }

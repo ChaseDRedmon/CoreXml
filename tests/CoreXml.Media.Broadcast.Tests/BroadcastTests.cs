@@ -1,11 +1,13 @@
 using CoreXml.Media.Broadcast;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Media.Broadcast.Tests;
 
 public sealed class BroadcastTests
 {
-    [Fact]
+    [Test]
     public void EbuCore_RoundTripsMetadata()
     {
         var doc = new EbuCoreDocument
@@ -28,20 +30,20 @@ public sealed class BroadcastTests
         byte[] utf8 = EbuCoreCodec.WriteToUtf8Bytes(doc);
         EbuCoreDocument back = EbuCoreCodec.Read(utf8);
 
-        Assert.Equal("1.10", back.Version);
-        Assert.Equal("en", back.Language);
-        Assert.Single(back.CoreMetadata.Titles);
-        Assert.Equal("Evening Broadcast", back.CoreMetadata.Titles[0].Value);
-        Assert.Equal("en", back.CoreMetadata.Titles[0].Language);
-        Assert.Equal("URN:EBU:TEST:001", back.CoreMetadata.Identifiers[0].Value);
-        Assert.Equal("Jane Doe", back.CoreMetadata.Creators[0].Name);
-        Assert.Equal(1920, back.CoreMetadata.Formats[0].VideoWidth);
-        Assert.Equal(48000, back.CoreMetadata.Formats[0].AudioSampleRate);
-        Assert.Equal("2026-01-01", back.CoreMetadata.DateCreated);
-        Assert.Equal("Synthetic Test Rights", back.CoreMetadata.Rights[0]);
+        back.Version.ShouldBe("1.10");
+        back.Language.ShouldBe("en");
+        back.CoreMetadata.Titles.ShouldHaveSingleItem();
+        back.CoreMetadata.Titles[0].Value.ShouldBe("Evening Broadcast");
+        back.CoreMetadata.Titles[0].Language.ShouldBe("en");
+        back.CoreMetadata.Identifiers[0].Value.ShouldBe("URN:EBU:TEST:001");
+        back.CoreMetadata.Creators[0].Name.ShouldBe("Jane Doe");
+        back.CoreMetadata.Formats[0].VideoWidth.ShouldBe(1920);
+        back.CoreMetadata.Formats[0].AudioSampleRate.ShouldBe(48000);
+        back.CoreMetadata.DateCreated.ShouldBe("2026-01-01");
+        back.CoreMetadata.Rights[0].ShouldBe("Synthetic Test Rights");
     }
 
-    [Fact]
+    [Test]
     public void Bxf_RoundTripsScheduleAndAsRun()
     {
         var msg = new BxfMessage
@@ -72,17 +74,17 @@ public sealed class BroadcastTests
         byte[] utf8 = BxfCodec.WriteToUtf8Bytes(msg);
         BxfMessage back = BxfCodec.Read(utf8);
 
-        Assert.Equal("msg-1", back.Id);
-        Assert.Equal("TrafficSys", back.Origin);
-        Assert.NotNull(back.Schedule);
-        Assert.Single(back.Schedule!.Events);
-        Assert.Equal("Opening Feature", back.Schedule.Events[0].Title);
-        Assert.Equal("HS-100", back.Schedule.Events[0].HouseNumber);
-        Assert.Single(back.AsRunEvents);
-        Assert.Equal("Aired", back.AsRunEvents[0].Status);
+        back.Id.ShouldBe("msg-1");
+        back.Origin.ShouldBe("TrafficSys");
+        back.Schedule.ShouldNotBeNull();
+        back.Schedule!.Events.ShouldHaveSingleItem();
+        back.Schedule.Events[0].Title.ShouldBe("Opening Feature");
+        back.Schedule.Events[0].HouseNumber.ShouldBe("HS-100");
+        back.AsRunEvents.ShouldHaveSingleItem();
+        back.AsRunEvents[0].Status.ShouldBe("Aired");
     }
 
-    [Fact]
+    [Test]
     public void Scte224_RoundTripsMediaPointsAudiencesAndPolicies()
     {
         var media = new Scte224Media
@@ -128,26 +130,26 @@ public sealed class BroadcastTests
         byte[] utf8 = Scte224Codec.WriteToUtf8Bytes(media);
         Scte224Media back = Scte224Codec.Read(utf8);
 
-        Assert.Equal("media-1", back.Id);
-        Assert.Single(back.MediaPoints);
-        Assert.Equal("Regional Blackout", back.MediaPoints[0].Description);
-        Assert.Equal("ALT-42", back.MediaPoints[0].AltIds[0]);
-        Assert.Equal("ALL", back.MediaPoints[0].MatchSignal!.Match);
-        Assert.Equal("pol-blackout", back.MediaPoints[0].ApplyPolicies[0]);
-        Assert.Single(back.Audiences);
-        Assert.Equal("Zip", back.Audiences[0].Entries[0].Type);
-        Assert.Equal("10001", back.Audiences[0].Entries[0].Value);
-        Assert.Single(back.Policies);
-        Assert.Equal("Blackout", back.Policies[0].ViewingPolicies[0].Action);
-        Assert.Equal("urn:stx:slate", back.Policies[0].ViewingPolicies[0].Content);
+        back.Id.ShouldBe("media-1");
+        back.MediaPoints.ShouldHaveSingleItem();
+        back.MediaPoints[0].Description.ShouldBe("Regional Blackout");
+        back.MediaPoints[0].AltIds[0].ShouldBe("ALT-42");
+        back.MediaPoints[0].MatchSignal!.Match.ShouldBe("ALL");
+        back.MediaPoints[0].ApplyPolicies[0].ShouldBe("pol-blackout");
+        back.Audiences.ShouldHaveSingleItem();
+        back.Audiences[0].Entries[0].Type.ShouldBe("Zip");
+        back.Audiences[0].Entries[0].Value.ShouldBe("10001");
+        back.Policies.ShouldHaveSingleItem();
+        back.Policies[0].ViewingPolicies[0].Action.ShouldBe("Blackout");
+        back.Policies[0].ViewingPolicies[0].Content.ShouldBe("urn:stx:slate");
     }
 
-    [Fact]
+    [Test]
     public void BroadcastCodecs_EnforceItemLimits_AndRejectInvalidRoots()
     {
-        Assert.Throws<BroadcastException>(() => EbuCoreCodec.Read("<wrong/>"));
-        Assert.Throws<BroadcastException>(() => BxfCodec.Read("<wrong/>"));
-        Assert.Throws<BroadcastException>(() => Scte224Codec.Read("<wrong/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => EbuCoreCodec.Read("<wrong/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => BxfCodec.Read("<wrong/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => Scte224Codec.Read("<wrong/>"));
 
         var many = new Scte224Media
         {
@@ -159,11 +161,10 @@ public sealed class BroadcastTests
             ],
         };
         byte[] xml = Scte224Codec.WriteToUtf8Bytes(many);
-        Assert.Equal("SCTE224_LIMIT_ITEMS",
-            Assert.Throws<BroadcastException>(() => Scte224Codec.Read(xml, new BroadcastOptions { MaxItems = 1 })).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => Scte224Codec.Read(xml, new BroadcastOptions { MaxItems = 1 })).ErrorCode.ShouldBe("SCTE224_LIMIT_ITEMS");
     }
 
-    [Fact]
+    [Test]
     public void Regression_Broadcast_MaxItems_UnknownChildren_AndDtd()
     {
         // #8: EBUCore MaxItems enforced and unknown child inside <date> does not break out early.
@@ -177,9 +178,8 @@ public sealed class BroadcastTests
             </ebuCoreMain>
             """;
         EbuCoreDocument ebu = EbuCoreCodec.Read(ebuMulti);
-        Assert.Equal("2026-02-02", ebu.CoreMetadata.DateCreated);
-        Assert.Equal("EBUCORE_LIMIT_ITEMS",
-            Assert.Throws<BroadcastException>(() => EbuCoreCodec.Read(ebuMulti, new BroadcastOptions { MaxItems = 1 })).ErrorCode);
+        ebu.CoreMetadata.DateCreated.ShouldBe("2026-02-02");
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => EbuCoreCodec.Read(ebuMulti, new BroadcastOptions { MaxItems = 1 })).ErrorCode.ShouldBe("EBUCORE_LIMIT_ITEMS");
 
         // #8: SCTE 224 unknown children in MatchSignal/Apply + nested MaxItems.
         const string scteExt = """
@@ -193,18 +193,17 @@ public sealed class BroadcastTests
             </Media>
             """;
         Scte224Media media = Scte224Codec.Read(scteExt);
-        Assert.Equal(["x1"], media.MediaPoints[0].MatchSignal!.Assertions);
-        Assert.Equal(["p1"], media.MediaPoints[0].ApplyPolicies);
-        Assert.Equal("SCTE224_LIMIT_ITEMS",
-            Assert.Throws<BroadcastException>(() => Scte224Codec.Read(scteExt, new BroadcastOptions { MaxItems = 1 })).ErrorCode);
+        media.MediaPoints[0].MatchSignal!.Assertions.ShouldBe(["x1"]);
+        media.MediaPoints[0].ApplyPolicies.ShouldBe(["p1"]);
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => Scte224Codec.Read(scteExt, new BroadcastOptions { MaxItems = 1 })).ErrorCode.ShouldBe("SCTE224_LIMIT_ITEMS");
 
         // #10: DTD/XXE refused fail-closed.
-        Assert.Throws<BroadcastException>(() => EbuCoreCodec.Read("<!DOCTYPE ebuCoreMain [<!ENTITY x \"1\">]><ebuCoreMain/>"));
-        Assert.Throws<BroadcastException>(() => BxfCodec.Read("<!DOCTYPE BxfMessage [<!ENTITY x \"1\">]><BxfMessage/>"));
-        Assert.Throws<BroadcastException>(() => Scte224Codec.Read("<!DOCTYPE Media [<!ENTITY x \"1\">]><Media/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => EbuCoreCodec.Read("<!DOCTYPE ebuCoreMain [<!ENTITY x \"1\">]><ebuCoreMain/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => BxfCodec.Read("<!DOCTYPE BxfMessage [<!ENTITY x \"1\">]><BxfMessage/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<BroadcastException>(() => Scte224Codec.Read("<!DOCTYPE Media [<!ENTITY x \"1\">]><Media/>"));
     }
 
-    [Fact]
+    [Test]
     public void TimestampParsing_UsesStrictXsdRulesAndNormalizesToUtc()
     {
         var expectedUtc = new DateTimeOffset(2026, 1, 2, 12, 0, 0, TimeSpan.Zero);
@@ -217,16 +216,16 @@ public sealed class BroadcastTests
         })
         {
             BxfMessage bxf = BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{valid}\"/>");
-            Assert.Equal(expectedUtc, bxf.DateTime);
-            Assert.Equal(TimeSpan.Zero, bxf.DateTime!.Value.Offset);
+            bxf.DateTime.ShouldBe(expectedUtc);
+            bxf.DateTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
 
             Scte224Media media = Scte224Codec.Read($"<Media xmlns=\"https://www.scte.org/schemas/224\" id=\"m\" lastUpdated=\"{valid}\"/>");
-            Assert.Equal(expectedUtc, media.LastUpdated);
-            Assert.Equal(TimeSpan.Zero, media.LastUpdated!.Value.Offset);
+            media.LastUpdated.ShouldBe(expectedUtc);
+            media.LastUpdated!.Value.Offset.ShouldBe(TimeSpan.Zero);
         }
 
         BxfMessage frac = BxfCodec.Read("<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"2026-01-02T12:00:00.1234567Z\"/>");
-        Assert.Equal(expectedUtc.AddTicks(1234567), frac.DateTime);
+        frac.DateTime.ShouldBe(expectedUtc.AddTicks(1234567));
 
         // Zoneless boundary timestamps succeed deterministically regardless of host timezone.
         foreach ((string boundary, DateTimeOffset expectedBoundary) in new[]
@@ -236,12 +235,12 @@ public sealed class BroadcastTests
         })
         {
             BxfMessage bxfBound = BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{boundary}\"/>");
-            Assert.Equal(expectedBoundary, bxfBound.DateTime);
-            Assert.Equal(TimeSpan.Zero, bxfBound.DateTime!.Value.Offset);
+            bxfBound.DateTime.ShouldBe(expectedBoundary);
+            bxfBound.DateTime!.Value.Offset.ShouldBe(TimeSpan.Zero);
 
             Scte224Media mediaBound = Scte224Codec.Read($"<Media xmlns=\"https://www.scte.org/schemas/224\" id=\"m\" lastUpdated=\"{boundary}\"/>");
-            Assert.Equal(expectedBoundary, mediaBound.LastUpdated);
-            Assert.Equal(TimeSpan.Zero, mediaBound.LastUpdated!.Value.Offset);
+            mediaBound.LastUpdated.ShouldBe(expectedBoundary);
+            mediaBound.LastUpdated!.Value.Offset.ShouldBe(TimeSpan.Zero);
         }
 
         foreach (string bad in new[]
@@ -258,8 +257,8 @@ public sealed class BroadcastTests
             "2026-01-02T12:00:00+14:01",
         })
         {
-            Assert.Null(BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{bad}\"/>").DateTime);
-            Assert.Null(Scte224Codec.Read($"<Media xmlns=\"https://www.scte.org/schemas/224\" id=\"m\" lastUpdated=\"{bad}\"/>").LastUpdated);
+            BxfCodec.Read($"<BxfMessage xmlns=\"http://smpte-ra.org/schemas/2021/2008/BXF\" dateTime=\"{bad}\"/>").DateTime.ShouldBeNull();
+            Scte224Codec.Read($"<Media xmlns=\"https://www.scte.org/schemas/224\" id=\"m\" lastUpdated=\"{bad}\"/>").LastUpdated.ShouldBeNull();
         }
     }
 }

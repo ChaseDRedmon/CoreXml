@@ -2,7 +2,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using CoreXml.Iso20022;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Iso20022.Tests;
 
@@ -43,7 +44,7 @@ public sealed class Iso20022EnvelopeOptimizationTests
         return sb.ToString();
     }
 
-    [Fact]
+    [Test]
     public void Non_ascii_charset_violation_preserves_exact_utf16_position_and_message()
     {
         // "café😀": 'c'(0) 'a'(1) 'f'(2) 'é'(3) 😀(UTF-16 index 4; UTF-8 byte offset 5).
@@ -52,28 +53,28 @@ public sealed class Iso20022EnvelopeOptimizationTests
             xml,
             new Iso20022EnvelopeValidationOptions { CharacterSet = Iso20022CharacterSet.ExtendedUtf8 });
 
-        Assert.False(result.IsValid);
-        Iso20022ValidationDiagnostic diag = Assert.Single(result.Diagnostics);
-        Assert.Equal(Iso20022ErrorCode.CharacterSetViolation, diag.ErrorCode);
-        Assert.Equal("/BizMsg/Document/CstmrCdtTrfInitn/PmtInf/CdtTrfTxInf/Cdtr/Nm", diag.ElementPath);
-        Assert.Equal(4, diag.Position);
-        Assert.Equal(0x1F600, diag.OffendingCodePoint);
-        Assert.Contains("at position 4", diag.Message, StringComparison.Ordinal);
+        result.IsValid.ShouldBeFalse();
+        Iso20022ValidationDiagnostic diag = result.Diagnostics.ShouldHaveSingleItem();
+        diag.ErrorCode.ShouldBe(Iso20022ErrorCode.CharacterSetViolation);
+        diag.ElementPath.ShouldBe("/BizMsg/Document/CstmrCdtTrfInitn/PmtInf/CdtTrfTxInf/Cdtr/Nm");
+        diag.Position.ShouldBe(4);
+        diag.OffendingCodePoint.ShouldBe(0x1F600);
+        diag.Message.ShouldContain("at position 4",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Unknown_nested_element_preserves_full_diagnostic_path()
     {
         const string badNested = "<CustomWrapper><InnerBox><CreDtTm>not-a-date</CreDtTm></InnerBox></CustomWrapper>";
         byte[] xml = Encoding.UTF8.GetBytes(BuildPain001(extraInnerXml: badNested));
         Iso20022EnvelopeValidationResult result = Iso20022EnvelopeReader.ValidateEnvelope(xml);
 
-        Assert.False(result.IsValid);
-        Iso20022ValidationDiagnostic diag = Assert.Single(result.Diagnostics);
-        Assert.Equal("/BizMsg/Document/CstmrCdtTrfInitn/PmtInf/CustomWrapper/InnerBox/CreDtTm", diag.ElementPath);
+        result.IsValid.ShouldBeFalse();
+        Iso20022ValidationDiagnostic diag = result.Diagnostics.ShouldHaveSingleItem();
+        diag.ElementPath.ShouldBe("/BizMsg/Document/CstmrCdtTrfInitn/PmtInf/CustomWrapper/InnerBox/CreDtTm");
     }
 
-    [Fact]
+    [Test]
     public void Nested_critical_depth_counter_tracks_additional_critical_elements_accurately()
     {
         // Enter outer custom critical element -> nested default critical element -> exit inner -> comment still rejected -> exit outer -> comment allowed.
@@ -85,13 +86,13 @@ public sealed class Iso20022EnvelopeOptimizationTests
         };
         Iso20022EnvelopeValidationResult result = Iso20022EnvelopeReader.ValidateEnvelope(xml, options);
 
-        Assert.False(result.IsValid);
-        Iso20022ValidationDiagnostic diag = Assert.Single(result.Diagnostics);
-        Assert.Equal(Iso20022ErrorCode.ForbiddenNodeInCriticalElement, diag.ErrorCode);
-        Assert.Equal("/BizMsg/Document/CstmrCdtTrfInitn/PmtInf/OuterCrit", diag.ElementPath);
+        result.IsValid.ShouldBeFalse();
+        Iso20022ValidationDiagnostic diag = result.Diagnostics.ShouldHaveSingleItem();
+        diag.ErrorCode.ShouldBe(Iso20022ErrorCode.ForbiddenNodeInCriticalElement);
+        diag.ElementPath.ShouldBe("/BizMsg/Document/CstmrCdtTrfInitn/PmtInf/OuterCrit");
     }
 
-    [Fact]
+    [Test]
     public void Escaped_text_and_streaming_pain001_batch_validate_cleanly()
     {
         var summaries = new List<Iso20022TransactionSummary>();
@@ -104,18 +105,18 @@ public sealed class Iso20022EnvelopeOptimizationTests
             options: null,
             onTransaction: summaries.Add);
 
-        Assert.True(result.IsValid);
-        Assert.Equal(250, result.TransactionCount);
-        Assert.Equal(250, summaries.Count);
-        Assert.Equal("E2E-00000", summaries[0].EndToEndId);
-        Assert.Equal("12.34", summaries[0].Amount);
-        Assert.Equal("USD", summaries[0].Currency);
-        Assert.Equal("SALA", summaries[0].PurposeCode);
-        Assert.Equal("E2E-00249", summaries[249].EndToEndId);
-        Assert.Equal("25.50", summaries[249].Amount);
-        Assert.Equal("AAAAGB2LXXX", result.Header?.FromBic);
-        Assert.Equal("BBBBGB2LXXX", result.Header?.ToBic);
-        Assert.Equal("MSG-OPT-001", result.Header?.BizMsgIdr);
-        Assert.Equal("GRP-OPT-001", result.Document?.GroupMessageId);
+        result.IsValid.ShouldBeTrue();
+        result.TransactionCount.ShouldBe(250);
+        summaries.Count.ShouldBe(250);
+        summaries[0].EndToEndId.ShouldBe("E2E-00000");
+        summaries[0].Amount.ShouldBe("12.34");
+        summaries[0].Currency.ShouldBe("USD");
+        summaries[0].PurposeCode.ShouldBe("SALA");
+        summaries[249].EndToEndId.ShouldBe("E2E-00249");
+        summaries[249].Amount.ShouldBe("25.50");
+        (result.Header?.FromBic).ShouldBe("AAAAGB2LXXX");
+        (result.Header?.ToBic).ShouldBe("BBBBGB2LXXX");
+        (result.Header?.BizMsgIdr).ShouldBe("MSG-OPT-001");
+        (result.Document?.GroupMessageId).ShouldBe("GRP-OPT-001");
     }
 }

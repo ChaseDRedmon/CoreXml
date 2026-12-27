@@ -1,14 +1,16 @@
 using CoreXml.Media.Dash;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Media.Dash.Tests;
 
 public sealed class High1StrictUtf8Tests
 {
-    [Fact]
+    [Test]
     public void DashMpdReader_UnpairedSurrogateAndInvalidUtf8_ThrowDashMalformedXml()
     {
-        Assert.Equal("DASH_MALFORMED_XML", Assert.Throws<DashException>(() => DashMpdReader.Read("<MPD>bad\uD800</MPD>")).ErrorCode);
-        Assert.Equal("DASH_MALFORMED_XML", Assert.Throws<DashException>(() => DashMpdReader.Read([.. "<MPD>"u8, 0xFF, .. "</MPD>"u8])).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashMpdReader.Read("<MPD>bad\uD800</MPD>")).ErrorCode.ShouldBe("DASH_MALFORMED_XML");
+        ShouldlyTestExtensions.ShouldThrowExact<DashException>(() => DashMpdReader.Read([.. "<MPD>"u8, 0xFF, .. "</MPD>"u8])).ErrorCode.ShouldBe("DASH_MALFORMED_XML");
     }
 }

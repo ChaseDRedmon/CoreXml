@@ -2,7 +2,9 @@ using System.IO.Compression;
 using System.Text;
 using CoreXml.Geospatial.Kml;
 using CoreXml.Linking;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Kml.Tests;
 
@@ -45,35 +47,35 @@ public sealed class KmlKmzTests
         </kml>
         """;
 
-    [Fact]
+    [Test]
     public void Kml_RoundTrip_PreservesFeaturesPolygonAndGxTrack()
     {
         KmlDocument doc = KmlReader.Read(SampleKml);
-        Assert.Equal("target=earth", doc.Hint);
-        KmlContainer root = Assert.IsType<KmlContainer>(doc.Feature);
-        Assert.True(root.IsDocument);
-        KmlContainer folder = Assert.IsType<KmlContainer>(root.Features[0]);
-        Assert.Equal(3, folder.Features.Count);
+        doc.Hint.ShouldBe("target=earth");
+        KmlContainer root = doc.Feature.ShouldBeOfType<KmlContainer>();
+        root.IsDocument.ShouldBeTrue();
+        KmlContainer folder = root.Features[0].ShouldBeOfType<KmlContainer>();
+        folder.Features.Count.ShouldBe(3);
 
-        var pmTrack = Assert.IsType<KmlPlacemark>(folder.Features[2]);
-        var gxTrack = Assert.IsType<KmlGxTrack>(pmTrack.Geometry);
-        Assert.True(gxTrack.IsGxAltitudeMode);
-        Assert.Equal("clampToSeaFloor", gxTrack.AltitudeMode);
-        Assert.Equal(2, gxTrack.Coordinates.Count);
+        var pmTrack = folder.Features[2].ShouldBeOfType<KmlPlacemark>();
+        var gxTrack = pmTrack.Geometry.ShouldBeOfType<KmlGxTrack>();
+        gxTrack.IsGxAltitudeMode.ShouldBeTrue();
+        gxTrack.AltitudeMode.ShouldBe("clampToSeaFloor");
+        gxTrack.Coordinates.Count.ShouldBe(2);
 
         byte[] written = KmlWriter.WriteToUtf8Bytes(doc);
         KmlDocument rt = KmlReader.Read(written);
-        KmlContainer rtRoot = Assert.IsType<KmlContainer>(rt.Feature);
-        var rtFolder = Assert.IsType<KmlContainer>(rtRoot.Features[0]);
-        var rtPm1 = Assert.IsType<KmlPlacemark>(rtFolder.Features[0]);
-        Assert.Equal("alpine", rtPm1.ExtendedData[0].Value);
-        var rtPt = Assert.IsType<KmlPoint>(rtPm1.Geometry);
-        Assert.Equal(-121.7567, rtPt.Coordinate.Longitude, 6);
-        Assert.Equal(45.1234, rtPt.Coordinate.Latitude, 6);
-        Assert.Equal(1842.5, rtPt.Coordinate.Altitude);
+        KmlContainer rtRoot = rt.Feature.ShouldBeOfType<KmlContainer>();
+        var rtFolder = rtRoot.Features[0].ShouldBeOfType<KmlContainer>();
+        var rtPm1 = rtFolder.Features[0].ShouldBeOfType<KmlPlacemark>();
+        rtPm1.ExtendedData[0].Value.ShouldBe("alpine");
+        var rtPt = rtPm1.Geometry.ShouldBeOfType<KmlPoint>();
+        Math.Round(rtPt.Coordinate.Longitude, 6, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(-121.7567, 6, MidpointRounding.AwayFromZero));
+        Math.Round(rtPt.Coordinate.Latitude, 6, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(45.1234, 6, MidpointRounding.AwayFromZero));
+        rtPt.Coordinate.Altitude.ShouldBe(1842.5);
     }
 
-    [Fact]
+    [Test]
     public void NetworkLink_DeniedByDefault_PreventsSsrf()
     {
         const string ssrfKml = """
@@ -85,11 +87,11 @@ public sealed class KmlKmzTests
             </kml>
             """;
 
-        KmlException ex = Assert.Throws<KmlException>(() => KmlReader.Read(ssrfKml));
-        Assert.Equal(KmlFailureKind.NetworkLinkDenied, ex.FailureKind);
+        KmlException ex = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(ssrfKml));
+        ex.FailureKind.ShouldBe(KmlFailureKind.NetworkLinkDenied);
     }
 
-    [Fact]
+    [Test]
     public void NetworkLink_AllowlistedPolicy_AllowsOnlyAllowlistedHost()
     {
         using var allowlist = new AllowlistedLinkResolverPolicy(allowedHosts: ["tiles.example.com"]);
@@ -101,18 +103,18 @@ public sealed class KmlKmzTests
             </kml>
             """;
         KmlDocument doc = KmlReader.Read(allowedKml, options);
-        var net = Assert.IsType<KmlNetworkLink>(doc.Feature);
-        Assert.Equal("https://tiles.example.com/layer.kml", net.Href);
+        var net = doc.Feature.ShouldBeOfType<KmlNetworkLink>();
+        net.Href.ShouldBe("https://tiles.example.com/layer.kml");
 
         const string blockedMetadata = """
             <kml xmlns="http://www.opengis.net/kml/2.2">
               <NetworkLink><Link><href>http://127.0.0.1/admin</href></Link></NetworkLink>
             </kml>
             """;
-        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(blockedMetadata, options)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(blockedMetadata, options)).FailureKind.ShouldBe(KmlFailureKind.NetworkLinkDenied);
     }
 
-    [Fact]
+    [Test]
     public void NetworkLink_AllowsSameDocumentFragment()
     {
         const string kml = """
@@ -121,10 +123,10 @@ public sealed class KmlKmzTests
             </kml>
             """;
         KmlDocument doc = KmlReader.Read(kml);
-        Assert.Equal("#local-layer", Assert.IsType<KmlNetworkLink>(doc.Feature).Href);
+        doc.Feature.ShouldBeOfType<KmlNetworkLink>().Href.ShouldBe("#local-layer");
     }
 
-    [Fact]
+    [Test]
     public void Kmz_RoundTrip_SelectsDocKmlAndResources()
     {
         KmlDocument doc = KmlReader.Read(SampleKml);
@@ -139,32 +141,32 @@ public sealed class KmlKmzTests
 
         ms.Position = 0;
         using KmzPackageReader reader = KmzPackageReader.Open(ms, leaveOpen: true);
-        Assert.Equal("doc.kml", reader.MainKmlEntryPath);
+        reader.MainKmlEntryPath.ShouldBe("doc.kml");
         KmlDocument readBack = reader.ReadMainKml();
-        Assert.IsType<KmlContainer>(readBack.Feature);
-        Assert.Equal(iconBytes, reader.TryReadResourceBytes("files/icon.png"));
+        readBack.Feature.ShouldBeOfType<KmlContainer>();
+        reader.TryReadResourceBytes("files/icon.png").ShouldBe(iconBytes);
     }
 
-    [Fact]
+    [Test]
     public void Kmz_RejectsZipSlipDuplicateSymlinkAndCompressionBomb()
     {
         // 1. ZIP-slip
         using (var slipStream = CreateZip(("doc.kml", Encoding.UTF8.GetBytes("<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"), 0), ("../evil.txt", "x"u8.ToArray(), 0)))
         {
-            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => KmzPackageReader.Open(slipStream)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmzPackageReader.Open(slipStream)).FailureKind.ShouldBe(KmlFailureKind.InvalidArchive);
         }
 
         // 2. Duplicate entry
         using (var dupStream = CreateZip(("doc.kml", "<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"u8.ToArray(), 0), ("doc.kml", "<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"u8.ToArray(), 0)))
         {
-            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => KmzPackageReader.Open(dupStream)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmzPackageReader.Open(dupStream)).FailureKind.ShouldBe(KmlFailureKind.InvalidArchive);
         }
 
         // 3. Symlink entry (Unix S_IFLNK = 0xA000 shifted by 16)
         const uint symlinkAttr = 0xA000u << 16;
         using (var symStream = CreateZip(("doc.kml", "<kml xmlns=\"http://www.opengis.net/kml/2.2\"/>"u8.ToArray(), 0), ("link", "/etc/passwd"u8.ToArray(), symlinkAttr)))
         {
-            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => KmzPackageReader.Open(symStream)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmzPackageReader.Open(symStream)).FailureKind.ShouldBe(KmlFailureKind.InvalidArchive);
         }
 
         // 4. Compression-ratio bomb
@@ -181,21 +183,21 @@ public sealed class KmlKmzTests
                 },
             };
             using KmzPackageReader kmz = KmzPackageReader.Open(bombStream, opts);
-            Assert.Equal(KmlFailureKind.InvalidArchive, Assert.Throws<KmlException>(() => kmz.ReadMainKml()).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => kmz.ReadMainKml()).FailureKind.ShouldBe(KmlFailureKind.InvalidArchive);
         }
     }
 
-    [Fact]
+    [Test]
     public void Kml_RejectsDtdAndOutOfBoundsCoordinates()
     {
         const string dtd = "<!DOCTYPE kml><kml xmlns=\"http://www.opengis.net/kml/2.2\"/>";
-        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(dtd)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(dtd)).FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
 
         const string badCoord = "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Placemark><Point><coordinates>190,10</coordinates></Point></Placemark></kml>";
-        Assert.Equal(KmlFailureKind.InvalidCoordinate, Assert.Throws<KmlException>(() => KmlReader.Read(badCoord)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(badCoord)).FailureKind.ShouldBe(KmlFailureKind.InvalidCoordinate);
     }
 
-    [Fact]
+    [Test]
     public void NetworkLink_RejectsDuplicateLinkHrefAndWhitespaceOnlyHref()
     {
         const string dupLink = """
@@ -206,7 +208,7 @@ public sealed class KmlKmzTests
               </NetworkLink>
             </kml>
             """;
-        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(dupLink)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(dupLink)).FailureKind.ShouldBe(KmlFailureKind.NetworkLinkDenied);
 
         const string dupHref = """
             <kml xmlns="http://www.opengis.net/kml/2.2">
@@ -218,7 +220,7 @@ public sealed class KmlKmzTests
               </NetworkLink>
             </kml>
             """;
-        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(dupHref)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(dupHref)).FailureKind.ShouldBe(KmlFailureKind.NetworkLinkDenied);
 
         const string dupAllowedLinks = """
             <kml xmlns="http://www.opengis.net/kml/2.2">
@@ -228,14 +230,14 @@ public sealed class KmlKmzTests
               </NetworkLink>
             </kml>
             """;
-        Assert.Equal(KmlFailureKind.InvalidStructure, Assert.Throws<KmlException>(() => KmlReader.Read(dupAllowedLinks)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(dupAllowedLinks)).FailureKind.ShouldBe(KmlFailureKind.InvalidStructure);
 
         const string wsHref = """
             <kml xmlns="http://www.opengis.net/kml/2.2">
               <NetworkLink><Link><href>   </href></Link></NetworkLink>
             </kml>
             """;
-        Assert.Equal(KmlFailureKind.InvalidStructure, Assert.Throws<KmlException>(() => KmlReader.Read(wsHref)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(wsHref)).FailureKind.ShouldBe(KmlFailureKind.InvalidStructure);
     }
 
     private sealed class StubLinkResolver : IXmlLinkResolver
@@ -249,20 +251,18 @@ public sealed class KmlKmzTests
         public ValueTask<XmlLinkResource?> ResolveAsync(XmlLinkRequest request, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult<XmlLinkResource?>(null);
     }
-
-    [Theory]
-    [InlineData("file:///etc/passwd")]
-    [InlineData("data:text/xml,<kml/>")]
-    [InlineData("javascript:alert(1)")]
+    [TestCase("file:///etc/passwd")]
+    [TestCase("data:text/xml,<kml/>")]
+    [TestCase("javascript:alert(1)")]
     public void NetworkLink_RejectsProhibitedSchemesEvenWithCustomResolver(string href)
     {
         var policy = new KmlLinkPolicy(new StubLinkResolver());
-        Assert.False(policy.Evaluate(href).IsAllowed);
+        policy.Evaluate(href).IsAllowed.ShouldBeFalse();
         string kml = $"<kml xmlns=\"http://www.opengis.net/kml/2.2\"><NetworkLink><Link><href>{href.Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal)}</href></Link></NetworkLink></kml>";
-        Assert.Equal(KmlFailureKind.NetworkLinkDenied, Assert.Throws<KmlException>(() => KmlReader.Read(kml, new KmlOptions { LinkPolicy = policy })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(kml, new KmlOptions { LinkPolicy = policy })).FailureKind.ShouldBe(KmlFailureKind.NetworkLinkDenied);
     }
 
-    [Fact]
+    [Test]
     public void Kml_SkipsUnknownElementsWithoutTruncatingFeatures()
     {
         const string kml = """
@@ -275,12 +275,12 @@ public sealed class KmlKmzTests
             </kml>
             """;
         KmlDocument doc = KmlReader.Read(kml);
-        KmlContainer root = Assert.IsType<KmlContainer>(doc.Feature);
-        Assert.Equal(2, root.Features.Count);
-        Assert.Equal("Second", root.Features[1].Name);
+        KmlContainer root = doc.Feature.ShouldBeOfType<KmlContainer>();
+        root.Features.Count.ShouldBe(2);
+        root.Features[1].Name.ShouldBe("Second");
     }
 
-    [Fact]
+    [Test]
     public void KmlWriter_LargeOutput_FlushesCorrectlyAndRespectsLeaveOpen()
     {
         var root = new KmlContainer(isDocument: true) { Name = "LargeKml" };
@@ -296,22 +296,22 @@ public sealed class KmlKmzTests
 
         var doc = new KmlDocument { Feature = root };
         byte[] expected = KmlWriter.WriteToUtf8Bytes(doc);
-        Assert.True(expected.Length > 65536);
+        (expected.Length > 65536).ShouldBeTrue();
 
         using (var keepOpen = new MemoryStream())
         {
             KmlWriter.Write(keepOpen, doc, leaveOpen: true);
-            Assert.True(keepOpen.CanWrite);
-            Assert.Equal(expected, keepOpen.ToArray());
+            keepOpen.CanWrite.ShouldBeTrue();
+            keepOpen.ToArray().ShouldBe(expected);
         }
 
         var autoClose = new MemoryStream();
         KmlWriter.Write(autoClose, doc, leaveOpen: false);
-        Assert.False(autoClose.CanWrite);
-        Assert.Throws<ObjectDisposedException>(() => autoClose.WriteByte(0));
+        autoClose.CanWrite.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => autoClose.WriteByte(0));
     }
 
-    [Fact]
+    [Test]
     public void KmlReader_ReadSpanAndString_MatchStreamParityAndLimits()
     {
         string escapedKml = SampleKml.Replace("Peak", "Peak &amp; &lt;Summit&gt;", StringComparison.Ordinal);
@@ -324,27 +324,27 @@ public sealed class KmlKmzTests
 
         foreach (KmlDocument doc in new[] { fromSpan, fromString })
         {
-            Assert.Equal(fromStream.Hint, doc.Hint);
-            var root = Assert.IsType<KmlContainer>(doc.Feature);
-            var folder = Assert.IsType<KmlContainer>(root.Features[0]);
-            var pm1 = Assert.IsType<KmlPlacemark>(folder.Features[0]);
-            Assert.Equal("Peak & <Summit>", pm1.Name);
-            Assert.Equal("alpine", pm1.ExtendedData[0].Value);
-            var pt = Assert.IsType<KmlPoint>(pm1.Geometry);
-            Assert.Equal(-121.7567, pt.Coordinate.Longitude, 6);
-            var track = Assert.IsType<KmlGxTrack>(Assert.IsType<KmlPlacemark>(folder.Features[2]).Geometry);
-            Assert.Equal(2, track.Coordinates.Count);
+            doc.Hint.ShouldBe(fromStream.Hint);
+            var root = doc.Feature.ShouldBeOfType<KmlContainer>();
+            var folder = root.Features[0].ShouldBeOfType<KmlContainer>();
+            var pm1 = folder.Features[0].ShouldBeOfType<KmlPlacemark>();
+            pm1.Name.ShouldBe("Peak & <Summit>");
+            pm1.ExtendedData[0].Value.ShouldBe("alpine");
+            var pt = pm1.Geometry.ShouldBeOfType<KmlPoint>();
+            Math.Round(pt.Coordinate.Longitude, 6, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(-121.7567, 6, MidpointRounding.AwayFromZero));
+            var track = folder.Features[2].ShouldBeOfType<KmlPlacemark>().Geometry.ShouldBeOfType<KmlGxTrack>();
+            track.Coordinates.Count.ShouldBe(2);
         }
 
         byte[] dtdUtf8 = Encoding.UTF8.GetBytes("<!DOCTYPE kml><kml xmlns=\"http://www.opengis.net/kml/2.2\"/>");
-        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(dtdUtf8.AsSpan())).FailureKind);
-        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(Encoding.UTF8.GetString(dtdUtf8))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(dtdUtf8.AsSpan())).FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(Encoding.UTF8.GetString(dtdUtf8))).FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
 
-        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxDepth = 2 })).FailureKind);
-        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxFeatures = 2 })).FailureKind);
-        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxCoordinates = 2 })).FailureKind);
-        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(ReadOnlySpan<byte>.Empty)).FailureKind);
-        Assert.Equal(KmlFailureKind.InvalidXml, Assert.Throws<KmlException>(() => KmlReader.Read(string.Empty)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxDepth = 2 })).FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxFeatures = 2 })).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(utf8.AsSpan(), new KmlOptions { MaxCoordinates = 2 })).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(ReadOnlySpan<byte>.Empty)).FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(string.Empty)).FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
     }
 
     private sealed class FaultingWriteStream(bool throwOnWrite = false, bool throwOnFlush = false) : Stream
@@ -386,16 +386,16 @@ public sealed class KmlKmzTests
         }
     }
 
-    [Fact]
+    [Test]
     public void KmlWriter_InvalidOptionsAndFaultingFlushOrWrite_CleansUpStreamAndIsIdempotent()
     {
         using (var stream = new FaultingWriteStream())
         {
-            Assert.Throws<InvalidOperationException>(() => new KmlWriter(stream, new KmlOptions { MaxDepth = 0 }, leaveOpen: false));
-            Assert.Throws<InvalidOperationException>(() => new KmlWriter(stream, new KmlOptions { MaxDocumentBytes = 0 }, leaveOpen: false));
-            Assert.Equal(0, stream.WriteCalls);
-            Assert.Equal(0, stream.FlushCalls);
-            Assert.False(stream.Disposed);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new KmlWriter(stream, new KmlOptions { MaxDepth = 0 }, leaveOpen: false));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new KmlWriter(stream, new KmlOptions { MaxDocumentBytes = 0 }, leaveOpen: false));
+            stream.WriteCalls.ShouldBe(0);
+            stream.FlushCalls.ShouldBe(0);
+            stream.Disposed.ShouldBeFalse();
         }
 
         var doc = new KmlDocument
@@ -411,49 +411,49 @@ public sealed class KmlKmzTests
         using (var ownedFlush = new FaultingWriteStream(throwOnFlush: true))
         {
             var writer = new KmlWriter(ownedFlush, leaveOpen: false);
-            Assert.Throws<IOException>(() => writer.WriteDocument(doc));
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.WriteDocument(doc));
             writer.Dispose();
-            Assert.True(ownedFlush.Disposed);
-            Assert.Equal(1, ownedFlush.DisposeCalls);
+            ownedFlush.Disposed.ShouldBeTrue();
+            ownedFlush.DisposeCalls.ShouldBe(1);
             writer.Dispose();
-            Assert.Equal(1, ownedFlush.DisposeCalls);
+            ownedFlush.DisposeCalls.ShouldBe(1);
         }
 
         using (var staticFlush = new FaultingWriteStream(throwOnFlush: true))
         {
-            Assert.Throws<IOException>(() => KmlWriter.Write(staticFlush, doc, leaveOpen: false));
-            Assert.True(staticFlush.Disposed);
-            Assert.Equal(1, staticFlush.DisposeCalls);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => KmlWriter.Write(staticFlush, doc, leaveOpen: false));
+            staticFlush.Disposed.ShouldBeTrue();
+            staticFlush.DisposeCalls.ShouldBe(1);
         }
 
         using (var borrowedFlush = new FaultingWriteStream(throwOnFlush: true))
         {
-            Assert.Throws<IOException>(() => KmlWriter.Write(borrowedFlush, doc, leaveOpen: true));
-            Assert.False(borrowedFlush.Disposed);
-            Assert.Equal(0, borrowedFlush.DisposeCalls);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => KmlWriter.Write(borrowedFlush, doc, leaveOpen: true));
+            borrowedFlush.Disposed.ShouldBeFalse();
+            borrowedFlush.DisposeCalls.ShouldBe(0);
         }
 
         // Write throws IOException with leaveOpen: false -> still returns pooled buffer and closes stream.
         using (var ownedWrite = new FaultingWriteStream(throwOnWrite: true))
         {
             var writer = new KmlWriter(ownedWrite, leaveOpen: false);
-            Assert.Throws<IOException>(() => writer.WriteDocument(doc));
-            Assert.Throws<IOException>(() => writer.Dispose());
-            Assert.True(ownedWrite.Disposed);
-            Assert.Equal(1, ownedWrite.DisposeCalls);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.WriteDocument(doc));
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.Dispose());
+            ownedWrite.Disposed.ShouldBeTrue();
+            ownedWrite.DisposeCalls.ShouldBe(1);
             writer.Dispose();
-            Assert.Equal(1, ownedWrite.DisposeCalls);
+            ownedWrite.DisposeCalls.ShouldBe(1);
         }
 
         using (var borrowedWrite = new FaultingWriteStream(throwOnWrite: true))
         {
-            Assert.Throws<IOException>(() => KmlWriter.Write(borrowedWrite, doc, leaveOpen: true));
-            Assert.False(borrowedWrite.Disposed);
-            Assert.Equal(0, borrowedWrite.DisposeCalls);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => KmlWriter.Write(borrowedWrite, doc, leaveOpen: true));
+            borrowedWrite.Disposed.ShouldBeFalse();
+            borrowedWrite.DisposeCalls.ShouldBe(0);
         }
     }
 
-    [Fact]
+    [Test]
     public void KmlReader_SpanAndStream_EnforceMaxSingleTokenBytesParity()
     {
         const int maxTokenBytes = 16 * 1024 * 1024;
@@ -470,12 +470,12 @@ public sealed class KmlKmzTests
 
         static void AssertSpanAndStreamRejectLimit(byte[] payload)
         {
-            KmlException spanEx = Assert.Throws<KmlException>(() => KmlReader.Read(payload.AsSpan()));
-            Assert.Equal(KmlFailureKind.LimitExceeded, spanEx.FailureKind);
+            KmlException spanEx = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(payload.AsSpan()));
+            spanEx.FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
 
             using var ms = new MemoryStream(payload, writable: false);
-            KmlException streamEx = Assert.Throws<KmlException>(() => KmlReader.Read(ms));
-            Assert.Equal(KmlFailureKind.LimitExceeded, streamEx.FailureKind);
+            KmlException streamEx = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(ms));
+            streamEx.FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
         }
 
         // 1. Oversized comment (> 16 MiB)
@@ -502,9 +502,9 @@ public sealed class KmlKmzTests
         "-->"u8.CopyTo(twoComments.AsSpan(pos)); pos += 3;
         Encoding.UTF8.GetBytes(rootSelfClosing).CopyTo(twoComments.AsSpan(pos));
 
-        Assert.NotNull(KmlReader.Read(twoComments.AsSpan()));
+        KmlReader.Read(twoComments.AsSpan()).ShouldNotBeNull();
         using var twoCommentsStream = new MemoryStream(twoComments, writable: false);
-        Assert.NotNull(KmlReader.Read(twoCommentsStream));
+        KmlReader.Read(twoCommentsStream).ShouldNotBeNull();
     }
 
     private static MemoryStream CreateZip(params (string Name, byte[] Data, uint ExternalAttributes)[] entries)

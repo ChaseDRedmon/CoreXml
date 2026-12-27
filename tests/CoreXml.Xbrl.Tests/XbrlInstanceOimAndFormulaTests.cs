@@ -2,7 +2,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.Xbrl;
 using CoreXml.XPath;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Xbrl.Tests;
 
@@ -64,35 +66,35 @@ public sealed class XbrlInstanceOimAndFormulaTests
         </xbrli:xbrl>
         """;
 
-    [Fact]
+    [Test]
     public void InstanceReader_PreservesExactDecimals_DivideUnits_Dimensions_And_ProhibitedFootnotes()
     {
         XbrlInstance inst = XbrlInstanceReader.Parse(RichInstanceXml);
-        Assert.Single(inst.Contexts);
-        Assert.Equal(2, inst.Units.Count);
-        Assert.Equal(5, inst.Facts.Count);
+        inst.Contexts.ShouldHaveSingleItem();
+        inst.Units.Count.ShouldBe(2);
+        inst.Facts.Count.ShouldBe(5);
 
         XbrlFact exact = inst.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal));
-        Assert.Equal("12345678901234567890.12345678", exact.RawValue);
-        Assert.Equal(12345678901234567890.12345678m, exact.DecimalValue);
-        Assert.Equal(["fn1"], exact.FootnoteRefs);
+        exact.RawValue.ShouldBe("12345678901234567890.12345678");
+        exact.DecimalValue.ShouldBe(12345678901234567890.12345678m);
+        exact.FootnoteRefs.ShouldBe(["fn1"]);
 
         XbrlFact big = inst.Facts.Single(f => string.Equals(f.Id, "f_35", StringComparison.Ordinal));
-        Assert.Equal("99999999999999999999999999999.123456", big.RawValue);
-        Assert.Null(big.DecimalValue);
+        big.RawValue.ShouldBe("99999999999999999999999999999.123456");
+        big.DecimalValue.ShouldBeNull();
 
         XbrlUnit epsUnit = inst.Units["u_eps"];
-        Assert.True(epsUnit.IsDivide);
-        Assert.Equal(new XmlExpandedName("USD", Iso4217), epsUnit.NumeratorMeasures[0]);
+        epsUnit.IsDivide.ShouldBeTrue();
+        epsUnit.NumeratorMeasures[0].ShouldBe(new XmlExpandedName("USD", Iso4217));
 
         byte[] xmlRoundTrip = XbrlInstanceWriter.ToUtf8Bytes(inst);
         XbrlInstance reRead = XbrlInstanceReader.Parse(xmlRoundTrip);
-        Assert.Equal("12345678901234567890.12345678", reRead.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).RawValue);
-        Assert.Equal("99999999999999999999999999999.123456", reRead.Facts.Single(f => string.Equals(f.Id, "f_35", StringComparison.Ordinal)).RawValue);
-        Assert.True(reRead.Facts.Single(f => string.Equals(f.Id, "f_nil", StringComparison.Ordinal)).IsNil);
+        reRead.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).RawValue.ShouldBe("12345678901234567890.12345678");
+        reRead.Facts.Single(f => string.Equals(f.Id, "f_35", StringComparison.Ordinal)).RawValue.ShouldBe("99999999999999999999999999999.123456");
+        reRead.Facts.Single(f => string.Equals(f.Id, "f_nil", StringComparison.Ordinal)).IsNil.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void InstanceReader_DtdPayload_Rejected()
     {
         const string dtdXml = """
@@ -100,11 +102,11 @@ public sealed class XbrlInstanceOimAndFormulaTests
             <xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance"/>
             """;
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(dtdXml));
-        Assert.Equal(XbrlFailureKind.DtdProhibited, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(dtdXml));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void InstanceReader_InvalidFactsAndDuplicates_Rejected()
     {
         const string bothDecAndPrec = """
@@ -114,7 +116,7 @@ public sealed class XbrlInstanceOimAndFormulaTests
               <eg:Amt contextRef="c1" unitRef="u1" decimals="2" precision="4">1.00</eg:Amt>
             </xbrli:xbrl>
             """;
-        Assert.Equal(XbrlFailureKind.InvalidInstance, Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(bothDecAndPrec)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(bothDecAndPrec)).FailureKind.ShouldBe(XbrlFailureKind.InvalidInstance);
 
         const string dupCtx = """
             <xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance">
@@ -122,42 +124,42 @@ public sealed class XbrlInstanceOimAndFormulaTests
               <xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="s">2</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2025-01-01</xbrli:instant></xbrli:period></xbrli:context>
             </xbrli:xbrl>
             """;
-        Assert.Equal(XbrlFailureKind.DuplicateDefinition, Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(dupCtx)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(dupCtx)).FailureKind.ShouldBe(XbrlFailureKind.DuplicateDefinition);
     }
 
-    [Fact]
+    [Test]
     public void OimConverter_JsonAndCsv_LosslessRoundTrip()
     {
         XbrlInstance original = XbrlInstanceReader.Parse(RichInstanceXml);
 
         string json = OimConverter.ToJsonString(original);
-        Assert.Contains("12345678901234567890.12345678", json, StringComparison.Ordinal);
-        Assert.Contains("99999999999999999999999999999.123456", json, StringComparison.Ordinal);
+        json.ShouldContain("12345678901234567890.12345678",Shouldly.Case.Sensitive);
+        json.ShouldContain("99999999999999999999999999999.123456",Shouldly.Case.Sensitive);
 
         XbrlInstance fromJson = OimConverter.FromJson(json);
-        Assert.Equal(original.Facts.Count, fromJson.Facts.Count);
-        Assert.Equal(12345678901234567890.12345678m, fromJson.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).DecimalValue);
-        Assert.Equal("99999999999999999999999999999.123456", fromJson.Facts.Single(f => string.Equals(f.Id, "f_35", StringComparison.Ordinal)).RawValue);
-        Assert.Equal(["fn1"], fromJson.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).FootnoteRefs);
-        Assert.Equal("Audited total.", fromJson.Footnotes["fn1"].Text);
-        Assert.True(fromJson.Facts.Single(f => string.Equals(f.Id, "f_nil", StringComparison.Ordinal)).IsNil);
+        fromJson.Facts.Count.ShouldBe(original.Facts.Count);
+        fromJson.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).DecimalValue.ShouldBe(12345678901234567890.12345678m);
+        fromJson.Facts.Single(f => string.Equals(f.Id, "f_35", StringComparison.Ordinal)).RawValue.ShouldBe("99999999999999999999999999999.123456");
+        fromJson.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).FootnoteRefs.ShouldBe(["fn1"]);
+        fromJson.Footnotes["fn1"].Text.ShouldBe("Audited total.");
+        fromJson.Facts.Single(f => string.Equals(f.Id, "f_nil", StringComparison.Ordinal)).IsNil.ShouldBeTrue();
 
         XbrlCsvPackage csvPkg = OimConverter.ToCsv(original);
         XbrlInstance fromCsv = OimConverter.FromCsv(csvPkg);
-        Assert.Equal(original.Facts.Count, fromCsv.Facts.Count);
-        Assert.Equal("12345678901234567890.12345678", fromCsv.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).RawValue);
-        Assert.Equal("99999999999999999999999999999.123456", fromCsv.Facts.Single(f => string.Equals(f.Id, "f_35", StringComparison.Ordinal)).RawValue);
-        Assert.Contains("\"Beta\"", fromCsv.Facts.Single(f => string.Equals(f.Id, "f_note", StringComparison.Ordinal)).RawValue, StringComparison.Ordinal);
-        Assert.Equal(["fn1"], fromCsv.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).FootnoteRefs);
+        fromCsv.Facts.Count.ShouldBe(original.Facts.Count);
+        fromCsv.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).RawValue.ShouldBe("12345678901234567890.12345678");
+        fromCsv.Facts.Single(f => string.Equals(f.Id, "f_35", StringComparison.Ordinal)).RawValue.ShouldBe("99999999999999999999999999999.123456");
+        fromCsv.Facts.Single(f => string.Equals(f.Id, "f_note", StringComparison.Ordinal)).RawValue.ShouldContain("\"Beta\"",Shouldly.Case.Sensitive);
+        fromCsv.Facts.Single(f => string.Equals(f.Id, "f_exact", StringComparison.Ordinal)).FootnoteRefs.ShouldBe(["fn1"]);
 
         // Bad CSV quote rejected.
         var badCsv = new XbrlCsvPackage(
             csvPkg.MetadataJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = Encoding.UTF8.GetBytes("a,b\n\"unterminated") });
-        Assert.Equal(XbrlFailureKind.OimError, Assert.Throws<XbrlException>(() => OimConverter.FromCsv(badCsv)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(badCsv)).FailureKind.ShouldBe(XbrlFailureKind.OimError);
     }
 
-    [Fact]
+    [Test]
     public void XdtDimensionValidator_ValidatesExplicitTypedAllAndNotAllHypercubes()
     {
         var geoDim = new XmlExpandedName("GeoAxis", EgNs);
@@ -181,20 +183,20 @@ public sealed class XbrlInstanceOimAndFormulaTests
             ]);
 
         XbrlInstance validInst = XbrlInstanceReader.Parse(RichInstanceXml);
-        Assert.True(XdtDimensionValidator.Validate(validInst, schema).IsValid);
+        XdtDimensionValidator.Validate(validInst, schema).IsValid.ShouldBeTrue();
 
         // Wrong contextElement (LotAxis lives in scenario, rule demands segment) must fail.
         var wrongContainerSchema = new XdtSchema(
             schema.Dimensions,
             new Dictionary<XmlExpandedName, XdtHypercube> { [hcScen.Name] = hcScen },
             [new XdtPrimaryItemRule(revConcept, IsAll: true, "segment", hcScen)]);
-        Assert.False(XdtDimensionValidator.Validate(validInst, wrongContainerSchema).IsValid);
+        XdtDimensionValidator.Validate(validInst, wrongContainerSchema).IsValid.ShouldBeFalse();
 
         // Disallowed explicit member fails.
         string badMemXml = RichInstanceXml.Replace("eg:EMEA", "eg:UNKNOWN", StringComparison.Ordinal);
         XdtValidationResult badMem = XdtDimensionValidator.Validate(XbrlInstanceReader.Parse(badMemXml), schema);
-        Assert.False(badMem.IsValid);
-        Assert.Contains(badMem.Findings, f => string.Equals(f.Code, "CXML_XDT_INVALID_MEMBER", StringComparison.Ordinal));
+        badMem.IsValid.ShouldBeFalse();
+        badMem.Findings.Any(f => string.Equals(f.Code, "CXML_XDT_INVALID_MEMBER", StringComparison.Ordinal)).ShouldBeTrue();
 
         // notAll exclusion fails.
         var notAllSchema = new XdtSchema(
@@ -202,11 +204,11 @@ public sealed class XbrlInstanceOimAndFormulaTests
             schema.Hypercubes,
             [new XdtPrimaryItemRule(revConcept, IsAll: false, "segment", hcSeg)]);
         XdtValidationResult notAllRes = XdtDimensionValidator.Validate(validInst, notAllSchema);
-        Assert.False(notAllRes.IsValid);
-        Assert.Contains(notAllRes.Findings, f => string.Equals(f.Code, "CXML_XDT_NOT_ALL_HYPERCUBE", StringComparison.Ordinal));
+        notAllRes.IsValid.ShouldBeFalse();
+        notAllRes.Findings.Any(f => string.Equals(f.Code, "CXML_XDT_NOT_ALL_HYPERCUBE", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void FormulaAndTableLinkbase_EvaluateExactDecimalXPath2()
     {
         const string balXml = """
@@ -253,22 +255,22 @@ public sealed class XbrlInstanceOimAndFormulaTests
         };
 
         IReadOnlyList<XbrlFormulaResult> results = XbrlFormulaEvaluator.Evaluate(inst, assertions);
-        Assert.All(results, r => Assert.True(r.Passed));
+        results.ShouldAllMatch(r => r.Passed.ShouldBeTrue());
 
         XbrlTableResult table = XbrlTableRenderer.Render(
             "t-bs",
             inst,
             [new XbrlTableRuleNode("r1", "Assets", Concept: assets)],
             [new XbrlTableRuleNode("c1", "2025-12-31", PeriodFilter: "2025-12-31", ValueXPath2Expression: "$value * 100")]);
-        Assert.Single(table.Cells);
-        Assert.Equal(30m, table.Cells[0].DecimalValue);
+        table.Cells.ShouldHaveSingleItem();
+        table.Cells[0].DecimalValue.ShouldBe(30m);
 
         // Runtime XPath 2.0 error wraps cleanly in XbrlException(FormulaError).
-        Assert.Equal(XbrlFailureKind.FormulaError, Assert.Throws<XbrlException>(() =>
-            XbrlFormulaEvaluator.Evaluate(inst, [new XbrlFormulaAssertion("va-bad", XbrlAssertionKind.Value, "$a div 0 eq 1", "Div0", new Dictionary<string, XmlExpandedName>(StringComparer.Ordinal) { ["a"] = assets })])).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() =>
+            XbrlFormulaEvaluator.Evaluate(inst, [new XbrlFormulaAssertion("va-bad", XbrlAssertionKind.Value, "$a div 0 eq 1", "Div0", new Dictionary<string, XmlExpandedName>(StringComparer.Ordinal) { ["a"] = assets })])).FailureKind.ShouldBe(XbrlFailureKind.FormulaError);
     }
 
-    [Fact]
+    [Test]
     public void Regression_SubMaxOver28Digits_OimScenarioAndCollisions_CsvQuote_And_DuplicatePeriod()
     {
         // 1. >28-digit values below decimal.MaxValue must NOT silently round.
@@ -287,33 +289,33 @@ public sealed class XbrlInstanceOimAndFormulaTests
             </xbrli:xbrl>
             """;
         XbrlInstance inst = XbrlInstanceReader.Parse(precXml);
-        Assert.Null(inst.Facts[0].DecimalValue);
-        Assert.Equal("1.00000000000000000000000000009", inst.Facts[0].RawValue);
-        Assert.Null(inst.Facts[1].DecimalValue);
-        Assert.Equal("1234567890123456789012345678.123456", inst.Facts[1].RawValue);
+        inst.Facts[0].DecimalValue.ShouldBeNull();
+        inst.Facts[0].RawValue.ShouldBe("1.00000000000000000000000000009");
+        inst.Facts[1].DecimalValue.ShouldBeNull();
+        inst.Facts[1].RawValue.ShouldBe("1234567890123456789012345678.123456");
 
         // 2. Explicit scenario dimension stays in scenario on OIM JSON round-trip, and fallback key avoids colliding with id="f2".
         string json = OimConverter.ToJsonString(inst);
         XbrlInstance fromJson = OimConverter.FromJson(json);
         XbrlContext ctx = fromJson.Contexts.Values.First();
-        Assert.Single(ctx.Entity.SegmentDimensions);
-        Assert.Single(ctx.ScenarioDimensions);
-        Assert.Equal("ScenDim", ctx.ScenarioDimensions[0].Dimension.Name);
+        ctx.Entity.SegmentDimensions.ShouldHaveSingleItem();
+        ctx.ScenarioDimensions.ShouldHaveSingleItem();
+        ctx.ScenarioDimensions[0].Dimension.Name.ShouldBe("ScenDim");
 
         // 3. Wrong JSON value types & trailing CSV quote characters fail with OimError.
         string badTypeJson = """{"documentInfo":{"documentType":"https://xbrl.org/2021/xbrl-json"},"facts":{"f1":{"value":"1","decimals":[],"dimensions":{"concept":"eg:A"}}}}""";
-        Assert.Equal(XbrlFailureKind.OimError, Assert.Throws<XbrlException>(() => OimConverter.FromJson(badTypeJson)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(badTypeJson)).FailureKind.ShouldBe(XbrlFailureKind.OimError);
 
         XbrlCsvPackage okCsv = OimConverter.ToCsv(inst);
         var trailingQuoteCsv = new XbrlCsvPackage(
             okCsv.MetadataJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = Encoding.UTF8.GetBytes("a,b\n\"foo\"bar,baz\n") });
-        Assert.Equal(XbrlFailureKind.OimError, Assert.Throws<XbrlException>(() => OimConverter.FromCsv(trailingQuoteCsv)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(trailingQuoteCsv)).FailureKind.ShouldBe(XbrlFailureKind.OimError);
 
         var badEnumCsv = new XbrlCsvPackage(
             okCsv.MetadataJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = Encoding.UTF8.GetBytes("id,concept,kind,es,ei,pk,ps,pe,u,d,p,l,n,e,v,dims,fn\n1,eg:A,Bogus,s,1,Instant,2025-01-01,,,,,,,false,false,1,,\n") });
-        Assert.Equal(XbrlFailureKind.OimError, Assert.Throws<XbrlException>(() => OimConverter.FromCsv(badEnumCsv)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(badEnumCsv)).FailureKind.ShouldBe(XbrlFailureKind.OimError);
 
         // 4. Duplicate entity/period/mixed forever+instant/bad decimals rejected.
         const string mixedPeriod = """
@@ -321,14 +323,14 @@ public sealed class XbrlInstanceOimAndFormulaTests
               <xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:forever/><xbrli:instant>2025-01-01</xbrli:instant></xbrli:period></xbrli:context>
             </xbrli:xbrl>
             """;
-        Assert.Equal(XbrlFailureKind.InvalidInstance, Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(mixedPeriod)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(mixedPeriod)).FailureKind.ShouldBe(XbrlFailureKind.InvalidInstance);
 
         const string dupEntity = """
             <xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance">
               <xbrli:context id="c1"><xbrli:entity><xbrli:identifier scheme="s">1</xbrli:identifier></xbrli:entity><xbrli:entity><xbrli:identifier scheme="s">2</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:forever/></xbrli:period></xbrli:context>
             </xbrli:xbrl>
             """;
-        Assert.Equal(XbrlFailureKind.DuplicateDefinition, Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(dupEntity)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(dupEntity)).FailureKind.ShouldBe(XbrlFailureKind.DuplicateDefinition);
 
         const string badDecimals = """
             <xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:eg="urn:stx:eg">
@@ -337,6 +339,6 @@ public sealed class XbrlInstanceOimAndFormulaTests
               <eg:A contextRef="c1" unitRef="u1" decimals="abc">1</eg:A>
             </xbrli:xbrl>
             """;
-        Assert.Equal(XbrlFailureKind.InvalidFormat, Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(badDecimals)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(badDecimals)).FailureKind.ShouldBe(XbrlFailureKind.InvalidFormat);
     }
 }

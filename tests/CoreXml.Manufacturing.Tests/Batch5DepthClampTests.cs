@@ -1,12 +1,14 @@
 using System.Text;
 using CoreXml.Manufacturing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Manufacturing.Tests;
 
 public sealed class Batch5DepthClampTests
 {
-    [Fact]
+    [Test]
     public void Issue1278_StepXmlIndex_TraverseReferences_ClampsMaxDepthTo1024()
     {
         const string xml = "<uos xmlns=\"urn:example:step-xml-synthetic\"><data><product id=\"e1\"/></data></uos>";
@@ -14,10 +16,10 @@ public sealed class Batch5DepthClampTests
         using StepXmlIndex index = StepXmlReader.ReadStpx(ms);
 
         StepGraphTraversalResult ok = index.TraverseReferences("e1", maxDepth: 1024);
-        Assert.Equal(1, ok.NodesVisited);
+        ok.NodesVisited.ShouldBe(1);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => index.TraverseReferences("e1", maxDepth: 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => index.TraverseReferences("e1", maxDepth: 1025));
-        Assert.Throws<ArgumentOutOfRangeException>(() => index.TraverseReferences("e1", maxDepth: int.MaxValue));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => index.TraverseReferences("e1", maxDepth: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => index.TraverseReferences("e1", maxDepth: 1025));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => index.TraverseReferences("e1", maxDepth: int.MaxValue));
     }
 }

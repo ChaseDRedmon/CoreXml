@@ -1,17 +1,18 @@
 using CoreXml.Xbrl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Xbrl.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Theory]
-    [InlineData("0000-01-01")]
-    [InlineData("2025-02-29")]
-    [InlineData("2026-01-01T24:00:01Z")]
-    [InlineData("2026-01-01T24:00:00.1Z")]
-    [InlineData("2026-01-01T12:00:00z")]
-    [InlineData("2026-01-01T12:00:00+14:01")]
+    [TestCase("0000-01-01")]
+    [TestCase("2025-02-29")]
+    [TestCase("2026-01-01T24:00:01Z")]
+    [TestCase("2026-01-01T24:00:00.1Z")]
+    [TestCase("2026-01-01T12:00:00z")]
+    [TestCase("2026-01-01T12:00:00+14:01")]
     public void XbrlInstanceReader_RejectsInvalidInstant(string instant)
     {
         string xml = $"""
@@ -23,11 +24,11 @@ public sealed class TemporalVerticalHardeningTests
             </xbrli:xbrl>
             """;
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(xml));
-        Assert.Equal("CXML_XBRL_BAD_PERIOD", ex.Code);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(xml));
+        ex.Code.ShouldBe("CXML_XBRL_BAD_PERIOD");
     }
 
-    [Fact]
+    [Test]
     public void XbrlInstanceReader_ValidatesDurationOrderAndAccepts24HourMidnightZero()
     {
         string badOrder = $"""
@@ -41,7 +42,7 @@ public sealed class TemporalVerticalHardeningTests
               </xbrli:context>
             </xbrli:xbrl>
             """;
-        Assert.Equal("CXML_XBRL_BAD_PERIOD", Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(badOrder)).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(badOrder)).Code.ShouldBe("CXML_XBRL_BAD_PERIOD");
 
         string valid = $"""
             <xbrli:xbrl xmlns:xbrli="{XbrlNamespaces.Xbrli}">
@@ -55,14 +56,12 @@ public sealed class TemporalVerticalHardeningTests
             </xbrli:xbrl>
             """;
         XbrlInstance inst = XbrlInstanceReader.Parse(valid);
-        Assert.Equal(XbrlPeriodKind.Duration, inst.Contexts["c1"].Period.Kind);
+        inst.Contexts["c1"].Period.Kind.ShouldBe(XbrlPeriodKind.Duration);
     }
-
-    [Theory]
-    [InlineData("9999-12-31T24:00:00Z", "2020-01-01T00:00:00Z")]
-    [InlineData("2026-01-01T00:00:00Z", "0001-01-01T00:00:00+14:00")]
-    [InlineData("9999-12-31T23:00:00-14:00", "2026-01-01T00:00:00Z")]
-    [InlineData("2026-06-02T00:00:00", "2026-06-01T00:00:00Z")]
+    [TestCase("9999-12-31T24:00:00Z","2020-01-01T00:00:00Z")]
+    [TestCase("2026-01-01T00:00:00Z","0001-01-01T00:00:00+14:00")]
+    [TestCase("9999-12-31T23:00:00-14:00","2026-01-01T00:00:00Z")]
+    [TestCase("2026-06-02T00:00:00","2026-06-01T00:00:00Z")]
     public void XbrlInstanceReader_RejectsReversedBoundaryAndDefinitelyReversedMixedTzPeriods(string startDate, string endDate)
     {
         string xml = $"""
@@ -76,12 +75,10 @@ public sealed class TemporalVerticalHardeningTests
               </xbrli:context>
             </xbrli:xbrl>
             """;
-        Assert.Equal("CXML_XBRL_BAD_PERIOD", Assert.Throws<XbrlException>(() => XbrlInstanceReader.Parse(xml)).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => XbrlInstanceReader.Parse(xml)).Code.ShouldBe("CXML_XBRL_BAD_PERIOD");
     }
-
-    [Theory]
-    [InlineData("0001-01-01T00:00:00+14:00", "0001-01-01T00:00:00Z")]
-    [InlineData("2026-06-01T12:00:00", "2026-06-01T00:00:00Z")]
+    [TestCase("0001-01-01T00:00:00+14:00","0001-01-01T00:00:00Z")]
+    [TestCase("2026-06-01T12:00:00","2026-06-01T00:00:00Z")]
     public void XbrlInstanceReader_AcceptsValidBoundaryAndIndeterminateMixedTzPeriods(string startDate, string endDate)
     {
         string xml = $"""
@@ -96,10 +93,10 @@ public sealed class TemporalVerticalHardeningTests
             </xbrli:xbrl>
             """;
         XbrlInstance inst = XbrlInstanceReader.Parse(xml);
-        Assert.Equal(XbrlPeriodKind.Duration, inst.Contexts["c1"].Period.Kind);
+        inst.Contexts["c1"].Period.Kind.ShouldBe(XbrlPeriodKind.Duration);
     }
 
-    [Fact]
+    [Test]
     public void InlineXbrl_AcceptsNewDateFormatsAndRejectsBadContextPeriod()
     {
         const string validXhtml = """
@@ -126,14 +123,14 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         XbrlInstance inst = InlineXbrlExtractor.Extract(validXhtml);
-        Assert.Equal(5, inst.Facts.Count);
-        Assert.All(inst.Facts, f => Assert.Equal("2026-03-05", f.RawValue));
+        inst.Facts.Count.ShouldBe(5);
+        inst.Facts.ShouldAllMatch(f => f.RawValue.ShouldBe("2026-03-05"));
 
         string badCtx = validXhtml.Replace("2026-03-05", "2025-02-29", StringComparison.Ordinal);
-        Assert.Equal("CXML_XBRL_BAD_PERIOD", Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(badCtx)).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(badCtx)).Code.ShouldBe("CXML_XBRL_BAD_PERIOD");
     }
 
-    [Fact]
+    [Test]
     public void OimJson_OmittedPeriodIsForever_EmptyAndMultiSlashAndInvalidDatesRejected()
     {
         const string omittedPeriod = """
@@ -151,7 +148,7 @@ public sealed class TemporalVerticalHardeningTests
             }
             """;
         XbrlInstance foreverInst = OimConverter.FromJson(omittedPeriod);
-        Assert.Equal(XbrlPeriodKind.Forever, foreverInst.Contexts["c1"].Period.Kind);
+        foreverInst.Contexts["c1"].Period.Kind.ShouldBe(XbrlPeriodKind.Forever);
 
         foreach (string badPeriod in new[] { "", "2025-01-01/2025-06-01/2025-12-31", "2025-02-29", "2026-02-01/2026-01-01" })
         {
@@ -169,12 +166,12 @@ public sealed class TemporalVerticalHardeningTests
                   }
                 }
                 """;
-            XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromJson(badJson));
-            Assert.Equal("CXML_OIM_BAD_PERIOD", ex.Code);
+            XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromJson(badJson));
+            ex.Code.ShouldBe("CXML_OIM_BAD_PERIOD");
         }
     }
 
-    [Fact]
+    [Test]
     public void OimCsv_RejectsInvalidAndReversedPeriods()
     {
         const string validXml = """
@@ -192,7 +189,7 @@ public sealed class TemporalVerticalHardeningTests
         var pkg = new XbrlCsvPackage(
             basePkg.MetadataJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = System.Text.Encoding.UTF8.GetBytes(reversedCsv) });
-        XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromCsv(pkg));
-        Assert.Equal("CXML_OIM_BAD_PERIOD", ex.Code);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(pkg));
+        ex.Code.ShouldBe("CXML_OIM_BAD_PERIOD");
     }
 }

@@ -4,7 +4,9 @@ using System.Globalization;
 using System.Reflection;
 using System.Text;
 using CoreXml.Manufacturing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Manufacturing.Tests;
 
@@ -33,7 +35,7 @@ public sealed class High3SpillIndexTests
         return ids;
     }
 
-    [Fact]
+    [Test]
     public void LegacyFnv1aBucket0Collisions_AreRandomizedAcrossBuckets_IndexedFast_AndRejectDuplicates()
     {
         List<string> ids = GenerateLegacyFnv1aBucket0Ids(1500);
@@ -58,33 +60,33 @@ public sealed class High3SpillIndexTests
                 SpillDirectory = spillDir,
             }))
             {
-                Assert.True(index.HasSpilled);
-                Assert.Equal(ids.Count, index.EntityCount);
+                index.HasSpilled.ShouldBeTrue();
+                index.EntityCount.ShouldBe(ids.Count);
 
                 // Verify randomized per-instance hashing distributes legacy FNV-1a bucket-0 IDs across many buckets + .idx files.
                 string[] binFiles = Directory.GetFiles(spillDir, "*.bin", SearchOption.AllDirectories);
                 string[] idxFiles = Directory.GetFiles(spillDir, "*.idx", SearchOption.AllDirectories);
-                Assert.True(binFiles.Length >= 20, $"Expected randomized spread across >= 20 buckets, got {binFiles.Length}.");
-                Assert.Equal(binFiles.Length, idxFiles.Length);
+                (binFiles.Length >= 20).ShouldBeTrue($"Expected randomized spread across >= 20 buckets, got {binFiles.Length}.");
+                idxFiles.Length.ShouldBe(binFiles.Length);
 
                 var sw = Stopwatch.StartNew();
                 for (int i = 0; i < ids.Count; i++)
                 {
-                    Assert.True(index.TryGetEntity(ids[i], out StepEntityInfo? info));
-                    Assert.Equal("part", info!.EntityType);
+                    index.TryGetEntity(ids[i], out StepEntityInfo? info).ShouldBeTrue();
+                    info!.EntityType.ShouldBe("part");
                 }
-                Assert.False(index.TryGetEntity("fnv_missing_id", out _));
+                index.TryGetEntity("fnv_missing_id", out _).ShouldBeFalse();
                 sw.Stop();
-                Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Indexed lookups took too long: {sw.Elapsed}");
+                (sw.Elapsed < TimeSpan.FromSeconds(5)).ShouldBeTrue($"Indexed lookups took too long: {sw.Elapsed}");
 
                 // Traverse a 200-edge chain at the tail of the FNV-1a bucket-0 collision set.
                 StepGraphTraversalResult trav = index.TraverseReferences(ids[ids.Count - 201], maxDepth: 200, maxVisits: 500);
-                Assert.Equal(201, trav.NodesVisited);
-                Assert.Equal(200, trav.EdgesTraversed);
-                Assert.Equal(200, trav.MaxDepthReached);
+                trav.NodesVisited.ShouldBe(201);
+                trav.EdgesTraversed.ShouldBe(200);
+                trav.MaxDepthReached.ShouldBe(200);
             }
 
-            Assert.Empty(Directory.EnumerateFileSystemEntries(spillDir));
+            Directory.EnumerateFileSystemEntries(spillDir).ShouldBeEmpty();
 
             // Duplicate ID inside legacy FNV-1a bucket-0 set still fails closed with MFG_STEP_DUPLICATE_ID.
             var dupSb = new StringBuilder();
@@ -95,15 +97,15 @@ public sealed class High3SpillIndexTests
             dupSb.Append("</data></uos>");
 
             using var dupMs = new MemoryStream(Encoding.UTF8.GetBytes(dupSb.ToString()));
-            ManufacturingException dupEx = Assert.Throws<ManufacturingException>(() =>
+            ManufacturingException dupEx = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() =>
                 StepXmlReader.ReadStpx(dupMs, new StepXmlReaderOptions
                 {
                     InMemoryRefThreshold = 16,
                     SpillDirectory = spillDir,
                 }));
-            Assert.Equal(ManufacturingFailureKind.DuplicateElement, dupEx.FailureKind);
-            Assert.Equal("MFG_STEP_DUPLICATE_ID", dupEx.FailureCode);
-            Assert.Empty(Directory.EnumerateFileSystemEntries(spillDir));
+            dupEx.FailureKind.ShouldBe(ManufacturingFailureKind.DuplicateElement);
+            dupEx.FailureCode.ShouldBe("MFG_STEP_DUPLICATE_ID");
+            Directory.EnumerateFileSystemEntries(spillDir).ShouldBeEmpty();
         }
         finally
         {
@@ -112,7 +114,7 @@ public sealed class High3SpillIndexTests
         }
     }
 
-    [Fact]
+    [Test]
     public void OversizedBucket_TriggersRecursiveDiskSubPartitioning_AndDeterministicCleanup()
     {
         // 145,000 entities across 32 top-level buckets averages ~4,531 per bucket (> maxPartitionRecords = 4,096),
@@ -136,36 +138,36 @@ public sealed class High3SpillIndexTests
                 SpillDirectory = spillDir,
             }))
             {
-                Assert.True(index.HasSpilled);
-                Assert.Equal(entityCount, index.EntityCount);
+                index.HasSpilled.ShouldBeTrue();
+                index.EntityCount.ShouldBe(entityCount);
 
                 // Sub-partitioning produces > 32 leaf .bin files and matching .idx files.
                 string[] binFiles = Directory.GetFiles(spillDir, "*.bin", SearchOption.AllDirectories);
                 string[] idxFiles = Directory.GetFiles(spillDir, "*.idx", SearchOption.AllDirectories);
-                Assert.True(binFiles.Length > 32, $"Expected sub-partitioned leaf buckets (> 32), got {binFiles.Length}.");
-                Assert.Equal(binFiles.Length, idxFiles.Length);
-                Assert.Equal(binFiles.Length + idxFiles.Length, index.SpillFileCount);
+                (binFiles.Length > 32).ShouldBeTrue($"Expected sub-partitioned leaf buckets (> 32), got {binFiles.Length}.");
+                idxFiles.Length.ShouldBe(binFiles.Length);
+                index.SpillFileCount.ShouldBe(binFiles.Length + idxFiles.Length);
 
                 // Verify O(1) indexed lookups across sub-partitioned leaves.
                 for (int i = 0; i < entityCount; i += 1_000)
                 {
                     string id = string.Concat("e", i.ToString(CultureInfo.InvariantCulture));
-                    Assert.True(index.TryGetEntity(id, out StepEntityInfo? entity));
-                    Assert.Equal(id, entity!.Id);
-                    Assert.Equal("p", entity.EntityType);
+                    index.TryGetEntity(id, out StepEntityInfo? entity).ShouldBeTrue();
+                    entity!.Id.ShouldBe(id);
+                    entity.EntityType.ShouldBe("p");
                 }
 
-                Assert.True(index.TryGetEntity($"e{entityCount - 1}", out StepEntityInfo? last));
-                Assert.Equal($"e{entityCount - 1}", last!.Id);
-                Assert.False(index.TryGetEntity("e_nonexistent", out _));
+                index.TryGetEntity($"e{entityCount - 1}", out StepEntityInfo? last).ShouldBeTrue();
+                last!.Id.ShouldBe($"e{entityCount - 1}");
+                index.TryGetEntity("e_nonexistent", out _).ShouldBeFalse();
 
                 // Bounded LRU handle cache must cap open leaf pairs at <= 16 (<= 32 OS FDs) despite > 32 leaf files.
                 FieldInfo cacheField = typeof(StepXmlIndex).GetField("_openHandleCache", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 var cache = (ICollection)cacheField.GetValue(index)!;
-                Assert.True(cache.Count > 0 && cache.Count <= 16, $"Expected 1..16 open leaf handle pairs, got {cache.Count}.");
+                (cache.Count > 0 && cache.Count <= 16).ShouldBeTrue($"Expected 1..16 open leaf handle pairs, got {cache.Count}.");
             }
 
-            Assert.Empty(Directory.EnumerateFileSystemEntries(spillDir));
+            Directory.EnumerateFileSystemEntries(spillDir).ShouldBeEmpty();
         }
         finally
         {
@@ -174,7 +176,7 @@ public sealed class High3SpillIndexTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ConcurrentDispose_IsThreadSafeAndDeletesSpillFilesDeterministically()
     {
         string spillDir = Path.Combine(Path.GetTempPath(), "stx-high3-cdisp-" + Guid.NewGuid().ToString("N"));
@@ -196,7 +198,7 @@ public sealed class High3SpillIndexTests
 
             // Warm the bounded LRU handle cache across all 32 buckets.
             for (int i = 0; i < 400; i++)
-                Assert.True(index.TryGetEntity($"d{i}", out _));
+                index.TryGetEntity($"d{i}", out _).ShouldBeTrue();
 
             using var gate = new ManualResetEventSlim(false);
             var tasks = new Task[16];
@@ -212,9 +214,9 @@ public sealed class High3SpillIndexTests
             gate.Set();
             await Task.WhenAll(tasks);
 
-            Assert.Equal(0, index.SpillFileCount);
-            Assert.Throws<ObjectDisposedException>(() => index.TryGetEntity("d0", out _));
-            Assert.Empty(Directory.EnumerateFileSystemEntries(spillDir));
+            index.SpillFileCount.ShouldBe(0);
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => index.TryGetEntity("d0", out _));
+            Directory.EnumerateFileSystemEntries(spillDir).ShouldBeEmpty();
         }
         finally
         {
@@ -223,7 +225,7 @@ public sealed class High3SpillIndexTests
         }
     }
 
-    [Fact]
+    [Test]
     public void FailedLazyComplete_RecordsTerminalFailure_AndSubsequentTryGetEntityFailsClosed()
     {
         string spillDir = Path.Combine(Path.GetTempPath(), "stx-high3-lazyfail-" + Guid.NewGuid().ToString("N"));
@@ -243,16 +245,16 @@ public sealed class High3SpillIndexTests
             // Add duplicate after spill so lazy Complete() fails during TryGetEntity.
             addMethod.Invoke(index, [new StepEntityInfo("id0", "part", Array.Empty<string>())]);
 
-            ManufacturingException first = Assert.Throws<ManufacturingException>(() => index.TryGetEntity("id1", out _));
-            Assert.Equal(ManufacturingFailureKind.DuplicateElement, first.FailureKind);
-            Assert.Equal("MFG_STEP_DUPLICATE_ID", first.FailureCode);
+            ManufacturingException first = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => index.TryGetEntity("id1", out _));
+            first.FailureKind.ShouldBe(ManufacturingFailureKind.DuplicateElement);
+            first.FailureCode.ShouldBe("MFG_STEP_DUPLICATE_ID");
 
             // Second call must STILL fail closed instead of silently returning false.
-            ManufacturingException second = Assert.Throws<ManufacturingException>(() => index.TryGetEntity("id1", out _));
-            Assert.Equal(ManufacturingFailureKind.DuplicateElement, second.FailureKind);
-            Assert.Equal("MFG_STEP_DUPLICATE_ID", second.FailureCode);
+            ManufacturingException second = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => index.TryGetEntity("id1", out _));
+            second.FailureKind.ShouldBe(ManufacturingFailureKind.DuplicateElement);
+            second.FailureCode.ShouldBe("MFG_STEP_DUPLICATE_ID");
 
-            Assert.Empty(Directory.EnumerateFileSystemEntries(spillDir));
+            Directory.EnumerateFileSystemEntries(spillDir).ShouldBeEmpty();
         }
         finally
         {
@@ -261,7 +263,7 @@ public sealed class High3SpillIndexTests
         }
     }
 
-    [Fact]
+    [Test]
     public void CorruptExtraRecordInSpillBucket_FailsClosedWithSpillCorrupt()
     {
         string spillDir = Path.Combine(Path.GetTempPath(), "stx-high3-corrupt-" + Guid.NewGuid().ToString("N"));
@@ -283,7 +285,7 @@ public sealed class High3SpillIndexTests
             // so actual record count exceeds _bucketCounts[b].
             FieldInfo writersField = typeof(StepXmlIndex).GetField("_bucketWriters", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var writers = (FileStream?[]?)writersField.GetValue(index);
-            Assert.NotNull(writers);
+            writers.ShouldNotBeNull();
             string? targetPath = null;
             for (int i = 0; i < writers!.Length; i++)
             {
@@ -295,19 +297,19 @@ public sealed class High3SpillIndexTests
                     writers[i] = null;
                 }
             }
-            Assert.NotNull(targetPath);
+            targetPath.ShouldNotBeNull();
 
             byte[] existing = File.ReadAllBytes(targetPath!);
             using (var appendStream = new FileStream(targetPath!, FileMode.Append, FileAccess.Write, FileShare.None))
                 appendStream.Write(existing);
 
-            ManufacturingException ex1 = Assert.Throws<ManufacturingException>(() => index.TryGetEntity("rec0", out _));
-            Assert.Equal(ManufacturingFailureKind.SpillIoFailure, ex1.FailureKind);
-            Assert.Equal("MFG_STEP_SPILL_CORRUPT", ex1.FailureCode);
+            ManufacturingException ex1 = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => index.TryGetEntity("rec0", out _));
+            ex1.FailureKind.ShouldBe(ManufacturingFailureKind.SpillIoFailure);
+            ex1.FailureCode.ShouldBe("MFG_STEP_SPILL_CORRUPT");
 
-            ManufacturingException ex2 = Assert.Throws<ManufacturingException>(() => index.TryGetEntity("rec0", out _));
-            Assert.Equal(ManufacturingFailureKind.SpillIoFailure, ex2.FailureKind);
-            Assert.Equal("MFG_STEP_SPILL_CORRUPT", ex2.FailureCode);
+            ManufacturingException ex2 = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() => index.TryGetEntity("rec0", out _));
+            ex2.FailureKind.ShouldBe(ManufacturingFailureKind.SpillIoFailure);
+            ex2.FailureCode.ShouldBe("MFG_STEP_SPILL_CORRUPT");
         }
         finally
         {
@@ -316,7 +318,7 @@ public sealed class High3SpillIndexTests
         }
     }
 
-    [Fact]
+    [Test]
     public void IterativeTraversal_SupportsMaxDepth1024_DetectsDeepCycles_AndCleansSpillFilesOnDispose()
     {
         const int depth = 1024;
@@ -340,21 +342,21 @@ public sealed class High3SpillIndexTests
                 SpillDirectory = spillDir,
             }))
             {
-                Assert.True(index.HasSpilled);
-                Assert.NotEmpty(Directory.EnumerateFileSystemEntries(spillDir));
+                index.HasSpilled.ShouldBeTrue();
+                Directory.EnumerateFileSystemEntries(spillDir).ShouldNotBeEmpty();
 
                 StepGraphTraversalResult res = index.TraverseReferences("n0", maxDepth: 1024, maxVisits: 5_000);
-                Assert.Equal(depth + 1, res.NodesVisited);
-                Assert.Equal(depth, res.EdgesTraversed);
-                Assert.Equal(depth, res.MaxDepthReached);
+                res.NodesVisited.ShouldBe(depth + 1);
+                res.EdgesTraversed.ShouldBe(depth);
+                res.MaxDepthReached.ShouldBe(depth);
 
-                ManufacturingException depthEx = Assert.Throws<ManufacturingException>(() =>
+                ManufacturingException depthEx = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() =>
                     index.TraverseReferences("n0", maxDepth: 1023, maxVisits: 5_000));
-                Assert.Equal(ManufacturingFailureKind.GraphAmplificationLimitExceeded, depthEx.FailureKind);
-                Assert.Equal("MFG_STEP_MAX_DEPTH", depthEx.FailureCode);
+                depthEx.FailureKind.ShouldBe(ManufacturingFailureKind.GraphAmplificationLimitExceeded);
+                depthEx.FailureCode.ShouldBe("MFG_STEP_MAX_DEPTH");
             }
 
-            Assert.Empty(Directory.EnumerateFileSystemEntries(spillDir));
+            Directory.EnumerateFileSystemEntries(spillDir).ShouldBeEmpty();
 
             // Deep cycle at depth 900 -> 500 detected without stack overflow.
             var cycleSb = new StringBuilder();
@@ -370,13 +372,13 @@ public sealed class High3SpillIndexTests
                 SpillDirectory = spillDir,
             }))
             {
-                ManufacturingException cycleEx = Assert.Throws<ManufacturingException>(() =>
+                ManufacturingException cycleEx = ShouldlyTestExtensions.ShouldThrowExact<ManufacturingException>(() =>
                     idx.TraverseReferences("c0", maxDepth: 1024, maxVisits: 5_000));
-                Assert.Equal(ManufacturingFailureKind.CyclicReferenceDetected, cycleEx.FailureKind);
-                Assert.Equal("MFG_STEP_CYCLE", cycleEx.FailureCode);
+                cycleEx.FailureKind.ShouldBe(ManufacturingFailureKind.CyclicReferenceDetected);
+                cycleEx.FailureCode.ShouldBe("MFG_STEP_CYCLE");
             }
 
-            Assert.Empty(Directory.EnumerateFileSystemEntries(spillDir));
+            Directory.EnumerateFileSystemEntries(spillDir).ShouldBeEmpty();
         }
         finally
         {

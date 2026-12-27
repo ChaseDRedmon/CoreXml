@@ -1,5 +1,6 @@
 using CoreXml.Geospatial.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Geospatial.Metadata.Tests;
 
@@ -27,21 +28,19 @@ public sealed class TemporalVerticalHardeningTests
           </mdb:identificationInfo>
         </mdb:MD_Metadata>
         """;
-
-    [Theory]
-    [InlineData("<gco:Date>2025-02-29</gco:Date>")]
-    [InlineData("<gco:DateTime>2026-01-01garbage</gco:DateTime>")]
-    [InlineData("<gco:DateTime>2026-01-01T25:00:00Z</gco:DateTime>")]
-    [InlineData("<gco:DateTime>2026-01-01T12:00:00z</gco:DateTime>")]
+    [TestCase("<gco:Date>2025-02-29</gco:Date>")]
+    [TestCase("<gco:DateTime>2026-01-01garbage</gco:DateTime>")]
+    [TestCase("<gco:DateTime>2026-01-01T25:00:00Z</gco:DateTime>")]
+    [TestCase("<gco:DateTime>2026-01-01T12:00:00z</gco:DateTime>")]
     public void Validator_RejectsInvalidDatesInStructuralIssuesAndInspireSchematron(string dateElementXml)
     {
         Iso19115ValidationResult res = Iso19115MetadataValidator.Validate(BuildIso19115_3(dateElementXml));
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "ISO19115_INVALID_DATE", StringComparison.Ordinal));
-        Assert.Contains(res.SchematronReport!.Findings, f => string.Equals(f.AssertionId, "ins-date", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Issues.Any(i => string.Equals(i.Code, "ISO19115_INVALID_DATE", StringComparison.Ordinal)).ShouldBeTrue();
+        res.SchematronReport!.Findings.Any(f => string.Equals(f.AssertionId, "ins-date", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Validator_Gmd_RejectsInvalidDateTimeSuffix()
     {
         const string gmd = """
@@ -59,8 +58,8 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         Iso19115ValidationResult res = Iso19115MetadataValidator.Validate(gmd);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Issues, i => string.Equals(i.Code, "ISO19115_INVALID_DATE", StringComparison.Ordinal));
-        Assert.Contains(res.SchematronReport!.Findings, f => string.Equals(f.AssertionId, "ins-date", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Issues.Any(i => string.Equals(i.Code, "ISO19115_INVALID_DATE", StringComparison.Ordinal)).ShouldBeTrue();
+        res.SchematronReport!.Findings.Any(f => string.Equals(f.AssertionId, "ins-date", StringComparison.Ordinal)).ShouldBeTrue();
     }
 }

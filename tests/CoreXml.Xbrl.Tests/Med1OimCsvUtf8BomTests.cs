@@ -1,6 +1,8 @@
 using System.Text;
 using CoreXml.Xbrl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Xbrl.Tests;
 
@@ -17,7 +19,7 @@ public sealed class Med1OimCsvUtf8BomTests
         </xbrli:xbrl>
         """;
 
-    [Fact]
+    [Test]
     public void FromCsv_MalformedUtf8Bytes_ThrowsXbrlExceptionOimBadCsv()
     {
         XbrlCsvPackage basePkg = OimConverter.ToCsv(XbrlInstanceReader.Parse(SampleInstanceXml));
@@ -36,14 +38,14 @@ public sealed class Med1OimCsvUtf8BomTests
                 basePkg.MetadataJson,
                 new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = badCsv });
 
-            XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromCsv(pkg));
-            Assert.Equal(XbrlFailureKind.OimError, ex.FailureKind);
-            Assert.Equal("CXML_OIM_BAD_CSV", ex.Code);
-            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+            XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(pkg));
+            ex.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+            ex.Code.ShouldBe("CXML_OIM_BAD_CSV");
+            ex.InnerException.ShouldBeOfType<DecoderFallbackException>();
         }
     }
 
-    [Fact]
+    [Test]
     public void FromCsv_SingleLeadingUtf8Bom_StrippedCleanly_DoubleLeadingBom_Rejected()
     {
         XbrlCsvPackage basePkg = OimConverter.ToCsv(XbrlInstanceReader.Parse(SampleInstanceXml));
@@ -55,8 +57,8 @@ public sealed class Med1OimCsvUtf8BomTests
             basePkg.MetadataJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = singleBom });
         XbrlInstance parsed = OimConverter.FromCsv(singleBomPkg);
-        Assert.Single(parsed.Facts);
-        Assert.Equal("hello", parsed.Facts[0].RawValue);
+        parsed.Facts.ShouldHaveSingleItem();
+        parsed.Facts[0].RawValue.ShouldBe("hello");
 
         // Single leading BOM on quoted first header column (would fail RFC 4180 quote parsing if BOM wasn't stripped!)
         string csvText = Encoding.UTF8.GetString(validCsv);
@@ -67,16 +69,16 @@ public sealed class Med1OimCsvUtf8BomTests
             basePkg.MetadataJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = singleBomQuoted });
         XbrlInstance parsedQuoted = OimConverter.FromCsv(quotedPkg);
-        Assert.Single(parsedQuoted.Facts);
-        Assert.Equal("hello", parsedQuoted.Facts[0].RawValue);
+        parsedQuoted.Facts.ShouldHaveSingleItem();
+        parsedQuoted.Facts[0].RawValue.ShouldBe("hello");
 
         // Double leading UTF-8 BOM must be rejected fail-closed.
         byte[] doubleBom = [0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF, .. validCsv];
         var doubleBomPkg = new XbrlCsvPackage(
             basePkg.MetadataJson,
             new Dictionary<string, byte[]>(StringComparer.Ordinal) { ["facts.csv"] = doubleBom });
-        XbrlException ex = Assert.Throws<XbrlException>(() => OimConverter.FromCsv(doubleBomPkg));
-        Assert.Equal(XbrlFailureKind.OimError, ex.FailureKind);
-        Assert.Equal("CXML_OIM_BAD_CSV", ex.Code);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(doubleBomPkg));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.OimError);
+        ex.Code.ShouldBe("CXML_OIM_BAD_CSV");
     }
 }
