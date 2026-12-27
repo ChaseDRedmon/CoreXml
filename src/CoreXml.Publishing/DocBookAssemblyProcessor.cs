@@ -298,7 +298,7 @@ public static class DocBookAssemblyProcessor
 
         foreach (XmlElementView structure in assemblyRoot.EnumerateElements("structure", DocBookNamespace))
         {
-            ValidateModuleRefs(structure, resourceIds, activeStack: new HashSet<string>(StringComparer.Ordinal), depth: 0, diagnostics);
+            ValidateModuleRefs(structure, resourceIds, activeStack: [with(StringComparer.Ordinal)], depth: 0, diagnostics);
         }
     }
 

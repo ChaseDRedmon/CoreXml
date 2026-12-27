@@ -128,7 +128,7 @@ public static class GenericodeReader
             _ns = ns;
             _locationUris = [];
             _columns = [];
-            _columnIndexMap = new Dictionary<string, int>(StringComparer.Ordinal);
+            _columnIndexMap = [with(StringComparer.Ordinal)];
             _singleColumnKeys = [];
             _rows = [];
             _perColumnIndexes = [];
@@ -248,16 +248,16 @@ public static class GenericodeReader
                 _version,
                 _canonicalUri,
                 _canonicalVersionUri,
-                _locationUris.ToArray());
+                [.. _locationUris]);
 
             return new CodeListTable(
                 ident,
-                _columns.ToArray(),
+                [.. _columns],
                 keyColumnIds,
                 primaryKeyId,
                 _frozenColumnIndexes!,
                 _utf8ColumnIndexes!,
-                _rows.ToArray(),
+                [.. _rows],
                 primaryCodes,
                 primaryRowIndex,
                 primaryRowUtf8Index,
@@ -516,7 +516,7 @@ public static class GenericodeReader
                 throw new CodeListsException("Duplicate <Column> identifier in genericode document.", CodeListsFailureKind.InvalidDocument);
 
             _columns.Add(new CodeListColumn(id, use, shortName, longName, dataType, dataTypeLibrary, lang));
-            _perColumnIndexes.Add(new Dictionary<string, int>(StringComparer.Ordinal));
+            _perColumnIndexes.Add([with(StringComparer.Ordinal)]);
         }
 
         private void ParseKey()

@@ -156,10 +156,7 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
         state.Expansions++;
 
         var request = new XmlLinkRequest(targetUri, period.XLinkHref, baseUri?.AbsoluteUri, Role: "period", ArcRole: null, MediaType: "application/dash+xml");
-        XmlLinkResource? resource = await ResolveAsync(request, cancellationToken).ConfigureAwait(false);
-        if (resource is null)
-            throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", $"DASH xlink:href '{period.XLinkHref}' was denied by policy.", targetUri.AbsoluteUri);
-
+        XmlLinkResource? resource = await ResolveAsync(request, cancellationToken).ConfigureAwait(false) ?? throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", $"DASH xlink:href '{period.XLinkHref}' was denied by policy.", targetUri.AbsoluteUri);
         using (resource)
         {
             DashMpd remote = ParseRemotePeriodDocument(resource.Content.Span, opts, targetUri.AbsoluteUri);
@@ -273,7 +270,7 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
     {
         public readonly int MaxDepth = maxDepth;
         public readonly int MaxExpansions = maxExpansions;
-        public readonly HashSet<string> ActiveUris = new(StringComparer.Ordinal);
+        public readonly HashSet<string> ActiveUris = [with(StringComparer.Ordinal)];
         public int Expansions;
     }
 }

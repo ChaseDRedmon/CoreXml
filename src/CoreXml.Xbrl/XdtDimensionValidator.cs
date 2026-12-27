@@ -1,7 +1,5 @@
 using System.Collections.Frozen;
 using System.Runtime.InteropServices;
-using CoreXml.Dom;
-using CoreXml.Linking;
 
 namespace CoreXml.Xbrl;
 
@@ -191,12 +189,12 @@ public sealed class XdtSchema
 
         var hypercubes = new Dictionary<XmlExpandedName, XdtHypercube>();
         var primaryRules = new List<XdtPrimaryItemRule>(rawPrimaryRules.Count);
-        foreach (var r in rawPrimaryRules)
+        foreach (var (Concept, IsAll, ContextElement, Closed, HypercubeName) in rawPrimaryRules)
         {
-            IReadOnlyList<XmlExpandedName> dList = hcDims.TryGetValue(r.HypercubeName, out HashSet<XmlExpandedName>? ds) ? ds.ToList() : [];
-            var hc = new XdtHypercube(r.HypercubeName, r.Closed, dList);
-            hypercubes[r.HypercubeName] = hc;
-            primaryRules.Add(new XdtPrimaryItemRule(r.Concept, r.IsAll, r.ContextElement, hc));
+            IReadOnlyList<XmlExpandedName> dList = hcDims.TryGetValue(HypercubeName, out HashSet<XmlExpandedName>? ds) ? ds.ToList() : [];
+            var hc = new XdtHypercube(HypercubeName, Closed, dList);
+            hypercubes[HypercubeName] = hc;
+            primaryRules.Add(new XdtPrimaryItemRule(Concept, IsAll, ContextElement, hc));
         }
 
         return new XdtSchema(dims, hypercubes, primaryRules);

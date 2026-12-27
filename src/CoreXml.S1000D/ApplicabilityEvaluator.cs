@@ -249,7 +249,7 @@ public sealed class PctProduct
         ArgumentException.ThrowIfNullOrEmpty(id);
         ArgumentNullException.ThrowIfNull(assignments);
         Id = id;
-        _assignments = new Dictionary<(ApplicabilityPropertyType, string), string>(assignments);
+        _assignments = [with(assignments)];
     }
 
     /// <summary>Gets the product identifier.</summary>

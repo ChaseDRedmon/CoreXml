@@ -478,7 +478,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
     public void OnEndElement(int depth, long byteOffset)
     {
         if (_currentLeaf != LeafField.None && !_sawLeafText)
-            OnText(ReadOnlySpan<byte>.Empty, depth, byteOffset);
+            OnText([], depth, byteOffset);
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
         if (depth == 2)
@@ -867,7 +867,7 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
     public void OnEndElement(int depth, long byteOffset)
     {
         if (_currentLeaf != LeafField.None && !_sawLeafText)
-            OnText(ReadOnlySpan<byte>.Empty, depth, byteOffset);
+            OnText([], depth, byteOffset);
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
         if (depth == 2)
@@ -1078,7 +1078,7 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
     public void OnEndElement(int depth, long byteOffset)
     {
         if (_currentLeaf != LeafField.None && !_sawLeafText)
-            OnText(ReadOnlySpan<byte>.Empty, depth, byteOffset);
+            OnText([], depth, byteOffset);
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
     }
@@ -1420,7 +1420,7 @@ public static class IrsMefValidator
         foreach (Range segmentRange in pathSpan.Split('/'))
         {
             ReadOnlySpan<char> segment = pathSpan[segmentRange];
-            if (segment.IsEmpty || segment is "." || segment is "..")
+            if (segment.IsEmpty || segment is "." or "..")
                 return false;
         }
 

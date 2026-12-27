@@ -179,11 +179,10 @@ internal static class As4ReceiptSignatureHelper
 
         if (!profile.IsSignatureAlgorithmUriAllowed(sigAlgUri))
             throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_SIG_ALG");
-
-        IXmlSignatureAlgorithmProvider? customSigProv = null;
         XmlSignatureAlgorithm? builtInSigAlg = null;
         XmlSignatureAlgorithm sigAlg = default;
-        if (profile.CryptoProviders.TryGetSignatureProvider(sigAlgUri, out customSigProv) && customSigProv is not null)
+
+        if (profile.CryptoProviders.TryGetSignatureProvider(sigAlgUri, out IXmlSignatureAlgorithmProvider? customSigProv) && customSigProv is not null)
         {
             if (!customSigProv.IsSupportedOnCurrentPlatform(sigAlgUri))
                 throw As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE");

@@ -24,7 +24,7 @@ public sealed class StepXmlReaderOptions
     /// <summary>Gets or sets the maximum bytes written to temporary spill files. Defaults to 1 GiB.</summary>
     public long MaxSpillBytes { get; set; } = 1L * 1024 * 1024 * 1024;
 
-    /// <summary>Gets or sets the maximum number of <c>ref</c> edges recorded per entity. Defaults to <c>65,536</c>.</summary>
+    /// <summary>Gets or sets the maximum number of <see langword="ref"/> edges recorded per entity. Defaults to <c>65,536</c>.</summary>
     public int MaxReferencesPerEntity { get; set; } = 65_536;
 
     /// <summary>Gets or sets the maximum length in UTF-16 code units for a header field value. Defaults to <c>65,536</c>.</summary>
@@ -43,7 +43,7 @@ public sealed class StepXmlReaderOptions
     /// <summary>Gets or sets an optional callback invoked for each streamed entity.</summary>
     public Action<StepEntityInfo>? OnEntity { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether to build the spill-backed <c>id</c>/<c>ref</c> index. Defaults to <see langword="true"/>.</summary>
+    /// <summary>Gets or sets a value indicating whether to build the spill-backed <c>id</c>/<see langword="ref"/> index. Defaults to <see langword="true"/>.</summary>
     public bool BuildReferenceIndex { get; set; } = true;
 
     /// <summary>Gets or sets a value indicating whether diagnostics redact raw XML snippets, local paths, spill paths, and URLs. Defaults to <see langword="true"/>.</summary>
@@ -71,7 +71,7 @@ public sealed class StepXmlReaderOptions
 
 /// <summary>
 /// Streaming STEP-XML AP242 (<c>&lt;uos&gt;</c>) reader over <c>.stpx</c> streams and hardened <c>.stpxz</c>
-/// archives (<see cref="XmlZipPackageReader"/>), with a spill-backed <c>id</c>/<c>ref</c> graph index.
+/// archives (<see cref="XmlZipPackageReader"/>), with a spill-backed <c>id</c>/<see langword="ref"/> graph index.
 /// </summary>
 public static class StepXmlReader
 {
@@ -207,7 +207,7 @@ public static class StepXmlReader
     {
         private readonly StringBuilder _textBuf = new();
         private readonly List<string> _entityRefs = [];
-        private readonly HashSet<string> _seenHeaderFields = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _seenHeaderFields = [with(StringComparer.Ordinal)];
 
         private bool _sawRoot;
         private bool _sawUosEnd;

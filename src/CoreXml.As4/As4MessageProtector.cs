@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
 
@@ -212,8 +211,10 @@ public static class As4MessageProtector
                 bool shouldCompress = att.Compress ?? pMode.CompressionEnabled;
                 compressFlags[i] = shouldCompress;
 
-                var props = new List<EbMs3Property>(2 + (att.AdditionalProperties?.Count ?? 0));
-                props.Add(new EbMs3Property(As4Namespaces.MimeTypeProperty, att.ContentType));
+                var props = new List<EbMs3Property>(2 + (att.AdditionalProperties?.Count ?? 0))
+                {
+                    new(As4Namespaces.MimeTypeProperty, att.ContentType)
+                };
                 if (shouldCompress)
                 {
                     if (!pMode.IsCompressionTypeAllowed(As4Namespaces.ApplicationGzip))
