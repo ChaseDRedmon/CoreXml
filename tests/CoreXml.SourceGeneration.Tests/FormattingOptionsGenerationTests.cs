@@ -17,8 +17,9 @@ using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -50,7 +51,7 @@ public sealed class FormattingOptionsGenerationTests
     private static string Registration(string mode, string controls = "") => "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ",WriteIndented=true" + controls + ")][XmlSerializable(typeof(LayoutModel))]public partial class LayoutContext:XmlSerializerContext{}";
     private string Controls => ",IndentCharacter=" + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(character, true) + ",IndentSize=" + size.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",NewLine=" + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(N, true);
 
-    [Fact]
+    [Test]
     public void Genuine_source_and_separately_compiled_eligible_PE_roots_execute_both_modes_and_actual_owners()
     {
         foreach (var test in new[] { new FormattingOptionsGenerationTests('\t', 127, "\r\n"), new FormattingOptionsGenerationTests(' ', 0, "\n") })
@@ -63,12 +64,12 @@ public sealed class FormattingOptionsGenerationTests
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
             var input = Input(imported ? [Registration(mode, Controls)] : [Models, Registration(mode, Controls)], imported ? Refs.Append(models.ToReference()) : Refs);
-            var (output, run) = Generate(input); Assert.Empty(run.Diagnostics);
-            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
-            Assert.Contains("IndentCharacter = " + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(character, true), generated);
-            Assert.Contains("IndentSize = " + size.ToString(System.Globalization.CultureInfo.InvariantCulture), generated);
-            Assert.Contains("NewLine = " + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(N, true), generated);
-            Assert.Contains("WriteIndented = true", generated); Assert.Contains("XmlTypeInfo<global::LayoutModel>", generated);
+            var (output, run) = Generate(input); run.Diagnostics.ShouldBeEmpty();
+            string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+            generated.ShouldContain("IndentCharacter = " + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(character, true),Shouldly.Case.Sensitive);
+            generated.ShouldContain("IndentSize = " + size.ToString(System.Globalization.CultureInfo.InvariantCulture),Shouldly.Case.Sensitive);
+            generated.ShouldContain("NewLine = " + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(N, true),Shouldly.Case.Sensitive);
+            generated.ShouldContain("WriteIndented = true",Shouldly.Case.Sensitive); generated.ShouldContain("XmlTypeInfo<global::LayoutModel>",Shouldly.Case.Sensitive);
             EmittedImage image = Emit(output); var load = new AssemblyLoadContext("safe-layout-" + mode, true);
             try
             {
@@ -80,23 +81,23 @@ public sealed class FormattingOptionsGenerationTests
                 var defaults = (XmlSerializerContext)contextType.GetProperty("Default")!.GetValue(null)!;
                 var definition = defaults.GetTypeInfo(model)!;
                 var lazyField = typeof(XmlSerializerContext).GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                Assert.Null(lazyField.GetValue(defaults));
+                lazyField.GetValue(defaults).ShouldBeNull();
                 var factory = contextType.GetMethod("CreateGeneratedOptions", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var raw1 = Assert.IsType<XmlSerializerOptions>(factory.Invoke(defaults, null));
-                var raw2 = Assert.IsType<XmlSerializerOptions>(factory.Invoke(defaults, null));
-                Assert.NotSame(raw1, raw2); Assert.False(raw1.IsReadOnly); Assert.False(raw2.IsReadOnly);
-                Assert.Null(raw1.TypeInfoResolver); Assert.Null(raw2.TypeInfoResolver);
-                Assert.Equal(character, raw1.IndentCharacter); Assert.Equal(size, raw1.IndentSize); Assert.Equal(N, raw1.NewLine);
-                Assert.Null(lazyField.GetValue(defaults));
-                Assert.True(defaults.Options.WriteIndented); Assert.True(defaults.Options.IsReadOnly); Assert.Same(defaults, defaults.Options.TypeInfoResolver);
+                var raw1 = factory.Invoke(defaults, null).ShouldBeOfType<XmlSerializerOptions>();
+                var raw2 = factory.Invoke(defaults, null).ShouldBeOfType<XmlSerializerOptions>();
+                raw2.ShouldNotBeSameAs(raw1); raw1.IsReadOnly.ShouldBeFalse(); raw2.IsReadOnly.ShouldBeFalse();
+                raw1.TypeInfoResolver.ShouldBeNull(); raw2.TypeInfoResolver.ShouldBeNull();
+                raw1.IndentCharacter.ShouldBe(character); raw1.IndentSize.ShouldBe(size); raw1.NewLine.ShouldBe(N);
+                lazyField.GetValue(defaults).ShouldBeNull();
+                defaults.Options.WriteIndented.ShouldBeTrue(); defaults.Options.IsReadOnly.ShouldBeTrue(); defaults.Options.TypeInfoResolver.ShouldBeSameAs(defaults);
                 Routes(model, value, defaults.Options, definition, defaults, Wire(true, false, false));
                 foreach (object?[] args in new object?[][] { [], [null] })
                 {
                     var lazyDefaults = (XmlSerializerContext)Activator.CreateInstance(contextType, args)!;
-                    Assert.Same(definition, lazyDefaults.GetTypeInfo(model)); Assert.Null(lazyField.GetValue(lazyDefaults));
-                    Assert.True(lazyDefaults.Options.WriteIndented); Assert.Equal(character, lazyDefaults.Options.IndentCharacter);
-                    Assert.Equal(size, lazyDefaults.Options.IndentSize); Assert.Equal(N, lazyDefaults.Options.NewLine);
-                    Assert.NotSame(defaults.Options, lazyDefaults.Options);
+                    lazyDefaults.GetTypeInfo(model).ShouldBeSameAs(definition); lazyField.GetValue(lazyDefaults).ShouldBeNull();
+                    lazyDefaults.Options.WriteIndented.ShouldBeTrue(); lazyDefaults.Options.IndentCharacter.ShouldBe(character);
+                    lazyDefaults.Options.IndentSize.ShouldBe(size); lazyDefaults.Options.NewLine.ShouldBe(N);
+                    lazyDefaults.Options.ShouldNotBeSameAs(defaults.Options);
                 }
                 foreach (bool indented in new[] { false, true }) foreach (bool opaque in new[] { false, true }) foreach (bool preserve in new[] { false, true })
                 {
@@ -104,56 +105,55 @@ public sealed class FormattingOptionsGenerationTests
                     var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented };
                     var converter = new PayloadConverter(payload); if (opaque) options.Converters.Add(converter);
                     var supplied = (XmlSerializerContext)Activator.CreateInstance(contextType, [options])!;
-                    Assert.Same(options, supplied.Options); Assert.True(options.IsReadOnly); Assert.Equal(indented, options.WriteIndented);
-                    Assert.Same(definition, supplied.GetTypeInfo(model)); Assert.Same(supplied, options.TypeInfoResolver);
+                    supplied.Options.ShouldBeSameAs(options); options.IsReadOnly.ShouldBeTrue(); options.WriteIndented.ShouldBe(indented);
+                    supplied.GetTypeInfo(model).ShouldBeSameAs(definition); options.TypeInfoResolver.ShouldBeSameAs(supplied);
                     string expected = Wire(indented, opaque, preserve);
                     string actual = Routes(model, value, options, definition, supplied, expected);
-                    if (opaque) { Assert.Equal(18, converter.Writes); Assert.All(converter.Options, o => Assert.Same(options, o)); }
-                    else Assert.Equal(0, converter.Writes);
+                    if (opaque) { converter.Writes.ShouldBe(18); converter.Options.ShouldAllMatch(o => o.ShouldBeSameAs(options)); }
+                    else converter.Writes.ShouldBe(0);
                     var tree = XElement.Parse(actual, LoadOptions.PreserveWhitespace);
-                    Assert.Equal(new[] { "A", "Map", "C" }, tree.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
-                    Assert.Equal("7", tree.Element("Map")!.Element("Entry")!.Element("Value")!.Value);
-                    Assert.Equal("k", tree.Element("Map")!.Element("Entry")!.Attribute("key")!.Value);
+                    NUnit.Framework.Assert.That(tree.Elements().Select(e => e.Name.LocalName), Is.EqualTo(new[] { "A", "Map", "C" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+                    tree.Element("Map")!.Element("Entry")!.Element("Value")!.Value.ShouldBe("7");
+                    tree.Element("Map")!.Element("Entry")!.Attribute("key")!.Value.ShouldBe("k");
                     if (opaque)
                     {
-                        var nodes = tree.Element("C")!.Nodes().ToArray(); Assert.Equal(2, nodes.Length);
-                        Assert.Equal("e", Assert.IsType<XElement>(nodes[0]).Name.LocalName); Assert.Equal("tail", Assert.IsType<XText>(nodes[1]).Value);
+                        var nodes = tree.Element("C")!.Nodes().ToArray(); nodes.Length.ShouldBe(2);
+                        nodes[0].ShouldBeOfType<XElement>().Name.LocalName.ShouldBe("e"); nodes[1].ShouldBeOfType<XText>().Value.ShouldBe("tail");
                     }
-                    if (preserve) Assert.All(tree.Nodes(), n => Assert.IsType<XElement>(n));
-                    Assert.True(defaults.Options.WriteIndented); Assert.Empty(defaults.Options.Converters);
+                    if (preserve) tree.Nodes().ShouldAllMatch(n => n.ShouldBeOfType<XElement>());
+                    defaults.Options.WriteIndented.ShouldBeTrue(); defaults.Options.Converters.ShouldBeEmpty();
                 }
                 model.GetProperty("Space")!.SetValue(value, null);
                 // Definition has no options owner: opposite operation options win, even using default context metadata/resolver.
                 foreach (bool indented in new[] { false, true })
                 {
                     var operation = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, TypeInfoResolver = defaults };
-                    Assert.Equal(Wire(indented, false, false), S.Serialize(value, operation, definition));
-                    Assert.Equal(Encoding.UTF8.GetBytes(Wire(indented, false, false)), S.SerializeToUtf8Bytes(value, operation, definition));
-                    Assert.Same(defaults, operation.TypeInfoResolver); Assert.True(defaults.Options.WriteIndented);
-                    Assert.Same(definition, operation.GetTypeInfo(model));
-                    var copy = new XmlSerializerOptions(operation); Assert.False(copy.IsReadOnly); Assert.Same(defaults, copy.TypeInfoResolver);
-                    var rejection = Assert.Throws<TargetInvocationException>(() => Activator.CreateInstance(contextType, [copy]));
-                    Assert.IsType<InvalidOperationException>(rejection.InnerException); Assert.False(copy.IsReadOnly);
+                    S.Serialize(value, operation, definition).ShouldBe(Wire(indented, false, false));
+                    S.SerializeToUtf8Bytes(value, operation, definition).ShouldBe(Encoding.UTF8.GetBytes(Wire(indented, false, false)));
+                    operation.TypeInfoResolver.ShouldBeSameAs(defaults); defaults.Options.WriteIndented.ShouldBeTrue();
+                    operation.GetTypeInfo(model).ShouldBeSameAs(definition);
+                    var copy = new XmlSerializerOptions(operation); copy.IsReadOnly.ShouldBeFalse(); copy.TypeInfoResolver.ShouldBeSameAs(defaults);
+                    var rejection = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => Activator.CreateInstance(contextType, [copy]));
+                    rejection.InnerException.ShouldBeOfType<InvalidOperationException>(); copy.IsReadOnly.ShouldBeFalse();
                 }
             }
             finally { load.Unload(); }
         }
     }
 
-    [Fact]
+    [Test]
     public void Whole_generated_text_is_stable_with_unused_models_and_failed_emits_are_retained_before_any_correction()
     {
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             var (a, ar) = Generate(Input([Models, Registration(mode)]));
             var (b, br) = Generate(Input([Models, Registration(mode), "public class UnusedLayout { public int Other { get; set; } }"]));
-            Assert.Empty(ar.Diagnostics); Assert.Empty(br.Diagnostics);
-            Assert.Equal(Encoding.UTF8.GetBytes(Assert.Single(Assert.Single(ar.Results).GeneratedSources).SourceText.ToString()),
-                Encoding.UTF8.GetBytes(Assert.Single(Assert.Single(br.Results).GeneratedSources).SourceText.ToString()));
+            ar.Diagnostics.ShouldBeEmpty(); br.Diagnostics.ShouldBeEmpty();
+            Encoding.UTF8.GetBytes(br.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString()).ShouldBe(Encoding.UTF8.GetBytes(ar.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString()));
             Emit(a); Emit(b);
             // Deliberately invalid compilation is archived whole, including its failed PE/PDB, with no salvage overwrite.
             var (failed, run) = Generate(Input([Models, Registration(mode), "public class BrokenLayout { public MissingLayoutType Value { get; set; } }"]));
-            Assert.Empty(run.Diagnostics); Emit(failed, success: false);
+            run.Diagnostics.ShouldBeEmpty(); Emit(failed, success: false);
         }
     }
 
@@ -172,7 +172,7 @@ public sealed class FormattingOptionsGenerationTests
     private static CSharpCompilation Input(IEnumerable<string> sources, IEnumerable<MetadataReference>? references = null, string globals = Globals) => CSharpCompilation.Create("FormattingOptions" + Guid.NewGuid().ToString("N"),
         sources.Prepend(globals).Select((s, i) => CSharpSyntaxTree.ParseText(s, path: "input" + i + ".cs", encoding: Encoding.UTF8)), references ?? Refs,
         new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
-    [Fact]
+    [Test]
     public void Explicit_default_zero_and_nondefault_controls_emit_escaped_invariant_fixed_append_order()
     {
         (string Input, string Expected)[] cases = [
@@ -195,10 +195,10 @@ public sealed class FormattingOptionsGenerationTests
                     string controls = reverse ? string.Join(",", item.Input.Split(',').Reverse()) : item.Input;
                     // Existing assignments precede all three new controls regardless of named-argument order.
                     string registration = Registration(mode, "," + controls + ",MaxDepth=8,IgnoreNullValues=true");
-                    var (output, run) = Generate(Input(imported ? [registration] : [Models, registration], imported ? Refs.Append(models.ToReference()) : Refs)); Assert.Empty(run.Diagnostics);
-                    string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
-                    Assert.Contains("CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, MaxDepth = 8, " + item.Expected + " };", generated);
-                    byte[] bytes = Encoding.UTF8.GetBytes(generated); if (prior is not null) Assert.Equal(prior, bytes); prior = bytes;
+                    var (output, run) = Generate(Input(imported ? [registration] : [Models, registration], imported ? Refs.Append(models.ToReference()) : Refs)); run.Diagnostics.ShouldBeEmpty();
+                    string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+                    generated.ShouldContain("CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, MaxDepth = 8, " + item.Expected + " };",Shouldly.Case.Sensitive);
+                    byte[] bytes = Encoding.UTF8.GetBytes(generated); if (prior is not null) bytes.ShouldBe(prior); prior = bytes;
                     AssertFormattingSymbols(output, run); Emit(output);
                 }
             }
@@ -206,34 +206,34 @@ public sealed class FormattingOptionsGenerationTests
         finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
     }
 
-    [Fact]
+    [Test]
     public void Nonnull_options_bypass_not_merge_and_metadata_alone_never_imports_context_settings()
     {
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             var (output, run) = Generate(Input([Models, Registration(mode, ",IndentCharacter='\\t',IndentSize=127,NewLine=\"\\r\\n\"")]));
-            Assert.Empty(run.Diagnostics); EmittedImage image = Emit(output); var load = new AssemblyLoadContext("format-authority", true);
+            run.Diagnostics.ShouldBeEmpty(); EmittedImage image = Emit(output); var load = new AssemblyLoadContext("format-authority", true);
             try
             {
                 var assembly = Load(load, image); Type type = assembly.GetType("LayoutContext", true)!, model = assembly.GetType("LayoutModel", true)!;
                 var lazy = (XmlSerializerContext)Activator.CreateInstance(type)!; var definition = lazy.GetTypeInfo(model)!;
                 var field = typeof(XmlSerializerContext).GetField("_options", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                Assert.Null(field.GetValue(lazy));
+                field.GetValue(lazy).ShouldBeNull();
                 const string compact = "<r><A>1</A><Map><Entry key=\"k\"><Value>7</Value></Entry></Map><C><Value>2</Value></C></r>";
                 object read = S.Deserialize(compact, new XmlSerializerOptions(), definition)!;
-                Assert.Equal(1, model.GetProperty("A")!.GetValue(read));
-                Assert.Equal(7, ((Dictionary<string, int>)model.GetProperty("Map")!.GetValue(read)!)["k"]);
-                Assert.Equal(compact, S.Serialize(read, new XmlSerializerOptions { TypeInfoResolver = lazy }, definition));
-                Assert.Null(field.GetValue(lazy));
+                model.GetProperty("A")!.GetValue(read).ShouldBe(1);
+                ((Dictionary<string, int>)model.GetProperty("Map")!.GetValue(read)!)["k"].ShouldBe(7);
+                S.Serialize(read, new XmlSerializerOptions { TypeInfoResolver = lazy }, definition).ShouldBe(compact);
+                field.GetValue(lazy).ShouldBeNull();
                 foreach (bool indented in new[] { false, true })
                 {
                     var supplied = new XmlSerializerOptions { WriteIndented = indented, IndentCharacter = ' ', IndentSize = 1, NewLine = "\n" };
                     var owner = (XmlSerializerContext)Activator.CreateInstance(type, [supplied])!;
-                    Assert.Same(supplied, owner.Options); Assert.Equal(' ', supplied.IndentCharacter); Assert.Equal(1, supplied.IndentSize); Assert.Equal("\n", supplied.NewLine);
-                    Assert.Same(definition, owner.GetTypeInfo(model));
+                    owner.Options.ShouldBeSameAs(supplied); supplied.IndentCharacter.ShouldBe(' '); supplied.IndentSize.ShouldBe(1); supplied.NewLine.ShouldBe("\n");
+                    owner.GetTypeInfo(model).ShouldBeSameAs(definition);
                     new FormattingOptionsGenerationTests(' ', 1, "\n").CheckAuthorityWire(model, read, owner, definition, indented);
                 }
-                Assert.Null(field.GetValue(lazy));
+                field.GetValue(lazy).ShouldBeNull();
             }
             finally { load.Unload(); }
         }
@@ -244,7 +244,7 @@ public sealed class FormattingOptionsGenerationTests
 
     private const string Healthy = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class H():XmlSerializerContext{}";
 
-    [Fact]
+    [Test]
     public void Invalid_constants_diagnose_exact_arguments_even_compact_rootless_and_keep_healthy_siblings()
     {
         string[] arguments = ["IndentCharacter='x'", "IndentCharacter='\\0'", "IndentCharacter='\\n'", "IndentCharacter='\\r'",
@@ -256,55 +256,55 @@ public sealed class FormattingOptionsGenerationTests
             string bad = Registration(mode, "," + argument).Replace("WriteIndented=true", "WriteIndented=false", StringComparison.Ordinal);
             string alone = "[XmlSourceGenerationOptions(WriteIndented=false," + argument + ")]public class Alone{}";
             var (output, run) = Generate(Input(imported ? [bad, alone, Healthy] : [Models, bad, alone, Healthy], imported ? Refs.Append(models.ToReference()) : Refs));
-            Assert.Equal(2, run.Diagnostics.Length);
+            run.Diagnostics.Length.ShouldBe(2);
             string name = argument[..argument.IndexOf('=')];
             string expected = name switch { "IndentCharacter" => "a space or horizontal tab character constant", "IndentSize" => "an integer constant from 0 through 127", _ => "a non-null LF or CRLF string constant" };
-            Assert.All(run.Diagnostics, d => {
-                Assert.Equal("CXMLG005", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.Equal("CoreXml", d.Descriptor.Category);
-                Assert.Equal(argument, d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan));
-                Assert.Equal("'" + name + "' must be " + expected + ".", d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)); });
-            Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false);
+            run.Diagnostics.ShouldAllMatch(d => {
+                d.Id.ShouldBe("CXMLG005"); d.Severity.ShouldBe(DiagnosticSeverity.Error); d.Descriptor.Category.ShouldBe("CoreXml");
+                d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan).ShouldBe(argument);
+                d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldBe("'" + name + "' must be " + expected + "."); });
+            run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive); Emit(output, success: false);
             var healthy = output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), bad, StringComparison.Ordinal) || string.Equals(t.ToString(), alone, StringComparison.Ordinal)).ToArray());
             Emit(healthy);
         }
     }
 
-    [Fact]
+    [Test]
     public void Mixed_record_first_class_later_preserves_old_admission_guard_without_generator_exception()
     {
         const string first = "public partial record Broken : XmlSerializerContext {}";
         const string later = "[XmlSourceGenerationOptions(IndentCharacter='\\t',IndentSize=0,NewLine=\"\\n\")][XmlSerializable(typeof(LayoutModel))]public partial class Broken {}";
         var (output, run) = Generate(Input([Models, first, later, Healthy]));
-        Assert.Null(Assert.Single(run.Results).Exception);
-        var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("CXMLG001", diagnostic.Id);
-        Assert.Contains("must be a public, concrete, partial, nonnested, nongeneric class", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
-        Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+        run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        var diagnostic = run.Diagnostics.ShouldHaveSingleItem(); diagnostic.Id.ShouldBe("CXMLG001");
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("must be a public, concrete, partial, nonnested, nongeneric class",Shouldly.Case.Sensitive);
+        output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive);
         // Mixed declaration is deliberately compiler-invalid, never a positive whole-PE execution.
         Emit(output, success: false);
         Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), first, StringComparison.Ordinal) || string.Equals(t.ToString(), later, StringComparison.Ordinal)).ToArray()));
     }
 
-    [Fact]
+    [Test]
     public void Unknown_compiler_errors_settings_alone_and_unsupported_modes_remain_distinct()
     {
         foreach (string controls in new[] { ",DefinitelyUnknown=true", ",IndentSize=Missing", ",NewLine=typeof(string)", ",IndentCharacter=\"x\"" })
         {
             var (output, run) = Generate(Input([Models, Registration("Default", controls)]));
-            Assert.Null(Assert.Single(run.Results).Exception);
-            Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal)); Emit(output, success: false);
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue(); Emit(output, success: false);
         }
         foreach (string mode in new[] { "Serialization", "(XmlSourceGenerationMode)3" })
         {
             string bad = Registration("Default", ",IndentSize=0").Replace("XmlSourceGenerationMode.Default", string.Equals(mode, "Serialization", StringComparison.Ordinal) ? "XmlSourceGenerationMode.Serialization" : mode, StringComparison.Ordinal);
-            var (output, run) = Generate(Input([Models, bad, Healthy])); Assert.Equal("CXMLG004", Assert.Single(run.Diagnostics).Id); Emit(output, success: false);
-            Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+            var (output, run) = Generate(Input([Models, bad, Healthy])); run.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG004"); Emit(output, success: false);
+            run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive);
         }
         var (alone, result) = Generate(Input(["[XmlSourceGenerationOptions(IndentCharacter='\\t',IndentSize=0,NewLine=\"\\n\")]public class Alone{}"]));
-        Assert.Empty(result.Diagnostics); Assert.Empty(Assert.Single(result.Results).GeneratedSources); Emit(alone);
+        result.Diagnostics.ShouldBeEmpty(); result.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty(); Emit(alone);
     }
 
-    [Fact]
+    [Test]
     public void Represented_genuine_Core_properties_reject_wrong_accessors_types_owners_but_unused_siblings_do_not_poison()
     {
         EmittedImage models = Emit(Input([Models]));
@@ -324,34 +324,33 @@ public sealed class FormattingOptionsGenerationTests
                 AssertMutation(output, altered, owner, name, mutation);
                 if (owner == typeof(XmlSourceGenerationOptionsAttribute) && string.Equals(mutation, "owner-private", StringComparison.Ordinal))
                 {
-                    Assert.Empty(run.Diagnostics);
+                    run.Diagnostics.ShouldBeEmpty();
                     var tree = output.SyntaxTrees.Single(t => string.Equals(t.FilePath, imported ? "input1.cs" : "input2.cs", StringComparison.Ordinal));
                     var attribute = tree.GetRoot().DescendantNodes()
                         .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
                         .Single(a => string.Equals(a.Name.ToString(), "XmlSourceGenerationOptions", StringComparison.Ordinal));
                     var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
                         .OrderBy(d => d.Location.SourceSpan.Start).ToArray();
-                    Assert.Equal(4, errors.Length);
-                    Assert.All(errors, d => { Assert.Equal("CS0122", d.Id); Assert.Same(tree, d.Location.SourceTree); });
-                    Assert.Equal(new[] { attribute.Name.Span }.Concat(attribute.ArgumentList!.Arguments
-                        .Select(a => a.NameEquals!.Name.Span)), errors.Select(d => d.Location.SourceSpan));
+                    errors.Length.ShouldBe(4);
+                    errors.ShouldAllMatch(d => { d.Id.ShouldBe("CS0122"); d.Location.SourceTree.ShouldBeSameAs(tree); });
+                    errors.Select(d => d.Location.SourceSpan).ShouldBe(new[] { attribute.Name.Span }.Concat(attribute.ArgumentList!.Arguments
+                        .Select(a => a.NameEquals!.Name.Span)));
 
                     var core = (IAssemblySymbol)output.GetAssemblyOrModuleSymbol(altered)!;
-                    Assert.DoesNotContain(output.GetTypeByMetadataName("LayoutContext")!.GetAttributes()
+                    output.GetTypeByMetadataName("LayoutContext")!.GetAttributes()
                         .Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass,
                             core.GetTypeByMetadataName(owner.FullName!)))
-                        .SelectMany(a => a.NamedArguments), a => string.Equals(a.Key, name, StringComparison.Ordinal));
+                        .SelectMany(a => a.NamedArguments).Any(a => string.Equals(a.Key, name, StringComparison.Ordinal)).ShouldBeFalse();
 
-                    var generated = Assert.Single(run.Results).GeneratedSources.Select(s => s.SourceText.ToString()).ToArray();
-                    Assert.Equal(2, generated.Length);
-                    Assert.Single(generated, s => s.Contains("partial class H\n{", StringComparison.Ordinal));
-                    Assert.DoesNotContain("CreateGeneratedOptions",
-                        Assert.Single(generated, s => s.Contains("partial class LayoutContext\n{", StringComparison.Ordinal)));
+                    var generated = run.Results.ShouldHaveSingleItem().GeneratedSources.Select(s => s.SourceText.ToString()).ToArray();
+                    generated.Length.ShouldBe(2);
+                    generated.Where(s => s.Contains("partial class H\n{", StringComparison.Ordinal)).ShouldHaveSingleItem();
+                    generated.Where(s => s.Contains("partial class LayoutContext\n{", StringComparison.Ordinal)).ShouldHaveSingleItem().ShouldNotContain("CreateGeneratedOptions",Shouldly.Case.Sensitive);
                 }
                 else
                 {
-                    Assert.Equal("CXMLG001", Assert.Single(run.Diagnostics).Id);
-                    Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+                    run.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG001");
+                    run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive);
                 }
                 Emit(output, success: false);
             }
@@ -359,12 +358,12 @@ public sealed class FormattingOptionsGenerationTests
             {
                 string sibling = string.Equals(name, "NewLine", StringComparison.Ordinal) ? "IndentSize=0" : "NewLine=\"\\n\"";
                 var (omitted, omittedRun) = Generate(Input([Models, Registration("Default", "," + sibling)], RoslynTestReferences.WithCore(altered)));
-                Assert.Empty(omittedRun.Diagnostics); Assert.Single(Assert.Single(omittedRun.Results).GeneratedSources); Emit(omitted);
+                omittedRun.Diagnostics.ShouldBeEmpty(); omittedRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem(); Emit(omitted);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Runtime_ref_indexer_and_ref_setter_shapes_fail_closed_for_each_represented_control()
     {
         foreach (string name in new[] { "IndentCharacter", "IndentSize", "NewLine" })
@@ -376,13 +375,13 @@ public sealed class FormattingOptionsGenerationTests
             {
                 var (output, run) = Generate(Input([Models, Registration(mode, "," + argument), Healthy], RoslynTestReferences.WithCore(altered)));
                 AssertMutation(output, altered, typeof(XmlSerializerOptions), name, mutation);
-                Assert.Equal("CXMLG001", Assert.Single(run.Diagnostics).Id);
-                Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false);
+                run.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG001");
+                run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive); Emit(output, success: false);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Genuine_aliases_global_hiders_and_wrong_Core_anchor_do_not_bind_by_spelling()
     {
         foreach (string mode in new[] { "Default", "Metadata" }) foreach (string name in new[] { "IndentCharacter", "IndentSize", "NewLine" })
@@ -390,46 +389,46 @@ public sealed class FormattingOptionsGenerationTests
             string argument = name switch { "IndentCharacter" => "IndentCharacter=' '", "IndentSize" => "IndentSize=0", _ => "NewLine=\"\\n\"" };
             var alias = RoslynTestReferences.GetCachedFileReference(Core).WithProperties(MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
             var (positive, positiveRun) = Generate(Input([Models, Registration(mode, "," + argument)], RoslynTestReferences.WithCore(alias)));
-            Assert.Empty(positiveRun.Diagnostics); AssertFormattingSymbols(positive, positiveRun); Emit(positive);
+            positiveRun.Diagnostics.ShouldBeEmpty(); AssertFormattingSymbols(positive, positiveRun); Emit(positive);
             string hidden = "extern alias core;[core::CoreXml.Serialization.XmlSourceGenerationOptions(" + argument + ")][core::CoreXml.Serialization.XmlSerializable(typeof(LayoutModel))]public partial class LayoutContext():core::CoreXml.Serialization.XmlSerializerContext{}";
             var (aliasOnly, rejected) = Generate(Input([Models, hidden], RoslynTestReferences.WithCore(alias.WithProperties(alias.Properties.WithAliases(["core"]))), "global using System;global using System.Collections.Generic;"));
-            Assert.Equal("CXMLG001", Assert.Single(rejected.Diagnostics).Id); Assert.Empty(Assert.Single(rejected.Results).GeneratedSources); Emit(aliasOnly, success: false);
+            rejected.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG001"); rejected.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty(); Emit(aliasOnly, success: false);
             const string healthyPrimary = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class H():XmlSerializerContext{}";
             const string hider = "namespace CoreXml{public class XmlSerializerOptions{}}";
             var (shadow, shadowRun) = Generate(Input([Models, Registration(mode, "," + argument), hider, healthyPrimary]));
-            Assert.Equal("CXMLG001", Assert.Single(shadowRun.Diagnostics).Id);
-            Assert.Contains("partial class H", Assert.Single(Assert.Single(shadowRun.Results).GeneratedSources).SourceText.ToString()); Emit(shadow, success: false);
+            shadowRun.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG001");
+            shadowRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive); Emit(shadow, success: false);
             const string dtoHider = "namespace CoreXml.Serialization{public class XmlSourceGenerationOptionsAttribute:System.Attribute{}}";
             string genuine = "extern alias core;" + Registration(mode, "," + argument).Replace("[XmlSourceGenerationOptions", "[core::CoreXml.Serialization.XmlSourceGenerationOptions", StringComparison.Ordinal);
             var (dtoShadow, dtoRun) = Generate(Input([Models, genuine, dtoHider, healthyPrimary], RoslynTestReferences.WithCore(alias)));
-            Assert.Equal("CXMLG001", Assert.Single(dtoRun.Diagnostics).Id);
-            Assert.Contains("partial class H", Assert.Single(Assert.Single(dtoRun.Results).GeneratedSources).SourceText.ToString()); Emit(dtoShadow, success: false);
+            dtoRun.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG001");
+            dtoRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive); Emit(dtoShadow, success: false);
         }
         EmittedImage other = Emit(Input(["namespace CoreXml{public class XmlSerializer{}}"]));
         var (wrongOutput, wrongCore) = Generate(Input([Models, Registration("Default", ",IndentSize=0")], Refs.Append(other.ToReference(MetadataReferenceProperties.Assembly.WithAliases(["other"])))));
         // Preserve the existing ambiguous anchor behavior; do not broaden generator admission.
-        Assert.Empty(wrongCore.Diagnostics); Assert.Empty(Assert.Single(wrongCore.Results).GeneratedSources); Emit(wrongOutput, success: false);
+        wrongCore.Diagnostics.ShouldBeEmpty(); wrongCore.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty(); Emit(wrongOutput, success: false);
     }
 
     private static void AssertMutation(Compilation output, MetadataReference altered, Type owner, string name, string mutation)
     {
-        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => ReferenceEquals(r, altered))));
+        var core = output.GetAssemblyOrModuleSymbol(output.References.Where(r => ReferenceEquals(r, altered)).ShouldHaveSingleItem()).ShouldBeAssignableTo<IAssemblySymbol>()!;
         var type = core.GetTypeByMetadataName(owner.FullName!)!;
-        var property = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(type.GetMembers(name)));
+        var property = type.GetMembers(name).ShouldHaveSingleItem().ShouldBeAssignableTo<IPropertySymbol>()!;
         switch (mutation)
         {
-            case "owner-private": Assert.NotEqual(Accessibility.Public, type.DeclaredAccessibility); break;
-            case "get-private": Assert.True(property.GetMethod is null || property.GetMethod.DeclaredAccessibility != Accessibility.Public); break;
-            case "set-private": Assert.True(property.SetMethod is null || property.SetMethod.DeclaredAccessibility != Accessibility.Public); break;
-            case "get-static": Assert.True(property.GetMethod!.IsStatic); break;
-            case "set-static": Assert.True(property.SetMethod!.IsStatic); break;
-            case "property-type": Assert.Equal(SpecialType.System_Boolean, property.Type.SpecialType); break;
-            case "get-type": Assert.Equal(SpecialType.System_Boolean, property.GetMethod!.ReturnType.SpecialType); break;
-            case "set-type": Assert.Equal(SpecialType.System_Boolean, Assert.Single(property.SetMethod!.Parameters).Type.SpecialType); break;
-            case "set-init": Assert.True(property.SetMethod!.IsInitOnly); Assert.True(SymbolEqualityComparer.Default.Equals(property.Type, Assert.Single(property.SetMethod.Parameters).Type)); break;
-            case "property-ref": Assert.True(property.ReturnsByRef); break;
-            case "property-indexer": Assert.Single(property.Parameters); break;
-            case "set-ref": Assert.Equal(RefKind.Ref, Assert.Single(property.SetMethod!.Parameters).RefKind); break;
+            case "owner-private": type.DeclaredAccessibility.ShouldNotBe(Accessibility.Public); break;
+            case "get-private": (property.GetMethod is null || property.GetMethod.DeclaredAccessibility != Accessibility.Public).ShouldBeTrue(); break;
+            case "set-private": (property.SetMethod is null || property.SetMethod.DeclaredAccessibility != Accessibility.Public).ShouldBeTrue(); break;
+            case "get-static": property.GetMethod!.IsStatic.ShouldBeTrue(); break;
+            case "set-static": property.SetMethod!.IsStatic.ShouldBeTrue(); break;
+            case "property-type": property.Type.SpecialType.ShouldBe(SpecialType.System_Boolean); break;
+            case "get-type": property.GetMethod!.ReturnType.SpecialType.ShouldBe(SpecialType.System_Boolean); break;
+            case "set-type": property.SetMethod!.Parameters.ShouldHaveSingleItem().Type.SpecialType.ShouldBe(SpecialType.System_Boolean); break;
+            case "set-init": property.SetMethod!.IsInitOnly.ShouldBeTrue(); SymbolEqualityComparer.Default.Equals(property.Type, property.SetMethod.Parameters.ShouldHaveSingleItem().Type).ShouldBeTrue(); break;
+            case "property-ref": property.ReturnsByRef.ShouldBeTrue(); break;
+            case "property-indexer": property.Parameters.ShouldHaveSingleItem(); break;
+            case "set-ref": property.SetMethod!.Parameters.ShouldHaveSingleItem().RefKind.ShouldBe(RefKind.Ref); break;
             default: throw new ArgumentOutOfRangeException(nameof(mutation));
         }
     }
@@ -472,18 +471,18 @@ public sealed class FormattingOptionsGenerationTests
             }
             else if (mutation is "property-ref" or "property-indexer" or "set-ref")
             {
-                var donorType = Assert.Single(md.TypeDefinitions, h => string.Equals(md.GetString(md.GetTypeDefinition(h).Name), "CollectionShape", StringComparison.Ordinal));
-                var donorProperty = Assert.Single(md.GetTypeDefinition(donorType).GetProperties(), h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "IsDictionary", StringComparison.Ordinal));
+                var donorType = md.TypeDefinitions.Where(h => string.Equals(md.GetString(md.GetTypeDefinition(h).Name), "CollectionShape", StringComparison.Ordinal)).ShouldHaveSingleItem();
+                var donorProperty = md.GetTypeDefinition(donorType).GetProperties().Where(h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "IsDictionary", StringComparison.Ordinal)).ShouldHaveSingleItem();
                 var donor = md.GetMethodDefinition(md.GetPropertyDefinition(donorProperty).GetAccessors().Setter).Signature;
                 byte type = name switch { "IndentCharacter" => 0x03, "IndentSize" => 0x08, _ => 0x0e };
                 byte[] signature = mutation switch { "property-ref" => [0x28, 0, 0x10, type], "property-indexer" => [0x28, 1, type, 0x08], _ => [0x20, 1, 0x01, 0x10, type] };
-                int blob = Blob(donor); Assert.InRange(image[blob], (byte)signature.Length, (byte)127);
+                int blob = Blob(donor); image[blob].ShouldBeInRange((byte)signature.Length,(byte)127);
                 image[blob] = (byte)signature.Length; signature.AsSpan().CopyTo(image.AsSpan(blob + 1));
                 int width = md.GetHeapSize(HeapIndex.Blob) > ushort.MaxValue ? 4 : 2;
                 int offset;
                 if (string.Equals(mutation, "set-ref", StringComparison.Ordinal))
                 {
-                    Assert.True(md.GetTableRowCount(TableIndex.Param) < ushort.MaxValue);
+                    (md.GetTableRowCount(TableIndex.Param) < ushort.MaxValue).ShouldBeTrue();
                     offset = start + md.GetTableMetadataOffset(TableIndex.MethodDef) + MetadataTokens.GetRowNumber(handle) * md.GetTableRowSize(TableIndex.MethodDef) - 2 - width;
                 }
                 else offset = start + md.GetTableMetadataOffset(TableIndex.Property) + MetadataTokens.GetRowNumber(propertyHandle) * md.GetTableRowSize(TableIndex.Property) - width;
@@ -493,16 +492,16 @@ public sealed class FormattingOptionsGenerationTests
             else if (string.Equals(mutation, "set-init", StringComparison.Ordinal))
             {
                 // Redirect to a genuine Core init signature; do not synthesize an unretained PE.
-                var donor = Assert.Single(md.TypeDefinitions, h => string.Equals(md.GetString(md.GetTypeDefinition(h).Name), "CollectionShape", StringComparison.Ordinal));
-                var donorProperty = Assert.Single(md.GetTypeDefinition(donor).GetProperties(), h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "IsDictionary", StringComparison.Ordinal));
+                var donor = md.TypeDefinitions.Where(h => string.Equals(md.GetString(md.GetTypeDefinition(h).Name), "CollectionShape", StringComparison.Ordinal)).ShouldHaveSingleItem();
+                var donorProperty = md.GetTypeDefinition(donor).GetProperties().Where(h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "IsDictionary", StringComparison.Ordinal)).ShouldHaveSingleItem();
                 var signature = md.GetMethodDefinition(md.GetPropertyDefinition(donorProperty).GetAccessors().Setter).Signature;
-                byte[] donorBytes = md.GetBlobBytes(signature); Assert.Equal(0x02, donorBytes[^1]);
+                byte[] donorBytes = md.GetBlobBytes(signature); donorBytes[^1].ShouldBe((byte)0x02);
                 // Retain only the init modifier difference; the parameter remains the selected control's exact type.
                 image[Blob(signature) + donorBytes.Length] = name switch { "IndentCharacter" => 0x03, "IndentSize" => 0x08, _ => 0x0e };
                 int width = md.GetHeapSize(HeapIndex.Blob) > ushort.MaxValue ? 4 : 2;
                 int offset = start + md.GetTableMetadataOffset(TableIndex.MethodDef) + MetadataTokens.GetRowNumber(handle) * md.GetTableRowSize(TableIndex.MethodDef) - 2 - width;
                 // ParamList has a two-byte index in this bounded actual Core image.
-                Assert.True(md.GetTableRowCount(TableIndex.Param) < ushort.MaxValue);
+                (md.GetTableRowCount(TableIndex.Param) < ushort.MaxValue).ShouldBeTrue();
                 int replacement = MetadataTokens.GetHeapOffset(signature);
                 if (width == 2) BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(offset), checked((ushort)replacement)); else BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(offset), replacement);
             }
@@ -510,26 +509,25 @@ public sealed class FormattingOptionsGenerationTests
             {
                 var signature = string.Equals(mutation, "property-type", StringComparison.Ordinal) ? definition.Signature : methodDefinition.Signature;
                 byte[] bytes = md.GetBlobBytes(signature);
-                Assert.InRange(bytes.Length, 3, 127);
-                Assert.Contains(bytes[string.Equals(mutation, "set-type", StringComparison.Ordinal) ? 3 : 2], new byte[] { 0x03, 0x08, 0x0e });
+                bytes.Length.ShouldBeInRange(3,127);
+                new byte[] { 0x03, 0x08, 0x0e }.ShouldContain(bytes[string.Equals(mutation, "set-type", StringComparison.Ordinal) ? 3 : 2]);
 
                 var donorType = md.GetTypeDefinition(
                     MetadataTokens.TypeDefinitionHandle(owner.MetadataToken & 0xffffff));
-                var donorHandle = Assert.Single(donorType.GetProperties(),
-                    h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "WriteIndented", StringComparison.Ordinal));
+                var donorHandle = donorType.GetProperties().Where(h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "WriteIndented", StringComparison.Ordinal)).ShouldHaveSingleItem();
                 var donor = md.GetPropertyDefinition(donorHandle);
                 var donorAccessors = donor.GetAccessors();
                 var getter = md.GetMethodDefinition(donorAccessors.Getter).Signature;
                 var setter = md.GetMethodDefinition(donorAccessors.Setter).Signature;
-                Assert.Equal(new byte[] { 0x28, 0, 0x02 }, md.GetBlobBytes(donor.Signature));
-                Assert.Equal(new byte[] { 0x20, 0, 0x02 }, md.GetBlobBytes(getter));
-                Assert.Equal(new byte[] { 0x20, 1, 0x01, 0x02 }, md.GetBlobBytes(setter));
+                md.GetBlobBytes(donor.Signature).ShouldBe(new byte[] { 0x28, 0, 0x02 });
+                md.GetBlobBytes(getter).ShouldBe(new byte[] { 0x20, 0, 0x02 });
+                md.GetBlobBytes(setter).ShouldBe(new byte[] { 0x20, 1, 0x01, 0x02 });
 
                 void Redirect(TableIndex table, int row, BlobHandle replacementSignature)
                 {
                     int width = md.GetHeapSize(HeapIndex.Blob) > ushort.MaxValue ? 4 : 2;
                     if (table == TableIndex.MethodDef)
-                        Assert.True(md.GetTableRowCount(TableIndex.Param) < ushort.MaxValue);
+                        (md.GetTableRowCount(TableIndex.Param) < ushort.MaxValue).ShouldBeTrue();
                     int offset = start + md.GetTableMetadataOffset(table)
                         + row * md.GetTableRowSize(table) - width
                         - (table == TableIndex.MethodDef ? 2 : 0);
@@ -567,24 +565,24 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
 
     private static void AssertFormattingSymbols(Compilation output, GeneratorDriverRunResult run)
     {
-        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => string.Equals(r.Display, Core, StringComparison.Ordinal))));
+        var core = output.GetAssemblyOrModuleSymbol(output.References.Where(r => string.Equals(r.Display, Core, StringComparison.Ordinal)).ShouldHaveSingleItem()).ShouldBeAssignableTo<IAssemblySymbol>()!;
         string[] names = ["IndentCharacter", "IndentSize", "NewLine"]; SpecialType[] types = [SpecialType.System_Char, SpecialType.System_Int32, SpecialType.System_String];
         foreach (var source in run.Results.SelectMany(r => r.GeneratedSources))
         {
             var semantic = output.GetSemanticModel(source.SyntaxTree);
             foreach (var assignment in source.SyntaxTree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax>().Where(n => names.Contains(n.Left.ToString())))
             {
-                var property = Assert.IsAssignableFrom<IPropertySymbol>(semantic.GetSymbolInfo(assignment.Left).Symbol);
+                var property = semantic.GetSymbolInfo(assignment.Left).Symbol.ShouldBeAssignableTo<IPropertySymbol>()!;
                 int index = Array.IndexOf(names, property.Name);
-                Assert.True(SymbolEqualityComparer.Default.Equals(core, property.ContainingAssembly));
-                Assert.Equal("CoreXml.XmlSerializerOptions", property.ContainingType.ToDisplayString());
-                Assert.Equal(types[index], property.Type.SpecialType); Assert.False(property.IsStatic); Assert.False(property.IsIndexer); Assert.False(property.ReturnsByRef); Assert.False(property.ReturnsByRefReadonly);
-                Assert.Equal(Accessibility.Public, property.DeclaredAccessibility); Assert.Equal(Accessibility.Public, property.GetMethod!.DeclaredAccessibility); Assert.Equal(Accessibility.Public, property.SetMethod!.DeclaredAccessibility); Assert.False(property.SetMethod.IsInitOnly);
-                Assert.True(SymbolEqualityComparer.Default.Equals(property.Type, property.GetMethod.ReturnType)); Assert.True(SymbolEqualityComparer.Default.Equals(property.Type, Assert.Single(property.SetMethod.Parameters).Type));
+                SymbolEqualityComparer.Default.Equals(core, property.ContainingAssembly).ShouldBeTrue();
+                property.ContainingType.ToDisplayString().ShouldBe("CoreXml.XmlSerializerOptions");
+                property.Type.SpecialType.ShouldBe(types[index]); property.IsStatic.ShouldBeFalse(); property.IsIndexer.ShouldBeFalse(); property.ReturnsByRef.ShouldBeFalse(); property.ReturnsByRefReadonly.ShouldBeFalse();
+                property.DeclaredAccessibility.ShouldBe(Accessibility.Public); property.GetMethod!.DeclaredAccessibility.ShouldBe(Accessibility.Public); property.SetMethod!.DeclaredAccessibility.ShouldBe(Accessibility.Public); property.SetMethod.IsInitOnly.ShouldBeFalse();
+                SymbolEqualityComparer.Default.Equals(property.Type, property.GetMethod.ReturnType).ShouldBeTrue(); SymbolEqualityComparer.Default.Equals(property.Type, property.SetMethod.Parameters.ShouldHaveSingleItem().Type).ShouldBeTrue();
                 var dto = core.GetTypeByMetadataName("CoreXml.Serialization.XmlSourceGenerationOptionsAttribute")!;
-                var declared = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(dto.GetMembers(property.Name)));
-                Assert.Equal(types[index], declared.Type.SpecialType); Assert.False(declared.IsStatic); Assert.False(declared.IsIndexer); Assert.False(declared.ReturnsByRef); Assert.False(declared.ReturnsByRefReadonly);
-                Assert.Equal(Accessibility.Public, declared.GetMethod!.DeclaredAccessibility); Assert.Equal(Accessibility.Public, declared.SetMethod!.DeclaredAccessibility); Assert.False(declared.SetMethod.IsInitOnly);
+                var declared = dto.GetMembers(property.Name).ShouldHaveSingleItem().ShouldBeAssignableTo<IPropertySymbol>()!;
+                declared.Type.SpecialType.ShouldBe(types[index]); declared.IsStatic.ShouldBeFalse(); declared.IsIndexer.ShouldBeFalse(); declared.ReturnsByRef.ShouldBeFalse(); declared.ReturnsByRefReadonly.ShouldBeFalse();
+                declared.GetMethod!.DeclaredAccessibility.ShouldBe(Accessibility.Public); declared.SetMethod!.DeclaredAccessibility.ShouldBe(Accessibility.Public); declared.SetMethod.IsInitOnly.ShouldBeFalse();
             }
         }
     }
@@ -622,16 +620,16 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
     private const string OldGenerated = "// <auto-generated/>\n#nullable enable\npartial class LayoutContext\n{\n    public LayoutContext() { }\n    /// <summary>Binds and freezes supplied options; null uses lazy defaults. Does not call a user zero-argument constructor.</summary>\n    public LayoutContext(global::CoreXml.XmlSerializerOptions? options) : base(options) { }\n    protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true };\n    // No initializer: a user partial static initializer may access Default first.\n    private static global::System.Lazy<global::LayoutContext>? __xmlInfoDefault;\n    public static global::LayoutContext Default => global::System.Threading.LazyInitializer.EnsureInitialized(ref __xmlInfoDefault, static () => new global::System.Lazy<global::LayoutContext>(static () => new global::LayoutContext())).Value;\n    [global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"__xmlInfo0Collections\")]\n    [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(global::System.Collections.Generic.Dictionary<string, int>))]\n    private static readonly global::System.Lazy<global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutModel>> __xmlInfo0 = new(() => new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutModel>(\"r\", static () => new global::LayoutModel(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {new global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"space\", typeof(string), static o => ((global::LayoutModel)o).Space, static (o,v) => ((global::LayoutModel)o).Space = (string?)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Attribute, \"http://www.w3.org/XML/1998/namespace\", false, 0, null, true, true),\nnew global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"A\", typeof(int), static o => ((global::LayoutModel)o).A, static (o,v) => ((global::LayoutModel)o).A = (int)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\nnew global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"Map\", typeof(global::System.Collections.Generic.Dictionary<string, int>), static o => ((global::LayoutModel)o).Map, static (o,v) => ((global::LayoutModel)o).Map = (global::System.Collections.Generic.Dictionary<string, int>)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\nnew global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"C\", typeof(global::LayoutPayload), static o => ((global::LayoutModel)o).C, static (o,v) => ((global::LayoutModel)o).C = (global::LayoutPayload)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\n}, \"\"));\n    public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutModel> LayoutModel => __xmlInfo0.Value;\n    private static void __xmlInfo0Collections()\n    {\n        new global::System.Collections.Generic.Dictionary<string, int>();\n    }\n    private static readonly global::System.Lazy<global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutPayload>> __xmlInfo1 = new(() => new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutPayload>(\"LayoutPayload\", static () => new global::LayoutPayload(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {new global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"Value\", typeof(int), static o => ((global::LayoutPayload)o).Value, static (o,v) => ((global::LayoutPayload)o).Value = (int)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\n}, \"\"));\n    public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutPayload> LayoutPayload => __xmlInfo1.Value;\n    private struct Pendingglobal_003A_003ALayoutPayload\n    {\n        public int B0;\n        public bool B0Seen;\n        public ulong Ord;\n        public int OrdN;\n    }\n    private static bool Readglobal_003A_003ALayoutPayload(ref global::CoreXml.Internal.FastXmlReader r, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem, out Pendingglobal_003A_003ALayoutPayload p)\n    {\n        p = default;\n        if (r.StructuralError) return false;\n        while (true)\n        {\n            if (!r.NextTag(out var __tag))\n            {\n                if (__tag.Length == 0 || r.StructuralError) return false;\n                return true;\n            }\n            if (!r.TryResolveElementTag(__tag, out var __local, out var __ns)) return false;\n            if ((__ignoreCase ? global::CoreXml.Internal.FastXmlReader.IsNameIgnoreCase(__local, \"Value\"u8) : global::System.MemoryExtensions.SequenceEqual(__local, \"Value\"u8)) && __ns == null)\n            {\n                if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) return false;\n                if (p.B0Seen) return false;\n                if (!r.TryReadInt32(out var __sv)) return false;\n                p.B0 = __sv;\n                p.Ord |= ((ulong)0 << (p.OrdN * 4)); p.OrdN++;\n                p.B0Seen = true;\n                continue;\n            }\n            if (__disallowOpt || !r.TrySkipElement(__tag)) return false;\n            continue;\n        }\n    }\n    private static global::LayoutPayload Materializeglobal_003A_003ALayoutPayload(in Pendingglobal_003A_003ALayoutPayload p)\n    {\n        var m = new global::LayoutPayload();\n        for (int __k = 0; __k < p.OrdN; __k++)\n        {\n            int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);\n            switch (__slot)\n            {\n                case 0:\n                    if (p.B0Seen) m.Value = p.B0;\n                    break;\n            }\n        }\n        return m;\n    }\n    protected override bool SupportsFastDeserialize() => true;\n    public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value)\n    {\n        if (Options.XmlVersion != global::CoreXml.XmlVersion.Xml10 || Options.ReferenceHandler is not null || Options.XopResolver is not null || Options.Converters.Count != 0 || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) { value = null; return false; }\n        bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;\n        bool __ignoreCase = Options.PropertyNameCaseInsensitive;\n        bool __respectNullable = Options.RespectNullableAnnotations;\n        bool __usePropItem = Options.UseCollectionPropertyNameAsItemName;\n        if (type == typeof(global::LayoutPayload))\n        {\n            var r = new global::CoreXml.Internal.FastXmlReader(xml);\n            var __root = r.SkipRootOpenTag();\n            if (!r.TryResolveElementTag(__root, out var __rootLocal, out var __rootNs) || !global::System.MemoryExtensions.SequenceEqual(__rootLocal, \"LayoutPayload\"u8) || r.StructuralError || __rootNs != null) { value = null; return false; }\n            if (r.IsNilElement()) { value = null; return false; }\n            if (r.HasAttributes) { value = null; return false; }\n            if (r.IsSelfClosing)\n            {\n                if (!r.AtDocumentEnd()) { value = null; return false; }\n                Pendingglobal_003A_003ALayoutPayload __ep = default;\n                value = Materializeglobal_003A_003ALayoutPayload(in __ep);\n                return true;\n            }\n            if (!Readglobal_003A_003ALayoutPayload(ref r, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem, out var __p)) { value = null; return false; }\n            if (!r.AtDocumentEnd()) { value = null; return false; }\n            value = Materializeglobal_003A_003ALayoutPayload(in __p);\n            return true;\n        }\n        value = null;\n        return false;\n    }\n    private static void __ValidateScalarAttrsCore(global::CoreXml.CoreXmlReader r, bool disallowUnmapped)\n    {\n        if (!disallowUnmapped || !r.HasAttributes) return;\n        if (r.MoveToFirstAttribute())\n        {\n            do\n            {\n                string __ans = r.NamespaceURI;\n                if (string.Equals(__ans, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) continue;\n                if (string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"nil\", global::System.StringComparison.Ordinal)) continue;\n                global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");\n            } while (r.MoveToNextAttribute());\n            r.MoveToElement();\n        }\n    }\n    private global::LayoutPayload __ReadCore_global_003A_003ALayoutPayload(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem)\n    {\n        if (__depth >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");\n        var __res = new global::LayoutPayload();\n        ulong __seen0 = 0;\n        __ValidateScalarAttrsCore(r, __disallowOpt);\n        bool __empty = r.IsEmptyElement;\n        r.ReadStartElement();\n        if (__empty) return __res;\n        var __cmp = __ignoreCase ? global::System.StringComparison.OrdinalIgnoreCase : global::System.StringComparison.Ordinal;\n        while (r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement)\n        {\n            if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");\n            if (r.NodeType == global::CoreXml.CoreXmlNodeType.Element)\n            {\n                string __ln = r.LocalName;\n                string __ns = r.NamespaceURI;\n                if (string.Equals(__ln, \"Value\", __cmp) && string.Equals(__ns, \"\", global::System.StringComparison.Ordinal))\n                {\n                    if ((__seen0 & (1UL << 0)) != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);\n                    __seen0 |= (1UL << 0);\n                    if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(r))\n                    {\n                        __ValidateScalarAttrsCore(r, __disallowOpt);\n                        global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(r);\n                        global::CoreXml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(r, typeof(int));\n                    }\n                    else\n                    {\n                        __ValidateScalarAttrsCore(r, __disallowOpt);\n                        __res.Value = global::CoreXml.Internal.CoreXmlFastHelper.ReadElementInt32(r);\n                    }\n                }\n                else\n                {\n                    if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(r, __depth + 1, 64);\n                }\n                continue;\n            }\n            if (r.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace)\n            {\n                if (!global::CoreXml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected text in an object element.\");\n            }\n            if (!r.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");\n        }\n        r.ReadEndElement();\n        return __res;\n    }\n    public override bool TryDeserialize(global::System.Type type, global::CoreXml.CoreXmlReader reader, out object? value)\n    {\n        global::System.ArgumentNullException.ThrowIfNull(reader);\n        if (Options.XmlVersion != global::CoreXml.XmlVersion.Xml10 || Options.ReferenceHandler is not null || Options.XopResolver is not null || Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null || reader.XopResolver is not null || Options.Converters.Count != 0 || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }\n        bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;\n        bool __ignoreCase = Options.PropertyNameCaseInsensitive;\n        bool __respectNullable = Options.RespectNullableAnnotations;\n        bool __usePropItem = Options.UseCollectionPropertyNameAsItemName;\n        if (type == typeof(global::LayoutPayload))\n        {\n            if (!string.Equals(reader.LocalName, \"LayoutPayload\", global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, \"\", global::System.StringComparison.Ordinal)) { value = null; return false; }\n            if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) { __ValidateScalarAttrsCore(reader, __disallowOpt); global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }\n            value = __ReadCore_global_003A_003ALayoutPayload(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem);\n            return true;\n        }\n        value = null;\n        return false;\n    }\n    private static void AppendEscaped(ref global::CoreXml.Internal.FastUtf8Buffer sb, string? value)\n    {\n        if (value is null) return;\n        global::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);\n    }\n    private void AppendLayout(ref global::CoreXml.Internal.FastUtf8Buffer sb, int depth)\n    {\n        if (Options.IndentSize == 0 || depth == 0) { sb.WriteNewLine(Options.NewLine); return; }\n        sb.WriteNewLineAndIndent(Options.NewLine, Options.IndentCharacter, depth * Options.IndentSize);\n    }\n    private void Serializeglobal_003A_003ALayoutPayload(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::LayoutPayload o, int depth, bool ignoreNull, bool ignoreDefault)\n    {\n        global::System.Object? __ident = o;\n        if (__ident is not null && __ident.GetType() != typeof(global::LayoutPayload)) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();\n        bool __wrote = false;\n        var __m0 = o.Value;\n        if (!ignoreDefault || __m0 != 0)\n        {\n            if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);\n            sb.Write(\"<Value>\"u8);\n            sb.WriteFormat(__m0);\n            sb.Write(\"</Value>\"u8);\n            __wrote = true;\n        }\n        if (Options.WriteIndented && __wrote) AppendLayout(ref sb, depth);\n    }\n    private bool __TrySerializeCore(global::System.Type type, global::System.Object? value, ref global::CoreXml.Internal.FastUtf8Buffer sb)\n    {\n        if (Options.XmlVersion != global::CoreXml.XmlVersion.Xml10 || Options.ReferenceHandler is not null || Options.XopResolver is not null || Options.Namespaces is { Count: > 0 } || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.MaxDepth != 64) return false;\n        bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;\n        bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;\n        if (type == typeof(global::LayoutPayload))\n        {\n            var __v = value as global::LayoutPayload;\n            if (__v is null || ((global::System.Object)__v).GetType() != typeof(global::LayoutPayload)) return false;\n            sb.Write(\"<LayoutPayload>\"u8);\n            int __bodyC = sb.Length;\n            Serializeglobal_003A_003ALayoutPayload(ref sb, __v, 0, __ignoreNull, __ignoreDefault);\n            if (sb.Length > __bodyC) sb.Write(\"</LayoutPayload>\"u8);\n            else { sb.Length = __bodyC - 1; sb.Write(\" />\"u8); }\n            return true;\n        }\n        return false;\n    }\n    public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes)\n    {\n        global::CoreXml.Internal.StackBuffer512<byte> __init = default;\n        var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());\n        try\n        {\n            if (!__TrySerializeCore(type, value, ref sb)) { bytes = null; return false; }\n            bytes = sb.ToArray();\n            return true;\n        }\n        finally\n        {\n            sb.Dispose();\n        }\n    }\n    public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Buffers.IBufferWriter<byte> destination)\n    {\n        global::System.ArgumentNullException.ThrowIfNull(destination);\n        global::CoreXml.Internal.StackBuffer512<byte> __init = default;\n        var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());\n        try\n        {\n            if (!__TrySerializeCore(type, value, ref sb)) return false;\n            sb.CopyTo(destination);\n            return true;\n        }\n        finally\n        {\n            sb.Dispose();\n        }\n    }\n    public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.IO.Stream destination)\n    {\n        global::System.ArgumentNullException.ThrowIfNull(destination);\n        global::CoreXml.Internal.StackBuffer512<byte> __init = default;\n        var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());\n        try\n        {\n            if (!__TrySerializeCore(type, value, ref sb)) return false;\n            destination.Write(sb.WrittenSpan);\n            return true;\n        }\n        finally\n        {\n            sb.Dispose();\n        }\n    }\n    public override bool TrySerializeToString(global::System.Type type, global::System.Object? value, out string? xml)\n    {\n        global::CoreXml.Internal.StackBuffer512<byte> __init = default;\n        var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());\n        try\n        {\n            if (!__TrySerializeCore(type, value, ref sb)) { xml = null; return false; }\n            xml = sb.ToUtf16String();\n            return true;\n        }\n        finally\n        {\n            sb.Dispose();\n        }\n    }\n    private void __WriteCore_global_003A_003ALayoutPayload(global::CoreXml.CoreXmlWriter w, global::LayoutPayload v, int __depth, bool ignoreNull, bool ignoreDefault)\n    {\n        var __s1 = v.Value;\n        if (!ignoreDefault || __s1 != 0)\n        {\n            global::CoreXml.Internal.CoreXmlFastHelper.WriteInt32Element(w, \"Value\", \"\", __s1);\n        }\n    }\n    public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::CoreXml.CoreXmlWriter writer)\n    {\n        global::System.ArgumentNullException.ThrowIfNull(writer);\n        if (Options.XmlVersion != global::CoreXml.XmlVersion.Xml10 || Options.ReferenceHandler is not null || Options.XopResolver is not null || Options.Namespaces is { Count: > 0 } || writer.XopResolver is not null || Options.WriteIndented || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.MaxDepth != 64) return false;\n        bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;\n        bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;\n        if (type == typeof(global::LayoutPayload))\n        {\n            var __v = value as global::LayoutPayload;\n            if (__v is null || ((global::System.Object)__v).GetType() != typeof(global::LayoutPayload)) return false;\n            writer.WriteStartElement(\"LayoutPayload\", \"\");\n            __WriteCore_global_003A_003ALayoutPayload(writer, __v, 0, __ignoreNull, __ignoreDefault);\n            writer.WriteEndElement();\n            return true;\n        }\n        return false;\n    }\n    public override bool TrySerializeAsync(global::System.Type type, global::System.Object? value, global::System.IO.Pipelines.PipeWriter destination, global::System.Threading.CancellationToken cancellationToken, out global::System.Threading.Tasks.Task? task)\n    {\n        global::System.ArgumentNullException.ThrowIfNull(destination);\n        if (Options.XmlVersion != global::CoreXml.XmlVersion.Xml10 || Options.ReferenceHandler is not null || Options.XopResolver is not null || Options.Namespaces is { Count: > 0 } || Options.IgnoreReferenceCycles || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.MaxDepth != 64) { task = null; return false; }\n        if (type == typeof(global::LayoutPayload))\n        {\n            var __v = value as global::LayoutPayload;\n            if (__v is null || ((global::System.Object)__v).GetType() != typeof(global::LayoutPayload)) { task = null; return false; }\n            if (!Options.WriteIndented && Options.DefaultBufferSize >= 4096)\n            {\n                if (cancellationToken.IsCancellationRequested)\n                {\n                    task = global::System.Threading.Tasks.Task.FromCanceled(cancellationToken);\n                    return true;\n                }\n                try\n                {\n                    if (TrySerialize(type, value, destination))\n                    {\n                        task = global::CoreXml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);\n                        return true;\n                    }\n                }\n                catch (global::System.Exception __ex)\n                {\n                    task = global::System.Threading.Tasks.Task.FromException(__ex);\n                    return true;\n                }\n            }\n            task = null;\n            return false;\n        }\n        task = null;\n        return false;\n    }\n    public override global::CoreXml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(global::System.Type type)\n    {\n        if (type == typeof(global::LayoutModel)) return __xmlInfo0.Value;\n        if (type == typeof(global::LayoutPayload)) return __xmlInfo1.Value;\n        return null;\n    }\n}\n";
     private const string OldGeneratedMetadata = "// <auto-generated/>\n#nullable enable\npartial class LayoutContext\n{\n    public LayoutContext() { }\n    /// <summary>Binds and freezes supplied options; null uses lazy defaults. Does not call a user zero-argument constructor.</summary>\n    public LayoutContext(global::CoreXml.XmlSerializerOptions? options) : base(options) { }\n    protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true };\n    // No initializer: a user partial static initializer may access Default first.\n    private static global::System.Lazy<global::LayoutContext>? __xmlInfoDefault;\n    public static global::LayoutContext Default => global::System.Threading.LazyInitializer.EnsureInitialized(ref __xmlInfoDefault, static () => new global::System.Lazy<global::LayoutContext>(static () => new global::LayoutContext())).Value;\n    [global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"__xmlInfo0Collections\")]\n    [global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(global::System.Collections.Generic.Dictionary<string, int>))]\n    private static readonly global::System.Lazy<global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutModel>> __xmlInfo0 = new(() => new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutModel>(\"r\", static () => new global::LayoutModel(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {new global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"space\", typeof(string), static o => ((global::LayoutModel)o).Space, static (o,v) => ((global::LayoutModel)o).Space = (string?)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Attribute, \"http://www.w3.org/XML/1998/namespace\", false, 0, null, true, true),\nnew global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"A\", typeof(int), static o => ((global::LayoutModel)o).A, static (o,v) => ((global::LayoutModel)o).A = (int)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\nnew global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"Map\", typeof(global::System.Collections.Generic.Dictionary<string, int>), static o => ((global::LayoutModel)o).Map, static (o,v) => ((global::LayoutModel)o).Map = (global::System.Collections.Generic.Dictionary<string, int>)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\nnew global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"C\", typeof(global::LayoutPayload), static o => ((global::LayoutModel)o).C, static (o,v) => ((global::LayoutModel)o).C = (global::LayoutPayload)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\n}, \"\"));\n    public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutModel> LayoutModel => __xmlInfo0.Value;\n    private static void __xmlInfo0Collections()\n    {\n        new global::System.Collections.Generic.Dictionary<string, int>();\n    }\n    private static readonly global::System.Lazy<global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutPayload>> __xmlInfo1 = new(() => new global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutPayload>(\"LayoutPayload\", static () => new global::LayoutPayload(), new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] {new global::CoreXml.Serialization.Metadata.XmlPropertyInfo(\"Value\", typeof(int), static o => ((global::LayoutPayload)o).Value, static (o,v) => ((global::LayoutPayload)o).Value = (int)v!, global::CoreXml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false),\n}, \"\"));\n    public global::CoreXml.Serialization.Metadata.XmlTypeInfo<global::LayoutPayload> LayoutPayload => __xmlInfo1.Value;\n    public override global::CoreXml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(global::System.Type type)\n    {\n        if (type == typeof(global::LayoutModel)) return __xmlInfo0.Value;\n        if (type == typeof(global::LayoutPayload)) return __xmlInfo1.Value;\n        return null;\n    }\n}\n";
 
-    [Fact]
+    [Test]
     public void Omitted_controls_preserve_the_entire_old_generated_file_bytes_in_both_modes()
     {
         EmittedImage models = Emit(Input([Models]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
-            var (output, run) = Generate(Input(imported ? [Registration(mode)] : [Models, Registration(mode)], imported ? Refs.Append(models.ToReference()) : Refs)); Assert.Empty(run.Diagnostics);
-            byte[] actual = Encoding.UTF8.GetBytes(Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+            var (output, run) = Generate(Input(imported ? [Registration(mode)] : [Models, Registration(mode)], imported ? Refs.Append(models.ToReference()) : Refs)); run.Diagnostics.ShouldBeEmpty();
+            byte[] actual = Encoding.UTF8.GetBytes(run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString());
             string expected = string.Equals(mode, "Metadata", StringComparison.Ordinal) ? OldGeneratedMetadata : OldGenerated;
-            Assert.Equal(Encoding.UTF8.GetBytes(expected), actual); EmittedImage image = Emit(output);
+            actual.ShouldBe(Encoding.UTF8.GetBytes(expected)); EmittedImage image = Emit(output);
             var load = new AssemblyLoadContext("format-omitted", true);
             try
             {
@@ -640,7 +638,7 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
                 foreach (object?[] args in new object?[][] { [], [null] })
                 {
                     var owner = (XmlSerializerContext)Activator.CreateInstance(type, args)!;
-                    Assert.True(owner.Options.WriteIndented); Assert.Equal(' ', owner.Options.IndentCharacter); Assert.Equal(2, owner.Options.IndentSize); Assert.Equal(Environment.NewLine, owner.Options.NewLine);
+                    owner.Options.WriteIndented.ShouldBeTrue(); owner.Options.IndentCharacter.ShouldBe(' '); owner.Options.IndentSize.ShouldBe(2); owner.Options.NewLine.ShouldBe(Environment.NewLine);
                 }
             }
             finally { load.Unload(); }
@@ -701,7 +699,7 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
                 File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
                 File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
             }
-            Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); return (output, run);
         }
         catch (Exception error) { if (dir is not null) File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
     }
@@ -712,8 +710,8 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
             using var pe = new MemoryStream();
             using var pdb = new MemoryStream();
             EmitResult memResult = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
-            Assert.Equal(success, memResult.Success);
-            if (success) Assert.DoesNotContain(memResult.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            memResult.Success.ShouldBe(success);
+            if (success) memResult.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
             return new EmittedImage(pe.ToArray(), pdb.ToArray(), Path: null);
         }
         string dir = DirectoryFor(compilation.AssemblyName! + "-emit"); Sources(compilation, dir);
@@ -723,8 +721,8 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
         using (var pdb = new FileStream(Path.ChangeExtension(path, ".pdb"), FileMode.CreateNew))
             result = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
         File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
-        Assert.Equal(success, result.Success);
-        if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        result.Success.ShouldBe(success);
+        if (success) result.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
         return new EmittedImage([], [], path); // No metadata reference, load or invocation precedes closed source/generated-text/PE/PDB files.
     }
     private static Assembly Load(AssemblyLoadContext load, EmittedImage image)
@@ -745,7 +743,7 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
         internal override bool IsDefaultValue(object value) => throw new Exception("Unexpected default comparison");
         internal override void WriteCore(global::CoreXml.CoreXmlWriter writer, object value, XmlSerializerOptions options)
         {
-            Writes++; Options.Add(options); Assert.False(writer.Settings!.Indent);
+            Writes++; Options.Add(options); writer.Settings!.Indent.ShouldBeFalse();
             writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail");
         }
     }

@@ -5,13 +5,15 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.SourceGeneration;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed partial class GeneratorTests
 {
-    [Fact]
+    [Test]
     public void Nonenumerable_generic_interface_names_do_not_obstruct_ordinary_contracts()
     {
         // Inspect the genuine definitions from the actual referenced BCL assembly before the loop.
@@ -29,8 +31,8 @@ public sealed partial class GeneratorTests
         foreach (var (metadataName, displayName) in contracts)
         {
             var definition = coreEnumerable.GetTypeByMetadataName("System.Collections.Generic." + metadataName)!;
-            Assert.Equal(displayName, definition.ToDisplayString());
-            Assert.Contains(definition.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, genericEnumerable));
+            definition.ToDisplayString().ShouldBe(displayName);
+            definition.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, genericEnumerable)).ShouldBeTrue();
         }
 
         var cases = new[] {
@@ -99,70 +101,70 @@ public sealed partial class GeneratorTests
                 }
                 """;
             var (output, run) = GenerateSources(source);
-            Assert.Empty(run.Diagnostics);
-            var result = Assert.Single(run.Results); Assert.Null(result.Exception);
-            string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+            run.Diagnostics.ShouldBeEmpty();
+            var result = run.Results.ShouldHaveSingleItem(); result.Exception.ShouldBeNull();
+            string generated = result.GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
             var fake = output.GetTypeByMetadataName("System.Collections.Generic." + metadataName)!;
-            Assert.Equal(SpecialType.None, fake.SpecialType);
-            Assert.Equal("System.Collections.Generic." + metadataName[..metadataName.IndexOf('`')] + (string.Equals(fakeType, "<T>", StringComparison.Ordinal) ? "<T>" : "<TKey, TValue>"), fake.ToDisplayString());
+            fake.SpecialType.ShouldBe(SpecialType.None);
+            fake.ToDisplayString().ShouldBe("System.Collections.Generic." + metadataName[..metadataName.IndexOf('`')] + (string.Equals(fakeType, "<T>", StringComparison.Ordinal) ? "<T>" : "<TKey, TValue>"));
             var ordinarySymbol = output.GetTypeByMetadataName("Ordinary")!;
-            Assert.Contains(ordinarySymbol.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, fake));
-            Assert.DoesNotContain(ordinarySymbol.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, output.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T)));
-            Assert.DoesNotContain(ordinarySymbol.AllInterfaces, i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
-            Assert.Contains("global::Ordinary", generated); Assert.Contains("global::Leaf", generated);
-            Assert.DoesNotContain("typeof(global::System.Collections.Generic." + fakeUse.Replace(",", ", ") + ")", generated);
+            ordinarySymbol.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, fake)).ShouldBeTrue();
+            ordinarySymbol.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, output.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T))).ShouldBeFalse();
+            ordinarySymbol.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable).ShouldBeFalse();
+            generated.ShouldContain("global::Ordinary",Shouldly.Case.Sensitive); generated.ShouldContain("global::Leaf",Shouldly.Case.Sensitive);
+            generated.ShouldNotContain("typeof(global::System.Collections.Generic." + fakeUse.Replace(",", ", ") + ")",Shouldly.Case.Sensitive);
             var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
-            Assert.Equal(2, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
-            Assert.Equal("nonenumerable-interface-identity", EmitHintConsumer(output, "CS0436", expectedWarningCount: 2));
+            warnings.Length.ShouldBe(2); warnings.ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
+            EmitHintConsumer(output, "CS0436", expectedWarningCount: 2).ShouldBe("nonenumerable-interface-identity");
 
             string unique = metadataName.Replace('`', '_');
             string metadataModel = "using System.Collections.Generic; using CoreXml.Serialization; namespace System.Collections.Generic { public interface " + metadataName[..metadataName.IndexOf('`')] + fakeType + " {} } public class Leaf { public int Value {get;set;} } [CoreXml.Serialization.XmlUnmappedMemberHandling(global::CoreXml.XmlUnmappedMemberHandling.Disallow)] public class Ordinary : " + fakeUse + ", CoreXml.Serialization.IXmlOnSerialized { public Leaf? Child {get;set;} public void OnSerialized(){} } public class Parent { public Ordinary? Item {get;set;} }";
             var library = CSharpCompilation.Create("FakeInterfaceMetadata_" + unique, [CSharpSyntaxTree.ParseText(metadataModel)], References,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             using var pe = new MemoryStream(); var emitted = library.Emit(pe);
-            Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics)); Assert.NotEqual(0, pe.Length);
-            Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics, d => d.Severity == DiagnosticSeverity.Warning).Id);
+            emitted.Success.ShouldBeTrue(string.Join("\n", emitted.Diagnostics)); pe.Length.ShouldNotBe(0);
+            emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldHaveSingleItem().Id.ShouldBe("CS0436");
             var reference = MetadataReference.CreateFromImage(pe.ToArray());
             string consumerSource = "using CoreXml.Serialization; [XmlSerializable(typeof(Parent))] public partial class ConsumerContext : XmlSerializerContext {}";
             var input = CSharpCompilation.Create("FakeInterfaceConsumer_" + unique, [CSharpSyntaxTree.ParseText(consumerSource)], References.Append(reference),
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
             var metadataFake = metadataAssembly.GetTypeByMetadataName("System.Collections.Generic." + metadataName)!;
-            Assert.Equal(SpecialType.None, metadataFake.SpecialType);
-            Assert.Equal(fake.ToDisplayString(), metadataFake.ToDisplayString());
+            metadataFake.SpecialType.ShouldBe(SpecialType.None);
+            metadataFake.ToDisplayString().ShouldBe(fake.ToDisplayString());
             var metadataOrdinary = metadataAssembly.GetTypeByMetadataName("Ordinary")!;
-            Assert.Contains(metadataOrdinary.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, metadataFake));
-            Assert.DoesNotContain(metadataOrdinary.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, input.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T)));
-            Assert.DoesNotContain(metadataOrdinary.AllInterfaces, i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
-            Assert.Equal("System.Collections.Generic." + metadataName[..metadataName.IndexOf('`')] + (string.Equals(fakeType, "<T>", StringComparison.Ordinal) ? "<T>" : "<TKey, TValue>"), metadataFake.ToDisplayString());
+            metadataOrdinary.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, metadataFake)).ShouldBeTrue();
+            metadataOrdinary.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, input.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T))).ShouldBeFalse();
+            metadataOrdinary.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable).ShouldBeFalse();
+            metadataFake.ToDisplayString().ShouldBe("System.Collections.Generic." + metadataName[..metadataName.IndexOf('`')] + (string.Equals(fakeType, "<T>", StringComparison.Ordinal) ? "<T>" : "<TKey, TValue>"));
             GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
             driver = driver.RunGeneratorsAndUpdateCompilation(input, out var metadataOutput, out _);
-            var metadataRun = driver.GetRunResult(); Assert.Empty(metadataRun.Diagnostics);
-            Assert.Null(Assert.Single(metadataRun.Results).Exception);
-            string metadataGenerated = Assert.Single(Assert.Single(metadataRun.Results).GeneratedSources).SourceText.ToString();
-            Assert.Contains("global::Parent", metadataGenerated); Assert.Contains("global::Ordinary", metadataGenerated); Assert.Contains("global::Leaf", metadataGenerated);
-            Assert.DoesNotContain("typeof(global::System.Collections.Generic." + fakeUse.Replace(",", ", ") + ")", metadataGenerated);
-            Assert.Empty(metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-            using var metadataConsumerPe = new MemoryStream(); Assert.True(metadataOutput.Emit(metadataConsumerPe).Success);
-            Assert.NotEqual(0, metadataConsumerPe.Length);
+            var metadataRun = driver.GetRunResult(); metadataRun.Diagnostics.ShouldBeEmpty();
+            metadataRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            string metadataGenerated = metadataRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+            metadataGenerated.ShouldContain("global::Parent",Shouldly.Case.Sensitive); metadataGenerated.ShouldContain("global::Ordinary",Shouldly.Case.Sensitive); metadataGenerated.ShouldContain("global::Leaf",Shouldly.Case.Sensitive);
+            metadataGenerated.ShouldNotContain("typeof(global::System.Collections.Generic." + fakeUse.Replace(",", ", ") + ")",Shouldly.Case.Sensitive);
+            metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+            using var metadataConsumerPe = new MemoryStream(); metadataOutput.Emit(metadataConsumerPe).Success.ShouldBeTrue();
+            metadataConsumerPe.Length.ShouldNotBe(0);
         }
 
         const string fakeDictionary = "namespace System.Collections.Generic { public interface IDictionary<TKey,TValue> {} } public class Real : IDictionary<string,int>, global::System.Collections.Generic.IEnumerable<int> { global::System.Collections.Generic.IEnumerator<int> global::System.Collections.Generic.IEnumerable<int>.GetEnumerator() => throw new global::System.NotSupportedException(); global::System.Collections.IEnumerator global::System.Collections.IEnumerable.GetEnumerator() => throw new global::System.NotSupportedException(); } public class Model { public Real? Item {get;set;} }";
         var (dictionaryOutput, dictionaryRun) = Generate(fakeDictionary);
-        var dictionaryDiagnostic = Assert.Single(dictionaryRun.Diagnostics);
-        Assert.Equal("CXMLG002", dictionaryDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, dictionaryDiagnostic.Severity);
-        Assert.Equal("CoreXml", dictionaryDiagnostic.Descriptor.Category);
-        Assert.Equal(dictionaryOutput.GetTypeByMetadataName("Model")!.Locations.Single(), dictionaryDiagnostic.Location);
-        Assert.Null(Assert.Single(dictionaryRun.Results).Exception);
-        Assert.Equal("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'", dictionaryDiagnostic.GetMessage(CultureInfo.InvariantCulture));
-        Assert.Equal("CS0436", Assert.Single(dictionaryOutput.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Warning).Id);
-        Assert.Equal("CS0534", Assert.Single(dictionaryOutput.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error).Id);
-        Assert.Empty(Assert.Single(dictionaryRun.Results).GeneratedSources);
-        using var dictionaryPe = new MemoryStream(); Assert.False(dictionaryOutput.Emit(dictionaryPe).Success); Assert.Equal(0, dictionaryPe.Length);
+        var dictionaryDiagnostic = dictionaryRun.Diagnostics.ShouldHaveSingleItem();
+        dictionaryDiagnostic.Id.ShouldBe("CXMLG002"); dictionaryDiagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+        dictionaryDiagnostic.Descriptor.Category.ShouldBe("CoreXml");
+        dictionaryDiagnostic.Location.ShouldBe(dictionaryOutput.GetTypeByMetadataName("Model")!.Locations.Single());
+        dictionaryRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        dictionaryDiagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldBe("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'");
+        dictionaryOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldHaveSingleItem().Id.ShouldBe("CS0436");
+        dictionaryOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem().Id.ShouldBe("CS0534");
+        dictionaryRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
+        using var dictionaryPe = new MemoryStream(); dictionaryOutput.Emit(dictionaryPe).Success.ShouldBeFalse(); dictionaryPe.Length.ShouldBe(0);
 
     }
 
-    [Fact]
+    [Test]
     public void Generic_enumerable_obstruction_requires_runtime_interface_identity()
     {
         const string source = """
@@ -222,79 +224,79 @@ public sealed partial class GeneratorTests
             }
             """;
         var (output, run) = GenerateSources(source);
-        Assert.Empty(run.Diagnostics);
-        var result = Assert.Single(run.Results); Assert.Null(result.Exception);
-        string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        run.Diagnostics.ShouldBeEmpty();
+        var result = run.Results.ShouldHaveSingleItem(); result.Exception.ShouldBeNull();
+        string generated = result.GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
         var fake = output.GetTypeByMetadataName("System.Collections.Generic.IEnumerable`1")!;
-        Assert.Equal(SpecialType.None, fake.SpecialType);
+        fake.SpecialType.ShouldBe(SpecialType.None);
         var coreEnumerable = output.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
-        Assert.DoesNotContain(output.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, coreEnumerable));
-        Assert.Contains("global::Ordinary", generated); Assert.Contains("global::Leaf", generated);
-        Assert.DoesNotContain("typeof(global::System.Collections.Generic.IEnumerable<int>)", generated);
+        output.GetTypeByMetadataName("Ordinary")!.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, coreEnumerable)).ShouldBeFalse();
+        generated.ShouldContain("global::Ordinary",Shouldly.Case.Sensitive); generated.ShouldContain("global::Leaf",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("typeof(global::System.Collections.Generic.IEnumerable<int>)",Shouldly.Case.Sensitive);
         var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
-        Assert.Equal(2, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
-        Assert.Equal("generic-enumerable-identity", EmitHintConsumer(output, "CS0436", expectedWarningCount: 2));
+        warnings.Length.ShouldBe(2); warnings.ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
+        EmitHintConsumer(output, "CS0436", expectedWarningCount: 2).ShouldBe("generic-enumerable-identity");
 
         const string metadataModel = "using System.Collections.Generic; using CoreXml.Serialization; namespace System.Collections.Generic { public interface IEnumerable<T> {} } public class Leaf { public int Value {get;set;} } [CoreXml.Serialization.XmlUnmappedMemberHandling(global::CoreXml.XmlUnmappedMemberHandling.Disallow)] public class Ordinary : IEnumerable<int>, CoreXml.Serialization.IXmlOnSerialized { public Leaf? Child {get;set;} public void OnSerialized(){} } public class Parent { public Ordinary? Item {get;set;} }";
         var library = CSharpCompilation.Create("FakeGenericEnumerableMetadata", [CSharpSyntaxTree.ParseText(metadataModel)], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var pe = new MemoryStream(); var emitted = library.Emit(pe);
-        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
-        Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+        emitted.Success.ShouldBeTrue(string.Join("\n", emitted.Diagnostics));
+        emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldHaveSingleItem().Id.ShouldBe("CS0436");
         var reference = MetadataReference.CreateFromImage(pe.ToArray());
         var consumerSource = "using CoreXml.Serialization; [XmlSerializable(typeof(Parent))] public partial class ConsumerContext : XmlSerializerContext {}";
         var input = CSharpCompilation.Create("MetadataGenericEnumerableConsumer", [CSharpSyntaxTree.ParseText(consumerSource)], References.Append(reference),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
         var metadataFake = metadataAssembly.GetTypeByMetadataName("System.Collections.Generic.IEnumerable`1")!;
-        Assert.Equal(SpecialType.None, metadataFake.SpecialType);
-        Assert.Equal("System.Collections.Generic.IEnumerable<T>", metadataFake.ToDisplayString());
-        Assert.DoesNotContain(metadataAssembly.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+        metadataFake.SpecialType.ShouldBe(SpecialType.None);
+        metadataFake.ToDisplayString().ShouldBe("System.Collections.Generic.IEnumerable<T>");
+        metadataAssembly.GetTypeByMetadataName("Ordinary")!.AllInterfaces.Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T).ShouldBeFalse();
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(input, out var metadataOutput, out _);
-        var metadataRun = driver.GetRunResult(); Assert.Empty(metadataRun.Diagnostics);
-        Assert.Null(Assert.Single(metadataRun.Results).Exception);
-        string metadataGenerated = Assert.Single(Assert.Single(metadataRun.Results).GeneratedSources).SourceText.ToString();
-        Assert.Contains("global::Parent", metadataGenerated); Assert.Contains("global::Ordinary", metadataGenerated); Assert.Contains("global::Leaf", metadataGenerated);
-        Assert.DoesNotContain("global::System.Collections.Generic.IEnumerable<int>", metadataGenerated);
-        Assert.Empty(metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-        using var metadataConsumerPe = new MemoryStream(); Assert.True(metadataOutput.Emit(metadataConsumerPe).Success);
-        Assert.NotEqual(0, metadataConsumerPe.Length);
+        var metadataRun = driver.GetRunResult(); metadataRun.Diagnostics.ShouldBeEmpty();
+        metadataRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        string metadataGenerated = metadataRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+        metadataGenerated.ShouldContain("global::Parent",Shouldly.Case.Sensitive); metadataGenerated.ShouldContain("global::Ordinary",Shouldly.Case.Sensitive); metadataGenerated.ShouldContain("global::Leaf",Shouldly.Case.Sensitive);
+        metadataGenerated.ShouldNotContain("global::System.Collections.Generic.IEnumerable<int>",Shouldly.Case.Sensitive);
+        metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+        using var metadataConsumerPe = new MemoryStream(); metadataOutput.Emit(metadataConsumerPe).Success.ShouldBeTrue();
+        metadataConsumerPe.Length.ShouldNotBe(0);
 
         foreach (string body in new[] {
             "public class Real : System.Collections.Generic.IEnumerable<int> { public System.Collections.Generic.IEnumerator<int> GetEnumerator()=>throw new System.NotImplementedException(); System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator(); }",
             "public class Base : System.Collections.Generic.IEnumerable<int> { public System.Collections.Generic.IEnumerator<int> GetEnumerator()=>throw new System.NotImplementedException(); System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator(); } public class Real : Base {}"
         }) {
             var (rejected, rejectedRun) = Generate(body + " public class Model { public Real? Item {get;set;} }");
-            var diagnostic = Assert.Single(rejectedRun.Diagnostics);
-            Assert.Equal("CXMLG002", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-            Assert.Equal("CoreXml", diagnostic.Descriptor.Category);
-            Assert.Equal("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'", diagnostic.GetMessage(CultureInfo.InvariantCulture));
-            Assert.Equal(rejected.GetTypeByMetadataName("Model")!.Locations.Single(), diagnostic.Location);
-            Assert.Null(Assert.Single(rejectedRun.Results).Exception); Assert.Empty(Assert.Single(rejectedRun.Results).GeneratedSources);
-            Assert.Empty(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-            Assert.Equal("CS0534", Assert.Single(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
-            using var rejectedPe = new MemoryStream(); Assert.False(rejected.Emit(rejectedPe).Success); Assert.Equal(0, rejectedPe.Length);
+            var diagnostic = rejectedRun.Diagnostics.ShouldHaveSingleItem();
+            diagnostic.Id.ShouldBe("CXMLG002"); diagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+            diagnostic.Descriptor.Category.ShouldBe("CoreXml");
+            diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldBe("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'");
+            diagnostic.Location.ShouldBe(rejected.GetTypeByMetadataName("Model")!.Locations.Single());
+            rejectedRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); rejectedRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
+            rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+            rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem().Id.ShouldBe("CS0534");
+            using var rejectedPe = new MemoryStream(); rejected.Emit(rejectedPe).Success.ShouldBeFalse(); rejectedPe.Length.ShouldBe(0);
         }
         const string realCallback = "public class Real : System.Collections.Generic.IEnumerable<int>, IXmlOnSerialized { public System.Collections.Generic.IEnumerator<int> GetEnumerator()=>throw new System.NotImplementedException(); System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()=>GetEnumerator(); public void OnSerialized(){} }";
         var (realOutput, realRun) = Generate(realCallback, "Real");
-        Assert.Empty(realRun.Diagnostics); Assert.Null(Assert.Single(realRun.Results).Exception);
-        string realGenerated = Assert.Single(Assert.Single(realRun.Results).GeneratedSources).SourceText.ToString();
-        Assert.DoesNotContain("IXmlOnSerialized", realGenerated);
-        Assert.DoesNotContain(realOutput.GetDiagnostics(), d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
-        using var realPe = new MemoryStream(); Assert.True(realOutput.Emit(realPe).Success); Assert.NotEqual(0, realPe.Length);
+        realRun.Diagnostics.ShouldBeEmpty(); realRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        string realGenerated = realRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+        realGenerated.ShouldNotContain("IXmlOnSerialized",Shouldly.Case.Sensitive);
+        realOutput.GetDiagnostics().Any(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeFalse();
+        using var realPe = new MemoryStream(); realOutput.Emit(realPe).Success.ShouldBeTrue(); realPe.Length.ShouldNotBe(0);
         var (policyOutput, policyRun) = Generate("[XmlUnmappedMemberHandling(global::CoreXml.XmlUnmappedMemberHandling.Disallow)]" + realCallback, "Real");
-        var policyDiagnostic = Assert.Single(policyRun.Diagnostics);
-        Assert.Equal("CXMLG002", policyDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, policyDiagnostic.Severity);
-        Assert.Equal("CoreXml", policyDiagnostic.Descriptor.Category);
-        Assert.Equal("Type 'Real' is unsupported: XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.", policyDiagnostic.GetMessage(CultureInfo.InvariantCulture));
-        Assert.Null(Assert.Single(policyRun.Results).Exception); Assert.Empty(Assert.Single(policyRun.Results).GeneratedSources);
-        Assert.Empty(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-        Assert.Equal("CS0534", Assert.Single(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
-        using var policyPe = new MemoryStream(); Assert.False(policyOutput.Emit(policyPe).Success); Assert.Equal(0, policyPe.Length);
+        var policyDiagnostic = policyRun.Diagnostics.ShouldHaveSingleItem();
+        policyDiagnostic.Id.ShouldBe("CXMLG002"); policyDiagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+        policyDiagnostic.Descriptor.Category.ShouldBe("CoreXml");
+        policyDiagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldBe("Type 'Real' is unsupported: XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.");
+        policyRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); policyRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
+        policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+        policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem().Id.ShouldBe("CS0534");
+        using var policyPe = new MemoryStream(); policyOutput.Emit(policyPe).Success.ShouldBeFalse(); policyPe.Length.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Nongeneric_enumerable_classification_requires_runtime_interface_identity()
     {
         const string source = """
@@ -354,79 +356,79 @@ public sealed partial class GeneratorTests
             }
             """;
         var (output, run) = GenerateSources(source);
-        Assert.Empty(run.Diagnostics);
-        var result = Assert.Single(run.Results); Assert.Null(result.Exception);
-        string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        run.Diagnostics.ShouldBeEmpty();
+        var result = run.Results.ShouldHaveSingleItem(); result.Exception.ShouldBeNull();
+        string generated = result.GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
         var fake = output.GetTypeByMetadataName("System.Collections.IEnumerable")!;
-        Assert.Equal(SpecialType.None, fake.SpecialType);
+        fake.SpecialType.ShouldBe(SpecialType.None);
         var coreEnumerable = output.GetSpecialType(SpecialType.System_Collections_IEnumerable);
-        Assert.DoesNotContain(output.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => SymbolEqualityComparer.Default.Equals(i, coreEnumerable));
-        Assert.Contains("global::Ordinary", generated); Assert.Contains("global::Leaf", generated);
-        Assert.DoesNotContain("typeof(global::System.Collections.IEnumerable)", generated);
+        output.GetTypeByMetadataName("Ordinary")!.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, coreEnumerable)).ShouldBeFalse();
+        generated.ShouldContain("global::Ordinary",Shouldly.Case.Sensitive); generated.ShouldContain("global::Leaf",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("typeof(global::System.Collections.IEnumerable)",Shouldly.Case.Sensitive);
         var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
-        Assert.Equal(2, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
-        Assert.Equal("nongeneric-identity", EmitHintConsumer(output, "CS0436", expectedWarningCount: 2));
+        warnings.Length.ShouldBe(2); warnings.ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
+        EmitHintConsumer(output, "CS0436", expectedWarningCount: 2).ShouldBe("nongeneric-identity");
 
         const string metadataModel = "using System.Collections; using CoreXml.Serialization; namespace System.Collections { public interface IEnumerable {} } public class Leaf { public int Value {get;set;} } [CoreXml.Serialization.XmlUnmappedMemberHandling(global::CoreXml.XmlUnmappedMemberHandling.Disallow)] public class Ordinary : IEnumerable, CoreXml.Serialization.IXmlOnSerialized { public Leaf? Child {get;set;} public void OnSerialized(){} } public class Parent { public Ordinary? Item {get;set;} }";
         var library = CSharpCompilation.Create("FakeEnumerableMetadata", [CSharpSyntaxTree.ParseText(metadataModel)], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var pe = new MemoryStream(); var emitted = library.Emit(pe);
-        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
-        Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+        emitted.Success.ShouldBeTrue(string.Join("\n", emitted.Diagnostics));
+        emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldHaveSingleItem().Id.ShouldBe("CS0436");
         var reference = MetadataReference.CreateFromImage(pe.ToArray());
         var consumerSource = "using CoreXml.Serialization; [XmlSerializable(typeof(Parent))] public partial class ConsumerContext : XmlSerializerContext {}";
         var input = CSharpCompilation.Create("MetadataEnumerableConsumer", [CSharpSyntaxTree.ParseText(consumerSource)], References.Append(reference),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
         var metadataFake = metadataAssembly.GetTypeByMetadataName("System.Collections.IEnumerable")!;
-        Assert.Equal(SpecialType.None, metadataFake.SpecialType);
-        Assert.Equal("System.Collections.IEnumerable", metadataFake.ToDisplayString());
-        Assert.DoesNotContain(metadataAssembly.GetTypeByMetadataName("Ordinary")!.AllInterfaces, i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+        metadataFake.SpecialType.ShouldBe(SpecialType.None);
+        metadataFake.ToDisplayString().ShouldBe("System.Collections.IEnumerable");
+        metadataAssembly.GetTypeByMetadataName("Ordinary")!.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable).ShouldBeFalse();
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(input, out var metadataOutput, out _);
-        var metadataRun = driver.GetRunResult(); Assert.Empty(metadataRun.Diagnostics);
-        Assert.Null(Assert.Single(metadataRun.Results).Exception);
-        string metadataGenerated = Assert.Single(Assert.Single(metadataRun.Results).GeneratedSources).SourceText.ToString();
-        Assert.Contains("global::Parent", metadataGenerated); Assert.Contains("global::Ordinary", metadataGenerated); Assert.Contains("global::Leaf", metadataGenerated);
-        Assert.DoesNotContain("global::System.Collections.IEnumerable", metadataGenerated);
-        Assert.Empty(metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-        using var metadataConsumerPe = new MemoryStream(); Assert.True(metadataOutput.Emit(metadataConsumerPe).Success);
-        Assert.NotEqual(0, metadataConsumerPe.Length);
+        var metadataRun = driver.GetRunResult(); metadataRun.Diagnostics.ShouldBeEmpty();
+        metadataRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        string metadataGenerated = metadataRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+        metadataGenerated.ShouldContain("global::Parent",Shouldly.Case.Sensitive); metadataGenerated.ShouldContain("global::Ordinary",Shouldly.Case.Sensitive); metadataGenerated.ShouldContain("global::Leaf",Shouldly.Case.Sensitive);
+        metadataGenerated.ShouldNotContain("global::System.Collections.IEnumerable",Shouldly.Case.Sensitive);
+        metadataOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+        using var metadataConsumerPe = new MemoryStream(); metadataOutput.Emit(metadataConsumerPe).Success.ShouldBeTrue();
+        metadataConsumerPe.Length.ShouldNotBe(0);
 
         foreach (string body in new[] {
             "public class Real : System.Collections.IEnumerable { public System.Collections.IEnumerator GetEnumerator()=>throw new System.NotImplementedException(); }",
             "public class Base : System.Collections.IEnumerable { public System.Collections.IEnumerator GetEnumerator()=>throw new System.NotImplementedException(); } public class Real : Base {}"
         }) {
             var (rejected, rejectedRun) = Generate(body + " public class Model { public Real? Item {get;set;} }");
-            var diagnostic = Assert.Single(rejectedRun.Diagnostics);
-            Assert.Equal("CXMLG002", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-            Assert.Equal("CoreXml", diagnostic.Descriptor.Category);
-            Assert.Equal("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'", diagnostic.GetMessage(CultureInfo.InvariantCulture));
-            Assert.Equal(rejected.GetTypeByMetadataName("Model")!.Locations.Single(), diagnostic.Location);
-            Assert.Null(Assert.Single(rejectedRun.Results).Exception); Assert.Empty(Assert.Single(rejectedRun.Results).GeneratedSources);
-            Assert.Empty(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-            Assert.Equal("CS0534", Assert.Single(rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
-            using var rejectedPe = new MemoryStream(); Assert.False(rejected.Emit(rejectedPe).Success); Assert.Equal(0, rejectedPe.Length);
+            var diagnostic = rejectedRun.Diagnostics.ShouldHaveSingleItem();
+            diagnostic.Id.ShouldBe("CXMLG002"); diagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+            diagnostic.Descriptor.Category.ShouldBe("CoreXml");
+            diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldBe("Type 'Model' is unsupported: property 'Item': unsupported collection type 'Real?'");
+            diagnostic.Location.ShouldBe(rejected.GetTypeByMetadataName("Model")!.Locations.Single());
+            rejectedRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); rejectedRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
+            rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+            rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem().Id.ShouldBe("CS0534");
+            using var rejectedPe = new MemoryStream(); rejected.Emit(rejectedPe).Success.ShouldBeFalse(); rejectedPe.Length.ShouldBe(0);
         }
         const string realCallback = "public class Real : System.Collections.IEnumerable, IXmlOnSerialized { public System.Collections.IEnumerator GetEnumerator()=>throw new System.NotImplementedException(); public void OnSerialized(){} }";
         var (realOutput, realRun) = Generate(realCallback, "Real");
-        Assert.Empty(realRun.Diagnostics); Assert.Null(Assert.Single(realRun.Results).Exception);
-        string realGenerated = Assert.Single(Assert.Single(realRun.Results).GeneratedSources).SourceText.ToString();
-        Assert.DoesNotContain("IXmlOnSerialized", realGenerated);
-        Assert.DoesNotContain(realOutput.GetDiagnostics(), d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning);
-        using var realPe = new MemoryStream(); Assert.True(realOutput.Emit(realPe).Success); Assert.NotEqual(0, realPe.Length);
+        realRun.Diagnostics.ShouldBeEmpty(); realRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        string realGenerated = realRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+        realGenerated.ShouldNotContain("IXmlOnSerialized",Shouldly.Case.Sensitive);
+        realOutput.GetDiagnostics().Any(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeFalse();
+        using var realPe = new MemoryStream(); realOutput.Emit(realPe).Success.ShouldBeTrue(); realPe.Length.ShouldNotBe(0);
         var (policyOutput, policyRun) = Generate("[XmlUnmappedMemberHandling(global::CoreXml.XmlUnmappedMemberHandling.Disallow)]" + realCallback, "Real");
-        var policyDiagnostic = Assert.Single(policyRun.Diagnostics);
-        Assert.Equal("CXMLG002", policyDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, policyDiagnostic.Severity);
-        Assert.Equal("CoreXml", policyDiagnostic.Descriptor.Category);
-        Assert.Equal("Type 'Real' is unsupported: XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.", policyDiagnostic.GetMessage(CultureInfo.InvariantCulture));
-        Assert.Null(Assert.Single(policyRun.Results).Exception); Assert.Empty(Assert.Single(policyRun.Results).GeneratedSources);
-        Assert.Empty(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-        Assert.Equal("CS0534", Assert.Single(policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)).Id);
-        using var policyPe = new MemoryStream(); Assert.False(policyOutput.Emit(policyPe).Success); Assert.Equal(0, policyPe.Length);
+        var policyDiagnostic = policyRun.Diagnostics.ShouldHaveSingleItem();
+        policyDiagnostic.Id.ShouldBe("CXMLG002"); policyDiagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+        policyDiagnostic.Descriptor.Category.ShouldBe("CoreXml");
+        policyDiagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldBe("Type 'Real' is unsupported: XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.");
+        policyRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); policyRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
+        policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+        policyOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem().Id.ShouldBe("CS0534");
+        using var policyPe = new MemoryStream(); policyOutput.Emit(policyPe).Success.ShouldBeFalse(); policyPe.Length.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Named_scalar_classification_requires_runtime_symbol_identity()
     {
         string[] names = ["DateTime", "DateTimeOffset", "TimeSpan", "Guid", "Uri", "DateOnly", "TimeOnly"];
@@ -494,28 +496,28 @@ public sealed partial class GeneratorTests
             .Replace("CALLS", "(" + string.Join("+", names.Select(n => $"global::System.{n}.Calls")) + ")")
             .Replace("\"WIRE\"", SymbolDisplay.FormatLiteral(wire, true));
         var (output, run) = GenerateSources(source);
-        Assert.Empty(run.Diagnostics);
-        Assert.Null(Assert.Single(run.Results).Exception);
-        string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+        run.Diagnostics.ShouldBeEmpty();
+        run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
         var core = output.GetTypeByMetadataName("Context")!.BaseType!.ContainingAssembly;
         foreach (string name in names)
         {
             var fake = output.GetTypeByMetadataName("System." + name)!;
-            Assert.Equal(SpecialType.None, fake.SpecialType);
-            Assert.Equal(TypeKind.Class, fake.TypeKind);
-            Assert.True(SymbolEqualityComparer.Default.Equals(output.Assembly, fake.ContainingAssembly));
-            Assert.DoesNotContain(core.Modules.SelectMany(m => m.ReferencedAssemblySymbols), a =>
-                SymbolEqualityComparer.Default.Equals(fake, a.GetTypeByMetadataName("System." + name) ?? a.ResolveForwardedType("System." + name)));
+            fake.SpecialType.ShouldBe(SpecialType.None);
+            fake.TypeKind.ShouldBe(TypeKind.Class);
+            SymbolEqualityComparer.Default.Equals(output.Assembly, fake.ContainingAssembly).ShouldBeTrue();
+            core.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
+                SymbolEqualityComparer.Default.Equals(fake, a.GetTypeByMetadataName("System." + name) ?? a.ResolveForwardedType("System." + name))).ShouldBeFalse();
         }
         string[] roots = CSharpSyntaxTree.ParseText(generated).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
             .Where(a => a.Name.ToString().EndsWith(".DynamicDependency", StringComparison.Ordinal))
             .SelectMany(a => a.ArgumentList!.Arguments.Select(x => x.Expression).OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeOfExpressionSyntax>())
             .Select(x => x.Type.ToString()).OrderBy(x => x, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "global::System.Collections.Generic.Dictionary<string, global::System.TimeSpan>", "global::System.Collections.Generic.List<global::System.Guid>" }, roots);
+        roots.ShouldBe(new[] { "global::System.Collections.Generic.Dictionary<string, global::System.TimeSpan>", "global::System.Collections.Generic.List<global::System.Guid>" });
         var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
-        Assert.NotEmpty(warnings);
-        Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
-        Assert.Equal("named-scalars", EmitHintConsumer(output, "CS0436", expectedWarningCount: warnings.Length));
+        warnings.ShouldNotBeEmpty();
+        warnings.ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
+        EmitHintConsumer(output, "CS0436", expectedWarningCount: warnings.Length).ShouldBe("named-scalars");
 
         static (Compilation Output, GeneratorDriverRunResult Run) Run(CSharpCompilation input)
         {
@@ -525,28 +527,28 @@ public sealed partial class GeneratorTests
         }
         static void Reject(Compilation rejected, GeneratorDriverRunResult result, string reason, bool sourceLocation)
         {
-            var d = Assert.Single(result.Diagnostics);
-            Assert.Equal("CXMLG002", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity);
-            Assert.Equal("CoreXml", d.Descriptor.Category);
-            Assert.Equal("Type 'Model' is unsupported: property 'Value' maps a non-scalar type as " + reason, d.GetMessage(CultureInfo.InvariantCulture));
-            Assert.Equal(sourceLocation, d.Location.IsInSource);
+            var d = result.Diagnostics.ShouldHaveSingleItem();
+            d.Id.ShouldBe("CXMLG002"); d.Severity.ShouldBe(DiagnosticSeverity.Error);
+            d.Descriptor.Category.ShouldBe("CoreXml");
+            d.GetMessage(CultureInfo.InvariantCulture).ShouldBe("Type 'Model' is unsupported: property 'Value' maps a non-scalar type as " + reason);
+            d.Location.IsInSource.ShouldBe(sourceLocation);
             if (sourceLocation)
-                Assert.Equal("Model", d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan));
+                d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan).ShouldBe("Model");
             else
             {
-                Assert.Equal(rejected.GetTypeByMetadataName("Model")!.Locations.Single(), d.Location);
-                Assert.Equal(LocationKind.MetadataFile, d.Location.Kind);
-                Assert.True(d.Location.IsInMetadata);
-                Assert.False(d.Location.IsInSource);
-                Assert.Null(d.Location.SourceTree);
+                d.Location.ShouldBe(rejected.GetTypeByMetadataName("Model")!.Locations.Single());
+                d.Location.Kind.ShouldBe(LocationKind.MetadataFile);
+                d.Location.IsInMetadata.ShouldBeTrue();
+                d.Location.IsInSource.ShouldBeFalse();
+                d.Location.SourceTree.ShouldBeNull();
             }
-            var generator = Assert.Single(result.Results);
-            Assert.Null(generator.Exception); Assert.Empty(generator.GeneratedSources);
-            var error = Assert.Single(rejected.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error));
-            Assert.Equal("CS0534", error.Id);
-            Assert.Equal("'Context' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'", error.GetMessage(CultureInfo.InvariantCulture));
+            var generator = result.Results.ShouldHaveSingleItem();
+            generator.Exception.ShouldBeNull(); generator.GeneratedSources.ShouldBeEmpty();
+            var error = rejected.GetDiagnostics().Where(x => x.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem();
+            error.Id.ShouldBe("CS0534");
+            error.GetMessage(CultureInfo.InvariantCulture).ShouldBe("'Context' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)'");
             using var pe = new MemoryStream();
-            Assert.False(rejected.Emit(pe).Success); Assert.Equal(0, pe.Length);
+            rejected.Emit(pe).Success.ShouldBeFalse(); pe.Length.ShouldBe(0);
         }
         MetadataReference? unrelated = null;
         foreach (string name in names)
@@ -558,25 +560,25 @@ public sealed partial class GeneratorTests
                 const string context = "using CoreXml.Serialization; [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
                 var (sourceRejected, sourceRun) = GenerateSources(model, context);
                 Reject(sourceRejected, sourceRun, kind, true);
-                Assert.Equal("CS0436", Assert.Single(sourceRejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+                sourceRejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldHaveSingleItem().Id.ShouldBe("CS0436");
 
                 // Metadata lookalikes are inspected by Roslyn only: their PE is never runtime-loaded or executed.
                 var library = CSharpCompilation.Create("NamedScalarLookalikes" + name + kind, [CSharpSyntaxTree.ParseText(model)], References,
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
                 using var metadataPe = new MemoryStream();
                 var emitted = library.Emit(metadataPe);
-                Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
-                Assert.Equal("CS0436", Assert.Single(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning)).Id);
+                emitted.Success.ShouldBeTrue(string.Join("\n", emitted.Diagnostics));
+                emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldHaveSingleItem().Id.ShouldBe("CS0436");
                 var reference = MetadataReference.CreateFromImage(metadataPe.ToArray());
                 unrelated ??= reference.WithAliases(["impostor"]);
                 var input = CSharpCompilation.Create("MetadataNamedScalarProbe", [CSharpSyntaxTree.ParseText(context)], References.Append(reference),
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
                 var metadataAssembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
                 var fake = metadataAssembly.GetTypeByMetadataName("System." + name)!;
-                Assert.Equal(SpecialType.None, fake.SpecialType); Assert.False(fake.Locations.Any(l => l.IsInSource));
+                fake.SpecialType.ShouldBe(SpecialType.None); fake.Locations.Any(l => l.IsInSource).ShouldBeFalse();
                 var (metadataRejected, metadataRun) = Run(input);
                 Reject(metadataRejected, metadataRun, kind, false);
-                Assert.Empty(metadataRejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
+                metadataRejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
             }
 
         const string realTemplate = """
@@ -640,33 +642,33 @@ public sealed partial class GeneratorTests
                         .Replace("TYPE", "global::System." + value.Name).Replace("EXPRESSION", value.Expression)
                         .Replace("ISOPTIONAL", nullable ? "true" : "false").Replace("\"WIRE\"", SymbolDisplay.FormatLiteral(expected, true));
                     var (actual, actualRun) = GenerateSources(sample);
-                    Assert.Empty(actualRun.Diagnostics); Assert.Null(Assert.Single(actualRun.Results).Exception);
-                    Assert.Empty(actual.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
-                    string text = Assert.Single(Assert.Single(actualRun.Results).GeneratedSources).SourceText.ToString();
-                    Assert.Contains("typeof(global::System." + value.Name + (nullable && !string.Equals(value.Name, "Uri", StringComparison.Ordinal) ? "?" : "") + ")", text);
+                    actualRun.Diagnostics.ShouldBeEmpty(); actualRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+                    actual.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
+                    string text = actualRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+                    text.ShouldContain("typeof(global::System." + value.Name + (nullable && !string.Equals(value.Name, "Uri", StringComparison.Ordinal) ? "?" : "") + ")",Shouldly.Case.Sensitive);
                     var modelType = ((IPropertySymbol)actual.GetTypeByMetadataName("Model")!.GetMembers("Value").Single()).Type;
                     if (modelType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } wrapped)
                         modelType = wrapped.TypeArguments[0];
                     var actualCore = actual.GetTypeByMetadataName("Context")!.BaseType!.ContainingAssembly;
-                    var facade = Assert.Single(actualCore.Modules.SelectMany(m => m.ReferencedAssemblySymbols), a => string.Equals(a.Identity.Name, "System.Runtime", StringComparison.Ordinal));
-                    Assert.Null(facade.GetTypeByMetadataName("System." + value.Name));
-                    Assert.True(SymbolEqualityComparer.Default.Equals(modelType, facade.ResolveForwardedType("System." + value.Name)));
-                    Assert.Equal("real-named-scalars", EmitHintConsumer(actual));
+                    var facade = actualCore.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Where(a => string.Equals(a.Identity.Name, "System.Runtime", StringComparison.Ordinal)).ShouldHaveSingleItem();
+                    facade.GetTypeByMetadataName("System." + value.Name).ShouldBeNull();
+                    SymbolEqualityComparer.Default.Equals(modelType, facade.ResolveForwardedType("System." + value.Name)).ShouldBeTrue();
+                    EmitHintConsumer(actual).ShouldBe("real-named-scalars");
                     if (string.Equals(value.Name, "Uri", StringComparison.Ordinal) && string.Equals(kind, "Element", StringComparison.Ordinal) && !nullable) { baselineUri = text; uriSource = sample; }
                 }
-        Assert.NotNull(baselineUri); Assert.NotNull(uriSource); Assert.NotNull(unrelated);
+        baselineUri.ShouldNotBeNull(); uriSource.ShouldNotBeNull(); unrelated.ShouldNotBeNull();
         foreach (var references in new[] { References.Prepend(unrelated), References.Append(unrelated) })
         {
             var input = CSharpCompilation.Create("GeneratorProbe", [CSharpSyntaxTree.ParseText(uriSource)], references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             var (actual, actualRun) = Run(input);
-            Assert.Empty(actualRun.Diagnostics); Assert.Null(Assert.Single(actualRun.Results).Exception);
-            Assert.Empty(actual.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
-            Assert.Equal(baselineUri, Assert.Single(Assert.Single(actualRun.Results).GeneratedSources).SourceText.ToString());
+            actualRun.Diagnostics.ShouldBeEmpty(); actualRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            actual.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
+            actualRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldBe(baselineUri);
         }
     }
 
-    [Fact]
+    [Test]
     public void Byte_array_scalar_classification_requires_builtin_element_identity()
     {
         const string fakeSource = """
@@ -734,33 +736,33 @@ public sealed partial class GeneratorTests
 
             """;
         var (output, run) = GenerateSources(fakeSource);
-        Assert.Empty(run.Diagnostics);
-        var result = Assert.Single(run.Results);
-        Assert.Null(result.Exception);
-        var generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        run.Diagnostics.ShouldBeEmpty();
+        var result = run.Results.ShouldHaveSingleItem();
+        result.Exception.ShouldBeNull();
+        var generated = result.GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
         var sourceByte = output.GetTypeByMetadataName("System.Byte")!;
-        Assert.Equal(TypeKind.Class, sourceByte.TypeKind);
-        Assert.Equal(SpecialType.None, sourceByte.SpecialType);
-        Assert.True(SymbolEqualityComparer.Default.Equals(output.Assembly, sourceByte.ContainingAssembly));
+        sourceByte.TypeKind.ShouldBe(TypeKind.Class);
+        sourceByte.SpecialType.ShouldBe(SpecialType.None);
+        SymbolEqualityComparer.Default.Equals(output.Assembly, sourceByte.ContainingAssembly).ShouldBeTrue();
         var model = output.GetTypeByMetadataName("Model")!;
-        var fakeArray = Assert.IsAssignableFrom<IArrayTypeSymbol>(Assert.Single(model.GetMembers("Items").OfType<IPropertySymbol>()).Type);
-        var realArray = Assert.IsAssignableFrom<IArrayTypeSymbol>(Assert.Single(model.GetMembers("Real").OfType<IPropertySymbol>()).Type);
-        Assert.Equal("System.Byte[]", fakeArray.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString());
-        Assert.True(SymbolEqualityComparer.Default.Equals(sourceByte, fakeArray.ElementType));
-        Assert.Equal(SpecialType.System_Byte, realArray.ElementType.SpecialType);
-        Assert.False(SymbolEqualityComparer.Default.Equals(sourceByte, realArray.ElementType));
-        Assert.Equal(1, fakeArray.Rank); Assert.True(fakeArray.IsSZArray);
+        var fakeArray = model.GetMembers("Items").OfType<IPropertySymbol>().ShouldHaveSingleItem().Type.ShouldBeAssignableTo<IArrayTypeSymbol>();
+        var realArray = model.GetMembers("Real").OfType<IPropertySymbol>().ShouldHaveSingleItem().Type.ShouldBeAssignableTo<IArrayTypeSymbol>();
+        fakeArray.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString().ShouldBe("System.Byte[]");
+        SymbolEqualityComparer.Default.Equals(sourceByte, fakeArray.ElementType).ShouldBeTrue();
+        realArray.ElementType.SpecialType.ShouldBe(SpecialType.System_Byte);
+        SymbolEqualityComparer.Default.Equals(sourceByte, realArray.ElementType).ShouldBeFalse();
+        fakeArray.Rank.ShouldBe(1); fakeArray.IsSZArray.ShouldBeTrue();
         var context = output.GetTypeByMetadataName("Context")!;
-        Assert.Single(context.GetMembers("Byte").OfType<IPropertySymbol>());
-        Assert.Single(context.GetMembers("Leaf").OfType<IPropertySymbol>());
-        Assert.Contains("new global::System.Collections.Generic.List<global::System.Byte[]>();", generated);
-        Assert.Contains("new global::System.Collections.Generic.Dictionary<string, global::System.Byte[]>();", generated);
-        Assert.DoesNotContain("new global::System.Collections.Generic.List<global::System.Byte>();", generated);
+        context.GetMembers("Byte").OfType<IPropertySymbol>().ShouldHaveSingleItem();
+        context.GetMembers("Leaf").OfType<IPropertySymbol>().ShouldHaveSingleItem();
+        generated.ShouldContain("new global::System.Collections.Generic.List<global::System.Byte[]>();",Shouldly.Case.Sensitive);
+        generated.ShouldContain("new global::System.Collections.Generic.Dictionary<string, global::System.Byte[]>();",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("new global::System.Collections.Generic.List<global::System.Byte>();",Shouldly.Case.Sensitive);
         var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
-        Assert.NotEmpty(warnings); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
-        Assert.Contains(warnings, d => string.Equals(d.Location.SourceTree!.ToString(), fakeSource, StringComparison.Ordinal));
-        Assert.Contains(warnings, d => string.Equals(d.Location.SourceTree!.ToString(), generated, StringComparison.Ordinal));
-        Assert.Equal("fake-byte-array", EmitHintConsumer(output, "CS0436", expectedWarningCount: warnings.Length));
+        warnings.ShouldNotBeEmpty(); warnings.ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
+        warnings.Any(d => string.Equals(d.Location.SourceTree!.ToString(), fakeSource, StringComparison.Ordinal)).ShouldBeTrue();
+        warnings.Any(d => string.Equals(d.Location.SourceTree!.ToString(), generated, StringComparison.Ordinal)).ShouldBeTrue();
+        EmitHintConsumer(output, "CS0436", expectedWarningCount: warnings.Length).ShouldBe("fake-byte-array");
 
         const string realTemplate = """
             #nullable enable
@@ -795,9 +797,9 @@ public sealed partial class GeneratorTests
                 string source = realTemplate.Replace("MAPPING", mapping).Replace("NULLABLE", nullable)
                     .Replace("KIND", kind.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
                 var (realOutput, realRun) = GenerateSources(source);
-                Assert.Empty(realRun.Diagnostics); Assert.Null(Assert.Single(realRun.Results).Exception);
-                Assert.DoesNotContain("XmlTypeInfo<byte>", Assert.Single(Assert.Single(realRun.Results).GeneratedSources).SourceText.ToString());
-                Assert.Equal("real-byte-array", EmitHintConsumer(realOutput));
+                realRun.Diagnostics.ShouldBeEmpty(); realRun.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+                realRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldNotContain("XmlTypeInfo<byte>",Shouldly.Case.Sensitive);
+                EmitHintConsumer(realOutput).ShouldBe("real-byte-array");
             }
 
         foreach (var (type, mapping, reason) in new[] {
@@ -812,23 +814,23 @@ public sealed partial class GeneratorTests
                 $"public class Model {{ {mapping} public {type} Value {{get;set;}} = null!; }}\n" +
                 "[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
             var (rejected, rejectedRun) = GenerateSources(source);
-            var rejectedResult = Assert.Single(rejectedRun.Results);
-            Assert.Null(rejectedResult.Exception); Assert.Empty(rejectedResult.GeneratedSources);
-            var diagnostic = Assert.Single(rejectedRun.Diagnostics);
-            Assert.Equal("CXMLG002", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
-            Assert.Equal("CoreXml", diagnostic.Descriptor.Category);
-            var propertyType = Assert.Single(rejected.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type;
+            var rejectedResult = rejectedRun.Results.ShouldHaveSingleItem();
+            rejectedResult.Exception.ShouldBeNull(); rejectedResult.GeneratedSources.ShouldBeEmpty();
+            var diagnostic = rejectedRun.Diagnostics.ShouldHaveSingleItem();
+            diagnostic.Id.ShouldBe("CXMLG002"); diagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+            diagnostic.Descriptor.Category.ShouldBe("CoreXml");
+            var propertyType = rejected.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>().ShouldHaveSingleItem().Type;
             string detail = reason.Length != 0 ? reason : $"property 'Value': unsupported array type '{propertyType}'";
-            Assert.Equal("Type 'Model' is unsupported: " + detail, diagnostic.GetMessage(CultureInfo.InvariantCulture));
-            Assert.Equal("Model", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
-            Assert.Equal(source.IndexOf("class Model", StringComparison.Ordinal) + "class ".Length, diagnostic.Location.SourceSpan.Start);
+            diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldBe("Type 'Model' is unsupported: " + detail);
+            diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan).ShouldBe("Model");
+            diagnostic.Location.SourceSpan.Start.ShouldBe(source.IndexOf("class Model", StringComparison.Ordinal) + "class ".Length);
             var errors = rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-            Assert.Equal("CS0534", Assert.Single(errors).Id);
-            var conflict = Assert.Single(rejected.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Warning);
-            Assert.Equal("CS0436", conflict.Id);
+            errors.ShouldHaveSingleItem().Id.ShouldBe("CS0534");
+            var conflict = rejected.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldHaveSingleItem();
+            conflict.Id.ShouldBe("CS0436");
             using var pe = new MemoryStream(); var emitted = rejected.Emit(pe);
-            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
-            Assert.Equal("CS0534", Assert.Single(emitted.Diagnostics, d => d.Severity == DiagnosticSeverity.Error).Id);
+            emitted.Success.ShouldBeFalse(); pe.Length.ShouldBe(0);
+            emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem().Id.ShouldBe("CS0534");
         }
         var md = new global::System.Reflection.Metadata.Ecma335.MetadataBuilder();
         md.AddModule(0, md.GetOrAddString("NonSzMetadata.dll"), md.GetOrAddGuid(Guid.NewGuid()), default, default);
@@ -871,18 +873,18 @@ public sealed partial class GeneratorTests
         var nonSz = CSharpCompilation.Create("NonSzProbe",
             [CSharpSyntaxTree.ParseText("using CoreXml.Serialization; [XmlSerializable(typeof(NonSzModel))] public partial class Context : XmlSerializerContext {}", parse)],
             References.Append(MetadataReference.CreateFromImage(metadata.ToArray())), new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var array = Assert.IsAssignableFrom<IArrayTypeSymbol>(Assert.Single(nonSz.GetTypeByMetadataName("NonSzModel")!.GetMembers("Value").OfType<IPropertySymbol>()).Type);
-        Assert.Equal(1, array.Rank); Assert.False(array.IsSZArray); Assert.Equal(SpecialType.System_Byte, array.ElementType.SpecialType);
+        var array = nonSz.GetTypeByMetadataName("NonSzModel")!.GetMembers("Value").OfType<IPropertySymbol>().ShouldHaveSingleItem().Type.ShouldBeAssignableTo<IArrayTypeSymbol>();
+        array.Rank.ShouldBe(1); array.IsSZArray.ShouldBeFalse(); array.ElementType.SpecialType.ShouldBe(SpecialType.System_Byte);
         GeneratorDriver nonSzDriver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parse);
         nonSzDriver = nonSzDriver.RunGeneratorsAndUpdateCompilation(nonSz, out var nonSzOutput, out _);
-        var nonSzRun = nonSzDriver.GetRunResult(); var nonSzResult = Assert.Single(nonSzRun.Results);
-        Assert.Null(nonSzResult.Exception); Assert.Empty(nonSzResult.GeneratedSources);
-        var nonSzDiagnostic = Assert.Single(nonSzRun.Diagnostics);
-        Assert.Equal("CXMLG002", nonSzDiagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, nonSzDiagnostic.Severity);
-        Assert.Equal($"Type 'NonSzModel' is unsupported: property 'Value': unsupported array type '{array}'", nonSzDiagnostic.GetMessage(CultureInfo.InvariantCulture));
-        Assert.False(nonSzDiagnostic.Location.IsInSource);
-        Assert.Empty(nonSzOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning));
-        Assert.Equal("CS0534", Assert.Single(nonSzOutput.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error).Id);
-        using var nonSzPe = new MemoryStream(); Assert.False(nonSzOutput.Emit(nonSzPe).Success); Assert.Equal(0, nonSzPe.Length);
+        var nonSzRun = nonSzDriver.GetRunResult(); var nonSzResult = nonSzRun.Results.ShouldHaveSingleItem();
+        nonSzResult.Exception.ShouldBeNull(); nonSzResult.GeneratedSources.ShouldBeEmpty();
+        var nonSzDiagnostic = nonSzRun.Diagnostics.ShouldHaveSingleItem();
+        nonSzDiagnostic.Id.ShouldBe("CXMLG002"); nonSzDiagnostic.Severity.ShouldBe(DiagnosticSeverity.Error);
+        nonSzDiagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldBe($"Type 'NonSzModel' is unsupported: property 'Value': unsupported array type '{array}'");
+        nonSzDiagnostic.Location.IsInSource.ShouldBeFalse();
+        nonSzOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldBeEmpty();
+        nonSzOutput.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldHaveSingleItem().Id.ShouldBe("CS0534");
+        using var nonSzPe = new MemoryStream(); nonSzOutput.Emit(nonSzPe).Success.ShouldBeFalse(); nonSzPe.Length.ShouldBe(0);
     }
 }

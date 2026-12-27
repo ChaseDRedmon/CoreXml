@@ -7,7 +7,8 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -47,7 +48,7 @@ public sealed class FastPathEscapeTableTests
         return sb.ToString();
     }
 
-    [Fact]
+    [Test]
     public void TableOutput_MatchesTheReplacedChains_ForEveryCodeUnit()
     {
         // Exhaustive per-code-unit parity in both contexts. Escaping is independent of legality: the
@@ -55,12 +56,12 @@ public sealed class FastPathEscapeTableTests
         for (int u = 0; u <= 0xFFFF; u++)
         {
             string s = "a" + (char)u + "b";
-            Assert.Equal(Reference(s, attribute: false), Table(s, attribute: false));
-            Assert.Equal(Reference(s, attribute: true), Table(s, attribute: true));
+            Table(s, attribute: false).ShouldBe(Reference(s, attribute: false));
+            Table(s, attribute: true).ShouldBe(Reference(s, attribute: true));
         }
     }
 
-    [Fact]
+    [Test]
     public void TableOutput_MatchesTheReplacedChains_ForMixedAndAstralContent()
     {
         foreach (var s in new[]
@@ -69,16 +70,16 @@ public sealed class FastPathEscapeTableTests
                      "a\u0000b\u0001c\u001Fd", "\uFFFD\uE000\uD7FF", "]]>", "&amp; is not double-escaped",
                  })
         {
-            Assert.Equal(Reference(s, attribute: false), Table(s, attribute: false));
-            Assert.Equal(Reference(s, attribute: true), Table(s, attribute: true));
+            Table(s, attribute: false).ShouldBe(Reference(s, attribute: false));
+            Table(s, attribute: true).ShouldBe(Reference(s, attribute: true));
         }
         // Literal pins of the entity spellings the chains produced.
-        Assert.Equal("&amp;&lt;&gt;&#xD;", Table("&<>\r", attribute: false));
-        Assert.Equal("\" is &amp; legal&#xD;\n\t in text", Table("\" is & legal\r\n\t in text", attribute: false));
-        Assert.Equal("&quot;&amp;&lt;&gt;&#xD;&#xA;&#x9;", Table("\"&<>\r\n\t", attribute: true));
+        Table("&<>\r", attribute: false).ShouldBe("&amp;&lt;&gt;&#xD;");
+        Table("\" is & legal\r\n\t in text", attribute: false).ShouldBe("\" is &amp; legal&#xD;\n\t in text");
+        Table("\"&<>\r\n\t", attribute: true).ShouldBe("&quot;&amp;&lt;&gt;&#xD;&#xA;&#x9;");
     }
 
-    [Fact]
+    [Test]
     public void Emission_UsesLibraryEscapeHelpers_AndCarriesNoInlineChains()
     {
         string source = """
@@ -94,19 +95,76 @@ public sealed class FastPathEscapeTableTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
-        Assert.Empty(generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning));
+        generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeEmpty();
         // The generated calls must bind: a broken helper name or arity surfaces here, not at runtime.
-        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
-        string generated = string.Concat(driver.GetRunResult().Results.SelectMany(r => r.GeneratedSources).Select(x => x.SourceText.ToString()));
+        output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         // The helpers keep their names and shape; the chains are gone; each library call sits directly
         // after its legality guard (the #385/#273 ordering: validate, then escape).
-        Assert.Contains("private static void AppendEscaped(ref global::CoreXml.Internal.FastUtf8Buffer sb, string? value)", generated);
-        Assert.Contains("private static void AppendEscapedAttr(ref global::CoreXml.Internal.FastUtf8Buffer sb, string? value)", generated);
-        Assert.DoesNotContain("(char)38", generated);
-        Assert.DoesNotContain("else if (__c ==", generated);
-        string normalized = string.Join("\n", generated.Replace("\r\n", "\n").Split('\n').Select(static l => l.TrimStart()));
-        Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);"));
-        Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);"));
+        var generatedTrees = driver.GetRunResult().GeneratedTrees;
+        generatedTrees.ShouldNotBeEmpty();
+        var escapeHelpers = new List<(Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax Method, SemanticModel Semantic)>();
+        foreach (SyntaxTree tree in generatedTrees)
+        {
+            SemanticModel semantic = output.GetSemanticModel(tree);
+            SyntaxNode root = tree.GetRoot();
+            root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax>()
+                .Any(c =>
+                    semantic.GetTypeInfo(c.Type).Type?.SpecialType == SpecialType.System_Char &&
+                    semantic.GetConstantValue(c.Expression) is { HasValue: true, Value: 38 })
+                .ShouldBeFalse();
+            root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ElseClauseSyntax>()
+                .Where(e => e.Statement is Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax ifs &&
+                            ifs.Condition is Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax bin &&
+                            bin.IsKind(SyntaxKind.EqualsExpression) &&
+                            string.Equals(bin.Left.ToString(), "__c", StringComparison.Ordinal))
+                .ShouldBeEmpty();
+            foreach (var method in root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>())
+            {
+                if (method.Identifier.ValueText is "AppendEscaped" or "AppendEscapedAttr")
+                    escapeHelpers.Add((method, semantic));
+            }
+        }
+
+        AssertEscapeHelper(escapeHelpers, "AppendEscaped", "CoreXml.Internal.FastXmlEscape.WriteValidatedText");
+        AssertEscapeHelper(escapeHelpers, "AppendEscapedAttr", "CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute");
+    }
+
+    private static void AssertEscapeHelper(
+        List<(Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax Method, SemanticModel Semantic)> helpers,
+        string methodName,
+        string expectedCallee)
+    {
+        var (method, semantic) = helpers.Where(h => string.Equals(h.Method.Identifier.ValueText, methodName, StringComparison.Ordinal)).ShouldHaveSingleItem();
+        IMethodSymbol symbol = semantic.GetDeclaredSymbol(method).ShouldNotBeNull();
+        symbol.DeclaredAccessibility.ShouldBe(Accessibility.Private);
+        symbol.IsStatic.ShouldBeTrue();
+        symbol.ReturnsVoid.ShouldBeTrue();
+        symbol.Parameters.Length.ShouldBe(2);
+        symbol.Parameters[0].RefKind.ShouldBe(RefKind.Ref);
+        symbol.Parameters[0].Name.ShouldBe("sb");
+        symbol.Parameters[0].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat).ShouldBe("global::CoreXml.Internal.FastUtf8Buffer");
+        symbol.Parameters[1].RefKind.ShouldBe(RefKind.None);
+        symbol.Parameters[1].Name.ShouldBe("value");
+        symbol.Parameters[1].Type.SpecialType.ShouldBe(SpecialType.System_String);
+        symbol.Parameters[1].NullableAnnotation.ShouldBe(NullableAnnotation.Annotated);
+
+        method.Body.ShouldNotBeNull();
+        method.Body!.Statements.Count.ShouldBe(2);
+        var guard = method.Body.Statements[0].ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax>();
+        var isNullPattern = guard.Condition.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax>();
+        isNullPattern.Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>().Identifier.ValueText.ShouldBe("value");
+        isNullPattern.Pattern.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.ConstantPatternSyntax>().Expression.IsKind(SyntaxKind.NullLiteralExpression).ShouldBeTrue();
+        guard.Statement.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax>().Expression.ShouldBeNull();
+
+        var callStmt = method.Body.Statements[1].ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax>();
+        var call = callStmt.Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>();
+        var callee = semantic.GetSymbolInfo(call).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        $"{callee.ContainingType.ToDisplayString()}.{callee.Name}".ShouldBe(expectedCallee);
+        call.ArgumentList.Arguments.Count.ShouldBe(2);
+        call.ArgumentList.Arguments[0].RefKindKeyword.IsKind(SyntaxKind.RefKeyword).ShouldBeTrue();
+        call.ArgumentList.Arguments[0].Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>().Identifier.ValueText.ShouldBe("sb");
+        call.ArgumentList.Arguments[1].RefKindKeyword.IsKind(SyntaxKind.None).ShouldBeTrue();
+        call.ArgumentList.Arguments[1].Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>().Identifier.ValueText.ShouldBe("value");
     }
 
     /// <summary>The pre-#273 per-character decision of Utf8XmlWriter's switch, re-expressed independently.</summary>
@@ -117,7 +175,7 @@ public sealed class FastPathEscapeTableTests
         _ => null,
     };
 
-    [Fact]
+    [Test]
     public void CharacterEscape_PositionGate_MatchesTheReplacedSwitch()
     {
         // Per-code-unit decision parity for the writer's own gate in both positions (review P3):
@@ -125,15 +183,8 @@ public sealed class FastPathEscapeTableTests
         for (int u = 0; u <= 0xFFFF; u++)
         {
             char c = (char)u;
-            Assert.Equal(ReferenceDecision(c, attribute: false), Utf8XmlWriter.CharacterEscape(c, attribute: false));
-            Assert.Equal(ReferenceDecision(c, attribute: true), Utf8XmlWriter.CharacterEscape(c, attribute: true));
+            Utf8XmlWriter.CharacterEscape(c, attribute: false).ShouldBe(ReferenceDecision(c, attribute: false));
+            Utf8XmlWriter.CharacterEscape(c, attribute: true).ShouldBe(ReferenceDecision(c, attribute: true));
         }
-    }
-
-    private static int CountOccurrences(string haystack, string needle)
-    {
-        int count = 0, i = 0;
-        while ((i = haystack.IndexOf(needle, i, System.StringComparison.Ordinal)) >= 0) { count++; i += needle.Length; }
-        return count;
     }
 }

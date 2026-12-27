@@ -5,7 +5,9 @@ using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -151,38 +153,38 @@ public sealed class DataContractFastPathTests
         public void Dispose() => _stream.Dispose();
     }
 
-    [Fact]
+    [Test]
     public void WithNamespace_PreservesMetadataAndClrProperty_AndValidatesReservedNamespaces()
     {
         XmlTypeInfo info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(ModifierTargetDto))!;
         XmlPropertyInfo tagsProp = info.Properties.Single(p => string.Equals(p.Name, "Tags", StringComparison.Ordinal))
             .WithCollectionItem("Tag", "urn:orig");
-        Assert.NotNull(tagsProp.ClrProperty);
+        tagsProp.ClrProperty.ShouldNotBeNull();
 
-        Assert.Same(tagsProp, tagsProp.WithNamespace(tagsProp.NamespaceUri));
+        tagsProp.WithNamespace(tagsProp.NamespaceUri).ShouldBeSameAs(tagsProp);
 
         XmlPropertyInfo updated = tagsProp.WithNamespace("urn:rewritten");
-        Assert.Equal("urn:rewritten", updated.NamespaceUri);
-        Assert.Same(tagsProp.ClrProperty, updated.ClrProperty);
-        Assert.Equal("Tag", updated.CollectionItemName);
-        Assert.Equal("urn:orig", updated.CollectionItemNamespace);
-        Assert.Equal(tagsProp.Order, updated.Order);
-        Assert.Equal(tagsProp.IsRequired, updated.IsRequired);
+        updated.NamespaceUri.ShouldBe("urn:rewritten");
+        updated.ClrProperty.ShouldBeSameAs(tagsProp.ClrProperty);
+        updated.CollectionItemName.ShouldBe("Tag");
+        updated.CollectionItemNamespace.ShouldBe("urn:orig");
+        updated.Order.ShouldBe(tagsProp.Order);
+        updated.IsRequired.ShouldBe(tagsProp.IsRequired);
 
-        Assert.Throws<ArgumentNullException>(() => tagsProp.WithNamespace(null!));
-        Assert.Throws<ArgumentException>(() => tagsProp.WithNamespace("http://www.w3.org/2000/xmlns/"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => tagsProp.WithNamespace(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => tagsProp.WithNamespace("http://www.w3.org/2000/xmlns/"));
 
         var nilAttr = new XmlPropertyInfo("nil", typeof(string), static _ => null, null, XmlMemberKind.Attribute);
-        Assert.Throws<ArgumentException>(() => nilAttr.WithNamespace("http://www.w3.org/2001/XMLSchema-instance"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => nilAttr.WithNamespace("http://www.w3.org/2001/XMLSchema-instance"));
 
         var idAttr = new XmlPropertyInfo("Id", typeof(string), static _ => null, null, XmlMemberKind.Attribute);
-        Assert.Throws<ArgumentException>(() => idAttr.WithNamespace(XmlReferenceHandler.DataContractReferenceNamespace));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => idAttr.WithNamespace(XmlReferenceHandler.DataContractReferenceNamespace));
 
         var refAttr = new XmlPropertyInfo("ref", typeof(string), static _ => null, null, XmlMemberKind.Attribute);
-        Assert.Throws<ArgumentException>(() => refAttr.WithNamespace(XmlReferenceHandler.ReferenceNamespace));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => refAttr.WithNamespace(XmlReferenceHandler.ReferenceNamespace));
     }
 
-    [Fact]
+    [Test]
     public void WithNamespace_InTypeModifier_StaysOnReflectionFastWriteAndRead()
     {
         IXmlTypeInfoResolver modified = XmlTypeInfoResolver.WithAddedModifier(
@@ -205,27 +207,27 @@ public sealed class DataContractFastPathTests
 
         var dto = new ModifierTargetDto { Id = 7, Name = "Alice", Tags = ["x", "y"] };
 
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(dto, typeof(ModifierTargetDto), options, rootInfo: null, out var writePlan));
-        Assert.NotNull(writePlan);
-        Assert.True(writePlan!.CanPrecompute);
+        ReflectionFastWrite.TryGetEligiblePlan(dto, typeof(ModifierTargetDto), options, rootInfo: null, out var writePlan).ShouldBeTrue();
+        writePlan.ShouldNotBeNull();
+        (writePlan!.CanPrecompute).ShouldBeTrue();
 
         for (int i = 0; i < 4; i++)
         {
             var abw = new ArrayBufferWriter<byte>();
             XmlSerializer.Serialize(abw, dto, options);
             string xml = Encoding.UTF8.GetString(abw.WrittenSpan);
-            Assert.Contains("<PartRoot xmlns=\"urn:soap:body\">", xml, StringComparison.Ordinal);
-            Assert.Contains("<string>x</string>", xml, StringComparison.Ordinal);
+            xml.ShouldContain("<PartRoot xmlns=\"urn:soap:body\">",Shouldly.Case.Sensitive);
+            xml.ShouldContain("<string>x</string>",Shouldly.Case.Sensitive);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(abw.WrittenSpan, typeof(ModifierTargetDto), options, rootInfo: null, out object? parsedObj));
-            var parsed = Assert.IsType<ModifierTargetDto>(parsedObj);
-            Assert.Equal(7, parsed.Id);
-            Assert.Equal("Alice", parsed.Name);
-            Assert.Equal(["x", "y"], parsed.Tags);
+            ReflectionFastRead.TryDeserializeSpan(abw.WrittenSpan, typeof(ModifierTargetDto), options, rootInfo: null, out object? parsedObj).ShouldBeTrue();
+            var parsed = parsedObj.ShouldBeOfType<ModifierTargetDto>();
+            parsed.Id.ShouldBe(7);
+            parsed.Name.ShouldBe("Alice");
+            parsed.Tags.ShouldBe(["x", "y"]);
         }
     }
 
-    [Fact]
+    [Test]
     public void DataContractResolver_NestedAndCollectionDto_UsesFastWriteAndFastReadAcrossColdAndCompiledCalls()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -244,9 +246,9 @@ public sealed class DataContractFastPathTests
             Scores = [1, 2, 3]
         };
 
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(order, typeof(DcFastOrder), options, rootInfo: null, out var writePlan));
-        Assert.NotNull(writePlan);
-        Assert.True(writePlan!.CanPrecompute);
+        ReflectionFastWrite.TryGetEligiblePlan(order, typeof(DcFastOrder), options, rootInfo: null, out var writePlan).ShouldBeTrue();
+        writePlan.ShouldNotBeNull();
+        (writePlan!.CanPrecompute).ShouldBeTrue();
 
         // Reference oracle via general CoreXmlWriter path (WriteIndented = false, forced via CoreXmlWriter).
         byte[] oracleBytes;
@@ -263,29 +265,29 @@ public sealed class DataContractFastPathTests
         for (int iter = 0; iter < 5; iter++)
         {
             byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(order, options);
-            Assert.Equal(oracleBytes, utf8);
+            utf8.ShouldBe(oracleBytes);
 
             var abw = new ArrayBufferWriter<byte>();
             XmlSerializer.Serialize(abw, order, options);
-            Assert.Equal(oracleBytes, abw.WrittenSpan.ToArray());
+            abw.WrittenSpan.ToArray().ShouldBe(oracleBytes);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out object? parsedObj));
-            var parsed = Assert.IsType<DcFastOrder>(parsedObj);
-            Assert.Equal("Contoso & Co", parsed.Customer);
-            Assert.Null(parsed.Notes);
-            Assert.NotNull(parsed.Primary);
-            Assert.Equal(1, parsed.Primary!.Id);
-            Assert.Equal(19.95m, parsed.Primary.Price);
-            Assert.NotNull(parsed.Items);
-            Assert.Equal(2, parsed.Items!.Count);
-            Assert.Equal("Widget B", parsed.Items[1].Name);
-            Assert.Equal(99.00m, parsed.Items[1].Price);
-            Assert.NotNull(parsed.Scores);
-            Assert.Equal([1, 2, 3], parsed.Scores!);
+            ReflectionFastRead.TryDeserializeSpan(utf8.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out object? parsedObj).ShouldBeTrue();
+            var parsed = parsedObj.ShouldBeOfType<DcFastOrder>();
+            parsed.Customer.ShouldBe("Contoso & Co");
+            parsed.Notes.ShouldBeNull();
+            parsed.Primary.ShouldNotBeNull();
+            parsed.Primary!.Id.ShouldBe(1);
+            parsed.Primary.Price.ShouldBe(19.95m);
+            parsed.Items.ShouldNotBeNull();
+            parsed.Items!.Count.ShouldBe(2);
+            parsed.Items[1].Name.ShouldBe("Widget B");
+            parsed.Items[1].Price.ShouldBe(99.00m);
+            parsed.Scores.ShouldNotBeNull();
+            (parsed.Scores!).ShouldBe([1, 2, 3]);
         }
     }
 
-    [Fact]
+    [Test]
     public void DataContractFastRead_PrefixedWcfWireXml_MatchesAndHandlesShadowingNilAndUnboundPrefix()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -328,33 +330,33 @@ public sealed class DataContractFastPathTests
         // Run 4 times to cover both interpreted and compiled DynamicMethod readers.
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out object? parsedObj));
-            var order = Assert.IsType<DcFastOrder>(parsedObj);
-            Assert.Equal("Fabrikam", order.Customer);
-            Assert.Null(order.Notes);
-            Assert.Equal(5, order.Primary!.Id);
-            Assert.Equal("Lead", order.Primary.Name);
-            Assert.Equal(4.25m, order.Primary.Price);
-            Assert.Equal(2, order.Items!.Count);
-            Assert.Equal("Two", order.Items[1].Name);
-            Assert.NotNull(order.Scores);
-            Assert.Equal([7, 9], order.Scores!);
+            ReflectionFastRead.TryDeserializeSpan(utf8.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out object? parsedObj).ShouldBeTrue();
+            var order = parsedObj.ShouldBeOfType<DcFastOrder>();
+            order.Customer.ShouldBe("Fabrikam");
+            order.Notes.ShouldBeNull();
+            order.Primary!.Id.ShouldBe(5);
+            order.Primary.Name.ShouldBe("Lead");
+            order.Primary.Price.ShouldBe(4.25m);
+            order.Items!.Count.ShouldBe(2);
+            order.Items[1].Name.ShouldBe("Two");
+            order.Scores.ShouldNotBeNull();
+            (order.Scores!).ShouldBe([7, 9]);
         }
 
         // Unbound prefix must decline fast path and throw via general reader.
         byte[] unboundPrefix = Encoding.UTF8.GetBytes(
             "<d4p1:DcFastOrder xmlns:d4p1=\"urn:dc:fast\"><bogus:Customer>Fail</bogus:Customer></d4p1:DcFastOrder>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(unboundPrefix.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastOrder>(unboundPrefix.AsSpan(), options));
+        ReflectionFastRead.TryDeserializeSpan(unboundPrefix.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastOrder>(unboundPrefix.AsSpan(), options));
 
         // Missing IsRequired member must decline fast path and throw via general reader.
         byte[] missingRequired = Encoding.UTF8.GetBytes(
             "<d4p1:DcFastOrder xmlns:d4p1=\"urn:dc:fast\"><d4p1:Notes>no customer</d4p1:Notes></d4p1:DcFastOrder>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(missingRequired.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastOrder>(missingRequired.AsSpan(), options));
+        ReflectionFastRead.TryDeserializeSpan(missingRequired.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastOrder>(missingRequired.AsSpan(), options));
     }
 
-    [Fact]
+    [Test]
     public void DataContractFastPath_DateTimeOffsetAndIsReferenceAndEmitDefaultFalse_FallBackCorrectly()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -366,70 +368,70 @@ public sealed class DataContractFastPathTests
             Label = "utc-5",
             Timestamp = new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.FromHours(-5))
         };
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(dtoOffset, typeof(DcDtoWithOffset), options, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(dtoOffset, typeof(DcDtoWithOffset), options, rootInfo: null, out _).ShouldBeTrue();
         for (int i = 0; i < 4; i++)
         {
             byte[] offsetBytes = XmlSerializer.SerializeToUtf8Bytes(dtoOffset, options);
             string offsetXml = Encoding.UTF8.GetString(offsetBytes);
-            Assert.Contains("<DateTime", offsetXml, StringComparison.Ordinal);
-            Assert.Contains("<OffsetMinutes", offsetXml, StringComparison.Ordinal);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(offsetBytes.AsSpan(), typeof(DcDtoWithOffset), options, rootInfo: null, out object? fastOffsetObj));
-            var fastOffset = Assert.IsType<DcDtoWithOffset>(fastOffsetObj);
-            Assert.Equal(dtoOffset.Label, fastOffset.Label);
-            Assert.Equal(dtoOffset.Timestamp, fastOffset.Timestamp);
+            offsetXml.ShouldContain("<DateTime",Shouldly.Case.Sensitive);
+            offsetXml.ShouldContain("<OffsetMinutes",Shouldly.Case.Sensitive);
+            ReflectionFastRead.TryDeserializeSpan(offsetBytes.AsSpan(), typeof(DcDtoWithOffset), options, rootInfo: null, out object? fastOffsetObj).ShouldBeTrue();
+            var fastOffset = fastOffsetObj.ShouldBeOfType<DcDtoWithOffset>();
+            fastOffset.Label.ShouldBe(dtoOffset.Label);
+            fastOffset.Timestamp.ShouldBe(dtoOffset.Timestamp);
             DcDtoWithOffset roundOffset = XmlSerializer.Deserialize<DcDtoWithOffset>(offsetBytes.AsSpan(), options)!;
-            Assert.Equal(dtoOffset.Timestamp, roundOffset.Timestamp);
+            roundOffset.Timestamp.ShouldBe(dtoOffset.Timestamp);
         }
 
         // 2. List<DateTimeOffset> must also engage ReflectionFastWrite & ReflectionFastRead with DataContract <DateTime> + <OffsetMinutes>.
         var dtoOffsetList = new DcDtoWithOffsetList { Stamps = [dtoOffset.Timestamp] };
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(dtoOffsetList, typeof(DcDtoWithOffsetList), options, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(dtoOffsetList, typeof(DcDtoWithOffsetList), options, rootInfo: null, out _).ShouldBeTrue();
         for (int i = 0; i < 4; i++)
         {
             byte[] listOffsetBytes = XmlSerializer.SerializeToUtf8Bytes(dtoOffsetList, options);
-            Assert.Contains("<OffsetMinutes", Encoding.UTF8.GetString(listOffsetBytes), StringComparison.Ordinal);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(listOffsetBytes.AsSpan(), typeof(DcDtoWithOffsetList), options, rootInfo: null, out object? fastListObj));
-            var fastList = Assert.IsType<DcDtoWithOffsetList>(fastListObj);
-            Assert.Single(fastList.Stamps!);
-            Assert.Equal(dtoOffset.Timestamp, fastList.Stamps![0]);
+            Encoding.UTF8.GetString(listOffsetBytes).ShouldContain("<OffsetMinutes",Shouldly.Case.Sensitive);
+            ReflectionFastRead.TryDeserializeSpan(listOffsetBytes.AsSpan(), typeof(DcDtoWithOffsetList), options, rootInfo: null, out object? fastListObj).ShouldBeTrue();
+            var fastList = fastListObj.ShouldBeOfType<DcDtoWithOffsetList>();
+            (fastList.Stamps!).ShouldHaveSingleItem();
+            fastList.Stamps![0].ShouldBe(dtoOffset.Timestamp);
             DcDtoWithOffsetList roundListOffset = XmlSerializer.Deserialize<DcDtoWithOffsetList>(listOffsetBytes.AsSpan(), options)!;
-            Assert.Single(roundListOffset.Stamps!);
-            Assert.Equal(dtoOffset.Timestamp, roundListOffset.Stamps![0]);
+            (roundListOffset.Stamps!).ShouldHaveSingleItem();
+            roundListOffset.Stamps![0].ShouldBe(dtoOffset.Timestamp);
         }
 
         // 3. [DataContract(IsReference = true)] nested child must emit z:Id / z:Ref and round-trip identity.
         var shared = new DcRefNode { Label = "shared" };
         var holder = new DcRefHolder { First = shared, Second = shared };
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(holder, typeof(DcRefHolder), options, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(holder, typeof(DcRefHolder), options, rootInfo: null, out _).ShouldBeFalse();
         byte[] refBytes = XmlSerializer.SerializeToUtf8Bytes(holder, options);
         string refXml = Encoding.UTF8.GetString(refBytes);
-        Assert.Contains(":Id=", refXml, StringComparison.Ordinal);
-        Assert.Contains(":Ref=", refXml, StringComparison.Ordinal);
+        refXml.ShouldContain(":Id=",Shouldly.Case.Sensitive);
+        refXml.ShouldContain(":Ref=",Shouldly.Case.Sensitive);
         DcRefHolder roundHolder = XmlSerializer.Deserialize<DcRefHolder>(refBytes.AsSpan(), options)!;
-        Assert.Same(roundHolder.First, roundHolder.Second);
+        roundHolder.Second.ShouldBeSameAs(roundHolder.First);
 
         // 4. [DataMember(EmitDefaultValue = false)] omits default 0 on write via ReflectionFastWrite.
         var emitFalse = new DcEmitDefaultFalse { Count = 0, Title = "ok" };
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(emitFalse, typeof(DcEmitDefaultFalse), options, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(emitFalse, typeof(DcEmitDefaultFalse), options, rootInfo: null, out _).ShouldBeTrue();
         for (int i = 0; i < 4; i++)
         {
             string emitXml = XmlSerializer.Serialize(emitFalse, options);
-            Assert.DoesNotContain("<Count>", emitXml, StringComparison.Ordinal);
-            Assert.Contains("<Title>ok</Title>", emitXml, StringComparison.Ordinal);
+            emitXml.ShouldNotContain("<Count>",Shouldly.Case.Sensitive);
+            emitXml.ShouldContain("<Title>ok</Title>",Shouldly.Case.Sensitive);
         }
 
         // 5. Incoming XML with z:Id / z:Ref or xsi:type on a non-IsReference / non-polymorphic type
         //    must decline ReflectionFastRead so the general reader validates them.
         byte[] withXsiType = Encoding.UTF8.GetBytes(
             "<DcFastItem xmlns=\"urn:dc:fast\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"DcFastItem\"><Id>1</Id><Name>n</Name><Price>2</Price></DcFastItem>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(withXsiType.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _));
+        ReflectionFastRead.TryDeserializeSpan(withXsiType.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _).ShouldBeFalse();
 
         byte[] withZId = Encoding.UTF8.GetBytes(
             "<DcFastItem xmlns=\"urn:dc:fast\" xmlns:z=\"http://schemas.microsoft.com/2003/10/Serialization/\" z:Id=\"1\"><Id>1</Id><Name>n</Name><Price>2</Price></DcFastItem>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(withZId.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _));
+        ReflectionFastRead.TryDeserializeSpan(withZId.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ExplicitNeverIgnoreCondition_DoesNotPoisonSharedTypeInfoAcrossDifferentOptions()
     {
         // Share the same DataContractXmlTypeInfoResolver instance across two XmlSerializerOptions:
@@ -451,21 +453,21 @@ public sealed class DataContractFastPathTests
 
         var item = new DcFastItem { Id = 1, Name = null, Price = 2m };
 
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(item, typeof(DcFastItem), neverOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(item, typeof(DcFastItem), neverOpts, rootInfo: null, out _).ShouldBeTrue();
         string neverXml = XmlSerializer.Serialize(item, neverOpts);
-        Assert.Contains("xsi:nil=\"true\"", neverXml, StringComparison.Ordinal);
+        neverXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
         // DataMember(EmitDefaultValue = true) maps to IgnoreCondition.Never, which overrides DefaultIgnoreCondition.WhenWritingNull
         // per member inside FastWritePlan without poisoning shared XmlTypeInfo metadata across different options.
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(item, typeof(DcFastItem), whenNullOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(item, typeof(DcFastItem), whenNullOpts, rootInfo: null, out _).ShouldBeTrue();
         for (int i = 0; i < 4; i++)
         {
             string whenNullXml = XmlSerializer.Serialize(item, whenNullOpts);
-            Assert.Contains("xsi:nil=\"true\"", whenNullXml, StringComparison.Ordinal);
+            whenNullXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
         }
     }
 
-    [Fact]
+    [Test]
     public void BufferWriterUnboundedFastWrite_HandlesLargeCollectionBeyond256AndSmallChunks()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -487,14 +489,14 @@ public sealed class DataContractFastPathTests
         // Verify TrySerializeToBufferWriterBounded succeeds for >256 items when maxBytes == int.MaxValue,
         // and copies cleanly across small chunks.
         using var chunked = new SmallChunkBufferWriter(maxChunk: 13);
-        Assert.True(ReflectionFastWrite.TrySerializeToBufferWriterBounded(
-            order, typeof(DcFastOrder), options, rootInfo: null, chunked, int.MaxValue));
-        Assert.Equal(expected, chunked.ToArray());
-        Assert.True(chunked.Calls > 100);
+        ReflectionFastWrite.TrySerializeToBufferWriterBounded(
+            order, typeof(DcFastOrder), options, rootInfo: null, chunked, int.MaxValue).ShouldBeTrue();
+        chunked.ToArray().ShouldBe(expected);
+        (chunked.Calls > 100).ShouldBeTrue();
 
         DcFastOrder parsed = XmlSerializer.Deserialize<DcFastOrder>(expected.AsSpan(), options)!;
-        Assert.Equal(300, parsed.Items!.Count);
-        Assert.Equal("Item-299", parsed.Items[299].Name);
+        parsed.Items!.Count.ShouldBe(300);
+        parsed.Items[299].Name.ShouldBe("Item-299");
     }
 
     [DataContract(Name = "DcStructWithFields", Namespace = "urn:dc:fast")]
@@ -580,7 +582,7 @@ public sealed class DataContractFastPathTests
         }
     }
 
-    [Fact]
+    [Test]
     public void DataContractResolver_ReadonlyAndMutablePrivateFields_RoundTrip()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -589,11 +591,11 @@ public sealed class DataContractFastPathTests
         var original = new DcReadonlyField("RO-42", 99);
         byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(original, options);
         DcReadonlyField roundTripped = XmlSerializer.Deserialize<DcReadonlyField>(bytes.AsSpan(), options)!;
-        Assert.Equal("RO-42", roundTripped.Code);
-        Assert.Equal(99, roundTripped.Count);
+        roundTripped.Code.ShouldBe("RO-42");
+        roundTripped.Count.ShouldBe(99);
     }
 
-    [Fact]
+    [Test]
     public void DataContractResolver_StructWithMutableFields_RoundTripsWithoutDataLoss()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -602,11 +604,11 @@ public sealed class DataContractFastPathTests
         var original = new DcStructWithFields { X = 42, Label = "box-check" };
         byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(original, options);
         DcStructWithFields roundTripped = XmlSerializer.Deserialize<DcStructWithFields>(bytes.AsSpan(), options);
-        Assert.Equal(42, roundTripped.X);
-        Assert.Equal("box-check", roundTripped.Label);
+        roundTripped.X.ShouldBe(42);
+        roundTripped.Label.ShouldBe("box-check");
     }
 
-    [Fact]
+    [Test]
     public async Task StreamingCollectionAsync_RespectsRequiredAndExplicitNeverUnderWhenWritingNullAndIgnoreNullValues()
     {
         var items = new List<StreamingRequiredItem>
@@ -624,13 +626,13 @@ public sealed class DataContractFastPathTests
             await XmlSerializer.SerializeAsync(ms, items, opts);
             string asyncXml = Encoding.UTF8.GetString(ms.ToArray());
 
-            Assert.Equal(syncXml, asyncXml);
-            Assert.Contains("<Name xsi:nil=\"true\"", asyncXml, StringComparison.Ordinal);
-            Assert.Contains("<Note xsi:nil=\"true\"", asyncXml, StringComparison.Ordinal);
+            asyncXml.ShouldBe(syncXml);
+            asyncXml.ShouldContain("<Name xsi:nil=\"true\"",Shouldly.Case.Sensitive);
+            asyncXml.ShouldContain("<Note xsi:nil=\"true\"",Shouldly.Case.Sensitive);
         }
     }
 
-    [Fact]
+    [Test]
     public void PrefixedFastRead_HandlesSamePrefixShadowingWhitespaceNormalizedNsDeclAndMalformedQNames()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -649,23 +651,23 @@ public sealed class DataContractFastPathTests
         byte[] shadowedBytes = Encoding.UTF8.GetBytes(shadowedXml);
         for (int i = 0; i < 3; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(shadowedBytes.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out object? obj));
-            var parsed = Assert.IsType<DcFastOrder>(obj);
-            Assert.Equal("Before", parsed.Customer);
-            Assert.Equal("After", parsed.Notes);
+            ReflectionFastRead.TryDeserializeSpan(shadowedBytes.AsSpan(), typeof(DcFastOrder), options, rootInfo: null, out object? obj).ShouldBeTrue();
+            var parsed = obj.ShouldBeOfType<DcFastOrder>();
+            parsed.Customer.ShouldBe("Before");
+            parsed.Notes.ShouldBe("After");
         }
 
         // Literal tab in xmlns:p declaration must decline fast reader and normalize via general reader.
         byte[] tabNsXml = Encoding.UTF8.GetBytes(
             "<p:DcFastItem xmlns:p=\"urn:dc:\tfast\"><p:Id>1</p:Id></p:DcFastItem>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(tabNsXml.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _));
+        ReflectionFastRead.TryDeserializeSpan(tabNsXml.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _).ShouldBeFalse();
 
         // Pre-bound xml: prefix declines fast reader and is skipped as an unmapped element by the general reader.
         byte[] xmlPrefixBytes = Encoding.UTF8.GetBytes(
             "<p:DcFastItem xmlns:p=\"urn:dc:fast\"><xml:Id>1</xml:Id></p:DcFastItem>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(xmlPrefixBytes.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _));
+        ReflectionFastRead.TryDeserializeSpan(xmlPrefixBytes.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _).ShouldBeFalse();
         DcFastItem xmlPrefixItem = XmlSerializer.Deserialize<DcFastItem>(xmlPrefixBytes.AsSpan(), options)!;
-        Assert.Equal(0, xmlPrefixItem.Id);
+        xmlPrefixItem.Id.ShouldBe(0);
 
         // Malformed QNames must decline fast reader and throw via general reader.
         string[] malformed =
@@ -678,12 +680,12 @@ public sealed class DataContractFastPathTests
         foreach (string bad in malformed)
         {
             byte[] badBytes = Encoding.UTF8.GetBytes(bad);
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badBytes.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastItem>(badBytes.AsSpan(), options));
+            ReflectionFastRead.TryDeserializeSpan(badBytes.AsSpan(), typeof(DcFastItem), options, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastItem>(badBytes.AsSpan(), options));
         }
     }
 
-    [Fact]
+    [Test]
     public void DataContractResolver_NullableOffsetPrivatePropertyPolymorphismAndThrowingAccessors_BehaveCorrectly()
     {
         XmlSerializerOptions options = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -694,45 +696,45 @@ public sealed class DataContractFastPathTests
         {
             OptionalStamp = new DateTimeOffset(2026, 7, 1, 8, 0, 0, TimeSpan.FromHours(2))
         };
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(nullableOffset, typeof(DcNullableOffsetDto), options, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(nullableOffset, typeof(DcNullableOffsetDto), options, rootInfo: null, out _).ShouldBeTrue();
         for (int i = 0; i < 4; i++)
         {
             byte[] nullableBytes = XmlSerializer.SerializeToUtf8Bytes(nullableOffset, options);
-            Assert.Contains("<OffsetMinutes", Encoding.UTF8.GetString(nullableBytes), StringComparison.Ordinal);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(nullableBytes.AsSpan(), typeof(DcNullableOffsetDto), options, rootInfo: null, out object? fastNullableObj));
-            Assert.Equal(nullableOffset.OptionalStamp, Assert.IsType<DcNullableOffsetDto>(fastNullableObj).OptionalStamp);
+            Encoding.UTF8.GetString(nullableBytes).ShouldContain("<OffsetMinutes",Shouldly.Case.Sensitive);
+            ReflectionFastRead.TryDeserializeSpan(nullableBytes.AsSpan(), typeof(DcNullableOffsetDto), options, rootInfo: null, out object? fastNullableObj).ShouldBeTrue();
+            fastNullableObj.ShouldBeOfType<DcNullableOffsetDto>().OptionalStamp.ShouldBe(nullableOffset.OptionalStamp);
             DcNullableOffsetDto roundNullable = XmlSerializer.Deserialize<DcNullableOffsetDto>(nullableBytes.AsSpan(), options)!;
-            Assert.Equal(nullableOffset.OptionalStamp, roundNullable.OptionalStamp);
+            roundNullable.OptionalStamp.ShouldBe(nullableOffset.OptionalStamp);
         }
 
         // Private [DataMember] auto-property
         var priv = new DcPrivatePropDto("top-secret");
         byte[] privBytes = XmlSerializer.SerializeToUtf8Bytes(priv, options);
         DcPrivatePropDto roundPriv = XmlSerializer.Deserialize<DcPrivatePropDto>(privBytes.AsSpan(), options)!;
-        Assert.Equal("top-secret", roundPriv.ReadSecret());
+        roundPriv.ReadSecret().ShouldBe("top-secret");
 
         // Polymorphic [KnownType]
         DcPolyBase poly = new DcPolyDerived { Id = 7, Extra = "derived-val" };
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(poly, typeof(DcPolyBase), options, rootInfo: null, out _));
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(poly, typeof(DcPolyBase), options, rootInfo: null, out byte[]? fastPolyBytes));
+        ReflectionFastWrite.TryGetEligiblePlan(poly, typeof(DcPolyBase), options, rootInfo: null, out _).ShouldBeTrue();
+        ReflectionFastWrite.TrySerializeToBytes(poly, typeof(DcPolyBase), options, rootInfo: null, out byte[]? fastPolyBytes).ShouldBeTrue();
         byte[] polyBytes = XmlSerializer.SerializeToUtf8Bytes(poly, options);
-        Assert.Equal(polyBytes, fastPolyBytes);
-        Assert.Contains(":type=", Encoding.UTF8.GetString(polyBytes), StringComparison.Ordinal);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(polyBytes.AsSpan(), typeof(DcPolyBase), options, rootInfo: null, out object? fastPolyObj));
-        var fastRoundPoly = Assert.IsType<DcPolyDerived>(fastPolyObj);
-        Assert.Equal(7, fastRoundPoly.Id);
-        Assert.Equal("derived-val", fastRoundPoly.Extra);
-        var roundPoly = Assert.IsType<DcPolyDerived>(XmlSerializer.Deserialize<DcPolyBase>(polyBytes.AsSpan(), options));
-        Assert.Equal(7, roundPoly.Id);
-        Assert.Equal("derived-val", roundPoly.Extra);
+        fastPolyBytes.ShouldBe(polyBytes);
+        Encoding.UTF8.GetString(polyBytes).ShouldContain(":type=",Shouldly.Case.Sensitive);
+        ReflectionFastRead.TryDeserializeSpan(polyBytes.AsSpan(), typeof(DcPolyBase), options, rootInfo: null, out object? fastPolyObj).ShouldBeTrue();
+        var fastRoundPoly = fastPolyObj.ShouldBeOfType<DcPolyDerived>();
+        fastRoundPoly.Id.ShouldBe(7);
+        fastRoundPoly.Extra.ShouldBe("derived-val");
+        var roundPoly = XmlSerializer.Deserialize<DcPolyBase>(polyBytes.AsSpan(), options).ShouldBeOfType<DcPolyDerived>();
+        roundPoly.Id.ShouldBe(7);
+        roundPoly.Extra.ShouldBe("derived-val");
 
         // TargetInvocationException parity for throwing DataContract constructor / getter / setter
         XmlTypeInfo throwingInfo = options.TypeInfoResolver!.GetTypeInfo(typeof(DcThrowingDto))!;
         try
         {
             DcThrowingDto.ThrowInCtor = true;
-            var ctorEx = Assert.Throws<System.Reflection.TargetInvocationException>(() => throwingInfo.CreateObject!());
-            Assert.IsType<InvalidOperationException>(ctorEx.InnerException);
+            var ctorEx = ShouldlyTestExtensions.ShouldThrowExact<System.Reflection.TargetInvocationException>(() => throwingInfo.CreateObject!());
+            ctorEx.InnerException.ShouldBeOfType<InvalidOperationException>();
         }
         finally
         {
@@ -740,9 +742,9 @@ public sealed class DataContractFastPathTests
         }
 
         var throwingInstance = new DcThrowingDto { ThrowOnGet = true, ThrowOnSet = true };
-        var getEx = Assert.Throws<System.Reflection.TargetInvocationException>(() => throwingInfo.Properties[0].Get(throwingInstance));
-        Assert.IsType<InvalidOperationException>(getEx.InnerException);
-        var setEx = Assert.Throws<System.Reflection.TargetInvocationException>(() => throwingInfo.Properties[0].Set!(throwingInstance, "x"));
-        Assert.IsType<InvalidOperationException>(setEx.InnerException);
+        var getEx = ShouldlyTestExtensions.ShouldThrowExact<System.Reflection.TargetInvocationException>(() => throwingInfo.Properties[0].Get(throwingInstance));
+        getEx.InnerException.ShouldBeOfType<InvalidOperationException>();
+        var setEx = ShouldlyTestExtensions.ShouldThrowExact<System.Reflection.TargetInvocationException>(() => throwingInfo.Properties[0].Set!(throwingInstance, "x"));
+        setEx.InnerException.ShouldBeOfType<InvalidOperationException>();
     }
 }

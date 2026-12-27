@@ -9,7 +9,9 @@ using System.Xml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -234,11 +236,9 @@ public sealed class FastPathModernScalarsAndQNameTests
             UnwrappedBigInts = [new BigInteger(7), new BigInteger(-8)],
         };
     }
-
-    [Theory]
-    [InlineData(XmlIgnoreCondition.Never)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault)]
+    [TestCase(XmlIgnoreCondition.Never)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault)]
     public void ModernBclScalars_FastWriteAndFastRead_MatchGeneralOracle_AcrossAllEngines(XmlIgnoreCondition ignoreCondition)
     {
         XmlSerializerOptions fastOptions = CreateFastOptions(ignoreCondition);
@@ -251,127 +251,127 @@ public sealed class FastPathModernScalarsAndQNameTests
         // 4 iterations: hits 1-2 test Interpreted, hits 3-4 test Compiled DynamicMethod!
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(sample, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out byte[]? utf8));
-            Assert.NotNull(utf8);
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(utf8));
+            ReflectionFastWrite.TrySerializeToBytes(sample, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out byte[]? utf8).ShouldBeTrue();
+            utf8.ShouldNotBeNull();
+            Encoding.UTF8.GetString(utf8).ShouldBe(expectedXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out object? parsedObj));
-            var parsed = Assert.IsType<ModernScalarsEnvelope>(parsedObj);
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out object? parsedObj).ShouldBeTrue();
+            var parsed = parsedObj.ShouldBeOfType<ModernScalarsEnvelope>();
             AssertModernEnvelopeEqual(sample, parsed, ignoreCondition);
 
             // AOT interpreted-deferred fast read path
-            Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out object? deferredObj));
-            var deferred = Assert.IsType<ModernScalarsEnvelope>(deferredObj);
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out object? deferredObj).ShouldBeTrue();
+            var deferred = deferredObj.ShouldBeOfType<ModernScalarsEnvelope>();
             AssertModernEnvelopeEqual(sample, deferred, ignoreCondition);
 
             // CoreXmlWriter & CoreXmlReader fast paths
             using var cwStream = new MemoryStream();
             using (CoreXmlWriter cw = fastOptions.CreateCandidateWriter(cwStream))
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToCoreWriter(cw, sample, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null));
+                ReflectionFastWrite.TrySerializeToCoreWriter(cw, sample, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null).ShouldBeTrue();
                 cw.Flush();
             }
             string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-            Assert.Equal(expectedXml, cwXml);
+            cwXml.ShouldBe(expectedXml);
 
             using var cr = fastOptions.CreateReader(new StringReader(cwXml));
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out object? coreObj));
-            var coreParsed = Assert.IsType<ModernScalarsEnvelope>(coreObj);
+            ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(ModernScalarsEnvelope), fastOptions, rootInfo: null, out object? coreObj).ShouldBeTrue();
+            var coreParsed = coreObj.ShouldBeOfType<ModernScalarsEnvelope>();
             AssertModernEnvelopeEqual(sample, coreParsed, ignoreCondition);
         }
 
         if (ignoreCondition == XmlIgnoreCondition.WhenWritingDefault)
         {
-            Assert.DoesNotContain("<ElemBigIntDefault", expectedXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemRuneDefault", expectedXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemNetDefault", expectedXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemComplexDefault", expectedXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemSegDefault", expectedXml, StringComparison.Ordinal);
-            Assert.Contains("<ElemSegEmpty />", expectedXml, StringComparison.Ordinal);
-            Assert.Contains("<ElemCiInv />", expectedXml, StringComparison.Ordinal);
+            expectedXml.ShouldNotContain("<ElemBigIntDefault",Shouldly.Case.Sensitive);
+            expectedXml.ShouldNotContain("<ElemRuneDefault",Shouldly.Case.Sensitive);
+            expectedXml.ShouldNotContain("<ElemNetDefault",Shouldly.Case.Sensitive);
+            expectedXml.ShouldNotContain("<ElemComplexDefault",Shouldly.Case.Sensitive);
+            expectedXml.ShouldNotContain("<ElemSegDefault",Shouldly.Case.Sensitive);
+            expectedXml.ShouldContain("<ElemSegEmpty />",Shouldly.Case.Sensitive);
+            expectedXml.ShouldContain("<ElemCiInv />",Shouldly.Case.Sensitive);
         }
     }
 
     private static void AssertModernEnvelopeEqual(ModernScalarsEnvelope expected, ModernScalarsEnvelope actual, XmlIgnoreCondition ignoreCondition)
     {
-        Assert.Equal(expected.AttrBigInt, actual.AttrBigInt);
-        Assert.Equal(expected.AttrRune, actual.AttrRune);
-        Assert.Equal(expected.AttrIp, actual.AttrIp);
-        Assert.Equal(expected.AttrNet, actual.AttrNet);
-        Assert.Equal(expected.AttrEp, actual.AttrEp);
-        Assert.Equal(expected.AttrTz!.Id, actual.AttrTz!.Id);
-        Assert.Equal(expected.AttrCi!.Name, actual.AttrCi!.Name);
-        Assert.Equal(CultureInfo.InvariantCulture, actual.AttrCiInv);
-        Assert.Equal(expected.AttrComplex, actual.AttrComplex);
-        Assert.Equal(expected.AttrSeg.AsSpan().ToArray(), actual.AttrSeg.AsSpan().ToArray());
-        Assert.Equal(expected.NullableAttrBigInt, actual.NullableAttrBigInt);
-        Assert.Equal(expected.NullableAttrRune, actual.NullableAttrRune);
+        actual.AttrBigInt.ShouldBe(expected.AttrBigInt);
+        actual.AttrRune.ShouldBe(expected.AttrRune);
+        actual.AttrIp.ShouldBe(expected.AttrIp);
+        actual.AttrNet.ShouldBe(expected.AttrNet);
+        actual.AttrEp.ShouldBe(expected.AttrEp);
+        actual.AttrTz!.Id.ShouldBe(expected.AttrTz!.Id);
+        actual.AttrCi!.Name.ShouldBe(expected.AttrCi!.Name);
+        actual.AttrCiInv.ShouldBe(CultureInfo.InvariantCulture);
+        actual.AttrComplex.ShouldBe(expected.AttrComplex);
+        actual.AttrSeg.AsSpan().ToArray().ShouldBe(expected.AttrSeg.AsSpan().ToArray());
+        actual.NullableAttrBigInt.ShouldBe(expected.NullableAttrBigInt);
+        actual.NullableAttrRune.ShouldBe(expected.NullableAttrRune);
 
-        Assert.Equal(expected.ElemBigInt, actual.ElemBigInt);
-        Assert.Equal(expected.ElemBigIntDefault, actual.ElemBigIntDefault);
-        Assert.Equal(expected.ElemRune, actual.ElemRune);
-        Assert.Equal(expected.ElemRuneSpace, actual.ElemRuneSpace);
-        Assert.Equal(expected.ElemRuneAmp, actual.ElemRuneAmp);
-        Assert.Equal(expected.ElemRuneDefault, actual.ElemRuneDefault);
-        Assert.Equal(expected.ElemIp4, actual.ElemIp4);
-        Assert.Equal(expected.ElemIp6, actual.ElemIp6);
-        Assert.Null(actual.ElemIpNil);
-        Assert.Equal(expected.ElemNet4, actual.ElemNet4);
-        Assert.Equal(expected.ElemNet6, actual.ElemNet6);
-        Assert.Equal(expected.ElemNetDefault, actual.ElemNetDefault);
-        Assert.Equal(expected.ElemEp4, actual.ElemEp4);
-        Assert.Equal(expected.ElemEp6, actual.ElemEp6);
-        Assert.Null(actual.ElemEpNil);
-        Assert.Equal(expected.ElemTz!.Id, actual.ElemTz!.Id);
-        Assert.Null(actual.ElemTzNil);
-        Assert.Equal(expected.ElemCi!.Name, actual.ElemCi!.Name);
-        Assert.Equal(CultureInfo.InvariantCulture, actual.ElemCiInv);
-        Assert.Null(actual.ElemCiNil);
-        Assert.Equal(expected.ElemComplex, actual.ElemComplex);
-        Assert.True(double.IsPositiveInfinity(actual.ElemComplexSpecial.Real));
-        Assert.True(double.IsNaN(actual.ElemComplexSpecial.Imaginary));
-        Assert.Equal(expected.ElemComplexDefault, actual.ElemComplexDefault);
-        Assert.Equal(expected.ElemSeg.AsSpan().ToArray(), actual.ElemSeg.AsSpan().ToArray());
-        Assert.NotNull(actual.ElemSegEmpty.Array);
-        Assert.Empty(actual.ElemSegEmpty.AsSpan().ToArray());
+        actual.ElemBigInt.ShouldBe(expected.ElemBigInt);
+        actual.ElemBigIntDefault.ShouldBe(expected.ElemBigIntDefault);
+        actual.ElemRune.ShouldBe(expected.ElemRune);
+        actual.ElemRuneSpace.ShouldBe(expected.ElemRuneSpace);
+        actual.ElemRuneAmp.ShouldBe(expected.ElemRuneAmp);
+        actual.ElemRuneDefault.ShouldBe(expected.ElemRuneDefault);
+        actual.ElemIp4.ShouldBe(expected.ElemIp4);
+        actual.ElemIp6.ShouldBe(expected.ElemIp6);
+        actual.ElemIpNil.ShouldBeNull();
+        actual.ElemNet4.ShouldBe(expected.ElemNet4);
+        actual.ElemNet6.ShouldBe(expected.ElemNet6);
+        actual.ElemNetDefault.ShouldBe(expected.ElemNetDefault);
+        actual.ElemEp4.ShouldBe(expected.ElemEp4);
+        actual.ElemEp6.ShouldBe(expected.ElemEp6);
+        actual.ElemEpNil.ShouldBeNull();
+        actual.ElemTz!.Id.ShouldBe(expected.ElemTz!.Id);
+        actual.ElemTzNil.ShouldBeNull();
+        actual.ElemCi!.Name.ShouldBe(expected.ElemCi!.Name);
+        actual.ElemCiInv.ShouldBe(CultureInfo.InvariantCulture);
+        actual.ElemCiNil.ShouldBeNull();
+        actual.ElemComplex.ShouldBe(expected.ElemComplex);
+        double.IsPositiveInfinity(actual.ElemComplexSpecial.Real).ShouldBeTrue();
+        double.IsNaN(actual.ElemComplexSpecial.Imaginary).ShouldBeTrue();
+        actual.ElemComplexDefault.ShouldBe(expected.ElemComplexDefault);
+        actual.ElemSeg.AsSpan().ToArray().ShouldBe(expected.ElemSeg.AsSpan().ToArray());
+        actual.ElemSegEmpty.Array.ShouldNotBeNull();
+        actual.ElemSegEmpty.AsSpan().ToArray().ShouldBeEmpty();
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.NotNull(actual.ElemSegDefault.Array);
+            actual.ElemSegDefault.Array.ShouldNotBeNull();
         else
-            Assert.Null(actual.ElemSegDefault.Array);
+            actual.ElemSegDefault.Array.ShouldBeNull();
 
-        Assert.Equal(expected.NullableBigIntPresent, actual.NullableBigIntPresent);
-        Assert.Null(actual.NullableBigIntNil);
-        Assert.Equal(expected.NullableRunePresent, actual.NullableRunePresent);
-        Assert.Null(actual.NullableRuneNil);
-        Assert.Equal(expected.NullableNetPresent, actual.NullableNetPresent);
-        Assert.Null(actual.NullableNetNil);
-        Assert.True(double.IsNegativeInfinity(actual.NullableComplexPresent!.Value.Real));
-        Assert.True(double.IsNegative(actual.NullableComplexPresent!.Value.Imaginary));
-        Assert.Null(actual.NullableComplexNil);
-        Assert.Equal(expected.NullableSegPresent!.Value.AsSpan().ToArray(), actual.NullableSegPresent!.Value.AsSpan().ToArray());
-        Assert.Null(actual.NullableSegNil);
+        actual.NullableBigIntPresent.ShouldBe(expected.NullableBigIntPresent);
+        actual.NullableBigIntNil.ShouldBeNull();
+        actual.NullableRunePresent.ShouldBe(expected.NullableRunePresent);
+        actual.NullableRuneNil.ShouldBeNull();
+        actual.NullableNetPresent.ShouldBe(expected.NullableNetPresent);
+        actual.NullableNetNil.ShouldBeNull();
+        double.IsNegativeInfinity(actual.NullableComplexPresent!.Value.Real).ShouldBeTrue();
+        double.IsNegative(actual.NullableComplexPresent!.Value.Imaginary).ShouldBeTrue();
+        actual.NullableComplexNil.ShouldBeNull();
+        actual.NullableSegPresent!.Value.AsSpan().ToArray().ShouldBe(expected.NullableSegPresent!.Value.AsSpan().ToArray());
+        actual.NullableSegNil.ShouldBeNull();
 
-        Assert.Equal(expected.BigIntArray, actual.BigIntArray);
-        Assert.Equal(expected.RuneList, actual.RuneList);
-        Assert.Equal(expected.IpArray, actual.IpArray);
-        Assert.Equal(expected.NetList, actual.NetList);
-        Assert.Equal(expected.EpArray, actual.EpArray);
-        Assert.Equal(expected.TzList!.Count, actual.TzList!.Count);
-        Assert.Equal(expected.TzList[0]!.Id, actual.TzList[0]!.Id);
-        Assert.Null(actual.TzList[1]);
-        Assert.Equal(expected.CiArray!.Length, actual.CiArray!.Length);
-        Assert.Equal(CultureInfo.InvariantCulture, actual.CiArray[0]);
-        Assert.Null(actual.CiArray[1]);
-        Assert.Equal("ja-JP", actual.CiArray[2]!.Name);
-        Assert.Equal(expected.ComplexList![0], actual.ComplexList![0]);
-        Assert.True(double.IsNaN(actual.ComplexList[1].Real) && double.IsPositiveInfinity(actual.ComplexList[1].Imaginary));
-        Assert.Equal(2, actual.SegArray!.Length);
-        Assert.Equal(expected.SegArray![0].AsSpan().ToArray(), actual.SegArray[0].AsSpan().ToArray());
-        Assert.NotNull(actual.SegArray[1].Array);
-        Assert.Empty(actual.SegArray[1].AsSpan().ToArray());
-        Assert.Equal(expected.NullableBigIntList, actual.NullableBigIntList);
-        Assert.Equal(expected.UnwrappedIps, actual.UnwrappedIps);
-        Assert.Equal(expected.UnwrappedBigInts, actual.UnwrappedBigInts);
+        actual.BigIntArray.ShouldBe(expected.BigIntArray);
+        actual.RuneList.ShouldBe(expected.RuneList);
+        actual.IpArray.ShouldBe(expected.IpArray);
+        actual.NetList.ShouldBe(expected.NetList);
+        actual.EpArray.ShouldBe(expected.EpArray);
+        actual.TzList!.Count.ShouldBe(expected.TzList!.Count);
+        actual.TzList[0]!.Id.ShouldBe(expected.TzList[0]!.Id);
+        actual.TzList[1].ShouldBeNull();
+        actual.CiArray!.Length.ShouldBe(expected.CiArray!.Length);
+        actual.CiArray[0].ShouldBe(CultureInfo.InvariantCulture);
+        actual.CiArray[1].ShouldBeNull();
+        actual.CiArray[2]!.Name.ShouldBe("ja-JP");
+        actual.ComplexList![0].ShouldBe(expected.ComplexList![0]);
+        (double.IsNaN(actual.ComplexList[1].Real) && double.IsPositiveInfinity(actual.ComplexList[1].Imaginary)).ShouldBeTrue();
+        actual.SegArray!.Length.ShouldBe(2);
+        actual.SegArray[0].AsSpan().ToArray().ShouldBe(expected.SegArray![0].AsSpan().ToArray());
+        actual.SegArray[1].Array.ShouldNotBeNull();
+        actual.SegArray[1].AsSpan().ToArray().ShouldBeEmpty();
+        actual.NullableBigIntList.ShouldBe(expected.NullableBigIntList);
+        actual.UnwrappedIps.ShouldBe(expected.UnwrappedIps);
+        actual.UnwrappedBigInts.ShouldBe(expected.UnwrappedBigInts);
     }
 
     // -------------------------------------------------------------------------
@@ -379,7 +379,7 @@ public sealed class FastPathModernScalarsAndQNameTests
     //    and Root Collections
     // -------------------------------------------------------------------------
 
-    [Fact]
+    [Test]
     public void RootModernScalars_AndReadOnlyIPAddressSingletons_EngageFastPathWithParity()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -412,21 +412,21 @@ public sealed class FastPathModernScalarsAndQNameTests
             Type declaredType = sample is IPAddress ? typeof(IPAddress) : sample!.GetType();
             string expectedXml = XmlSerializer.Serialize(sample, declaredType, oracleOptions);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(sample, declaredType, fastOptions, rootInfo: null, out byte[]? utf8));
-            Assert.NotNull(utf8);
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(utf8));
+            ReflectionFastWrite.TrySerializeToBytes(sample, declaredType, fastOptions, rootInfo: null, out byte[]? utf8).ShouldBeTrue();
+            utf8.ShouldNotBeNull();
+            Encoding.UTF8.GetString(utf8).ShouldBe(expectedXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8, declaredType, fastOptions, rootInfo: null, out object? roundTripped));
-            Assert.NotNull(roundTripped);
+            ReflectionFastRead.TryDeserializeSpan(utf8, declaredType, fastOptions, rootInfo: null, out object? roundTripped).ShouldBeTrue();
+            roundTripped.ShouldNotBeNull();
             if (sample is ArraySegment<byte> seg)
             {
-                var rtSeg = Assert.IsType<ArraySegment<byte>>(roundTripped);
-                Assert.NotNull(rtSeg.Array);
-                Assert.Equal(seg.AsSpan().ToArray(), rtSeg.AsSpan().ToArray());
+                var rtSeg = roundTripped.ShouldBeOfType<ArraySegment<byte>>();
+                rtSeg.Array.ShouldNotBeNull();
+                rtSeg.AsSpan().ToArray().ShouldBe(seg.AsSpan().ToArray());
             }
             else
             {
-                Assert.Equal(sample, roundTripped);
+                roundTripped.ShouldBe(sample);
             }
         }
 
@@ -438,29 +438,29 @@ public sealed class FastPathModernScalarsAndQNameTests
 
         var boundQ = new XmlQualifiedName("Bound", "urn:prebound");
         string expectedBoundQ = XmlSerializer.Serialize(boundQ, prefixedOracle);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(boundQ, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out byte[]? boundQBytes));
-        Assert.Equal(expectedBoundQ, Encoding.UTF8.GetString(boundQBytes!));
-        Assert.Contains(">p:Bound<", expectedBoundQ, StringComparison.Ordinal);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(boundQBytes!, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out object? rtBoundQ));
-        Assert.Equal(boundQ, rtBoundQ);
+        ReflectionFastWrite.TrySerializeToBytes(boundQ, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out byte[]? boundQBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(boundQBytes!).ShouldBe(expectedBoundQ);
+        expectedBoundQ.ShouldContain(">p:Bound<",Shouldly.Case.Sensitive);
+        ReflectionFastRead.TryDeserializeSpan(boundQBytes!, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out object? rtBoundQ).ShouldBeTrue();
+        rtBoundQ.ShouldBe(boundQ);
 
         var unboundE = new XmlExpandedName("Unbound", "urn:other");
         string expectedUnboundE = XmlSerializer.Serialize(unboundE, prefixedOracle);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(unboundE, typeof(XmlExpandedName), prefixedFast, rootInfo: null, out byte[]? unboundEBytes));
-        Assert.Equal(expectedUnboundE, Encoding.UTF8.GetString(unboundEBytes!));
-        Assert.Contains("xmlns:q1=\"urn:other\"", expectedUnboundE, StringComparison.Ordinal);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(unboundEBytes!, typeof(XmlExpandedName), prefixedFast, rootInfo: null, out object? rtUnboundE));
-        Assert.Equal(unboundE, rtUnboundE);
+        ReflectionFastWrite.TrySerializeToBytes(unboundE, typeof(XmlExpandedName), prefixedFast, rootInfo: null, out byte[]? unboundEBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(unboundEBytes!).ShouldBe(expectedUnboundE);
+        expectedUnboundE.ShouldContain("xmlns:q1=\"urn:other\"",Shouldly.Case.Sensitive);
+        ReflectionFastRead.TryDeserializeSpan(unboundEBytes!, typeof(XmlExpandedName), prefixedFast, rootInfo: null, out object? rtUnboundE).ShouldBeTrue();
+        rtUnboundE.ShouldBe(unboundE);
 
         // Null root XmlQualifiedName with prefixed namespaces
         string expectedNilQ = XmlSerializer.Serialize((XmlQualifiedName?)null, typeof(XmlQualifiedName), prefixedOracle);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(null, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out byte[]? nilQBytes));
-        Assert.Equal(expectedNilQ, Encoding.UTF8.GetString(nilQBytes!));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilQBytes!, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out object? rtNilQ));
-        Assert.Null(rtNilQ);
+        ReflectionFastWrite.TrySerializeToBytes(null, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out byte[]? nilQBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(nilQBytes!).ShouldBe(expectedNilQ);
+        ReflectionFastRead.TryDeserializeSpan(nilQBytes!, typeof(XmlQualifiedName), prefixedFast, rootInfo: null, out object? rtNilQ).ShouldBeTrue();
+        rtNilQ.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void RootModernScalarCollections_EngageFastPathWithParity()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -479,12 +479,12 @@ public sealed class FastPathModernScalarsAndQNameTests
     private static void VerifyRootCollection<T>(T value, XmlSerializerOptions fastOptions, XmlSerializerOptions oracleOptions)
     {
         string expectedXml = XmlSerializer.Serialize(value, oracleOptions);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), fastOptions, rootInfo: null, out byte[]? utf8));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(utf8!));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(T), fastOptions, rootInfo: null, out object? parsed));
-        Assert.NotNull(parsed);
+        ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), fastOptions, rootInfo: null, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expectedXml);
+        ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(T), fastOptions, rootInfo: null, out object? parsed).ShouldBeTrue();
+        parsed.ShouldNotBeNull();
         // Re-serialize parsed via oracle to verify value equality cleanly across all element types.
-        Assert.Equal(expectedXml, XmlSerializer.Serialize(parsed, typeof(T), oracleOptions));
+        XmlSerializer.Serialize(parsed, typeof(T), oracleOptions).ShouldBe(expectedXml);
     }
 
     // -------------------------------------------------------------------------
@@ -525,7 +525,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public XmlExpandedName? Target { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void XmlText_ModernScalarsAndQNames_EngageFastPathWithParity()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -538,25 +538,25 @@ public sealed class FastPathModernScalarsAndQNameTests
             string expected = XmlSerializer.Serialize(doc, oracleOptions);
             for (int iter = 0; iter < 4; iter++)
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToBytes(doc, typeof(RuneTextDoc), fastOptions, rootInfo: null, out byte[]? utf8));
-                Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
-                Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(RuneTextDoc), fastOptions, rootInfo: null, out object? rtObj));
-                Assert.Equal(r, Assert.IsType<RuneTextDoc>(rtObj).Value);
+                ReflectionFastWrite.TrySerializeToBytes(doc, typeof(RuneTextDoc), fastOptions, rootInfo: null, out byte[]? utf8).ShouldBeTrue();
+                Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
+                ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(RuneTextDoc), fastOptions, rootInfo: null, out object? rtObj).ShouldBeTrue();
+                rtObj.ShouldBeOfType<RuneTextDoc>().Value.ShouldBe(r);
             }
         }
 
         // CultureInfo.InvariantCulture [XmlText] round-trips empty text
         var ciDoc = new CultureTextDoc { Value = CultureInfo.InvariantCulture };
         string expectedCi = XmlSerializer.Serialize(ciDoc, oracleOptions);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(ciDoc, typeof(CultureTextDoc), fastOptions, rootInfo: null, out byte[]? ciUtf8));
-        Assert.Equal(expectedCi, Encoding.UTF8.GetString(ciUtf8!));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(ciUtf8!, typeof(CultureTextDoc), fastOptions, rootInfo: null, out object? rtCi));
-        Assert.Equal(CultureInfo.InvariantCulture, Assert.IsType<CultureTextDoc>(rtCi).Value);
+        ReflectionFastWrite.TrySerializeToBytes(ciDoc, typeof(CultureTextDoc), fastOptions, rootInfo: null, out byte[]? ciUtf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(ciUtf8!).ShouldBe(expectedCi);
+        ReflectionFastRead.TryDeserializeSpan(ciUtf8!, typeof(CultureTextDoc), fastOptions, rootInfo: null, out object? rtCi).ShouldBeTrue();
+        rtCi.ShouldBeOfType<CultureTextDoc>().Value.ShouldBe(CultureInfo.InvariantCulture);
 
         // Nullable ArraySegment<byte> empty [XmlText] MUST throw XmlProcessingException just like oracle!
         var emptyNullableSeg = new NullableSegmentTextDoc { Data = new ArraySegment<byte>([]) };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(emptyNullableSeg, oracleOptions));
-        Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(emptyNullableSeg, typeof(NullableSegmentTextDoc), fastOptions, rootInfo: null, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(emptyNullableSeg, oracleOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(emptyNullableSeg, typeof(NullableSegmentTextDoc), fastOptions, rootInfo: null, out _));
 
         // QName attribute + QName [XmlText] sharing unbound namespace + different unbound namespace + default namespace!
         var qDoc = new QNameTextDoc
@@ -568,13 +568,13 @@ public sealed class FastPathModernScalarsAndQNameTests
         string expectedQDoc = XmlSerializer.Serialize(qDoc, oracleOptions);
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(qDoc, typeof(QNameTextDoc), fastOptions, rootInfo: null, out byte[]? qUtf8));
-            Assert.Equal(expectedQDoc, Encoding.UTF8.GetString(qUtf8!));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(qUtf8!, typeof(QNameTextDoc), fastOptions, rootInfo: null, out object? rtQObj));
-            var rtQ = Assert.IsType<QNameTextDoc>(rtQObj);
-            Assert.Equal(qDoc.Tag, rtQ.Tag);
-            Assert.Equal(qDoc.Label, rtQ.Label);
-            Assert.Equal(qDoc.Target, rtQ.Target);
+            ReflectionFastWrite.TrySerializeToBytes(qDoc, typeof(QNameTextDoc), fastOptions, rootInfo: null, out byte[]? qUtf8).ShouldBeTrue();
+            Encoding.UTF8.GetString(qUtf8!).ShouldBe(expectedQDoc);
+            ReflectionFastRead.TryDeserializeSpan(qUtf8!, typeof(QNameTextDoc), fastOptions, rootInfo: null, out object? rtQObj).ShouldBeTrue();
+            var rtQ = rtQObj.ShouldBeOfType<QNameTextDoc>();
+            rtQ.Tag.ShouldBe(qDoc.Tag);
+            rtQ.Label.ShouldBe(qDoc.Label);
+            rtQ.Target.ShouldBe(qDoc.Target);
         }
 
         // Distinct unbound namespace on [XmlText] -> gets q2!
@@ -585,14 +585,14 @@ public sealed class FastPathModernScalarsAndQNameTests
             Target = new XmlExpandedName("BodyName", "urn:text-only"),
         };
         string expectedQDoc2 = XmlSerializer.Serialize(qDoc2, oracleOptions);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(qDoc2, typeof(QNameTextDoc), fastOptions, rootInfo: null, out byte[]? q2Utf8));
-        Assert.Equal(expectedQDoc2, Encoding.UTF8.GetString(q2Utf8!));
-        Assert.Contains("xmlns:q1=\"urn:attr-only\"", expectedQDoc2, StringComparison.Ordinal);
-        Assert.Contains("xmlns:q2=\"urn:text-only\"", expectedQDoc2, StringComparison.Ordinal);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(q2Utf8!, typeof(QNameTextDoc), fastOptions, rootInfo: null, out object? rtQ2Obj));
-        var rtQ2 = Assert.IsType<QNameTextDoc>(rtQ2Obj);
-        Assert.Equal(qDoc2.Tag, rtQ2.Tag);
-        Assert.Equal(qDoc2.Target, rtQ2.Target);
+        ReflectionFastWrite.TrySerializeToBytes(qDoc2, typeof(QNameTextDoc), fastOptions, rootInfo: null, out byte[]? q2Utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(q2Utf8!).ShouldBe(expectedQDoc2);
+        expectedQDoc2.ShouldContain("xmlns:q1=\"urn:attr-only\"",Shouldly.Case.Sensitive);
+        expectedQDoc2.ShouldContain("xmlns:q2=\"urn:text-only\"",Shouldly.Case.Sensitive);
+        ReflectionFastRead.TryDeserializeSpan(q2Utf8!, typeof(QNameTextDoc), fastOptions, rootInfo: null, out object? rtQ2Obj).ShouldBeTrue();
+        var rtQ2 = rtQ2Obj.ShouldBeOfType<QNameTextDoc>();
+        rtQ2.Tag.ShouldBe(qDoc2.Tag);
+        rtQ2.Target.ShouldBe(qDoc2.Target);
     }
 
     // -------------------------------------------------------------------------
@@ -610,7 +610,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public Rune AmpEntity { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void Rune_WhitespaceEntitiesAndIllegalXmlChars_MatchSpec()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -618,25 +618,25 @@ public sealed class FastPathModernScalarsAndQNameTests
 
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(xml, typeof(RuneEdgeDoc), fastOptions, rootInfo: null, out object? obj));
-            var doc = Assert.IsType<RuneEdgeDoc>(obj);
-            Assert.Equal(new Rune(' '), doc.Attr);
-            Assert.Equal(new Rune(' '), doc.Space);
-            Assert.Equal(new Rune('\r'), doc.CrEntity);
-            Assert.Equal(new Rune('\n'), doc.CrlfNorm);
-            Assert.Equal(new Rune('&'), doc.AmpEntity);
+            ReflectionFastRead.TryDeserializeSpan(xml, typeof(RuneEdgeDoc), fastOptions, rootInfo: null, out object? obj).ShouldBeTrue();
+            var doc = obj.ShouldBeOfType<RuneEdgeDoc>();
+            doc.Attr.ShouldBe(new Rune(' '));
+            doc.Space.ShouldBe(new Rune(' '));
+            doc.CrEntity.ShouldBe(new Rune('\r'));
+            doc.CrlfNorm.ShouldBe(new Rune('\n'));
+            doc.AmpEntity.ShouldBe(new Rune('&'));
         }
 
         // Self-closing <Space /> must fail on fast read (and throw FormatException via XmlSerializer)
         byte[] emptyRuneXml = "<RuneEdgeDoc a=\"x\"><Space /><CrEntity>a</CrEntity><CrlfNorm>a</CrlfNorm><AmpEntity>a</AmpEntity></RuneEdgeDoc>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(emptyRuneXml, typeof(RuneEdgeDoc), fastOptions, rootInfo: null, out _));
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<RuneEdgeDoc>(emptyRuneXml, fastOptions));
+        ReflectionFastRead.TryDeserializeSpan(emptyRuneXml, typeof(RuneEdgeDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<RuneEdgeDoc>(emptyRuneXml, fastOptions));
 
         // Illegal XML 1.0 runes throw XmlProcessingException on write when not omitted
         foreach (Rune bad in new[] { default(Rune), new Rune(0x0B), new Rune(0xFFFE) })
         {
             var badDoc = new RuneTextDoc { Value = bad };
-            Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badDoc, typeof(RuneTextDoc), fastOptions, rootInfo: null, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badDoc, typeof(RuneTextDoc), fastOptions, rootInfo: null, out _));
         }
     }
 
@@ -656,7 +656,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public ArraySegment<byte> Seg { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void ModernScalars_SecurityBounds_StrictValidation_AndCultureInvariance()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -664,88 +664,88 @@ public sealed class FastPathModernScalarsAndQNameTests
         // BigInteger DoS bounds: 16,384 zeros OK, 10,000 sig digits OK, 16,385 raw length rejected, 10,001 sig digits rejected
         string zeros16384 = new('0', 16_384);
         byte[] zerosXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Big>{zeros16384}</Big></SecurityBoundsDoc>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(zerosXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? zeroObj));
-        Assert.Equal(BigInteger.Zero, Assert.IsType<SecurityBoundsDoc>(zeroObj).Big);
+        ReflectionFastRead.TryDeserializeSpan(zerosXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? zeroObj).ShouldBeTrue();
+        zeroObj.ShouldBeOfType<SecurityBoundsDoc>().Big.ShouldBe(BigInteger.Zero);
 
         string spacesAndOne16384 = new string(' ', 16_383) + "1";
         byte[] spacesOkXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Big>{spacesAndOne16384}</Big></SecurityBoundsDoc>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(spacesOkXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? oneObj));
-        Assert.Equal(BigInteger.One, Assert.IsType<SecurityBoundsDoc>(oneObj).Big);
+        ReflectionFastRead.TryDeserializeSpan(spacesOkXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? oneObj).ShouldBeTrue();
+        oneObj.ShouldBeOfType<SecurityBoundsDoc>().Big.ShouldBe(BigInteger.One);
 
         string tooLongRaw = new string(' ', 16_384) + "1";
         byte[] tooLongXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Big>{tooLongRaw}</Big></SecurityBoundsDoc>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(tooLongXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(tooLongXml, fastOptions));
+        ReflectionFastRead.TryDeserializeSpan(tooLongXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(tooLongXml, fastOptions));
 
         string tooManyDigits = "1" + new string('0', 10_000);
         byte[] tooManyDigitsXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Big>{tooManyDigits}</Big></SecurityBoundsDoc>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(tooManyDigitsXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(tooManyDigitsXml, fastOptions));
+        ReflectionFastRead.TryDeserializeSpan(tooManyDigitsXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(tooManyDigitsXml, fastOptions));
 
         // Non-ASCII digits rejected
         byte[] arabicDigitsXml = Encoding.UTF8.GetBytes("<SecurityBoundsDoc><Big>\u0661\u0662\u0663</Big></SecurityBoundsDoc>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(arabicDigitsXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(arabicDigitsXml, fastOptions));
+        ReflectionFastRead.TryDeserializeSpan(arabicDigitsXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(arabicDigitsXml, fastOptions));
 
         // Anti-shorthand IPAddress / IPNetwork / IPEndPoint
         foreach (string badIp in new[] { "127.1", "0177.0.0.1", "01.2.3.4", "256.0.0.1" })
         {
             byte[] badXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Ip>{badIp}</Ip></SecurityBoundsDoc>");
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-            Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
+            ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
         }
 
         // IPv6 scope ID allowed
         byte[] scopeIpXml = "<SecurityBoundsDoc><Ip>fe80::1%12</Ip></SecurityBoundsDoc>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(scopeIpXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? scopeIpObj));
-        Assert.Equal(IPAddress.Parse("fe80::1%12"), Assert.IsType<SecurityBoundsDoc>(scopeIpObj).Ip);
+        ReflectionFastRead.TryDeserializeSpan(scopeIpXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? scopeIpObj).ShouldBeTrue();
+        scopeIpObj.ShouldBeOfType<SecurityBoundsDoc>().Ip.ShouldBe(IPAddress.Parse("fe80::1%12"));
 
         // Bad IPNetwork & IPEndPoint
         foreach (string badNet in new[] { "10.0.0.0/08", "10.0.0.0/33", "2001:db8::/129", "127.1/8" })
         {
             byte[] badXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Net>{badNet}</Net></SecurityBoundsDoc>");
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-            Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
+            ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
         }
         foreach (string badEp in new[] { "127.0.0.1:080", "127.1:80", "::1:80" })
         {
             byte[] badXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Ep>{badEp}</Ep></SecurityBoundsDoc>");
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-            Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
+            ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
         }
 
         // TimeZoneInfo path traversal rejected & privacy-safe error
         const string tzSecret = "../secret-zone-sentinel-xyz";
         byte[] badTzXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Tz>{tzSecret}</Tz></SecurityBoundsDoc>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badTzXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-        FormatException tzEx = Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badTzXml, fastOptions));
-        Assert.DoesNotContain(tzSecret, tzEx.Message, StringComparison.Ordinal);
+        ReflectionFastRead.TryDeserializeSpan(badTzXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        FormatException tzEx = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badTzXml, fastOptions));
+        tzEx.Message.ShouldNotContain(tzSecret,Shouldly.Case.Sensitive);
 
         // CultureInfo empty vs whitespace & ICU private-use rejection
         byte[] emptyCiXml = "<SecurityBoundsDoc><Ci /></SecurityBoundsDoc>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(emptyCiXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? emptyCiObj));
-        Assert.Equal(CultureInfo.InvariantCulture, Assert.IsType<SecurityBoundsDoc>(emptyCiObj).Ci);
+        ReflectionFastRead.TryDeserializeSpan(emptyCiXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? emptyCiObj).ShouldBeTrue();
+        emptyCiObj.ShouldBeOfType<SecurityBoundsDoc>().Ci.ShouldBe(CultureInfo.InvariantCulture);
 
         foreach (string badCi in new[] { "   ", "x-custom-secret", "en-x-private", "en-u-ca-gregory" })
         {
             byte[] badXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Ci>{badCi}</Ci></SecurityBoundsDoc>");
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-            FormatException ciEx = Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
+            ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+            FormatException ciEx = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
             if (badCi.Trim().Length > 0)
-                Assert.DoesNotContain(badCi.Trim(), ciEx.Message, StringComparison.Ordinal);
+                ciEx.Message.ShouldNotContain(badCi.Trim(),Shouldly.Case.Sensitive);
         }
 
         // ArraySegment<byte>: RFC 4648 §3.5 non-zero pad bits MUST fail on both net10.0 & net11.0; spaced valid base64 MUST pass!
         foreach (string badB64 in new[] { "Zh==", "Zm9=", "Zg==\u00A0" })
         {
             byte[] badXml = Encoding.UTF8.GetBytes($"<SecurityBoundsDoc><Seg>{badB64}</Seg></SecurityBoundsDoc>");
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _));
-            Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
+            ReflectionFastRead.TryDeserializeSpan(badXml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SecurityBoundsDoc>(badXml, fastOptions));
         }
 
         byte[] spacedB64Xml = "<SecurityBoundsDoc><Seg> A Q I \n D </Seg></SecurityBoundsDoc>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(spacedB64Xml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? spacedObj));
-        Assert.Equal(new byte[] { 1, 2, 3 }, Assert.IsType<SecurityBoundsDoc>(spacedObj).Seg.AsSpan().ToArray());
+        ReflectionFastRead.TryDeserializeSpan(spacedB64Xml, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? spacedObj).ShouldBeTrue();
+        spacedObj.ShouldBeOfType<SecurityBoundsDoc>().Seg.AsSpan().ToArray().ShouldBe(new byte[] { 1, 2, 3 });
 
         // Culture invariance (fr-FR uses comma decimal separator!)
         CultureInfo prevCulture = CultureInfo.CurrentCulture;
@@ -758,11 +758,11 @@ public sealed class FastPathModernScalarsAndQNameTests
                 Cx = new Complex(1.5, -2.75),
                 Seg = new ArraySegment<byte>([1, 2, 3]),
             };
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(doc, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out byte[]? frUtf8));
+            ReflectionFastWrite.TrySerializeToBytes(doc, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out byte[]? frUtf8).ShouldBeTrue();
             string frXml = Encoding.UTF8.GetString(frUtf8!);
-            Assert.Contains("<Cx>1.5,-2.75</Cx>", frXml, StringComparison.Ordinal);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(frUtf8!, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? rtFr));
-            Assert.Equal(doc.Cx, Assert.IsType<SecurityBoundsDoc>(rtFr).Cx);
+            frXml.ShouldContain("<Cx>1.5,-2.75</Cx>",Shouldly.Case.Sensitive);
+            ReflectionFastRead.TryDeserializeSpan(frUtf8!, typeof(SecurityBoundsDoc), fastOptions, rootInfo: null, out object? rtFr).ShouldBeTrue();
+            rtFr.ShouldBeOfType<SecurityBoundsDoc>().Cx.ShouldBe(doc.Cx);
         }
         finally
         {
@@ -814,7 +814,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public XmlExpandedName? ChildExp { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void QNameAndExpandedName_PreboundUnboundNestedAndCollections_MatchOracleAcrossAllEngines()
     {
         var ns = new XmlSerializerNamespaces();
@@ -852,28 +852,28 @@ public sealed class FastPathModernScalarsAndQNameTests
         };
 
         string expectedXml = XmlSerializer.Serialize(sample, oracleOptions);
-        Assert.Contains("boundAttr=\"p:FromP\"", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("expAttr=\"alt:FromAlt\"", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:q1=\"urn:unbound-elem\"", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:q1=\"urn:child-shared\" cAttr=\"q1:ChildAttrShared\"", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("<ChildElem>q1:ChildElemReusesQ1</ChildElem>", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("<XmlLangQ>xml:lang</XmlLangQ>", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("<EmptyNsQ>NoNs</EmptyNsQ>", expectedXml, StringComparison.Ordinal);
+        expectedXml.ShouldContain("boundAttr=\"p:FromP\"",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("expAttr=\"alt:FromAlt\"",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("xmlns:q1=\"urn:unbound-elem\"",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("xmlns:q1=\"urn:child-shared\" cAttr=\"q1:ChildAttrShared\"",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("<ChildElem>q1:ChildElemReusesQ1</ChildElem>",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("<XmlLangQ>xml:lang</XmlLangQ>",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("<EmptyNsQ>NoNs</EmptyNsQ>",Shouldly.Case.Sensitive);
 
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(sample, typeof(QNameEnvelope), fastOptions, rootInfo: null, out byte[]? utf8));
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(utf8!));
+            ReflectionFastWrite.TrySerializeToBytes(sample, typeof(QNameEnvelope), fastOptions, rootInfo: null, out byte[]? utf8).ShouldBeTrue();
+            Encoding.UTF8.GetString(utf8!).ShouldBe(expectedXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(QNameEnvelope), fastOptions, rootInfo: null, out object? rtObj));
-            AssertQNameEnvelopeEqual(sample, Assert.IsType<QNameEnvelope>(rtObj));
+            ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(QNameEnvelope), fastOptions, rootInfo: null, out object? rtObj).ShouldBeTrue();
+            AssertQNameEnvelopeEqual(sample, rtObj.ShouldBeOfType<QNameEnvelope>());
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8!, typeof(QNameEnvelope), fastOptions, rootInfo: null, out object? defObj));
-            AssertQNameEnvelopeEqual(sample, Assert.IsType<QNameEnvelope>(defObj));
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8!, typeof(QNameEnvelope), fastOptions, rootInfo: null, out object? defObj).ShouldBeTrue();
+            AssertQNameEnvelopeEqual(sample, defObj.ShouldBeOfType<QNameEnvelope>());
 
             using var cr = fastOptions.CreateReader(new StringReader(expectedXml));
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(QNameEnvelope), fastOptions, rootInfo: null, out object? crObj));
-            AssertQNameEnvelopeEqual(sample, Assert.IsType<QNameEnvelope>(crObj));
+            ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(QNameEnvelope), fastOptions, rootInfo: null, out object? crObj).ShouldBeTrue();
+            AssertQNameEnvelopeEqual(sample, crObj.ShouldBeOfType<QNameEnvelope>());
         }
 
         // Also test CoreXmlWriter & CoreXmlReader fast paths without options.Namespaces (default ns + synthetic q1/q2!)
@@ -882,63 +882,63 @@ public sealed class FastPathModernScalarsAndQNameTests
         string expectedPlain = XmlSerializer.Serialize(sample, plainOracle);
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(sample, typeof(QNameEnvelope), plainFast, rootInfo: null, out byte[]? plainUtf8));
-            Assert.Equal(expectedPlain, Encoding.UTF8.GetString(plainUtf8!));
+            ReflectionFastWrite.TrySerializeToBytes(sample, typeof(QNameEnvelope), plainFast, rootInfo: null, out byte[]? plainUtf8).ShouldBeTrue();
+            Encoding.UTF8.GetString(plainUtf8!).ShouldBe(expectedPlain);
 
             using var cwStream = new MemoryStream();
             using (CoreXmlWriter cw = plainFast.CreateCandidateWriter(cwStream))
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToCoreWriter(cw, sample, typeof(QNameEnvelope), plainFast, rootInfo: null));
+                ReflectionFastWrite.TrySerializeToCoreWriter(cw, sample, typeof(QNameEnvelope), plainFast, rootInfo: null).ShouldBeTrue();
                 cw.Flush();
             }
             string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-            Assert.Equal(expectedPlain, cwXml);
+            cwXml.ShouldBe(expectedPlain);
 
             using var crPlain = plainFast.CreateReader(new StringReader(cwXml));
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(crPlain, typeof(QNameEnvelope), plainFast, rootInfo: null, out object? crPlainObj));
-            AssertQNameEnvelopeEqual(sample, Assert.IsType<QNameEnvelope>(crPlainObj));
+            ReflectionFastRead.TryDeserializeFromCoreReader(crPlain, typeof(QNameEnvelope), plainFast, rootInfo: null, out object? crPlainObj).ShouldBeTrue();
+            AssertQNameEnvelopeEqual(sample, crPlainObj.ShouldBeOfType<QNameEnvelope>());
         }
 
         // Indented write parity + MemoryStream + IBufferWriter<byte> fast write parity for QNameEnvelope
         XmlSerializerOptions indentedFast = CreateFastOptions(namespaces: ns, writeIndented: true);
         XmlSerializerOptions indentedOracle = CreateGeneralOracleOptions(namespaces: ns, writeIndented: true);
         string expectedIndented = XmlSerializer.Serialize(sample, indentedOracle);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(sample, typeof(QNameEnvelope), indentedFast, rootInfo: null, out byte[]? indentedUtf8));
-        Assert.Equal(expectedIndented, Encoding.UTF8.GetString(indentedUtf8!));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(indentedUtf8!, typeof(QNameEnvelope), indentedFast, rootInfo: null, out object? indentedRt));
-        AssertQNameEnvelopeEqual(sample, Assert.IsType<QNameEnvelope>(indentedRt));
+        ReflectionFastWrite.TrySerializeToBytes(sample, typeof(QNameEnvelope), indentedFast, rootInfo: null, out byte[]? indentedUtf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(indentedUtf8!).ShouldBe(expectedIndented);
+        ReflectionFastRead.TryDeserializeSpan(indentedUtf8!, typeof(QNameEnvelope), indentedFast, rootInfo: null, out object? indentedRt).ShouldBeTrue();
+        AssertQNameEnvelopeEqual(sample, indentedRt.ShouldBeOfType<QNameEnvelope>());
 
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(ReflectionFastWrite.TrySerializeToBufferWriterBounded(sample, typeof(QNameEnvelope), fastOptions, rootInfo: null, abw, int.MaxValue));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(abw.WrittenSpan));
+        ReflectionFastWrite.TrySerializeToBufferWriterBounded(sample, typeof(QNameEnvelope), fastOptions, rootInfo: null, abw, int.MaxValue).ShouldBeTrue();
+        Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(expectedXml);
 
         using var ms = new MemoryStream();
-        Assert.True(ReflectionFastWrite.TrySerializeToStream(ms, sample, typeof(QNameEnvelope), fastOptions, rootInfo: null));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(ms.ToArray()));
+        ReflectionFastWrite.TrySerializeToStream(ms, sample, typeof(QNameEnvelope), fastOptions, rootInfo: null).ShouldBeTrue();
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedXml);
     }
 
     private static void AssertQNameEnvelopeEqual(QNameEnvelope expected, QNameEnvelope actual)
     {
-        Assert.Equal(expected.BoundAttr, actual.BoundAttr);
-        Assert.Equal(expected.ExpandedAttr, actual.ExpandedAttr);
-        Assert.Equal(expected.DefaultNsQ, actual.DefaultNsQ);
-        Assert.Equal(expected.BoundPrefixQ, actual.BoundPrefixQ);
-        Assert.Equal(expected.UnboundQ, actual.UnboundQ);
-        Assert.Equal(expected.EmptyNsQ, actual.EmptyNsQ);
-        Assert.Equal(expected.EmptyQ, actual.EmptyQ);
-        Assert.Null(actual.NilQ);
-        Assert.Equal(expected.XmlLangQ, actual.XmlLangQ);
-        Assert.Equal(expected.BoundPrefixE, actual.BoundPrefixE);
-        Assert.Equal(expected.UnboundE, actual.UnboundE);
-        Assert.Equal(expected.EmptyE, actual.EmptyE);
-        Assert.Null(actual.NilE);
-        Assert.Equal(expected.QArray, actual.QArray);
-        Assert.Equal(expected.EList, actual.EList);
-        Assert.Equal(expected.UnwrappedQs, actual.UnwrappedQs);
-        Assert.NotNull(actual.Child);
-        Assert.Equal(expected.Child!.ChildAttr, actual.Child!.ChildAttr);
-        Assert.Equal(expected.Child.ChildElem, actual.Child.ChildElem);
-        Assert.Equal(expected.Child.ChildExp, actual.Child.ChildExp);
+        actual.BoundAttr.ShouldBe(expected.BoundAttr);
+        actual.ExpandedAttr.ShouldBe(expected.ExpandedAttr);
+        actual.DefaultNsQ.ShouldBe(expected.DefaultNsQ);
+        actual.BoundPrefixQ.ShouldBe(expected.BoundPrefixQ);
+        actual.UnboundQ.ShouldBe(expected.UnboundQ);
+        actual.EmptyNsQ.ShouldBe(expected.EmptyNsQ);
+        actual.EmptyQ.ShouldBe(expected.EmptyQ);
+        actual.NilQ.ShouldBeNull();
+        actual.XmlLangQ.ShouldBe(expected.XmlLangQ);
+        actual.BoundPrefixE.ShouldBe(expected.BoundPrefixE);
+        actual.UnboundE.ShouldBe(expected.UnboundE);
+        actual.EmptyE.ShouldBe(expected.EmptyE);
+        actual.NilE.ShouldBeNull();
+        actual.QArray.ShouldBe(expected.QArray);
+        actual.EList.ShouldBe(expected.EList);
+        actual.UnwrappedQs.ShouldBe(expected.UnwrappedQs);
+        actual.Child.ShouldNotBeNull();
+        actual.Child!.ChildAttr.ShouldBe(expected.Child!.ChildAttr);
+        actual.Child.ChildElem.ShouldBe(expected.Child.ChildElem);
+        actual.Child.ChildExp.ShouldBe(expected.Child.ChildExp);
     }
 
     public sealed class UnboundAttrCollisionDoc
@@ -950,7 +950,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public string? Child { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void QName_UnboundAttrCollidingWithChildElementNamespace_DeclinesCleanlyWithParity()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -965,20 +965,18 @@ public sealed class FastPathModernScalarsAndQNameTests
         };
         string expected = XmlSerializer.Serialize(colliding, oracleOptions);
         string actual = XmlSerializer.Serialize(colliding, fastOptions);
-        Assert.Equal(expected, actual);
-        Assert.Contains("<q1:Child>hello</q1:Child>", actual, StringComparison.Ordinal);
+        actual.ShouldBe(expected);
+        actual.ShouldContain("<q1:Child>hello</q1:Child>",Shouldly.Case.Sensitive);
 
         // Fast read MUST round-trip the colliding document cleanly!
         byte[] xmlBytes = Encoding.UTF8.GetBytes(actual);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(xmlBytes, typeof(UnboundAttrCollisionDoc), fastOptions, rootInfo: null, out object? rtObj));
-        var rt = Assert.IsType<UnboundAttrCollisionDoc>(rtObj);
-        Assert.Equal(colliding.TypeAttr, rt.TypeAttr);
-        Assert.Equal("hello", rt.Child);
+        ReflectionFastRead.TryDeserializeSpan(xmlBytes, typeof(UnboundAttrCollisionDoc), fastOptions, rootInfo: null, out object? rtObj).ShouldBeTrue();
+        var rt = rtObj.ShouldBeOfType<UnboundAttrCollisionDoc>();
+        rt.TypeAttr.ShouldBe(colliding.TypeAttr);
+        rt.Child.ShouldBe("hello");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void QName_RootCollectionOfUnboundAttrCollisionDocs_DeclinesCleanlyWithParity(bool writeIndented)
     {
         XmlSerializerOptions fastOptions = CreateFastOptions(writeIndented: writeIndented);
@@ -992,25 +990,25 @@ public sealed class FastPathModernScalarsAndQNameTests
         List<UnboundAttrCollisionDoc> list = [.. arr];
 
         string expectedArr = XmlSerializer.Serialize(arr, oracleOptions);
-        Assert.Contains("<q1:Child>hello</q1:Child>", expectedArr, StringComparison.Ordinal);
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(arr, typeof(UnboundAttrCollisionDoc[]), fastOptions, rootInfo: null, out _));
-        Assert.Equal(expectedArr, XmlSerializer.Serialize(arr, fastOptions));
-        Assert.Equal(expectedArr, Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(arr, fastOptions)));
+        expectedArr.ShouldContain("<q1:Child>hello</q1:Child>",Shouldly.Case.Sensitive);
+        ReflectionFastWrite.TrySerializeToBytes(arr, typeof(UnboundAttrCollisionDoc[]), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        XmlSerializer.Serialize(arr, fastOptions).ShouldBe(expectedArr);
+        Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(arr, fastOptions)).ShouldBe(expectedArr);
 
         using (var ms = new MemoryStream())
         {
             XmlSerializer.Serialize(ms, arr, fastOptions);
-            Assert.Equal(expectedArr, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedArr);
         }
         var abw = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(abw, arr, fastOptions);
-        Assert.Equal(expectedArr, Encoding.UTF8.GetString(abw.WrittenSpan));
+        Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(expectedArr);
 
         string expectedList = XmlSerializer.Serialize(list, oracleOptions);
-        Assert.Contains("<q1:Child>hello</q1:Child>", expectedList, StringComparison.Ordinal);
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(list, typeof(List<UnboundAttrCollisionDoc>), fastOptions, rootInfo: null, out _));
-        Assert.Equal(expectedList, XmlSerializer.Serialize(list, fastOptions));
-        Assert.Equal(expectedList, Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(list, fastOptions)));
+        expectedList.ShouldContain("<q1:Child>hello</q1:Child>",Shouldly.Case.Sensitive);
+        ReflectionFastWrite.TrySerializeToBytes(list, typeof(List<UnboundAttrCollisionDoc>), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        XmlSerializer.Serialize(list, fastOptions).ShouldBe(expectedList);
+        Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(list, fastOptions)).ShouldBe(expectedList);
     }
 
     public sealed class OuterFourthEditionQNameDoc
@@ -1024,7 +1022,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public XmlQualifiedName? Code { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlWriter_FourthEdition_PreservesNestedQNameValidationAcrossCompiledIterations()
     {
         XmlSerializerOptions fourthFast = CreateFastOptions(edition: Xml10Edition.Fourth);
@@ -1043,10 +1041,10 @@ public sealed class FastPathModernScalarsAndQNameTests
             using var ms = new MemoryStream();
             using (CoreXmlWriter cw = fourthFast.CreateCandidateWriter(ms))
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToCoreWriter(cw, valid, typeof(OuterFourthEditionQNameDoc), fourthFast, rootInfo: null));
+                ReflectionFastWrite.TrySerializeToCoreWriter(cw, valid, typeof(OuterFourthEditionQNameDoc), fourthFast, rootInfo: null).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(expectedValid, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedValid);
         }
 
         // Now serialize a 5e-only NCName (\u0370Name) inside the nested child for 4 more iterations:
@@ -1060,7 +1058,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         {
             using var ms = new MemoryStream();
             using CoreXmlWriter cw = fourthFast.CreateCandidateWriter(ms);
-            Assert.Throws<ArgumentException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
                 ReflectionFastWrite.TrySerializeToCoreWriter(cw, fifthOnly, typeof(OuterFourthEditionQNameDoc), fourthFast, rootInfo: null));
         }
     }
@@ -1073,7 +1071,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public DateTimeOffset Stamp { get; set; }
     }
 
-    [Fact]
+    [Test]
     public async Task QName_UnboundAttrCollidingWithDataContractDateTimeOffsetNamespace_MatchesOracle()
     {
         var fastOptions = new XmlSerializerOptions();
@@ -1092,16 +1090,16 @@ public sealed class FastPathModernScalarsAndQNameTests
         };
 
         string expected = XmlSerializer.Serialize(doc, oracleOptions);
-        Assert.Contains("<q1:DateTime>", expected, StringComparison.Ordinal);
-        Assert.Contains("<q1:OffsetMinutes>", expected, StringComparison.Ordinal);
+        expected.ShouldContain("<q1:DateTime>",Shouldly.Case.Sensitive);
+        expected.ShouldContain("<q1:OffsetMinutes>",Shouldly.Case.Sensitive);
 
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(doc, typeof(DataContractDtoQNameCollisionDoc), fastOptions, rootInfo: null, out _));
-        Assert.Equal(expected, XmlSerializer.Serialize(doc, fastOptions));
-        Assert.Equal(expected, Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(doc, fastOptions)));
+        ReflectionFastWrite.TrySerializeToBytes(doc, typeof(DataContractDtoQNameCollisionDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        XmlSerializer.Serialize(doc, fastOptions).ShouldBe(expected);
+        Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(doc, fastOptions)).ShouldBe(expected);
 
         using var ms = new MemoryStream();
         await XmlSerializer.SerializeAsync(ms, doc, fastOptions);
-        Assert.Equal(expected, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expected);
     }
 
     public sealed class LocalScopeQNameDoc
@@ -1111,7 +1109,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public XmlExpandedName? Third { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void QName_ElementLocalXmlns_ResolvesBeforePop_AndDoesNotLeakToSibling()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -1127,40 +1125,40 @@ public sealed class FastPathModernScalarsAndQNameTests
 
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(validXml, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out object? obj));
-            var doc = Assert.IsType<LocalScopeQNameDoc>(obj);
-            Assert.Equal(new XmlQualifiedName("Alpha", "urn:local-first"), doc.First);
-            Assert.Equal(new XmlQualifiedName("Beta", "urn:local-second"), doc.Second);
-            Assert.Equal(new XmlExpandedName("Gamma", "urn:cdata"), doc.Third);
+            ReflectionFastRead.TryDeserializeSpan(validXml, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out object? obj).ShouldBeTrue();
+            var doc = obj.ShouldBeOfType<LocalScopeQNameDoc>();
+            doc.First.ShouldBe(new XmlQualifiedName("Alpha", "urn:local-first"));
+            doc.Second.ShouldBe(new XmlQualifiedName("Beta", "urn:local-second"));
+            doc.Third.ShouldBe(new XmlExpandedName("Gamma", "urn:cdata"));
         }
 
         // Prefix 'p' declared on <First> MUST NOT leak into <Second>!
         byte[] leakXml = "<LocalScopeQNameDoc><First xmlns:p=\"urn:local-first\">p:Alpha</First><Second>p:Leak</Second></LocalScopeQNameDoc>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(leakXml, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<LocalScopeQNameDoc>(leakXml, fastOptions));
+        ReflectionFastRead.TryDeserializeSpan(leakXml, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<LocalScopeQNameDoc>(leakXml, fastOptions));
 
         // Reserved xmlns prefix, undeclared prefix, and invalid NCNames must fail!
         foreach (string badBody in new[] { "xmlns:foo", "undeclared:Name", "1bad", "a:b:c", ":local", "pfx:" })
         {
             byte[] badXml = Encoding.UTF8.GetBytes($"<LocalScopeQNameDoc><First>{badBody}</First></LocalScopeQNameDoc>");
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badXml, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out _));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<LocalScopeQNameDoc>(badXml, fastOptions));
+            ReflectionFastRead.TryDeserializeSpan(badXml, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<LocalScopeQNameDoc>(badXml, fastOptions));
         }
 
         // Xml10Edition.Fourth rejects 5e-only NCName (\u0370) on BOTH write and read!
         XmlSerializerOptions fourthOptions = CreateFastOptions(edition: Xml10Edition.Fourth);
         var fifthOnlyDoc = new LocalScopeQNameDoc { First = new XmlQualifiedName("\u0370Name", "urn:test") };
-        Assert.Throws<ArgumentException>(() => ReflectionFastWrite.TrySerializeToBytes(fifthOnlyDoc, typeof(LocalScopeQNameDoc), fourthOptions, rootInfo: null, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionFastWrite.TrySerializeToBytes(fifthOnlyDoc, typeof(LocalScopeQNameDoc), fourthOptions, rootInfo: null, out _));
 
         // 5e-only NCName succeeds under Fifth edition (falling back cleanly if FastXmlReader declines non-4e), and fails under Fourth edition!
         byte[] fifthXml = Encoding.UTF8.GetBytes("<LocalScopeQNameDoc><First xmlns:p=\"urn:test\">p:\u0370Name</First></LocalScopeQNameDoc>");
         var fifthParsed = XmlSerializer.Deserialize<LocalScopeQNameDoc>(fifthXml, fastOptions);
-        Assert.Equal(new XmlQualifiedName("\u0370Name", "urn:test"), fifthParsed!.First);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<LocalScopeQNameDoc>(fifthXml, fourthOptions));
+        fifthParsed!.First.ShouldBe(new XmlQualifiedName("\u0370Name", "urn:test"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<LocalScopeQNameDoc>(fifthXml, fourthOptions));
 
         // Invalid QName on write throws ArgumentException
         var badWrite = new LocalScopeQNameDoc { First = new XmlQualifiedName("1invalid", "urn:test") };
-        Assert.Throws<ArgumentException>(() => ReflectionFastWrite.TrySerializeToBytes(badWrite, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionFastWrite.TrySerializeToBytes(badWrite, typeof(LocalScopeQNameDoc), fastOptions, rootInfo: null, out _));
     }
 
     public sealed record ParameterizedQNameDoc(
@@ -1169,7 +1167,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         BigInteger Count,
         Rune Marker);
 
-    [Fact]
+    [Test]
     public void ParameterizedCtor_QNameAndModernScalars_WorkOnDeferredInterpretedFastRead()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions();
@@ -1182,14 +1180,14 @@ public sealed class FastPathModernScalarsAndQNameTests
             new Rune(' '));
 
         string expectedXml = XmlSerializer.Serialize(sample, oracleOptions);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(sample, typeof(ParameterizedQNameDoc), fastOptions, rootInfo: null, out byte[]? utf8));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(utf8!));
+        ReflectionFastWrite.TrySerializeToBytes(sample, typeof(ParameterizedQNameDoc), fastOptions, rootInfo: null, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expectedXml);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(ParameterizedQNameDoc), fastOptions, rootInfo: null, out object? rtObj));
-        Assert.Equal(sample, Assert.IsType<ParameterizedQNameDoc>(rtObj));
+        ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(ParameterizedQNameDoc), fastOptions, rootInfo: null, out object? rtObj).ShouldBeTrue();
+        rtObj.ShouldBeOfType<ParameterizedQNameDoc>().ShouldBe(sample);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8!, typeof(ParameterizedQNameDoc), fastOptions, rootInfo: null, out object? defObj));
-        Assert.Equal(sample, Assert.IsType<ParameterizedQNameDoc>(defObj));
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8!, typeof(ParameterizedQNameDoc), fastOptions, rootInfo: null, out object? defObj).ShouldBeTrue();
+        defObj.ShouldBeOfType<ParameterizedQNameDoc>().ShouldBe(sample);
     }
 
     // -------------------------------------------------------------------------
@@ -1204,7 +1202,7 @@ public sealed class FastPathModernScalarsAndQNameTests
         public List<QNameNestedChild>? Items { get; set; }
     }
 
-    [Fact]
+    [Test]
     public async Task StreamingWrite_LargeArraySegmentBigIntegerAndQNames_MatchOracle()
     {
         XmlSerializerOptions fastOptions = CreateFastOptions(defaultBufferSize: 256);
@@ -1237,8 +1235,8 @@ public sealed class FastPathModernScalarsAndQNameTests
 
         string expectedXml = XmlSerializer.Serialize(doc, oracleOptions);
 
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(doc, typeof(StreamingModernDoc), fastOptions, rootInfo: null, out ReflectionFastWrite.FastWritePlan? plan));
-        Assert.NotNull(plan);
+        ReflectionFastWrite.TryGetStreamingPlan(doc, typeof(StreamingModernDoc), fastOptions, rootInfo: null, out ReflectionFastWrite.FastWritePlan? plan).ShouldBeTrue();
+        plan.ShouldNotBeNull();
 
         // PipeWriter streaming path
         var pipe = new Pipe();
@@ -1247,31 +1245,31 @@ public sealed class FastPathModernScalarsAndQNameTests
         await pipe.Reader.CopyToAsync(readMs);
         await writeTask;
         string pipeXml = Encoding.UTF8.GetString(readMs.ToArray());
-        Assert.Equal(expectedXml, pipeXml);
+        pipeXml.ShouldBe(expectedXml);
 
         // Async Stream streaming path
         using var asyncStream = new MemoryStream();
         await XmlSerializer.SerializeAsync(asyncStream, doc, fastOptions);
         string streamXml = Encoding.UTF8.GetString(asyncStream.ToArray());
-        Assert.Equal(expectedXml, streamXml);
+        streamXml.ShouldBe(expectedXml);
 
         // Round-trip back via fast read
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(asyncStream.ToArray(), typeof(StreamingModernDoc), fastOptions, rootInfo: null, out object? rtObj));
-        var rt = Assert.IsType<StreamingModernDoc>(rtObj);
-        Assert.Equal(doc.LargeSeg.AsSpan().ToArray(), rt.LargeSeg.AsSpan().ToArray());
-        Assert.Equal(doc.LargeBigInt, rt.LargeBigInt);
-        Assert.Equal(doc.Code, rt.Code);
-        Assert.Equal(2, rt.Items!.Count);
-        Assert.Equal(doc.Items[0].ChildAttr, rt.Items[0].ChildAttr);
-        Assert.Equal(doc.Items[0].ChildElem, rt.Items[0].ChildElem);
-        Assert.Equal(doc.Items[0].ChildExp, rt.Items[0].ChildExp);
+        ReflectionFastRead.TryDeserializeSpan(asyncStream.ToArray(), typeof(StreamingModernDoc), fastOptions, rootInfo: null, out object? rtObj).ShouldBeTrue();
+        var rt = rtObj.ShouldBeOfType<StreamingModernDoc>();
+        rt.LargeSeg.AsSpan().ToArray().ShouldBe(doc.LargeSeg.AsSpan().ToArray());
+        rt.LargeBigInt.ShouldBe(doc.LargeBigInt);
+        rt.Code.ShouldBe(doc.Code);
+        rt.Items!.Count.ShouldBe(2);
+        rt.Items[0].ChildAttr.ShouldBe(doc.Items[0].ChildAttr);
+        rt.Items[0].ChildElem.ShouldBe(doc.Items[0].ChildElem);
+        rt.Items[0].ChildExp.ShouldBe(doc.Items[0].ChildExp);
 
         // Streaming collection plan for root XmlQualifiedName[] & ArraySegment<byte>[]
         var qArr = new[] { new XmlQualifiedName("One", "urn:1"), new XmlQualifiedName("Two", "urn:2"), XmlQualifiedName.Empty };
-        Assert.True(ReflectionFastWrite.TryGetStreamingCollectionPlan(qArr, typeof(XmlQualifiedName[]), "ArrayOfXmlQualifiedName", "", fastOptions, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingCollectionPlan(qArr, typeof(XmlQualifiedName[]), "ArrayOfXmlQualifiedName", "", fastOptions, rootInfo: null, out _).ShouldBeTrue();
         using var colStream = new MemoryStream();
         await XmlSerializer.SerializeAsync(colStream, qArr, fastOptions);
-        Assert.Equal(XmlSerializer.Serialize(qArr, oracleOptions), Encoding.UTF8.GetString(colStream.ToArray()));
+        Encoding.UTF8.GetString(colStream.ToArray()).ShouldBe(XmlSerializer.Serialize(qArr, oracleOptions));
     }
 
     // -------------------------------------------------------------------------
@@ -1279,25 +1277,25 @@ public sealed class FastPathModernScalarsAndQNameTests
     //    (Ready for CoreXml.SourceGeneration Wave)
     // -------------------------------------------------------------------------
 
-    [Fact]
+    [Test]
     public void PublicFastHelpers_FastUtf8Buffer_FastScalar_FastXmlReader_WorkDirectly()
     {
         // FastScalar parse / try-parse helpers
-        Assert.Equal(BigInteger.Parse("123456789012345678901234567890", CultureInfo.InvariantCulture), FastScalar.ParseBigInteger(" 123456789012345678901234567890 "));
-        Assert.True(FastScalar.TryParseBigInteger("-42", out BigInteger bi) && bi == -42);
-        Assert.Equal(new Rune(' '), FastScalar.ParseRune(" "));
-        Assert.True(FastScalar.TryParseRune("\U0001F600", out Rune rn) && rn == new Rune(0x1F600));
-        Assert.False(FastScalar.TryParseRune("", out _));
-        Assert.Equal(IPAddress.Loopback, FastScalar.ParseIPAddress("127.0.0.1"));
-        Assert.False(FastScalar.TryParseIPAddress("127.1", out _));
-        Assert.Equal(new IPNetwork(IPAddress.Parse("10.0.0.0"), 8), FastScalar.ParseIPNetwork("10.0.0.0/8"));
-        Assert.Equal(new IPEndPoint(IPAddress.IPv6Loopback, 443), FastScalar.ParseIPEndPoint("[::1]:443"));
-        Assert.Equal(TimeZoneInfo.Utc, FastScalar.ParseTimeZoneInfo("UTC"));
-        Assert.Equal(CultureInfo.InvariantCulture, FastScalar.ParseCultureInfo(""));
-        Assert.False(FastScalar.TryParseCultureInfo("   ", out _));
-        Assert.Equal(new Complex(1.25, -2.5), FastScalar.ParseComplex("1.25,-2.5"));
-        Assert.Equal(new byte[] { 1, 2, 3 }, FastScalar.ParseArraySegmentByte("AQID").AsSpan().ToArray());
-        Assert.False(FastScalar.TryParseArraySegmentByte("Zh==", out _));
+        FastScalar.ParseBigInteger(" 123456789012345678901234567890 ").ShouldBe(BigInteger.Parse("123456789012345678901234567890", CultureInfo.InvariantCulture));
+        (FastScalar.TryParseBigInteger("-42", out BigInteger bi) && bi == -42).ShouldBeTrue();
+        FastScalar.ParseRune(" ").ShouldBe(new Rune(' '));
+        (FastScalar.TryParseRune("\U0001F600", out Rune rn) && rn == new Rune(0x1F600)).ShouldBeTrue();
+        FastScalar.TryParseRune("", out _).ShouldBeFalse();
+        FastScalar.ParseIPAddress("127.0.0.1").ShouldBe(IPAddress.Loopback);
+        FastScalar.TryParseIPAddress("127.1", out _).ShouldBeFalse();
+        FastScalar.ParseIPNetwork("10.0.0.0/8").ShouldBe(new IPNetwork(IPAddress.Parse("10.0.0.0"), 8));
+        FastScalar.ParseIPEndPoint("[::1]:443").ShouldBe(new IPEndPoint(IPAddress.IPv6Loopback, 443));
+        FastScalar.ParseTimeZoneInfo("UTC").ShouldBe(TimeZoneInfo.Utc);
+        FastScalar.ParseCultureInfo("").ShouldBe(CultureInfo.InvariantCulture);
+        FastScalar.TryParseCultureInfo("   ", out _).ShouldBeFalse();
+        FastScalar.ParseComplex("1.25,-2.5").ShouldBe(new Complex(1.25, -2.5));
+        FastScalar.ParseArraySegmentByte("AQID").AsSpan().ToArray().ShouldBe(new byte[] { 1, 2, 3 });
+        FastScalar.TryParseArraySegmentByte("Zh==", out _).ShouldBeFalse();
 
         // FastUtf8Buffer write helpers
         byte[] buf = new byte[512];
@@ -1325,42 +1323,42 @@ public sealed class FastPathModernScalarsAndQNameTests
 
             byte[] written = writer.ToArray();
             var reader = new FastXmlReader(written);
-            Assert.True(reader.SkipRootOpenTag().SequenceEqual("Root"u8));
-            Assert.True(reader.TryLookupNamespacePrefix("p"u8, out string? pNs));
-            Assert.Equal("urn:p", pNs);
-            Assert.True(reader.TryLookupNamespacePrefix("xml", out string? xmlNs));
-            Assert.Equal("http://www.w3.org/XML/1998/namespace", xmlNs);
-            Assert.True(reader.TryParseQualifiedNameInScope("p:AttrVal"u8, out XmlQualifiedName? parsedAttrQ));
-            Assert.Equal(new XmlQualifiedName("AttrVal", "urn:p"), parsedAttrQ);
-            Assert.True(reader.TryParseExpandedNameInScope("p:AttrExp", out XmlExpandedName? parsedAttrE));
-            Assert.Equal(new XmlExpandedName("AttrExp", "urn:p"), parsedAttrE);
+            reader.SkipRootOpenTag().SequenceEqual("Root"u8).ShouldBeTrue();
+            reader.TryLookupNamespacePrefix("p"u8, out string? pNs).ShouldBeTrue();
+            pNs.ShouldBe("urn:p");
+            reader.TryLookupNamespacePrefix("xml", out string? xmlNs).ShouldBeTrue();
+            xmlNs.ShouldBe("http://www.w3.org/XML/1998/namespace");
+            reader.TryParseQualifiedNameInScope("p:AttrVal"u8, out XmlQualifiedName? parsedAttrQ).ShouldBeTrue();
+            parsedAttrQ.ShouldBe(new XmlQualifiedName("AttrVal", "urn:p"));
+            reader.TryParseExpandedNameInScope("p:AttrExp", out XmlExpandedName? parsedAttrE).ShouldBeTrue();
+            parsedAttrE.ShouldBe(new XmlExpandedName("AttrExp", "urn:p"));
 
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadBigInteger(out BigInteger rBi));
-            Assert.Equal(BigInteger.Pow(10, 30), rBi);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadRune(out Rune rRn));
-            Assert.Equal(new Rune('&'), rRn);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadIPAddress(out IPAddress? rIp));
-            Assert.Equal(IPAddress.Loopback, rIp);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadIPNetwork(out IPNetwork rNet));
-            Assert.Equal(new IPNetwork(IPAddress.Parse("10.0.0.0"), 8), rNet);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadIPEndPoint(out IPEndPoint? rEp));
-            Assert.Equal(new IPEndPoint(IPAddress.IPv6Loopback, 8080), rEp);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadTimeZoneInfo(out TimeZoneInfo? rTz));
-            Assert.Equal(TimeZoneInfo.Utc.Id, rTz!.Id);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadCultureInfo(out CultureInfo? rCi));
-            Assert.Equal("en-US", rCi!.Name);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadComplex(out Complex rCx));
-            Assert.Equal(new Complex(2.5, -3.5), rCx);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadArraySegmentByte(out ArraySegment<byte> rSeg));
-            Assert.Equal(new byte[] { 7, 8, 9 }, rSeg.AsSpan().ToArray());
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadQualifiedName(out XmlQualifiedName? rQ1));
-            Assert.Equal(new XmlQualifiedName("Bound", "urn:p"), rQ1);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadQualifiedName(out XmlQualifiedName? rQ2));
-            Assert.Equal(new XmlQualifiedName("Unbound", "urn:u"), rQ2);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadExpandedName(out XmlExpandedName? rE1));
-            Assert.Equal(new XmlExpandedName("ExpBound", "urn:p"), rE1);
-            Assert.True(reader.NextTag(out _)); Assert.True(reader.TryReadExpandedName(out XmlExpandedName? rE2));
-            Assert.Equal(Scalar.EmptyExpandedName, rE2);
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadBigInteger(out BigInteger rBi).ShouldBeTrue();
+            rBi.ShouldBe(BigInteger.Pow(10, 30));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadRune(out Rune rRn).ShouldBeTrue();
+            rRn.ShouldBe(new Rune('&'));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadIPAddress(out IPAddress? rIp).ShouldBeTrue();
+            rIp.ShouldBe(IPAddress.Loopback);
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadIPNetwork(out IPNetwork rNet).ShouldBeTrue();
+            rNet.ShouldBe(new IPNetwork(IPAddress.Parse("10.0.0.0"), 8));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadIPEndPoint(out IPEndPoint? rEp).ShouldBeTrue();
+            rEp.ShouldBe(new IPEndPoint(IPAddress.IPv6Loopback, 8080));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadTimeZoneInfo(out TimeZoneInfo? rTz).ShouldBeTrue();
+            rTz!.Id.ShouldBe(TimeZoneInfo.Utc.Id);
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadCultureInfo(out CultureInfo? rCi).ShouldBeTrue();
+            rCi!.Name.ShouldBe("en-US");
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadComplex(out Complex rCx).ShouldBeTrue();
+            rCx.ShouldBe(new Complex(2.5, -3.5));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadArraySegmentByte(out ArraySegment<byte> rSeg).ShouldBeTrue();
+            rSeg.AsSpan().ToArray().ShouldBe(new byte[] { 7, 8, 9 });
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadQualifiedName(out XmlQualifiedName? rQ1).ShouldBeTrue();
+            rQ1.ShouldBe(new XmlQualifiedName("Bound", "urn:p"));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadQualifiedName(out XmlQualifiedName? rQ2).ShouldBeTrue();
+            rQ2.ShouldBe(new XmlQualifiedName("Unbound", "urn:u"));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadExpandedName(out XmlExpandedName? rE1).ShouldBeTrue();
+            rE1.ShouldBe(new XmlExpandedName("ExpBound", "urn:p"));
+            reader.NextTag(out _).ShouldBeTrue(); reader.TryReadExpandedName(out XmlExpandedName? rE2).ShouldBeTrue();
+            rE2.ShouldBe(Scalar.EmptyExpandedName);
         }
         finally
         {

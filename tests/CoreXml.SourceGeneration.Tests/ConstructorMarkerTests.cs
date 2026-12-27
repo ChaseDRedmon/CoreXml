@@ -5,77 +5,81 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+// Mutates and asserts static constructor-invocation counters (MarkedRoot.Created, MarkedPrivate.Zero, MarkedParent.Created, etc.).
+[NonParallelizable]
 public sealed class ConstructorMarkerTests
 {
     private const string Wire = "<m:marked xmlns:m='urn:marked' n='3'><v:label xmlns:v='urn:values'>A&amp;B</v:label></m:marked>";
-    private static void Value(MarkedRoot? value) { Assert.NotNull(value); Assert.Equal(3, value.Value); Assert.Equal("A&B", value.Label); }
-    [Fact]
+    private static void Value(MarkedRoot? value) { value.ShouldNotBeNull(); value.Value.ShouldBe(3); value.Label.ShouldBe("A&B"); }
+    [Test]
     public void Marker_API_is_sealed_stateless_constructor_only_with_one_public_empty_constructor()
     {
-        var type = typeof(XmlConstructorAttribute); Assert.True(type.IsPublic); Assert.True(type.IsSealed); Assert.Equal(typeof(Attribute), type.BaseType);
-        Assert.Empty(Assert.Single(type.GetConstructors()).GetParameters()); Assert.Empty(type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly));
-        var usage = type.GetCustomAttribute<AttributeUsageAttribute>()!; Assert.Equal(AttributeTargets.Constructor, usage.ValidOn); Assert.False(usage.AllowMultiple); Assert.True(usage.Inherited);
+        var type = typeof(XmlConstructorAttribute); type.IsPublic.ShouldBeTrue(); type.IsSealed.ShouldBeTrue(); type.BaseType.ShouldBe(typeof(Attribute));
+        type.GetConstructors().ShouldHaveSingleItem().GetParameters().ShouldBeEmpty(); type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly).ShouldBeEmpty();
+        var usage = type.GetCustomAttribute<AttributeUsageAttribute>()!; usage.ValidOn.ShouldBe(AttributeTargets.Constructor); usage.AllowMultiple.ShouldBeFalse(); usage.Inherited.ShouldBeTrue();
     }
-    [Fact]
+    [Test]
     public void Marked_public_constructor_beats_zero_and_other_public_overloads_without_probing_or_replaying_setters()
     {
         int before = MarkedRoot.Created; var options = new XmlSerializerOptions(); var info = options.GetTypeInfo(typeof(MarkedRoot));
-        Assert.Equal(before, MarkedRoot.Created); Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs); Assert.All(info.Properties, p => Assert.Null(p.Set));
-        Value(S.Deserialize<MarkedRoot>(Wire, options)); Value(Assert.IsType<MarkedRoot>(S.Deserialize(Wire, typeof(MarkedRoot), options))); Value(S.Deserialize<MarkedRoot>(Wire.AsSpan(), options));
-        var bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<MarkedRoot>(bytes.AsSpan(), options)); using var input = new MemoryStream(bytes); Value(S.Deserialize<MarkedRoot>(input, options)); Assert.True(input.CanRead);
-        Value(Assert.IsType<MarkedRoot>(S.Deserialize(Wire, options, info))); Assert.Equal(before + 6, MarkedRoot.Created);
-        var root = XElement.Parse(S.Serialize(S.Deserialize<MarkedRoot>(Wire), options)); Assert.Equal(XName.Get("marked", "urn:marked"), root.Name); Assert.Equal("3", (string?)root.Attribute("n")); Assert.Equal("A&B", root.Element(XName.Get("label", "urn:values"))!.Value);
-        var defaults = S.Deserialize<MarkedRoot>("<marked xmlns='urn:marked'/>")!; Assert.Equal(7, defaults.Value); Assert.Equal("fallback", defaults.Label);
+        MarkedRoot.Created.ShouldBe(before); info.CreateObject.ShouldBeNull(); info.CreateObjectWithArgs.ShouldNotBeNull(); info.Properties.ShouldAllMatch(p => p.Set.ShouldBeNull());
+        Value(S.Deserialize<MarkedRoot>(Wire, options)); Value(S.Deserialize(Wire, typeof(MarkedRoot), options).ShouldBeOfType<MarkedRoot>()); Value(S.Deserialize<MarkedRoot>(Wire.AsSpan(), options));
+        var bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<MarkedRoot>(bytes.AsSpan(), options)); using var input = new MemoryStream(bytes); Value(S.Deserialize<MarkedRoot>(input, options)); input.CanRead.ShouldBeTrue();
+        Value(S.Deserialize(Wire, options, info).ShouldBeOfType<MarkedRoot>()); MarkedRoot.Created.ShouldBe(before + 6);
+        var root = XElement.Parse(S.Serialize(S.Deserialize<MarkedRoot>(Wire), options)); root.Name.ShouldBe(XName.Get("marked", "urn:marked")); ((string?)root.Attribute("n")).ShouldBe("3"); root.Element(XName.Get("label", "urn:values"))!.Value.ShouldBe("A&B");
+        var defaults = S.Deserialize<MarkedRoot>("<marked xmlns='urn:marked'/>")!; defaults.Value.ShouldBe(7); defaults.Label.ShouldBe("fallback");
     }
-    [Fact]
+    [Test]
     public void Public_zero_marker_keeps_legacy_assignment_and_lifecycle_timing()
     {
-        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedZero))!; Assert.NotNull(info.CreateObject); Assert.Null(info.CreateObjectWithArgs);
-        var value = S.Deserialize<MarkedZero>("<MarkedZero><Value>9</Value></MarkedZero>")!; Assert.Equal(9, value.Value); Assert.Equal(new[] { "ctor", "before", "set", "after" }, value.Trace, StringComparer.Ordinal);
-        Assert.Equal(7, S.Deserialize<MarkedRecord>("<MarkedRecord/>")!.Value); Assert.Equal("fallback", S.Deserialize<MarkedRecord>("<MarkedRecord/>")!.Label);
+        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedZero))!; info.CreateObject.ShouldNotBeNull(); info.CreateObjectWithArgs.ShouldBeNull();
+        var value = S.Deserialize<MarkedZero>("<MarkedZero><Value>9</Value></MarkedZero>")!; value.Value.ShouldBe(9); NUnit.Framework.Assert.That(value.Trace, Is.EqualTo(new[] { "ctor", "before", "set", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        S.Deserialize<MarkedRecord>("<MarkedRecord/>")!.Value.ShouldBe(7); S.Deserialize<MarkedRecord>("<MarkedRecord/>")!.Label.ShouldBe("fallback");
     }
-    [Fact]
+    [Test]
     public void Invalid_instance_marker_selection_is_terminal_before_any_fallback_or_model_effect()
     {
         int beforePrivate = MarkedPrivate.Zero, beforeMismatch = MarkedMismatch.Zero, beforeCollection = MarkedCollection.Zero;
-        Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedDuplicate)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedDuplicate)));
         // P7E (#135): attributed inaccessible [XmlConstructor] is selected and invoked rather than falling back to the public zero-arg constructor.
-        Assert.Equal("private", Assert.Throws<Exception>(() => S.Deserialize<MarkedPrivate>("<MarkedPrivate><Value>1</Value></MarkedPrivate>")).Message);
-        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedMismatch)));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize("<MarkedMismatch/>", typeof(MarkedMismatch)));
+        ShouldlyTestExtensions.ShouldThrowExact<Exception>(() => S.Deserialize<MarkedPrivate>("<MarkedPrivate><Value>1</Value></MarkedPrivate>")).Message.ShouldBe("private");
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedMismatch)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<MarkedMismatch/>", typeof(MarkedMismatch)));
         // #1355: collection constructor parameter is admitted and selects [XmlConstructor] without falling back to the zero-arg constructor.
-        Assert.NotNull(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedCollection))!.CreateObjectWithArgs);
-        Assert.Equal("not scalar", Assert.Throws<Exception>(() => S.Deserialize<MarkedCollection>("<MarkedCollection/>")).Message);
-        Assert.Equal(beforePrivate, MarkedPrivate.Zero); Assert.Equal(beforeMismatch, MarkedMismatch.Zero); Assert.Equal(beforeCollection, MarkedCollection.Zero);
-        Assert.Same(MarkedFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<MarkedFault>("<MarkedFault/>")));
+        ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedCollection))!.CreateObjectWithArgs.ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<Exception>(() => S.Deserialize<MarkedCollection>("<MarkedCollection/>")).Message.ShouldBe("not scalar");
+        MarkedPrivate.Zero.ShouldBe(beforePrivate); MarkedMismatch.Zero.ShouldBe(beforeMismatch); MarkedCollection.Zero.ShouldBe(beforeCollection);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Deserialize<MarkedFault>("<MarkedFault/>")).ShouldBeSameAs(MarkedFault.Failure);
     }
-    [Fact]
+    [Test]
     public void Foreign_and_static_markers_do_not_replace_existing_instance_precedence()
     {
-        var foreign = S.Deserialize<ForeignMarked>("<ForeignMarked><Value>9</Value></ForeignMarked>")!; Assert.True(foreign.UsedZero); Assert.Equal(9, foreign.Value);
-        var plain = S.Deserialize<AutoPreferZero>("<AutoPreferZero><Value>3</Value></AutoPreferZero>")!; Assert.True(plain.UsedZero);
-        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(StaticMarked))!; Assert.NotNull(info.CreateObject); Assert.Null(info.CreateObjectWithArgs); Assert.Equal(23, S.Deserialize<StaticMarked>("<StaticMarked/>")!.Value);
+        var foreign = S.Deserialize<ForeignMarked>("<ForeignMarked><Value>9</Value></ForeignMarked>")!; foreign.UsedZero.ShouldBeTrue(); foreign.Value.ShouldBe(9);
+        var plain = S.Deserialize<AutoPreferZero>("<AutoPreferZero><Value>3</Value></AutoPreferZero>")!; plain.UsedZero.ShouldBeTrue();
+        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(StaticMarked))!; info.CreateObject.ShouldNotBeNull(); info.CreateObjectWithArgs.ShouldBeNull(); S.Deserialize<StaticMarked>("<StaticMarked/>")!.Value.ShouldBe(23);
     }
-    [Fact]
+    [Test]
     public void Explicit_metadata_and_opaque_converters_keep_authority_over_unselected_bad_marker_contracts()
     {
         var p = new XmlPropertyInfo("Value", typeof(int), o => ((MarkedPrivate)o).Value, (o, v) => ((MarkedPrivate)o).Value = (int)v!);
         var info = new XmlTypeInfo<MarkedPrivate>("manual", () => new MarkedPrivate(), [p]); int before = MarkedPrivate.Zero;
-        Assert.Equal(9, S.Deserialize<MarkedPrivate>("<manual><Value>9</Value></manual>", new(), info)!.Value); Assert.Equal(before + 1, MarkedPrivate.Zero);
-        var options = new XmlSerializerOptions(); options.Converters.Add(new Opaque()); Assert.Equal(8, S.Deserialize<MarkedMismatch>("<MarkedMismatch/>", options)!.Value);
+        S.Deserialize<MarkedPrivate>("<manual><Value>9</Value></manual>", new(), info)!.Value.ShouldBe(9); MarkedPrivate.Zero.ShouldBe(before + 1);
+        var options = new XmlSerializerOptions(); options.Converters.Add(new Opaque()); S.Deserialize<MarkedMismatch>("<MarkedMismatch/>", options)!.Value.ShouldBe(8);
     }
-    [Fact]
+    [Test]
     public void Marked_argument_children_are_constructed_as_nested_plans()
     {
         int before = MarkedRoot.Created; MarkedParent.Created = 0;
         var parent = S.Deserialize<MarkedParent>("<MarkedParent><Child n='3'><label xmlns='urn:values'>A</label></Child></MarkedParent>")!;
-        Assert.Equal(1, MarkedParent.Created); Assert.Equal(before + 1, MarkedRoot.Created);
-        Assert.NotNull(parent.Child); Assert.Equal(3, parent.Child.Value); Assert.Equal("A", parent.Child.Label);
+        MarkedParent.Created.ShouldBe(1); MarkedRoot.Created.ShouldBe(before + 1);
+        parent.Child.ShouldNotBeNull(); parent.Child.Value.ShouldBe(3); parent.Child.Label.ShouldBe("A");
     }
     private sealed class Opaque : XmlConverter<MarkedMismatch>
     {

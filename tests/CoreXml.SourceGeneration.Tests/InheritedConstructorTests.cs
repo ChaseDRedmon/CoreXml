@@ -6,78 +6,82 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+// Mutates and asserts static constructor-invocation counters and last-instance state (InheritedRootBase.Created, InheritedRootBase.Last).
+[NonParallelizable]
 public sealed class InheritedConstructorTests
 {
     private const string Wire = "<h:hierarchy xmlns:h='urn:h' enabled='false' id='3'><v:amount xmlns:v='urn:v'>2</v:amount><n:name xmlns:n='urn:n'>A&amp;B</n:name></h:hierarchy>";
     private static void Value(InheritedRoot? v)
     {
-        Assert.NotNull(v); Assert.Equal(3, v.Id); Assert.Equal("A&B", v.Name); Assert.Equal(2, v.Amount); Assert.False(v.Flag);
-        Assert.Equal(new[] { "base:3", "derived:A&B", "before", "flag", "amount", "after" }, v.Trace, StringComparer.Ordinal);
+        v.ShouldNotBeNull(); v.Id.ShouldBe(3); v.Name.ShouldBe("A&B"); v.Amount.ShouldBe(2); v.Flag.ShouldBeFalse();
+        NUnit.Framework.Assert.That(v.Trace, Is.EqualTo(new[] { "base:3", "derived:A&B", "before", "flag", "amount", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
-    [Fact]
+    [Test]
     public void Inherited_scalar_properties_bind_to_derived_constructor_and_existing_transports_without_model_probes()
     {
         int before = InheritedRootBase.Created; var options = new XmlSerializerOptions(); var info = options.GetTypeInfo(typeof(InheritedRoot));
-        Assert.Equal(before, InheritedRootBase.Created); Assert.Null(info.CreateObject); Assert.Equal(typeof(InheritedRoot), info.Type); Assert.Equal(2, info.ConstructorParameters.Count); Assert.Equal(new[] { "id", "name" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set));
-        Assert.Equal(new object?[] { 7, "fallback" }, info.ConstructorParameterDefaults); Assert.Equal(XName.Get("hierarchy", "urn:h"), XName.Get(info.RootName.Name, info.RootName.Namespace));
-        Value(S.Deserialize<InheritedRoot>(Wire, options)); Value(Assert.IsType<InheritedRoot>(S.Deserialize(Wire, typeof(InheritedRoot), options))); Value(S.Deserialize<InheritedRoot>(Wire.AsSpan(), options)); var bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<InheritedRoot>(bytes.AsSpan(), options)); using var input = new MemoryStream(bytes); Value(S.Deserialize<InheritedRoot>(input, options)); Assert.True(input.CanRead); Value(Assert.IsType<InheritedRoot>(S.Deserialize(Wire, options, info))); Assert.Equal(before + 6, InheritedRootBase.Created);
-        var e = XElement.Parse(S.Serialize(S.Deserialize<InheritedRoot>(Wire, options)!, options)); Assert.Equal(XName.Get("hierarchy", "urn:h"), e.Name); Assert.Equal("3", (string?)e.Attribute("id")); Assert.Equal("false", (string?)e.Attribute("enabled")); Assert.Equal(new[] { XName.Get("name", "urn:n"), XName.Get("amount", "urn:v") }, e.Elements().Select(x => x.Name)); Assert.Equal("A&B", e.Elements().First().Value);
-        Assert.Equal(3, S.Deserialize<AutoDerived>("<AutoDerived><Value>3</Value></AutoDerived>")!.Value);
-        Assert.Equal(3, S.Deserialize<InheritedIndexers>("<InheritedIndexers><Id>3</Id></InheritedIndexers>")!.Id);
+        InheritedRootBase.Created.ShouldBe(before); info.CreateObject.ShouldBeNull(); info.Type.ShouldBe(typeof(InheritedRoot)); info.ConstructorParameters.Count.ShouldBe(2); NUnit.Framework.Assert.That(info.ConstructorParameters.Select(p => p.Name), Is.EqualTo(new[] { "id", "name" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal)); info.ConstructorParameters.ShouldAllMatch(p => p.Set.ShouldBeNull());
+        info.ConstructorParameterDefaults.ShouldBe(new object?[] { 7, "fallback" }); XName.Get(info.RootName.Name, info.RootName.Namespace).ShouldBe(XName.Get("hierarchy", "urn:h"));
+        Value(S.Deserialize<InheritedRoot>(Wire, options)); Value(S.Deserialize(Wire, typeof(InheritedRoot), options).ShouldBeOfType<InheritedRoot>()); Value(S.Deserialize<InheritedRoot>(Wire.AsSpan(), options)); var bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<InheritedRoot>(bytes.AsSpan(), options)); using var input = new MemoryStream(bytes); Value(S.Deserialize<InheritedRoot>(input, options)); input.CanRead.ShouldBeTrue(); Value(S.Deserialize(Wire, options, info).ShouldBeOfType<InheritedRoot>()); InheritedRootBase.Created.ShouldBe(before + 6);
+        var e = XElement.Parse(S.Serialize(S.Deserialize<InheritedRoot>(Wire, options)!, options)); e.Name.ShouldBe(XName.Get("hierarchy", "urn:h")); ((string?)e.Attribute("id")).ShouldBe("3"); ((string?)e.Attribute("enabled")).ShouldBe("false"); e.Elements().Select(x => x.Name).ShouldBe(new[] { XName.Get("name", "urn:n"), XName.Get("amount", "urn:v") }); e.Elements().First().Value.ShouldBe("A&B");
+        S.Deserialize<AutoDerived>("<AutoDerived><Value>3</Value></AutoDerived>")!.Value.ShouldBe(3);
+        S.Deserialize<InheritedIndexers>("<InheritedIndexers><Id>3</Id></InheritedIndexers>")!.Id.ShouldBe(3);
     }
-    [Fact]
+    [Test]
     public void Inherited_root_mapping_presence_defaults_text_and_declared_only_unmapped_override_remain_distinct()
     {
-        var info = new XmlSerializerOptions().GetTypeInfo(typeof(InheritedRoot)); Assert.Null(info.UnmappedMemberHandling);
-        int before = InheritedRootBase.Created; Assert.Throws<XmlProcessingException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h'/>")); Assert.Equal(before, InheritedRootBase.Created);
-        var missing = S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='0'/>")!; Assert.Equal(0, missing.Id); Assert.Equal("fallback", missing.Name); Assert.Equal(99, missing.Amount); Assert.True(missing.Flag); Assert.Equal(new[] { "base:0", "derived:fallback", "before", "after" }, missing.Trace, StringComparer.Ordinal);
-        var empty = S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><name xmlns='urn:n'/></hierarchy>")!; Assert.Equal("", empty.Name);
-        Assert.Null(S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><name xmlns='urn:n' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></hierarchy>")!.Name);
-        Assert.NotNull(S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><unknown/></hierarchy>"));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><unknown/></hierarchy>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Equal("", S.Deserialize<InheritedText>("<InheritedText/>")!.Text); Assert.Equal(7, S.Deserialize<InheritedText>("<InheritedText/>")!.Id);
-        Assert.Null(S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>"));
+        var info = new XmlSerializerOptions().GetTypeInfo(typeof(InheritedRoot)); info.UnmappedMemberHandling.ShouldBeNull();
+        int before = InheritedRootBase.Created; ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h'/>")); InheritedRootBase.Created.ShouldBe(before);
+        var missing = S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='0'/>")!; missing.Id.ShouldBe(0); missing.Name.ShouldBe("fallback"); missing.Amount.ShouldBe(99); missing.Flag.ShouldBeTrue(); NUnit.Framework.Assert.That(missing.Trace, Is.EqualTo(new[] { "base:0", "derived:fallback", "before", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        var empty = S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><name xmlns='urn:n'/></hierarchy>")!; empty.Name.ShouldBe("");
+        S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><name xmlns='urn:n' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></hierarchy>")!.Name.ShouldBeNull();
+        S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><unknown/></hierarchy>").ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><unknown/></hierarchy>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        S.Deserialize<InheritedText>("<InheritedText/>")!.Text.ShouldBe(""); S.Deserialize<InheritedText>("<InheritedText/>")!.Id.ShouldBe(7);
+        S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>").ShouldBeNull();
     }
-    [Fact]
+    [Test]
     public void Overrides_and_hiders_are_rejected_while_generic_and_nested_bases_are_admitted()
     {
         foreach (var type in new[] { typeof(InheritedOverride), typeof(InheritedPublicHide), typeof(InheritedPrivateHide), typeof(InheritedStaticHide), typeof(InheritedIgnoredHide), typeof(InheritedMetadataIndexerHide) })
         {
-            var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; Assert.Null(info.CreateObject); Assert.Null(info.CreateObjectWithArgs); Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
+            var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; info.CreateObject.ShouldBeNull(); info.CreateObjectWithArgs.ShouldBeNull(); ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
         }
-        Assert.Equal(5, S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value);
-        Assert.Equal(6, S.Deserialize<InheritedNestedBaseRejected>("<InheritedNestedBaseRejected><Id>6</Id></InheritedNestedBaseRejected>")!.Id);
-        int before = InheritedMarkedHide.Zero; Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(InheritedMarkedHide))); Assert.Equal(before, InheritedMarkedHide.Zero);
+        S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value.ShouldBe(5);
+        S.Deserialize<InheritedNestedBaseRejected>("<InheritedNestedBaseRejected><Id>6</Id></InheritedNestedBaseRejected>")!.Id.ShouldBe(6);
+        int before = InheritedMarkedHide.Zero; ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(InheritedMarkedHide))); InheritedMarkedHide.Zero.ShouldBe(before);
     }
-    [Fact]
+    [Test]
     public void Base_and_derived_constructor_and_inherited_setter_failures_keep_phase_ownership_and_legacy_wrapping()
     {
-        int before = InheritedBaseFault.Created; Assert.Same(InheritedBaseFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<InheritedBaseFaultLeaf>("<InheritedBaseFaultLeaf/>"))); Assert.Equal(before + 1, InheritedBaseFault.Created); Assert.Equal(0, InheritedBaseFaultLeaf.AfterBase);
-        before = InheritedEscapingBase.Created; Assert.Same(InheritedDerivedFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<InheritedDerivedFault>("<InheritedDerivedFault/>"))); Assert.Equal(before + 1, InheritedEscapingBase.Created); Assert.NotNull(InheritedEscapingBase.Last); Assert.False(InheritedEscapingBase.Last.Disposed);
-        var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='3' enabled='false'><amount xmlns='urn:v'>-1</amount></hierarchy>")); Assert.Same(InheritedRootMiddle.Failure, wrapped.InnerException); var last = Assert.IsType<InheritedRoot>(InheritedRootBase.Last); Assert.False(last.Flag); Assert.Equal(99, last.Amount); Assert.DoesNotContain("after", last.Trace, StringComparer.Ordinal); Assert.False(last.Disposed);
-        before = InheritedRootBase.Created; foreach (string xml in new[] { "<!DOCTYPE hierarchy><hierarchy xmlns='urn:h' id='3'/>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>a</name><name xmlns='urn:n'>b</name></hierarchy>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>unfinished" }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<InheritedRoot>(xml)); Assert.Equal(before, InheritedRootBase.Created);
+        int before = InheritedBaseFault.Created; ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Deserialize<InheritedBaseFaultLeaf>("<InheritedBaseFaultLeaf/>")).ShouldBeSameAs(InheritedBaseFault.Failure); InheritedBaseFault.Created.ShouldBe(before + 1); InheritedBaseFaultLeaf.AfterBase.ShouldBe(0);
+        before = InheritedEscapingBase.Created; ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Deserialize<InheritedDerivedFault>("<InheritedDerivedFault/>")).ShouldBeSameAs(InheritedDerivedFault.Failure); InheritedEscapingBase.Created.ShouldBe(before + 1); InheritedEscapingBase.Last.ShouldNotBeNull(); InheritedEscapingBase.Last.Disposed.ShouldBeFalse();
+        var wrapped = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='3' enabled='false'><amount xmlns='urn:v'>-1</amount></hierarchy>")); wrapped.InnerException.ShouldBeSameAs(InheritedRootMiddle.Failure); var last = InheritedRootBase.Last.ShouldBeOfType<InheritedRoot>(); last.Flag.ShouldBeFalse(); last.Amount.ShouldBe(99); last.Trace.Contains("after", StringComparer.Ordinal).ShouldBeFalse(); last.Disposed.ShouldBeFalse();
+        before = InheritedRootBase.Created; foreach (string xml in new[] { "<!DOCTYPE hierarchy><hierarchy xmlns='urn:h' id='3'/>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>a</name><name xmlns='urn:n'>b</name></hierarchy>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>unfinished" }) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<InheritedRoot>(xml)); InheritedRootBase.Created.ShouldBe(before);
     }
-    [Fact]
+    [Test]
     public void Legacy_zero_explicit_metadata_and_nested_root_authority_are_not_retargeted()
     {
-        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(InheritedLegacyZero))!; Assert.NotNull(info.CreateObject); Assert.Null(info.CreateObjectWithArgs); Assert.Equal(9, S.Deserialize<InheritedLegacyZero>("<InheritedLegacyZero><Id>9</Id></InheritedLegacyZero>")!.Id);
-        Assert.Equal(9, S.Deserialize<InheritedLegacyOverride>("<InheritedLegacyOverride><Id>9</Id></InheritedLegacyOverride>")!.Id);
-        var manual = new XmlTypeInfo<InheritedGenericRejected>("manual", () => new(8), []); Assert.Equal(8, S.Deserialize<InheritedGenericRejected>("<manual/>", new(), manual)!.Value);
+        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(InheritedLegacyZero))!; info.CreateObject.ShouldNotBeNull(); info.CreateObjectWithArgs.ShouldBeNull(); S.Deserialize<InheritedLegacyZero>("<InheritedLegacyZero><Id>9</Id></InheritedLegacyZero>")!.Id.ShouldBe(9);
+        S.Deserialize<InheritedLegacyOverride>("<InheritedLegacyOverride><Id>9</Id></InheritedLegacyOverride>")!.Id.ShouldBe(9);
+        var manual = new XmlTypeInfo<InheritedGenericRejected>("manual", () => new(8), []); S.Deserialize<InheritedGenericRejected>("<manual/>", new(), manual)!.Value.ShouldBe(8);
         int before = InheritedRootBase.Created; int parent = InheritedParent.Created;
         var nestedParent = S.Deserialize<InheritedParent>("<InheritedParent><Child id='3'/></InheritedParent>")!;
-        Assert.Equal(parent + 1, InheritedParent.Created); Assert.Equal(before + 1, InheritedRootBase.Created);
-        Assert.NotNull(nestedParent.Child); Assert.Equal(3, nestedParent.Child.Id); Assert.Equal("fallback", nestedParent.Child.Name);
+        InheritedParent.Created.ShouldBe(parent + 1); InheritedRootBase.Created.ShouldBe(before + 1);
+        nestedParent.Child.ShouldNotBeNull(); nestedParent.Child.Id.ShouldBe(3); nestedParent.Child.Name.ShouldBe("fallback");
     }
-    [Fact]
+    [Test]
     public void Cached_inherited_definitions_keep_concurrent_operation_instances_and_state_separate()
     {
         var options = new XmlSerializerOptions(); options.MakeReadOnly(); var info = options.GetTypeInfo(typeof(InheritedRoot)); var results = new ConcurrentBag<InheritedRoot>();
-        Parallel.For(0, 16, _ => { var v = S.Deserialize<InheritedRoot>(Wire, options)!; Value(v); results.Add(v); Assert.Same(info, options.GetTypeInfo(typeof(InheritedRoot))); }); Assert.Equal(16, results.Distinct(ReferenceEqualityComparer.Instance).Count()); Assert.Equal(16, results.Select(v => v.Trace).Distinct(ReferenceEqualityComparer.Instance).Count());
+        Parallel.For(0, 16, _ => { var v = S.Deserialize<InheritedRoot>(Wire, options)!; Value(v); results.Add(v); options.GetTypeInfo(typeof(InheritedRoot)).ShouldBeSameAs(info); }); results.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16); results.Select(v => v.Trace).Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16);
     }
 }
 

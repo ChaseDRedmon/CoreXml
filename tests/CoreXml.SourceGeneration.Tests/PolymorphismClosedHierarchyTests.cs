@@ -2,7 +2,9 @@ using System.IO.Pipelines;
 using CoreXml.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests.PolymorphismModels
 {
@@ -262,7 +264,7 @@ namespace CoreXml.Tests
 
     public sealed class PolymorphismClosedHierarchyTests
     {
-        [Fact]
+        [Test]
         public void OpenGenericDerivedTypes_Direct_Reordered_PartiallyConcrete_Nested_Array_Interface_And_XmlInclude_AgreeBetweenReflectionAndGenerator()
         {
             var context = OpenGenericPolyContext.Default;
@@ -271,77 +273,77 @@ namespace CoreXml.Tests
             OpenGenBase<int> direct = new DirectDerived<int> { Tag = "d1", Payload = 42 };
             string reflDirect = XmlSerializer.Serialize(direct);
             string genDirect = XmlSerializer.Serialize(direct, context);
-            Assert.Equal(reflDirect, genDirect);
-            var backDirectRefl = Assert.IsType<DirectDerived<int>>(XmlSerializer.Deserialize<OpenGenBase<int>>(reflDirect));
-            var backDirectGen = Assert.IsType<DirectDerived<int>>(XmlSerializer.Deserialize<OpenGenBase<int>>(genDirect, context));
-            Assert.Equal(42, backDirectRefl.Payload);
-            Assert.Equal(42, backDirectGen.Payload);
+            genDirect.ShouldBe(reflDirect);
+            var backDirectRefl = XmlSerializer.Deserialize<OpenGenBase<int>>(reflDirect).ShouldBeOfType<DirectDerived<int>>();
+            var backDirectGen = XmlSerializer.Deserialize<OpenGenBase<int>>(genDirect, context).ShouldBeOfType<DirectDerived<int>>();
+            backDirectRefl.Payload.ShouldBe(42);
+            backDirectGen.Payload.ShouldBe(42);
 
             OpenGenBase<string> grand = new MultiLevelGrandChild<string> { Tag = "g1", Level = 3, Value = "hi" };
             string reflGrand = XmlSerializer.Serialize(grand);
             string genGrand = XmlSerializer.Serialize(grand, context);
-            Assert.Equal(reflGrand, genGrand);
-            var backGrand = Assert.IsType<MultiLevelGrandChild<string>>(XmlSerializer.Deserialize<OpenGenBase<string>>(genGrand, context));
-            Assert.Equal(3, backGrand.Level);
-            Assert.Equal("hi", backGrand.Value);
+            genGrand.ShouldBe(reflGrand);
+            var backGrand = XmlSerializer.Deserialize<OpenGenBase<string>>(genGrand, context).ShouldBeOfType<MultiLevelGrandChild<string>>();
+            backGrand.Level.ShouldBe(3);
+            backGrand.Value.ShouldBe("hi");
 
             // 2. Reordered parameters + partially concrete parameters on PairBase<string, int>
             PairBase<string, int> swapped = new SwappedPair<int, string> { Label = "sw", First = 7, Second = "seven" };
             string reflSwapped = XmlSerializer.Serialize(swapped);
             string genSwapped = XmlSerializer.Serialize(swapped, context);
-            Assert.Equal(reflSwapped, genSwapped);
-            var backSwapped = Assert.IsType<SwappedPair<int, string>>(XmlSerializer.Deserialize<PairBase<string, int>>(genSwapped, context));
-            Assert.Equal(7, backSwapped.First);
-            Assert.Equal("seven", backSwapped.Second);
+            genSwapped.ShouldBe(reflSwapped);
+            var backSwapped = XmlSerializer.Deserialize<PairBase<string, int>>(genSwapped, context).ShouldBeOfType<SwappedPair<int, string>>();
+            backSwapped.First.ShouldBe(7);
+            backSwapped.Second.ShouldBe("seven");
 
             PairBase<string, int> fixedRight = new FixedRightPair<string> { Label = "fr", Item = "ok" };
             string reflFixed = XmlSerializer.Serialize(fixedRight);
             string genFixed = XmlSerializer.Serialize(fixedRight, context);
-            Assert.Equal(reflFixed, genFixed);
-            var backFixed = Assert.IsType<FixedRightPair<string>>(XmlSerializer.Deserialize<PairBase<string, int>>(genFixed, context));
-            Assert.Equal("ok", backFixed.Item);
+            genFixed.ShouldBe(reflFixed);
+            var backFixed = XmlSerializer.Deserialize<PairBase<string, int>>(genFixed, context).ShouldBeOfType<FixedRightPair<string>>();
+            backFixed.Item.ShouldBe("ok");
 
             // 3. Nested generic argument (List<T>) and array argument (T[])
             NestedListBase<List<int>> listObj = new ListPayload<int> { Name = "nl", Head = 99 };
-            Assert.Equal(XmlSerializer.Serialize(listObj), XmlSerializer.Serialize(listObj, context));
-            var listBack = Assert.IsType<ListPayload<int>>(XmlSerializer.Deserialize<NestedListBase<List<int>>>(XmlSerializer.Serialize(listObj, context), context));
-            Assert.Equal(99, listBack.Head);
+            XmlSerializer.Serialize(listObj, context).ShouldBe(XmlSerializer.Serialize(listObj));
+            var listBack = XmlSerializer.Deserialize<NestedListBase<List<int>>>(XmlSerializer.Serialize(listObj, context), context).ShouldBeOfType<ListPayload<int>>();
+            listBack.Head.ShouldBe(99);
 
             NestedArrayBase<int[]> arrObj = new ArrayPayload<int> { Name = "na", First = 123 };
-            Assert.Equal(XmlSerializer.Serialize(arrObj), XmlSerializer.Serialize(arrObj, context));
-            var arrBack = Assert.IsType<ArrayPayload<int>>(XmlSerializer.Deserialize<NestedArrayBase<int[]>>(XmlSerializer.Serialize(arrObj, context), context));
-            Assert.Equal(123, arrBack.First);
+            XmlSerializer.Serialize(arrObj, context).ShouldBe(XmlSerializer.Serialize(arrObj));
+            var arrBack = XmlSerializer.Deserialize<NestedArrayBase<int[]>>(XmlSerializer.Serialize(arrObj, context), context).ShouldBeOfType<ArrayPayload<int>>();
+            arrBack.First.ShouldBe(123);
 
             // 4. Generic constraint satisfied (where T : struct with int)
             ConstrainedBase<int> constrained = new StructConstrainedDerived<int> { Kind = "num", Number = 55 };
-            Assert.Equal(XmlSerializer.Serialize(constrained), XmlSerializer.Serialize(constrained, context));
-            var constrainedBack = Assert.IsType<StructConstrainedDerived<int>>(XmlSerializer.Deserialize<ConstrainedBase<int>>(XmlSerializer.Serialize(constrained, context), context));
-            Assert.Equal(55, constrainedBack.Number);
+            XmlSerializer.Serialize(constrained, context).ShouldBe(XmlSerializer.Serialize(constrained));
+            var constrainedBack = XmlSerializer.Deserialize<ConstrainedBase<int>>(XmlSerializer.Serialize(constrained, context), context).ShouldBeOfType<StructConstrainedDerived<int>>();
+            constrainedBack.Number.ShouldBe(55);
 
             // 5. Generic interface base
             IOpenGenContract<int> ifaceVal = new InterfaceImpl<int> { Data = 88 };
             string reflIface = XmlSerializer.Serialize(ifaceVal);
             string genIface = XmlSerializer.Serialize(ifaceVal, context);
-            Assert.Equal(reflIface, genIface);
-            var ifaceBack = Assert.IsType<InterfaceImpl<int>>(XmlSerializer.Deserialize<IOpenGenContract<int>>(genIface, context));
-            Assert.Equal(88, ifaceBack.Data);
+            genIface.ShouldBe(reflIface);
+            var ifaceBack = XmlSerializer.Deserialize<IOpenGenContract<int>>(genIface, context).ShouldBeOfType<InterfaceImpl<int>>();
+            ifaceBack.Data.ShouldBe(88);
 
             // 6. Existing [XmlInclude(typeof(IncludeGenericDerived<>))] binds open generics too
             IncludeOpenGenBase<int> incVal = new IncludeGenericDerived<int> { Title = "inc", Content = 11 };
             string reflInc = XmlSerializer.Serialize(incVal);
             string genInc = XmlSerializer.Serialize(incVal, context);
-            Assert.Equal(reflInc, genInc);
-            Assert.Contains("IncludeGenericDerived", genInc, StringComparison.Ordinal);
-            var incBack = Assert.IsType<IncludeGenericDerived<int>>(XmlSerializer.Deserialize<IncludeOpenGenBase<int>>(genInc, context));
-            Assert.Equal(11, incBack.Content);
+            genInc.ShouldBe(reflInc);
+            genInc.ShouldContain("IncludeGenericDerived",Shouldly.Case.Sensitive);
+            var incBack = XmlSerializer.Deserialize<IncludeOpenGenBase<int>>(genInc, context).ShouldBeOfType<IncludeGenericDerived<int>>();
+            incBack.Content.ShouldBe(11);
 
             // 7. Unknown runtime derived type is rejected by both reflection and generator
             OpenGenBase<int> unregistered = new UnregisteredDerived<int> { Tag = "bad", Secret = 1 };
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(unregistered));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(unregistered, context));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(unregistered));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(unregistered, context));
         }
 
-        [Fact]
+        [Test]
         public async Task OpenGenericDerivedTypes_AsyncStreamAndPipe_AndXsiTypeMode_RoundTrip()
         {
             var xsiOptions = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -353,50 +355,50 @@ namespace CoreXml.Tests
             using var ms = new MemoryStream();
             await XmlSerializer.SerializeAsync(ms, original, xsiContext);
             ms.Position = 0;
-            var fromStream = Assert.IsType<DirectDerived<int>>(await XmlSerializer.DeserializeAsync<OpenGenBase<int>>(ms, xsiContext));
-            Assert.Equal(321, fromStream.Payload);
+            var fromStream = (await XmlSerializer.DeserializeAsync<OpenGenBase<int>>(ms, xsiContext)).ShouldBeOfType<DirectDerived<int>>();
+            fromStream.Payload.ShouldBe(321);
 
             // Async PipeWriter / PipeReader
             var pipe = new Pipe();
             await XmlSerializer.SerializeAsync(pipe.Writer, original, xsiContext);
             await pipe.Writer.CompleteAsync();
-            var fromPipe = Assert.IsType<DirectDerived<int>>(await XmlSerializer.DeserializeAsync<OpenGenBase<int>>(pipe.Reader, xsiContext));
+            var fromPipe = (await XmlSerializer.DeserializeAsync<OpenGenBase<int>>(pipe.Reader, xsiContext)).ShouldBeOfType<DirectDerived<int>>();
             await pipe.Reader.CompleteAsync();
-            Assert.Equal(321, fromPipe.Payload);
+            fromPipe.Payload.ShouldBe(321);
         }
 
-        [Fact]
+        [Test]
         public void OpenGenericDerivedTypes_InvalidBindingsAndNonClosedOptIn_ThrowInvalidOperationException_InReflection()
         {
             // Non-closed type opting into InferClosedTypePolymorphism = true
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new NonClosedOptInBase { Name = "x" }));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new NonClosedOptInBase { Name = "x" }));
 
             // Generic constraint violation (where T : struct with string)
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<ConstrainedBase<string>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<ConstrainedBase<string>>(null!));
 
             // Ground-type mismatch (FixedRightPair<T> : PairBase<T, int> on PairBase<int, string>)
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<PairBase<int, string>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<PairBase<int, string>>(null!));
 
             // Unbound type parameter (UnboundExtraParam<T, TExtra> : UnboundBase<T>)
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<UnboundBase<int>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<UnboundBase<int>>(null!));
 
             // Non-generic base with open generic derived type
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<NonGenericWithOpenDerived>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<NonGenericWithOpenDerived>(null!));
 
             // Ambiguous interface binding (AmbiguousDualImpl<T> : IDualContract<T>, IDualContract<DualBox<T>> on IDualContract<DualBox<int>>)
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<IDualContract<DualBox<int>>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<IDualContract<DualBox<int>>>(null!));
 
             // Self-registered open generic must fail cleanly (no StackOverflowException)
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new SelfRegisteredBase<int> { Value = 1 }));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new SelfRegisteredBase<int> { Value = 1 }));
 
             // Nullable<int> violates interface (IComparable<T>), unmanaged, and notnull constraints; class without public parameterless ctor violates new()
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<ComparableBase<int?>>(null!));
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<UnmanagedBase<int?>>(null!));
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<NotNullBase<int?>>(null!));
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<NewConstraintBase<NoDefaultCtorClass>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<ComparableBase<int?>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<UnmanagedBase<int?>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<NotNullBase<int?>>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<NewConstraintBase<NoDefaultCtorClass>>(null!));
         }
 
-        [Fact]
+        [Test]
         public void BaseXmlRoot_VariantInterface_And_ExtendedGenericConstraints_AgreeBetweenReflectionAndGenerator()
         {
             var context = OpenGenericPolyContext.Default;
@@ -406,57 +408,56 @@ namespace CoreXml.Tests
             CustomRootPolyBase<int> b = new RootBaseDerivedB<int> { Payload = 30, ExtraB = "hi" };
             string reflA = XmlSerializer.Serialize(a);
             string genA = XmlSerializer.Serialize(a, context);
-            Assert.Equal(reflA, genA);
-            Assert.Contains("CustomBaseRoot", genA, StringComparison.Ordinal);
-            Assert.Contains("RootBaseDerivedA", genA, StringComparison.Ordinal);
-            Assert.Equal(20, Assert.IsType<RootBaseDerivedA<int>>(XmlSerializer.Deserialize<CustomRootPolyBase<int>>(genA, context)).ExtraA);
+            genA.ShouldBe(reflA);
+            genA.ShouldContain("CustomBaseRoot",Shouldly.Case.Sensitive);
+            genA.ShouldContain("RootBaseDerivedA",Shouldly.Case.Sensitive);
+            XmlSerializer.Deserialize<CustomRootPolyBase<int>>(genA, context).ShouldBeOfType<RootBaseDerivedA<int>>().ExtraA.ShouldBe(20);
 
             string reflB = XmlSerializer.Serialize(b);
             string genB = XmlSerializer.Serialize(b, context);
-            Assert.Equal(reflB, genB);
-            Assert.Contains("RootBaseDerivedB", genB, StringComparison.Ordinal);
-            Assert.Equal("hi", Assert.IsType<RootBaseDerivedB<int>>(XmlSerializer.Deserialize<CustomRootPolyBase<int>>(genB, context)).ExtraB);
+            genB.ShouldBe(reflB);
+            genB.ShouldContain("RootBaseDerivedB",Shouldly.Case.Sensitive);
+            XmlSerializer.Deserialize<CustomRootPolyBase<int>>(genB, context).ShouldBeOfType<RootBaseDerivedB<int>>().ExtraB.ShouldBe("hi");
 
             // 2. Covariant generic interface base with concrete implementer
             IVariantProducer<object> prod = new StringProducer { Item = "covariant" };
             string reflProd = XmlSerializer.Serialize(prod);
             string genProd = XmlSerializer.Serialize(prod, context);
-            Assert.Equal(reflProd, genProd);
-            Assert.Equal("covariant", Assert.IsType<StringProducer>(XmlSerializer.Deserialize<IVariantProducer<object>>(genProd, context)).Item);
+            genProd.ShouldBe(reflProd);
+            XmlSerializer.Deserialize<IVariantProducer<object>>(genProd, context).ShouldBeOfType<StringProducer>().Item.ShouldBe("covariant");
 
             // 3. Self-referential IComparable<T>, unmanaged, notnull, and array-in-constraint
             ComparableBase<int> cmp = new ComparableSub<int> { Value = 7 };
-            Assert.Equal(XmlSerializer.Serialize(cmp), XmlSerializer.Serialize(cmp, context));
-            Assert.Equal(7, Assert.IsType<ComparableSub<int>>(XmlSerializer.Deserialize<ComparableBase<int>>(XmlSerializer.Serialize(cmp, context), context)).Value);
+            XmlSerializer.Serialize(cmp, context).ShouldBe(XmlSerializer.Serialize(cmp));
+            XmlSerializer.Deserialize<ComparableBase<int>>(XmlSerializer.Serialize(cmp, context), context).ShouldBeOfType<ComparableSub<int>>().Value.ShouldBe(7);
 
             UnmanagedBase<int> unm = new UnmanagedSub<int> { Value = 9 };
-            Assert.Equal(XmlSerializer.Serialize(unm), XmlSerializer.Serialize(unm, context));
-            Assert.Equal(9, Assert.IsType<UnmanagedSub<int>>(XmlSerializer.Deserialize<UnmanagedBase<int>>(XmlSerializer.Serialize(unm, context), context)).Value);
+            XmlSerializer.Serialize(unm, context).ShouldBe(XmlSerializer.Serialize(unm));
+            XmlSerializer.Deserialize<UnmanagedBase<int>>(XmlSerializer.Serialize(unm, context), context).ShouldBeOfType<UnmanagedSub<int>>().Value.ShouldBe(9);
 
             NotNullBase<int> nnInt = new NotNullSub<int> { Value = 11 };
-            Assert.Equal(XmlSerializer.Serialize(nnInt), XmlSerializer.Serialize(nnInt, context));
+            XmlSerializer.Serialize(nnInt, context).ShouldBe(XmlSerializer.Serialize(nnInt));
             NotNullBase<string> nnStr = new NotNullSub<string> { Value = "ok" };
-            Assert.Equal(XmlSerializer.Serialize(nnStr), XmlSerializer.Serialize(nnStr, context));
+            XmlSerializer.Serialize(nnStr, context).ShouldBe(XmlSerializer.Serialize(nnStr));
 
             ArrayConstraintBase<List<int[]>, int> arrC = new ArrayConstraintSub<List<int[]>, int> { Count = 4 };
-            Assert.Equal(XmlSerializer.Serialize(arrC), XmlSerializer.Serialize(arrC, context));
-            Assert.Equal(4, Assert.IsType<ArrayConstraintSub<List<int[]>, int>>(XmlSerializer.Deserialize<ArrayConstraintBase<List<int[]>, int>>(XmlSerializer.Serialize(arrC, context), context)).Count);
+            XmlSerializer.Serialize(arrC, context).ShouldBe(XmlSerializer.Serialize(arrC));
+            XmlSerializer.Deserialize<ArrayConstraintBase<List<int[]>, int>>(XmlSerializer.Serialize(arrC, context), context).ShouldBeOfType<ArrayConstraintSub<List<int[]>, int>>().Count.ShouldBe(4);
 
             // Rebinding a nested constraint must preserve both substituted and fixed local arguments.
             NestedConstraintBase<NestedTag> nested = new NestedConstraintSub<NestedTag> { Count = 6 };
             string nestedXml = XmlSerializer.Serialize(nested, context);
-            Assert.Equal(XmlSerializer.Serialize(nested), nestedXml);
-            Assert.Equal(6, Assert.IsType<NestedConstraintSub<NestedTag>>(
-                XmlSerializer.Deserialize<NestedConstraintBase<NestedTag>>(nestedXml, context)).Count);
+            nestedXml.ShouldBe(XmlSerializer.Serialize(nested));
+            XmlSerializer.Deserialize<NestedConstraintBase<NestedTag>>(nestedXml, context).ShouldBeOfType<NestedConstraintSub<NestedTag>>().Count.ShouldBe(6);
 
             // 4. Unconstrained open generic derived type MUST still bind Nullable<int> in reflection
             OpenGenBase<int?> nullableUnconstrained = new DirectDerived<int?> { Tag = "n", Payload = 42 };
             string reflNullable = XmlSerializer.Serialize(nullableUnconstrained);
-            var nullableBack = Assert.IsType<DirectDerived<int?>>(XmlSerializer.Deserialize<OpenGenBase<int?>>(reflNullable));
-            Assert.Equal(42, nullableBack.Payload);
+            var nullableBack = XmlSerializer.Deserialize<OpenGenBase<int?>>(reflNullable).ShouldBeOfType<DirectDerived<int?>>();
+            nullableBack.Payload.ShouldBe(42);
         }
 
-        [Fact]
+        [Test]
         public void SourceGenerator_RejectsSelfRegistration_ConstraintViolations_And_RuntimePolymorphicProhibitions()
         {
             // CXMLG009: self-registered open generic (must not StackOverflow)
@@ -470,7 +471,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(SelfBase<int>), TypeInfoPropertyName = "SelfInt")]
                 public partial class SelfCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(selfReg), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(selfReg).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG009: Nullable<int> violating IComparable, unmanaged, and notnull
             const string nullableInterface = """
@@ -485,7 +486,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(CmpBase<int?>), TypeInfoPropertyName = "CmpNullable")]
                 public partial class CmpCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(nullableInterface), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(nullableInterface).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
 
             const string nullableUnmanaged = """
                 using CoreXml.Serialization;
@@ -498,7 +499,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(UnmBase<int?>), TypeInfoPropertyName = "UnmNullable")]
                 public partial class UnmCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(nullableUnmanaged), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(nullableUnmanaged).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
 
             const string nullableNotNull = """
                 using CoreXml.Serialization;
@@ -511,7 +512,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(NnBase<int?>), TypeInfoPropertyName = "NnNullable")]
                 public partial class NnCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(nullableNotNull), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(nullableNotNull).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG009: class without public parameterless constructor violating new()
             const string noCtorClass = """
@@ -526,7 +527,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(NewBase<NoCtor>), TypeInfoPropertyName = "NewNoCtor")]
                 public partial class NewCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(noCtorClass), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(noCtorClass).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG002: derived type with parameterized constructor (rejected by WithDerivedTypes at runtime)
             const string derivedParamCtor = """
@@ -540,7 +541,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(PlainBase))]
                 public partial class ParamDerivedCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(derivedParamCtor), d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
+            RunGenerator(derivedParamCtor).Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG002: non-polymorphic abstract derived type registered alongside a concrete derived type
             const string strayAbstractDerived = """
@@ -556,7 +557,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(MixedBase))]
                 public partial class StrayAbstractCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(strayAbstractDerived), d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
+            RunGenerator(strayAbstractDerived).Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG002: mapped discriminator attribute collision
             const string discriminatorCollision = """
@@ -574,7 +575,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(DiscBase))]
                 public partial class DiscCollisionCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(discriminatorCollision), d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
+            RunGenerator(discriminatorCollision).Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG003: reserved __xmlInfo0Create member collision on polymorphic context
             const string reservedHelperCollision = """
@@ -591,10 +592,10 @@ namespace CoreXml.Tests
                     private static void __xmlInfo0Create() { }
                 }
                 """;
-            Assert.Contains(RunGenerator(reservedHelperCollision), d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal));
+            RunGenerator(reservedHelperCollision).Any(d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal)).ShouldBeTrue();
         }
 
-        [Fact]
+        [Test]
         public void SourceGenerator_ReportsSTXG007_And_STXG009_ForInvalidClosedOptInAndUnbindableOpenGenerics()
         {
             // CXMLG007: InferClosedTypePolymorphism = true on a non-closed type
@@ -608,7 +609,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(NotClosed))]
                 public partial class BadClosedCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(nonClosedSource), d => string.Equals(d.Id, "CXMLG007", StringComparison.Ordinal));
+            RunGenerator(nonClosedSource).Any(d => string.Equals(d.Id, "CXMLG007", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG009: constraint violation (where T : struct with string)
             const string constraintViolation = """
@@ -622,7 +623,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(BaseC<string>), TypeInfoPropertyName = "BaseCString")]
                 public partial class BadConstraintCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(constraintViolation), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(constraintViolation).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG009: unbound extra parameter
             const string unboundParam = """
@@ -636,7 +637,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(BaseU<int>), TypeInfoPropertyName = "BaseUInt")]
                 public partial class BadUnboundCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(unboundParam), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(unboundParam).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
 
             // CXMLG009: ambiguous interface match
             const string ambiguousIface = """
@@ -652,7 +653,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(IDual<Box<int>>), TypeInfoPropertyName = "DualBoxInt")]
                 public partial class BadAmbigCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(ambiguousIface), d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal));
+            RunGenerator(ambiguousIface).Any(d => string.Equals(d.Id, "CXMLG009", StringComparison.Ordinal)).ShouldBeTrue();
         }
 
         private static IReadOnlyList<Diagnostic> RunGenerator(string source)

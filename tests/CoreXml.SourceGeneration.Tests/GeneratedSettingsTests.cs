@@ -3,100 +3,96 @@ using CoreXml;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class GeneratedSettingsTests
 {
-    [Fact]
+    [Test]
     public void Attribute_getters_match_General_but_are_declaration_values_not_runtime_setters()
     {
         var attribute = new XmlSourceGenerationOptionsAttribute(); var general = new XmlSerializerOptions();
-        Assert.Equal(general.WriteIndented, attribute.WriteIndented); Assert.Equal(general.IgnoreNullValues, attribute.IgnoreNullValues); Assert.Equal(general.AllowDtd, attribute.AllowDtd);
-        Assert.Equal(general.MaxDepth, attribute.MaxDepth); Assert.Equal(general.MaxCharactersInDocument, attribute.MaxCharactersInDocument);
-        Assert.Equal(general.MaxCharactersFromEntities, attribute.MaxCharactersFromEntities); Assert.Equal(general.UnmappedMemberHandling, attribute.UnmappedMemberHandling);
-        attribute.MaxDepth = 0; Assert.Equal(0, attribute.MaxDepth); Assert.Throws<ArgumentOutOfRangeException>(() => general.MaxDepth = 0);
+        attribute.WriteIndented.ShouldBe(general.WriteIndented); attribute.IgnoreNullValues.ShouldBe(general.IgnoreNullValues); attribute.AllowDtd.ShouldBe(general.AllowDtd);
+        attribute.MaxDepth.ShouldBe(general.MaxDepth); attribute.MaxCharactersInDocument.ShouldBe(general.MaxCharactersInDocument);
+        attribute.MaxCharactersFromEntities.ShouldBe(general.MaxCharactersFromEntities); attribute.UnmappedMemberHandling.ShouldBe(general.UnmappedMemberHandling);
+        attribute.MaxDepth = 0; attribute.MaxDepth.ShouldBe(0); ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => general.MaxDepth = 0);
     }
-
-    [Theory]
-    [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)]
+    [TestCase(0)] [TestCase(1)] [TestCase(2)] [TestCase(3)]
     public void Default_zero_null_and_supplied_profiles_match_reflection_across_all_eight_routes(int profile)
     {
         var supplied = new XmlSerializerOptions { MaxDepth = 6, MaxCharactersInDocument = 8192, MaxCharactersFromEntities = 128 };
         var context = profile switch { 0 => AllSettingsContext.Default, 1 => new AllSettingsContext(), 2 => new AllSettingsContext(null), _ => new AllSettingsContext(supplied) };
         var reflection = profile == 3 ? new XmlSerializerOptions { MaxDepth = 6, MaxCharactersInDocument = 8192, MaxCharactersFromEntities = 128 } : Configured();
-        var actual = context.Options; Assert.True(actual.IsReadOnly); Assert.Same(context, actual.TypeInfoResolver); Assert.Same(actual, context.Options);
-        Assert.Equal(reflection.WriteIndented, actual.WriteIndented); Assert.Equal(reflection.IgnoreNullValues, actual.IgnoreNullValues); Assert.Equal(reflection.AllowDtd, actual.AllowDtd);
-        Assert.Equal(reflection.MaxDepth, actual.MaxDepth); Assert.Equal(reflection.MaxCharactersInDocument, actual.MaxCharactersInDocument);
-        Assert.Equal(reflection.MaxCharactersFromEntities, actual.MaxCharactersFromEntities); Assert.Equal(reflection.UnmappedMemberHandling, actual.UnmappedMemberHandling);
-        Assert.Empty(actual.Converters); if (profile == 3) Assert.Same(supplied, actual);
+        var actual = context.Options; actual.IsReadOnly.ShouldBeTrue(); actual.TypeInfoResolver.ShouldBeSameAs(context); context.Options.ShouldBeSameAs(actual);
+        actual.WriteIndented.ShouldBe(reflection.WriteIndented); actual.IgnoreNullValues.ShouldBe(reflection.IgnoreNullValues); actual.AllowDtd.ShouldBe(reflection.AllowDtd);
+        actual.MaxDepth.ShouldBe(reflection.MaxDepth); actual.MaxCharactersInDocument.ShouldBe(reflection.MaxCharactersInDocument);
+        actual.MaxCharactersFromEntities.ShouldBe(reflection.MaxCharactersFromEntities); actual.UnmappedMemberHandling.ShouldBe(reflection.UnmappedMemberHandling);
+        actual.Converters.ShouldBeEmpty(); if (profile == 3) actual.ShouldBeSameAs(supplied);
         var value = new ContextOptionsModel { Value = 7 }; string expected = Serializer.Serialize(value, reflection);
-        Assert.Equal(profile != 3, expected.Contains('\n')); Assert.Equal(profile == 3, expected.Contains("nil="));
-        Assert.Equal(expected, Serializer.Serialize(value, context)); Assert.Equal(expected, Serializer.Serialize(value, typeof(ContextOptionsModel), context));
-        byte[] bytes = Serializer.SerializeToUtf8Bytes(value, context); Assert.Equal(expected, Encoding.UTF8.GetString(bytes));
-        using (var output = new MemoryStream()) { Serializer.Serialize(output, value, context); Assert.Equal(bytes, output.ToArray()); Assert.True(output.CanWrite); }
+        expected.Contains('\n').ShouldBe(profile != 3); expected.Contains("nil=").ShouldBe(profile == 3);
+        Serializer.Serialize(value, context).ShouldBe(expected); Serializer.Serialize(value, typeof(ContextOptionsModel), context).ShouldBe(expected);
+        byte[] bytes = Serializer.SerializeToUtf8Bytes(value, context); Encoding.UTF8.GetString(bytes).ShouldBe(expected);
+        using (var output = new MemoryStream()) { Serializer.Serialize(output, value, context); output.ToArray().ShouldBe(bytes); output.CanWrite.ShouldBeTrue(); }
         Check(Serializer.Deserialize<ContextOptionsModel>(expected, context)); Check((ContextOptionsModel?)Serializer.Deserialize(expected, typeof(ContextOptionsModel), context));
-        using (var input = new MemoryStream(bytes)) { Check(Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead); }
+        using (var input = new MemoryStream(bytes)) { Check(Serializer.Deserialize<ContextOptionsModel>(input, context)); input.CanRead.ShouldBeTrue(); }
         Check(Serializer.Deserialize<ContextOptionsModel>(bytes.AsSpan(), context));
-        Assert.Same(context.ContextOptionsModel, AllSettingsContext.Default.ContextOptionsModel);
+        AllSettingsContext.Default.ContextOptionsModel.ShouldBeSameAs(context.ContextOptionsModel);
     }
 
-    [Fact]
+    [Test]
     public void Required_nil_presence_and_namespace_identity_are_not_changed_by_ignore_null_defaults()
     {
         var context = AllSettingsContext.Default; var options = Configured();
-        string nil = Serializer.Serialize(new RequiredRecord(), context); Assert.Contains("nil=\"true\"", nil); Assert.Equal(Serializer.Serialize(new RequiredRecord(), options), nil);
-        Assert.Null(Serializer.Deserialize<RequiredRecord>(nil, context)!.Value);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord/>", context));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord><Value/><Value/></RequiredRecord>", context));
+        string nil = Serializer.Serialize(new RequiredRecord(), context); nil.ShouldContain("nil=\"true\"",Shouldly.Case.Sensitive); nil.ShouldBe(Serializer.Serialize(new RequiredRecord(), options));
+        Serializer.Deserialize<RequiredRecord>(nil, context)!.Value.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord/>", context));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord><Value/><Value/></RequiredRecord>", context));
         var value = new Record { Label = "namespace", Id = 2 };
-        string xml = Serializer.Serialize(value, context); Assert.Equal(Serializer.Serialize(value, Configured()), xml);
-        Assert.Contains("urn:field", xml); Assert.Equal("namespace", Serializer.Deserialize<Record>(xml, context)!.Label);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Record>("<record xmlns='urn:root'><label xmlns='urn:wrong'>x</label></record>", context));
+        string xml = Serializer.Serialize(value, context); xml.ShouldBe(Serializer.Serialize(value, Configured()));
+        xml.ShouldContain("urn:field",Shouldly.Case.Sensitive); Serializer.Deserialize<Record>(xml, context)!.Label.ShouldBe("namespace");
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<Record>("<record xmlns='urn:root'><label xmlns='urn:wrong'>x</label></record>", context));
     }
 
-    [Fact]
+    [Test]
     public void Metadata_external_options_and_concurrent_instances_stay_isolated_from_attribute_defaults()
     {
-        var context = new AllSettingsContext(); var other = new AllSettingsContext(); Assert.Same(context.ContextOptionsModel, other.ContextOptionsModel);
+        var context = new AllSettingsContext(); var other = new AllSettingsContext(); other.ContextOptionsModel.ShouldBeSameAs(context.ContextOptionsModel);
         var external = new XmlSerializerOptions { TypeInfoResolver = context };
-        string xml = Serializer.Serialize(new ContextOptionsModel { Value = 7 }, external); Assert.DoesNotContain('\n', xml); Assert.Contains("nil=", xml);
-        Assert.NotSame(external, context.Options); Assert.NotSame(context.Options, other.Options); Assert.True(context.Options.WriteIndented);
+        string xml = Serializer.Serialize(new ContextOptionsModel { Value = 7 }, external); xml.ShouldNotContain('\n'); xml.ShouldContain("nil=",Shouldly.Case.Sensitive);
+        context.Options.ShouldNotBeSameAs(external); other.Options.ShouldNotBeSameAs(context.Options); context.Options.WriteIndented.ShouldBeTrue();
         var cold = new AllSettingsContext(); var options = new XmlSerializerOptions[32];
-        Parallel.For(0, options.Length, i => { options[i] = cold.Options; var value = new ContextOptionsModel { Value = i }; Assert.Equal(i, Serializer.Deserialize<ContextOptionsModel>(Serializer.Serialize(value, cold), cold)!.Value); });
-        Assert.All(options, o => { Assert.Same(options[0], o); Assert.Same(cold, o.TypeInfoResolver); Assert.True(o.IsReadOnly); });
+        Parallel.For(0, options.Length, i => { options[i] = cold.Options; var value = new ContextOptionsModel { Value = i }; Serializer.Deserialize<ContextOptionsModel>(Serializer.Serialize(value, cold), cold)!.Value.ShouldBe(i); });
+        options.ShouldAllMatch(o => { o.ShouldBeSameAs(options[0]); o.TypeInfoResolver.ShouldBeSameAs(cold); o.IsReadOnly.ShouldBeTrue(); });
     }
-
-    [Theory]
-    [InlineData("scalar")] [InlineData("object")] [InlineData("list")] [InlineData("dictionary")] [InlineData("nil")] [InlineData("child-namespace")]
+    [TestCase("scalar")] [TestCase("object")] [TestCase("list")] [TestCase("dictionary")] [TestCase("nil")] [TestCase("child-namespace")]
     public void Generated_unmapped_policy_reaches_each_value_host_without_blanket_xsi_exemption(string host)
     {
         string attribute = " xmlns:p='urn:extra' p:unknown='x'";
         void Read(XmlSerializerContext context) {
             switch (host) {
-                case "scalar": Assert.Equal("ok", Serializer.Deserialize<string>("<String" + attribute + ">ok</String>", context)); break;
-                case "list": Assert.Equal(7, Assert.Single(Serializer.Deserialize<List<int>>("<List" + attribute + "><Item>7</Item></List>", context)!)); break;
-                case "dictionary": Assert.Equal(7, Serializer.Deserialize<Dictionary<string, int>>("<Dictionary" + attribute + "><Entry key='k'><Value>7</Value></Entry></Dictionary>", context)!["k"]); break;
-                case "nil": Assert.Null(Serializer.Deserialize<ContextOptionsModel>("<wire" + attribute + " xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", context)); break;
-                case "child-namespace": Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>("<wire><p:Value xmlns:p='urn:wrong'/><Value>7</Value></wire>", context)!.Value); break;
-                default: Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>("<wire" + attribute + "><Value>7</Value></wire>", context)!.Value); break;
+                case "scalar": Serializer.Deserialize<string>("<String" + attribute + ">ok</String>", context).ShouldBe("ok"); break;
+                case "list": (Serializer.Deserialize<List<int>>("<List" + attribute + "><Item>7</Item></List>", context)!).ShouldHaveSingleItem().ShouldBe(7); break;
+                case "dictionary": Serializer.Deserialize<Dictionary<string, int>>("<Dictionary" + attribute + "><Entry key='k'><Value>7</Value></Entry></Dictionary>", context)!["k"].ShouldBe(7); break;
+                case "nil": Serializer.Deserialize<ContextOptionsModel>("<wire" + attribute + " xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", context).ShouldBeNull(); break;
+                case "child-namespace": Serializer.Deserialize<ContextOptionsModel>("<wire><p:Value xmlns:p='urn:wrong'/><Value>7</Value></wire>", context)!.Value.ShouldBe(7); break;
+                default: Serializer.Deserialize<ContextOptionsModel>("<wire" + attribute + "><Value>7</Value></wire>", context)!.Value.ShouldBe(7); break;
             }
         }
-        Assert.Throws<XmlProcessingException>(() => Read(AllSettingsContext.Default)); Read(SkipSettingsContext.Default);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(AllSettingsContext.Default)); Read(SkipSettingsContext.Default);
     }
 
-    [Fact]
+    [Test]
     public void Structural_entry_nil_still_rejects_in_both_generated_unmapped_profiles()
     {
         const string xml = "<Dictionary><Entry key='k' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='false'><Value>7</Value></Entry></Dictionary>";
         foreach (XmlSerializerContext context in new XmlSerializerContext[] { AllSettingsContext.Default, SkipSettingsContext.Default })
-            Assert.Contains("The xsi:nil attribute is not supported on this element.", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, context)).Message);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, context)).Message.ShouldContain("The xsi:nil attribute is not supported on this element.",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("dtd")] [InlineData("depth-skipped")] [InlineData("document-skipped")] [InlineData("entities-skipped")] [InlineData("external")] [InlineData("external-subset")]
+    [TestCase("dtd")] [TestCase("depth-skipped")] [TestCase("document-skipped")] [TestCase("entities-skipped")] [TestCase("external")] [TestCase("external-subset")]
     public void Generated_reader_limits_cover_skipped_content_and_keep_external_denial_and_ownership(string policy)
     {
         XmlSerializerContext context = SkipSettingsContext.Default; string xml, message;
@@ -110,40 +106,40 @@ public sealed class GeneratedSettingsTests
         }
         void CheckPolicy(Action read)
         {
-            var error = Assert.Throws<XmlProcessingException>(read);
-            Assert.Contains(message, error.Message);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(read);
+            error.Message.ShouldContain(message,Shouldly.Case.Sensitive);
             ParserErrorCode? code = policy switch { "depth-skipped" => ParserErrorCode.ElementNestingLimit, "document-skipped" => ParserErrorCode.DocumentLimit, "entities-skipped" => ParserErrorCode.EntityLimit, _ => null };
             if (code is { } quota)
             {
-                var failure = Assert.IsType<ParserFailure>(error.InnerException);
-                Assert.Equal(quota, failure.Code); Assert.Equal(message, failure.RawMessage);
+                var failure = error.InnerException.ShouldBeOfType<ParserFailure>();
+                failure.Code.ShouldBe(quota); failure.RawMessage.ShouldBe(message);
             }
         }
         foreach (bool bytes in new[] { false, true }) {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)); using var text = new StringReader(xml);
             CheckPolicy(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while (reader.Read()) { } });
-            Assert.True(stream.CanRead); _ = text.Peek();
+            stream.CanRead.ShouldBeTrue(); _ = text.Peek();
         }
         CheckPolicy(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        CheckPolicy(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
+        CheckPolicy(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); input.CanRead.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Generated_DTD_optin_and_reader_only_quotas_do_not_redefine_write_limits()
     {
         var context = SkipSettingsContext.Default;
-        Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>("<!DOCTYPE wire [<!ENTITY e '7'>]><wire><Value>&e;</Value></wire>", context)!.Value);
-        string xml = Serializer.Serialize(new ContextOptionsModel { Label = new string('x', 300) }, context); Assert.True(xml.Length > context.Options.MaxCharactersInDocument);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
+        Serializer.Deserialize<ContextOptionsModel>("<!DOCTYPE wire [<!ENTITY e '7'>]><wire><Value>&e;</Value></wire>", context)!.Value.ShouldBe(7);
+        string xml = Serializer.Serialize(new ContextOptionsModel { Label = new string('x', 300) }, context); (xml.Length > context.Options.MaxCharactersInDocument).ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
         var value = new Child { Next = new Child { Next = new Child() } };
-        Assert.Contains("XML depth exceeds the limit of 3", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(value, context)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(value, context)).Message.ShouldContain("XML depth exceeds the limit of 3",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Generated_character_budget_counts_UTF16_not_bytes_and_stream_decoding_remains_native()
     {
-        const string xml = "<r>😀</r>"; Assert.Equal(9, xml.Length); Assert.Equal(11, Encoding.UTF8.GetByteCount(xml));
+        const string xml = "<r>😀</r>"; xml.Length.ShouldBe(9); Encoding.UTF8.GetByteCount(xml).ShouldBe(11);
         var generated = new CharacterSettingsContext(); var below = new CharacterSettingsContext(new XmlSerializerOptions { MaxCharactersInDocument = 8 });
         var bootstrap = new CharacterSettingsContext(new XmlSerializerOptions { MaxCharactersInDocument = 11 });
         // Legacy name retained: only the independent BCL UTF8 bootstrap charges 11; the owned reader charges 9 decoded UTF16 units.
@@ -157,36 +153,36 @@ public sealed class GeneratedSettingsTests
                     if (native)
                     {
                         using var reader = encoding == 0 ? XmlReader.Create(nativeText, settings) : XmlReader.Create(nativeStream, settings);
-                        reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                        reader.MoveToContent(); reader.ReadElementContentAsString().ShouldBe("😀"); reader.Read().ShouldBeFalse();
                     }
                     else
                     {
                         using var reader = encoding == 0 ? context.Options.CreateReader(text) : context.Options.CreateReader(stream);
-                        reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                        reader.MoveToContent(); reader.ReadElementContentAsString().ShouldBe("😀"); reader.Read().ShouldBeFalse();
                     }
                 }
-                var nativeError = Xunit.Record.Exception(() => Read(true)); var error = Xunit.Record.Exception(() => Read(false));
+                var nativeError = TestRecord.Exception(() => Read(true)); var error = TestRecord.Exception(() => Read(false));
                 bool nativeAccepts = context.Options.MaxCharactersInDocument >= (encoding == 1 ? 11 : 9);
-                if (nativeAccepts) Assert.Null(nativeError);
-                else Assert.Contains("MaxCharactersInDocument", Assert.IsType<XmlException>(nativeError).Message);
-                if (context.Options.MaxCharactersInDocument >= 9) Assert.Null(error);
+                if (nativeAccepts) nativeError.ShouldBeNull();
+                else nativeError.ShouldBeOfType<XmlException>().Message.ShouldContain("MaxCharactersInDocument",Shouldly.Case.Sensitive);
+                if (context.Options.MaxCharactersInDocument >= 9) error.ShouldBeNull();
                 else
                 {
-                    var actualError = Assert.IsType<XmlProcessingException>(error);
-                    Assert.Contains("XML document character limit exceeded.", actualError.Message);
-                    var failure = Assert.IsType<ParserFailure>(actualError.InnerException);
-                    Assert.Equal(ParserErrorCode.DocumentLimit, failure.Code);
-                    Assert.Equal("XML document character limit exceeded.", failure.RawMessage);
+                    var actualError = error.ShouldBeOfType<XmlProcessingException>();
+                    actualError.Message.ShouldContain("XML document character limit exceeded.",Shouldly.Case.Sensitive);
+                    var failure = actualError.InnerException.ShouldBeOfType<ParserFailure>();
+                    failure.Code.ShouldBe(ParserErrorCode.DocumentLimit);
+                    failure.RawMessage.ShouldBe("XML document character limit exceeded.");
                 }
-                Assert.True(stream.CanRead); Assert.True(nativeStream.CanRead); _ = text.Peek(); _ = nativeText.Peek();
+                stream.CanRead.ShouldBeTrue(); nativeStream.CanRead.ShouldBeTrue(); _ = text.Peek(); _ = nativeText.Peek();
             }
         }
-        Assert.Equal(9, generated.Options.MaxCharactersInDocument); Assert.Equal(8, below.Options.MaxCharactersInDocument); Assert.Equal(11, bootstrap.Options.MaxCharactersInDocument);
+        generated.Options.MaxCharactersInDocument.ShouldBe(9); below.Options.MaxCharactersInDocument.ShouldBe(8); bootstrap.Options.MaxCharactersInDocument.ShouldBe(11);
     }
 
     private static XmlSerializerOptions Configured() => new() { WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8,
         MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 64, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-    private static void Check(ContextOptionsModel? value) { Assert.NotNull(value); Assert.Equal(7, value.Value); Assert.Null(value.Label); }
+    private static void Check(ContextOptionsModel? value) { value.ShouldNotBeNull(); value.Value.ShouldBe(7); value.Label.ShouldBeNull(); }
 }
 
 [XmlSourceGenerationOptions(WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8,

@@ -17,8 +17,10 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -703,22 +705,22 @@ public sealed class SourceGenStructAndTupleTests
 
     #region Direct Fast-Path Engagement, IXmlTypedFastPath<T> & Parity
 
-    [Fact]
+    [Test]
     public void SourceGen_DirectFastPath_And_TypedInterface_Engage_Across_All_Struct_And_Tuple_Shapes()
     {
         var defCtx = SgStructDefaultContext.Default;
         var metaCtx = SgStructMetadataContext.Default;
 
         // Verify IXmlTypedFastPath<T> and IXmlTypedFastPath<T?> are directly implemented on generated contexts
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgMutablePoint>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgMutablePoint?>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgScalarRecord>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgScalarRecord?>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<KeyValuePair<int, long>>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<KeyValuePair<int, long>?>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<ValueTuple>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<(int, long, bool)>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<(int, int, int, int, int, int, int, int, string)>>(defCtx);
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgMutablePoint>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgMutablePoint?>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgScalarRecord>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgScalarRecord?>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<KeyValuePair<int, long>>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<KeyValuePair<int, long>?>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<ValueTuple>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<(int, long, bool)>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<(int, int, int, int, int, int, int, int, string)>>();
 
         VerifyShapeParity(new SgMutablePoint { X = 10, Y = -20, Active = true }, defCtx, metaCtx, expectTypedInterface: true);
         VerifyShapeParity<SgMutablePoint?>(new SgMutablePoint { X = 10, Y = -20, Active = true }, defCtx, metaCtx, expectTypedInterface: true);
@@ -761,76 +763,76 @@ public sealed class SourceGenStructAndTupleTests
 
         // Field-bearing struct with [XmlIncludeMember] + [XmlAttribute] + [XmlPropertyOrder] + WhenReading
         var fieldVal = new SgFieldAndAttrStruct { Id = 5, Name = "alpha", Priority = 9, RawCode = 321, WriteOnlyNote = "omitOnRead" };
-        Assert.True(defCtx.TrySerialize(typeof(SgFieldAndAttrStruct), fieldVal, out byte[]? fieldBytes));
+        defCtx.TrySerialize(typeof(SgFieldAndAttrStruct), fieldVal, out byte[]? fieldBytes).ShouldBeTrue();
         string expectedFieldXml = S.Serialize(fieldVal);
-        Assert.Equal(expectedFieldXml, Encoding.UTF8.GetString(fieldBytes!));
-        Assert.Equal(expectedFieldXml, S.Serialize(fieldVal, metaCtx));
-        Assert.True(defCtx.TryDeserialize(typeof(SgFieldAndAttrStruct), fieldBytes!, out object? fieldRaw));
-        var fieldRead = Assert.IsType<SgFieldAndAttrStruct>(fieldRaw);
-        Assert.Equal(5, fieldRead.Id);
-        Assert.Equal("alpha", fieldRead.Name);
-        Assert.Equal(9, fieldRead.Priority);
-        Assert.Equal(321, fieldRead.RawCode);
-        Assert.Null(fieldRead.WriteOnlyNote);
+        Encoding.UTF8.GetString(fieldBytes!).ShouldBe(expectedFieldXml);
+        S.Serialize(fieldVal, metaCtx).ShouldBe(expectedFieldXml);
+        defCtx.TryDeserialize(typeof(SgFieldAndAttrStruct), fieldBytes!, out object? fieldRaw).ShouldBeTrue();
+        var fieldRead = fieldRaw.ShouldBeOfType<SgFieldAndAttrStruct>();
+        fieldRead.Id.ShouldBe(5);
+        fieldRead.Name.ShouldBe("alpha");
+        fieldRead.Priority.ShouldBe(9);
+        fieldRead.RawCode.ShouldBe(321);
+        fieldRead.WriteOnlyNote.ShouldBeNull();
         var fieldCore = ReadViaCoreReader<SgFieldAndAttrStruct>(fieldBytes!, defCtx, expectFastPath: true);
-        Assert.Equal(fieldRead, fieldCore);
+        fieldCore.ShouldBe(fieldRead);
     }
 
     private static void VerifyShapeParity<T>(T value, XmlSerializerContext defCtx, XmlSerializerContext? metaCtx, bool expectTypedInterface)
     {
         if (expectTypedInterface)
-            Assert.IsAssignableFrom<IXmlTypedFastPath<T>>(defCtx);
+            defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<T>>();
 
         // 1. Direct TrySerialize (bytes, IBufferWriter, Stream, string, CoreXmlWriter)
-        Assert.True(defCtx.TrySerialize(typeof(T), value, out byte[]? bytes), $"TrySerialize(byte[]) declined for {typeof(T)}");
+        defCtx.TrySerialize(typeof(T), value, out byte[]? bytes).ShouldBeTrue($"TrySerialize(byte[]) declined for {typeof(T)}");
         string fastXml = Encoding.UTF8.GetString(bytes!);
 
         var bw = new ArrayBufferWriter<byte>(256);
-        Assert.True(defCtx.TrySerialize(typeof(T), value, bw), $"TrySerialize(IBufferWriter) declined for {typeof(T)}");
-        Assert.Equal(fastXml, Encoding.UTF8.GetString(bw.WrittenSpan));
+        defCtx.TrySerialize(typeof(T), value, bw).ShouldBeTrue($"TrySerialize(IBufferWriter) declined for {typeof(T)}");
+        Encoding.UTF8.GetString(bw.WrittenSpan).ShouldBe(fastXml);
 
-        Assert.True(defCtx.TrySerializeToString(typeof(T), value, out string? fastStr), $"TrySerializeToString declined for {typeof(T)}");
-        Assert.Equal(fastXml, fastStr);
+        defCtx.TrySerializeToString(typeof(T), value, out string? fastStr).ShouldBeTrue($"TrySerializeToString declined for {typeof(T)}");
+        fastStr.ShouldBe(fastXml);
 
         string coreWriterXml = WriteViaCoreWriter(value, defCtx, expectFastPath: true);
-        Assert.Equal(fastXml, coreWriterXml);
+        coreWriterXml.ShouldBe(fastXml);
 
         // 2. Byte-for-byte parity vs Reflection AND Metadata mode
         string reflectionXml = S.Serialize(value);
-        Assert.Equal(reflectionXml, fastXml);
+        fastXml.ShouldBe(reflectionXml);
         if (metaCtx is not null)
-            Assert.Equal(reflectionXml, S.Serialize(value, metaCtx));
+            S.Serialize(value, metaCtx).ShouldBe(reflectionXml);
 
         // 3. Public generic context APIs (zero-boxing IXmlTypedFastPath<T> path for value types)
-        Assert.Equal(reflectionXml, S.Serialize(value, defCtx));
-        Assert.Equal(bytes!, S.SerializeToUtf8Bytes(value, defCtx));
+        S.Serialize(value, defCtx).ShouldBe(reflectionXml);
+        S.SerializeToUtf8Bytes(value, defCtx).ShouldBe(bytes!);
         using (var ms = new MemoryStream())
         {
             S.Serialize(ms, value, defCtx);
-            Assert.Equal(fastXml, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(fastXml);
             ms.Position = 0;
-            Assert.Equal(value, S.Deserialize<T>(ms, defCtx));
+            S.Deserialize<T>(ms, defCtx).ShouldBe(value);
         }
 
         // 4. Direct TryDeserialize (UTF-8 span + CoreXmlReader) + public Deserialize<T> parity
-        Assert.True(defCtx.TryDeserialize(typeof(T), bytes!, out object? fastObj), $"TryDeserialize(span) declined for {typeof(T)}");
-        Assert.Equal(value, (T?)fastObj);
+        defCtx.TryDeserialize(typeof(T), bytes!, out object? fastObj).ShouldBeTrue($"TryDeserialize(span) declined for {typeof(T)}");
+        ((T?)fastObj).ShouldBe(value);
 
         T? coreRead = ReadViaCoreReader<T>(bytes!, defCtx, expectFastPath: true);
-        Assert.Equal(value, coreRead);
+        coreRead.ShouldBe(value);
 
-        Assert.Equal(value, S.Deserialize<T>(bytes!.AsSpan(), defCtx));
-        Assert.Equal(value, S.Deserialize<T>(fastXml, defCtx));
-        Assert.Equal(value, S.Deserialize<T>(fastXml.AsSpan(), defCtx));
+        S.Deserialize<T>(bytes!.AsSpan(), defCtx).ShouldBe(value);
+        S.Deserialize<T>(fastXml, defCtx).ShouldBe(value);
+        S.Deserialize<T>(fastXml.AsSpan(), defCtx).ShouldBe(value);
         if (metaCtx is not null)
-            Assert.Equal(value, S.Deserialize<T>(bytes!.AsSpan(), metaCtx));
+            S.Deserialize<T>(bytes!.AsSpan(), metaCtx).ShouldBe(value);
     }
 
     #endregion
 
     #region Zero-Boxing / 0-Byte Allocation Proof (XmlSerializer + DataContract)
 
-    [Fact]
+    [Test]
     public void ZeroBoxing_SourceGen_WriteAndRead_AllocateZeroBytes_XmlSerializer_And_DataContract()
     {
         var defCtx = SgStructDefaultContext.Default;
@@ -923,12 +925,12 @@ public sealed class SourceGenStructAndTupleTests
             S.Serialize(writer, host, defCtx);
         }
         long colWriteAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeColWrite;
-        Assert.Equal(0L, colWriteAlloc);
+        colWriteAlloc.ShouldBe(0L);
     }
 
     private static void AssertZeroAllocWriteAndRead<T>(T value, XmlSerializerContext ctx)
     {
-        Assert.IsAssignableFrom<IXmlTypedFastPath<T>>(ctx);
+        ctx.ShouldBeAssignableTo<IXmlTypedFastPath<T>>();
 
         var writer = new ArrayBufferWriter<byte>(4096);
         for (int i = 0; i < 6; i++)
@@ -940,7 +942,7 @@ public sealed class SourceGenStructAndTupleTests
         for (int i = 0; i < 6; i++)
         {
             T? warmed = S.Deserialize<T>(payload.AsSpan(), ctx);
-            Assert.Equal(value, warmed);
+            warmed.ShouldBe(value);
         }
 
         // Measure Write over 50 iterations -> MUST be 0 bytes allocated!
@@ -951,7 +953,7 @@ public sealed class SourceGenStructAndTupleTests
             S.Serialize(writer, value, ctx);
         }
         long writeAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeWrite;
-        Assert.True(writeAlloc == 0L, $"Expected 0 bytes allocated writing {typeof(T)} via SourceGen, got {writeAlloc} bytes.");
+        (writeAlloc == 0L).ShouldBeTrue($"Expected 0 bytes allocated writing {typeof(T)} via SourceGen, got {writeAlloc} bytes.");
 
         // Measure Read over 50 iterations -> MUST be 0 bytes allocated!
         ReadOnlySpan<byte> span = payload;
@@ -962,13 +964,13 @@ public sealed class SourceGenStructAndTupleTests
             last = S.Deserialize<T>(span, ctx);
         }
         long readAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeRead;
-        Assert.Equal(value, last);
-        Assert.True(readAlloc == 0L, $"Expected 0 bytes allocated reading {typeof(T)} via SourceGen, got {readAlloc} bytes.");
+        last.ShouldBe(value);
+        (readAlloc == 0L).ShouldBeTrue($"Expected 0 bytes allocated reading {typeof(T)} via SourceGen, got {readAlloc} bytes.");
     }
 
     private static void AssertZeroAllocWrite<T>(T value, XmlSerializerContext ctx)
     {
-        Assert.IsAssignableFrom<IXmlTypedFastPath<T>>(ctx);
+        ctx.ShouldBeAssignableTo<IXmlTypedFastPath<T>>();
 
         var writer = new ArrayBufferWriter<byte>(4096);
         for (int i = 0; i < 6; i++)
@@ -984,14 +986,14 @@ public sealed class SourceGenStructAndTupleTests
             S.Serialize(writer, value, ctx);
         }
         long writeAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeWrite;
-        Assert.True(writeAlloc == 0L, $"Expected 0 bytes allocated writing {typeof(T)} via SourceGen, got {writeAlloc} bytes.");
+        (writeAlloc == 0L).ShouldBeTrue($"Expected 0 bytes allocated writing {typeof(T)} via SourceGen, got {writeAlloc} bytes.");
     }
 
     #endregion
 
     #region Collections, Dictionaries, Unwrapped, Root Collections & Tuples
 
-    [Fact]
+    [Test]
     public async Task SourceGen_Collections_Dictionaries_Unwrapped_RootCollections_And_Tuples_Parity()
     {
         var defCtx = SgStructDefaultContext.Default;
@@ -1025,35 +1027,35 @@ public sealed class SourceGenStructAndTupleTests
             UnwrappedNullablePoints = [null, new SgMutablePoint { X = 37, Y = 38, Active = true }]
         };
 
-        Assert.True(defCtx.TrySerialize(typeof(SgStructCollectionsHost), host, out byte[]? utf8));
+        defCtx.TrySerialize(typeof(SgStructCollectionsHost), host, out byte[]? utf8).ShouldBeTrue();
         string fastXml = Encoding.UTF8.GetString(utf8!);
-        Assert.Equal(S.Serialize(host), fastXml);
-        Assert.Equal(fastXml, S.Serialize(host, metaCtx));
-        Assert.Equal(fastXml, WriteViaCoreWriter(host, defCtx, expectFastPath: true));
-        Assert.Equal(fastXml, await WriteViaPipeAsync(host, defCtx, expectFastPath: true));
+        fastXml.ShouldBe(S.Serialize(host));
+        S.Serialize(host, metaCtx).ShouldBe(fastXml);
+        WriteViaCoreWriter(host, defCtx, expectFastPath: true).ShouldBe(fastXml);
+        (await WriteViaPipeAsync(host, defCtx, expectFastPath: true)).ShouldBe(fastXml);
 
-        Assert.True(defCtx.TryDeserialize(typeof(SgStructCollectionsHost), utf8!, out object? obj));
-        var copy = Assert.IsType<SgStructCollectionsHost>(obj);
+        defCtx.TryDeserialize(typeof(SgStructCollectionsHost), utf8!, out object? obj).ShouldBeTrue();
+        var copy = obj.ShouldBeOfType<SgStructCollectionsHost>();
         var coreCopy = ReadViaCoreReader<SgStructCollectionsHost>(utf8!, defCtx, expectFastPath: true)!;
         var metaCopy = S.Deserialize<SgStructCollectionsHost>(utf8!, metaCtx)!;
         foreach (var c in new[] { copy, coreCopy, metaCopy })
         {
-            Assert.Equal(host.Direct, c.Direct);
-            Assert.Equal(host.Optional, c.Optional);
-            Assert.Equal(host.PointsArray, c.PointsArray);
-            Assert.Equal(host.PointsList, c.PointsList);
-            Assert.Equal(host.NullablePointsList, c.NullablePointsList);
-            Assert.Equal(host.NullablePointsArray, c.NullablePointsArray);
-            Assert.Equal<SgMutablePoint>(host.ImmutablePoints, c.ImmutablePoints);
-            Assert.Equal(host.ReadOnlyPoints, c.ReadOnlyPoints);
-            Assert.True(c.HashPoints!.SetEquals(host.HashPoints));
-            Assert.True(c.FrozenPoints!.SetEquals(host.FrozenPoints));
-            Assert.Equal(host.PointDict, c.PointDict);
-            Assert.Equal(host.NullablePointDict, c.NullablePointDict);
-            Assert.Equal(host.FrozenPointDict["fk"], c.FrozenPointDict!["fk"]);
-            Assert.Equal(host.ImmutablePointDict["ik"], c.ImmutablePointDict!["ik"]);
-            Assert.Equal(host.UnwrappedPoints, c.UnwrappedPoints);
-            Assert.Equal(host.UnwrappedNullablePoints, c.UnwrappedNullablePoints);
+            c.Direct.ShouldBe(host.Direct);
+            c.Optional.ShouldBe(host.Optional);
+            c.PointsArray.ShouldBe(host.PointsArray);
+            c.PointsList.ShouldBe(host.PointsList);
+            c.NullablePointsList.ShouldBe(host.NullablePointsList);
+            c.NullablePointsArray.ShouldBe(host.NullablePointsArray);
+            c.ImmutablePoints.ShouldBe<SgMutablePoint>(host.ImmutablePoints);
+            c.ReadOnlyPoints.ShouldBe(host.ReadOnlyPoints);
+            c.HashPoints!.SetEquals(host.HashPoints).ShouldBeTrue();
+            c.FrozenPoints!.SetEquals(host.FrozenPoints).ShouldBeTrue();
+            c.PointDict.ShouldBe(host.PointDict);
+            c.NullablePointDict.ShouldBe(host.NullablePointDict);
+            c.FrozenPointDict!["fk"].ShouldBe(host.FrozenPointDict["fk"]);
+            c.ImmutablePointDict!["ik"].ShouldBe(host.ImmutablePointDict["ik"]);
+            c.UnwrappedPoints.ShouldBe(host.UnwrappedPoints);
+            c.UnwrappedNullablePoints.ShouldBe(host.UnwrappedNullablePoints);
         }
 
         // Parameterized record containing struct, Nullable<TStruct>, unwrapped struct list, and struct dictionary
@@ -1062,15 +1064,15 @@ public sealed class SourceGenStructAndTupleTests
             null,
             [new SgMutablePoint { X = 1, Y = 2, Active = true }],
             new Dictionary<string, SgScalarRecord>(StringComparer.Ordinal) { ["s1"] = new SgScalarRecord(1, 2L, 3m, true) });
-        Assert.True(defCtx.TrySerialize(typeof(SgRecordWithStructParam), rec, out byte[]? recBytes));
-        Assert.Equal(S.Serialize(rec), Encoding.UTF8.GetString(recBytes!));
-        Assert.True(defCtx.TryDeserialize(typeof(SgRecordWithStructParam), recBytes!, out object? recObj));
-        var recCopy = Assert.IsType<SgRecordWithStructParam>(recObj);
-        Assert.Equal(rec.Price, recCopy.Price);
-        Assert.Null(recCopy.Discount);
-        Assert.Equal(rec.Points, recCopy.Points);
-        Assert.Equal(rec.Scores, recCopy.Scores);
-        Assert.Equal(rec.Price, ReadViaCoreReader<SgRecordWithStructParam>(recBytes!, defCtx, expectFastPath: true)!.Price);
+        defCtx.TrySerialize(typeof(SgRecordWithStructParam), rec, out byte[]? recBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(recBytes!).ShouldBe(S.Serialize(rec));
+        defCtx.TryDeserialize(typeof(SgRecordWithStructParam), recBytes!, out object? recObj).ShouldBeTrue();
+        var recCopy = recObj.ShouldBeOfType<SgRecordWithStructParam>();
+        recCopy.Price.ShouldBe(rec.Price);
+        recCopy.Discount.ShouldBeNull();
+        recCopy.Points.ShouldBe(rec.Points);
+        recCopy.Scores.ShouldBe(rec.Scores);
+        ReadViaCoreReader<SgRecordWithStructParam>(recBytes!, defCtx, expectFastPath: true)!.Price.ShouldBe(rec.Price);
 
         // Root collections & dictionaries of structs + Nullable<TStruct>
         AssertRootCollectionSourceGen<SgMutablePoint[]>([new SgMutablePoint { X = 1, Y = 2, Active = true }, new SgMutablePoint { X = 3, Y = 4, Active = false }], defCtx);
@@ -1105,46 +1107,46 @@ public sealed class SourceGenStructAndTupleTests
             VtDict = new Dictionary<string, (int, string)>(StringComparer.Ordinal) { ["x"] = (1, "a"), ["y"] = (2, "b") },
             RefTupleDict = new Dictionary<string, Tuple<int, string>>(StringComparer.Ordinal) { ["r"] = Tuple.Create(9, "nine") }
         };
-        Assert.True(defCtx.TrySerialize(typeof(SgTuplesHost), tHost, out byte[]? tBytes));
-        Assert.Equal(S.Serialize(tHost), Encoding.UTF8.GetString(tBytes!));
-        Assert.Equal(S.Serialize(tHost), S.Serialize(tHost, metaCtx));
-        Assert.True(defCtx.TryDeserialize(typeof(SgTuplesHost), tBytes!, out object? tObj));
-        var tCopy = Assert.IsType<SgTuplesHost>(tObj);
+        defCtx.TrySerialize(typeof(SgTuplesHost), tHost, out byte[]? tBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(tBytes!).ShouldBe(S.Serialize(tHost));
+        S.Serialize(tHost, metaCtx).ShouldBe(S.Serialize(tHost));
+        defCtx.TryDeserialize(typeof(SgTuplesHost), tBytes!, out object? tObj).ShouldBeTrue();
+        var tCopy = tObj.ShouldBeOfType<SgTuplesHost>();
         var tCore = ReadViaCoreReader<SgTuplesHost>(tBytes!, defCtx, expectFastPath: true)!;
         var tMeta = S.Deserialize<SgTuplesHost>(tBytes!, metaCtx)!;
         foreach (var tc in new[] { tCopy, tCore, tMeta })
         {
-            Assert.Equal(tHost.Pair, tc.Pair);
-            Assert.Equal(tHost.OptionalPair, tc.OptionalPair);
-            Assert.Equal(tHost.Pairs, tc.Pairs);
-            Assert.Equal(tHost.EmptyVt, tc.EmptyVt);
-            Assert.Equal(tHost.Vt1, tc.Vt1);
-            Assert.Equal(tHost.Vt3, tc.Vt3);
-            Assert.Null(tc.OptionalVt);
-            Assert.Equal(tHost.Vt8, tc.Vt8);
-            Assert.Equal(tHost.Vt9, tc.Vt9);
-            Assert.Equal(tHost.Ref1, tc.Ref1);
-            Assert.Equal(tHost.Ref2, tc.Ref2);
-            Assert.Equal(tHost.Ref8, tc.Ref8);
-            Assert.Equal(tHost.VtDict, tc.VtDict);
-            Assert.Equal(tHost.RefTupleDict, tc.RefTupleDict);
+            tc.Pair.ShouldBe(tHost.Pair);
+            tc.OptionalPair.ShouldBe(tHost.OptionalPair);
+            tc.Pairs.ShouldBe(tHost.Pairs);
+            tc.EmptyVt.ShouldBe(tHost.EmptyVt);
+            tc.Vt1.ShouldBe(tHost.Vt1);
+            tc.Vt3.ShouldBe(tHost.Vt3);
+            tc.OptionalVt.ShouldBeNull();
+            tc.Vt8.ShouldBe(tHost.Vt8);
+            tc.Vt9.ShouldBe(tHost.Vt9);
+            tc.Ref1.ShouldBe(tHost.Ref1);
+            tc.Ref2.ShouldBe(tHost.Ref2);
+            tc.Ref8.ShouldBe(tHost.Ref8);
+            tc.VtDict.ShouldBe(tHost.VtDict);
+            tc.RefTupleDict.ShouldBe(tHost.RefTupleDict);
         }
     }
 
     private static void AssertRootCollectionSourceGen<T>(T value, XmlSerializerContext defCtx, XmlSerializerContext? metaCtx = null)
     {
-        Assert.True(defCtx.TrySerialize(typeof(T), value, out byte[]? utf8), $"Root TrySerialize declined for {typeof(T)}");
+        defCtx.TrySerialize(typeof(T), value, out byte[]? utf8).ShouldBeTrue($"Root TrySerialize declined for {typeof(T)}");
         string xml = Encoding.UTF8.GetString(utf8!);
-        Assert.Equal(S.Serialize(value), xml);
-        Assert.Equal(xml, WriteViaCoreWriter(value, defCtx, expectFastPath: true));
-        Assert.True(defCtx.TryDeserialize(typeof(T), utf8!, out object? parsed), $"Root TryDeserialize declined for {typeof(T)}");
-        Assert.Equal(xml, S.Serialize((T)parsed!, defCtx));
+        xml.ShouldBe(S.Serialize(value));
+        WriteViaCoreWriter(value, defCtx, expectFastPath: true).ShouldBe(xml);
+        defCtx.TryDeserialize(typeof(T), utf8!, out object? parsed).ShouldBeTrue($"Root TryDeserialize declined for {typeof(T)}");
+        S.Serialize((T)parsed!, defCtx).ShouldBe(xml);
         T coreParsed = ReadViaCoreReader<T>(utf8!, defCtx, expectFastPath: true)!;
-        Assert.Equal(xml, S.Serialize(coreParsed, defCtx));
+        S.Serialize(coreParsed, defCtx).ShouldBe(xml);
         if (metaCtx is not null)
         {
-            Assert.Equal(xml, S.Serialize(value, metaCtx));
-            Assert.Equal(xml, S.Serialize(S.Deserialize<T>(utf8!, metaCtx)!, metaCtx));
+            S.Serialize(value, metaCtx).ShouldBe(xml);
+            S.Serialize(S.Deserialize<T>(utf8!, metaCtx)!, metaCtx).ShouldBe(xml);
         }
     }
 
@@ -1152,7 +1154,7 @@ public sealed class SourceGenStructAndTupleTests
 
     #region Options Parity, Semantics, Purity, Mutating Getters & DataContract
 
-    [Fact]
+    [Test]
     public async Task SourceGen_Options_Defaults_Purity_Converters_QName_And_MutatingGetter_Parity()
     {
         var defCtx = SgStructDefaultContext.Default;
@@ -1160,53 +1162,53 @@ public sealed class SourceGenStructAndTupleTests
 
         // 1. Explicit C# 10 public parameterless ctor preserves field initializers for omitted elements
         byte[] omittedExplicit = "<SgExplicitDefaultStruct><X>5</X></SgExplicitDefaultStruct>"u8.ToArray();
-        Assert.True(defCtx.TryDeserialize(typeof(SgExplicitDefaultStruct), omittedExplicit, out object? exRaw));
-        var ex = Assert.IsType<SgExplicitDefaultStruct>(exRaw);
-        Assert.Equal(5, ex.X);
-        Assert.Equal("seeded", ex.Tag);
-        Assert.Equal(ex, ReadViaCoreReader<SgExplicitDefaultStruct>(omittedExplicit, defCtx, expectFastPath: true));
+        defCtx.TryDeserialize(typeof(SgExplicitDefaultStruct), omittedExplicit, out object? exRaw).ShouldBeTrue();
+        var ex = exRaw.ShouldBeOfType<SgExplicitDefaultStruct>();
+        ex.X.ShouldBe(5);
+        ex.Tag.ShouldBe("seeded");
+        ReadViaCoreReader<SgExplicitDefaultStruct>(omittedExplicit, defCtx, expectFastPath: true).ShouldBe(ex);
 
         // 2. PreserveInitOnlyPropertyDefaults = true vs false on seeded init struct
         byte[] omittedInit = "<SgSeededInitStruct><A>7</A></SgSeededInitStruct>"u8.ToArray();
         var preserved = S.Deserialize<SgSeededInitStruct>(omittedInit, preserveCtx);
-        Assert.Equal(7, preserved.A);
-        Assert.Equal("init-default", preserved.Seeded);
-        Assert.Equal(preserved, ReadViaCoreReader<SgSeededInitStruct>(omittedInit, preserveCtx, expectFastPath: true));
+        preserved.A.ShouldBe(7);
+        preserved.Seeded.ShouldBe("init-default");
+        ReadViaCoreReader<SgSeededInitStruct>(omittedInit, preserveCtx, expectFastPath: true).ShouldBe(preserved);
 
         var legacyInit = S.Deserialize<SgSeededInitStruct>(omittedInit, defCtx);
-        Assert.Equal(7, legacyInit.A);
-        Assert.Null(legacyInit.Seeded);
+        legacyInit.A.ShouldBe(7);
+        legacyInit.Seeded.ShouldBeNull();
 
         // 3. ApplyDefaultValuesOnRead + [DefaultValue]
         var applyDefCtx = new SgStructDefaultContext(new XmlSerializerOptions { ApplyDefaultValuesOnRead = true });
         byte[] emptyDef = "<SgDefaultValueAttrStruct />"u8.ToArray();
-        Assert.True(applyDefCtx.TryDeserialize(typeof(SgDefaultValueAttrStruct), emptyDef, out object? dvRaw));
-        var dv = Assert.IsType<SgDefaultValueAttrStruct>(dvRaw);
-        Assert.Equal(8080, dv.Port);
-        Assert.Equal("localhost", dv.Host);
-        Assert.Equal(dv, ReadViaCoreReader<SgDefaultValueAttrStruct>(emptyDef, applyDefCtx, expectFastPath: true));
+        applyDefCtx.TryDeserialize(typeof(SgDefaultValueAttrStruct), emptyDef, out object? dvRaw).ShouldBeTrue();
+        var dv = dvRaw.ShouldBeOfType<SgDefaultValueAttrStruct>();
+        dv.Port.ShouldBe(8080);
+        dv.Host.ShouldBe("localhost");
+        ReadViaCoreReader<SgDefaultValueAttrStruct>(emptyDef, applyDefCtx, expectFastPath: true).ShouldBe(dv);
 
         // 4. RespectRequiredConstructorParameters
         var reqCtorCtx = new SgStructDefaultContext(new XmlSerializerOptions { RespectRequiredConstructorParameters = true });
-        Assert.True(reqCtorCtx.TryDeserialize(typeof(SgMultiCtorMarkedStruct), "<SgMultiCtorMarkedStruct><A>3</A></SgMultiCtorMarkedStruct>"u8, out object? dpRaw));
-        Assert.Equal(new SgMultiCtorMarkedStruct(3, "defaultB"), Assert.IsType<SgMultiCtorMarkedStruct>(dpRaw));
-        Assert.False(reqCtorCtx.TryDeserialize(typeof(SgStMoney), "<SgStMoney><Amount>1</Amount></SgStMoney>"u8, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgStMoney>("<SgStMoney><Amount>1</Amount></SgStMoney>"u8, reqCtorCtx));
+        reqCtorCtx.TryDeserialize(typeof(SgMultiCtorMarkedStruct), "<SgMultiCtorMarkedStruct><A>3</A></SgMultiCtorMarkedStruct>"u8, out object? dpRaw).ShouldBeTrue();
+        dpRaw.ShouldBeOfType<SgMultiCtorMarkedStruct>().ShouldBe(new SgMultiCtorMarkedStruct(3, "defaultB"));
+        reqCtorCtx.TryDeserialize(typeof(SgStMoney), "<SgStMoney><Amount>1</Amount></SgStMoney>"u8, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgStMoney>("<SgStMoney><Amount>1</Amount></SgStMoney>"u8, reqCtorCtx));
 
         // 5. RespectNullableAnnotations on non-nullable reference property inside struct
         var strictNullCtx = new SgStructDefaultContext(new XmlSerializerOptions { RespectNullableAnnotations = true });
         byte[] nilCurrency = Encoding.UTF8.GetBytes($"<SgStMoney xmlns:i='{Xsi}'><Amount>1</Amount><Currency i:nil='true' /></SgStMoney>");
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgStMoney>(nilCurrency, strictNullCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgStMoney>(nilCurrency, strictNullCtx));
 
         // 6. PropertyNameCaseInsensitive & UnmappedMemberHandling.Disallow
         var ciCtx = new SgStructDefaultContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
         byte[] ciXml = "<SgMutablePoint><x>4</x><y>5</y><ACTIVE>true</ACTIVE></SgMutablePoint>"u8.ToArray();
-        Assert.Equal(new SgMutablePoint { X = 4, Y = 5, Active = true }, S.Deserialize<SgMutablePoint>(ciXml, ciCtx));
-        Assert.Equal(new SgMutablePoint { X = 4, Y = 5, Active = true }, ReadViaCoreReader<SgMutablePoint>(ciXml, ciCtx, expectFastPath: true));
+        S.Deserialize<SgMutablePoint>(ciXml, ciCtx).ShouldBe(new SgMutablePoint { X = 4, Y = 5, Active = true });
+        ReadViaCoreReader<SgMutablePoint>(ciXml, ciCtx, expectFastPath: true).ShouldBe(new SgMutablePoint { X = 4, Y = 5, Active = true });
 
         var strictCtx = new SgStructDefaultContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgMutablePoint>("<SgMutablePoint><X>1</X><Unknown>2</Unknown></SgMutablePoint>"u8, strictCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgStMoney>("<SgStMoney><Amount>1</Amount><Currency>USD</Currency><Extra>x</Extra></SgStMoney>"u8, strictCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgMutablePoint>("<SgMutablePoint><X>1</X><Unknown>2</Unknown></SgMutablePoint>"u8, strictCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgStMoney>("<SgStMoney><Amount>1</Amount><Currency>USD</Currency><Extra>x</Extra></SgStMoney>"u8, strictCtx));
 
         // 7. WhenWritingNull & WhenWritingDefault parity
         var nullCtx = new SgStructDefaultContext(new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull });
@@ -1214,20 +1216,20 @@ public sealed class SourceGenStructAndTupleTests
         var nullHost = new SgNullableStructIgnoreHost { Optional = null, PresentDefault = default(SgMutablePoint) };
         const string expectedNull = "<SgNullableStructIgnoreHost><PresentDefault><X>0</X><Y>0</Y><Active>false</Active></PresentDefault></SgNullableStructIgnoreHost>";
         const string expectedDefault = "<SgNullableStructIgnoreHost><PresentDefault /></SgNullableStructIgnoreHost>";
-        Assert.Equal(expectedNull, S.Serialize(nullHost, nullCtx));
-        Assert.Equal(expectedDefault, S.Serialize(nullHost, defaultCtx));
+        S.Serialize(nullHost, nullCtx).ShouldBe(expectedNull);
+        S.Serialize(nullHost, defaultCtx).ShouldBe(expectedDefault);
 
         var nonNullHost = new SgNonNullableStructIgnoreHost { Required = new SgMutablePoint { X = 1, Y = 2, Active = true } };
-        Assert.Equal("<SgNonNullableStructIgnoreHost><Required><X>1</X><Y>2</Y><Active>true</Active></Required></SgNonNullableStructIgnoreHost>", S.Serialize(nonNullHost, nullCtx));
-        Assert.False(defaultCtx.TrySerialize(typeof(SgNonNullableStructIgnoreHost), nonNullHost, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(nonNullHost, defaultCtx));
+        S.Serialize(nonNullHost, nullCtx).ShouldBe("<SgNonNullableStructIgnoreHost><Required><X>1</X><Y>2</Y><Active>true</Active></Required></SgNonNullableStructIgnoreHost>");
+        defaultCtx.TrySerialize(typeof(SgNonNullableStructIgnoreHost), nonNullHost, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(nonNullHost, defaultCtx));
 
         // 8. Leaf [XmlConverter] on struct member
         var convVal = new SgStructWithLeafConverter { Label = "item", Coded = 42 };
-        Assert.True(defCtx.TrySerializeToString(typeof(SgStructWithLeafConverter), convVal, out string? convXml));
-        Assert.Equal("<SgStructWithLeafConverter><Label>item</Label><Coded>sg:42</Coded></SgStructWithLeafConverter>", convXml);
-        Assert.Equal(convVal, S.Deserialize<SgStructWithLeafConverter>(convXml!, defCtx));
-        Assert.Equal(convVal, ReadViaCoreReader<SgStructWithLeafConverter>(Encoding.UTF8.GetBytes(convXml!), defCtx, expectFastPath: true));
+        defCtx.TrySerializeToString(typeof(SgStructWithLeafConverter), convVal, out string? convXml).ShouldBeTrue();
+        convXml.ShouldBe("<SgStructWithLeafConverter><Label>item</Label><Coded>sg:42</Coded></SgStructWithLeafConverter>");
+        S.Deserialize<SgStructWithLeafConverter>(convXml!, defCtx).ShouldBe(convVal);
+        ReadViaCoreReader<SgStructWithLeafConverter>(Encoding.UTF8.GetBytes(convXml!), defCtx, expectFastPath: true).ShouldBe(convVal);
 
         // 9. QName scopes on struct ([XmlAttribute] + [XmlElement] reusing synthetic prefix)
         var qnameVal = new SgQNameAttrAndElemStruct
@@ -1236,9 +1238,9 @@ public sealed class SourceGenStructAndTupleTests
             ElemQ = new XmlQualifiedName("b", "urn:shared")
         };
         string reflQName = S.Serialize(qnameVal);
-        Assert.True(defCtx.TrySerializeToString(typeof(SgQNameAttrAndElemStruct), qnameVal, out string? sgQName));
-        Assert.Equal(reflQName, sgQName);
-        Assert.Equal(qnameVal, S.Deserialize<SgQNameAttrAndElemStruct>(sgQName!, defCtx));
+        defCtx.TrySerializeToString(typeof(SgQNameAttrAndElemStruct), qnameVal, out string? sgQName).ShouldBeTrue();
+        sgQName.ShouldBe(reflQName);
+        S.Deserialize<SgQNameAttrAndElemStruct>(sgQName!, defCtx).ShouldBe(qnameVal);
 
         // 10. Indented formatting & PipeWriter streaming on struct
         var indentCtx = new SgStructDefaultContext(new XmlSerializerOptions { WriteIndented = true });
@@ -1249,37 +1251,37 @@ public sealed class SourceGenStructAndTupleTests
             Weight = 7
         };
         string indented = S.Serialize(nested, indentCtx);
-        Assert.Equal(S.Serialize(nested, new XmlSerializerOptions { WriteIndented = true }), indented);
-        Assert.Equal(nested, S.Deserialize<SgNestedStruct>(indented, indentCtx));
+        indented.ShouldBe(S.Serialize(nested, new XmlSerializerOptions { WriteIndented = true }));
+        S.Deserialize<SgNestedStruct>(indented, indentCtx).ShouldBe(nested);
         string piped = await WriteViaPipeAsync(nested, defCtx, expectFastPath: true);
-        Assert.Equal(S.Serialize(nested), piped);
+        piped.ShouldBe(S.Serialize(nested));
 
         // 11. Impure struct ctor fallback purity: 0 calls on malformed trailing XML!
         SgImpureDefaultCtorStruct.CtorCount = 0;
-        Assert.False(defCtx.TryDeserialize(typeof(SgImpureDefaultCtorStruct), "<SgImpureDefaultCtorStruct><Value>99</Value></SgImpureDefaultCtorStruct><trailing/>"u8, out _));
-        Assert.Equal(0, SgImpureDefaultCtorStruct.CtorCount);
-        Assert.True(defCtx.TryDeserialize(typeof(SgImpureDefaultCtorStruct), "<SgImpureDefaultCtorStruct><Value>99</Value></SgImpureDefaultCtorStruct>"u8, out object? okDef));
-        Assert.Equal(1, SgImpureDefaultCtorStruct.CtorCount);
-        Assert.Equal(99, Assert.IsType<SgImpureDefaultCtorStruct>(okDef).Value);
+        defCtx.TryDeserialize(typeof(SgImpureDefaultCtorStruct), "<SgImpureDefaultCtorStruct><Value>99</Value></SgImpureDefaultCtorStruct><trailing/>"u8, out _).ShouldBeFalse();
+        SgImpureDefaultCtorStruct.CtorCount.ShouldBe(0);
+        defCtx.TryDeserialize(typeof(SgImpureDefaultCtorStruct), "<SgImpureDefaultCtorStruct><Value>99</Value></SgImpureDefaultCtorStruct>"u8, out object? okDef).ShouldBeTrue();
+        SgImpureDefaultCtorStruct.CtorCount.ShouldBe(1);
+        okDef.ShouldBeOfType<SgImpureDefaultCtorStruct>().Value.ShouldBe(99);
 
         SgImpureParamCtorStruct.CtorCount = 0;
-        Assert.False(defCtx.TryDeserialize(typeof(SgImpureParamCtorStruct), "<SgImpureParamCtorStruct><Value>55</Value></SgImpureParamCtorStruct><trailing/>"u8, out _));
-        Assert.Equal(0, SgImpureParamCtorStruct.CtorCount);
-        Assert.True(defCtx.TryDeserialize(typeof(SgImpureParamCtorStruct), "<SgImpureParamCtorStruct><Value>55</Value></SgImpureParamCtorStruct>"u8, out object? okParam));
-        Assert.Equal(1, SgImpureParamCtorStruct.CtorCount);
-        Assert.Equal(55, Assert.IsType<SgImpureParamCtorStruct>(okParam).Value);
+        defCtx.TryDeserialize(typeof(SgImpureParamCtorStruct), "<SgImpureParamCtorStruct><Value>55</Value></SgImpureParamCtorStruct><trailing/>"u8, out _).ShouldBeFalse();
+        SgImpureParamCtorStruct.CtorCount.ShouldBe(0);
+        defCtx.TryDeserialize(typeof(SgImpureParamCtorStruct), "<SgImpureParamCtorStruct><Value>55</Value></SgImpureParamCtorStruct>"u8, out object? okParam).ShouldBeTrue();
+        SgImpureParamCtorStruct.CtorCount.ShouldBe(1);
+        okParam.ShouldBeOfType<SgImpureParamCtorStruct>().Value.ShouldBe(55);
 
         // 12. Mutating struct getter parity: matches Reflection single-copy semantics across FastWrite, CoreWriter, AND Metadata, & never mutates caller's local!
         var mut = new SgMutatingGetterStruct { Value = 10 };
         string mutRefl = S.Serialize(mut);
         string mutXml = S.Serialize(mut, defCtx);
         string mutMeta = S.Serialize(mut, SgStructMetadataContext.Default);
-        Assert.Equal("<SgMutatingGetterStruct><Value>11</Value><ReadCount>11</ReadCount></SgMutatingGetterStruct>", mutRefl);
-        Assert.Equal(mutRefl, mutXml);
-        Assert.Equal(mutRefl, mutMeta);
-        Assert.Equal(10, mut.ReadCount);
-        Assert.Equal(mutXml, WriteViaCoreWriter(mut, defCtx, expectFastPath: true));
-        Assert.Equal(10, mut.ReadCount);
+        mutRefl.ShouldBe("<SgMutatingGetterStruct><Value>11</Value><ReadCount>11</ReadCount></SgMutatingGetterStruct>");
+        mutXml.ShouldBe(mutRefl);
+        mutMeta.ShouldBe(mutRefl);
+        mut.ReadCount.ShouldBe(10);
+        WriteViaCoreWriter(mut, defCtx, expectFastPath: true).ShouldBe(mutXml);
+        mut.ReadCount.ShouldBe(10);
 
         // 13. Struct with [XmlExtensionData] & struct with [XmlIgnore] ref-returning property
         string extXml = "<SgStructWithExtensionData><Id>7</Id><ExtraKey>extra-val</ExtraKey></SgStructWithExtensionData>";
@@ -1288,21 +1290,21 @@ public sealed class SourceGenStructAndTupleTests
         var extFromRefl = S.Deserialize<SgStructWithExtensionData>(extXml);
         foreach (var ev in new[] { extFromDef, extFromMeta, extFromRefl })
         {
-            Assert.Equal(7, ev.Id);
-            Assert.NotNull(ev.Extra);
-            Assert.Equal("extra-val", ev.Extra!["ExtraKey"]);
+            ev.Id.ShouldBe(7);
+            ev.Extra.ShouldNotBeNull();
+            ev.Extra!["ExtraKey"].ShouldBe("extra-val");
         }
-        Assert.Equal(S.Serialize(extFromRefl), S.Serialize(extFromDef, defCtx));
-        Assert.Equal(S.Serialize(extFromRefl), S.Serialize(extFromMeta, SgStructMetadataContext.Default));
+        S.Serialize(extFromDef, defCtx).ShouldBe(S.Serialize(extFromRefl));
+        S.Serialize(extFromMeta, SgStructMetadataContext.Default).ShouldBe(S.Serialize(extFromRefl));
 
         var ignoredRefVal = new SgStructWithIgnoredRefProp { Id = 19 };
         string irXml = S.Serialize(ignoredRefVal, defCtx);
-        Assert.Equal("<SgStructWithIgnoredRefProp><Id>19</Id></SgStructWithIgnoredRefProp>", irXml);
-        Assert.Equal(19, S.Deserialize<SgStructWithIgnoredRefProp>(irXml, defCtx).Id);
-        Assert.Equal(19, S.Deserialize<SgStructWithIgnoredRefProp>(irXml, SgStructMetadataContext.Default).Id);
+        irXml.ShouldBe("<SgStructWithIgnoredRefProp><Id>19</Id></SgStructWithIgnoredRefProp>");
+        S.Deserialize<SgStructWithIgnoredRefProp>(irXml, defCtx).Id.ShouldBe(19);
+        S.Deserialize<SgStructWithIgnoredRefProp>(irXml, SgStructMetadataContext.Default).Id.ShouldBe(19);
     }
 
-    [Fact]
+    [Test]
     public void SourceGen_DataContract_Structs_FastPath_Metadata_And_ExplicitCtor_Parity()
     {
         var dcDef = SgDcStructDefaultContext.Default;
@@ -1310,32 +1312,32 @@ public sealed class SourceGenStructAndTupleTests
         var dcReflOpts = DataContractXmlTypeInfoResolver.CreateOptions();
 
         // 1. Direct IXmlTypedFastPath<T> on DataContract struct & Nullable<DcStruct>
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgDcScalarStruct>>(dcDef);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgDcScalarStruct?>>(dcDef);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgDcRecordStruct>>(dcDef);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgDcRecordStruct?>>(dcDef);
+        dcDef.ShouldBeAssignableTo<IXmlTypedFastPath<SgDcScalarStruct>>();
+        dcDef.ShouldBeAssignableTo<IXmlTypedFastPath<SgDcScalarStruct?>>();
+        dcDef.ShouldBeAssignableTo<IXmlTypedFastPath<SgDcRecordStruct>>();
+        dcDef.ShouldBeAssignableTo<IXmlTypedFastPath<SgDcRecordStruct?>>();
 
         var scalar = new SgDcScalarStruct { X = 12, Y = -345L, Flag = true };
-        Assert.True(dcDef.TrySerialize(typeof(SgDcScalarStruct), scalar, out byte[]? scalarBytes));
+        dcDef.TrySerialize(typeof(SgDcScalarStruct), scalar, out byte[]? scalarBytes).ShouldBeTrue();
         string scalarXml = Encoding.UTF8.GetString(scalarBytes!);
-        Assert.Equal(S.Serialize(scalar, dcReflOpts), scalarXml);
-        Assert.Equal(scalarXml, S.Serialize(scalar, dcMeta));
-        Assert.Equal(scalar, S.Deserialize<SgDcScalarStruct>(scalarBytes!.AsSpan(), dcDef));
-        Assert.Equal(scalar, S.Deserialize<SgDcScalarStruct>(scalarBytes!.AsSpan(), dcMeta));
+        scalarXml.ShouldBe(S.Serialize(scalar, dcReflOpts));
+        S.Serialize(scalar, dcMeta).ShouldBe(scalarXml);
+        S.Deserialize<SgDcScalarStruct>(scalarBytes!.AsSpan(), dcDef).ShouldBe(scalar);
+        S.Deserialize<SgDcScalarStruct>(scalarBytes!.AsSpan(), dcMeta).ShouldBe(scalar);
 
         // 2. DataContract C# 10+ explicit .ctor() MUST NOT be called (uses default(T) matching GetUninitializedObject)
         SgDcExplicitCtorStruct.ExplicitCtorCalls = 0;
         byte[] dcOmitted = "<SgDcExplicitCtorStruct xmlns=\"urn:sg-dc-struct\"><Label>ok</Label></SgDcExplicitCtorStruct>"u8.ToArray();
         SgDcExplicitCtorStruct dcFast = S.Deserialize<SgDcExplicitCtorStruct>(dcOmitted, dcDef);
-        Assert.Equal(0, SgDcExplicitCtorStruct.ExplicitCtorCalls);
-        Assert.Equal(0, dcFast.X);
-        Assert.Equal("ok", dcFast.Label);
+        SgDcExplicitCtorStruct.ExplicitCtorCalls.ShouldBe(0);
+        dcFast.X.ShouldBe(0);
+        dcFast.Label.ShouldBe("ok");
 
         SgDcExplicitCtorStruct dcRefl = S.Deserialize<SgDcExplicitCtorStruct>(dcOmitted, dcReflOpts);
-        Assert.Equal(dcRefl, dcFast);
+        dcFast.ShouldBe(dcRefl);
         SgDcExplicitCtorStruct dcMetaVal = S.Deserialize<SgDcExplicitCtorStruct>(dcOmitted, dcMeta);
-        Assert.Equal(dcRefl, dcMetaVal);
-        Assert.Equal(0, SgDcExplicitCtorStruct.ExplicitCtorCalls);
+        dcMetaVal.ShouldBe(dcRefl);
+        SgDcExplicitCtorStruct.ExplicitCtorCalls.ShouldBe(0);
 
         // 3. DataContract host with nested struct, EmitDefaultValue = false, Nullable<TStruct>, collections & dictionaries
         var host = new SgDcStructHost
@@ -1350,42 +1352,42 @@ public sealed class SourceGenStructAndTupleTests
             NullableMap = new Dictionary<string, SgDcScalarStruct?>(StringComparer.Ordinal) { ["n"] = null, ["v"] = new SgDcScalarStruct { X = 30, Y = 40L, Flag = false } }
         };
 
-        Assert.True(dcDef.TrySerialize(typeof(SgDcStructHost), host, out byte[]? hostBytes));
+        dcDef.TrySerialize(typeof(SgDcStructHost), host, out byte[]? hostBytes).ShouldBeTrue();
         string hostXml = Encoding.UTF8.GetString(hostBytes!);
-        Assert.DoesNotContain("<OmitIfDefault", hostXml, StringComparison.Ordinal);
-        Assert.Equal(S.Serialize(host, dcReflOpts), hostXml);
-        Assert.Equal(hostXml, S.Serialize(host, dcMeta));
+        hostXml.ShouldNotContain("<OmitIfDefault",Shouldly.Case.Sensitive);
+        hostXml.ShouldBe(S.Serialize(host, dcReflOpts));
+        S.Serialize(host, dcMeta).ShouldBe(hostXml);
 
-        Assert.True(dcDef.TryDeserialize(typeof(SgDcStructHost), hostBytes!, out object? hostRaw));
-        var hostCopy = Assert.IsType<SgDcStructHost>(hostRaw);
+        dcDef.TryDeserialize(typeof(SgDcStructHost), hostBytes!, out object? hostRaw).ShouldBeTrue();
+        var hostCopy = hostRaw.ShouldBeOfType<SgDcStructHost>();
         var hostMeta = S.Deserialize<SgDcStructHost>(hostBytes!, dcMeta)!;
         foreach (var h in new[] { hostCopy, hostMeta })
         {
-            Assert.Equal(host.Direct, h.Direct);
-            Assert.Equal(default, h.OmitIfDefault);
-            Assert.Equal(host.Optional, h.Optional);
-            Assert.Equal(host.Rec, h.Rec);
-            Assert.Equal(host.Items, h.Items);
-            Assert.Equal(host.NullableItems, h.NullableItems);
-            Assert.Equal(host.Map, h.Map);
-            Assert.Equal(host.NullableMap, h.NullableMap);
+            h.Direct.ShouldBe(host.Direct);
+            h.OmitIfDefault.ShouldBe(default);
+            h.Optional.ShouldBe(host.Optional);
+            h.Rec.ShouldBe(host.Rec);
+            h.Items.ShouldBe(host.Items);
+            h.NullableItems.ShouldBe(host.NullableItems);
+            h.Map.ShouldBe(host.Map);
+            h.NullableMap.ShouldBe(host.NullableMap);
         }
 
         // 4. [DataMember(IsRequired = true, EmitDefaultValue = false)] on non-nullable struct:
         //    non-default succeeds on fast path/Metadata/Reflection; default throws XmlProcessingException on all 3!
         var reqNonDef = new SgDcRequiredOmitDefaultHost { RequiredStruct = new SgDcScalarStruct { X = 1, Y = 2L, Flag = false } };
-        Assert.True(dcDef.TrySerialize(typeof(SgDcRequiredOmitDefaultHost), reqNonDef, out byte[]? reqBytes));
-        Assert.Equal(S.Serialize(reqNonDef, dcReflOpts), Encoding.UTF8.GetString(reqBytes!));
-        Assert.Equal(S.Serialize(reqNonDef, dcMeta), Encoding.UTF8.GetString(reqBytes!));
+        dcDef.TrySerialize(typeof(SgDcRequiredOmitDefaultHost), reqNonDef, out byte[]? reqBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(reqBytes!).ShouldBe(S.Serialize(reqNonDef, dcReflOpts));
+        Encoding.UTF8.GetString(reqBytes!).ShouldBe(S.Serialize(reqNonDef, dcMeta));
 
         var reqDef = new SgDcRequiredOmitDefaultHost { RequiredStruct = default };
-        Assert.False(dcDef.TrySerialize(typeof(SgDcRequiredOmitDefaultHost), reqDef, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(reqDef, dcDef));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(reqDef, dcMeta));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(reqDef, dcReflOpts));
+        dcDef.TrySerialize(typeof(SgDcRequiredOmitDefaultHost), reqDef, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(reqDef, dcDef));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(reqDef, dcMeta));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(reqDef, dcReflOpts));
     }
 
-    [Fact]
+    [Test]
     public void SourceGen_CoreXmlReader_FreshAndPrePositioned_And_TrailingContent_Enforced()
     {
         var defCtx = SgStructDefaultContext.Default;
@@ -1396,30 +1398,30 @@ public sealed class SourceGenStructAndTupleTests
         // 1. Fresh reader (NodeType == None) for struct & Nullable<TStruct> (non-null and null)
         using (CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(ptXml)))
         {
-            Assert.Equal(CoreXmlNodeType.None, r.NodeType);
-            Assert.Equal(pt, S.Deserialize<SgMutablePoint>(r, defCtx));
+            r.NodeType.ShouldBe(CoreXmlNodeType.None);
+            S.Deserialize<SgMutablePoint>(r, defCtx).ShouldBe(pt);
         }
         using (CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(ptXml)))
         {
-            Assert.Equal(CoreXmlNodeType.None, r.NodeType);
-            Assert.Equal(pt, S.Deserialize<SgMutablePoint?>(r, defCtx));
+            r.NodeType.ShouldBe(CoreXmlNodeType.None);
+            S.Deserialize<SgMutablePoint?>(r, defCtx).ShouldBe(pt);
         }
         using (CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(nilXml)))
         {
-            Assert.Equal(CoreXmlNodeType.None, r.NodeType);
-            Assert.Null(S.Deserialize<SgMutablePoint?>(r, defCtx));
+            r.NodeType.ShouldBe(CoreXmlNodeType.None);
+            S.Deserialize<SgMutablePoint?>(r, defCtx).ShouldBeNull();
         }
 
         // 2. Pre-positioned reader (MoveToContent() at depth 0) for struct & Nullable<TStruct>
         using (CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(ptXml)))
         {
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            Assert.Equal(pt, S.Deserialize<SgMutablePoint>(r, defCtx));
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            S.Deserialize<SgMutablePoint>(r, defCtx).ShouldBe(pt);
         }
         using (CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(nilXml)))
         {
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            Assert.Null(S.Deserialize<SgMutablePoint?>(r, defCtx));
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            S.Deserialize<SgMutablePoint?>(r, defCtx).ShouldBeNull();
         }
 
         // 3. Trailing content after root element MUST throw XmlProcessingException on BOTH fresh and pre-positioned readers!
@@ -1427,19 +1429,19 @@ public sealed class SourceGenStructAndTupleTests
         string trailingNilXml = $"<SgMutablePoint xmlns:i='{Xsi}' i:nil='true' /><Extra/>";
         foreach (bool prePosition in new[] { false, true })
         {
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(trailingStructXml));
                 if (prePosition) r.MoveToContent();
                 _ = S.Deserialize<SgMutablePoint>(r, defCtx);
             });
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(trailingStructXml));
                 if (prePosition) r.MoveToContent();
                 _ = S.Deserialize<SgMutablePoint?>(r, defCtx);
             });
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using CoreXmlReader r = defCtx.Options.CreateReader(new StringReader(trailingNilXml));
                 if (prePosition) r.MoveToContent();
@@ -1448,7 +1450,7 @@ public sealed class SourceGenStructAndTupleTests
         }
     }
 
-    [Fact]
+    [Test]
     public void SourceGen_NullableStruct_RootNil_WithForbiddenXsiTypeOrRefAttrs_Throws()
     {
         const string ZSer = "http://schemas.microsoft.com/2003/10/Serialization/";
@@ -1457,8 +1459,8 @@ public sealed class SourceGenStructAndTupleTests
 
         // 1. Flat struct Nullable<SgMutablePoint> with UseXsiTypeDiscriminator = true rejects i:nil + i:type="Bogus"
         byte[] flatNilBogusType = Encoding.UTF8.GetBytes($"<SgMutablePoint xmlns:i='{Xsi}' i:nil='true' i:type='Bogus' />");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgMutablePoint?), flatNilBogusType, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgMutablePoint?>(flatNilBogusType.AsSpan(), xsiCtx));
+        xsiCtx.TryDeserialize(typeof(SgMutablePoint?), flatNilBogusType, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgMutablePoint?>(flatNilBogusType.AsSpan(), xsiCtx));
 
         // 2. DataContract Nullable<SgDcScalarStruct> rejects i:nil combined with i:type="Bogus", z:Id="i1", or z:Ref="i1"
         string[] badDcNilXmls =
@@ -1470,20 +1472,20 @@ public sealed class SourceGenStructAndTupleTests
         foreach (string xml in badDcNilXmls)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.False(dcCtx.TryDeserialize(typeof(SgDcScalarStruct?), utf8, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcScalarStruct?>(utf8.AsSpan(), dcCtx));
+            dcCtx.TryDeserialize(typeof(SgDcScalarStruct?), utf8, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcScalarStruct?>(utf8.AsSpan(), dcCtx));
         }
 
         // Valid canonical DC nil still returns null cleanly
         byte[] goodDcNil = S.SerializeToUtf8Bytes<SgDcScalarStruct?>(null, dcCtx);
-        Assert.Null(S.Deserialize<SgDcScalarStruct?>(goodDcNil.AsSpan(), dcCtx));
+        S.Deserialize<SgDcScalarStruct?>(goodDcNil.AsSpan(), dcCtx).ShouldBeNull();
     }
 
     #endregion
 
     #region Security, Negative Tests, Roslyn Matrix & Down-Level Fallback
 
-    [Fact]
+    [Test]
     public void SourceGen_XsiNil_Rejected_On_NonNullable_Structs_Across_All_Positions_And_DataContract()
     {
         var defCtx = SgStructDefaultContext.Default;
@@ -1501,16 +1503,16 @@ public sealed class SourceGenStructAndTupleTests
         for (int i = 0; i < rootTypes.Length; i++)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(rootNilXmls[i]);
-            Assert.False(defCtx.TryDeserialize(rootTypes[i], utf8, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), rootTypes[i], defCtx));
-            Assert.Throws<XmlProcessingException>(() =>
+            defCtx.TryDeserialize(rootTypes[i], utf8, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), rootTypes[i], defCtx));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using CoreXmlReader reader = defCtx.Options.CreateReader(new StringReader(rootNilXmls[i]));
                 S.Deserialize(reader, rootTypes[i], defCtx);
             });
         }
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgMutablePoint>(Encoding.UTF8.GetBytes(rootNilXmls[0]).AsSpan(), defCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgStMoney>(Encoding.UTF8.GetBytes(rootNilXmls[1]).AsSpan(), defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgMutablePoint>(Encoding.UTF8.GetBytes(rootNilXmls[0]).AsSpan(), defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgStMoney>(Encoding.UTF8.GetBytes(rootNilXmls[1]).AsSpan(), defCtx));
 
         // 2. Nested non-nullable struct, array/list/unwrapped item, dictionary value all reject xsi:nil
         string[] nestedNilXmls =
@@ -1524,9 +1526,9 @@ public sealed class SourceGenStructAndTupleTests
         foreach (string xml in nestedNilXmls)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.False(defCtx.TryDeserialize(typeof(SgStructCollectionsHost), utf8, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgStructCollectionsHost>(utf8.AsSpan(), defCtx));
-            Assert.Throws<XmlProcessingException>(() =>
+            defCtx.TryDeserialize(typeof(SgStructCollectionsHost), utf8, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgStructCollectionsHost>(utf8.AsSpan(), defCtx));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using CoreXmlReader reader = defCtx.Options.CreateReader(new StringReader(xml));
                 S.Deserialize<SgStructCollectionsHost>(reader, defCtx);
@@ -1535,24 +1537,22 @@ public sealed class SourceGenStructAndTupleTests
 
         // 3. DataContract non-nullable struct root & nested reject xsi:nil
         byte[] dcRootNil = Encoding.UTF8.GetBytes($"<SgDcScalarStruct xmlns='urn:sg-dc-struct' xmlns:i='{Xsi}' i:nil='true' />");
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcScalarStruct>(dcRootNil, dcCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcScalarStruct>(dcRootNil, dcCtx));
         byte[] dcNestedNil = Encoding.UTF8.GetBytes($"<SgDcStructHost xmlns='urn:sg-dc-struct' xmlns:i='{Xsi}'><Direct i:nil='true' /></SgDcStructHost>");
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcStructHost>(dcNestedNil, dcCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcStructHost>(dcNestedNil, dcCtx));
     }
-
-    [Theory]
-    [InlineData("public struct OpaqueFieldOnly { public int N; }", "OpaqueFieldOnly")]
-    [InlineData("public ref struct RefStructModel { public int X { get; set; } }", "RefStructModel")]
-    [InlineData("public struct PrivateParamlessStruct { public int X { get; set; } private PrivateParamlessStruct() { X = 1; } }", "PrivateParamlessStruct")]
-    [InlineData("public struct LifecycleStruct : global::CoreXml.Serialization.IXmlOnDeserialized { public int X { get; set; } public void OnDeserialized() { } }", "LifecycleStruct")]
-    [InlineData("public struct WildcardAttrStruct { [global::CoreXml.Serialization.XmlAnyAttribute] public global::System.Collections.Generic.List<global::CoreXml.Serialization.XmlAttributeItem>? Extra { get; set; } }", "WildcardAttrStruct")]
-    [InlineData("public struct WildcardElemStruct { [global::CoreXml.Serialization.XmlAnyElement] public global::System.Collections.Generic.List<global::CoreXml.Dom.XmlNode>? Extra { get; set; } }", "WildcardElemStruct")]
-    [InlineData("", "global::System.Runtime.InteropServices.GCHandle")]
-    [InlineData("", "global::System.Threading.CancellationToken")]
-    [InlineData("", "global::System.Threading.Tasks.ValueTask")]
-    [InlineData("", "global::System.Threading.Tasks.ValueTask<int>")]
-    [InlineData("", "global::System.RuntimeTypeHandle")]
-    [InlineData("", "global::System.ValueTuple<int, int, int, int, int, int, int, int>")]
+    [TestCase("public struct OpaqueFieldOnly { public int N; }","OpaqueFieldOnly")]
+    [TestCase("public ref struct RefStructModel { public int X { get; set; } }","RefStructModel")]
+    [TestCase("public struct PrivateParamlessStruct { public int X { get; set; } private PrivateParamlessStruct() { X = 1; } }","PrivateParamlessStruct")]
+    [TestCase("public struct LifecycleStruct : global::CoreXml.Serialization.IXmlOnDeserialized { public int X { get; set; } public void OnDeserialized() { } }","LifecycleStruct")]
+    [TestCase("public struct WildcardAttrStruct { [global::CoreXml.Serialization.XmlAnyAttribute] public global::System.Collections.Generic.List<global::CoreXml.Serialization.XmlAttributeItem>? Extra { get; set; } }","WildcardAttrStruct")]
+    [TestCase("public struct WildcardElemStruct { [global::CoreXml.Serialization.XmlAnyElement] public global::System.Collections.Generic.List<global::CoreXml.Dom.XmlNode>? Extra { get; set; } }","WildcardElemStruct")]
+    [TestCase("","global::System.Runtime.InteropServices.GCHandle")]
+    [TestCase("","global::System.Threading.CancellationToken")]
+    [TestCase("","global::System.Threading.Tasks.ValueTask")]
+    [TestCase("","global::System.Threading.Tasks.ValueTask<int>")]
+    [TestCase("","global::System.RuntimeTypeHandle")]
+    [TestCase("","global::System.ValueTuple<int, int, int, int, int, int, int, int>")]
     public void SourceGen_Unsupported_And_Excluded_Structs_Emit_CXMLG002(string decl, string targetType)
     {
         string source = $$"""
@@ -1574,16 +1574,14 @@ public sealed class SourceGenStructAndTupleTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out _);
         var run = driver.GetRunResult();
 
-        Assert.NotEmpty(run.Diagnostics);
-        Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id));
-        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        run.Diagnostics.ShouldNotBeEmpty();
+        run.Diagnostics.ShouldAllMatch(d => d.Id.ShouldBe("CXMLG002"));
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
-
-    [Theory]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Disable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Disable)]
     public void GeneratedCode_StructsTuplesAndDataContract_CompilesZeroWarnings_AcrossLanguageVersionsAndNullability(
         LanguageVersion langVersion,
         NullableContextOptions nullableOptions)
@@ -1687,15 +1685,15 @@ public sealed class SourceGenStructAndTupleTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
         var run = driver.GetRunResult();
 
-        Assert.Empty(run.Diagnostics);
-        Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
+        run.Diagnostics.ShouldBeEmpty();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(2);
         using var pe = new MemoryStream();
         var emit = output.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.DoesNotContain(emit.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Downlevel_CoreXml_Without_IXmlTypedFastPath_Emits_Cleanly_Without_Referencing_Interface()
     {
         // Minimal mock CoreXml assembly with FastUtf8Buffer/FastXmlReader (enabling Default fast-path emission)
@@ -1820,7 +1818,7 @@ public sealed class SourceGenStructAndTupleTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var mockPe = new MemoryStream();
         var mockEmit = mockComp.Emit(mockPe);
-        Assert.True(mockEmit.Success, string.Join("\n", mockEmit.Diagnostics));
+        mockEmit.Success.ShouldBeTrue(string.Join("\n", mockEmit.Diagnostics));
         var mockRef = MetadataReference.CreateFromImage(mockPe.ToArray());
 
         const string userSource = """
@@ -1847,23 +1845,23 @@ public sealed class SourceGenStructAndTupleTests
         driver = driver.RunGeneratorsAndUpdateCompilation(userComp, out Compilation output, out _);
         var run = driver.GetRunResult();
 
-        Assert.Empty(run.Diagnostics);
-        var generated = Assert.Single(run.Results).GeneratedSources;
-        Assert.Equal(2, generated.Length);
+        run.Diagnostics.ShouldBeEmpty();
+        var generated = run.Results.ShouldHaveSingleItem().GeneratedSources;
+        generated.Length.ShouldBe(2);
         bool sawFastPathEmit = false;
         foreach (var src in generated)
         {
             string text = src.SourceText.ToString();
-            Assert.DoesNotContain("IXmlTypedFastPath", text, StringComparison.Ordinal);
+            text.ShouldNotContain("IXmlTypedFastPath",Shouldly.Case.Sensitive);
             if (text.Contains("override bool TrySerialize(", StringComparison.Ordinal))
                 sawFastPathEmit = true;
         }
-        Assert.True(sawFastPathEmit, "Expected Default-mode down-level context to emit fast-path overrides without IXmlTypedFastPath.");
+        sawFastPathEmit.ShouldBeTrue("Expected Default-mode down-level context to emit fast-path overrides without IXmlTypedFastPath.");
 
         using var outPe = new MemoryStream();
         var outEmit = output.Emit(outPe);
-        Assert.True(outEmit.Success, string.Join("\n", outEmit.Diagnostics));
-        Assert.DoesNotContain(outEmit.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        outEmit.Success.ShouldBeTrue(string.Join("\n", outEmit.Diagnostics));
+        outEmit.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
     }
 
     #endregion
@@ -1874,9 +1872,9 @@ public sealed class SourceGenStructAndTupleTests
     {
         using var ms = new MemoryStream(utf8);
         using var reader = ctx.Options.CreateCandidateReader(ms);
-        Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
         bool hit = ctx.TryDeserialize(typeof(T), reader, out object? obj);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         if (hit)
             return (T?)obj;
         return S.Deserialize<T>(utf8, ctx);
@@ -1888,7 +1886,7 @@ public sealed class SourceGenStructAndTupleTests
         using (var writer = ctx.Options.CreateCandidateWriter(sw))
         {
             bool hit = ctx.TrySerialize(typeof(T), value, writer);
-            Assert.Equal(expectFastPath, hit);
+            hit.ShouldBe(expectFastPath);
             if (!hit)
                 return S.Serialize(value, ctx);
         }
@@ -1899,7 +1897,7 @@ public sealed class SourceGenStructAndTupleTests
     {
         var pipe = new Pipe();
         bool hit = ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? task);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         if (hit && task is not null)
             await task;
         else

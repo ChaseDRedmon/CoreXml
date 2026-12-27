@@ -9,8 +9,10 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -375,9 +377,9 @@ public sealed class SourceGenNestedParameterizedCtorTests
     {
         using var ms = new MemoryStream(utf8);
         using var reader = ctx.Options.CreateCandidateReader(ms);
-        Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
         bool hit = ctx.TryDeserialize(typeof(T), reader, out object? obj);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         if (hit)
             return (T)obj!;
         return S.Deserialize<T>(utf8, ctx)!;
@@ -389,7 +391,7 @@ public sealed class SourceGenNestedParameterizedCtorTests
         using (var writer = ctx.Options.CreateCandidateWriter(sw))
         {
             bool hit = ctx.TrySerialize(typeof(T), value, writer);
-            Assert.Equal(expectFastPath, hit);
+            hit.ShouldBe(expectFastPath);
             if (!hit)
                 return S.Serialize(value, ctx);
         }
@@ -400,7 +402,7 @@ public sealed class SourceGenNestedParameterizedCtorTests
     {
         var pipe = new Pipe();
         bool hit = ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? task);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         if (hit && task is not null)
             await task;
         else
@@ -440,25 +442,25 @@ public sealed class SourceGenNestedParameterizedCtorTests
 
     private static void AssertOrderEqual(SgNpcOrder expected, SgNpcOrder actual)
     {
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.Customer, actual.Customer);
-        Assert.Equal(expected.Lines, actual.Lines);
-        Assert.Equal(expected.Backordered, actual.Backordered);
-        Assert.Equal(expected.BySku, actual.BySku);
-        Assert.NotNull(actual.FrozenBySku);
-        Assert.Equal(expected.FrozenBySku!.Count, actual.FrozenBySku!.Count);
-        Assert.Equal(expected.FrozenBySku["SKU-1"], actual.FrozenBySku["SKU-1"]);
-        Assert.NotNull(actual.ImmBySku);
-        Assert.Equal(expected.ImmBySku!.Count, actual.ImmBySku!.Count);
-        Assert.Equal(expected.ImmBySku["SKU-2"], actual.ImmBySku["SKU-2"]);
-        Assert.True(expected.Tags!.SetEquals(actual.Tags!));
-        Assert.True(expected.FrozenTags!.SetEquals(actual.FrozenTags!));
-        Assert.Equal(expected.RoLines, actual.RoLines);
-        Assert.Equal<SgNpcOrderLine>(expected.ImmLines, actual.ImmLines);
-        Assert.Equal(expected.Note, actual.Note);
+        actual.Id.ShouldBe(expected.Id);
+        actual.Customer.ShouldBe(expected.Customer);
+        actual.Lines.ShouldBe(expected.Lines);
+        actual.Backordered.ShouldBe(expected.Backordered);
+        actual.BySku.ShouldBe(expected.BySku);
+        actual.FrozenBySku.ShouldNotBeNull();
+        actual.FrozenBySku!.Count.ShouldBe(expected.FrozenBySku!.Count);
+        actual.FrozenBySku["SKU-1"].ShouldBe(expected.FrozenBySku["SKU-1"]);
+        actual.ImmBySku.ShouldNotBeNull();
+        actual.ImmBySku!.Count.ShouldBe(expected.ImmBySku!.Count);
+        actual.ImmBySku["SKU-2"].ShouldBe(expected.ImmBySku["SKU-2"]);
+        expected.Tags!.SetEquals(actual.Tags!).ShouldBeTrue();
+        expected.FrozenTags!.SetEquals(actual.FrozenTags!).ShouldBeTrue();
+        actual.RoLines.ShouldBe(expected.RoLines);
+        actual.ImmLines.ShouldBe<SgNpcOrderLine>(expected.ImmLines);
+        actual.Note.ShouldBe(expected.Note);
     }
 
-    [Fact]
+    [Test]
     public async Task DeepPositionalRecordGraph_HitsAllFastPaths_WithExactReflectionAndMetadataParity()
     {
         var defCtx = SgNpcDefaultContext.Default;
@@ -467,22 +469,22 @@ public sealed class SourceGenNestedParameterizedCtorTests
 
         string reflXml = S.Serialize(sample);
         string metaXml = S.Serialize(sample, metaCtx);
-        Assert.True(defCtx.TrySerializeToString(typeof(SgNpcOrder), sample, out string? fastStrXml));
-        Assert.True(defCtx.TrySerialize(typeof(SgNpcOrder), sample, out byte[]? fastBytes));
+        defCtx.TrySerializeToString(typeof(SgNpcOrder), sample, out string? fastStrXml).ShouldBeTrue();
+        defCtx.TrySerialize(typeof(SgNpcOrder), sample, out byte[]? fastBytes).ShouldBeTrue();
         string coreWriterXml = WriteViaCoreWriter(sample, defCtx, expectFastPath: true);
         string pipeXml = await WriteViaPipeAsync(sample, defCtx, expectFastPath: true);
 
-        Assert.Equal(reflXml, metaXml);
-        Assert.Equal(reflXml, fastStrXml);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes!));
-        Assert.Equal(reflXml, coreWriterXml);
-        Assert.Equal(reflXml, pipeXml);
+        metaXml.ShouldBe(reflXml);
+        fastStrXml.ShouldBe(reflXml);
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(reflXml);
+        coreWriterXml.ShouldBe(reflXml);
+        pipeXml.ShouldBe(reflXml);
 
         // Deserialize across Reflection, Metadata, FastRead, and CoreReader
         SgNpcOrder reflObj = S.Deserialize<SgNpcOrder>(fastBytes!)!;
         SgNpcOrder metaObj = S.Deserialize<SgNpcOrder>(fastBytes!, metaCtx)!;
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcOrder), fastBytes!, out object? fastObjRaw));
-        SgNpcOrder fastObj = Assert.IsType<SgNpcOrder>(fastObjRaw);
+        defCtx.TryDeserialize(typeof(SgNpcOrder), fastBytes!, out object? fastObjRaw).ShouldBeTrue();
+        SgNpcOrder fastObj = fastObjRaw.ShouldBeOfType<SgNpcOrder>();
         SgNpcOrder coreObj = ReadViaCoreReader<SgNpcOrder>(fastBytes!, defCtx, expectFastPath: true);
 
         AssertOrderEqual(sample, reflObj);
@@ -499,29 +501,29 @@ public sealed class SourceGenNestedParameterizedCtorTests
             "</SgNpcOrder>");
         SgNpcOrder minRefl = S.Deserialize<SgNpcOrder>(minimalXml)!;
         SgNpcOrder minMeta = S.Deserialize<SgNpcOrder>(minimalXml, metaCtx)!;
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcOrder), minimalXml, out object? minFastRaw));
-        SgNpcOrder minFast = Assert.IsType<SgNpcOrder>(minFastRaw);
+        defCtx.TryDeserialize(typeof(SgNpcOrder), minimalXml, out object? minFastRaw).ShouldBeTrue();
+        SgNpcOrder minFast = minFastRaw.ShouldBeOfType<SgNpcOrder>();
         SgNpcOrder minCore = ReadViaCoreReader<SgNpcOrder>(minimalXml, defCtx, expectFastPath: true);
 
         foreach (var got in new[] { minRefl, minMeta, minFast, minCore })
         {
-            Assert.Equal("ORD-MIN", got.Id);
-            Assert.Equal("00000", got.Customer.Billing.Zip);
-            Assert.Null(got.Customer.Shipping);
-            Assert.Empty(got.Lines);
-            Assert.Null(got.Backordered);
-            Assert.Null(got.BySku);
-            Assert.Null(got.FrozenBySku);
-            Assert.Null(got.ImmBySku);
-            Assert.Null(got.Tags);
-            Assert.Null(got.FrozenTags);
-            Assert.Null(got.RoLines);
-            Assert.True(got.ImmLines.IsDefault);
-            Assert.Equal("default-note", got.Note);
+            got.Id.ShouldBe("ORD-MIN");
+            got.Customer.Billing.Zip.ShouldBe("00000");
+            got.Customer.Shipping.ShouldBeNull();
+            got.Lines.ShouldBeEmpty();
+            got.Backordered.ShouldBeNull();
+            got.BySku.ShouldBeNull();
+            got.FrozenBySku.ShouldBeNull();
+            got.ImmBySku.ShouldBeNull();
+            got.Tags.ShouldBeNull();
+            got.FrozenTags.ShouldBeNull();
+            got.RoLines.ShouldBeNull();
+            got.ImmLines.IsDefault.ShouldBeTrue();
+            got.Note.ShouldBe("default-note");
         }
     }
 
-    [Fact]
+    [Test]
     public void RootCollectionsAndDictionariesOfParameterizedRecords_HitFastReadAndCoreReader()
     {
         var defCtx = SgNpcDefaultContext.Default;
@@ -535,16 +537,16 @@ public sealed class SourceGenNestedParameterizedCtorTests
         {
             string reflXml = S.Serialize(value);
             string metaXml = S.Serialize(value, metaCtx);
-            Assert.True(defCtx.TrySerialize(typeof(T), value, out byte[]? fastBytes));
+            defCtx.TrySerialize(typeof(T), value, out byte[]? fastBytes).ShouldBeTrue();
             string coreXml = WriteViaCoreWriter(value, defCtx, expectFastPath: true);
-            Assert.Equal(reflXml, metaXml);
-            Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes!));
-            Assert.Equal(reflXml, coreXml);
+            metaXml.ShouldBe(reflXml);
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(reflXml);
+            coreXml.ShouldBe(reflXml);
 
             T reflGot = S.Deserialize<T>(fastBytes!)!;
             T metaGot = S.Deserialize<T>(fastBytes!, metaCtx)!;
-            Assert.True(defCtx.TryDeserialize(typeof(T), fastBytes!, out object? fastRaw));
-            T fastGot = Assert.IsAssignableFrom<T>(fastRaw);
+            defCtx.TryDeserialize(typeof(T), fastBytes!, out object? fastRaw).ShouldBeTrue();
+            T fastGot = fastRaw.ShouldBeAssignableTo<T>()!;
             T coreGot = ReadViaCoreReader<T>(fastBytes!, defCtx, expectFastPath: true);
 
             assertEqual(value, reflGot);
@@ -553,23 +555,23 @@ public sealed class SourceGenNestedParameterizedCtorTests
             assertEqual(value, coreGot);
         }
 
-        RoundTrip<List<SgNpcOrderLine>>([l1, l2], (e, a) => Assert.Equal(e, a));
-        RoundTrip<SgNpcOrderLine[]>([l1, l2], (e, a) => Assert.Equal(e, a));
-        RoundTrip<FrozenSet<SgNpcTag>>(new[] { t1, t2 }.ToFrozenSet(), (e, a) => Assert.True(e.SetEquals(a)));
-        RoundTrip<ReadOnlyCollection<SgNpcOrderLine>>(new([l1, l2]), (e, a) => Assert.Equal(e, a));
-        RoundTrip<ImmutableArray<SgNpcOrderLine>>([l1, l2], (e, a) => Assert.Equal<SgNpcOrderLine>(e, a));
+        RoundTrip<List<SgNpcOrderLine>>([l1, l2], (e, a) => a.ShouldBe(e));
+        RoundTrip<SgNpcOrderLine[]>([l1, l2], (e, a) => a.ShouldBe(e));
+        RoundTrip<FrozenSet<SgNpcTag>>(new[] { t1, t2 }.ToFrozenSet(), (e, a) => e.SetEquals(a).ShouldBeTrue());
+        RoundTrip<ReadOnlyCollection<SgNpcOrderLine>>(new([l1, l2]), (e, a) => a.ShouldBe(e));
+        RoundTrip<ImmutableArray<SgNpcOrderLine>>([l1, l2], (e, a) => a.ShouldBe<SgNpcOrderLine>(e));
         RoundTrip<Dictionary<string, SgNpcOrderLine>>(
             new(StringComparer.Ordinal) { ["x"] = l1, ["y"] = l2 },
-            (e, a) => Assert.Equal(e, a));
+            (e, a) => a.ShouldBe(e));
         RoundTrip<FrozenDictionary<string, SgNpcOrderLine>>(
             new Dictionary<string, SgNpcOrderLine>(StringComparer.Ordinal) { ["x"] = l1, ["y"] = l2 }.ToFrozenDictionary(StringComparer.Ordinal),
-            (e, a) => { Assert.Equal(e.Count, a.Count); Assert.Equal(e["x"], a["x"]); Assert.Equal(e["y"], a["y"]); });
+            (e, a) => { a.Count.ShouldBe(e.Count); a["x"].ShouldBe(e["x"]); a["y"].ShouldBe(e["y"]); });
         RoundTrip<ImmutableDictionary<string, SgNpcOrderLine>>(
             ImmutableDictionary<string, SgNpcOrderLine>.Empty.Add("x", l1).Add("y", l2),
-            (e, a) => { Assert.Equal(e.Count, a.Count); Assert.Equal(e["x"], a["x"]); Assert.Equal(e["y"], a["y"]); });
+            (e, a) => { a.Count.ShouldBe(e.Count); a["x"].ShouldBe(e["x"]); a["y"].ShouldBe(e["y"]); });
     }
 
-    [Fact]
+    [Test]
     public void InterleavedUnwrappedAndSideEffects_PreserveExactEncounterOrderAndSingleExecutionPurity()
     {
         var defCtx = SgNpcDefaultContext.Default;
@@ -585,24 +587,24 @@ public sealed class SourceGenNestedParameterizedCtorTests
             try
             {
                 var host = action();
-                Assert.Equal(2, host.Items.Count);
-                Assert.Equal(1, host.Items[0].V);
-                Assert.Equal(3, host.Items[1].V);
-                Assert.Equal(4, host.Other.V);
-                Assert.Equal(2, host.Extra!.V);
+                host.Items.Count.ShouldBe(2);
+                host.Items[0].V.ShouldBe(1);
+                host.Items[1].V.ShouldBe(3);
+                host.Other.V.ShouldBe(4);
+                host.Extra!.V.ShouldBe(2);
                 return trace;
             }
             finally { SgNpcTrace.Current.Value = null; }
         }
 
-        Assert.Equal(expectedOrder, RunWithTrace(() => S.Deserialize<SgNpcInterleavedHost>(validXml)!), StringComparer.Ordinal);
-        Assert.Equal(expectedOrder, RunWithTrace(() => S.Deserialize<SgNpcInterleavedHost>(validXml, metaCtx)!), StringComparer.Ordinal);
-        Assert.Equal(expectedOrder, RunWithTrace(() =>
+        NUnit.Framework.Assert.That(RunWithTrace(() => S.Deserialize<SgNpcInterleavedHost>(validXml)!), Is.EqualTo(expectedOrder).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(RunWithTrace(() => S.Deserialize<SgNpcInterleavedHost>(validXml, metaCtx)!), Is.EqualTo(expectedOrder).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(RunWithTrace(() =>
         {
-            Assert.True(defCtx.TryDeserialize(typeof(SgNpcInterleavedHost), validXml, out object? o));
-            return Assert.IsType<SgNpcInterleavedHost>(o);
-        }), StringComparer.Ordinal);
-        Assert.Equal(expectedOrder, RunWithTrace(() => ReadViaCoreReader<SgNpcInterleavedHost>(validXml, defCtx, expectFastPath: true)), StringComparer.Ordinal);
+            defCtx.TryDeserialize(typeof(SgNpcInterleavedHost), validXml, out object? o).ShouldBeTrue();
+            return o.ShouldBeOfType<SgNpcInterleavedHost>();
+        }), Is.EqualTo(expectedOrder).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(RunWithTrace(() => ReadViaCoreReader<SgNpcInterleavedHost>(validXml, defCtx, expectFastPath: true)), Is.EqualTo(expectedOrder).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         // Malformed trailing XML: FastRead MUST decline with ZERO constructor/setter invocations!
         byte[] trailingXml =
@@ -611,8 +613,8 @@ public sealed class SourceGenNestedParameterizedCtorTests
         SgNpcTrace.Current.Value = purityTrace;
         try
         {
-            Assert.False(defCtx.TryDeserialize(typeof(SgNpcInterleavedHost), trailingXml, out _));
-            Assert.Empty(purityTrace);
+            defCtx.TryDeserialize(typeof(SgNpcInterleavedHost), trailingXml, out _).ShouldBeFalse();
+            purityTrace.ShouldBeEmpty();
         }
         finally { SgNpcTrace.Current.Value = null; }
 
@@ -632,15 +634,15 @@ public sealed class SourceGenNestedParameterizedCtorTests
             SgNpcTrace.Current.Value = trace;
             try
             {
-                var ex = Assert.Throws<InvalidOperationException>(act);
-                Assert.Equal("extra-boom", ex.Message);
-                Assert.Equal(expectedThrowOrder, trace, StringComparer.Ordinal);
+                var ex = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(act);
+                ex.Message.ShouldBe("extra-boom");
+                NUnit.Framework.Assert.That(trace, Is.EqualTo(expectedThrowOrder).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
             }
             finally { SgNpcTrace.Current.Value = null; }
         }
     }
 
-    [Fact]
+    [Test]
     public void LeafConverterOnNestedParameterizedRecord_HitsFastPathsWithSingleExecutionPurity()
     {
         var defCtx = SgNpcDefaultContext.Default;
@@ -652,35 +654,35 @@ public sealed class SourceGenNestedParameterizedCtorTests
 
         string reflXml = S.Serialize(invoice);
         string metaXml = S.Serialize(invoice, metaCtx);
-        Assert.True(defCtx.TrySerialize(typeof(SgNpcInvoice), invoice, out byte[]? fastBytes));
+        defCtx.TrySerialize(typeof(SgNpcInvoice), invoice, out byte[]? fastBytes).ShouldBeTrue();
         string coreXml = WriteViaCoreWriter(invoice, defCtx, expectFastPath: true);
-        Assert.Equal(reflXml, metaXml);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes!));
-        Assert.Equal(reflXml, coreXml);
+        metaXml.ShouldBe(reflXml);
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(reflXml);
+        coreXml.ShouldBe(reflXml);
 
         // Valid FastRead calls leaf converter exact 3 times (Primary + 2 Extras)
         int before = Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls);
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcInvoice), fastBytes!, out object? fastRaw));
-        Assert.Equal(before + 3, Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls));
-        var fastObj = Assert.IsType<SgNpcInvoice>(fastRaw);
-        Assert.Equal(invoice.Primary, fastObj.Primary);
-        Assert.Equal(invoice.Extras, fastObj.Extras);
+        defCtx.TryDeserialize(typeof(SgNpcInvoice), fastBytes!, out object? fastRaw).ShouldBeTrue();
+        Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls).ShouldBe(before + 3);
+        var fastObj = fastRaw.ShouldBeOfType<SgNpcInvoice>();
+        fastObj.Primary.ShouldBe(invoice.Primary);
+        fastObj.Extras.ShouldBe(invoice.Extras);
 
         // CoreReader parity
         before = Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls);
         var coreObj = ReadViaCoreReader<SgNpcInvoice>(fastBytes!, defCtx, expectFastPath: true);
-        Assert.Equal(before + 3, Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls));
-        Assert.Equal(invoice.Primary, coreObj.Primary);
-        Assert.Equal(invoice.Extras, coreObj.Extras);
+        Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls).ShouldBe(before + 3);
+        coreObj.Primary.ShouldBe(invoice.Primary);
+        coreObj.Extras.ShouldBe(invoice.Extras);
 
         // Malformed trailing XML: FastRead MUST decline with ZERO converter calls!
         byte[] malformed = Encoding.UTF8.GetBytes(reflXml + "<trailing/>");
         before = Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls);
-        Assert.False(defCtx.TryDeserialize(typeof(SgNpcInvoice), malformed, out _));
-        Assert.Equal(before, Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls));
+        defCtx.TryDeserialize(typeof(SgNpcInvoice), malformed, out _).ShouldBeFalse();
+        Volatile.Read(ref SgNpcLeafMoneyConverter.ReadCalls).ShouldBe(before);
     }
 
-    [Fact]
+    [Test]
     public void XmlConstructor_PrivateCtor_InitRequired_BitExactDefaults_And_OptionsParity()
     {
         // 1. Bit-exact optional defaults, [DefaultValue], PreserveInitOnlyPropertyDefaults = false vs true, WhenReading
@@ -688,107 +690,107 @@ public sealed class SourceGenNestedParameterizedCtorTests
 
         // PreserveInitOnlyPropertyDefaults = false, ApplyDefaultValuesOnRead = false
         var legacyOffCtx = SgNpcDefaultContext.Default;
-        Assert.True(legacyOffCtx.TryDeserialize(typeof(SgNpcAnnotatedModel), minimalAnnotated, out object? legOffRaw));
-        var legOffFast = Assert.IsType<SgNpcAnnotatedModel>(legOffRaw);
+        legacyOffCtx.TryDeserialize(typeof(SgNpcAnnotatedModel), minimalAnnotated, out object? legOffRaw).ShouldBeTrue();
+        var legOffFast = legOffRaw.ShouldBeOfType<SgNpcAnnotatedModel>();
         var legOffCore = ReadViaCoreReader<SgNpcAnnotatedModel>(minimalAnnotated, legacyOffCtx, expectFastPath: true);
         var legOffMeta = S.Deserialize<SgNpcAnnotatedModel>(minimalAnnotated, SgNpcMetadataContext.Default)!;
         foreach (var m in new[] { legOffFast, legOffCore, legOffMeta })
         {
-            Assert.Equal("A1", m.Id);
-            Assert.Null(m.Primary);
-            Assert.Equal(42, m.Count);
-            Assert.Equal("abc", m.Label);
-            Assert.True(double.IsNaN(m.Ratio));
-            Assert.Equal(BitConverter.DoubleToInt64Bits(-0.0d), BitConverter.DoubleToInt64Bits(m.NegZero));
-            Assert.Equal(SgNpcPriority.High, m.Priority);
-            Assert.Null(m.SeededInit); // legacy mode zeroes omitted init-only
-            Assert.Null(m.PostDefault);
-            Assert.Equal("kept-on-read", m.IgnoredOnRead);
+            m.Id.ShouldBe("A1");
+            m.Primary.ShouldBeNull();
+            m.Count.ShouldBe(42);
+            m.Label.ShouldBe("abc");
+            double.IsNaN(m.Ratio).ShouldBeTrue();
+            BitConverter.DoubleToInt64Bits(m.NegZero).ShouldBe(BitConverter.DoubleToInt64Bits(-0.0d));
+            m.Priority.ShouldBe(SgNpcPriority.High);
+            m.SeededInit.ShouldBeNull(); // legacy mode zeroes omitted init-only
+            m.PostDefault.ShouldBeNull();
+            m.IgnoredOnRead.ShouldBe("kept-on-read");
         }
 
         // PreserveInitOnlyPropertyDefaults = true, ApplyDefaultValuesOnRead = true
         var preserveOnOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true, ApplyDefaultValuesOnRead = true };
         var preserveOnCtx = new SgNpcPreserveInitContext(new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true, ApplyDefaultValuesOnRead = true });
         var preserveRefl = S.Deserialize<SgNpcAnnotatedModel>(minimalAnnotated, preserveOnOpts)!;
-        Assert.True(preserveOnCtx.TryDeserialize(typeof(SgNpcAnnotatedModel), minimalAnnotated, out object? presFastRaw));
-        var presFast = Assert.IsType<SgNpcAnnotatedModel>(presFastRaw);
+        preserveOnCtx.TryDeserialize(typeof(SgNpcAnnotatedModel), minimalAnnotated, out object? presFastRaw).ShouldBeTrue();
+        var presFast = presFastRaw.ShouldBeOfType<SgNpcAnnotatedModel>();
         var presCore = ReadViaCoreReader<SgNpcAnnotatedModel>(minimalAnnotated, preserveOnCtx, expectFastPath: true);
         foreach (var m in new[] { preserveRefl, presFast, presCore })
         {
-            Assert.Equal("A1", m.Id);
-            Assert.Equal(77, m.Count); // [DefaultValue(77)] wins over ctor default 42 when ApplyDefaultValuesOnRead = true
-            Assert.Equal("seeded-init", m.SeededInit); // preserved!
-            Assert.Equal("post-default", m.PostDefault);
-            Assert.Equal("kept-on-read", m.IgnoredOnRead);
+            m.Id.ShouldBe("A1");
+            m.Count.ShouldBe(77); // [DefaultValue(77)] wins over ctor default 42 when ApplyDefaultValuesOnRead = true
+            m.SeededInit.ShouldBe("seeded-init"); // preserved!
+            m.PostDefault.ShouldBe("post-default");
+            m.IgnoredOnRead.ShouldBe("kept-on-read");
         }
 
         // 2. Post-ctor C# required + init properties with PreserveInitOnlyPropertyDefaults = true vs false
         byte[] reqPostXml = "<SgNpcRequiredPostCtorModel id=\"R1\"><Billing><Street>1st</Street><City>Boston</City></Billing><Channel>web</Channel></SgNpcRequiredPostCtorModel>"u8.ToArray();
         var reqPreserveCtx = SgNpcPreserveInitContext.Default;
-        Assert.True(reqPreserveCtx.TryDeserialize(typeof(SgNpcRequiredPostCtorModel), reqPostXml, out object? rpFastRaw));
-        var rpFast = Assert.IsType<SgNpcRequiredPostCtorModel>(rpFastRaw);
+        reqPreserveCtx.TryDeserialize(typeof(SgNpcRequiredPostCtorModel), reqPostXml, out object? rpFastRaw).ShouldBeTrue();
+        var rpFast = rpFastRaw.ShouldBeOfType<SgNpcRequiredPostCtorModel>();
         var rpCore = ReadViaCoreReader<SgNpcRequiredPostCtorModel>(reqPostXml, reqPreserveCtx, expectFastPath: true);
         foreach (var m in new[] { rpFast, rpCore })
         {
-            Assert.Equal("R1", m.Id);
-            Assert.Equal("Boston", m.Billing.City);
-            Assert.Equal("web", m.Channel);
-            Assert.Equal("us-east", m.Region);
+            m.Id.ShouldBe("R1");
+            m.Billing.City.ShouldBe("Boston");
+            m.Channel.ShouldBe("web");
+            m.Region.ShouldBe("us-east");
         }
 
         // Missing required Channel fails on both FastRead and CoreReader
         byte[] missingChannel = "<SgNpcRequiredPostCtorModel id=\"R1\"><Billing><Street>1st</Street><City>Boston</City></Billing></SgNpcRequiredPostCtorModel>"u8.ToArray();
-        Assert.False(reqPreserveCtx.TryDeserialize(typeof(SgNpcRequiredPostCtorModel), missingChannel, out _));
-        Assert.Throws<XmlProcessingException>(() => ReadViaCoreReader<SgNpcRequiredPostCtorModel>(missingChannel, reqPreserveCtx, expectFastPath: true));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNpcRequiredPostCtorModel>(missingChannel, reqPreserveCtx));
+        reqPreserveCtx.TryDeserialize(typeof(SgNpcRequiredPostCtorModel), missingChannel, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadViaCoreReader<SgNpcRequiredPostCtorModel>(missingChannel, reqPreserveCtx, expectFastPath: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNpcRequiredPostCtorModel>(missingChannel, reqPreserveCtx));
 
         // 3. Private [XmlConstructor] with nested record and init property
         var privInstance = SgNpcPrivateCtorModel.Create("PRIV-1", new SgNpcOrderLine("S1", 2, 3.5m), "custom-tag");
         byte[] privXml = S.SerializeToUtf8Bytes(privInstance, reqPreserveCtx);
-        Assert.True(reqPreserveCtx.TryDeserialize(typeof(SgNpcPrivateCtorModel), privXml, out object? privFastRaw));
-        var privFast = Assert.IsType<SgNpcPrivateCtorModel>(privFastRaw);
+        reqPreserveCtx.TryDeserialize(typeof(SgNpcPrivateCtorModel), privXml, out object? privFastRaw).ShouldBeTrue();
+        var privFast = privFastRaw.ShouldBeOfType<SgNpcPrivateCtorModel>();
         var privCore = ReadViaCoreReader<SgNpcPrivateCtorModel>(privXml, reqPreserveCtx, expectFastPath: true);
         foreach (var m in new[] { privFast, privCore })
         {
-            Assert.Equal("PRIV-1", m.Code);
-            Assert.Equal("S1", m.Line.Sku);
-            Assert.Equal("custom-tag", m.Tag);
+            m.Code.ShouldBe("PRIV-1");
+            m.Line.Sku.ShouldBe("S1");
+            m.Tag.ShouldBe("custom-tag");
         }
         // Omitted init property on private ctor model preserves seed under PreserveInitOnlyPropertyDefaults = true
         byte[] privOmitted = "<SgNpcPrivateCtorModel><Code>P2</Code><Line sku=\"S2\"><Quantity>1</Quantity><UnitPrice>1</UnitPrice></Line></SgNpcPrivateCtorModel>"u8.ToArray();
-        Assert.True(reqPreserveCtx.TryDeserialize(typeof(SgNpcPrivateCtorModel), privOmitted, out object? poFastRaw));
-        Assert.Equal("priv-seed", Assert.IsType<SgNpcPrivateCtorModel>(poFastRaw).Tag);
-        Assert.Equal("priv-seed", ReadViaCoreReader<SgNpcPrivateCtorModel>(privOmitted, reqPreserveCtx, expectFastPath: true).Tag);
+        reqPreserveCtx.TryDeserialize(typeof(SgNpcPrivateCtorModel), privOmitted, out object? poFastRaw).ShouldBeTrue();
+        poFastRaw.ShouldBeOfType<SgNpcPrivateCtorModel>().Tag.ShouldBe("priv-seed");
+        ReadViaCoreReader<SgNpcPrivateCtorModel>(privOmitted, reqPreserveCtx, expectFastPath: true).Tag.ShouldBe("priv-seed");
         // Legacy mode (PreserveInitOnlyPropertyDefaults = false) also works on private [XmlConstructor] + init!
-        Assert.True(legacyOffCtx.TryDeserialize(typeof(SgNpcPrivateCtorModel), privOmitted, out object? poLegRaw));
-        Assert.Null(Assert.IsType<SgNpcPrivateCtorModel>(poLegRaw).Tag);
-        Assert.Null(ReadViaCoreReader<SgNpcPrivateCtorModel>(privOmitted, legacyOffCtx, expectFastPath: true).Tag);
+        legacyOffCtx.TryDeserialize(typeof(SgNpcPrivateCtorModel), privOmitted, out object? poLegRaw).ShouldBeTrue();
+        poLegRaw.ShouldBeOfType<SgNpcPrivateCtorModel>().Tag.ShouldBeNull();
+        ReadViaCoreReader<SgNpcPrivateCtorModel>(privOmitted, legacyOffCtx, expectFastPath: true).Tag.ShouldBeNull();
 
         // 4. [XmlText] + [XmlAttribute] positional record
         byte[] textXml = "<SgNpcTextRecord lang=\"en\">Hello World</SgNpcTextRecord>"u8.ToArray();
-        Assert.True(legacyOffCtx.TryDeserialize(typeof(SgNpcTextRecord), textXml, out object? txtFastRaw));
-        var txtFast = Assert.IsType<SgNpcTextRecord>(txtFastRaw);
+        legacyOffCtx.TryDeserialize(typeof(SgNpcTextRecord), textXml, out object? txtFastRaw).ShouldBeTrue();
+        var txtFast = txtFastRaw.ShouldBeOfType<SgNpcTextRecord>();
         var txtCore = ReadViaCoreReader<SgNpcTextRecord>(textXml, legacyOffCtx, expectFastPath: true);
-        Assert.Equal(new SgNpcTextRecord("en", "Hello World"), txtFast);
-        Assert.Equal(new SgNpcTextRecord("en", "Hello World"), txtCore);
+        txtFast.ShouldBe(new SgNpcTextRecord("en", "Hello World"));
+        txtCore.ShouldBe(new SgNpcTextRecord("en", "Hello World"));
 
         // 5. PropertyNameCaseInsensitive = true and UnmappedMemberHandling.Disallow
         var ciCtx = new SgNpcDefaultContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
         byte[] ciXml = "<SgNpcOrderLine sKu=\"ci-1\"><qUaNtItY>4</qUaNtItY><uNiTpRiCe>2.5</uNiTpRiCe></SgNpcOrderLine>"u8.ToArray();
-        Assert.True(ciCtx.TryDeserialize(typeof(SgNpcOrderLine), ciXml, out object? ciFastRaw));
-        var ciFast = Assert.IsType<SgNpcOrderLine>(ciFastRaw);
+        ciCtx.TryDeserialize(typeof(SgNpcOrderLine), ciXml, out object? ciFastRaw).ShouldBeTrue();
+        var ciFast = ciFastRaw.ShouldBeOfType<SgNpcOrderLine>();
         var ciCore = ReadViaCoreReader<SgNpcOrderLine>(ciXml, ciCtx, expectFastPath: true);
-        Assert.Equal(new SgNpcOrderLine("ci-1", 4, 2.5m), ciFast);
-        Assert.Equal(new SgNpcOrderLine("ci-1", 4, 2.5m), ciCore);
+        ciFast.ShouldBe(new SgNpcOrderLine("ci-1", 4, 2.5m));
+        ciCore.ShouldBe(new SgNpcOrderLine("ci-1", 4, 2.5m));
 
         var strictCtx = new SgNpcDefaultContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
         byte[] unmappedXml = "<SgNpcOrderLine sku=\"u1\"><Quantity>1</Quantity><UnitPrice>1</UnitPrice><Unknown>x</Unknown></SgNpcOrderLine>"u8.ToArray();
-        Assert.False(strictCtx.TryDeserialize(typeof(SgNpcOrderLine), unmappedXml, out _));
-        Assert.Throws<XmlProcessingException>(() => ReadViaCoreReader<SgNpcOrderLine>(unmappedXml, strictCtx, expectFastPath: true));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNpcOrderLine>(unmappedXml, strictCtx));
+        strictCtx.TryDeserialize(typeof(SgNpcOrderLine), unmappedXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadViaCoreReader<SgNpcOrderLine>(unmappedXml, strictCtx, expectFastPath: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNpcOrderLine>(unmappedXml, strictCtx));
     }
 
-    [Fact]
+    [Test]
     public void RespectRequiredConstructorParameters_And_RespectNullableAnnotations_EnforcedAcrossAllPositions()
     {
         var reqOpts = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
@@ -804,17 +806,17 @@ public sealed class SourceGenNestedParameterizedCtorTests
             "<MapItems><Entry key=\"k\"><Value><RequiredNum>13</RequiredNum></Value></Entry></MapItems>" +
             "<NestedListMap><Entry key=\"n\"><Value><Item><RequiredNum>14</RequiredNum></Item></Value></Entry></NestedListMap>" +
             "</SgNpcReqParamHost>");
-        Assert.True(reqCtx.TryDeserialize(typeof(SgNpcReqParamHost), validHost, out object? okFastRaw));
-        var okFast = Assert.IsType<SgNpcReqParamHost>(okFastRaw);
+        reqCtx.TryDeserialize(typeof(SgNpcReqParamHost), validHost, out object? okFastRaw).ShouldBeTrue();
+        var okFast = okFastRaw.ShouldBeOfType<SgNpcReqParamHost>();
         var okCore = ReadViaCoreReader<SgNpcReqParamHost>(validHost, reqCtx, expectFastPath: true);
         foreach (var h in new[] { okFast, okCore })
         {
-            Assert.Equal("H1", h.Code);
-            Assert.Equal(new SgNpcReqParamChild(10, "def"), h.Child);
-            Assert.Equal(11, h.ListItems![0].RequiredNum);
-            Assert.Equal(12, h.FlatItems![0].RequiredNum);
-            Assert.Equal(13, h.MapItems!["k"].RequiredNum);
-            Assert.Equal(14, h.NestedListMap!["n"][0].RequiredNum);
+            h.Code.ShouldBe("H1");
+            h.Child.ShouldBe(new SgNpcReqParamChild(10, "def"));
+            h.ListItems![0].RequiredNum.ShouldBe(11);
+            h.FlatItems![0].RequiredNum.ShouldBe(12);
+            h.MapItems!["k"].RequiredNum.ShouldBe(13);
+            h.NestedListMap!["n"][0].RequiredNum.ShouldBe(14);
         }
 
         // Missing required ctor parameter in EVERY position (root attr, nested self-closing, list item self-closing,
@@ -832,38 +834,38 @@ public sealed class SourceGenNestedParameterizedCtorTests
         ];
         foreach (byte[] xml in failingHostCases)
         {
-            Assert.False(reqCtx.TryDeserialize(typeof(SgNpcReqParamHost), xml, out _));
-            Assert.Throws<XmlProcessingException>(() => ReadViaCoreReader<SgNpcReqParamHost>(xml, reqCtx, expectFastPath: true));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNpcReqParamHost>(xml, reqCtx));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNpcReqParamHost>(xml, reqOpts));
+            reqCtx.TryDeserialize(typeof(SgNpcReqParamHost), xml, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadViaCoreReader<SgNpcReqParamHost>(xml, reqCtx, expectFastPath: true));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNpcReqParamHost>(xml, reqCtx));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNpcReqParamHost>(xml, reqOpts));
             // Same XML succeeds when RespectRequiredConstructorParameters = false!
-            Assert.NotNull(S.Deserialize<SgNpcReqParamHost>(xml, nonReqCtx));
+            S.Deserialize<SgNpcReqParamHost>(xml, nonReqCtx).ShouldNotBeNull();
         }
 
         // Root collection item with self-closing element missing required ctor param
         byte[] rootListSelfClosing = "<List><Item /></List>"u8.ToArray();
-        Assert.False(reqCtx.TryDeserialize(typeof(List<SgNpcReqParamChild>), rootListSelfClosing, out _));
-        Assert.Throws<XmlProcessingException>(() => ReadViaCoreReader<List<SgNpcReqParamChild>>(rootListSelfClosing, reqCtx, expectFastPath: true));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<List<SgNpcReqParamChild>>(rootListSelfClosing, reqCtx));
-        Assert.True(nonReqCtx.TryDeserialize(typeof(List<SgNpcReqParamChild>), rootListSelfClosing, out object? nonReqList));
-        Assert.Equal(0, Assert.IsType<List<SgNpcReqParamChild>>(nonReqList)[0].RequiredNum);
+        reqCtx.TryDeserialize(typeof(List<SgNpcReqParamChild>), rootListSelfClosing, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadViaCoreReader<List<SgNpcReqParamChild>>(rootListSelfClosing, reqCtx, expectFastPath: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<List<SgNpcReqParamChild>>(rootListSelfClosing, reqCtx));
+        nonReqCtx.TryDeserialize(typeof(List<SgNpcReqParamChild>), rootListSelfClosing, out object? nonReqList).ShouldBeTrue();
+        nonReqList.ShouldBeOfType<List<SgNpcReqParamChild>>()[0].RequiredNum.ShouldBe(0);
 
         // RespectNullableAnnotations = true rejects xsi:nil on non-nullable nested object, list, and value type
         var nullCtx = new SgNpcDefaultContext(new XmlSerializerOptions { RespectNullableAnnotations = true });
         byte[] nilCustomer =
             "<SgNpcOrder id=\"N1\"><Customer xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Lines /></SgNpcOrder>"u8.ToArray();
-        Assert.False(nullCtx.TryDeserialize(typeof(SgNpcOrder), nilCustomer, out _));
-        Assert.Throws<XmlProcessingException>(() => ReadViaCoreReader<SgNpcOrder>(nilCustomer, nullCtx, expectFastPath: true));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNpcOrder>(nilCustomer, nullCtx));
+        nullCtx.TryDeserialize(typeof(SgNpcOrder), nilCustomer, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadViaCoreReader<SgNpcOrder>(nilCustomer, nullCtx, expectFastPath: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNpcOrder>(nilCustomer, nullCtx));
 
         byte[] nilQuantity =
             "<SgNpcOrderLine sku=\"Q1\"><Quantity xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><UnitPrice>1</UnitPrice></SgNpcOrderLine>"u8.ToArray();
-        Assert.False(nullCtx.TryDeserialize(typeof(SgNpcOrderLine), nilQuantity, out _));
-        Assert.Throws<XmlProcessingException>(() => ReadViaCoreReader<SgNpcOrderLine>(nilQuantity, nullCtx, expectFastPath: true));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNpcOrderLine>(nilQuantity, nullCtx));
+        nullCtx.TryDeserialize(typeof(SgNpcOrderLine), nilQuantity, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadViaCoreReader<SgNpcOrderLine>(nilQuantity, nullCtx, expectFastPath: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNpcOrderLine>(nilQuantity, nullCtx));
     }
 
-    [Fact]
+    [Test]
     public void ClosedGeneric_NestedClass_And_DerivedRecordHierarchy_HitFastReadAndCoreReader()
     {
         var defCtx = SgNpcDefaultContext.Default;
@@ -872,39 +874,39 @@ public sealed class SourceGenNestedParameterizedCtorTests
 
         // Closed generic record
         var env = new SgNpcEnvelope<SgNpcOrderLine>("ENV-1", line);
-        Assert.True(defCtx.TrySerialize(typeof(SgNpcEnvelope<SgNpcOrderLine>), env, out byte[]? envBytes));
-        Assert.Equal(S.Serialize(env), Encoding.UTF8.GetString(envBytes!));
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcEnvelope<SgNpcOrderLine>), envBytes!, out object? envFast));
-        Assert.Equal(env, Assert.IsType<SgNpcEnvelope<SgNpcOrderLine>>(envFast));
-        Assert.Equal(env, ReadViaCoreReader<SgNpcEnvelope<SgNpcOrderLine>>(envBytes!, defCtx, expectFastPath: true));
-        Assert.Equal(env, S.Deserialize<SgNpcEnvelope<SgNpcOrderLine>>(envBytes!, metaCtx));
+        defCtx.TrySerialize(typeof(SgNpcEnvelope<SgNpcOrderLine>), env, out byte[]? envBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(envBytes!).ShouldBe(S.Serialize(env));
+        defCtx.TryDeserialize(typeof(SgNpcEnvelope<SgNpcOrderLine>), envBytes!, out object? envFast).ShouldBeTrue();
+        envFast.ShouldBeOfType<SgNpcEnvelope<SgNpcOrderLine>>().ShouldBe(env);
+        ReadViaCoreReader<SgNpcEnvelope<SgNpcOrderLine>>(envBytes!, defCtx, expectFastPath: true).ShouldBe(env);
+        S.Deserialize<SgNpcEnvelope<SgNpcOrderLine>>(envBytes!, metaCtx).ShouldBe(env);
 
         // Nested record class
         var nested = new SgNpcContainer.NestedRecord(77, line);
-        Assert.True(defCtx.TrySerialize(typeof(SgNpcContainer.NestedRecord), nested, out byte[]? nestedBytes));
-        Assert.Equal(S.Serialize(nested), Encoding.UTF8.GetString(nestedBytes!));
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcContainer.NestedRecord), nestedBytes!, out object? nestedFast));
-        Assert.Equal(nested, Assert.IsType<SgNpcContainer.NestedRecord>(nestedFast));
-        Assert.Equal(nested, ReadViaCoreReader<SgNpcContainer.NestedRecord>(nestedBytes!, defCtx, expectFastPath: true));
-        Assert.Equal(nested, S.Deserialize<SgNpcContainer.NestedRecord>(nestedBytes!, metaCtx));
+        defCtx.TrySerialize(typeof(SgNpcContainer.NestedRecord), nested, out byte[]? nestedBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(nestedBytes!).ShouldBe(S.Serialize(nested));
+        defCtx.TryDeserialize(typeof(SgNpcContainer.NestedRecord), nestedBytes!, out object? nestedFast).ShouldBeTrue();
+        nestedFast.ShouldBeOfType<SgNpcContainer.NestedRecord>().ShouldBe(nested);
+        ReadViaCoreReader<SgNpcContainer.NestedRecord>(nestedBytes!, defCtx, expectFastPath: true).ShouldBe(nested);
+        S.Deserialize<SgNpcContainer.NestedRecord>(nestedBytes!, metaCtx).ShouldBe(nested);
 
         // Derived record hierarchy
         var derived = new SgNpcDerivedRecord("DER-1", "extra-val", [line]);
-        Assert.True(defCtx.TrySerialize(typeof(SgNpcDerivedRecord), derived, out byte[]? derivedBytes));
-        Assert.Equal(S.Serialize(derived), Encoding.UTF8.GetString(derivedBytes!));
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcDerivedRecord), derivedBytes!, out object? derivedFast));
-        var dFast = Assert.IsType<SgNpcDerivedRecord>(derivedFast);
+        defCtx.TrySerialize(typeof(SgNpcDerivedRecord), derived, out byte[]? derivedBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(derivedBytes!).ShouldBe(S.Serialize(derived));
+        defCtx.TryDeserialize(typeof(SgNpcDerivedRecord), derivedBytes!, out object? derivedFast).ShouldBeTrue();
+        var dFast = derivedFast.ShouldBeOfType<SgNpcDerivedRecord>();
         var dCore = ReadViaCoreReader<SgNpcDerivedRecord>(derivedBytes!, defCtx, expectFastPath: true);
         var dMeta = S.Deserialize<SgNpcDerivedRecord>(derivedBytes!, metaCtx)!;
         foreach (var d in new[] { dFast, dCore, dMeta })
         {
-            Assert.Equal("DER-1", d.Id);
-            Assert.Equal("extra-val", d.Extra);
-            Assert.Equal([line], d.Lines);
+            d.Id.ShouldBe("DER-1");
+            d.Extra.ShouldBe("extra-val");
+            d.Lines.ShouldBe([line]);
         }
     }
 
-    [Fact]
+    [Test]
     public void CyclicPositionalRecords_HitFastReadAndCoreReader_AndEnforceMaxDepth()
     {
         var defCtx = SgNpcDefaultContext.Default;
@@ -916,27 +918,27 @@ public sealed class SourceGenNestedParameterizedCtorTests
             new SgNpcTreeNode("left", new SgNpcTreeNode("leaf")),
             [new SgNpcTreeNode("c1"), new SgNpcTreeNode("c2", new SgNpcTreeNode("c2-sub"))]);
         byte[] treeBytes = S.SerializeToUtf8Bytes(tree, metaCtx);
-        Assert.Equal(S.Serialize(tree), Encoding.UTF8.GetString(treeBytes));
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcTreeNode), treeBytes, out object? treeFastRaw));
-        var treeFast = Assert.IsType<SgNpcTreeNode>(treeFastRaw);
+        Encoding.UTF8.GetString(treeBytes).ShouldBe(S.Serialize(tree));
+        defCtx.TryDeserialize(typeof(SgNpcTreeNode), treeBytes, out object? treeFastRaw).ShouldBeTrue();
+        var treeFast = treeFastRaw.ShouldBeOfType<SgNpcTreeNode>();
         var treeCore = ReadViaCoreReader<SgNpcTreeNode>(treeBytes, defCtx, expectFastPath: true);
         var treeMeta = S.Deserialize<SgNpcTreeNode>(treeBytes, metaCtx)!;
         foreach (var t in new[] { treeFast, treeCore, treeMeta })
         {
-            Assert.Equal("root", t.Name);
-            Assert.Equal("leaf", t.Child!.Child!.Name);
-            Assert.Equal(2, t.Children!.Count);
-            Assert.Equal("c2-sub", t.Children[1].Child!.Name);
+            t.Name.ShouldBe("root");
+            t.Child!.Child!.Name.ShouldBe("leaf");
+            t.Children!.Count.ShouldBe(2);
+            t.Children[1].Child!.Name.ShouldBe("c2-sub");
         }
 
         // 2. Mutually recursive MutualA <-> MutualB
         var mutual = new SgNpcMutualA("a1", new SgNpcMutualB(10, new SgNpcMutualA("a2")));
         byte[] mutualBytes = S.SerializeToUtf8Bytes(mutual, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcMutualA), mutualBytes, out object? mutFastRaw));
-        var mutFast = Assert.IsType<SgNpcMutualA>(mutFastRaw);
+        defCtx.TryDeserialize(typeof(SgNpcMutualA), mutualBytes, out object? mutFastRaw).ShouldBeTrue();
+        var mutFast = mutFastRaw.ShouldBeOfType<SgNpcMutualA>();
         var mutCore = ReadViaCoreReader<SgNpcMutualA>(mutualBytes, defCtx, expectFastPath: true);
-        Assert.Equal(mutual, mutFast);
-        Assert.Equal(mutual, mutCore);
+        mutFast.ShouldBe(mutual);
+        mutCore.ShouldBe(mutual);
 
         // 3. Dictionary-cyclic DictNode
         var dictNode = new SgNpcDictNode("root", new Dictionary<string, SgNpcDictNode>(StringComparer.Ordinal)
@@ -947,11 +949,11 @@ public sealed class SourceGenNestedParameterizedCtorTests
             }),
         });
         byte[] dictNodeBytes = S.SerializeToUtf8Bytes(dictNode, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgNpcDictNode), dictNodeBytes, out object? dnFastRaw));
-        var dnFast = Assert.IsType<SgNpcDictNode>(dnFastRaw);
+        defCtx.TryDeserialize(typeof(SgNpcDictNode), dictNodeBytes, out object? dnFastRaw).ShouldBeTrue();
+        var dnFast = dnFastRaw.ShouldBeOfType<SgNpcDictNode>();
         var dnCore = ReadViaCoreReader<SgNpcDictNode>(dictNodeBytes, defCtx, expectFastPath: true);
-        Assert.Equal("leaf", dnFast.Links!["east"].Links!["end"].Name);
-        Assert.Equal("leaf", dnCore.Links!["east"].Links!["end"].Name);
+        dnFast.Links!["east"].Links!["end"].Name.ShouldBe("leaf");
+        dnCore.Links!["east"].Links!["end"].Name.ShouldBe("leaf");
 
         // 4. MaxDepth enforcement (> 64 nested levels) on both FastRead and CoreReader
         var deepSb = new StringBuilder();
@@ -960,20 +962,18 @@ public sealed class SourceGenNestedParameterizedCtorTests
         for (int i = 69; i >= 0; i--)
             deepSb.Append(i == 0 ? "</SgNpcTreeNode>" : "</Child>");
         byte[] deepBytes = Encoding.UTF8.GetBytes(deepSb.ToString());
-        Assert.False(defCtx.TryDeserialize(typeof(SgNpcTreeNode), deepBytes, out _));
-        Assert.ThrowsAny<XmlProcessingException>(() => ReadViaCoreReader<SgNpcTreeNode>(deepBytes, defCtx, expectFastPath: true));
-        Assert.ThrowsAny<XmlProcessingException>(() => S.Deserialize<SgNpcTreeNode>(deepBytes, defCtx));
+        defCtx.TryDeserialize(typeof(SgNpcTreeNode), deepBytes, out _).ShouldBeFalse();
+        Should.Throw<XmlProcessingException>(() => ReadViaCoreReader<SgNpcTreeNode>(deepBytes, defCtx, expectFastPath: true));
+        Should.Throw<XmlProcessingException>(() => S.Deserialize<SgNpcTreeNode>(deepBytes, defCtx));
 
         // Custom MaxDepth = 3
         var shallowCtx = new SgNpcDefaultContext(new XmlSerializerOptions { MaxDepth = 3 });
-        Assert.ThrowsAny<XmlProcessingException>(() => S.Deserialize<SgNpcTreeNode>(treeBytes, shallowCtx));
+        Should.Throw<XmlProcessingException>(() => S.Deserialize<SgNpcTreeNode>(treeBytes, shallowCtx));
     }
-
-    [Theory]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Disable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Disable)]
     public void GeneratedCode_CompilesZeroWarnings_WithoutImplicitUsings_AcrossLanguageVersionsAndNullability(
         LanguageVersion langVersion,
         NullableContextOptions nullableOptions)
@@ -1042,11 +1042,11 @@ public sealed class SourceGenNestedParameterizedCtorTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
         var run = driver.GetRunResult();
 
-        Assert.Empty(run.Diagnostics);
-        Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
+        run.Diagnostics.ShouldBeEmpty();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(2);
         using var pe = new MemoryStream();
         var emit = output.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.DoesNotContain(emit.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
     }
 }

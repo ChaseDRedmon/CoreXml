@@ -10,8 +10,10 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -34,7 +36,7 @@ public sealed class SourceGenPolymorphicTests
         using (CoreXmlWriter w = ctx.Options.CreateCandidateWriter(ms))
         {
             bool hit = ctx.TrySerialize(typeof(T), value, w);
-            Assert.Equal(expectFastPath, hit);
+            hit.ShouldBe(expectFastPath);
             if (!hit)
                 S.Serialize(w, value, ctx);
         }
@@ -47,7 +49,7 @@ public sealed class SourceGenPolymorphicTests
         using CoreXmlReader r = ctx.Options.CreateReader(sr);
         r.MoveToContent();
         bool hit = ctx.TryDeserialize(typeof(T), r, out object? obj);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         return hit ? (T?)obj : S.Deserialize<T>(utf8.AsSpan(), ctx);
     }
 
@@ -55,10 +57,10 @@ public sealed class SourceGenPolymorphicTests
     {
         var pipe = new Pipe();
         bool hit = ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? task);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         if (hit)
         {
-            Assert.NotNull(task);
+            _ = task.ShouldNotBeNull();
             await task!;
         }
         else
@@ -73,7 +75,7 @@ public sealed class SourceGenPolymorphicTests
         return bytes;
     }
 
-    [Fact]
+    [Test]
     public async Task RootPolymorphism_DefaultStx_Xsi_And_Custom_AllFastRoutes_MatchReflectionAndMetadata()
     {
         var samples = new SgPolyShape[]
@@ -105,107 +107,107 @@ public sealed class SourceGenPolymorphicTests
 
                 byte[] reflBytes = S.SerializeToUtf8Bytes(sample, reflOpts);
                 byte[] metaBytes = S.SerializeToUtf8Bytes(sample, metaCtx);
-                Assert.Equal(reflBytes, metaBytes);
+                metaBytes.ShouldBe(reflBytes);
 
                 // FastWrite: byte[], IBufferWriter, Stream, String, CoreXmlWriter, PipeWriter
-                Assert.True(fastCtx.TrySerialize(typeof(SgPolyShape), sample, out byte[]? fastBytes), $"{name} byte[] declined for {sample.GetType().Name}");
-                Assert.Equal(reflBytes, fastBytes);
+                fastCtx.TrySerialize(typeof(SgPolyShape), sample, out byte[]? fastBytes).ShouldBeTrue($"{name} byte[] declined for {sample.GetType().Name}");
+                fastBytes.ShouldBe(reflBytes);
 
                 var abw = new ArrayBufferWriter<byte>();
-                Assert.True(fastCtx.TrySerialize(typeof(SgPolyShape), sample, abw));
-                Assert.Equal(reflBytes, abw.WrittenSpan.ToArray());
+                fastCtx.TrySerialize(typeof(SgPolyShape), sample, abw).ShouldBeTrue();
+                abw.WrittenSpan.ToArray().ShouldBe(reflBytes);
 
                 using (var ms = new MemoryStream())
                 {
-                    Assert.True(fastCtx.TrySerialize(typeof(SgPolyShape), sample, ms));
-                    Assert.Equal(reflBytes, ms.ToArray());
+                    fastCtx.TrySerialize(typeof(SgPolyShape), sample, ms).ShouldBeTrue();
+                    ms.ToArray().ShouldBe(reflBytes);
                 }
 
-                Assert.True(fastCtx.TrySerializeToString(typeof(SgPolyShape), sample, out string? fastStr));
-                Assert.Equal(Encoding.UTF8.GetString(reflBytes), fastStr);
+                fastCtx.TrySerializeToString(typeof(SgPolyShape), sample, out string? fastStr).ShouldBeTrue();
+                fastStr.ShouldBe(Encoding.UTF8.GetString(reflBytes));
 
                 byte[] coreWriterBytes = SerializeWithCoreWriter(fastCtx, sample);
-                Assert.Equal(reflBytes, coreWriterBytes);
+                coreWriterBytes.ShouldBe(reflBytes);
 
                 byte[] pipeBytes = await SerializeWithPipeAsync(fastCtx, sample);
-                Assert.Equal(reflBytes, pipeBytes);
+                pipeBytes.ShouldBe(reflBytes);
 
                 // FastRead + CoreXmlReader parity
-                Assert.True(fastCtx.TryDeserialize(typeof(SgPolyShape), reflBytes, out object? fastObj), $"{name} FastRead declined for {sample.GetType().Name}");
-                Assert.NotNull(fastObj);
-                Assert.Equal(sample.GetType(), fastObj!.GetType());
-                Assert.Equal(sample.Label, ((SgPolyShape)fastObj).Label);
+                fastCtx.TryDeserialize(typeof(SgPolyShape), reflBytes, out object? fastObj).ShouldBeTrue($"{name} FastRead declined for {sample.GetType().Name}");
+                fastObj.ShouldNotBeNull();
+                fastObj!.GetType().ShouldBe(sample.GetType());
+                ((SgPolyShape)fastObj).Label.ShouldBe(sample.Label);
 
                 SgPolyShape? coreObj = DeserializeWithCoreReader<SgPolyShape>(fastCtx, reflBytes);
-                Assert.NotNull(coreObj);
-                Assert.Equal(sample.GetType(), coreObj!.GetType());
-                Assert.Equal(sample.Label, coreObj.Label);
+                coreObj.ShouldNotBeNull();
+                coreObj!.GetType().ShouldBe(sample.GetType());
+                coreObj.Label.ShouldBe(sample.Label);
 
                 if (sample is SgPolyHolder expectedHolder)
                 {
-                    var actualFastHolder = Assert.IsType<SgPolyHolder>(fastObj);
-                    var actualInner = Assert.IsType<SgPolyFilledCircle>(actualFastHolder.Inner);
-                    Assert.Equal(((SgPolyFilledCircle)expectedHolder.Inner!).Fill, actualInner.Fill);
+                    var actualFastHolder = fastObj.ShouldBeOfType<SgPolyHolder>();
+                    var actualInner = actualFastHolder.Inner.ShouldBeOfType<SgPolyFilledCircle>();
+                    actualInner.Fill.ShouldBe(((SgPolyFilledCircle)expectedHolder.Inner!).Fill);
 
-                    var actualCoreHolder = Assert.IsType<SgPolyHolder>(coreObj);
-                    Assert.Equal("amber", Assert.IsType<SgPolyFilledCircle>(actualCoreHolder.Inner).Fill);
+                    var actualCoreHolder = coreObj.ShouldBeOfType<SgPolyHolder>();
+                    actualCoreHolder.Inner.ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("amber");
                 }
             }
 
             // Interface base root
             ISgPolyWidget widget = new SgPolyButton { Id = "btn-1", Caption = "Save & Close" };
             byte[] widgetRefl = S.SerializeToUtf8Bytes(widget, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(ISgPolyWidget), widget, out byte[]? widgetFast));
-            Assert.Equal(widgetRefl, widgetFast);
-            Assert.True(fastCtx.TryDeserialize(typeof(ISgPolyWidget), widgetRefl, out object? widgetObj));
-            var btn = Assert.IsType<SgPolyButton>(widgetObj);
-            Assert.Equal("btn-1", btn.Id);
-            Assert.Equal("Save & Close", btn.Caption);
-            var coreBtn = Assert.IsType<SgPolyButton>(DeserializeWithCoreReader<ISgPolyWidget>(fastCtx, widgetRefl));
-            Assert.Equal("Save & Close", coreBtn.Caption);
+            fastCtx.TrySerialize(typeof(ISgPolyWidget), widget, out byte[]? widgetFast).ShouldBeTrue();
+            widgetFast.ShouldBe(widgetRefl);
+            fastCtx.TryDeserialize(typeof(ISgPolyWidget), widgetRefl, out object? widgetObj).ShouldBeTrue();
+            var btn = widgetObj.ShouldBeOfType<SgPolyButton>();
+            btn.Id.ShouldBe("btn-1");
+            btn.Caption.ShouldBe("Save & Close");
+            var coreBtn = DeserializeWithCoreReader<ISgPolyWidget>(fastCtx, widgetRefl).ShouldBeOfType<SgPolyButton>();
+            coreBtn.Caption.ShouldBe("Save & Close");
 
             // Concrete polymorphic base: BOTH base instance AND derived instance AND nil root
             SgPolyDelivery baseOnly = new SgPolyDelivery { Code = "STD-1" };
             byte[] baseRefl = S.SerializeToUtf8Bytes(baseOnly, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(SgPolyDelivery), baseOnly, out byte[]? baseFast));
-            Assert.Equal(baseRefl, baseFast);
-            Assert.Equal(baseRefl, SerializeWithCoreWriter(fastCtx, baseOnly));
-            Assert.True(fastCtx.TryDeserialize(typeof(SgPolyDelivery), baseRefl, out object? baseObj));
-            Assert.Equal(typeof(SgPolyDelivery), baseObj!.GetType());
-            Assert.Equal("STD-1", ((SgPolyDelivery)baseObj).Code);
+            fastCtx.TrySerialize(typeof(SgPolyDelivery), baseOnly, out byte[]? baseFast).ShouldBeTrue();
+            baseFast.ShouldBe(baseRefl);
+            SerializeWithCoreWriter(fastCtx, baseOnly).ShouldBe(baseRefl);
+            fastCtx.TryDeserialize(typeof(SgPolyDelivery), baseRefl, out object? baseObj).ShouldBeTrue();
+            baseObj!.GetType().ShouldBe(typeof(SgPolyDelivery));
+            ((SgPolyDelivery)baseObj).Code.ShouldBe("STD-1");
 
             SgPolyDelivery derivedDelivery = new SgPolyExpress { Code = "EXP-2", Days = 1 };
             byte[] expRefl = S.SerializeToUtf8Bytes(derivedDelivery, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(SgPolyDelivery), derivedDelivery, out byte[]? expFast));
-            Assert.Equal(expRefl, expFast);
-            Assert.True(fastCtx.TryDeserialize(typeof(SgPolyDelivery), expRefl, out object? expObj));
-            var expBack = Assert.IsType<SgPolyExpress>(expObj);
-            Assert.Equal("EXP-2", expBack.Code);
-            Assert.Equal(1, expBack.Days);
+            fastCtx.TrySerialize(typeof(SgPolyDelivery), derivedDelivery, out byte[]? expFast).ShouldBeTrue();
+            expFast.ShouldBe(expRefl);
+            fastCtx.TryDeserialize(typeof(SgPolyDelivery), expRefl, out object? expObj).ShouldBeTrue();
+            var expBack = expObj.ShouldBeOfType<SgPolyExpress>();
+            expBack.Code.ShouldBe("EXP-2");
+            expBack.Days.ShouldBe(1);
 
             // Nil root round-trip on abstract base
             byte[] nilRefl = S.SerializeToUtf8Bytes<SgPolyShape?>(null, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(SgPolyShape), null, out byte[]? nilFast));
-            Assert.Equal(nilRefl, nilFast);
-            Assert.True(fastCtx.TryDeserialize(typeof(SgPolyShape), nilRefl, out object? nilObj));
-            Assert.Null(nilObj);
-            Assert.Null(DeserializeWithCoreReader<SgPolyShape>(fastCtx, nilRefl));
+            fastCtx.TrySerialize(typeof(SgPolyShape), null, out byte[]? nilFast).ShouldBeTrue();
+            nilFast.ShouldBe(nilRefl);
+            fastCtx.TryDeserialize(typeof(SgPolyShape), nilRefl, out object? nilObj).ShouldBeTrue();
+            nilObj.ShouldBeNull();
+            DeserializeWithCoreReader<SgPolyShape>(fastCtx, nilRefl).ShouldBeNull();
 
             // [XmlInclude] hierarchy fast-path engagement & parity
             SgIncludeBase inc = new SgIncludeSub { Tag = "inc-1", Score = 77 };
             byte[] incRefl = S.SerializeToUtf8Bytes(inc, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(SgIncludeBase), inc, out byte[]? incFast));
-            Assert.Equal(incRefl, incFast);
-            Assert.Equal(incRefl, SerializeWithCoreWriter(fastCtx, inc));
-            Assert.True(fastCtx.TryDeserialize(typeof(SgIncludeBase), incRefl, out object? incObj));
-            var incBack = Assert.IsType<SgIncludeSub>(incObj);
-            Assert.Equal("inc-1", incBack.Tag);
-            Assert.Equal(77, incBack.Score);
-            Assert.Equal(77, Assert.IsType<SgIncludeSub>(DeserializeWithCoreReader<SgIncludeBase>(fastCtx, incRefl)).Score);
+            fastCtx.TrySerialize(typeof(SgIncludeBase), inc, out byte[]? incFast).ShouldBeTrue();
+            incFast.ShouldBe(incRefl);
+            SerializeWithCoreWriter(fastCtx, inc).ShouldBe(incRefl);
+            fastCtx.TryDeserialize(typeof(SgIncludeBase), incRefl, out object? incObj).ShouldBeTrue();
+            var incBack = incObj.ShouldBeOfType<SgIncludeSub>();
+            incBack.Tag.ShouldBe("inc-1");
+            incBack.Score.ShouldBe(77);
+            DeserializeWithCoreReader<SgIncludeBase>(fastCtx, incRefl).ShouldBeOfType<SgIncludeSub>().Score.ShouldBe(77);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task NestedCollectionsDictionariesAndRootContainers_FastPathParity_AndIndented()
     {
         var canvas = new SgPolyCanvas
@@ -250,48 +252,48 @@ public sealed class SourceGenPolymorphicTests
 
             byte[] reflBytes = S.SerializeToUtf8Bytes(canvas, reflOpts);
             byte[] metaBytes = S.SerializeToUtf8Bytes(canvas, metaCtx);
-            Assert.Equal(reflBytes, metaBytes);
+            metaBytes.ShouldBe(reflBytes);
 
-            Assert.True(fastCtx.TrySerialize(typeof(SgPolyCanvas), canvas, out byte[]? fastBytes));
-            Assert.Equal(reflBytes, fastBytes);
-            Assert.Equal(reflBytes, SerializeWithCoreWriter(fastCtx, canvas));
-            Assert.Equal(reflBytes, await SerializeWithPipeAsync(fastCtx, canvas));
+            fastCtx.TrySerialize(typeof(SgPolyCanvas), canvas, out byte[]? fastBytes).ShouldBeTrue();
+            fastBytes.ShouldBe(reflBytes);
+            SerializeWithCoreWriter(fastCtx, canvas).ShouldBe(reflBytes);
+            (await SerializeWithPipeAsync(fastCtx, canvas)).ShouldBe(reflBytes);
 
-            Assert.True(fastCtx.TryDeserialize(typeof(SgPolyCanvas), reflBytes, out object? fastObj));
-            AssertCanvasEqual(Assert.IsType<SgPolyCanvas>(fastObj));
+            fastCtx.TryDeserialize(typeof(SgPolyCanvas), reflBytes, out object? fastObj).ShouldBeTrue();
+            AssertCanvasEqual(fastObj.ShouldBeOfType<SgPolyCanvas>());
 
             SgPolyCanvas? coreObj = DeserializeWithCoreReader<SgPolyCanvas>(fastCtx, reflBytes);
-            AssertCanvasEqual(Assert.IsType<SgPolyCanvas>(coreObj));
+            AssertCanvasEqual(coreObj.ShouldBeOfType<SgPolyCanvas>());
 
             // WriteIndented = true parity
             var indentedOpts = makeOpts();
             indentedOpts.WriteIndented = true;
             var indentedCtx = new SgPolyDefaultContext(new XmlSerializerOptions(indentedOpts));
             byte[] indentedRefl = S.SerializeToUtf8Bytes(canvas, indentedOpts);
-            Assert.True(indentedCtx.TrySerialize(typeof(SgPolyCanvas), canvas, out byte[]? indentedFast));
-            Assert.Equal(indentedRefl, indentedFast);
-            Assert.True(indentedCtx.TryDeserialize(typeof(SgPolyCanvas), indentedFast!, out object? indentedObj));
-            AssertCanvasEqual(Assert.IsType<SgPolyCanvas>(indentedObj));
+            indentedCtx.TrySerialize(typeof(SgPolyCanvas), canvas, out byte[]? indentedFast).ShouldBeTrue();
+            indentedFast.ShouldBe(indentedRefl);
+            indentedCtx.TryDeserialize(typeof(SgPolyCanvas), indentedFast!, out object? indentedObj).ShouldBeTrue();
+            AssertCanvasEqual(indentedObj.ShouldBeOfType<SgPolyCanvas>());
 
             // Root polymorphic collections & root polymorphic dictionary
             var rootList = new List<SgPolyShape?> { new SgPolyCircle { Label = "rl1", Radius = 2 }, null, new SgPolyCrossNsRect { Label = "rl2", Width = 3, Height = 4 } };
             byte[] rlRefl = S.SerializeToUtf8Bytes(rootList, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(List<SgPolyShape?>), rootList, out byte[]? rlFast));
-            Assert.Equal(rlRefl, rlFast);
-            Assert.True(fastCtx.TryDeserialize(typeof(List<SgPolyShape?>), rlRefl, out object? rlObj));
-            var rlBack = Assert.IsType<List<SgPolyShape?>>(rlObj);
-            Assert.Equal(3, rlBack.Count);
-            Assert.Equal(2, Assert.IsType<SgPolyCircle>(rlBack[0]).Radius);
-            Assert.Null(rlBack[1]);
-            Assert.Equal(4, Assert.IsType<SgPolyCrossNsRect>(rlBack[2]).Height);
+            fastCtx.TrySerialize(typeof(List<SgPolyShape?>), rootList, out byte[]? rlFast).ShouldBeTrue();
+            rlFast.ShouldBe(rlRefl);
+            fastCtx.TryDeserialize(typeof(List<SgPolyShape?>), rlRefl, out object? rlObj).ShouldBeTrue();
+            var rlBack = rlObj.ShouldBeOfType<List<SgPolyShape?>>();
+            rlBack.Count.ShouldBe(3);
+            rlBack[0].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(2);
+            rlBack[1].ShouldBeNull();
+            rlBack[2].ShouldBeOfType<SgPolyCrossNsRect>().Height.ShouldBe(4);
 
             SgPolyShape[] rootArr = [new SgPolyFilledCircle { Label = "ra1", Radius = 9, Fill = "plum" }];
             byte[] raRefl = S.SerializeToUtf8Bytes(rootArr, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(SgPolyShape[]), rootArr, out byte[]? raFast));
-            Assert.Equal(raRefl, raFast);
-            Assert.True(fastCtx.TryDeserialize(typeof(SgPolyShape[]), raRefl, out object? raObj));
-            var raBack = Assert.IsType<SgPolyShape[]>(raObj);
-            Assert.Equal("plum", Assert.IsType<SgPolyFilledCircle>(raBack[0]).Fill);
+            fastCtx.TrySerialize(typeof(SgPolyShape[]), rootArr, out byte[]? raFast).ShouldBeTrue();
+            raFast.ShouldBe(raRefl);
+            fastCtx.TryDeserialize(typeof(SgPolyShape[]), raRefl, out object? raObj).ShouldBeTrue();
+            var raBack = raObj.ShouldBeOfType<SgPolyShape[]>();
+            raBack[0].ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("plum");
 
             var rootDict = new Dictionary<string, SgPolyShape?>(StringComparer.Ordinal)
             {
@@ -299,48 +301,48 @@ public sealed class SourceGenPolymorphicTests
                 ["k2"] = null,
             };
             byte[] rdRefl = S.SerializeToUtf8Bytes(rootDict, reflOpts);
-            Assert.True(fastCtx.TrySerialize(typeof(Dictionary<string, SgPolyShape?>), rootDict, out byte[]? rdFast));
-            Assert.Equal(rdRefl, rdFast);
-            Assert.True(fastCtx.TryDeserialize(typeof(Dictionary<string, SgPolyShape?>), rdRefl, out object? rdObj));
-            var rdBack = Assert.IsType<Dictionary<string, SgPolyShape?>>(rdObj);
-            Assert.Equal("cyan", Assert.IsType<SgPolyFilledCircle>(rdBack["k1"]).Fill);
-            Assert.Null(rdBack["k2"]);
+            fastCtx.TrySerialize(typeof(Dictionary<string, SgPolyShape?>), rootDict, out byte[]? rdFast).ShouldBeTrue();
+            rdFast.ShouldBe(rdRefl);
+            fastCtx.TryDeserialize(typeof(Dictionary<string, SgPolyShape?>), rdRefl, out object? rdObj).ShouldBeTrue();
+            var rdBack = rdObj.ShouldBeOfType<Dictionary<string, SgPolyShape?>>();
+            rdBack["k1"].ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("cyan");
+            rdBack["k2"].ShouldBeNull();
         }
     }
 
     private static void AssertCanvasEqual(SgPolyCanvas actual)
     {
-        Assert.Equal("Composite", actual.Title);
-        Assert.Equal("crimson", Assert.IsType<SgPolyFilledCircle>(actual.Primary).Fill);
-        Assert.Equal("gold", Assert.IsType<SgPolyFilledCircle>(actual.Highlight).Fill);
-        Assert.Equal("Click", Assert.IsType<SgPolyButton>(actual.Widget).Caption);
-        Assert.Equal(2, Assert.IsType<SgPolyExpress>(actual.Delivery).Days);
-        Assert.Equal(3, actual.ArrayItems!.Length);
-        Assert.Null(actual.ArrayItems[1]);
-        Assert.Equal(3, Assert.IsType<SgPolyCrossNsRect>(actual.ArrayItems[2]).Height);
-        Assert.Equal("blue", Assert.IsType<SgPolyFilledCircle>(actual.ListItems![0]).Fill);
-        Assert.Equal(5, Assert.IsType<SgPolyCircle>(actual.RoListItems![0]).Radius);
-        Assert.Equal(7, Assert.IsType<SgPolyCrossNsRect>(actual.IListItems![0]).Height);
-        Assert.Equal(9, Assert.IsType<SgPolyCircle>(Assert.Single(actual.IColItems!)).Radius);
-        Assert.Equal("teal", Assert.IsType<SgPolyFilledCircle>(Assert.Single(actual.EnumItems!)).Fill);
-        Assert.Equal(11, Assert.IsType<SgPolyCircle>(actual.RoColItems![0]).Radius);
-        Assert.Equal(12, Assert.IsType<SgPolyCircle>(actual.ImmItems[0]).Radius);
-        Assert.Equal(2, actual.Unwrapped!.Count);
-        Assert.Equal(15, Assert.IsType<SgPolyCrossNsRect>(actual.Unwrapped[1]).Height);
-        Assert.Equal("green", Assert.IsType<SgPolyFilledCircle>(actual.DictItems!["one"]).Fill);
-        Assert.Null(actual.DictItems["nil"]);
-        Assert.Equal(4, Assert.IsType<SgPolyCrossNsRect>(actual.RoDictItems!["r"]).Height);
-        Assert.Equal(7, Assert.IsType<SgPolyCircle>(actual.FrozenDictItems!["f"]).Radius);
-        Assert.Equal(8, Assert.IsType<SgPolyCircle>(actual.ImmDictItems!["i"]).Radius);
-        var rec = Assert.IsType<SgPolyRecordDerived>(actual.RecordHolder);
-        Assert.Equal("REC-1", rec.Code);
-        Assert.Equal(42, rec.Leaf.Count);
-        var qn = Assert.IsType<SgPolyQNameDerived>(actual.QNameHolder);
-        Assert.Equal(new XmlQualifiedName("Local", "urn:sg:poly:qname"), qn.Tag);
-        Assert.Equal(7, qn.Extra);
+        actual.Title.ShouldBe("Composite");
+        actual.Primary.ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("crimson");
+        actual.Highlight.ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("gold");
+        actual.Widget.ShouldBeOfType<SgPolyButton>().Caption.ShouldBe("Click");
+        actual.Delivery.ShouldBeOfType<SgPolyExpress>().Days.ShouldBe(2);
+        actual.ArrayItems!.Length.ShouldBe(3);
+        actual.ArrayItems[1].ShouldBeNull();
+        actual.ArrayItems[2].ShouldBeOfType<SgPolyCrossNsRect>().Height.ShouldBe(3);
+        actual.ListItems![0].ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("blue");
+        actual.RoListItems![0].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(5);
+        actual.IListItems![0].ShouldBeOfType<SgPolyCrossNsRect>().Height.ShouldBe(7);
+        (actual.IColItems!).ShouldHaveSingleItem().ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(9);
+        (actual.EnumItems!).ShouldHaveSingleItem().ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("teal");
+        actual.RoColItems![0].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(11);
+        actual.ImmItems[0].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(12);
+        actual.Unwrapped!.Count.ShouldBe(2);
+        actual.Unwrapped[1].ShouldBeOfType<SgPolyCrossNsRect>().Height.ShouldBe(15);
+        actual.DictItems!["one"].ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("green");
+        actual.DictItems["nil"].ShouldBeNull();
+        actual.RoDictItems!["r"].ShouldBeOfType<SgPolyCrossNsRect>().Height.ShouldBe(4);
+        actual.FrozenDictItems!["f"].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(7);
+        actual.ImmDictItems!["i"].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(8);
+        var rec = actual.RecordHolder.ShouldBeOfType<SgPolyRecordDerived>();
+        rec.Code.ShouldBe("REC-1");
+        rec.Leaf.Count.ShouldBe(42);
+        var qn = actual.QNameHolder.ShouldBeOfType<SgPolyQNameDerived>();
+        qn.Tag.ShouldBe(new XmlQualifiedName("Local", "urn:sg:poly:qname"));
+        qn.Extra.ShouldBe(7);
     }
 
-    [Fact]
+    [Test]
     public async Task CyclicPolymorphicAst_RoundTrip_MaxDepth_ReferenceCycles_AndRootOnlyIsolation()
     {
         var xsiOpts = XsiOptions();
@@ -355,27 +357,27 @@ public sealed class SourceGenPolymorphicTests
 
         byte[] reflBytes = S.SerializeToUtf8Bytes(ast, xsiOpts);
         byte[] metaBytes = S.SerializeToUtf8Bytes(ast, metaCtx);
-        Assert.Equal(reflBytes, metaBytes);
+        metaBytes.ShouldBe(reflBytes);
 
-        Assert.True(xsiCtx.TrySerialize(typeof(SgPolyExpr), ast, out byte[]? fastBytes));
-        Assert.Equal(reflBytes, fastBytes);
-        Assert.Equal(reflBytes, SerializeWithCoreWriter(xsiCtx, ast));
-        Assert.Equal(reflBytes, await SerializeWithPipeAsync(xsiCtx, ast));
+        xsiCtx.TrySerialize(typeof(SgPolyExpr), ast, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldBe(reflBytes);
+        SerializeWithCoreWriter(xsiCtx, ast).ShouldBe(reflBytes);
+        (await SerializeWithPipeAsync(xsiCtx, ast)).ShouldBe(reflBytes);
 
-        Assert.True(xsiCtx.TryDeserialize(typeof(SgPolyExpr), reflBytes, out object? fastObj));
-        var back = Assert.IsType<SgPolyAdd>(fastObj);
-        Assert.Equal(1, Assert.IsType<SgPolyLit>(back.Left).Value);
-        Assert.Equal(3, Assert.IsType<SgPolyLit>(Assert.IsType<SgPolyAdd>(back.Right).Right).Value);
+        xsiCtx.TryDeserialize(typeof(SgPolyExpr), reflBytes, out object? fastObj).ShouldBeTrue();
+        var back = fastObj.ShouldBeOfType<SgPolyAdd>();
+        back.Left.ShouldBeOfType<SgPolyLit>().Value.ShouldBe(1);
+        back.Right.ShouldBeOfType<SgPolyAdd>().Right.ShouldBeOfType<SgPolyLit>().Value.ShouldBe(3);
 
-        var coreBack = Assert.IsType<SgPolyAdd>(DeserializeWithCoreReader<SgPolyExpr>(xsiCtx, reflBytes));
-        Assert.Equal(3, Assert.IsType<SgPolyLit>(Assert.IsType<SgPolyAdd>(coreBack.Right).Right).Value);
+        var coreBack = DeserializeWithCoreReader<SgPolyExpr>(xsiCtx, reflBytes).ShouldBeOfType<SgPolyAdd>();
+        coreBack.Right.ShouldBeOfType<SgPolyAdd>().Right.ShouldBeOfType<SgPolyLit>().Value.ShouldBe(3);
 
         // MaxDepth (> 64) enforced on both write and read!
         SgPolyExpr deep = new SgPolyLit { Value = 0 };
         for (int i = 0; i < 65; i++)
             deep = new SgPolyAdd { Left = new SgPolyLit { Value = i }, Right = deep };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(deep, xsiCtx));
-        Assert.Throws<XmlProcessingException>(() => SerializeWithCoreWriter(xsiCtx, deep));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(deep, xsiCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeWithCoreWriter(xsiCtx, deep));
 
         var deepXml = new StringBuilder();
         for (int i = 0; i < 65; i++)
@@ -386,56 +388,56 @@ public sealed class SourceGenPolymorphicTests
         for (int i = 0; i < 65; i++)
             deepXml.Append(i == 64 ? "</SgPolyExpr>" : "</Right>");
         byte[] deepBytes = Encoding.UTF8.GetBytes(deepXml.ToString());
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgPolyExpr), deepBytes, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPolyExpr>(deepBytes.AsSpan(), xsiCtx));
+        xsiCtx.TryDeserialize(typeof(SgPolyExpr), deepBytes, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPolyExpr>(deepBytes.AsSpan(), xsiCtx));
 
         // Reference cycle throws XmlProcessingException; IgnoreReferenceCycles declines cleanly and emits xsi:nil
         var cycleNode = new SgPolyMutableBranch { Name = "loop" };
         cycleNode.Child = cycleNode;
-        Assert.Throws<XmlProcessingException>(() => S.Serialize<SgPolyShape>(cycleNode, xsiCtx));
-        Assert.Throws<XmlProcessingException>(() => SerializeWithCoreWriter<SgPolyShape>(xsiCtx, cycleNode));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize<SgPolyShape>(cycleNode, xsiCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeWithCoreWriter<SgPolyShape>(xsiCtx, cycleNode));
 
         var ignoreCycleCtx = new SgPolyDefaultContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true, IgnoreReferenceCycles = true });
-        Assert.False(ignoreCycleCtx.TrySerialize(typeof(SgPolyShape), cycleNode, out _));
+        ignoreCycleCtx.TrySerialize(typeof(SgPolyShape), cycleNode, out _).ShouldBeFalse();
         string ignoredXml = S.Serialize<SgPolyShape>(cycleNode, ignoreCycleCtx);
-        Assert.Contains("xsi:nil=\"true\"", ignoredXml, StringComparison.Ordinal);
+        ignoredXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
         // Root-only polymorphism under DEFAULT options MUST NOT leak to nested polymorphic properties!
         var defaultCtx = SgPolyDefaultContext.Default;
 
         // Root leaf succeeds on fast path with default {stx}type
         SgPolyExpr rootLit = new SgPolyLit { Value = 7 };
-        Assert.True(defaultCtx.TrySerialize(typeof(SgPolyExpr), rootLit, out byte[]? litBytes));
-        Assert.Equal(S.SerializeToUtf8Bytes(rootLit), litBytes);
-        Assert.True(defaultCtx.TryDeserialize(typeof(SgPolyExpr), litBytes!, out object? litObj));
-        Assert.Equal(7, Assert.IsType<SgPolyLit>(litObj).Value);
+        defaultCtx.TrySerialize(typeof(SgPolyExpr), rootLit, out byte[]? litBytes).ShouldBeTrue();
+        litBytes.ShouldBe(S.SerializeToUtf8Bytes(rootLit));
+        defaultCtx.TryDeserialize(typeof(SgPolyExpr), litBytes!, out object? litObj).ShouldBeTrue();
+        litObj.ShouldBeOfType<SgPolyLit>().Value.ShouldBe(7);
 
         // Nested polymorphic child under default options MUST throw NotSupportedException without writing partial bytes!
         var abw = new ArrayBufferWriter<byte>();
-        Assert.Throws<NotSupportedException>(() => defaultCtx.TrySerialize(typeof(SgPolyExpr), ast, abw));
-        Assert.Equal(0, abw.WrittenCount);
-        Assert.Throws<NotSupportedException>(() => S.Serialize(ast, defaultCtx));
-        Assert.Throws<NotSupportedException>(() => SerializeWithCoreWriter(defaultCtx, ast));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => defaultCtx.TrySerialize(typeof(SgPolyExpr), ast, abw));
+        abw.WrittenCount.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(ast, defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => SerializeWithCoreWriter(defaultCtx, ast));
 
         // Nested concrete polymorphic base holding concrete base works under default options, while derived throws!
         var concreteCanvas = new SgPolyCanvas { Title = "base-only", Delivery = new SgPolyDelivery { Code = "PLAIN" }, ImmItems = ImmutableArray<SgPolyShape?>.Empty };
-        Assert.True(defaultCtx.TrySerialize(typeof(SgPolyCanvas), concreteCanvas, out byte[]? baseCanvasBytes));
-        Assert.Equal(S.SerializeToUtf8Bytes(concreteCanvas), baseCanvasBytes);
-        Assert.True(defaultCtx.TryDeserialize(typeof(SgPolyCanvas), baseCanvasBytes!, out object? baseCanvasObj));
-        Assert.Equal("PLAIN", Assert.IsType<SgPolyCanvas>(baseCanvasObj).Delivery!.Code);
+        defaultCtx.TrySerialize(typeof(SgPolyCanvas), concreteCanvas, out byte[]? baseCanvasBytes).ShouldBeTrue();
+        baseCanvasBytes.ShouldBe(S.SerializeToUtf8Bytes(concreteCanvas));
+        defaultCtx.TryDeserialize(typeof(SgPolyCanvas), baseCanvasBytes!, out object? baseCanvasObj).ShouldBeTrue();
+        baseCanvasObj.ShouldBeOfType<SgPolyCanvas>().Delivery!.Code.ShouldBe("PLAIN");
 
         var derivedNestedCanvas = new SgPolyCanvas { Title = "bad", Delivery = new SgPolyExpress { Code = "E", Days = 1 }, ImmItems = ImmutableArray<SgPolyShape?>.Empty };
-        Assert.Throws<NotSupportedException>(() => S.Serialize(derivedNestedCanvas, defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(derivedNestedCanvas, defaultCtx));
 
         // Reading nested {stx}type discriminator under default options MUST fail closed on FastRead & CoreReader!
         byte[] nestedStxXml = Encoding.UTF8.GetBytes(
             $"<SgPolyExpr p1:type=\"add\" xmlns:p1=\"{Stx}\"><Left p2:type=\"lit\" xmlns:p2=\"{Stx}\"><Value>1</Value></Left><Right p2:type=\"lit\" xmlns:p2=\"{Stx}\"><Value>2</Value></Right></SgPolyExpr>");
-        Assert.False(defaultCtx.TryDeserialize(typeof(SgPolyExpr), nestedStxXml, out _));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<SgPolyExpr>(nestedStxXml.AsSpan(), defaultCtx));
-        Assert.Throws<NotSupportedException>(() => DeserializeWithCoreReader<SgPolyExpr>(defaultCtx, nestedStxXml));
+        defaultCtx.TryDeserialize(typeof(SgPolyExpr), nestedStxXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize<SgPolyExpr>(nestedStxXml.AsSpan(), defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => DeserializeWithCoreReader<SgPolyExpr>(defaultCtx, nestedStxXml));
     }
 
-    [Fact]
+    [Test]
     public async Task SecurityFailClosed_And_SingleExecutionFallbackPurity_And_PendingBufferDisposal()
     {
         var xsiCtx = new SgPolyDefaultContext(XsiOptions());
@@ -450,21 +452,21 @@ public sealed class SourceGenPolymorphicTests
         // 1. Unregistered runtime subtype on write (root, nested, CoreXmlWriter, PipeWriter -> 0 bytes written!)
         SgPolyShape unreg = new SgPolyUnregisteredShape { Label = "evil" };
         var abw = new ArrayBufferWriter<byte>();
-        Assert.False(xsiCtx.TrySerialize(typeof(SgPolyShape), unreg, abw));
-        Assert.Equal(0, abw.WrittenCount);
-        Assert.Throws<NotSupportedException>(() => S.Serialize(unreg, xsiCtx));
+        xsiCtx.TrySerialize(typeof(SgPolyShape), unreg, abw).ShouldBeFalse();
+        abw.WrittenCount.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(unreg, xsiCtx));
 
         var nestedUnreg = new SgPolyCanvas { Title = "bad", Primary = unreg, ImmItems = ImmutableArray<SgPolyShape?>.Empty };
         var nestedAbw = new ArrayBufferWriter<byte>();
-        Assert.Throws<NotSupportedException>(() => xsiCtx.TrySerialize(typeof(SgPolyCanvas), nestedUnreg, nestedAbw));
-        Assert.Equal(0, nestedAbw.WrittenCount);
-        Assert.Throws<NotSupportedException>(() => S.Serialize(nestedUnreg, xsiCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => xsiCtx.TrySerialize(typeof(SgPolyCanvas), nestedUnreg, nestedAbw));
+        nestedAbw.WrittenCount.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(nestedUnreg, xsiCtx));
 
         var pipe = new Pipe();
-        await Assert.ThrowsAsync<NotSupportedException>(async () => await S.SerializeAsync(pipe.Writer, nestedUnreg, xsiCtx));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () => await S.SerializeAsync(pipe.Writer, nestedUnreg, xsiCtx));
         await pipe.Writer.CompleteAsync();
         var pipeRead = await pipe.Reader.ReadAsync();
-        Assert.Equal(0, pipeRead.Buffer.Length);
+        pipeRead.Buffer.Length.ShouldBe(0);
         pipe.Reader.AdvanceTo(pipeRead.Buffer.End);
         await pipe.Reader.CompleteAsync();
 
@@ -482,16 +484,16 @@ public sealed class SourceGenPolymorphicTests
         ];
 
         byte[] nilWithStx = Encoding.UTF8.GetBytes($"<SgPolyShape xsi:nil=\"true\" p1:type=\"circle\" xmlns:xsi=\"{Xsi}\" xmlns:p1=\"{Stx}\" />");
-        Assert.False(SgPolyDefaultContext.Default.TryDeserialize(typeof(SgPolyShape), nilWithStx, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(nilWithStx.AsSpan(), SgPolyDefaultContext.Default));
+        SgPolyDefaultContext.Default.TryDeserialize(typeof(SgPolyShape), nilWithStx, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(nilWithStx.AsSpan(), SgPolyDefaultContext.Default));
 
         foreach (string xml in badXsiPayloads)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
             Type targetType = xml.StartsWith("<SgPolyCanvas", StringComparison.Ordinal) ? typeof(SgPolyCanvas) : typeof(SgPolyShape);
-            Assert.False(xsiCtx.TryDeserialize(targetType, utf8, out _), $"FastRead must reject: {xml}");
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), targetType, xsiCtx));
-            Assert.Throws<XmlProcessingException>(() =>
+            xsiCtx.TryDeserialize(targetType, utf8, out _).ShouldBeFalse($"FastRead must reject: {xml}");
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), targetType, xsiCtx));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using var sr = new StringReader(xml);
                 using CoreXmlReader cr = xsiCtx.Options.CreateReader(sr);
@@ -512,60 +514,60 @@ public sealed class SourceGenPolymorphicTests
         foreach (string xml in badCustomPayloads)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.False(customCtx.TryDeserialize(typeof(SgPolyShape), utf8, out _), $"Custom FastRead must reject: {xml}");
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(utf8.AsSpan(), customCtx));
+            customCtx.TryDeserialize(typeof(SgPolyShape), utf8, out _).ShouldBeFalse($"Custom FastRead must reject: {xml}");
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(utf8.AsSpan(), customCtx));
         }
 
         // 3. Non-polymorphic sibling & nested non-polymorphic child MUST reject bogus xsi:type under UseXsiTypeDiscriminator = true
         byte[] bogusXsiOnPlain = Encoding.UTF8.GetBytes(
             $"<SgPlainSibling xsi:type=\"BogusType\" xmlns:xsi=\"{Xsi}\"><Code>1</Code></SgPlainSibling>");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgPlainSibling), bogusXsiOnPlain, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPlainSibling>(bogusXsiOnPlain.AsSpan(), xsiCtx));
+        xsiCtx.TryDeserialize(typeof(SgPlainSibling), bogusXsiOnPlain, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPlainSibling>(bogusXsiOnPlain.AsSpan(), xsiCtx));
 
         byte[] bogusXsiOnNestedLeaf = Encoding.UTF8.GetBytes(
             $"<SgPolyShape xsi:type=\"rec\" code=\"c\" xmlns:xsi=\"{Xsi}\"><Label>x</Label><Leaf xsi:type=\"BogusType\"><Name>n</Name><Count>1</Count></Leaf></SgPolyShape>");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgPolyShape), bogusXsiOnNestedLeaf, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(bogusXsiOnNestedLeaf.AsSpan(), xsiCtx));
+        xsiCtx.TryDeserialize(typeof(SgPolyShape), bogusXsiOnNestedLeaf, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(bogusXsiOnNestedLeaf.AsSpan(), xsiCtx));
 
         // 4. UnmappedMemberHandling.Disallow accepts consumed discriminator & rejects extra unmapped attribute
         byte[] validDisallow = S.SerializeToUtf8Bytes<SgPolyShape>(new SgPolyCircle { Label = "ok", Radius = 4 }, disallowCtx);
-        Assert.True(disallowCtx.TryDeserialize(typeof(SgPolyShape), validDisallow, out object? disallowObj));
-        Assert.Equal(4, Assert.IsType<SgPolyCircle>(disallowObj).Radius);
-        Assert.Equal(4, Assert.IsType<SgPolyCircle>(DeserializeWithCoreReader<SgPolyShape>(disallowCtx, validDisallow)).Radius);
+        disallowCtx.TryDeserialize(typeof(SgPolyShape), validDisallow, out object? disallowObj).ShouldBeTrue();
+        disallowObj.ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(4);
+        DeserializeWithCoreReader<SgPolyShape>(disallowCtx, validDisallow).ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(4);
 
         byte[] extraAttrDisallow = Encoding.UTF8.GetBytes(
             $"<SgPolyShape xsi:type=\"circle\" extra=\"boom\" xmlns:xsi=\"{Xsi}\"><Label>ok</Label><Radius>4</Radius></SgPolyShape>");
-        Assert.False(disallowCtx.TryDeserialize(typeof(SgPolyShape), extraAttrDisallow, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(extraAttrDisallow.AsSpan(), disallowCtx));
-        Assert.Throws<XmlProcessingException>(() => DeserializeWithCoreReader<SgPolyShape>(disallowCtx, extraAttrDisallow));
+        disallowCtx.TryDeserialize(typeof(SgPolyShape), extraAttrDisallow, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPolyShape>(extraAttrDisallow.AsSpan(), disallowCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeWithCoreReader<SgPolyShape>(disallowCtx, extraAttrDisallow));
 
         // 5. Unqualified attribute clash with TypeDiscriminatorAttribute = new("kind") declines & throws ArgumentException
         SgPolyClashBase clash = new SgPolyClashDerived { Kind = "user-attr" };
-        Assert.False(unqualCtx.TrySerialize(typeof(SgPolyClashBase), clash, out _));
-        Assert.Throws<ArgumentException>(() => S.Serialize(clash, unqualCtx));
+        unqualCtx.TrySerialize(typeof(SgPolyClashBase), clash, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(clash, unqualCtx));
 
         // 6. Single-execution fallback purity: impure derived constructor MUST be called 0 times when trailing garbage fails FastRead!
         SgPolyImpureDerived.Reset();
         byte[] trailingGarbage = Encoding.UTF8.GetBytes(
             $"<SgPolyShape xsi:type=\"impure\" xmlns:xsi=\"{Xsi}\"><Label>x</Label><Value>5</Value></SgPolyShape><extra/>");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgPolyShape), trailingGarbage, out _));
-        Assert.Equal(0, SgPolyImpureDerived.CtorCalls);
+        xsiCtx.TryDeserialize(typeof(SgPolyShape), trailingGarbage, out _).ShouldBeFalse();
+        SgPolyImpureDerived.CtorCalls.ShouldBe(0);
 
         // Sanity: valid XML calls constructor exactly once
         byte[] validImpure = Encoding.UTF8.GetBytes(
             $"<SgPolyShape xsi:type=\"impure\" xmlns:xsi=\"{Xsi}\"><Label>x</Label><Value>5</Value></SgPolyShape>");
-        Assert.True(xsiCtx.TryDeserialize(typeof(SgPolyShape), validImpure, out object? impObj));
-        Assert.Equal(1, SgPolyImpureDerived.CtorCalls);
-        Assert.Equal(5, Assert.IsType<SgPolyImpureDerived>(impObj).Value);
+        xsiCtx.TryDeserialize(typeof(SgPolyShape), validImpure, out object? impObj).ShouldBeTrue();
+        SgPolyImpureDerived.CtorCalls.ShouldBe(1);
+        impObj.ShouldBeOfType<SgPolyImpureDerived>().Value.ShouldBe(5);
 
         // 7. Leak-free PendingBuffer disposal when a derived type holding a struct-pending collection fails mid-document
         byte[] midFailLeaves = Encoding.UTF8.GetBytes(
             $"<SgPolyShape xsi:type=\"leaves\" xmlns:xsi=\"{Xsi}\"><Label>ok</Label><Leaves><Item><Id>1</Id></Item><Item><Id>not-an-int</Id></Item></Leaves></SgPolyShape>");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgPolyShape), midFailLeaves, out _));
-        Assert.Throws<FormatException>(() => S.Deserialize<SgPolyShape>(midFailLeaves.AsSpan(), xsiCtx));
+        xsiCtx.TryDeserialize(typeof(SgPolyShape), midFailLeaves, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgPolyShape>(midFailLeaves.AsSpan(), xsiCtx));
     }
 
-    [Fact]
+    [Test]
     public async Task DataContractKnownType_DirectFastPaths_CrossNamespace_Cyclic_Pipe_AndSecurity()
     {
         var ctx = SgDcPolyContext.Default;
@@ -596,29 +598,29 @@ public sealed class SourceGenPolymorphicTests
         };
 
         byte[] reflBytes = S.SerializeToUtf8Bytes(canvas, reflOpts);
-        Assert.True(ctx.TrySerialize(typeof(SgDcCanvas), canvas, out byte[]? fastBytes));
-        Assert.Equal(reflBytes, fastBytes);
+        ctx.TrySerialize(typeof(SgDcCanvas), canvas, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldBe(reflBytes);
 
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(ctx.TrySerialize(typeof(SgDcCanvas), canvas, abw));
-        Assert.Equal(reflBytes, abw.WrittenSpan.ToArray());
+        ctx.TrySerialize(typeof(SgDcCanvas), canvas, abw).ShouldBeTrue();
+        abw.WrittenSpan.ToArray().ShouldBe(reflBytes);
 
         using (var ms = new MemoryStream())
         {
-            Assert.True(ctx.TrySerialize(typeof(SgDcCanvas), canvas, ms));
-            Assert.Equal(reflBytes, ms.ToArray());
+            ctx.TrySerialize(typeof(SgDcCanvas), canvas, ms).ShouldBeTrue();
+            ms.ToArray().ShouldBe(reflBytes);
         }
 
-        Assert.True(ctx.TrySerializeToString(typeof(SgDcCanvas), canvas, out string? fastStr));
-        Assert.Equal(Encoding.UTF8.GetString(reflBytes), fastStr);
-        Assert.Contains("d2p1:SgDcCrossNsRect", fastStr, StringComparison.Ordinal);
+        ctx.TrySerializeToString(typeof(SgDcCanvas), canvas, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(Encoding.UTF8.GetString(reflBytes));
+        fastStr!.ShouldContain("d2p1:SgDcCrossNsRect",Shouldly.Case.Sensitive);
 
         byte[] pipeBytes = await SerializeWithPipeAsync(ctx, canvas);
-        Assert.Equal(reflBytes, pipeBytes);
+        pipeBytes.ShouldBe(reflBytes);
 
         // FastRead on default wire output
-        Assert.True(ctx.TryDeserialize(typeof(SgDcCanvas), reflBytes, out object? fastObj));
-        AssertDcCanvasEqual(Assert.IsType<SgDcCanvas>(fastObj));
+        ctx.TryDeserialize(typeof(SgDcCanvas), reflBytes, out object? fastObj).ShouldBeTrue();
+        AssertDcCanvasEqual(fastObj.ShouldBeOfType<SgDcCanvas>());
 
         // SourceGen DataContract ImmutableDictionary<string, SgDcShape?> round-trip on direct fast path
         var immHolder = new SgDcImmDictHolder
@@ -627,27 +629,27 @@ public sealed class SourceGenPolymorphicTests
                 .Add("i", new SgDcCircle { Name = "di", Radius = 9 })
                 .Add("x", new SgDcCrossNsRect { Name = "dx", Width = 3, Height = 5 }),
         };
-        Assert.True(ctx.TrySerialize(typeof(SgDcImmDictHolder), immHolder, out byte[]? immBytes));
-        Assert.True(ctx.TryDeserialize(typeof(SgDcImmDictHolder), immBytes!, out object? immObj));
-        var immBack = Assert.IsType<SgDcImmDictHolder>(immObj);
-        Assert.Equal(9, Assert.IsType<SgDcCircle>(immBack.ImmByKey!["i"]).Radius);
-        Assert.Equal(5, Assert.IsType<SgDcCrossNsRect>(immBack.ImmByKey["x"]).Height);
+        ctx.TrySerialize(typeof(SgDcImmDictHolder), immHolder, out byte[]? immBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(SgDcImmDictHolder), immBytes!, out object? immObj).ShouldBeTrue();
+        var immBack = immObj.ShouldBeOfType<SgDcImmDictHolder>();
+        immBack.ImmByKey!["i"].ShouldBeOfType<SgDcCircle>().Radius.ShouldBe(9);
+        immBack.ImmByKey["x"].ShouldBeOfType<SgDcCrossNsRect>().Height.ShouldBe(5);
 
         // Root polymorphic DataContract abstract & concrete bases + nil root
         SgDcShape rootCross = new SgDcCrossNsRect { Name = "root-r", Width = 7, Height = 8 };
         byte[] rootCrossRefl = S.SerializeToUtf8Bytes(rootCross, reflOpts);
-        Assert.True(ctx.TrySerialize(typeof(SgDcShape), rootCross, out byte[]? rootCrossFast));
-        Assert.Equal(rootCrossRefl, rootCrossFast);
-        Assert.True(ctx.TryDeserialize(typeof(SgDcShape), rootCrossRefl, out object? rootCrossObj));
-        var rootCrossBack = Assert.IsType<SgDcCrossNsRect>(rootCrossObj);
-        Assert.Equal(7, rootCrossBack.Width);
-        Assert.Equal(8, rootCrossBack.Height);
+        ctx.TrySerialize(typeof(SgDcShape), rootCross, out byte[]? rootCrossFast).ShouldBeTrue();
+        rootCrossFast.ShouldBe(rootCrossRefl);
+        ctx.TryDeserialize(typeof(SgDcShape), rootCrossRefl, out object? rootCrossObj).ShouldBeTrue();
+        var rootCrossBack = rootCrossObj.ShouldBeOfType<SgDcCrossNsRect>();
+        rootCrossBack.Width.ShouldBe(7);
+        rootCrossBack.Height.ShouldBe(8);
 
         byte[] nilRootRefl = S.SerializeToUtf8Bytes<SgDcShape?>(null, reflOpts);
-        Assert.True(ctx.TrySerialize(typeof(SgDcShape), null, out byte[]? nilRootFast));
-        Assert.Equal(nilRootRefl, nilRootFast);
-        Assert.True(ctx.TryDeserialize(typeof(SgDcShape), nilRootRefl, out object? nilRootObj));
-        Assert.Null(nilRootObj);
+        ctx.TrySerialize(typeof(SgDcShape), null, out byte[]? nilRootFast).ShouldBeTrue();
+        nilRootFast.ShouldBe(nilRootRefl);
+        ctx.TryDeserialize(typeof(SgDcShape), nilRootRefl, out object? nilRootObj).ShouldBeTrue();
+        nilRootObj.ShouldBeNull();
 
         // WCF-style prefixed i:type & i:nil wire XML engages DC FastRead!
         const string wcfXml =
@@ -658,23 +660,23 @@ public sealed class SourceGenPolymorphicTests
               <c:Width>22</c:Width>
             </ns:SgDcShape>
             """;
-        Assert.True(ctx.TryDeserialize(typeof(SgDcShape), Encoding.UTF8.GetBytes(wcfXml), out object? wcfObj));
-        var wcfRect = Assert.IsType<SgDcCrossNsRect>(wcfObj);
-        Assert.Equal("wcf-rect", wcfRect.Name);
-        Assert.Equal(22, wcfRect.Width);
-        Assert.Equal(44, wcfRect.Height);
+        ctx.TryDeserialize(typeof(SgDcShape), Encoding.UTF8.GetBytes(wcfXml), out object? wcfObj).ShouldBeTrue();
+        var wcfRect = wcfObj.ShouldBeOfType<SgDcCrossNsRect>();
+        wcfRect.Name.ShouldBe("wcf-rect");
+        wcfRect.Width.ShouldBe(22);
+        wcfRect.Height.ShouldBe(44);
 
         // WriteIndented = true parity on DataContract polymorphic root
         var indentedReflOpts = DataContractXmlTypeInfoResolver.CreateOptions();
         indentedReflOpts.WriteIndented = true;
         var indentedDcCtx = new SgDcPolyContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true, WriteIndented = true });
-        Assert.True(indentedDcCtx.TrySerialize(typeof(SgDcShape), rootCross, out byte[]? indentedDcFast));
-        Assert.Equal(S.SerializeToUtf8Bytes(rootCross, indentedReflOpts), indentedDcFast);
+        indentedDcCtx.TrySerialize(typeof(SgDcShape), rootCross, out byte[]? indentedDcFast).ShouldBeTrue();
+        indentedDcFast.ShouldBe(S.SerializeToUtf8Bytes(rootCross, indentedReflOpts));
 
         // Security fail-closed on DataContract [KnownType]
         SgDcShape unregDc = new SgDcUnregistered { Name = "unreg" };
-        Assert.False(ctx.TrySerialize(typeof(SgDcShape), unregDc, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(unregDc, ctx));
+        ctx.TrySerialize(typeof(SgDcShape), unregDc, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(unregDc, ctx));
 
         string[] badDcPayloads =
         [
@@ -689,35 +691,35 @@ public sealed class SourceGenPolymorphicTests
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
             Type t = xml.StartsWith("<SgDcCanvas", StringComparison.Ordinal) ? typeof(SgDcCanvas) : typeof(SgDcShape);
-            Assert.False(ctx.TryDeserialize(t, utf8, out _), $"DC FastRead must reject: {xml}");
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), t, ctx));
+            ctx.TryDeserialize(t, utf8, out _).ShouldBeFalse($"DC FastRead must reject: {xml}");
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), t, ctx));
         }
 
         // Disabling UseXsiTypeDiscriminator cleanly declines polymorphic DC fast paths
         var noXsiDcCtx = new SgDcPolyContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = false });
-        Assert.False(noXsiDcCtx.TrySerialize(typeof(SgDcShape), rootCross, out _));
-        Assert.False(noXsiDcCtx.TryDeserialize(typeof(SgDcShape), rootCrossRefl, out _));
+        noXsiDcCtx.TrySerialize(typeof(SgDcShape), rootCross, out _).ShouldBeFalse();
+        noXsiDcCtx.TryDeserialize(typeof(SgDcShape), rootCrossRefl, out _).ShouldBeFalse();
 
         // Namespaced nullable DataContract struct root null attribute order matches Reflection byte-for-byte
         SgDcNsStruct? nilStruct = null;
         byte[] nilStructRefl = S.SerializeToUtf8Bytes(nilStruct, reflOpts);
-        Assert.Equal($"<SgDcNsStruct xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"{DcBaseNs}\" />", Encoding.UTF8.GetString(nilStructRefl));
-        Assert.True(ctx.TrySerialize(typeof(SgDcNsStruct?), nilStruct, out byte[]? nilStructFast));
-        Assert.Equal(nilStructRefl, nilStructFast);
-        Assert.True(ctx.TryDeserialize(typeof(SgDcNsStruct?), nilStructRefl, out object? nilStructObj));
-        Assert.Null(nilStructObj);
+        Encoding.UTF8.GetString(nilStructRefl).ShouldBe($"<SgDcNsStruct xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"{DcBaseNs}\" />");
+        ctx.TrySerialize(typeof(SgDcNsStruct?), nilStruct, out byte[]? nilStructFast).ShouldBeTrue();
+        nilStructFast.ShouldBe(nilStructRefl);
+        ctx.TryDeserialize(typeof(SgDcNsStruct?), nilStructRefl, out object? nilStructObj).ShouldBeTrue();
+        nilStructObj.ShouldBeNull();
 
         // Unexpected text/CDATA or truncated EOF inside DataContract collection fails closed cleanly
         byte[] textInDcCol = Encoding.UTF8.GetBytes($"<SgDcCanvas xmlns=\"{DcBaseNs}\"><Items>unexpected text</Items></SgDcCanvas>");
-        Assert.False(ctx.TryDeserialize(typeof(SgDcCanvas), textInDcCol, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcCanvas>(textInDcCol.AsSpan(), ctx));
+        ctx.TryDeserialize(typeof(SgDcCanvas), textInDcCol, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcCanvas>(textInDcCol.AsSpan(), ctx));
 
         byte[] eofInDcCol = Encoding.UTF8.GetBytes($"<SgDcCanvas xmlns=\"{DcBaseNs}\"><Items><SgDcShape xmlns:i=\"{Xsi}\" i:type=\"SgDcCircle\"><Name>a</Name><Radius>1</Radius></SgDcShape>");
-        Assert.False(ctx.TryDeserialize(typeof(SgDcCanvas), eofInDcCol, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcCanvas>(eofInDcCol.AsSpan(), ctx));
+        ctx.TryDeserialize(typeof(SgDcCanvas), eofInDcCol, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcCanvas>(eofInDcCol.AsSpan(), ctx));
     }
 
-    [Fact]
+    [Test]
     public async Task ReviewRegressions_SameNameDerived_NestedPolyDict_NamespacedNilRoot_CoreReaderNonPoly_AndNonReadOnlyStruct()
     {
         // 1. Concrete base sharing XML root name with empty-namespace derived token (no CS1525 / CS0152)
@@ -727,38 +729,38 @@ public sealed class SourceGenPolymorphicTests
 
         SgSameNameItem baseItem = new SgSameNameItem { BaseTag = "base-only" };
         byte[] baseRefl = S.SerializeToUtf8Bytes(baseItem, xsiOpts);
-        Assert.Equal(baseRefl, S.SerializeToUtf8Bytes(baseItem, metaCtx));
-        Assert.True(xsiCtx.TrySerialize(typeof(SgSameNameItem), baseItem, out byte[]? baseFast));
-        Assert.Equal(baseRefl, baseFast);
-        Assert.Equal(baseRefl, SerializeWithCoreWriter(xsiCtx, baseItem));
-        Assert.True(xsiCtx.TryDeserialize(typeof(SgSameNameItem), baseRefl, out object? baseObj));
-        Assert.Equal(typeof(SgSameNameItem), baseObj!.GetType());
-        Assert.Equal("base-only", ((SgSameNameItem)baseObj).BaseTag);
+        S.SerializeToUtf8Bytes(baseItem, metaCtx).ShouldBe(baseRefl);
+        xsiCtx.TrySerialize(typeof(SgSameNameItem), baseItem, out byte[]? baseFast).ShouldBeTrue();
+        baseFast.ShouldBe(baseRefl);
+        SerializeWithCoreWriter(xsiCtx, baseItem).ShouldBe(baseRefl);
+        xsiCtx.TryDeserialize(typeof(SgSameNameItem), baseRefl, out object? baseObj).ShouldBeTrue();
+        baseObj!.GetType().ShouldBe(typeof(SgSameNameItem));
+        ((SgSameNameItem)baseObj).BaseTag.ShouldBe("base-only");
         SgSameNameItem? baseCoreObj = DeserializeWithCoreReader<SgSameNameItem>(xsiCtx, baseRefl);
-        Assert.Equal(typeof(SgSameNameItem), baseCoreObj!.GetType());
-        Assert.Equal("base-only", baseCoreObj.BaseTag);
+        baseCoreObj!.GetType().ShouldBe(typeof(SgSameNameItem));
+        baseCoreObj.BaseTag.ShouldBe("base-only");
 
         SgSameNameItem specialItem = new SgSpecialItem { BaseTag = "special", Bonus = 42 };
         byte[] specRefl = S.SerializeToUtf8Bytes(specialItem, xsiOpts);
-        Assert.Equal(specRefl, S.SerializeToUtf8Bytes(specialItem, metaCtx));
-        Assert.True(xsiCtx.TrySerialize(typeof(SgSameNameItem), specialItem, out byte[]? specFast));
-        Assert.Equal(specRefl, specFast);
-        Assert.Equal(specRefl, SerializeWithCoreWriter(xsiCtx, specialItem));
-        Assert.True(xsiCtx.TryDeserialize(typeof(SgSameNameItem), specRefl, out object? specObj));
-        var specFastBack = Assert.IsType<SgSpecialItem>(specObj);
-        Assert.Equal("special", specFastBack.BaseTag);
-        Assert.Equal(42, specFastBack.Bonus);
-        var specCoreBack = Assert.IsType<SgSpecialItem>(DeserializeWithCoreReader<SgSameNameItem>(xsiCtx, specRefl));
-        Assert.Equal(42, specCoreBack.Bonus);
+        S.SerializeToUtf8Bytes(specialItem, metaCtx).ShouldBe(specRefl);
+        xsiCtx.TrySerialize(typeof(SgSameNameItem), specialItem, out byte[]? specFast).ShouldBeTrue();
+        specFast.ShouldBe(specRefl);
+        SerializeWithCoreWriter(xsiCtx, specialItem).ShouldBe(specRefl);
+        xsiCtx.TryDeserialize(typeof(SgSameNameItem), specRefl, out object? specObj).ShouldBeTrue();
+        var specFastBack = specObj.ShouldBeOfType<SgSpecialItem>();
+        specFastBack.BaseTag.ShouldBe("special");
+        specFastBack.Bonus.ShouldBe(42);
+        var specCoreBack = DeserializeWithCoreReader<SgSameNameItem>(xsiCtx, specRefl).ShouldBeOfType<SgSpecialItem>();
+        specCoreBack.Bonus.ShouldBe(42);
 
         // Explicit xsi:type="SgSameNameItem" resolves to empty-namespace derived SgSpecialItem unconditionally (matches Reflection)
         byte[] explicitSameName = Encoding.UTF8.GetBytes(
             $"<SgSameNameItem xsi:type=\"SgSameNameItem\" xmlns:xsi=\"{Xsi}\"><BaseTag>win</BaseTag><Bonus>7</Bonus></SgSameNameItem>");
-        var reflSameName = Assert.IsType<SgSpecialItem>(S.Deserialize<SgSameNameItem>(explicitSameName.AsSpan(), xsiOpts));
-        Assert.Equal(7, reflSameName.Bonus);
-        Assert.True(xsiCtx.TryDeserialize(typeof(SgSameNameItem), explicitSameName, out object? fastSameName));
-        Assert.Equal(7, Assert.IsType<SgSpecialItem>(fastSameName).Bonus);
-        Assert.Equal(7, Assert.IsType<SgSpecialItem>(DeserializeWithCoreReader<SgSameNameItem>(xsiCtx, explicitSameName)).Bonus);
+        var reflSameName = S.Deserialize<SgSameNameItem>(explicitSameName.AsSpan(), xsiOpts).ShouldBeOfType<SgSpecialItem>();
+        reflSameName.Bonus.ShouldBe(7);
+        xsiCtx.TryDeserialize(typeof(SgSameNameItem), explicitSameName, out object? fastSameName).ShouldBeTrue();
+        fastSameName.ShouldBeOfType<SgSpecialItem>().Bonus.ShouldBe(7);
+        DeserializeWithCoreReader<SgSameNameItem>(xsiCtx, explicitSameName).ShouldBeOfType<SgSpecialItem>().Bonus.ShouldBe(7);
 
         // 2. Nested polymorphic dictionary (Dictionary<string, Dictionary<string, SgPolyShape?>> & Dictionary<string, List<SgPolyShape?>>) compiles without CS0136 & matches Reflection
         var nestedHost = new SgNestedPolyDictHost
@@ -777,40 +779,40 @@ public sealed class SourceGenPolymorphicTests
             },
         };
         byte[] nestedRefl = S.SerializeToUtf8Bytes(nestedHost, xsiOpts);
-        Assert.Equal(nestedRefl, S.SerializeToUtf8Bytes(nestedHost, metaCtx));
-        Assert.True(xsiCtx.TrySerialize(typeof(SgNestedPolyDictHost), nestedHost, out byte[]? nestedFast));
-        Assert.Equal(nestedRefl, nestedFast);
-        Assert.Equal(nestedRefl, SerializeWithCoreWriter(xsiCtx, nestedHost));
-        Assert.Equal(nestedRefl, await SerializeWithPipeAsync(xsiCtx, nestedHost));
-        Assert.True(xsiCtx.TryDeserialize(typeof(SgNestedPolyDictHost), nestedRefl, out object? nestedObj));
-        var nestedBack = Assert.IsType<SgNestedPolyDictHost>(nestedObj);
-        Assert.Equal(5, Assert.IsType<SgPolyCircle>(nestedBack.NestedMap!["outer"]["c"]).Radius);
-        Assert.Null(nestedBack.NestedMap["outer"]["nil"]);
-        Assert.Equal("gold", Assert.IsType<SgPolyFilledCircle>(nestedBack.DictOfLists!["grp"][0]).Fill);
-        Assert.Null(nestedBack.DictOfLists["grp"][1]);
-        var nestedCoreBack = Assert.IsType<SgNestedPolyDictHost>(DeserializeWithCoreReader<SgNestedPolyDictHost>(xsiCtx, nestedRefl));
-        Assert.Equal(5, Assert.IsType<SgPolyCircle>(nestedCoreBack.NestedMap!["outer"]["c"]).Radius);
+        S.SerializeToUtf8Bytes(nestedHost, metaCtx).ShouldBe(nestedRefl);
+        xsiCtx.TrySerialize(typeof(SgNestedPolyDictHost), nestedHost, out byte[]? nestedFast).ShouldBeTrue();
+        nestedFast.ShouldBe(nestedRefl);
+        SerializeWithCoreWriter(xsiCtx, nestedHost).ShouldBe(nestedRefl);
+        (await SerializeWithPipeAsync(xsiCtx, nestedHost)).ShouldBe(nestedRefl);
+        xsiCtx.TryDeserialize(typeof(SgNestedPolyDictHost), nestedRefl, out object? nestedObj).ShouldBeTrue();
+        var nestedBack = nestedObj.ShouldBeOfType<SgNestedPolyDictHost>();
+        nestedBack.NestedMap!["outer"]["c"].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(5);
+        nestedBack.NestedMap["outer"]["nil"].ShouldBeNull();
+        nestedBack.DictOfLists!["grp"][0].ShouldBeOfType<SgPolyFilledCircle>().Fill.ShouldBe("gold");
+        nestedBack.DictOfLists["grp"][1].ShouldBeNull();
+        var nestedCoreBack = DeserializeWithCoreReader<SgNestedPolyDictHost>(xsiCtx, nestedRefl).ShouldBeOfType<SgNestedPolyDictHost>();
+        nestedCoreBack.NestedMap!["outer"]["c"].ShouldBeOfType<SgPolyCircle>().Radius.ShouldBe(5);
 
         // 3. Namespaced polymorphic root null attribute order matches Reflection byte-for-byte
         byte[] nsNilRefl = S.SerializeToUtf8Bytes<SgNsPolyRootBase?>(null, xsiOpts);
-        Assert.Equal($"<NsPolyRoot xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"urn:sg:poly:nsroot\" />", Encoding.UTF8.GetString(nsNilRefl));
-        Assert.True(xsiCtx.TrySerialize(typeof(SgNsPolyRootBase), null, out byte[]? nsNilFast));
-        Assert.Equal(nsNilRefl, nsNilFast);
+        Encoding.UTF8.GetString(nsNilRefl).ShouldBe($"<NsPolyRoot xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"urn:sg:poly:nsroot\" />");
+        xsiCtx.TrySerialize(typeof(SgNsPolyRootBase), null, out byte[]? nsNilFast).ShouldBeTrue();
+        nsNilFast.ShouldBe(nsNilRefl);
         var nsNilAbw = new ArrayBufferWriter<byte>();
-        Assert.True(xsiCtx.TrySerialize(typeof(SgNsPolyRootBase), null, nsNilAbw));
-        Assert.Equal(nsNilRefl, nsNilAbw.WrittenSpan.ToArray());
-        Assert.Equal(nsNilRefl, SerializeWithCoreWriter<SgNsPolyRootBase>(xsiCtx, null));
-        Assert.True(xsiCtx.TrySerializeToString(typeof(SgNsPolyRootBase), null, out string? nsNilStr));
-        Assert.Equal(Encoding.UTF8.GetString(nsNilRefl), nsNilStr);
+        xsiCtx.TrySerialize(typeof(SgNsPolyRootBase), null, nsNilAbw).ShouldBeTrue();
+        nsNilAbw.WrittenSpan.ToArray().ShouldBe(nsNilRefl);
+        SerializeWithCoreWriter<SgNsPolyRootBase>(xsiCtx, null).ShouldBe(nsNilRefl);
+        xsiCtx.TrySerializeToString(typeof(SgNsPolyRootBase), null, out string? nsNilStr).ShouldBeTrue();
+        nsNilStr.ShouldBe(Encoding.UTF8.GetString(nsNilRefl));
         using (var nsNilMs = new MemoryStream())
         {
-            Assert.True(xsiCtx.TrySerialize(typeof(SgNsPolyRootBase), null, nsNilMs));
-            Assert.Equal(nsNilRefl, nsNilMs.ToArray());
+            xsiCtx.TrySerialize(typeof(SgNsPolyRootBase), null, nsNilMs).ShouldBeTrue();
+            nsNilMs.ToArray().ShouldBe(nsNilRefl);
         }
-        Assert.Equal(nsNilRefl, await SerializeWithPipeAsync<SgNsPolyRootBase>(xsiCtx, null, expectFastPath: false));
-        Assert.True(xsiCtx.TryDeserialize(typeof(SgNsPolyRootBase), nsNilRefl, out object? nsNilObj));
-        Assert.Null(nsNilObj);
-        Assert.Null(DeserializeWithCoreReader<SgNsPolyRootBase>(xsiCtx, nsNilRefl));
+        (await SerializeWithPipeAsync<SgNsPolyRootBase>(xsiCtx, null, expectFastPath: false)).ShouldBe(nsNilRefl);
+        xsiCtx.TryDeserialize(typeof(SgNsPolyRootBase), nsNilRefl, out object? nsNilObj).ShouldBeTrue();
+        nsNilObj.ShouldBeNull();
+        DeserializeWithCoreReader<SgNsPolyRootBase>(xsiCtx, nsNilRefl).ShouldBeNull();
 
         // 4. CoreXmlReader non-polymorphic parity when context has polymorphic read plans
         var disallowXsiOpts = new XmlSerializerOptions
@@ -823,73 +825,72 @@ public sealed class SourceGenPolymorphicTests
         // 4a. Non-poly element carrying matching xsi:type under UseXsiTypeDiscriminator = true + Disallow (both attrless & with attributes, parameterless & parameterized ctor)
         byte[] plainWithMatchingXsi = Encoding.UTF8.GetBytes(
             $"<SgPlainSibling xsi:type=\"SgPlainSibling\" xmlns:xsi=\"{Xsi}\"><Code>7</Code></SgPlainSibling>");
-        Assert.Equal(7, S.Deserialize<SgPlainSibling>(plainWithMatchingXsi.AsSpan(), disallowXsiOpts)!.Code);
-        Assert.Equal(7, DeserializeWithCoreReader<SgPlainSibling>(disallowXsiCtx, plainWithMatchingXsi)!.Code);
+        S.Deserialize<SgPlainSibling>(plainWithMatchingXsi.AsSpan(), disallowXsiOpts)!.Code.ShouldBe(7);
+        DeserializeWithCoreReader<SgPlainSibling>(disallowXsiCtx, plainWithMatchingXsi)!.Code.ShouldBe(7);
 
         byte[] plainAttrWithMatchingXsi = Encoding.UTF8.GetBytes(
             $"<SgPlainWithAttr id=\"a1\" xsi:type=\"SgPlainWithAttr\" xmlns:xsi=\"{Xsi}\"><Code>8</Code></SgPlainWithAttr>");
         var reflPlainAttr = S.Deserialize<SgPlainWithAttr>(plainAttrWithMatchingXsi.AsSpan(), disallowXsiOpts)!;
         var corePlainAttr = DeserializeWithCoreReader<SgPlainWithAttr>(disallowXsiCtx, plainAttrWithMatchingXsi)!;
-        Assert.Equal(reflPlainAttr.Id, corePlainAttr.Id);
-        Assert.Equal(8, corePlainAttr.Code);
+        corePlainAttr.Id.ShouldBe(reflPlainAttr.Id);
+        corePlainAttr.Code.ShouldBe(8);
 
         byte[] plainPosWithMatchingXsi = Encoding.UTF8.GetBytes(
             $"<SgPlainPositionalWithAttr id=\"p1\" xsi:type=\"SgPlainPositionalWithAttr\" xmlns:xsi=\"{Xsi}\"><Code>9</Code></SgPlainPositionalWithAttr>");
         var reflPlainPos = S.Deserialize<SgPlainPositionalWithAttr>(plainPosWithMatchingXsi.AsSpan(), disallowXsiOpts)!;
         var corePlainPos = DeserializeWithCoreReader<SgPlainPositionalWithAttr>(disallowXsiCtx, plainPosWithMatchingXsi)!;
-        Assert.Equal(reflPlainPos.Id, corePlainPos.Id);
-        Assert.Equal(9, corePlainPos.Code);
+        corePlainPos.Id.ShouldBe(reflPlainPos.Id);
+        corePlainPos.Code.ShouldBe(9);
 
         // Mismatched xsi:type on non-poly element still fails closed via CoreXmlReader
         byte[] plainWithBadXsi = Encoding.UTF8.GetBytes(
             $"<SgPlainSibling xsi:type=\"WrongName\" xmlns:xsi=\"{Xsi}\"><Code>7</Code></SgPlainSibling>");
-        Assert.Throws<XmlProcessingException>(() => DeserializeWithCoreReader<SgPlainSibling>(disallowXsiCtx, plainWithBadXsi));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeWithCoreReader<SgPlainSibling>(disallowXsiCtx, plainWithBadXsi));
 
         // 4b. Non-poly element carrying xsi:type or stx:type under custom TypeDiscriminatorAttribute + Skip is ignored (matches Reflection)
         var customSkipOpts = QualifiedCustomOptions();
         var customSkipCtx = new SgPolyDefaultContext(QualifiedCustomOptions());
         byte[] plainWithXsiUnderCustom = Encoding.UTF8.GetBytes(
             $"<SgPlainSibling xsi:type=\"Other\" xmlns:xsi=\"{Xsi}\"><Code>11</Code></SgPlainSibling>");
-        Assert.Equal(11, S.Deserialize<SgPlainSibling>(plainWithXsiUnderCustom.AsSpan(), customSkipOpts)!.Code);
-        Assert.Equal(11, DeserializeWithCoreReader<SgPlainSibling>(customSkipCtx, plainWithXsiUnderCustom)!.Code);
+        S.Deserialize<SgPlainSibling>(plainWithXsiUnderCustom.AsSpan(), customSkipOpts)!.Code.ShouldBe(11);
+        DeserializeWithCoreReader<SgPlainSibling>(customSkipCtx, plainWithXsiUnderCustom)!.Code.ShouldBe(11);
 
         byte[] plainWithStxUnderCustom = Encoding.UTF8.GetBytes(
             $"<SgPlainSibling p1:type=\"Other\" xmlns:p1=\"{Stx}\"><Code>12</Code></SgPlainSibling>");
-        Assert.Equal(12, S.Deserialize<SgPlainSibling>(plainWithStxUnderCustom.AsSpan(), customSkipOpts)!.Code);
-        Assert.Equal(12, DeserializeWithCoreReader<SgPlainSibling>(customSkipCtx, plainWithStxUnderCustom)!.Code);
+        S.Deserialize<SgPlainSibling>(plainWithStxUnderCustom.AsSpan(), customSkipOpts)!.Code.ShouldBe(12);
+        DeserializeWithCoreReader<SgPlainSibling>(customSkipCtx, plainWithStxUnderCustom)!.Code.ShouldBe(12);
 
         // 5. Polymorphic derived type with non-readonly struct getter propagates through PipeStream exclusion cleanly
         SgNonRoPolyBase nonRoVal = new SgNonRoPolyDerived { Box = new SgMutableStruct(99) };
         byte[] nonRoRefl = S.SerializeToUtf8Bytes(nonRoVal, xsiOpts);
-        Assert.True(xsiCtx.TrySerialize(typeof(SgNonRoPolyBase), nonRoVal, out byte[]? nonRoFast));
-        Assert.Equal(nonRoRefl, nonRoFast);
-        Assert.Equal(nonRoRefl, await SerializeWithPipeAsync(xsiCtx, nonRoVal, expectFastPath: false));
+        xsiCtx.TrySerialize(typeof(SgNonRoPolyBase), nonRoVal, out byte[]? nonRoFast).ShouldBeTrue();
+        nonRoFast.ShouldBe(nonRoRefl);
+        (await SerializeWithPipeAsync(xsiCtx, nonRoVal, expectFastPath: false)).ShouldBe(nonRoRefl);
     }
 
     private static void AssertDcCanvasEqual(SgDcCanvas actual)
     {
-        var rect = Assert.IsType<SgDcCrossNsRect>(actual.Primary);
-        Assert.Equal("rect", rect.Name);
-        Assert.Equal(10, rect.Width);
-        Assert.Equal(20, rect.Height);
-        Assert.Equal(3, Assert.IsType<SgDcExpress>(actual.Delivery).Days);
-        Assert.Equal(typeof(SgDcParcel), actual.BaseDelivery!.GetType());
-        Assert.Equal("BASE-0", actual.BaseDelivery.Code);
-        Assert.Equal(3, actual.Items!.Count);
-        Assert.Equal(5, Assert.IsType<SgDcCircle>(actual.Items[0]).Radius);
-        Assert.Null(actual.Items[1]);
-        Assert.Equal("red", Assert.IsType<SgDcFilledCircle>(actual.Items[2]).Fill);
-        Assert.Equal(2, Assert.IsType<SgDcCircle>(actual.ByKey!["a"]).Radius);
-        Assert.Equal(4, Assert.IsType<SgDcCrossNsRect>(actual.ByKey["b"]).Height);
-        Assert.Null(actual.ByKey["nil"]);
-        Assert.Equal("navy", Assert.IsType<SgDcFilledCircle>(actual.FrozenByKey!["f"]).Fill);
-        var grp = Assert.IsType<SgDcGroup>(actual.Tree);
-        Assert.Equal(1, Assert.IsType<SgDcCircle>(grp.Left).Radius);
-        Assert.Equal(3, Assert.IsType<SgDcCrossNsRect>(grp.Right).Height);
+        var rect = actual.Primary.ShouldBeOfType<SgDcCrossNsRect>();
+        rect.Name.ShouldBe("rect");
+        rect.Width.ShouldBe(10);
+        rect.Height.ShouldBe(20);
+        actual.Delivery.ShouldBeOfType<SgDcExpress>().Days.ShouldBe(3);
+        actual.BaseDelivery!.GetType().ShouldBe(typeof(SgDcParcel));
+        actual.BaseDelivery.Code.ShouldBe("BASE-0");
+        actual.Items!.Count.ShouldBe(3);
+        actual.Items[0].ShouldBeOfType<SgDcCircle>().Radius.ShouldBe(5);
+        actual.Items[1].ShouldBeNull();
+        actual.Items[2].ShouldBeOfType<SgDcFilledCircle>().Fill.ShouldBe("red");
+        actual.ByKey!["a"].ShouldBeOfType<SgDcCircle>().Radius.ShouldBe(2);
+        actual.ByKey["b"].ShouldBeOfType<SgDcCrossNsRect>().Height.ShouldBe(4);
+        actual.ByKey["nil"].ShouldBeNull();
+        actual.FrozenByKey!["f"].ShouldBeOfType<SgDcFilledCircle>().Fill.ShouldBe("navy");
+        var grp = actual.Tree.ShouldBeOfType<SgDcGroup>();
+        grp.Left.ShouldBeOfType<SgDcCircle>().Radius.ShouldBe(1);
+        grp.Right.ShouldBeOfType<SgDcCrossNsRect>().Height.ShouldBe(3);
     }
-
 #if NET11_0_OR_GREATER
-    [Fact]
+    [Test]
     public async Task CSharp15ClosedHierarchy_DirectFastPaths_AndInferClosedOptionParity()
     {
         var inferCtx = SgClosedInferContext.Default;
@@ -899,49 +900,48 @@ public sealed class SourceGenPolymorphicTests
         // 1. Per-type [XmlPolymorphic(InferClosedTypePolymorphism = true)] engages fast paths even without global option!
         SgClosedShape tri = new SgClosedTriangle { Color = "emerald", Sides = 3, BaseLen = 8 };
         byte[] triRefl = S.SerializeToUtf8Bytes(tri);
-        Assert.Equal(triRefl, S.SerializeToUtf8Bytes(tri, metaInferCtx));
-        Assert.True(inferCtx.TrySerialize(typeof(SgClosedShape), tri, out byte[]? triFast));
-        Assert.Equal(triRefl, triFast);
-        Assert.Equal(triRefl, SerializeWithCoreWriter(inferCtx, tri));
-        Assert.Equal(triRefl, await SerializeWithPipeAsync(inferCtx, tri));
-        Assert.True(inferCtx.TryDeserialize(typeof(SgClosedShape), triRefl, out object? triObj));
-        var triBack = Assert.IsType<SgClosedTriangle>(triObj);
-        Assert.Equal("emerald", triBack.Color);
-        Assert.Equal(8, triBack.BaseLen);
-        Assert.Equal(8, Assert.IsType<SgClosedTriangle>(DeserializeWithCoreReader<SgClosedShape>(inferCtx, triRefl)).BaseLen);
+        S.SerializeToUtf8Bytes(tri, metaInferCtx).ShouldBe(triRefl);
+        inferCtx.TrySerialize(typeof(SgClosedShape), tri, out byte[]? triFast).ShouldBeTrue();
+        triFast.ShouldBe(triRefl);
+        SerializeWithCoreWriter(inferCtx, tri).ShouldBe(triRefl);
+        (await SerializeWithPipeAsync(inferCtx, tri)).ShouldBe(triRefl);
+        inferCtx.TryDeserialize(typeof(SgClosedShape), triRefl, out object? triObj).ShouldBeTrue();
+        var triBack = triObj.ShouldBeOfType<SgClosedTriangle>();
+        triBack.Color.ShouldBe("emerald");
+        triBack.BaseLen.ShouldBe(8);
+        ((DeserializeWithCoreReader<SgClosedShape>(inferCtx, triRefl)).ShouldBeOfType<SgClosedTriangle>().BaseLen).ShouldBe(8);
 
         // 2. Global closed hierarchy (no per-type attribute) dispatches on InferClosedTypePolymorphism = true context
         SgGlobalClosedEvent ev = new SgGlobalClosedPing { Source = "edge", Seq = 99 };
         var reflGlobalOpts = new XmlSerializerOptions { InferClosedTypePolymorphism = true };
         byte[] evRefl = S.SerializeToUtf8Bytes(ev, reflGlobalOpts);
-        Assert.True(inferCtx.TrySerialize(typeof(SgGlobalClosedEvent), ev, out byte[]? evFast));
-        Assert.Equal(evRefl, evFast);
-        Assert.True(inferCtx.TryDeserialize(typeof(SgGlobalClosedEvent), evRefl, out object? evObj));
-        Assert.Equal(99, Assert.IsType<SgGlobalClosedPing>(evObj).Seq);
+        inferCtx.TrySerialize(typeof(SgGlobalClosedEvent), ev, out byte[]? evFast).ShouldBeTrue();
+        evFast.ShouldBe(evRefl);
+        inferCtx.TryDeserialize(typeof(SgGlobalClosedEvent), evRefl, out object? evObj).ShouldBeTrue();
+        (evObj.ShouldBeOfType<SgGlobalClosedPing>().Seq).ShouldBe(99);
 
         // Explicit [XmlDerivedType] on closed hierarchy replaces inference even on InferClosedTypePolymorphism = false context:
         // SgExplicitClosedA engages fast path while inferred sibling SgExplicitClosedExcludedB is rejected even with runtime option!
         SgExplicitClosedBase expA = new SgExplicitClosedA { Name = "a", Code = 7 };
         byte[] expARefl = S.SerializeToUtf8Bytes(expA);
-        Assert.True(noInferCtx.TrySerialize(typeof(SgExplicitClosedBase), expA, out byte[]? expAFast));
-        Assert.Equal(expARefl, expAFast);
-        Assert.True(noInferCtx.TryDeserialize(typeof(SgExplicitClosedBase), expARefl, out object? expAObj));
-        Assert.Equal(7, Assert.IsType<SgExplicitClosedA>(expAObj).Code);
+        noInferCtx.TrySerialize(typeof(SgExplicitClosedBase), expA, out byte[]? expAFast).ShouldBeTrue();
+        expAFast.ShouldBe(expARefl);
+        noInferCtx.TryDeserialize(typeof(SgExplicitClosedBase), expARefl, out object? expAObj).ShouldBeTrue();
+        (expAObj.ShouldBeOfType<SgExplicitClosedA>().Code).ShouldBe(7);
 
         SgExplicitClosedBase expB = new SgExplicitClosedExcludedB { Name = "b", Extra = 8 };
-        Assert.False(noInferCtx.TrySerialize(typeof(SgExplicitClosedBase), expB, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(expB, noInferCtx));
+        noInferCtx.TrySerialize(typeof(SgExplicitClosedBase), expB, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(expB, noInferCtx));
         var runtimeOnlyCtx = new SgClosedNoInferContext(new XmlSerializerOptions { InferClosedTypePolymorphism = true });
-        Assert.False(runtimeOnlyCtx.TrySerialize(typeof(SgExplicitClosedBase), expB, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(expB, runtimeOnlyCtx));
+        runtimeOnlyCtx.TrySerialize(typeof(SgExplicitClosedBase), expB, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(expB, runtimeOnlyCtx));
     }
 #endif
 
-    [Theory]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Disable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Disable)]
     public void RoslynCompilationMatrix_ZeroWarnings_NoImplicitUsings(LanguageVersion langVersion, NullableContextOptions nullableMode)
     {
         string q = nullableMode == NullableContextOptions.Enable ? "?" : "";
@@ -1006,19 +1006,19 @@ public sealed class SourceGenPolymorphicTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
 
         string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(static t => t.ToString()));
-        Assert.Contains("TryReadXsiTypeDiscriminator", generated, StringComparison.Ordinal);
-        Assert.Contains("__xmlDcReadPoly_", generated, StringComparison.Ordinal);
+        generated.ShouldContain("TryReadXsiTypeDiscriminator",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__xmlDcReadPoly_",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void DownlevelCoreXml_WithoutPromotedPolymorphicHelpers_DegradesCleanlyWithoutWarnings()
     {
         // Includes XmlExpandedName, TypeDiscriminatorAttribute, IgnoreReferenceCycles, and wrong-signature overloads
@@ -1158,7 +1158,7 @@ public sealed class SourceGenPolymorphicTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var corePe = new MemoryStream();
         var coreEmit = coreComp.Emit(corePe);
-        Assert.True(coreEmit.Success, string.Join("\n", coreEmit.Diagnostics));
+        coreEmit.Success.ShouldBeTrue(string.Join("\n", coreEmit.Diagnostics));
         MetadataReference downlevelCoreRef = MetadataReference.CreateFromImage(corePe.ToArray());
 
         const string consumerSource = """
@@ -1188,18 +1188,18 @@ public sealed class SourceGenPolymorphicTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
 
         string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(static t => t.ToString()));
-        Assert.Contains("GetTypeInfo", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("TryReadXsiTypeDiscriminator", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("__WritePoly_", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("IsValidNCName", generated, StringComparison.Ordinal);
+        generated.ShouldContain("GetTypeInfo",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("TryReadXsiTypeDiscriminator",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("__WritePoly_",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("IsValidNCName",Shouldly.Case.Sensitive);
     }
 }
 

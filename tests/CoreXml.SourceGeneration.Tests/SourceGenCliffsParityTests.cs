@@ -9,8 +9,10 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -558,7 +560,7 @@ public sealed class SourceGenCliffsParityTests
         using (var w = ctx.Options.CreateCandidateWriter(sw))
         {
             bool handled = ctx.TrySerialize(typeof(T), value, w);
-            Assert.Equal(expectFast, handled);
+            handled.ShouldBe(expectFast);
             if (!handled)
                 S.Serialize(w, value, ctx);
         }
@@ -569,7 +571,7 @@ public sealed class SourceGenCliffsParityTests
     {
         var pipe = new Pipe();
         bool handled = ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? task);
-        Assert.Equal(expectFast, handled);
+        handled.ShouldBe(expectFast);
         if (handled)
             await task!;
         else
@@ -588,7 +590,7 @@ public sealed class SourceGenCliffsParityTests
         using var r = ctx.Options.CreateReader(sr);
         r.MoveToContent();
         bool handled = ctx.TryDeserialize(typeof(T), r, out object? obj);
-        Assert.Equal(expectFast, handled);
+        handled.ShouldBe(expectFast);
         if (handled)
             return (T)obj!;
         return S.Deserialize<T>(utf8, ctx)!;
@@ -602,24 +604,24 @@ public sealed class SourceGenCliffsParityTests
 
         string reflXml = S.Serialize(value, reflOpts);
         string metaXml = S.Serialize(value, metaCtx);
-        Assert.Equal(reflXml, metaXml);
+        metaXml.ShouldBe(reflXml);
 
-        Assert.True(defaultCtx.TrySerializeToString(typeof(T), value, out string? fastStr));
-        Assert.Equal(reflXml, fastStr);
+        defaultCtx.TrySerializeToString(typeof(T), value, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(reflXml);
 
-        Assert.True(defaultCtx.TrySerialize(typeof(T), value, out byte[]? fastBytes));
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes!));
+        defaultCtx.TrySerialize(typeof(T), value, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(reflXml);
 
         if (!baseOpts.WriteIndented)
         {
             string coreXml = SerializeCoreWriter(value, defaultCtx, expectFast: expectCoreWriter);
-            Assert.Equal(reflXml, coreXml);
+            coreXml.ShouldBe(reflXml);
         }
 
         if (expectPipe)
         {
             string pipeXml = await SerializePipeWriterAsync(value, defaultCtx, expectFast: true);
-            Assert.Equal(reflXml, pipeXml);
+            pipeXml.ShouldBe(reflXml);
         }
 
         return reflXml;
@@ -639,7 +641,7 @@ public sealed class SourceGenCliffsParityTests
         T meta = S.Deserialize<T>(utf8, metaCtx)!;
 
         bool fastHandled = defaultCtx.TryDeserialize(typeof(T), utf8, out object? fastObj);
-        Assert.Equal(expectFastRead, fastHandled);
+        fastHandled.ShouldBe(expectFastRead);
         T fast = fastHandled ? (T)fastObj! : S.Deserialize<T>(utf8, defaultCtx)!;
 
         T core = DeserializeCoreReader<T>(utf8, defaultCtx, expectFast: expectCoreReader);
@@ -650,7 +652,7 @@ public sealed class SourceGenCliffsParityTests
     // 1. Leaf [XmlConverter] Delegation
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task LeafConverter_BigOrder_AllRoutesEngageAndMatchParity()
     {
         var order = new SgBigOrderWithLeafConverters
@@ -670,75 +672,75 @@ public sealed class SourceGenCliffsParityTests
         };
 
         string xml = await AssertAllWriteRoutesMatchAsync(order, new XmlSerializerOptions());
-        Assert.Contains("<Total ccy=\"EUR\">99.50</Total>", xml, StringComparison.Ordinal);
-        Assert.Contains("<Tag>T:VIP</Tag>", xml, StringComparison.Ordinal);
-        Assert.Contains("<Box>boxed</Box>", xml, StringComparison.Ordinal);
-        Assert.Contains("<Wrapped>77</Wrapped>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<Total ccy=\"EUR\">99.50</Total>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Tag>T:VIP</Tag>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Box>boxed</Box>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Wrapped>77</Wrapped>",Shouldly.Case.Sensitive);
 
         // Also test indented FastWrite parity
         string indentedXml = await AssertAllWriteRoutesMatchAsync(order, new XmlSerializerOptions { WriteIndented = true }, expectCoreWriter: false, expectPipe: true);
-        Assert.Contains("\n  <Total ccy=\"EUR\">99.50</Total>", indentedXml, StringComparison.Ordinal);
+        indentedXml.ShouldContain("\n  <Total ccy=\"EUR\">99.50</Total>",Shouldly.Case.Sensitive);
 
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
         var (refl, meta, fast, core) = ReadAllRoutes<SgBigOrderWithLeafConverters>(utf8, new XmlSerializerOptions());
         foreach (var got in new[] { refl, meta, fast, core })
         {
-            Assert.Equal("ORD-1358", got.Id);
-            Assert.Equal("beta & <gamma>", got.P02);
-            Assert.Equal(SgCliffColor.Blue, got.P11);
-            Assert.Equal("CH-1", got.P18?.Code);
-            Assert.Equal(["a", "b", "c"], got.P19);
-            Assert.Equal(new SgMoney(99.50m, "EUR"), got.Total);
-            Assert.Null(got.OptionalTotal);
-            Assert.Equal(new SgTypeTag("VIP"), got.Tag);
-            Assert.Equal(new SgBox<string>("boxed"), got.Box);
-            Assert.Equal(new SgWrapped<int>(77), got.Wrapped);
+            got.Id.ShouldBe("ORD-1358");
+            got.P02.ShouldBe("beta & <gamma>");
+            got.P11.ShouldBe(SgCliffColor.Blue);
+            (got.P18?.Code).ShouldBe("CH-1");
+            got.P19.ShouldBe(["a", "b", "c"]);
+            got.Total.ShouldBe(new SgMoney(99.50m, "EUR"));
+            got.OptionalTotal.ShouldBeNull();
+            got.Tag.ShouldBe(new SgTypeTag("VIP"));
+            got.Box.ShouldBe(new SgBox<string>("boxed"));
+            got.Wrapped.ShouldBe(new SgWrapped<int>(77));
         }
 
         // Async stream DeserializeAsync must preserve NotSupportedException contract for custom converters
         var asyncCtx = new SourceGenCliffsDefaultContext(new XmlSerializerOptions());
-        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
         {
             using var ms = new MemoryStream(utf8);
             _ = await S.DeserializeAsync<SgBigOrderWithLeafConverters>(ms, asyncCtx);
         });
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_SingleExecutionPurity_OnFallback_AndSharedConverterInstance()
     {
         var ctx = new SourceGenCliffsDefaultContext(new XmlSerializerOptions());
         var propInfo = ctx.GetTypeInfo(typeof(SgPurityHostModel))!.Properties.Single(p => string.Equals(p.Name, "Leaf", StringComparison.Ordinal));
-        var conv = Assert.IsType<SgCountingLeafConverter>(propInfo.Converter);
+        var conv = propInfo.Converter.ShouldBeOfType<SgCountingLeafConverter>();
 
         // 1. Valid XML where a later sibling has an attribute (triggers FastRead decline AFTER capturing <Leaf>)
         byte[] fallbackValidXml = "<SgPurityHostModel><Leaf>hello</Leaf><After unknown='1'>42</After></SgPurityHostModel>"u8.ToArray();
         int before = Volatile.Read(ref conv.ReadCalls);
-        Assert.False(ctx.TryDeserialize(typeof(SgPurityHostModel), fallbackValidXml, out _));
-        Assert.Equal(before, Volatile.Read(ref conv.ReadCalls)); // ZERO converter calls on FastRead decline!
+        ctx.TryDeserialize(typeof(SgPurityHostModel), fallbackValidXml, out _).ShouldBeFalse();
+        Volatile.Read(ref conv.ReadCalls).ShouldBe(before); // ZERO converter calls on FastRead decline!
 
         var parsed = S.Deserialize<SgPurityHostModel>(fallbackValidXml, ctx)!;
-        Assert.Equal("C:hello", parsed.Leaf);
-        Assert.Equal(42, parsed.After);
-        Assert.Equal(before + 1, Volatile.Read(ref conv.ReadCalls)); // Executed EXACTLY ONCE in fallback!
+        parsed.Leaf.ShouldBe("C:hello");
+        parsed.After.ShouldBe(42);
+        Volatile.Read(ref conv.ReadCalls).ShouldBe(before + 1); // Executed EXACTLY ONCE in fallback!
 
         // 2. Trailing garbage after root triggers AtDocumentEnd failure BEFORE Materialize -> ZERO converter calls!
         byte[] trailingBadXml = "<SgPurityHostModel><Leaf>hello</Leaf><After>5</After></SgPurityHostModel><Extra/>"u8.ToArray();
         before = Volatile.Read(ref conv.ReadCalls);
-        Assert.False(ctx.TryDeserialize(typeof(SgPurityHostModel), trailingBadXml, out _));
-        Assert.Equal(before, Volatile.Read(ref conv.ReadCalls));
+        ctx.TryDeserialize(typeof(SgPurityHostModel), trailingBadXml, out _).ShouldBeFalse();
+        Volatile.Read(ref conv.ReadCalls).ShouldBe(before);
 
         // 3. Normal fast-path read uses the exact same cached converter instance (count increments by exactly 1)
         byte[] fastXml = "<SgPurityHostModel><Leaf>fast</Leaf><After>9</After></SgPurityHostModel>"u8.ToArray();
         before = Volatile.Read(ref conv.ReadCalls);
-        Assert.True(ctx.TryDeserialize(typeof(SgPurityHostModel), fastXml, out object? fastObj));
-        var fastModel = Assert.IsType<SgPurityHostModel>(fastObj);
-        Assert.Equal("C:fast", fastModel.Leaf);
-        Assert.Equal(9, fastModel.After);
-        Assert.Equal(before + 1, Volatile.Read(ref conv.ReadCalls));
+        ctx.TryDeserialize(typeof(SgPurityHostModel), fastXml, out object? fastObj).ShouldBeTrue();
+        var fastModel = fastObj.ShouldBeOfType<SgPurityHostModel>();
+        fastModel.Leaf.ShouldBe("C:fast");
+        fastModel.After.ShouldBe(9);
+        Volatile.Read(ref conv.ReadCalls).ShouldBe(before + 1);
     }
 
-    [Fact]
+    [Test]
     public async Task LeafConverter_Namespaces_IgnoreConditions_AndParameterizedRecord()
     {
         // Namespaces & inherited prefix preservation on read + write
@@ -749,8 +751,8 @@ public sealed class SourceGenCliffsParityTests
         var (r1, m1, f1, c1) = ReadAllRoutes<SgNamespacedLeafModel>(inheritedNsXml, new XmlSerializerOptions());
         foreach (var got in new[] { r1, m1, f1, c1 })
         {
-            Assert.Equal("hi", got.Title);
-            Assert.Equal("urn:leaf|urn:leaf|body", got.Payload);
+            got.Title.ShouldBe("hi");
+            got.Payload.ShouldBe("urn:leaf|urn:leaf|body");
         }
 
         // Ignore conditions on leaf converters (WhenWritingDefault, WhenWritingNull, WhenWriting, WhenReading, Never, Required)
@@ -764,11 +766,11 @@ public sealed class SourceGenCliffsParityTests
             RequiredMoney = new SgMoney(5m, "GBP"),
         };
         string ignXml = await AssertAllWriteRoutesMatchAsync(ign, new XmlSerializerOptions { IgnoreNullValues = true }, expectPipe: false);
-        Assert.DoesNotContain("DefaultSkipped", ignXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("NullSkipped", ignXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("NeverWritten", ignXml, StringComparison.Ordinal);
-        Assert.Contains("AlwaysNil", ignXml, StringComparison.Ordinal);
-        Assert.Contains("RequiredMoney", ignXml, StringComparison.Ordinal);
+        ignXml.ShouldNotContain("DefaultSkipped",Shouldly.Case.Sensitive);
+        ignXml.ShouldNotContain("NullSkipped",Shouldly.Case.Sensitive);
+        ignXml.ShouldNotContain("NeverWritten",Shouldly.Case.Sensitive);
+        ignXml.ShouldContain("AlwaysNil",Shouldly.Case.Sensitive);
+        ignXml.ShouldContain("RequiredMoney",Shouldly.Case.Sensitive);
 
         // Parameterized record with scalar leaf converter + ApplyDefaultValuesOnRead
         byte[] recXml = "<SgConvertedRecord><Label>gold</Label></SgConvertedRecord>"u8.ToArray();
@@ -776,8 +778,8 @@ public sealed class SourceGenCliffsParityTests
         var (rr, mr, fr, cr) = ReadAllRoutes<SgConvertedRecord>(recXml, recOpts, expectFastRead: true, expectCoreReader: true);
         foreach (var got in new[] { rr, mr, fr, cr })
         {
-            Assert.Equal("C:gold", got.Label);
-            Assert.Equal("std", got.Tier);
+            got.Label.ShouldBe("C:gold");
+            got.Tier.ShouldBe("std");
         }
     }
 
@@ -785,7 +787,7 @@ public sealed class SourceGenCliffsParityTests
     // 2. PropertyNameCaseInsensitive = true
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task PropertyNameCaseInsensitive_AsciiUnicode_StrictNamespaces_AndCollisionDecline()
     {
         var ciOpts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -805,49 +807,49 @@ public sealed class SourceGenCliffsParityTests
         var (refl, meta, fast, core) = ReadAllRoutes<SgCaseInsensitiveModel>(mixedXml, ciOpts);
         foreach (var got in new[] { refl, meta, fast, core })
         {
-            Assert.Equal(7, got.Id);
-            Assert.Equal("green", got.ApfelAttr);
-            Assert.Equal("Widget", got.Name);
-            Assert.Equal("Gala", got.Apfel);
-            Assert.Equal("ok", got.Scoped);
-            Assert.Equal(["x", "y"], got.Tags);
-            Assert.Equal([1, 2], got.Numbers);
+            got.Id.ShouldBe(7);
+            got.ApfelAttr.ShouldBe("green");
+            got.Name.ShouldBe("Widget");
+            got.Apfel.ShouldBe("Gala");
+            got.Scoped.ShouldBe("ok");
+            got.Tags.ShouldBe(["x", "y"]);
+            got.Numbers.ShouldBe([1, 2]);
         }
 
         // Namespaces remain strictly case-sensitive: urn:STRICT does not match urn:strict
         byte[] wrongNsXml = Encoding.UTF8.GetBytes("<SgCaseInsensitiveModel><Scoped xmlns=\"urn:STRICT\">bad</Scoped></SgCaseInsensitiveModel>");
         var (rNs, mNs, fNs, cNs) = ReadAllRoutes<SgCaseInsensitiveModel>(wrongNsXml, ciOpts);
         foreach (var got in new[] { rNs, mNs, fNs, cNs })
-            Assert.Null(got.Scoped);
+            got.Scoped.ShouldBeNull();
 
         // xml:lang declines FastRead cleanly, handled by CoreReader & full Deserialize
         byte[] langXml = Encoding.UTF8.GetBytes("<SgXmlLangModel xml:lang=\"fr\"><bOdY>bonjour</bOdY></SgXmlLangModel>");
         var (rLang, mLang, fLang, cLang) = ReadAllRoutes<SgXmlLangModel>(langXml, ciOpts, expectFastRead: false, expectCoreReader: true);
         foreach (var got in new[] { rLang, mLang, fLang, cLang })
         {
-            Assert.Equal("fr", got.Lang);
-            Assert.Equal("bonjour", got.Body);
+            got.Lang.ShouldBe("fr");
+            got.Body.ShouldBe("bonjour");
         }
 
         // Colliding sibling names decline BOTH FastRead & CoreReader cleanly when PropertyNameCaseInsensitive = true
         byte[] collidingXml = "<SgCollidingCaseModel><Name>A</Name><name>b</name></SgCollidingCaseModel>"u8.ToArray();
-        Assert.False(ciCtx.TryDeserialize(typeof(SgCollidingCaseModel), collidingXml, out _));
+        ciCtx.TryDeserialize(typeof(SgCollidingCaseModel), collidingXml, out _).ShouldBeFalse();
         using (var sr = new StringReader(Encoding.UTF8.GetString(collidingXml)))
         using (var r = ciCtx.Options.CreateReader(sr))
         {
             r.MoveToContent();
-            Assert.False(ciCtx.TryDeserialize(typeof(SgCollidingCaseModel), r, out _));
+            ciCtx.TryDeserialize(typeof(SgCollidingCaseModel), r, out _).ShouldBeFalse();
         }
         // Reflection & SourceGen both reject colliding case-insensitive names identically
-        Assert.Throws<InvalidOperationException>(() => S.Deserialize<SgCollidingCaseModel>(collidingXml, ciOpts));
-        Assert.Throws<InvalidOperationException>(() => S.Deserialize<SgCollidingCaseModel>(collidingXml, ciCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize<SgCollidingCaseModel>(collidingXml, ciOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize<SgCollidingCaseModel>(collidingXml, ciCtx));
 
         // Colliding model STILL uses FastRead & CoreReader when PropertyNameCaseInsensitive = false
         var (rCs, mCs, fCs, cCs) = ReadAllRoutes<SgCollidingCaseModel>(collidingXml, new XmlSerializerOptions());
         foreach (var got in new[] { rCs, mCs, fCs, cCs })
         {
-            Assert.Equal("A", got.Upper);
-            Assert.Equal("b", got.Lower);
+            got.Upper.ShouldBe("A");
+            got.Lower.ShouldBe("b");
         }
     }
 
@@ -855,7 +857,7 @@ public sealed class SourceGenCliffsParityTests
     // 3. UseCollectionPropertyNameAsItemName = true
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task UseCollectionPropertyNameAsItemName_AllWriteAndReadRoutes_IncludingPipeBatches()
     {
         var model = new SgCollectionItemNameModel
@@ -868,37 +870,37 @@ public sealed class SourceGenCliffsParityTests
 
         var optsOn = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
         string xmlOn = await AssertAllWriteRoutesMatchAsync(model, optsOn);
-        Assert.Contains("<Tags><Tags>t0</Tags>", xmlOn, StringComparison.Ordinal);
-        Assert.Contains("<Entries xmlns=\"urn:col\"><Entries><Code xmlns=\"\">E1</Code>", xmlOn, StringComparison.Ordinal);
-        Assert.Contains("<Explicit><Custom xmlns=\"urn:custom\">10</Custom>", xmlOn, StringComparison.Ordinal);
-        Assert.Contains("<Flat>f1</Flat><Flat>f2</Flat>", xmlOn, StringComparison.Ordinal);
+        xmlOn.ShouldContain("<Tags><Tags>t0</Tags>",Shouldly.Case.Sensitive);
+        xmlOn.ShouldContain("<Entries xmlns=\"urn:col\"><Entries><Code xmlns=\"\">E1</Code>",Shouldly.Case.Sensitive);
+        xmlOn.ShouldContain("<Explicit><Custom xmlns=\"urn:custom\">10</Custom>",Shouldly.Case.Sensitive);
+        xmlOn.ShouldContain("<Flat>f1</Flat><Flat>f2</Flat>",Shouldly.Case.Sensitive);
 
         var (rOn, mOn, fOn, cOn) = ReadAllRoutes<SgCollectionItemNameModel>(Encoding.UTF8.GetBytes(xmlOn), optsOn);
         foreach (var got in new[] { rOn, mOn, fOn, cOn })
         {
-            Assert.Equal(40, got.Tags!.Count);
-            Assert.Equal("t39", got.Tags[39]);
-            Assert.Equal(2, got.Entries!.Count);
-            Assert.Equal("E2", got.Entries[1].Code);
-            Assert.Equal([10, 20], got.Explicit);
-            Assert.Equal(["f1", "f2"], got.Flat);
+            got.Tags!.Count.ShouldBe(40);
+            got.Tags[39].ShouldBe("t39");
+            got.Entries!.Count.ShouldBe(2);
+            got.Entries[1].Code.ShouldBe("E2");
+            got.Explicit.ShouldBe([10, 20]);
+            got.Flat.ShouldBe(["f1", "f2"]);
         }
 
         // Verify UseCollectionPropertyNameAsItemName = false stays standard <Item>
         var optsOff = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = false };
         string xmlOff = await AssertAllWriteRoutesMatchAsync(model, optsOff);
-        Assert.Contains("<Tags><Item>t0</Item>", xmlOff, StringComparison.Ordinal);
-        Assert.Contains("<Entries xmlns=\"urn:col\"><Item xmlns=\"\"><Code>E1</Code>", xmlOff, StringComparison.Ordinal);
+        xmlOff.ShouldContain("<Tags><Item>t0</Item>",Shouldly.Case.Sensitive);
+        xmlOff.ShouldContain("<Entries xmlns=\"urn:col\"><Item xmlns=\"\"><Code>E1</Code>",Shouldly.Case.Sensitive);
         var (rOff, mOff, fOff, cOff) = ReadAllRoutes<SgCollectionItemNameModel>(Encoding.UTF8.GetBytes(xmlOff), optsOff);
         foreach (var got in new[] { rOff, mOff, fOff, cOff })
-            Assert.Equal(40, got.Tags!.Count);
+            got.Tags!.Count.ShouldBe(40);
     }
 
     // =========================================================================
     // 4. RespectNullableAnnotations = true
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task RespectNullableAnnotations_WriteAndReadParity_AcrossAllRoutes()
     {
         var opts = new XmlSerializerOptions { RespectNullableAnnotations = true };
@@ -921,8 +923,8 @@ public sealed class SourceGenCliffsParityTests
             NullableLeaf = null,
         };
         string validXml = await AssertAllWriteRoutesMatchAsync(valid, opts);
-        Assert.DoesNotContain("IgnoredWhenNull", validXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("OptAttr", validXml, StringComparison.Ordinal);
+        validXml.ShouldNotContain("IgnoredWhenNull",Shouldly.Case.Sensitive);
+        validXml.ShouldNotContain("OptAttr",Shouldly.Case.Sensitive);
 
         // Write null rejection cases (must throw on Reflection, Metadata, FastWrite, CoreWriter, AND PipeWriter!)
         async Task AssertAllWriteRoutesThrowAsync<T>(T bad, XmlSerializerOptions o)
@@ -930,11 +932,11 @@ public sealed class SourceGenCliffsParityTests
             var rOpts = new XmlSerializerOptions(o);
             var dCtx = new SourceGenCliffsDefaultContext(new XmlSerializerOptions(o));
             var mCtx = new SourceGenCliffsMetadataContext(new XmlSerializerOptions(o));
-            Assert.Throws<XmlProcessingException>(() => S.Serialize(bad, rOpts));
-            Assert.Throws<XmlProcessingException>(() => S.Serialize(bad, mCtx));
-            Assert.Throws<XmlProcessingException>(() => dCtx.TrySerializeToString(typeof(T), bad, out _));
-            Assert.Throws<XmlProcessingException>(() => SerializeCoreWriter(bad, dCtx, expectFast: true));
-            await Assert.ThrowsAsync<XmlProcessingException>(() => SerializePipeWriterAsync(bad, dCtx, expectFast: true));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(bad, rOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(bad, mCtx));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => dCtx.TrySerializeToString(typeof(T), bad, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeCoreWriter(bad, dCtx, expectFast: true));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => SerializePipeWriterAsync(bad, dCtx, expectFast: true));
         }
 
         SgNullableModel CloneValid() => new()
@@ -961,57 +963,57 @@ public sealed class SourceGenCliffsParityTests
 
         // [XmlText] non-nullable and [DisallowNull] int? [XmlText] reject null on write
         var badText = new SgNullableTextModel { Body = null! };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(badText, opts));
-        Assert.Throws<XmlProcessingException>(() => defaultCtx.TrySerializeToString(typeof(SgNullableTextModel), badText, out _));
-        Assert.Throws<XmlProcessingException>(() => SerializeCoreWriter(badText, defaultCtx, expectFast: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(badText, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => defaultCtx.TrySerializeToString(typeof(SgNullableTextModel), badText, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeCoreWriter(badText, defaultCtx, expectFast: true));
 
         var badValText = new SgDisallowNullValueTextModel { Count = null };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(badValText, opts));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(badValText, metaCtx));
-        Assert.Throws<XmlProcessingException>(() => defaultCtx.TrySerializeToString(typeof(SgDisallowNullValueTextModel), badValText, out _));
-        Assert.Throws<XmlProcessingException>(() => SerializeCoreWriter(badValText, defaultCtx, expectFast: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(badValText, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(badValText, metaCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => defaultCtx.TrySerializeToString(typeof(SgDisallowNullValueTextModel), badValText, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeCoreWriter(badValText, defaultCtx, expectFast: true));
 
         // Read: missing non-nullable element & nullable xsi:nil ALLOWED on fast path
         byte[] okReadXml = "<SgNullableModel ReqAttr=\"r\"><NullableText xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></SgNullableModel>"u8.ToArray();
         var (rOk, mOk, fOk, cOk) = ReadAllRoutes<SgNullableModel>(okReadXml, opts);
         foreach (var got in new[] { rOk, mOk, fOk, cOk })
         {
-            Assert.Equal("r", got.ReqAttr);
-            Assert.Null(got.NullableText);
+            got.ReqAttr.ShouldBe("r");
+            got.NullableText.ShouldBeNull();
         }
 
         // Read: xsi:nil on non-nullable string or [DisallowNull] int? throws on ALL routes
         byte[] nilNonNullXml = "<SgNullableModel ReqAttr=\"r\"><NonNullText xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></SgNullableModel>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilNonNullXml, opts));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilNonNullXml, metaCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilNonNullXml, defaultCtx));
-        Assert.Throws<XmlProcessingException>(() => DeserializeCoreReader<SgNullableModel>(nilNonNullXml, defaultCtx, expectFast: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilNonNullXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilNonNullXml, metaCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilNonNullXml, defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeCoreReader<SgNullableModel>(nilNonNullXml, defaultCtx, expectFast: true));
 
         byte[] nilDisallowXml = "<SgNullableModel ReqAttr=\"r\"><DisallowNullCount xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></SgNullableModel>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilDisallowXml, opts));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilDisallowXml, defaultCtx));
-        Assert.Throws<XmlProcessingException>(() => DeserializeCoreReader<SgNullableModel>(nilDisallowXml, defaultCtx, expectFast: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilDisallowXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNullableModel>(nilDisallowXml, defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeCoreReader<SgNullableModel>(nilDisallowXml, defaultCtx, expectFast: true));
 
         // Read: empty [XmlText] on [DisallowNull] int? throws on ALL routes
         byte[] emptyValTextXml = "<SgDisallowNullValueTextModel></SgDisallowNullValueTextModel>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDisallowNullValueTextModel>(emptyValTextXml, opts));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDisallowNullValueTextModel>(emptyValTextXml, defaultCtx));
-        Assert.Throws<XmlProcessingException>(() => DeserializeCoreReader<SgDisallowNullValueTextModel>(emptyValTextXml, defaultCtx, expectFast: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDisallowNullValueTextModel>(emptyValTextXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDisallowNullValueTextModel>(emptyValTextXml, defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeCoreReader<SgDisallowNullValueTextModel>(emptyValTextXml, defaultCtx, expectFast: true));
 
         // Read: leaf converter returning null for non-nullable property throws on FastRead with EXACTLY ONE converter call!
         var leafProp = defaultCtx.GetTypeInfo(typeof(SgNullableModel))!.Properties.Single(p => string.Equals(p.Name, "NonNullLeaf", StringComparison.Ordinal));
-        var nullConv = Assert.IsType<SgNullReturningConverter>(leafProp.Converter);
+        var nullConv = leafProp.Converter.ShouldBeOfType<SgNullReturningConverter>();
         byte[] leafNullXml = "<SgNullableModel ReqAttr=\"r\"><NonNullLeaf>x</NonNullLeaf></SgNullableModel>"u8.ToArray();
         int beforeCalls = Volatile.Read(ref nullConv.ReadCalls);
-        Assert.Throws<XmlProcessingException>(() => defaultCtx.TryDeserialize(typeof(SgNullableModel), leafNullXml, out _));
-        Assert.Equal(beforeCalls + 1, Volatile.Read(ref nullConv.ReadCalls));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => defaultCtx.TryDeserialize(typeof(SgNullableModel), leafNullXml, out _));
+        Volatile.Read(ref nullConv.ReadCalls).ShouldBe(beforeCalls + 1);
     }
 
     // =========================================================================
     // 5. ApplyDefaultValuesOnRead & [DefaultValue(...)]
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task DefaultValue_And_ApplyDefaultValuesOnRead_AllWriteAndReadRoutes()
     {
         // 1. Read with ApplyDefaultValuesOnRead = true (unseen members get [DefaultValue]; WhenReading skipped; Required still throws)
@@ -1020,43 +1022,43 @@ public sealed class SourceGenCliffsParityTests
         var (rOn, mOn, fOn, cOn) = ReadAllRoutes<SgDefaultValuesModel>(minimalXml, readOnOpts);
         foreach (var got in new[] { rOn, mOn, fOn, cOn })
         {
-            Assert.Equal("en", got.Lang);
-            Assert.Equal(42, got.Count);
-            Assert.Equal("guest", got.Role);
-            Assert.True(got.Enabled);
-            Assert.Equal(SgCliffColor.Green, got.Color);
-            Assert.Equal(0, got.IgnoredOnRead); // WhenReading is NOT defaulted!
-            Assert.Equal(5, got.RequiredWithDefault);
-            Assert.Equal("custom", got.CustomWhenDefault);
-            Assert.Equal(42, got.NullableWithNonNullDefault);
+            got.Lang.ShouldBe("en");
+            got.Count.ShouldBe(42);
+            got.Role.ShouldBe("guest");
+            got.Enabled.ShouldBeTrue();
+            got.Color.ShouldBe(SgCliffColor.Green);
+            got.IgnoredOnRead.ShouldBe(0); // WhenReading is NOT defaulted!
+            got.RequiredWithDefault.ShouldBe(5);
+            got.CustomWhenDefault.ShouldBe("custom");
+            got.NullableWithNonNullDefault.ShouldBe(42);
         }
 
         // RequiredWithDefault missing still throws even when ApplyDefaultValuesOnRead = true
         byte[] missingReqXml = "<SgDefaultValuesModel />"u8.ToArray();
         var defaultCtxOn = new SourceGenCliffsDefaultContext(new XmlSerializerOptions { ApplyDefaultValuesOnRead = true });
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDefaultValuesModel>(missingReqXml, readOnOpts));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDefaultValuesModel>(missingReqXml, defaultCtxOn));
-        Assert.Throws<XmlProcessingException>(() => DeserializeCoreReader<SgDefaultValuesModel>(missingReqXml, defaultCtxOn, expectFast: true));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDefaultValuesModel>(missingReqXml, readOnOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDefaultValuesModel>(missingReqXml, defaultCtxOn));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeCoreReader<SgDefaultValuesModel>(missingReqXml, defaultCtxOn, expectFast: true));
 
         // ApplyDefaultValuesOnRead = false leaves CLR defaults
         var (rOff, mOff, fOff, cOff) = ReadAllRoutes<SgDefaultValuesModel>(minimalXml, new XmlSerializerOptions { ApplyDefaultValuesOnRead = false });
         foreach (var got in new[] { rOff, mOff, fOff, cOff })
         {
-            Assert.Null(got.Lang);
-            Assert.Equal(0, got.Count);
-            Assert.Null(got.Role);
-            Assert.False(got.Enabled);
-            Assert.Equal(SgCliffColor.Red, got.Color);
+            got.Lang.ShouldBeNull();
+            got.Count.ShouldBe(0);
+            got.Role.ShouldBeNull();
+            got.Enabled.ShouldBeFalse();
+            got.Color.ShouldBe(SgCliffColor.Red);
         }
 
         // Parameterized record with [DefaultValue]
         byte[] emptyRecXml = "<SgDefaultRecord></SgDefaultRecord>"u8.ToArray();
         var (rrOn, mrOn, frOn, crOn) = ReadAllRoutes<SgDefaultRecord>(emptyRecXml, readOnOpts, expectFastRead: true, expectCoreReader: true);
         foreach (var got in new[] { rrOn, mrOn, frOn, crOn })
-            Assert.Equal((12, "rec-def"), (got.A, got.B));
+            ((got.A, got.B)).ShouldBe((12, "rec-def"));
         var (rrOff, mrOff, frOff, crOff) = ReadAllRoutes<SgDefaultRecord>(emptyRecXml, new XmlSerializerOptions { ApplyDefaultValuesOnRead = false }, expectFastRead: true, expectCoreReader: true);
         foreach (var got in new[] { rrOff, mrOff, frOff, crOff })
-            Assert.Equal((3, "ctor-def"), (got.A, got.B));
+            ((got.A, got.B)).ShouldBe((3, "ctor-def"));
 
         // 2. Write with DefaultIgnoreCondition = WhenWritingDefault:
         //    (a) Members equal to [DefaultValue] are OMITTED
@@ -1066,16 +1068,16 @@ public sealed class SourceGenCliffsParityTests
             IgnoredOnRead = 7, RequiredWithDefault = 99, CustomWhenDefault = "custom", NullableWithNonNullDefault = 42,
         };
         string xmlAtDefaults = await AssertAllWriteRoutesMatchAsync(atDefaults, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }, expectPipe: false);
-        Assert.DoesNotContain("Lang=", xmlAtDefaults, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Count>", xmlAtDefaults, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Role>", xmlAtDefaults, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Enabled>", xmlAtDefaults, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Color>", xmlAtDefaults, StringComparison.Ordinal);
-        Assert.DoesNotContain("<CustomWhenDefault>", xmlAtDefaults, StringComparison.Ordinal);
-        Assert.DoesNotContain("<NullableWithNonNullDefault>", xmlAtDefaults, StringComparison.Ordinal);
+        xmlAtDefaults.ShouldNotContain("Lang=",Shouldly.Case.Sensitive);
+        xmlAtDefaults.ShouldNotContain("<Count>",Shouldly.Case.Sensitive);
+        xmlAtDefaults.ShouldNotContain("<Role>",Shouldly.Case.Sensitive);
+        xmlAtDefaults.ShouldNotContain("<Enabled>",Shouldly.Case.Sensitive);
+        xmlAtDefaults.ShouldNotContain("<Color>",Shouldly.Case.Sensitive);
+        xmlAtDefaults.ShouldNotContain("<CustomWhenDefault>",Shouldly.Case.Sensitive);
+        xmlAtDefaults.ShouldNotContain("<NullableWithNonNullDefault>",Shouldly.Case.Sensitive);
         // RequiredWithDefault & IgnoredOnRead (WhenReading -> NeverIgnore on write) are still emitted!
-        Assert.Contains("<RequiredWithDefault>99</RequiredWithDefault>", xmlAtDefaults, StringComparison.Ordinal);
-        Assert.Contains("<IgnoredOnRead>7</IgnoredOnRead>", xmlAtDefaults, StringComparison.Ordinal);
+        xmlAtDefaults.ShouldContain("<RequiredWithDefault>99</RequiredWithDefault>",Shouldly.Case.Sensitive);
+        xmlAtDefaults.ShouldContain("<IgnoredOnRead>7</IgnoredOnRead>",Shouldly.Case.Sensitive);
 
         //    (b) CLR zero/false/null when [DefaultValue] is non-zero/non-null MUST be EMITTED!
         var clrZeros = new SgDefaultValuesModel
@@ -1084,13 +1086,13 @@ public sealed class SourceGenCliffsParityTests
             IgnoredOnRead = 0, RequiredWithDefault = 0, CustomWhenDefault = null, NullableWithNonNullDefault = null,
         };
         string xmlZeros = await AssertAllWriteRoutesMatchAsync(clrZeros, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }, expectPipe: false);
-        Assert.Contains("Lang=\"\"", xmlZeros, StringComparison.Ordinal);
-        Assert.Contains("<Count>0</Count>", xmlZeros, StringComparison.Ordinal);
-        Assert.Contains("<Role xsi:nil=\"true\"", xmlZeros, StringComparison.Ordinal);
-        Assert.Contains("<Enabled>false</Enabled>", xmlZeros, StringComparison.Ordinal);
-        Assert.Contains("<Color>Red</Color>", xmlZeros, StringComparison.Ordinal);
-        Assert.Contains("<CustomWhenDefault xsi:nil=\"true\"", xmlZeros, StringComparison.Ordinal);
-        Assert.Contains("<NullableWithNonNullDefault xsi:nil=\"true\"", xmlZeros, StringComparison.Ordinal);
+        xmlZeros.ShouldContain("Lang=\"\"",Shouldly.Case.Sensitive);
+        xmlZeros.ShouldContain("<Count>0</Count>",Shouldly.Case.Sensitive);
+        xmlZeros.ShouldContain("<Role xsi:nil=\"true\"",Shouldly.Case.Sensitive);
+        xmlZeros.ShouldContain("<Enabled>false</Enabled>",Shouldly.Case.Sensitive);
+        xmlZeros.ShouldContain("<Color>Red</Color>",Shouldly.Case.Sensitive);
+        xmlZeros.ShouldContain("<CustomWhenDefault xsi:nil=\"true\"",Shouldly.Case.Sensitive);
+        xmlZeros.ShouldContain("<NullableWithNonNullDefault xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
         //    (c) IgnoreNullValues = true (with DefaultIgnoreCondition = Never):
         //        Inherit Role == null is omitted, whereas member-level WhenWritingDefault CustomWhenDefault == null emits xsi:nil!
@@ -1098,15 +1100,15 @@ public sealed class SourceGenCliffsParityTests
         {
             IgnoreNullValues = true,
         }, expectPipe: false);
-        Assert.DoesNotContain("<Role", xmlIgnoreNull, StringComparison.Ordinal);
-        Assert.Contains("<CustomWhenDefault xsi:nil=\"true\"", xmlIgnoreNull, StringComparison.Ordinal);
+        xmlIgnoreNull.ShouldNotContain("<Role",Shouldly.Case.Sensitive);
+        xmlIgnoreNull.ShouldContain("<CustomWhenDefault xsi:nil=\"true\"",Shouldly.Case.Sensitive);
     }
 
     // =========================================================================
     // 6. Roslyn SourceGen Snapshot & Zero-Warning Compilation Verification
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void RoslynGenerator_EmitsFastPathsForCliffs_AndCompilesWithZeroWarnings()
     {
         const string source = """
@@ -1163,45 +1165,45 @@ public sealed class SourceGenCliffsParityTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
-        string generated = Assert.Single(driver.GetRunResult().Results).GeneratedSources.Single().SourceText.ToString();
+        string generated = driver.GetRunResult().Results.ShouldHaveSingleItem().GeneratedSources.Single().SourceText.ToString();
 
         // Leaf converter delegation & pending slice capture (UTF-8 fast path + CoreWriter/CoreReader bridges)
-        Assert.Contains("FastConverterBridge.TryWriteLeafWithConverter", generated, StringComparison.Ordinal);
-        Assert.Contains("FastConverterBridge.ReadLeafWithConverter", generated, StringComparison.Ordinal);
-        Assert.Contains("FastConverterBridge.WriteCoreLeafWithConverter", generated, StringComparison.Ordinal);
-        Assert.Contains("FastConverterBridge.ReadCoreLeafWithConverter", generated, StringComparison.Ordinal);
-        Assert.Contains("TryCaptureCurrentElementSlice", generated, StringComparison.Ordinal);
+        generated.ShouldContain("FastConverterBridge.TryWriteLeafWithConverter",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastConverterBridge.ReadLeafWithConverter",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastConverterBridge.WriteCoreLeafWithConverter",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastConverterBridge.ReadCoreLeafWithConverter",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryCaptureCurrentElementSlice",Shouldly.Case.Sensitive);
 
         // No dead enum helpers emitted for type-level [XmlConverter] enum
-        Assert.DoesNotContain("__FormatEnum_ConvertedEnum", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("__ParseEnum_ConvertedEnum", generated, StringComparison.Ordinal);
+        generated.ShouldNotContain("__FormatEnum_ConvertedEnum",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("__ParseEnum_ConvertedEnum",Shouldly.Case.Sensitive);
 
         // Case-insensitive fast read & no blanket option bailouts
-        Assert.Contains("ReadAttributeIgnoreCase", generated, StringComparison.Ordinal);
-        Assert.Contains("IsNameIgnoreCase", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Options.PropertyNameCaseInsensitive ||", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Options.RespectNullableAnnotations ||", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Options.UseCollectionPropertyNameAsItemName ||", generated, StringComparison.Ordinal);
+        generated.ShouldContain("ReadAttributeIgnoreCase",Shouldly.Case.Sensitive);
+        generated.ShouldContain("IsNameIgnoreCase",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Options.PropertyNameCaseInsensitive ||",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Options.RespectNullableAnnotations ||",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Options.UseCollectionPropertyNameAsItemName ||",Shouldly.Case.Sensitive);
 
         // Inline UseCollectionPropertyNameAsItemName, RespectNullableAnnotations, ApplyDefaultValuesOnRead
-        Assert.Contains("Options.UseCollectionPropertyNameAsItemName", generated, StringComparison.Ordinal);
-        Assert.Contains("Options.RespectNullableAnnotations", generated, StringComparison.Ordinal);
-        Assert.Contains("Options.ApplyDefaultValuesOnRead", generated, StringComparison.Ordinal);
+        generated.ShouldContain("Options.UseCollectionPropertyNameAsItemName",Shouldly.Case.Sensitive);
+        generated.ShouldContain("Options.RespectNullableAnnotations",Shouldly.Case.Sensitive);
+        generated.ShouldContain("Options.ApplyDefaultValuesOnRead",Shouldly.Case.Sensitive);
 
         // Compile generated output with zero warnings (verifying zero CS8607 on [DisallowNull] int? as well!)
         using var pe = new MemoryStream();
         var emit = output.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.DoesNotContain(emit.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
     }
 
     // =========================================================================
     // 7. Adversarial Review Regressions (Duplicate CI Attrs, CoreWriter/CoreReader Safety, Async Graph)
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void PropertyNameCaseInsensitive_DuplicateCaseVariantAttributes_DeclinesFastReadAndThrows()
     {
         var ctx = new SourceGenCliffsDefaultContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
@@ -1209,36 +1211,36 @@ public sealed class SourceGenCliffsParityTests
 
         // 1. Mapped attribute with duplicate case variants (id="1" ID="2")
         byte[] dupMapped = Encoding.UTF8.GetBytes("<SgCaseInsensitiveModel id=\"1\" ID=\"2\"><Name>x</Name></SgCaseInsensitiveModel>");
-        Assert.False(ctx.TryDeserialize(typeof(SgCaseInsensitiveModel), dupMapped, out _));
-        var sgEx = Assert.Throws<XmlProcessingException>(() => { _ = S.Deserialize<SgCaseInsensitiveModel>(dupMapped, ctx); });
-        var reflEx = Assert.Throws<XmlProcessingException>(() => { _ = S.Deserialize<SgCaseInsensitiveModel>(dupMapped, reflOpts); });
-        Assert.Contains("Duplicate member", sgEx.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Duplicate member", reflEx.Message, StringComparison.OrdinalIgnoreCase);
+        ctx.TryDeserialize(typeof(SgCaseInsensitiveModel), dupMapped, out _).ShouldBeFalse();
+        var sgEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = S.Deserialize<SgCaseInsensitiveModel>(dupMapped, ctx); });
+        var reflEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = S.Deserialize<SgCaseInsensitiveModel>(dupMapped, reflOpts); });
+        sgEx.Message.ShouldContain("Duplicate member",Shouldly.Case.Insensitive);
+        reflEx.Message.ShouldContain("Duplicate member",Shouldly.Case.Insensitive);
         using (var sr = new StringReader(Encoding.UTF8.GetString(dupMapped)))
         using (var r = ctx.Options.CreateCandidateReader(sr))
         {
             r.MoveToContent();
-            var coreEx = Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgCaseInsensitiveModel), r, out _); });
-            Assert.Contains("Duplicate member", coreEx.Message, StringComparison.OrdinalIgnoreCase);
+            var coreEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgCaseInsensitiveModel), r, out _); });
+            coreEx.Message.ShouldContain("Duplicate member",Shouldly.Case.Insensitive);
         }
 
         // 2. WhenReading-ignored attribute with duplicate case variants (secret="a" SECRET="b")
         byte[] dupIgnored = Encoding.UTF8.GetBytes("<SgIgnoredAttrCaseInsensitiveModel secret=\"a\" SECRET=\"b\"><Name>x</Name></SgIgnoredAttrCaseInsensitiveModel>");
-        Assert.False(ctx.TryDeserialize(typeof(SgIgnoredAttrCaseInsensitiveModel), dupIgnored, out _));
-        var sgIgnEx = Assert.Throws<XmlProcessingException>(() => { _ = S.Deserialize<SgIgnoredAttrCaseInsensitiveModel>(dupIgnored, ctx); });
-        var reflIgnEx = Assert.Throws<XmlProcessingException>(() => { _ = S.Deserialize<SgIgnoredAttrCaseInsensitiveModel>(dupIgnored, reflOpts); });
-        Assert.Contains("Duplicate member", sgIgnEx.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Duplicate member", reflIgnEx.Message, StringComparison.OrdinalIgnoreCase);
+        ctx.TryDeserialize(typeof(SgIgnoredAttrCaseInsensitiveModel), dupIgnored, out _).ShouldBeFalse();
+        var sgIgnEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = S.Deserialize<SgIgnoredAttrCaseInsensitiveModel>(dupIgnored, ctx); });
+        var reflIgnEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = S.Deserialize<SgIgnoredAttrCaseInsensitiveModel>(dupIgnored, reflOpts); });
+        sgIgnEx.Message.ShouldContain("Duplicate member",Shouldly.Case.Insensitive);
+        reflIgnEx.Message.ShouldContain("Duplicate member",Shouldly.Case.Insensitive);
         using (var sr = new StringReader(Encoding.UTF8.GetString(dupIgnored)))
         using (var r = ctx.Options.CreateCandidateReader(sr))
         {
             r.MoveToContent();
-            var coreIgnEx = Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgIgnoredAttrCaseInsensitiveModel), r, out _); });
-            Assert.Contains("Duplicate member", coreIgnEx.Message, StringComparison.OrdinalIgnoreCase);
+            var coreIgnEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgIgnoredAttrCaseInsensitiveModel), r, out _); });
+            coreIgnEx.Message.ShouldContain("Duplicate member",Shouldly.Case.Insensitive);
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreWriter_LeafConverter_UnbalancedWritesThrowInvalidOperationException()
     {
         var ctx = new SourceGenCliffsDefaultContext(new XmlSerializerOptions());
@@ -1247,7 +1249,7 @@ public sealed class SourceGenCliffsParityTests
         using (var sw = new StringWriter())
         using (var w = ctx.Options.CreateCandidateWriter(sw))
         {
-            Assert.Throws<InvalidOperationException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
                 ctx.TrySerialize(typeof(SgUnclosedElementLeafModel), new SgUnclosedElementLeafModel { Leaf = "bad" }, w));
         }
 
@@ -1255,7 +1257,7 @@ public sealed class SourceGenCliffsParityTests
         using (var sw = new StringWriter())
         using (var w = ctx.Options.CreateCandidateWriter(sw))
         {
-            Assert.Throws<InvalidOperationException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
                 ctx.TrySerialize(typeof(SgExtraEndElementLeafModel), new SgExtraEndElementLeafModel { Leaf = "bad" }, w));
         }
 
@@ -1263,12 +1265,12 @@ public sealed class SourceGenCliffsParityTests
         using (var sw = new StringWriter())
         using (var w = ctx.Options.CreateCandidateWriter(sw))
         {
-            Assert.Throws<InvalidOperationException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
                 ctx.TrySerialize(typeof(SgUnclosedAttrLeafModel), new SgUnclosedAttrLeafModel { Leaf = "bad" }, w));
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreWriter_LeafConverter_RecursiveSerializeEnforcesOptionsMaxDepth()
     {
         var ctx = new SourceGenCliffsDefaultContext(new XmlSerializerOptions());
@@ -1277,7 +1279,7 @@ public sealed class SourceGenCliffsParityTests
         var shallow = new SgRecursiveCallbackLeafModel { Remaining = 2 };
         string coreXml = SerializeCoreWriter(shallow, ctx, expectFast: true);
         string reflXml = S.Serialize(shallow, new XmlSerializerOptions());
-        Assert.Equal(reflXml, coreXml);
+        coreXml.ShouldBe(reflXml);
 
         // Deep recursion (Remaining = 40 -> 82 elements > Options.MaxDepth = 64) throws XmlProcessingException
         // both on candidate writer (maxDepth=64) AND on caller writer with higher writer maxDepth=128!
@@ -1285,7 +1287,7 @@ public sealed class SourceGenCliffsParityTests
         using (var sw = new StringWriter())
         using (var w = ctx.Options.CreateCandidateWriter(sw))
         {
-            Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRecursiveCallbackLeafModel), deep, w));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRecursiveCallbackLeafModel), deep, w));
         }
 
         var buf = new ArrayBufferWriter<byte>();
@@ -1297,7 +1299,7 @@ public sealed class SourceGenCliffsParityTests
             explicitNamespaceDeclarations: true);
         try
         {
-            Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRecursiveCallbackLeafModel), deep, deepWriter));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRecursiveCallbackLeafModel), deep, deepWriter));
         }
         finally
         {
@@ -1305,7 +1307,7 @@ public sealed class SourceGenCliffsParityTests
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreReader_LeafConverter_EnforcesOptionsMaxDepthOverCallerReaderLimit_AndChecksClosedState()
     {
         var ctx = new SourceGenCliffsDefaultContext(new XmlSerializerOptions());
@@ -1325,7 +1327,7 @@ public sealed class SourceGenCliffsParityTests
         using (var r = generousOpts.CreateCandidateReader(sr))
         {
             r.MoveToContent();
-            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgDeepNestedLeafModel), r, out _); });
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgDeepNestedLeafModel), r, out _); });
         }
 
         // Direct FastConverterBridge.ReadCoreLeafWithConverter with small Options.MaxDepth = 4 on reader with MaxDepth = 128
@@ -1336,7 +1338,7 @@ public sealed class SourceGenCliffsParityTests
         {
             r.MoveToContent();
             r.ReadStartElement();
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 _ = CoreXml.Internal.FastConverterBridge.ReadCoreLeafWithConverter(r, new SgDeepNestedLeafConverter(), currentDepth: 1, tightOpts));
         }
 
@@ -1346,8 +1348,8 @@ public sealed class SourceGenCliffsParityTests
         using (var r = generousOpts.CreateCandidateReader(sr))
         {
             r.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgDeepNestedLeafModel), r, out object? val));
-            Assert.Equal(3, Assert.IsType<SgDeepNestedLeafModel>(val).Depth);
+            ctx.TryDeserialize(typeof(SgDeepNestedLeafModel), r, out object? val).ShouldBeTrue();
+            val.ShouldBeOfType<SgDeepNestedLeafModel>().Depth.ShouldBe(3);
         }
 
         // Converter closing the parent reader inside Read must throw InvalidOperationException rather than silently returning.
@@ -1358,7 +1360,7 @@ public sealed class SourceGenCliffsParityTests
             SgClosingReaderLeafConverter.ParentReaderToClose = r;
             try
             {
-                Assert.Throws<InvalidOperationException>(() => { _ = ctx.TryDeserialize(typeof(SgClosingReaderLeafModel), r, out _); });
+                ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { _ = ctx.TryDeserialize(typeof(SgClosingReaderLeafModel), r, out _); });
             }
             finally
             {
@@ -1371,12 +1373,12 @@ public sealed class SourceGenCliffsParityTests
         using (var r = generousOpts.CreateCandidateReader(sr))
         {
             r.Close();
-            Assert.Throws<InvalidOperationException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
                 _ = CoreXml.Internal.FastConverterBridge.ReadCoreLeafWithConverter(r, new SgDeepNestedLeafConverter(), currentDepth: 1, tightOpts));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task DeserializeAsync_NullableSpecificConverterAfterNonNullableSibling_PreservesNotSupportedContract()
     {
         var opts = new XmlSerializerOptions();
@@ -1385,7 +1387,7 @@ public sealed class SourceGenCliffsParityTests
 
         byte[] xml = Encoding.UTF8.GetBytes("<SgPlainThenNullableModel><Plain>1</Plain><Special>2</Special></SgPlainThenNullableModel>");
         using var ms = new MemoryStream(xml);
-        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
             await S.DeserializeAsync<SgPlainThenNullableModel>(ms, ctx));
     }
 }

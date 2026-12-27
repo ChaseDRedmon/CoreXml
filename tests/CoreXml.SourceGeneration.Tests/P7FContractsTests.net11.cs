@@ -4,7 +4,9 @@ using System.Numerics;
 using System.Text.Json;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests.P7FModels
 {
@@ -37,7 +39,7 @@ namespace CoreXml.Tests
 
     public sealed partial class P7FContractsTests
     {
-        [Fact]
+        [Test]
         public void PascalCase_Matches_Net11_SystemTextJson_Across_Vectors()
         {
             string[] inputs =
@@ -47,10 +49,10 @@ namespace CoreXml.Tests
                 "  leading space", "trailing space  ", "UPPER_CASE", "kebab-case-name"
             ];
             foreach (string input in inputs)
-                Assert.Equal(JsonNamingPolicy.PascalCase.ConvertName(input), XmlNamingPolicy.PascalCase.ConvertName(input));
+                XmlNamingPolicy.PascalCase.ConvertName(input).ShouldBe(JsonNamingPolicy.PascalCase.ConvertName(input));
         }
 
-        [Fact]
+        [Test]
         public async Task Net11_ExtendedNumerics_BFloat16_Decimal32_64_128_Reflection_SourceGen_And_AsyncPipe()
         {
             var finite = new ExtendedNumericModel
@@ -65,17 +67,17 @@ namespace CoreXml.Tests
 
             string reflXml = XmlSerializer.Serialize(finite);
             string genXml = XmlSerializer.Serialize(finite, P7FNet11NumericContext.Default);
-            Assert.Equal(reflXml, genXml);
-            Assert.Contains("<NullableBf>-0</NullableBf>", genXml);
-            Assert.Contains("<NullableD128>-0</NullableD128>", genXml);
+            genXml.ShouldBe(reflXml);
+            genXml.ShouldContain("<NullableBf>-0</NullableBf>",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<NullableD128>-0</NullableD128>",Shouldly.Case.Sensitive);
 
             var genBack = XmlSerializer.Deserialize<ExtendedNumericModel>(genXml, P7FNet11NumericContext.Default)!;
-            Assert.Equal(finite.Bf, genBack.Bf);
-            Assert.Equal(finite.D32, genBack.D32);
-            Assert.Equal(finite.D64, genBack.D64);
-            Assert.Equal(finite.D128, genBack.D128);
-            Assert.True(BFloat16.IsNegative(genBack.NullableBf!.Value));
-            Assert.True(Decimal128.IsNegative(genBack.NullableD128!.Value));
+            genBack.Bf.ShouldBe(finite.Bf);
+            genBack.D32.ShouldBe(finite.D32);
+            genBack.D64.ShouldBe(finite.D64);
+            genBack.D128.ShouldBe(finite.D128);
+            BFloat16.IsNegative(genBack.NullableBf!.Value).ShouldBeTrue();
+            Decimal128.IsNegative(genBack.NullableD128!.Value).ShouldBeTrue();
 
             // Special IEEE 754-2019 values (INF, -INF, NaN)
             var specials = new ExtendedNumericModel
@@ -86,17 +88,17 @@ namespace CoreXml.Tests
                 D128 = Decimal128.PositiveInfinity
             };
             string specXml = XmlSerializer.Serialize(specials, P7FNet11NumericContext.Default);
-            Assert.Equal(XmlSerializer.Serialize(specials), specXml);
-            Assert.Contains("<Bf>INF</Bf>", specXml);
-            Assert.Contains("<D32>-INF</D32>", specXml);
-            Assert.Contains("<D64>NaN</D64>", specXml);
-            Assert.Contains("<D128>INF</D128>", specXml);
+            specXml.ShouldBe(XmlSerializer.Serialize(specials));
+            specXml.ShouldContain("<Bf>INF</Bf>",Shouldly.Case.Sensitive);
+            specXml.ShouldContain("<D32>-INF</D32>",Shouldly.Case.Sensitive);
+            specXml.ShouldContain("<D64>NaN</D64>",Shouldly.Case.Sensitive);
+            specXml.ShouldContain("<D128>INF</D128>",Shouldly.Case.Sensitive);
 
             var specBack = XmlSerializer.Deserialize<ExtendedNumericModel>(specXml, P7FNet11NumericContext.Default)!;
-            Assert.True(BFloat16.IsPositiveInfinity(specBack.Bf));
-            Assert.True(Decimal32.IsNegativeInfinity(specBack.D32));
-            Assert.True(Decimal64.IsNaN(specBack.D64));
-            Assert.True(Decimal128.IsPositiveInfinity(specBack.D128));
+            BFloat16.IsPositiveInfinity(specBack.Bf).ShouldBeTrue();
+            Decimal32.IsNegativeInfinity(specBack.D32).ShouldBeTrue();
+            Decimal64.IsNaN(specBack.D64).ShouldBeTrue();
+            Decimal128.IsPositiveInfinity(specBack.D128).ShouldBeTrue();
 
             // Async PipeReader/PipeWriter round-trip
             var pipe = new Pipe();
@@ -104,10 +106,10 @@ namespace CoreXml.Tests
             await pipe.Writer.CompleteAsync();
             var pipeBack = await XmlSerializer.DeserializeAsync<ExtendedNumericModel>(pipe.Reader, P7FNet11NumericContext.Default);
             await pipe.Reader.CompleteAsync();
-            Assert.Equal(finite.D128, pipeBack!.D128);
+            (pipeBack!.D128).ShouldBe(finite.D128);
         }
 
-        [Fact]
+        [Test]
         public async Task Net11_ExtendedNumeric_DictionaryKeys_With_SpecialValues_And_KeyPolicy_Isolation()
         {
             var model = new ExtendedNumericDictionaryModel
@@ -135,17 +137,17 @@ namespace CoreXml.Tests
             var policyOpts = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.SnakeCaseLower };
             string reflXml = XmlSerializer.Serialize(model, policyOpts);
             string genXml = XmlSerializer.Serialize(model, P7FNet11NumericContext.Default);
-            Assert.Equal(reflXml, genXml);
-            Assert.Contains("key=\"INF\"", genXml);
-            Assert.Contains("key=\"-INF\"", genXml);
-            Assert.Contains("key=\"NaN\"", genXml);
+            genXml.ShouldBe(reflXml);
+            genXml.ShouldContain("key=\"INF\"",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("key=\"-INF\"",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("key=\"NaN\"",Shouldly.Case.Sensitive);
 
             var genBack = XmlSerializer.Deserialize<ExtendedNumericDictionaryModel>(genXml, P7FNet11NumericContext.Default)!;
-            Assert.Equal("pinf", genBack.BfMap![BFloat16.PositiveInfinity]);
-            Assert.Equal("ninf", genBack.BfMap[BFloat16.NegativeInfinity]);
-            Assert.Equal(35, genBack.D32Map![Decimal32.Parse("3.5", System.Globalization.CultureInfo.InvariantCulture)]);
-            Assert.Equal("nan", genBack.D64Map![Decimal64.NaN]);
-            Assert.Equal(125, genBack.D128Map![Decimal128.Parse("1.25", System.Globalization.CultureInfo.InvariantCulture)]);
+            genBack.BfMap![BFloat16.PositiveInfinity].ShouldBe("pinf");
+            genBack.BfMap[BFloat16.NegativeInfinity].ShouldBe("ninf");
+            genBack.D32Map![Decimal32.Parse("3.5", System.Globalization.CultureInfo.InvariantCulture)].ShouldBe(35);
+            genBack.D64Map![Decimal64.NaN].ShouldBe("nan");
+            genBack.D128Map![Decimal128.Parse("1.25", System.Globalization.CultureInfo.InvariantCulture)].ShouldBe(125);
 
             // Async PipeReader/PipeWriter round-trip for numeric dictionary keys
             var pipe = new Pipe();
@@ -153,18 +155,18 @@ namespace CoreXml.Tests
             await pipe.Writer.CompleteAsync();
             var pipeBack = await XmlSerializer.DeserializeAsync<ExtendedNumericDictionaryModel>(pipe.Reader, P7FNet11NumericContext.Default);
             await pipe.Reader.CompleteAsync();
-            Assert.Equal("pinf", pipeBack!.BfMap![BFloat16.PositiveInfinity]);
+            (pipeBack!.BfMap![BFloat16.PositiveInfinity]).ShouldBe("pinf");
 
             // Duplicate numeric dictionary key fails
             const string dupKeyXml = "<ExtendedNumericDictionaryModel><BfMap><Entry key=\"1.0\"><Value>a</Value></Entry><Entry key=\"1\"><Value>b</Value></Entry></BfMap></ExtendedNumericDictionaryModel>";
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ExtendedNumericDictionaryModel>(dupKeyXml, P7FNet11NumericContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ExtendedNumericDictionaryModel>(dupKeyXml, P7FNet11NumericContext.Default));
         }
 
-        [Fact]
+        [Test]
         public void Net11_Generic_Complex_T_Is_Explicitly_Excluded_From_Automatic_Scalar_Parity()
         {
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(new Complex<double>(1.0, 2.0)));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(new Complex<BFloat16>((BFloat16)1.0f, (BFloat16)2.0f)));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(new Complex<double>(1.0, 2.0)));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(new Complex<BFloat16>((BFloat16)1.0f, (BFloat16)2.0f)));
         }
     }
 }

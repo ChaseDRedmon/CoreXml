@@ -14,8 +14,10 @@ using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -37,7 +39,7 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
     {
         var buf = new ArrayBufferWriter<byte>();
         using var writer = CoreUtf8XmlWriter.Create(buf, options);
-        Assert.True(ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null));
+        ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null).ShouldBeTrue();
         writer.Flush();
         return Encoding.UTF8.GetString(buf.WrittenSpan);
     }
@@ -46,7 +48,7 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
     {
         using var sr = new StringReader(xml);
         using var reader = options.CreateSerializerReader(sr);
-        Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? parsed));
+        ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? parsed).ShouldBeTrue();
         return (T)parsed!;
     }
 
@@ -309,7 +311,7 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
     // 1. Models With Dictionaries: Direct Fast-Path Engagement + Byte Parity
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task ModelDictionaries_AllTypesAndShapes_EngageCompiledInterpretedCoreStreamingAndDeferred_MatchOracleByteForByte()
     {
         var model = new RichDictionaryModel
@@ -405,47 +407,47 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         // Warm 4 passes to hit cold interpreted AND compiled DynamicMethod paths on both write and read.
         for (int pass = 0; pass < 4; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToString(model, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out string? fastStr));
-            Assert.Equal(oracleXml, fastStr);
+            ReflectionFastWrite.TrySerializeToString(model, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out string? fastStr).ShouldBeTrue();
+            fastStr.ShouldBe(oracleXml);
 
             using (var ms = new MemoryStream())
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToStream(ms, model, typeof(RichDictionaryModel), fastOpts, rootInfo: null));
-                Assert.Equal(oracleXml, Encoding.UTF8.GetString(ms.ToArray()));
+                ReflectionFastWrite.TrySerializeToStream(ms, model, typeof(RichDictionaryModel), fastOpts, rootInfo: null).ShouldBeTrue();
+                Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(oracleXml);
             }
 
             var abw = new ArrayBufferWriter<byte>();
-            Assert.True(ReflectionFastWrite.TrySerializeToBufferWriterBounded(model, typeof(RichDictionaryModel), fastOpts, rootInfo: null, abw, int.MaxValue));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(abw.WrittenSpan));
+            ReflectionFastWrite.TrySerializeToBufferWriterBounded(model, typeof(RichDictionaryModel), fastOpts, rootInfo: null, abw, int.MaxValue).ShouldBeTrue();
+            Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? spanObj));
-            VerifyModel(Assert.IsType<RichDictionaryModel>(spanObj));
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? spanObj).ShouldBeTrue();
+            VerifyModel(spanObj.ShouldBeOfType<RichDictionaryModel>());
 
-            Assert.True(ReflectionFastRead.TryDeserializeChars(fastStr.AsSpan(), typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? charsObj));
-            VerifyModel(Assert.IsType<RichDictionaryModel>(charsObj));
+            ReflectionFastRead.TryDeserializeChars(fastStr.AsSpan(), typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? charsObj).ShouldBeTrue();
+            VerifyModel(charsObj.ShouldBeOfType<RichDictionaryModel>());
 
             using (var readMs = new MemoryStream(fastBytes!))
             {
-                Assert.True(ReflectionFastRead.TryDeserializeStream(readMs, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? streamObj));
-                VerifyModel(Assert.IsType<RichDictionaryModel>(streamObj));
+                ReflectionFastRead.TryDeserializeStream(readMs, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? streamObj).ShouldBeTrue();
+                VerifyModel(streamObj.ShouldBeOfType<RichDictionaryModel>());
             }
         }
 
         // Deferred-interpreted AOT read path
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(oracleBytes, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? deferredObj));
-        VerifyModel(Assert.IsType<RichDictionaryModel>(deferredObj));
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(oracleBytes, typeof(RichDictionaryModel), fastOpts, rootInfo: null, out object? deferredObj).ShouldBeTrue();
+        VerifyModel(deferredObj.ShouldBeOfType<RichDictionaryModel>());
 
         // CoreXmlWriter & CoreXmlReader fast paths
         string coreWriterXml = SerializeViaCoreWriter(model, typeof(RichDictionaryModel), fastOpts);
-        Assert.Equal(oracleXml, coreWriterXml);
+        coreWriterXml.ShouldBe(oracleXml);
         VerifyModel(DeserializeViaCoreReader<RichDictionaryModel>(coreWriterXml, fastOpts));
 
         // PipeWriter / Stream async parity (RichDictionaryModel contains [XmlText] child, so also verify StreamingDictionaryModel hits TryGetStreamingPlan!)
         byte[] pipeBytes = await SerializeViaPipeAsync(model, fastOpts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(oracleXml);
 
         var streamModel = new StreamingDictionaryModel
         {
@@ -458,75 +460,75 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
             NestedDictMap = model.NestedDictMap,
         };
         string streamOracleXml = S.Serialize(streamModel, GeneralWriteOptions(fastOpts));
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(streamModel, typeof(StreamingDictionaryModel), fastOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingPlan(streamModel, typeof(StreamingDictionaryModel), fastOpts, rootInfo: null, out _).ShouldBeTrue();
         byte[] streamPipeBytes = await SerializeViaPipeAsync(streamModel, fastOpts);
-        Assert.Equal(streamOracleXml, Encoding.UTF8.GetString(streamPipeBytes));
+        Encoding.UTF8.GetString(streamPipeBytes).ShouldBe(streamOracleXml);
 
         using (var asyncStream = new MemoryStream())
         {
             await S.SerializeAsync(asyncStream, streamModel, fastOpts);
-            Assert.Equal(streamOracleXml, Encoding.UTF8.GetString(asyncStream.ToArray()));
+            Encoding.UTF8.GetString(asyncStream.ToArray()).ShouldBe(streamOracleXml);
         }
 
         // Indented parity
         var indentedOpts = new XmlSerializerOptions { WriteIndented = true };
         string oracleIndented = S.Serialize(model, GeneralWriteOptions(indentedOpts));
-        Assert.True(ReflectionFastWrite.TrySerializeToString(model, typeof(RichDictionaryModel), indentedOpts, rootInfo: null, out string? fastIndented));
-        Assert.Equal(oracleIndented, fastIndented);
+        ReflectionFastWrite.TrySerializeToString(model, typeof(RichDictionaryModel), indentedOpts, rootInfo: null, out string? fastIndented).ShouldBeTrue();
+        fastIndented.ShouldBe(oracleIndented);
         byte[] indentedPipe = await SerializeViaPipeAsync(model, indentedOpts);
-        Assert.Equal(oracleIndented, Encoding.UTF8.GetString(indentedPipe));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(indentedPipe, typeof(RichDictionaryModel), indentedOpts, rootInfo: null, out object? indentedParsed));
-        VerifyModel(Assert.IsType<RichDictionaryModel>(indentedParsed));
+        Encoding.UTF8.GetString(indentedPipe).ShouldBe(oracleIndented);
+        ReflectionFastRead.TryDeserializeSpan(indentedPipe, typeof(RichDictionaryModel), indentedOpts, rootInfo: null, out object? indentedParsed).ShouldBeTrue();
+        VerifyModel(indentedParsed.ShouldBeOfType<RichDictionaryModel>());
 
         static void VerifyModel(RichDictionaryModel m)
         {
-            Assert.Equal("M-1356", m.Id);
-            Assert.NotNull(m.IntMap);
-            Assert.Same(EqualityComparer<string>.Default, m.IntMap!.Comparer);
-            Assert.Equal(1, m.IntMap["one"]);
-            Assert.Equal(2, m.IntMap["two"]);
-            Assert.Equal(-42, m.IntMap["neg"]);
-            Assert.Equal("hello", m.StringMap!["plain"]);
-            Assert.Null(m.StringMap["nil"]);
-            Assert.Equal(string.Empty, m.StringMap["empty"]);
-            Assert.Equal("val<&\"'>\r\n\tΩ😀", m.StringMap["special<&\"'>\r\n\tΩ😀"]);
-            Assert.Equal(77, m.NullableIntMap!["some"]);
-            Assert.Null(m.NullableIntMap["none"]);
-            Assert.Same(EqualityComparer<string>.Default, m.FrozenDecimalMap!.Comparer);
-            Assert.Equal(12.34m, m.FrozenDecimalMap["tax"]);
-            Assert.Equal(0m, m.FrozenDecimalMap["zero"]);
-            Assert.Equal(DictTestStatus.Active, m.ImmutableEnumMap!["a"]);
-            Assert.Equal(DictTestStatus.Archived, m.ImmutableEnumMap["b"]);
-            Assert.Equal(DictTestFlags.Read | DictTestFlags.Write, m.NullableFlagsMap!["rw"]);
-            Assert.Null(m.NullableFlagsMap["nil"]);
-            Assert.Equal([1, 2, 3, 254, 255], m.BinaryMap!["bytes"]);
-            Assert.Empty(m.BinaryMap["empty"]!);
-            Assert.Null(m.BinaryMap["nil"]);
-            Assert.Equal(new Uri("https://example.com/a?x=1&y=2"), m.UriMap!["home"]);
-            Assert.Null(m.UriMap["nil"]);
-            Assert.Equal(new Version(1, 2, 3, 4), m.VersionMap!["v"]);
-            Assert.Null(m.VersionMap["nil"]);
-            Assert.Equal("C1", m.ChildMap!["first"]!.Code);
-            Assert.Equal(99, m.ChildMap["first"]!.Score);
-            Assert.Equal("ok & <fine>", m.ChildMap["first"]!.Note);
-            Assert.NotNull(m.ChildMap["empty"]);
-            Assert.Null(m.ChildMap["nil"]);
-            Assert.Equal("Hello <world>", m.TextChildMap!["en"]!.Text);
-            Assert.Null(m.TextChildMap["nil"]);
-            Assert.Equal([10, 20, 30], m.ListMap!["nums"]);
-            Assert.Empty(m.ListMap["empty"]);
-            Assert.True(m.FrozenSetMap!["tags"].SetEquals(["x", "y"]));
-            Assert.Same(FrozenSet<string>.Empty, m.FrozenSetMap["empty"]);
-            Assert.Equal(5, m.NestedDictMap!["outer"]["inner"]);
-            Assert.Empty(m.NestedDictMap["empty"]);
-            Assert.Equal(8, m.FrozenNestedDictMap!["f"]["k"]);
-            Assert.Same(FrozenDictionary<string, int>.Empty, m.FrozenNestedDictMap["e"]);
-            Assert.Equal("R1", Assert.Single(m.ReadOnlyChildListMap!["ro"]).Code);
-            Assert.Same(ReadOnlyCollection<DictChildItem>.Empty, m.ReadOnlyChildListMap["empty"]);
+            m.Id.ShouldBe("M-1356");
+            m.IntMap.ShouldNotBeNull();
+            m.IntMap!.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+            m.IntMap["one"].ShouldBe(1);
+            m.IntMap["two"].ShouldBe(2);
+            m.IntMap["neg"].ShouldBe(-42);
+            m.StringMap!["plain"].ShouldBe("hello");
+            m.StringMap["nil"].ShouldBeNull();
+            m.StringMap["empty"].ShouldBe(string.Empty);
+            m.StringMap["special<&\"'>\r\n\tΩ😀"].ShouldBe("val<&\"'>\r\n\tΩ😀");
+            m.NullableIntMap!["some"].ShouldBe(77);
+            m.NullableIntMap["none"].ShouldBeNull();
+            m.FrozenDecimalMap!.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+            m.FrozenDecimalMap["tax"].ShouldBe(12.34m);
+            m.FrozenDecimalMap["zero"].ShouldBe(0m);
+            m.ImmutableEnumMap!["a"].ShouldBe(DictTestStatus.Active);
+            m.ImmutableEnumMap["b"].ShouldBe(DictTestStatus.Archived);
+            m.NullableFlagsMap!["rw"].ShouldBe(DictTestFlags.Read | DictTestFlags.Write);
+            m.NullableFlagsMap["nil"].ShouldBeNull();
+            m.BinaryMap!["bytes"].ShouldBe([1, 2, 3, 254, 255]);
+            (m.BinaryMap["empty"]!).ShouldBeEmpty();
+            m.BinaryMap["nil"].ShouldBeNull();
+            m.UriMap!["home"].ShouldBe(new Uri("https://example.com/a?x=1&y=2"));
+            m.UriMap["nil"].ShouldBeNull();
+            m.VersionMap!["v"].ShouldBe(new Version(1, 2, 3, 4));
+            m.VersionMap["nil"].ShouldBeNull();
+            m.ChildMap!["first"]!.Code.ShouldBe("C1");
+            m.ChildMap["first"]!.Score.ShouldBe(99);
+            m.ChildMap["first"]!.Note.ShouldBe("ok & <fine>");
+            m.ChildMap["empty"].ShouldNotBeNull();
+            m.ChildMap["nil"].ShouldBeNull();
+            m.TextChildMap!["en"]!.Text.ShouldBe("Hello <world>");
+            m.TextChildMap["nil"].ShouldBeNull();
+            m.ListMap!["nums"].ShouldBe([10, 20, 30]);
+            m.ListMap["empty"].ShouldBeEmpty();
+            m.FrozenSetMap!["tags"].SetEquals(["x", "y"]).ShouldBeTrue();
+            m.FrozenSetMap["empty"].ShouldBeSameAs(FrozenSet<string>.Empty);
+            m.NestedDictMap!["outer"]["inner"].ShouldBe(5);
+            m.NestedDictMap["empty"].ShouldBeEmpty();
+            m.FrozenNestedDictMap!["f"]["k"].ShouldBe(8);
+            m.FrozenNestedDictMap["e"].ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
+            m.ReadOnlyChildListMap!["ro"].ShouldHaveSingleItem().Code.ShouldBe("R1");
+            m.ReadOnlyChildListMap["empty"].ShouldBeSameAs(ReadOnlyCollection<DictChildItem>.Empty);
         }
     }
 
-    [Fact]
+    [Test]
     public void ModelDictionaries_ModernBclScalarsAndQNames_EngageFastPathsAndMatchOracleByteForByte()
     {
         var model = new ModernScalarDictionaryModel
@@ -559,58 +561,58 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
 
         for (int pass = 0; pass < 4; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(ModernScalarDictionaryModel), fastOpts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(ModernScalarDictionaryModel), fastOpts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(ModernScalarDictionaryModel), fastOpts, rootInfo: null, out object? parsedObj));
-            Verify(Assert.IsType<ModernScalarDictionaryModel>(parsedObj));
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(ModernScalarDictionaryModel), fastOpts, rootInfo: null, out object? parsedObj).ShouldBeTrue();
+            Verify(parsedObj.ShouldBeOfType<ModernScalarDictionaryModel>());
         }
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(Encoding.UTF8.GetBytes(oracleXml), typeof(ModernScalarDictionaryModel), fastOpts, rootInfo: null, out object? deferredObj));
-        Verify(Assert.IsType<ModernScalarDictionaryModel>(deferredObj));
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(Encoding.UTF8.GetBytes(oracleXml), typeof(ModernScalarDictionaryModel), fastOpts, rootInfo: null, out object? deferredObj).ShouldBeTrue();
+        Verify(deferredObj.ShouldBeOfType<ModernScalarDictionaryModel>());
 
         string coreXml = SerializeViaCoreWriter(model, typeof(ModernScalarDictionaryModel), fastOpts);
-        Assert.Equal(oracleXml, coreXml);
+        coreXml.ShouldBe(oracleXml);
         Verify(DeserializeViaCoreReader<ModernScalarDictionaryModel>(coreXml, fastOpts));
 
         static void Verify(ModernScalarDictionaryModel m)
         {
-            Assert.Equal((Half)1.5f, m.HalfMap!["h"]);
-            Assert.Equal(Int128.Parse("-123456789012345678901234567890", CultureInfo.InvariantCulture), m.Int128Map!["i"]);
-            Assert.Equal(UInt128.Parse("123456789012345678901234567890", CultureInfo.InvariantCulture), m.UInt128Map!["u"]);
-            Assert.Equal(BigInteger.Parse("99999999999999999999999999999999999999", CultureInfo.InvariantCulture), m.BigIntMap!["b"]);
-            Assert.Equal(Rune.GetRuneAt("😀", 0), m.RuneMap!["r"]);
-            Assert.Equal(IPAddress.Parse("192.0.2.1"), m.IpMap!["v4"]);
-            Assert.Null(m.IpMap["nil"]);
-            Assert.Equal(IPNetwork.Parse("10.0.0.0/8"), m.NetMap!["net"]);
-            Assert.Equal(IPEndPoint.Parse("192.0.2.1:8080"), m.EndPointMap!["ep"]);
-            Assert.Null(m.EndPointMap["nil"]);
-            Assert.Equal(TimeZoneInfo.Utc.Id, m.TzMap!["utc"]!.Id);
-            Assert.Null(m.TzMap["nil"]);
-            Assert.Equal(string.Empty, m.CultureMap!["inv"]!.Name);
-            Assert.Equal("en-US", m.CultureMap["en"]!.Name);
-            Assert.Null(m.CultureMap["nil"]);
-            Assert.Equal(new Complex(3.5, -2.25), m.ComplexMap!["c"]);
-            Assert.Equal([10, 20], m.MemMap!["m"].ToArray());
-            Assert.Empty(m.MemMap["e"].ToArray());
-            Assert.Equal([30, 40], m.RomMap!["r"].ToArray());
-            Assert.Empty(m.RomMap["e"].ToArray());
-            Assert.Equal([50, 60], m.SegMap!["s"].ToArray());
-            Assert.Empty(m.SegMap["e"].ToArray());
-            Assert.Equal([0xAB, 0xCD], m.HexMap!["x"].Bytes.ToArray());
-            Assert.Empty(m.HexMap["e"].Bytes.ToArray());
-            Assert.Equal(new XmlQualifiedName("local", "urn:q"), m.QNameMap!["q"]);
-            Assert.Null(m.QNameMap["nil"]);
-            Assert.Equal(new XmlExpandedName("item", "urn:e"), m.ENameMap!["e"]);
-            Assert.Null(m.ENameMap["nil"]);
-            Assert.Equal(new DateOnly(2026, 12, 25), m.DateOnlyMap!["d"]);
-            Assert.Equal(new TimeOnly(14, 30, 45, 123), m.TimeOnlyMap!["t"]);
-            Assert.Equal(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.FromHours(2)), m.DtoMap!["dto"]);
-            Assert.Equal(Guid.Parse("12345678-1234-1234-1234-1234567890ab"), m.GuidMap!["g"]);
+            m.HalfMap!["h"].ShouldBe((Half)1.5f);
+            m.Int128Map!["i"].ShouldBe(Int128.Parse("-123456789012345678901234567890", CultureInfo.InvariantCulture));
+            m.UInt128Map!["u"].ShouldBe(UInt128.Parse("123456789012345678901234567890", CultureInfo.InvariantCulture));
+            m.BigIntMap!["b"].ShouldBe(BigInteger.Parse("99999999999999999999999999999999999999", CultureInfo.InvariantCulture));
+            m.RuneMap!["r"].ShouldBe(Rune.GetRuneAt("😀", 0));
+            m.IpMap!["v4"].ShouldBe(IPAddress.Parse("192.0.2.1"));
+            m.IpMap["nil"].ShouldBeNull();
+            m.NetMap!["net"].ShouldBe(IPNetwork.Parse("10.0.0.0/8"));
+            m.EndPointMap!["ep"].ShouldBe(IPEndPoint.Parse("192.0.2.1:8080"));
+            m.EndPointMap["nil"].ShouldBeNull();
+            m.TzMap!["utc"]!.Id.ShouldBe(TimeZoneInfo.Utc.Id);
+            m.TzMap["nil"].ShouldBeNull();
+            m.CultureMap!["inv"]!.Name.ShouldBe(string.Empty);
+            m.CultureMap["en"]!.Name.ShouldBe("en-US");
+            m.CultureMap["nil"].ShouldBeNull();
+            m.ComplexMap!["c"].ShouldBe(new Complex(3.5, -2.25));
+            m.MemMap!["m"].ToArray().ShouldBe([10, 20]);
+            m.MemMap["e"].ToArray().ShouldBeEmpty();
+            m.RomMap!["r"].ToArray().ShouldBe([30, 40]);
+            m.RomMap["e"].ToArray().ShouldBeEmpty();
+            m.SegMap!["s"].ToArray().ShouldBe([50, 60]);
+            m.SegMap["e"].ToArray().ShouldBeEmpty();
+            m.HexMap!["x"].Bytes.ToArray().ShouldBe([0xAB, 0xCD]);
+            m.HexMap["e"].Bytes.ToArray().ShouldBeEmpty();
+            m.QNameMap!["q"].ShouldBe(new XmlQualifiedName("local", "urn:q"));
+            m.QNameMap["nil"].ShouldBeNull();
+            m.ENameMap!["e"].ShouldBe(new XmlExpandedName("item", "urn:e"));
+            m.ENameMap["nil"].ShouldBeNull();
+            m.DateOnlyMap!["d"].ShouldBe(new DateOnly(2026, 12, 25));
+            m.TimeOnlyMap!["t"].ShouldBe(new TimeOnly(14, 30, 45, 123));
+            m.DtoMap!["dto"].ShouldBe(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.FromHours(2)));
+            m.GuidMap!["g"].ShouldBe(Guid.Parse("12345678-1234-1234-1234-1234567890ab"));
         }
     }
 
-    [Fact]
+    [Test]
     public void NamespacedDictionaries_AndHoistedNamespaces_MatchGeneralOracleByteForByte()
     {
         var model = new NamespacedDictionaryModel
@@ -629,16 +631,16 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         string oraclePlain = S.Serialize(model, GeneralWriteOptions(plainOpts));
         for (int pass = 0; pass < 3; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(NamespacedDictionaryModel), plainOpts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oraclePlain, Encoding.UTF8.GetString(fastBytes!));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(NamespacedDictionaryModel), plainOpts, rootInfo: null, out object? parsed));
-            var typed = Assert.IsType<NamespacedDictionaryModel>(parsed);
-            Assert.Equal("v1", typed.DefaultNsMap!["k1"]);
-            Assert.Null(typed.DefaultNsMap["nil"]);
-            Assert.Equal(42, typed.CustomNsMap!["c1"]);
-            Assert.Null(typed.CustomNsMap["c2"]);
-            Assert.Equal(7, typed.EmptyNsMap!["leaf"]!.Score);
-            Assert.Null(typed.EmptyNsMap["nil"]);
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(NamespacedDictionaryModel), plainOpts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oraclePlain);
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(NamespacedDictionaryModel), plainOpts, rootInfo: null, out object? parsed).ShouldBeTrue();
+            var typed = parsed.ShouldBeOfType<NamespacedDictionaryModel>();
+            typed.DefaultNsMap!["k1"].ShouldBe("v1");
+            typed.DefaultNsMap["nil"].ShouldBeNull();
+            typed.CustomNsMap!["c1"].ShouldBe(42);
+            typed.CustomNsMap["c2"].ShouldBeNull();
+            typed.EmptyNsMap!["leaf"]!.Score.ShouldBe(7);
+            typed.EmptyNsMap["nil"].ShouldBeNull();
         }
 
         // 2. Hoisted XmlSerializerNamespaces with prebound xsi prefix & custom prefix
@@ -650,14 +652,14 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         string oracleHoisted = S.Serialize(model, GeneralWriteOptions(hoistedOpts));
         for (int pass = 0; pass < 3; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(NamespacedDictionaryModel), hoistedOpts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oracleHoisted, Encoding.UTF8.GetString(fastBytes!));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(NamespacedDictionaryModel), hoistedOpts, rootInfo: null, out object? parsed));
-            var typed = Assert.IsType<NamespacedDictionaryModel>(parsed);
-            Assert.Equal("v1", typed.DefaultNsMap!["k1"]);
-            Assert.Null(typed.DefaultNsMap["nil"]);
-            Assert.Equal(42, typed.CustomNsMap!["c1"]);
-            Assert.Null(typed.CustomNsMap["c2"]);
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(NamespacedDictionaryModel), hoistedOpts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleHoisted);
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(NamespacedDictionaryModel), hoistedOpts, rootInfo: null, out object? parsed).ShouldBeTrue();
+            var typed = parsed.ShouldBeOfType<NamespacedDictionaryModel>();
+            typed.DefaultNsMap!["k1"].ShouldBe("v1");
+            typed.DefaultNsMap["nil"].ShouldBeNull();
+            typed.CustomNsMap!["c1"].ShouldBe(42);
+            typed.CustomNsMap["c2"].ShouldBeNull();
         }
     }
 
@@ -665,7 +667,7 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
     // 2. Root-Level Dictionaries
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task RootDictionaries_AllSupportedTypes_EngageFastWriteReadAndStreaming_MatchOracleByteForByte()
     {
         await VerifyRootDictAsync(new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1, ["b"] = 2 });
@@ -682,19 +684,19 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         var opts = new XmlSerializerOptions();
         foreach (string empty in new[] { "<FrozenDictionary />", "<FrozenDictionary></FrozenDictionary>" })
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(empty), typeof(FrozenDictionary<string, int>), opts, rootInfo: null, out object? obj));
-            Assert.Same(FrozenDictionary<string, int>.Empty, obj);
+            ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(empty), typeof(FrozenDictionary<string, int>), opts, rootInfo: null, out object? obj).ShouldBeTrue();
+            obj.ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
         }
         foreach (string empty in new[] { "<ImmutableDictionary />", "<ImmutableDictionary></ImmutableDictionary>" })
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(empty), typeof(ImmutableDictionary<string, int>), opts, rootInfo: null, out object? obj));
-            Assert.Same(ImmutableDictionary<string, int>.Empty, obj);
+            ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(empty), typeof(ImmutableDictionary<string, int>), opts, rootInfo: null, out object? obj).ShouldBeTrue();
+            obj.ShouldBeSameAs(ImmutableDictionary<string, int>.Empty);
         }
         byte[] nilRoot = Encoding.UTF8.GetBytes($"<Dictionary xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" />");
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(null, typeof(Dictionary<string, int>), opts, rootInfo: null, out byte[]? fastNil));
-        Assert.Equal(Encoding.UTF8.GetString(nilRoot), Encoding.UTF8.GetString(fastNil!));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilRoot, typeof(Dictionary<string, int>), opts, rootInfo: null, out object? parsedNil));
-        Assert.Null(parsedNil);
+        ReflectionFastWrite.TrySerializeToBytes(null, typeof(Dictionary<string, int>), opts, rootInfo: null, out byte[]? fastNil).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastNil!).ShouldBe(Encoding.UTF8.GetString(nilRoot));
+        ReflectionFastRead.TryDeserializeSpan(nilRoot, typeof(Dictionary<string, int>), opts, rootInfo: null, out object? parsedNil).ShouldBeTrue();
+        parsedNil.ShouldBeNull();
     }
 
     private static async Task VerifyRootDictAsync<T>(T value)
@@ -705,45 +707,45 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
 
         for (int pass = 0; pass < 3; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), fastOpts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), fastOpts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToString(value, typeof(T), fastOpts, rootInfo: null, out string? fastStr));
-            Assert.Equal(oracleXml, fastStr);
+            ReflectionFastWrite.TrySerializeToString(value, typeof(T), fastOpts, rootInfo: null, out string? fastStr).ShouldBeTrue();
+            fastStr.ShouldBe(oracleXml);
 
             using (var ms = new MemoryStream())
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToStream(ms, value, typeof(T), fastOpts, rootInfo: null));
-                Assert.Equal(oracleXml, Encoding.UTF8.GetString(ms.ToArray()));
+                ReflectionFastWrite.TrySerializeToStream(ms, value, typeof(T), fastOpts, rootInfo: null).ShouldBeTrue();
+                Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(oracleXml);
             }
 
             var abw = new ArrayBufferWriter<byte>();
-            Assert.True(ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, typeof(T), fastOpts, rootInfo: null, abw, int.MaxValue));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(abw.WrittenSpan));
+            ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, typeof(T), fastOpts, rootInfo: null, abw, int.MaxValue).ShouldBeTrue();
+            Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(T), fastOpts, rootInfo: null, out object? parsed));
-            Assert.Equal(oracleXml, S.Serialize((T)parsed!, oracleOpts));
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(T), fastOpts, rootInfo: null, out object? parsed).ShouldBeTrue();
+            S.Serialize((T)parsed!, oracleOpts).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeChars(fastStr.AsSpan(), typeof(T), fastOpts, rootInfo: null, out object? parsedChars));
-            Assert.Equal(oracleXml, S.Serialize((T)parsedChars!, oracleOpts));
+            ReflectionFastRead.TryDeserializeChars(fastStr.AsSpan(), typeof(T), fastOpts, rootInfo: null, out object? parsedChars).ShouldBeTrue();
+            S.Serialize((T)parsedChars!, oracleOpts).ShouldBe(oracleXml);
         }
 
         string rootName = typeof(T).IsGenericType ? typeof(T).Name.Split('`')[0] : typeof(T).Name;
-        Assert.True(ReflectionFastWrite.TryGetStreamingCollectionPlan(value, typeof(T), rootName, string.Empty, fastOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingCollectionPlan(value, typeof(T), rootName, string.Empty, fastOpts, rootInfo: null, out _).ShouldBeTrue();
         byte[] pipeBytes = await SerializeViaPipeAsync(value, fastOpts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(oracleXml);
 
         var indentedOpts = new XmlSerializerOptions { WriteIndented = true };
         string oracleIndented = S.Serialize(value, GeneralWriteOptions(indentedOpts));
-        Assert.True(ReflectionFastWrite.TrySerializeToString(value, typeof(T), indentedOpts, rootInfo: null, out string? fastIndented));
-        Assert.Equal(oracleIndented, fastIndented);
+        ReflectionFastWrite.TrySerializeToString(value, typeof(T), indentedOpts, rootInfo: null, out string? fastIndented).ShouldBeTrue();
+        fastIndented.ShouldBe(oracleIndented);
     }
 
     // =========================================================================
     // 3. DictionaryKeyPolicy, Options, Large Streaming & Polymorphism
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task DictionaryKeyPolicy_EngagesFastWrite_PreservesExactErrorsCollisionsAndPartialStreamOutput()
     {
         var model = new RichDictionaryModel
@@ -757,25 +759,25 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
 
         for (int pass = 0; pass < 3; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(RichDictionaryModel), camelOpts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
-            Assert.Contains("key=\"firstKey\"", oracleXml, StringComparison.Ordinal);
-            Assert.Contains("key=\"totalAmount\"", oracleXml, StringComparison.Ordinal);
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(RichDictionaryModel), camelOpts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
+            oracleXml.ShouldContain("key=\"firstKey\"",Shouldly.Case.Sensitive);
+            oracleXml.ShouldContain("key=\"totalAmount\"",Shouldly.Case.Sensitive);
         }
 
         // Write-only: reading back keeps transformed literal keys
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(oracleXml), typeof(RichDictionaryModel), camelOpts, rootInfo: null, out object? readObj));
-        var readModel = Assert.IsType<RichDictionaryModel>(readObj);
-        Assert.True(readModel.IntMap!.ContainsKey("firstKey"));
-        Assert.True(readModel.FrozenDecimalMap!.ContainsKey("totalAmount"));
+        ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(oracleXml), typeof(RichDictionaryModel), camelOpts, rootInfo: null, out object? readObj).ShouldBeTrue();
+        var readModel = readObj.ShouldBeOfType<RichDictionaryModel>();
+        readModel.IntMap!.ContainsKey("firstKey").ShouldBeTrue();
+        readModel.FrozenDecimalMap!.ContainsKey("totalAmount").ShouldBeTrue();
 
         // Root dictionary with custom policy
         var customPolicy = new DelegateKeyPolicy(k => "p_" + k);
         var rootPolicyOpts = new XmlSerializerOptions { DictionaryKeyPolicy = customPolicy };
         var rootDict = new Dictionary<string, int>(StringComparer.Ordinal) { ["Alpha"] = 10, ["Beta"] = 20 };
-        Assert.True(ReflectionFastWrite.TrySerializeToString(rootDict, typeof(Dictionary<string, int>), rootPolicyOpts, rootInfo: null, out string? rootXml));
-        Assert.Equal(2, customPolicy.Calls); // Called once per entry on fast path
-        Assert.Equal(S.Serialize(rootDict, GeneralWriteOptions(rootPolicyOpts)), rootXml);
+        ReflectionFastWrite.TrySerializeToString(rootDict, typeof(Dictionary<string, int>), rootPolicyOpts, rootInfo: null, out string? rootXml).ShouldBeTrue();
+        customPolicy.Calls.ShouldBe(2); // Called once per entry on fast path
+        rootXml.ShouldBe(S.Serialize(rootDict, GeneralWriteOptions(rootPolicyOpts)));
 
         // Transformed key collision throws exact XmlProcessingException (ordinal even with PropertyNameCaseInsensitive)
         var collideOpts = new XmlSerializerOptions
@@ -784,14 +786,14 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
             PropertyNameCaseInsensitive = true,
         };
         var colliding = new Dictionary<string, int>(StringComparer.Ordinal) { ["Key"] = 1, ["key"] = 2 };
-        XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() => S.Serialize(colliding, collideOpts));
-        Assert.Equal("Dictionary key naming policy produced duplicate key 'key'.", ex.Message);
+        XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(colliding, collideOpts));
+        ex.Message.ShouldBe("Dictionary key naming policy produced duplicate key 'key'.");
 
         // Null policy return throws exact InvalidOperationException
         var nullPolicyOpts = new XmlSerializerOptions { DictionaryKeyPolicy = new DelegateKeyPolicy(_ => null!) };
-        InvalidOperationException nullEx = Assert.Throws<InvalidOperationException>(() =>
+        InvalidOperationException nullEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             S.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1 }, nullPolicyOpts));
-        Assert.Equal("The dictionary key naming policy returned null.", nullEx.Message);
+        nullEx.Message.ShouldBe("The dictionary key naming policy returned null.");
 
         // Throwing policy on MemoryStream retains partial output from prior entry
         var sentinel = new ApplicationException("policy boom");
@@ -800,16 +802,16 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
             DictionaryKeyPolicy = new DelegateKeyPolicy(k => string.Equals(k, "b", StringComparison.Ordinal) ? throw sentinel : k),
         };
         using var partialStream = new MemoryStream();
-        Assert.Same(sentinel, Assert.Throws<ApplicationException>(() =>
-            S.Serialize(partialStream, new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1, ["b"] = 2 }, throwOpts)));
-        Assert.Contains("key=\"a\"", Encoding.UTF8.GetString(partialStream.ToArray()), StringComparison.Ordinal);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() =>
+            S.Serialize(partialStream, new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1, ["b"] = 2 }, throwOpts)).ShouldBeSameAs(sentinel);
+        Encoding.UTF8.GetString(partialStream.ToArray()).ShouldContain("key=\"a\"",Shouldly.Case.Sensitive);
 
         // Streaming PipeWriter with DictionaryKeyPolicy
         byte[] streamedPolicy = await SerializeViaPipeAsync(model, camelOpts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(streamedPolicy));
+        Encoding.UTF8.GetString(streamedPolicy).ShouldBe(oracleXml);
     }
 
-    [Fact]
+    [Test]
     public async Task LargeDictionaries_StreamingChunkingAndBackpressure_MatchGeneralOracleByteForByte()
     {
         var largeStrings = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -827,22 +829,22 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         var opts = new XmlSerializerOptions();
         string oracleXml = S.Serialize(model, GeneralWriteOptions(opts));
 
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(model, typeof(StreamingDictionaryModel), opts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingPlan(model, typeof(StreamingDictionaryModel), opts, rootInfo: null, out _).ShouldBeTrue();
         byte[] pipeBytes = await SerializeViaPipeAsync(model, opts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(oracleXml);
 
         using var asyncMs = new MemoryStream();
         await S.SerializeAsync(asyncMs, model, opts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(asyncMs.ToArray()));
+        Encoding.UTF8.GetString(asyncMs.ToArray()).ShouldBe(oracleXml);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(pipeBytes, typeof(StreamingDictionaryModel), opts, rootInfo: null, out object? parsedObj));
-        var parsed = Assert.IsType<StreamingDictionaryModel>(parsedObj);
-        Assert.Equal(200, parsed.StringMap!.Count);
-        Assert.Equal(largeStrings["k0050"], parsed.StringMap["k0050"]);
-        Assert.Equal(largeBytes["huge"], parsed.BinaryMap!["huge"]);
+        ReflectionFastRead.TryDeserializeSpan(pipeBytes, typeof(StreamingDictionaryModel), opts, rootInfo: null, out object? parsedObj).ShouldBeTrue();
+        var parsed = parsedObj.ShouldBeOfType<StreamingDictionaryModel>();
+        parsed.StringMap!.Count.ShouldBe(200);
+        parsed.StringMap["k0050"].ShouldBe(largeStrings["k0050"]);
+        parsed.BinaryMap!["huge"].ShouldBe(largeBytes["huge"]);
     }
 
-    [Fact]
+    [Test]
     public void Options_WhenWritingNull_WhenWritingDefault_RespectNullable_CaseInsensitive_AndPolymorphismRejection()
     {
         // WhenWritingNull & WhenWritingDefault
@@ -863,57 +865,57 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
             string oracle = S.Serialize(sparse, GeneralWriteOptions(opts));
             for (int pass = 0; pass < 3; pass++)
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToBytes(sparse, typeof(RichDictionaryModel), opts, rootInfo: null, out byte[]? fastBytes));
-                Assert.Equal(oracle, Encoding.UTF8.GetString(fastBytes!));
+                ReflectionFastWrite.TrySerializeToBytes(sparse, typeof(RichDictionaryModel), opts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+                Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracle);
             }
-            Assert.DoesNotContain("<IntMap", oracle, StringComparison.Ordinal);
-            Assert.Contains("<FrozenDecimalMap />", oracle, StringComparison.Ordinal);
-            Assert.Contains("key=\"k\"", oracle, StringComparison.Ordinal);
+            oracle.ShouldNotContain("<IntMap",Shouldly.Case.Sensitive);
+            oracle.ShouldContain("<FrozenDecimalMap />",Shouldly.Case.Sensitive);
+            oracle.ShouldContain("key=\"k\"",Shouldly.Case.Sensitive);
         }
 
         // RespectNullableAnnotations = true
         var nullableOpts = new XmlSerializerOptions { RespectNullableAnnotations = true };
         var nullViolation = new NullableDictionaryContractModel { RequiredMap = null! };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(nullViolation, nullableOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(nullViolation, nullableOpts));
 
         byte[] nilRequiredMap = Encoding.UTF8.GetBytes($"<NullableDictionaryContractModel><RequiredMap xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" /></NullableDictionaryContractModel>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilRequiredMap, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<NullableDictionaryContractModel>(nilRequiredMap, nullableOpts));
+        ReflectionFastRead.TryDeserializeSpan(nilRequiredMap, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<NullableDictionaryContractModel>(nilRequiredMap, nullableOpts));
 
         byte[] nilRequiredSet = Encoding.UTF8.GetBytes($"<NullableDictionaryContractModel><RequiredSet xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" /></NullableDictionaryContractModel>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilRequiredSet, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<NullableDictionaryContractModel>(nilRequiredSet, nullableOpts));
+        ReflectionFastRead.TryDeserializeSpan(nilRequiredSet, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<NullableDictionaryContractModel>(nilRequiredSet, nullableOpts));
 
         byte[] nilRequiredRo = Encoding.UTF8.GetBytes($"<NullableDictionaryContractModel><RequiredRoList xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" /></NullableDictionaryContractModel>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilRequiredRo, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<NullableDictionaryContractModel>(nilRequiredRo, nullableOpts));
+        ReflectionFastRead.TryDeserializeSpan(nilRequiredRo, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<NullableDictionaryContractModel>(nilRequiredRo, nullableOpts));
 
         byte[] nilOptional = Encoding.UTF8.GetBytes($"<NullableDictionaryContractModel><OptionalMap xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" /></NullableDictionaryContractModel>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilOptional, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out object? optParsed));
-        Assert.Null(Assert.IsType<NullableDictionaryContractModel>(optParsed).OptionalMap);
+        ReflectionFastRead.TryDeserializeSpan(nilOptional, typeof(NullableDictionaryContractModel), nullableOpts, rootInfo: null, out object? optParsed).ShouldBeTrue();
+        optParsed.ShouldBeOfType<NullableDictionaryContractModel>().OptionalMap.ShouldBeNull();
 
         // PropertyNameCaseInsensitive = true matches property name case-insensitively while keys stay case-sensitive ordinal
         var ciOpts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
         byte[] ciXml = "<RichDictionaryModel><intmap><Entry key=\"A\"><Value>1</Value></Entry><Entry key=\"a\"><Value>2</Value></Entry></intmap></RichDictionaryModel>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(ciXml, typeof(RichDictionaryModel), ciOpts, rootInfo: null, out object? ciObj));
-        var ciModel = Assert.IsType<RichDictionaryModel>(ciObj);
-        Assert.Equal(1, ciModel.IntMap!["A"]);
-        Assert.Equal(2, ciModel.IntMap["a"]);
+        ReflectionFastRead.TryDeserializeSpan(ciXml, typeof(RichDictionaryModel), ciOpts, rootInfo: null, out object? ciObj).ShouldBeTrue();
+        var ciModel = ciObj.ShouldBeOfType<RichDictionaryModel>();
+        ciModel.IntMap!["A"].ShouldBe(1);
+        ciModel.IntMap["a"].ShouldBe(2);
 
         // Polymorphic derived subtype in NestedDictionary must throw on both cold and warmed compiled fast paths
         var baseHolder = new PolymorphicDictHolder { Items = new Dictionary<string, DictBaseItem>(StringComparer.Ordinal) { ["ok"] = new DictBaseItem { Id = 1 } } };
         var derivedHolder = new PolymorphicDictHolder { Items = new Dictionary<string, DictBaseItem>(StringComparer.Ordinal) { ["bad"] = new DictDerivedItem { Id = 2, Extra = "x" } } };
-        Assert.Throws<NotSupportedException>(() => S.Serialize(derivedHolder));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(derivedHolder));
         for (int i = 0; i < 4; i++)
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(baseHolder, typeof(PolymorphicDictHolder), new XmlSerializerOptions(), rootInfo: null, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(derivedHolder));
+            ReflectionFastWrite.TrySerializeToBytes(baseHolder, typeof(PolymorphicDictHolder), new XmlSerializerOptions(), rootInfo: null, out _).ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(derivedHolder));
     }
 
     // =========================================================================
     // 4. FrozenSet<T> & ReadOnlyCollection<T> (Models + Roots)
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task FrozenSetAndReadOnlyCollection_ModelsAndRoots_EngageAllFastPathsAndMatchOracleByteForByte()
     {
         var model = new ModernCollectionsModel
@@ -940,55 +942,55 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
 
         for (int pass = 0; pass < 4; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToString(model, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out string? fastStr));
-            Assert.Equal(oracleXml, fastStr);
+            ReflectionFastWrite.TrySerializeToString(model, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out string? fastStr).ShouldBeTrue();
+            fastStr.ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? parsedObj));
-            VerifyModern(Assert.IsType<ModernCollectionsModel>(parsedObj));
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? parsedObj).ShouldBeTrue();
+            VerifyModern(parsedObj.ShouldBeOfType<ModernCollectionsModel>());
         }
 
         // Deferred-interpreted AOT read path
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(Encoding.UTF8.GetBytes(oracleXml), typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? deferredObj));
-        VerifyModern(Assert.IsType<ModernCollectionsModel>(deferredObj));
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(Encoding.UTF8.GetBytes(oracleXml), typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? deferredObj).ShouldBeTrue();
+        VerifyModern(deferredObj.ShouldBeOfType<ModernCollectionsModel>());
 
         // CoreWriter / CoreReader fast paths
         string coreXml = SerializeViaCoreWriter(model, typeof(ModernCollectionsModel), fastOpts);
-        Assert.Equal(oracleXml, coreXml);
+        coreXml.ShouldBe(oracleXml);
         VerifyModern(DeserializeViaCoreReader<ModernCollectionsModel>(coreXml, fastOpts));
 
         // Streaming PipeWriter
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(model, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingPlan(model, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out _).ShouldBeTrue();
         byte[] pipeBytes = await SerializeViaPipeAsync(model, fastOpts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(oracleXml);
 
         // Empty singletons on model properties (compiled + deferred + CoreReader)
         byte[] emptyPropsXml = "<ModernCollectionsModel><FrozenInts /><RoInts></RoInts><FrozenStrings></FrozenStrings><RoChildren /></ModernCollectionsModel>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(emptyPropsXml, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? emptySpanObj));
-        var emptySpan = Assert.IsType<ModernCollectionsModel>(emptySpanObj);
-        Assert.Same(FrozenSet<int>.Empty, emptySpan.FrozenInts);
-        Assert.Same(ReadOnlyCollection<int>.Empty, emptySpan.RoInts);
-        Assert.Same(FrozenSet<string?>.Empty, emptySpan.FrozenStrings);
-        Assert.Same(ReadOnlyCollection<DictChildItem?>.Empty, emptySpan.RoChildren);
+        ReflectionFastRead.TryDeserializeSpan(emptyPropsXml, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? emptySpanObj).ShouldBeTrue();
+        var emptySpan = emptySpanObj.ShouldBeOfType<ModernCollectionsModel>();
+        emptySpan.FrozenInts.ShouldBeSameAs(FrozenSet<int>.Empty);
+        emptySpan.RoInts.ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
+        emptySpan.FrozenStrings.ShouldBeSameAs(FrozenSet<string?>.Empty);
+        emptySpan.RoChildren.ShouldBeSameAs(ReadOnlyCollection<DictChildItem?>.Empty);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(emptyPropsXml, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? emptyDefObj));
-        var emptyDef = Assert.IsType<ModernCollectionsModel>(emptyDefObj);
-        Assert.Same(FrozenSet<int>.Empty, emptyDef.FrozenInts);
-        Assert.Same(ReadOnlyCollection<int>.Empty, emptyDef.RoInts);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(emptyPropsXml, typeof(ModernCollectionsModel), fastOpts, rootInfo: null, out object? emptyDefObj).ShouldBeTrue();
+        var emptyDef = emptyDefObj.ShouldBeOfType<ModernCollectionsModel>();
+        emptyDef.FrozenInts.ShouldBeSameAs(FrozenSet<int>.Empty);
+        emptyDef.RoInts.ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
 
         var emptyCore = DeserializeViaCoreReader<ModernCollectionsModel>(Encoding.UTF8.GetString(emptyPropsXml), fastOpts);
-        Assert.Same(FrozenSet<int>.Empty, emptyCore.FrozenInts);
-        Assert.Same(ReadOnlyCollection<int>.Empty, emptyCore.RoInts);
+        emptyCore.FrozenInts.ShouldBeSameAs(FrozenSet<int>.Empty);
+        emptyCore.RoInts.ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
 
         // UseCollectionPropertyNameAsItemName
         var propNameOpts = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
         string oraclePropName = S.Serialize(model, GeneralWriteOptions(propNameOpts));
-        Assert.True(ReflectionFastWrite.TrySerializeToString(model, typeof(ModernCollectionsModel), propNameOpts, rootInfo: null, out string? fastPropName));
-        Assert.Equal(oraclePropName, fastPropName);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(fastPropName!), typeof(ModernCollectionsModel), propNameOpts, rootInfo: null, out object? propNameParsed));
-        VerifyModern(Assert.IsType<ModernCollectionsModel>(propNameParsed));
+        ReflectionFastWrite.TrySerializeToString(model, typeof(ModernCollectionsModel), propNameOpts, rootInfo: null, out string? fastPropName).ShouldBeTrue();
+        fastPropName.ShouldBe(oraclePropName);
+        ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(fastPropName!), typeof(ModernCollectionsModel), propNameOpts, rootInfo: null, out object? propNameParsed).ShouldBeTrue();
+        VerifyModern(propNameParsed.ShouldBeOfType<ModernCollectionsModel>());
 
         // Root FrozenSet<T> & ReadOnlyCollection<T> (scalars + nested + empty + nil + DataContract + streaming)
         await VerifyRootModernCollectionAsync(new[] { 1, 2, 3 }.ToFrozenSet(), fastOpts);
@@ -996,10 +998,10 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         await VerifyRootModernCollectionAsync(new ReadOnlyCollection<string?>(["a", null, "b"]), fastOpts);
         await VerifyRootModernCollectionAsync(new ReadOnlyCollection<DictChildItem>([new DictChildItem { Code = "B", Score = 2 }]), fastOpts);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan("<FrozenSet />"u8, typeof(FrozenSet<int>), fastOpts, rootInfo: null, out object? emptyRootFs));
-        Assert.Same(FrozenSet<int>.Empty, emptyRootFs);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan("<ReadOnlyCollection />"u8, typeof(ReadOnlyCollection<int>), fastOpts, rootInfo: null, out object? emptyRootRo));
-        Assert.Same(ReadOnlyCollection<int>.Empty, emptyRootRo);
+        ReflectionFastRead.TryDeserializeSpan("<FrozenSet />"u8, typeof(FrozenSet<int>), fastOpts, rootInfo: null, out object? emptyRootFs).ShouldBeTrue();
+        emptyRootFs.ShouldBeSameAs(FrozenSet<int>.Empty);
+        ReflectionFastRead.TryDeserializeSpan("<ReadOnlyCollection />"u8, typeof(ReadOnlyCollection<int>), fastOpts, rootInfo: null, out object? emptyRootRo).ShouldBeTrue();
+        emptyRootRo.ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
 
         // DataContract FrozenSet & ReadOnlyCollection
         var dcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -1009,41 +1011,41 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
             Orders = new ReadOnlyCollection<DcCollectionOrderItem>([new DcCollectionOrderItem { Sku = "S1", Price = 5.5m }]),
         };
         string dcOracle = S.Serialize(dcEnv, GeneralWriteOptions(dcOpts));
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(dcEnv, typeof(DcModernCollectionsEnvelope), dcOpts, rootInfo: null, out byte[]? dcFastBytes));
-        Assert.Equal(dcOracle, Encoding.UTF8.GetString(dcFastBytes!));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(dcFastBytes!, typeof(DcModernCollectionsEnvelope), dcOpts, rootInfo: null, out object? dcParsedObj));
-        var dcParsed = Assert.IsType<DcModernCollectionsEnvelope>(dcParsedObj);
-        Assert.True(dcParsed.Codes!.SetEquals([10, 20]));
-        Assert.Equal("S1", Assert.Single(dcParsed.Orders!).Sku);
+        ReflectionFastWrite.TrySerializeToBytes(dcEnv, typeof(DcModernCollectionsEnvelope), dcOpts, rootInfo: null, out byte[]? dcFastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(dcFastBytes!).ShouldBe(dcOracle);
+        ReflectionFastRead.TryDeserializeSpan(dcFastBytes!, typeof(DcModernCollectionsEnvelope), dcOpts, rootInfo: null, out object? dcParsedObj).ShouldBeTrue();
+        var dcParsed = dcParsedObj.ShouldBeOfType<DcModernCollectionsEnvelope>();
+        dcParsed.Codes!.SetEquals([10, 20]).ShouldBeTrue();
+        (dcParsed.Orders!).ShouldHaveSingleItem().Sku.ShouldBe("S1");
 
         // ReadOnlyCollection<T> wrapping custom CountingBackingList<T> enumerates ONCE
         var backing = new CountingBackingList<int>([1, 2, 3]);
         var wrapped = new ModernCollectionsModel { RoInts = new ReadOnlyCollection<int>(backing) };
         using (var ms = new MemoryStream())
             await S.SerializeAsync(ms, wrapped);
-        Assert.Equal(1, backing.EnumerationCount);
-        Assert.Equal(0, backing.IndexerReads);
+        backing.EnumerationCount.ShouldBe(1);
+        backing.IndexerReads.ShouldBe(0);
 
         static void VerifyModern(ModernCollectionsModel m)
         {
-            Assert.True(m.FrozenInts!.SetEquals([10, 20, 30]));
-            Assert.Same(EqualityComparer<string>.Default, m.FrozenStrings!.Comparer);
-            Assert.True(m.FrozenStrings.SetEquals(["alpha", null, string.Empty, "Ω<&>"]));
-            Assert.True(m.FrozenNullableInts!.SetEquals([1, null, 2]));
-            Assert.True(m.FrozenEnums!.SetEquals([DictTestStatus.Active, DictTestStatus.Archived]));
-            Assert.Equal("FC1", Assert.Single(m.FrozenChildren!).Code);
-            Assert.Equal([7, 8, 9], m.RoInts);
-            Assert.Equal(["x", null, "", "y<&>"], m.RoStrings);
-            Assert.Equal([null, 42], m.RoNullableInts);
-            Assert.Equal([DictTestStatus.None, DictTestStatus.Active], m.RoEnums);
-            Assert.Equal(2, m.RoChildren!.Count);
-            Assert.Equal("RC1", m.RoChildren[0]!.Code);
-            Assert.Null(m.RoChildren[1]);
-            Assert.True(m.NamedFrozenTags!.SetEquals(["t1", "t2"]));
-            Assert.Equal([100L, 200L], m.NamedRoLongs);
-            Assert.True(m.UnwrappedFrozen!.SetEquals(["u1", "u2"]));
-            Assert.Equal([55, 66], m.UnwrappedRo);
-            Assert.Equal("UR1", Assert.Single(m.UnwrappedRoChildren!).Code);
+            m.FrozenInts!.SetEquals([10, 20, 30]).ShouldBeTrue();
+            m.FrozenStrings!.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+            m.FrozenStrings.SetEquals(["alpha", null, string.Empty, "Ω<&>"]).ShouldBeTrue();
+            m.FrozenNullableInts!.SetEquals([1, null, 2]).ShouldBeTrue();
+            m.FrozenEnums!.SetEquals([DictTestStatus.Active, DictTestStatus.Archived]).ShouldBeTrue();
+            (m.FrozenChildren!).ShouldHaveSingleItem().Code.ShouldBe("FC1");
+            m.RoInts.ShouldBe([7, 8, 9]);
+            m.RoStrings.ShouldBe(["x", null, "", "y<&>"]);
+            m.RoNullableInts.ShouldBe([null, 42]);
+            m.RoEnums.ShouldBe([DictTestStatus.None, DictTestStatus.Active]);
+            m.RoChildren!.Count.ShouldBe(2);
+            m.RoChildren[0]!.Code.ShouldBe("RC1");
+            m.RoChildren[1].ShouldBeNull();
+            m.NamedFrozenTags!.SetEquals(["t1", "t2"]).ShouldBeTrue();
+            m.NamedRoLongs.ShouldBe([100L, 200L]);
+            m.UnwrappedFrozen!.SetEquals(["u1", "u2"]).ShouldBeTrue();
+            m.UnwrappedRo.ShouldBe([55, 66]);
+            (m.UnwrappedRoChildren!).ShouldHaveSingleItem().Code.ShouldBe("UR1");
         }
     }
 
@@ -1052,24 +1054,24 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         string oracleXml = S.Serialize(value, GeneralWriteOptions(opts));
         for (int pass = 0; pass < 3; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), opts, rootInfo: null, out byte[]? fastBytes));
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), opts, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(T), opts, rootInfo: null, out object? parsed));
-            Assert.Equal(oracleXml, S.Serialize((T)parsed!, GeneralWriteOptions(opts)));
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(T), opts, rootInfo: null, out object? parsed).ShouldBeTrue();
+            S.Serialize((T)parsed!, GeneralWriteOptions(opts)).ShouldBe(oracleXml);
         }
 
         string rootName = typeof(T).IsGenericType ? typeof(T).Name.Split('`')[0] : typeof(T).Name;
-        Assert.True(ReflectionFastWrite.TryGetStreamingCollectionPlan(value, typeof(T), rootName, string.Empty, opts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingCollectionPlan(value, typeof(T), rootName, string.Empty, opts, rootInfo: null, out _).ShouldBeTrue();
         byte[] pipeBytes = await SerializeViaPipeAsync(value, opts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(oracleXml);
     }
 
     // =========================================================================
     // 5. Security, Purity, Duplicate-Key Rejection & DataContract Clean Decline
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void SecurityAndPurity_DuplicateKeys_MalformedEntries_Quotas_AndDeferredHashing()
     {
         var opts = new XmlSerializerOptions();
@@ -1087,28 +1089,28 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         // Warm compiled plan first
         byte[] warm = "<RichDictionaryModel><IntMap><Entry key=\"k\"><Value>1</Value></Entry></IntMap></RichDictionaryModel>"u8.ToArray();
         for (int i = 0; i < 4; i++)
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(warm, typeof(RichDictionaryModel), opts, rootInfo: null, out _));
+            ReflectionFastRead.TryDeserializeSpan(warm, typeof(RichDictionaryModel), opts, rootInfo: null, out _).ShouldBeTrue();
 
         foreach (string dupXml in dupCases)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(dupXml);
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(RichDictionaryModel), opts, rootInfo: null, out _));
-            Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(RichDictionaryModel), opts, rootInfo: null, out _));
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(dupXml, opts));
-            Assert.Contains("Duplicate dictionary key", ex.Message, StringComparison.Ordinal);
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(RichDictionaryModel), opts, rootInfo: null, out _).ShouldBeFalse();
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(RichDictionaryModel), opts, rootInfo: null, out _).ShouldBeFalse();
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(dupXml, opts));
+            ex.Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
             // CoreXmlReader fast path throws exact same exception
             using var sr = new StringReader(dupXml);
             using var reader = opts.CreateSerializerReader(sr);
-            XmlProcessingException coreEx = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException coreEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(RichDictionaryModel), opts, rootInfo: null, out _));
-            Assert.Contains("Duplicate dictionary key", coreEx.Message, StringComparison.Ordinal);
+            coreEx.Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
         }
 
         // Root duplicate key
         byte[] rootDup = "<FrozenDictionary><Entry key=\"x\"><Value>1</Value></Entry><Entry key=\"x\"><Value>2</Value></Entry></FrozenDictionary>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(rootDup, typeof(FrozenDictionary<string, int>), opts, rootInfo: null, out _));
-        Assert.Contains("Duplicate dictionary key", Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(rootDup, opts)).Message, StringComparison.Ordinal);
+        ReflectionFastRead.TryDeserializeSpan(rootDup, typeof(FrozenDictionary<string, int>), opts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(rootDup, opts)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         // 2. Malformed dictionary entries decline cleanly and throw XmlProcessingException
         string[] malformedCases =
@@ -1124,64 +1126,64 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         foreach (string badXml in malformedCases)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(badXml);
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(RichDictionaryModel), opts, rootInfo: null, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(badXml, opts));
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(RichDictionaryModel), opts, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(badXml, opts));
         }
 
         // Non-nullable value-type Memory<byte> rejects xsi:nil="true"
         byte[] nilMem = Encoding.UTF8.GetBytes($"<ModernScalarDictionaryModel><MemMap><Entry key=\"a\"><Value xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></Entry></MemMap></ModernScalarDictionaryModel>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilMem, typeof(ModernScalarDictionaryModel), opts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ModernScalarDictionaryModel>(nilMem, opts));
+        ReflectionFastRead.TryDeserializeSpan(nilMem, typeof(ModernScalarDictionaryModel), opts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ModernScalarDictionaryModel>(nilMem, opts));
 
         // Invalid UTF-8 bytes decline cleanly
         byte[] invalidUtf8 = [0x3C, (byte)'D', (byte)'i', (byte)'c', (byte)'t', (byte)'>', 0xFF, 0xFE];
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(invalidUtf8, typeof(Dictionary<string, string?>), opts, rootInfo: null, out _));
+        ReflectionFastRead.TryDeserializeSpan(invalidUtf8, typeof(Dictionary<string, string?>), opts, rootInfo: null, out _).ShouldBeFalse();
 
         // 3. Disallow unmapped attributes on <Entry> & unmapped sibling elements
         var disallowOpts = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         byte[] extraAttrEntry = "<RichDictionaryModel><IntMap><Entry key=\"a\" extra=\"1\"><Value>1</Value></Entry></IntMap></RichDictionaryModel>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(extraAttrEntry, typeof(RichDictionaryModel), disallowOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(extraAttrEntry, disallowOpts));
+        ReflectionFastRead.TryDeserializeSpan(extraAttrEntry, typeof(RichDictionaryModel), disallowOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(extraAttrEntry, disallowOpts));
 
         byte[] unknownChild = "<RichDictionaryModel><IntMap><Other>9</Other><Entry key=\"a\"><Value>1</Value></Entry></IntMap></RichDictionaryModel>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(unknownChild, typeof(RichDictionaryModel), disallowOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(unknownChild, disallowOpts));
+        ReflectionFastRead.TryDeserializeSpan(unknownChild, typeof(RichDictionaryModel), disallowOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<RichDictionaryModel>(unknownChild, disallowOpts));
         // Skip mode skips unknown sibling element and reads valid entry!
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(unknownChild, typeof(RichDictionaryModel), opts, rootInfo: null, out object? skippedObj));
-        Assert.Equal(1, Assert.IsType<RichDictionaryModel>(skippedObj).IntMap!["a"]);
+        ReflectionFastRead.TryDeserializeSpan(unknownChild, typeof(RichDictionaryModel), opts, rootInfo: null, out object? skippedObj).ShouldBeTrue();
+        skippedObj.ShouldBeOfType<RichDictionaryModel>().IntMap!["a"].ShouldBe(1);
 
         // 4. MaxDepth and MaxCharactersInDocument
         var shallowOpts = new XmlSerializerOptions { MaxDepth = 2 };
         byte[] rootDictBytes = "<Dictionary><Entry key=\"a\"><Value>1</Value></Entry></Dictionary>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(rootDictBytes, typeof(Dictionary<string, int>), shallowOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<Dictionary<string, int>>(rootDictBytes, shallowOpts));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1 }, shallowOpts));
+        ReflectionFastRead.TryDeserializeSpan(rootDictBytes, typeof(Dictionary<string, int>), shallowOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<Dictionary<string, int>>(rootDictBytes, shallowOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1 }, shallowOpts));
 
         var tightCharsOpts = new XmlSerializerOptions { MaxCharactersInDocument = rootDictBytes.Length - 1 };
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<Dictionary<string, int>>(rootDictBytes, tightCharsOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<Dictionary<string, int>>(rootDictBytes, tightCharsOpts));
 
         // 5. Purity: FrozenSet<CustomHashChild> with custom GetHashCode defers hashing; malformed trailing XML invokes zero GetHashCode calls on fast decline
         CustomHashChild.HashCalls = 0;
         byte[] validCustomHash = "<CustomHashFrozenSetEnvelope><Items><Item><Key>1</Key><Label>a</Label></Item><Item><Key>1</Key><Label>b</Label></Item></Items><Trailing>7</Trailing></CustomHashFrozenSetEnvelope>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(validCustomHash, typeof(CustomHashFrozenSetEnvelope), opts, rootInfo: null, out object? chObj));
-        var chEnv = Assert.IsType<CustomHashFrozenSetEnvelope>(chObj);
-        Assert.Single(chEnv.Items!);
-        Assert.Equal(7, chEnv.Trailing);
-        Assert.True(CustomHashChild.HashCalls > 0);
+        ReflectionFastRead.TryDeserializeSpan(validCustomHash, typeof(CustomHashFrozenSetEnvelope), opts, rootInfo: null, out object? chObj).ShouldBeTrue();
+        var chEnv = chObj.ShouldBeOfType<CustomHashFrozenSetEnvelope>();
+        (chEnv.Items!).ShouldHaveSingleItem();
+        chEnv.Trailing.ShouldBe(7);
+        (CustomHashChild.HashCalls > 0).ShouldBeTrue();
 
         CustomHashChild.HashCalls = 0;
         byte[] malformedTrailingHash = "<CustomHashFrozenSetEnvelope><Items><Item><Key>1</Key><Label>a</Label></Item></Items><Trailing>not-an-int</Trailing></CustomHashFrozenSetEnvelope>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(malformedTrailingHash, typeof(CustomHashFrozenSetEnvelope), opts, rootInfo: null, out _));
-        Assert.Equal(0, CustomHashChild.HashCalls);
+        ReflectionFastRead.TryDeserializeSpan(malformedTrailingHash, typeof(CustomHashFrozenSetEnvelope), opts, rootInfo: null, out _).ShouldBeFalse();
+        CustomHashChild.HashCalls.ShouldBe(0);
 
         // Purity: Deferred dictionary read does not construct values when trailing XML is malformed
         PurityTrackingDictChild.CtorCalls = 0;
         byte[] malformedTrailingDict = "<PurityTrackingDictEnvelope><Map><Entry key=\"a\"><Value><Name>ok</Name></Value></Entry></Map><Trailing>bad</Trailing></PurityTrackingDictEnvelope>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(malformedTrailingDict, typeof(PurityTrackingDictEnvelope), opts, rootInfo: null, out _));
-        Assert.Equal(0, PurityTrackingDictChild.CtorCalls);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(malformedTrailingDict, typeof(PurityTrackingDictEnvelope), opts, rootInfo: null, out _).ShouldBeFalse();
+        PurityTrackingDictChild.CtorCalls.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void DataContractDictionaries_DeclineStandardFastPathCleanly_AndRoundTripWithExactDataContractWireFormat()
     {
         var dcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -1192,20 +1194,20 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         };
 
         // DataContractDictionaryConverterFactory owns DataContract dictionaries; standard fast path must decline cleanly!
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(dcEnv, typeof(DcDictionaryEnvelope), dcOpts, rootInfo: null, out _));
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(dcEnv.Scores, typeof(Dictionary<string, int>), dcOpts, rootInfo: null, out _));
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(dcEnv.Labels, typeof(FrozenDictionary<string, string?>), dcOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TrySerializeToBytes(dcEnv, typeof(DcDictionaryEnvelope), dcOpts, rootInfo: null, out _).ShouldBeFalse();
+        ReflectionFastWrite.TrySerializeToBytes(dcEnv.Scores, typeof(Dictionary<string, int>), dcOpts, rootInfo: null, out _).ShouldBeFalse();
+        ReflectionFastWrite.TrySerializeToBytes(dcEnv.Labels, typeof(FrozenDictionary<string, string?>), dcOpts, rootInfo: null, out _).ShouldBeFalse();
 
         string dcXml = S.Serialize(dcEnv, dcOpts);
-        Assert.Contains("KeyValueOfstringint", dcXml, StringComparison.Ordinal);
-        Assert.Contains("KeyValueOfstringstring", dcXml, StringComparison.Ordinal);
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(dcXml), typeof(DcDictionaryEnvelope), dcOpts, rootInfo: null, out _));
+        dcXml.ShouldContain("KeyValueOfstringint",Shouldly.Case.Sensitive);
+        dcXml.ShouldContain("KeyValueOfstringstring",Shouldly.Case.Sensitive);
+        ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(dcXml), typeof(DcDictionaryEnvelope), dcOpts, rootInfo: null, out _).ShouldBeFalse();
 
         DcDictionaryEnvelope? roundTripped = S.Deserialize<DcDictionaryEnvelope>(dcXml, dcOpts);
-        Assert.NotNull(roundTripped);
-        Assert.Equal(10, roundTripped!.Scores!["x"]);
-        Assert.Equal("v", roundTripped.Labels!["k"]);
-        Assert.Null(roundTripped.Labels["nil"]);
+        roundTripped.ShouldNotBeNull();
+        roundTripped!.Scores!["x"].ShouldBe(10);
+        roundTripped.Labels!["k"].ShouldBe("v");
+        roundTripped.Labels["nil"].ShouldBeNull();
     }
 
     // =========================================================================
@@ -1259,20 +1261,20 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         public Dictionary<string, BudgetBaseItem>? Items { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void ReviewRegressions_GenuineFrozenSetGuard_RootListDictPolicyStream_IEquatablePurity_StreamingRootName_AndBudgetPolymorphism()
     {
         var opts = new XmlSerializerOptions();
 
         // Finding #1: IsGenuineBclFrozenSet guard in all 8 compiled sequence helpers accepts all BCL FrozenSet implementations and rejects non-BCL types
-        Assert.True(ReflectionFastCommon.IsGenuineBclFrozenSet(FrozenSet<int>.Empty.GetType()));
-        Assert.True(ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { 1 }.ToFrozenSet().GetType()));
-        Assert.True(ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { 1, 2, 3, 4, 5 }.ToFrozenSet().GetType()));
-        Assert.True(ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { "a", "b", "c" }.ToFrozenSet(StringComparer.Ordinal).GetType()));
-        Assert.True(ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { new DictChildItem { Code = "C" } }.ToFrozenSet().GetType()));
-        Assert.False(ReflectionFastCommon.IsGenuineBclFrozenSet(typeof(HashSet<int>)));
-        Assert.False(ReflectionFastCommon.IsGenuineBclFrozenSet(typeof(List<string>)));
-        Assert.False(ReflectionFastCommon.IsGenuineBclFrozenSet(typeof(ModernCollectionsModel)));
+        ReflectionFastCommon.IsGenuineBclFrozenSet(FrozenSet<int>.Empty.GetType()).ShouldBeTrue();
+        ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { 1 }.ToFrozenSet().GetType()).ShouldBeTrue();
+        ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { 1, 2, 3, 4, 5 }.ToFrozenSet().GetType()).ShouldBeTrue();
+        ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { "a", "b", "c" }.ToFrozenSet(StringComparer.Ordinal).GetType()).ShouldBeTrue();
+        ReflectionFastCommon.IsGenuineBclFrozenSet(new[] { new DictChildItem { Code = "C" } }.ToFrozenSet().GetType()).ShouldBeTrue();
+        ReflectionFastCommon.IsGenuineBclFrozenSet(typeof(HashSet<int>)).ShouldBeFalse();
+        ReflectionFastCommon.IsGenuineBclFrozenSet(typeof(List<string>)).ShouldBeFalse();
+        ReflectionFastCommon.IsGenuineBclFrozenSet(typeof(ModernCollectionsModel)).ShouldBeFalse();
 
         var warmModel = new ModernCollectionsModel
         {
@@ -1284,8 +1286,8 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         string oracleWarm = S.Serialize(warmModel, GeneralWriteOptions(opts));
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(warmModel, typeof(ModernCollectionsModel), opts, rootInfo: null, out byte[]? fastWarm));
-            Assert.Equal(oracleWarm, Encoding.UTF8.GetString(fastWarm!));
+            ReflectionFastWrite.TrySerializeToBytes(warmModel, typeof(ModernCollectionsModel), opts, rootInfo: null, out byte[]? fastWarm).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastWarm!).ShouldBe(oracleWarm);
         }
 
         // Finding #2: Root List<ModelWithDict> on MemoryStream under throwing DictionaryKeyPolicy must preserve partial stream output parity
@@ -1305,49 +1307,49 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         });
 
         using (var probeMs = new MemoryStream())
-            Assert.False(ReflectionFastWrite.TrySerializeToStream(probeMs, listData, typeof(List<ModelWithSmallDict>), fastPolicyOpts, rootInfo: null));
+            ReflectionFastWrite.TrySerializeToStream(probeMs, listData, typeof(List<ModelWithSmallDict>), fastPolicyOpts, rootInfo: null).ShouldBeFalse();
 
         using var fastStream = new MemoryStream();
         using var oracleStream = new MemoryStream();
-        Assert.Same(sentinel, Assert.Throws<ApplicationException>(() => S.Serialize(fastStream, listData, fastPolicyOpts)));
-        Assert.Same(sentinel, Assert.Throws<ApplicationException>(() => S.Serialize(oracleStream, listData, oraclePolicyOpts)));
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(fastStream, listData, fastPolicyOpts)).ShouldBeSameAs(sentinel);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(oracleStream, listData, oraclePolicyOpts)).ShouldBeSameAs(sentinel);
         string fastPartial = Encoding.UTF8.GetString(fastStream.ToArray());
         string oraclePartial = Encoding.UTF8.GetString(oracleStream.ToArray());
-        Assert.Contains("key=\"p_ok\"", fastPartial, StringComparison.Ordinal);
-        Assert.Equal(oraclePartial, fastPartial);
+        fastPartial.ShouldContain("key=\"p_ok\"",Shouldly.Case.Sensitive);
+        fastPartial.ShouldBe(oraclePartial);
 
         // Finding #3: IEquatable<T>-only type in FrozenSet<T> must force deferred materialization for read purity
-        Assert.False(ReflectionFastCommon.HasDefaultObjectEquality(typeof(EquatableOnlyChild)));
+        ReflectionFastCommon.HasDefaultObjectEquality(typeof(EquatableOnlyChild)).ShouldBeFalse();
         EquatableOnlyChild.EqualsCalls = 0;
         byte[] validEq = "<EquatableOnlyFrozenSetEnvelope><Items><Item><Key>1</Key><Label>a</Label></Item><Item><Key>2</Key><Label>b</Label></Item></Items><Trailing>5</Trailing></EquatableOnlyFrozenSetEnvelope>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(validEq, typeof(EquatableOnlyFrozenSetEnvelope), opts, rootInfo: null, out object? eqObj));
-        var eqEnv = Assert.IsType<EquatableOnlyFrozenSetEnvelope>(eqObj);
-        Assert.Equal(2, eqEnv.Items!.Count);
-        Assert.Equal(5, eqEnv.Trailing);
+        ReflectionFastRead.TryDeserializeSpan(validEq, typeof(EquatableOnlyFrozenSetEnvelope), opts, rootInfo: null, out object? eqObj).ShouldBeTrue();
+        var eqEnv = eqObj.ShouldBeOfType<EquatableOnlyFrozenSetEnvelope>();
+        eqEnv.Items!.Count.ShouldBe(2);
+        eqEnv.Trailing.ShouldBe(5);
 
         EquatableOnlyChild.EqualsCalls = 0;
         byte[] badEq = "<EquatableOnlyFrozenSetEnvelope><Items><Item><Key>1</Key><Label>a</Label></Item><Item><Key>1</Key><Label>b</Label></Item></Items><Trailing>not-an-int</Trailing></EquatableOnlyFrozenSetEnvelope>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badEq, typeof(EquatableOnlyFrozenSetEnvelope), opts, rootInfo: null, out _));
-        Assert.Equal(0, EquatableOnlyChild.EqualsCalls);
+        ReflectionFastRead.TryDeserializeSpan(badEq, typeof(EquatableOnlyFrozenSetEnvelope), opts, rootInfo: null, out _).ShouldBeFalse();
+        EquatableOnlyChild.EqualsCalls.ShouldBe(0);
 
         // Finding #4: TryGetStreamingCollectionPlan must reject rootName/rootNs mismatches for root dictionaries
         var rootDict = new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 1 };
-        Assert.True(ReflectionFastWrite.TryGetStreamingCollectionPlan(rootDict, typeof(Dictionary<string, int>), "Dictionary", string.Empty, opts, rootInfo: null, out _));
-        Assert.False(ReflectionFastWrite.TryGetStreamingCollectionPlan(rootDict, typeof(Dictionary<string, int>), "CustomRoot", string.Empty, opts, rootInfo: null, out _));
-        Assert.False(ReflectionFastWrite.TryGetStreamingCollectionPlan(rootDict, typeof(Dictionary<string, int>), "Dictionary", "urn:mismatch", opts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingCollectionPlan(rootDict, typeof(Dictionary<string, int>), "Dictionary", string.Empty, opts, rootInfo: null, out _).ShouldBeTrue();
+        ReflectionFastWrite.TryGetStreamingCollectionPlan(rootDict, typeof(Dictionary<string, int>), "CustomRoot", string.Empty, opts, rootInfo: null, out _).ShouldBeFalse();
+        ReflectionFastWrite.TryGetStreamingCollectionPlan(rootDict, typeof(Dictionary<string, int>), "Dictionary", "urn:mismatch", opts, rootInfo: null, out _).ShouldBeFalse();
 
         // Finding #5: EstimateWithinBudget must reject polymorphic derived values in NestedDictionary without evaluating child plan getters
         var validPolyHolder = new BudgetPolymorphicDictHolder
         {
             Items = new Dictionary<string, BudgetBaseItem>(StringComparer.Ordinal) { ["b"] = new BudgetBaseItem { Label = "ok" } },
         };
-        Assert.True(ReflectionFastWrite.IsBoundedFastWriteCandidate(validPolyHolder, typeof(BudgetPolymorphicDictHolder), opts, 4096));
+        ReflectionFastWrite.IsBoundedFastWriteCandidate(validPolyHolder, typeof(BudgetPolymorphicDictHolder), opts, 4096).ShouldBeTrue();
 
         var polyHolder = new BudgetPolymorphicDictHolder
         {
             Items = new Dictionary<string, BudgetBaseItem>(StringComparer.Ordinal) { ["d"] = new BudgetDerivedThrowingItem() },
         };
-        Assert.False(ReflectionFastWrite.IsBoundedFastWriteCandidate(polyHolder, typeof(BudgetPolymorphicDictHolder), opts, 4096));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(polyHolder, opts));
+        ReflectionFastWrite.IsBoundedFastWriteCandidate(polyHolder, typeof(BudgetPolymorphicDictHolder), opts, 4096).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(polyHolder, opts));
     }
 }

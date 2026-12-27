@@ -2,7 +2,8 @@ using System.Runtime.Loader;
 using CoreXml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 namespace CoreXml.Tests;
 public sealed class ConverterDefaultBindingTests
 {
@@ -28,8 +29,8 @@ public sealed class ConverterDefaultBindingTests
           return a+b;}}
         """;
     private static CSharpCompilation Input(IEnumerable<string> sources, IEnumerable<MetadataReference>? refs = null) => CSharpCompilation.Create("ConverterCase"+Guid.NewGuid().ToString("N"), sources.Select(s=>CSharpSyntaxTree.ParseText(s)), refs??References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,nullableContextOptions:NullableContextOptions.Enable));
-    private static byte[] Emit(Compilation c){using var stream=new MemoryStream();var e=c.Emit(stream);Assert.True(e.Success,string.Join("\n",e.Diagnostics));Assert.DoesNotContain(e.Diagnostics,d=>d.Severity>=DiagnosticSeverity.Warning);return stream.ToArray();}
-    [Fact]
+    private static byte[] Emit(Compilation c){using var stream=new MemoryStream();var e=c.Emit(stream);e.Success.ShouldBeTrue(string.Join("\n",e.Diagnostics));e.Diagnostics.Any(d=>d.Severity>=DiagnosticSeverity.Warning).ShouldBeFalse();return stream.ToArray();}
+    [Test]
     public void Source_and_imported_converter_subclasses_use_Core_sealed_dispatch_not_public_lookalike()
     {
         byte[] component=Emit(Input([Models]));
@@ -41,7 +42,7 @@ public sealed class ConverterDefaultBindingTests
                 if(imported)load.LoadFromStream(new MemoryStream(component));
                 var image=Emit(Input(imported?[Consumer]:[Models,Consumer],imported?References.Append(MetadataReference.CreateFromImage(component)):References));
                 var a=load.LoadFromStream(new MemoryStream(image));
-                Assert.Equal("<n /><n><v>0</v></n>",a.GetType("Client",true)!.GetMethod("Run")!.Invoke(null,null));
+                a.GetType("Client",true)!.GetMethod("Run")!.Invoke(null,null).ShouldBe("<n /><n><v>0</v></n>");
             }
             finally{load.Unload();}
         }

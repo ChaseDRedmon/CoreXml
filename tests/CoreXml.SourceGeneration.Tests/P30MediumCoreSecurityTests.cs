@@ -7,7 +7,9 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -17,7 +19,7 @@ public sealed class P30MediumCoreSecurityTests
 
     // --- M-02 (#918): Unix spill file mode 0600 ---
 
-    [Fact]
+    [Test]
     public async Task M02_MtomSpillFile_UsesOwnerOnlyMode0600_OnUnix()
     {
         if (OperatingSystem.IsWindows())
@@ -55,8 +57,8 @@ public sealed class P30MediumCoreSecurityTests
         await using XmlMtomDeserializationResult<P20MtomRequest> res =
             await XmlMtomSerializer.DeserializeAsync<P20MtomRequest>(wire, contentType, P20MtomGenContext.Default, limits);
 
-        string cid = Assert.Single(res.Package.AttachmentContentIds);
-        Assert.False(res.Package.Resolver.TryReadAttachmentBytes(cid, out _));
+        string cid = res.Package.AttachmentContentIds.ShouldHaveSingleItem();
+        res.Package.Resolver.TryReadAttachmentBytes(cid, out _).ShouldBeFalse();
 
         string[] created = Directory.EnumerateFiles(tempDir, "stx-mtom-*.tmp")
             .Where(p => !before.Contains(p))
@@ -68,7 +70,7 @@ public sealed class P30MediumCoreSecurityTests
             // macOS does not expose /proc/self/fd, so return cleanly when unlinked immediately there.
             if (OperatingSystem.IsMacOS() && !Directory.Exists("/proc/self/fd"))
                 return;
-            Assert.True(Directory.Exists("/proc/self/fd"), "Expected live spill file in temp directory or /proc/self/fd.");
+            Directory.Exists("/proc/self/fd").ShouldBeTrue("Expected live spill file in temp directory or /proc/self/fd.");
             bool verifiedViaFd = false;
             foreach (string fdPath in Directory.EnumerateFiles("/proc/self/fd"))
             {
@@ -79,7 +81,7 @@ public sealed class P30MediumCoreSecurityTests
                     if (target is not null && target.Name.StartsWith("stx-mtom-", StringComparison.Ordinal))
                     {
                         UnixFileMode mode = File.GetUnixFileMode(fdPath);
-                        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, mode);
+                        mode.ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
                         verifiedViaFd = true;
                     }
                 }
@@ -91,25 +93,21 @@ public sealed class P30MediumCoreSecurityTests
                 {
                 }
             }
-            Assert.True(verifiedViaFd, "Could not locate open MTOM spill file to verify Unix mode 0600.");
+            verifiedViaFd.ShouldBeTrue("Could not locate open MTOM spill file to verify Unix mode 0600.");
             return;
         }
 
         foreach (string spillPath in created)
         {
             UnixFileMode mode = File.GetUnixFileMode(spillPath);
-            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, mode);
+            mode.ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
     }
-
-    // --- M-09 (#925): XML 1.1 validation + cached scope + cumulative work budget in WriteRawUtf8 ---
-
-    [Theory]
-    [InlineData(0x7F)]
-    [InlineData(0x80)]
-    [InlineData(0x84)]
-    [InlineData(0x86)]
-    [InlineData(0x9F)]
+    [TestCase(0x7F)]
+    [TestCase(0x80)]
+    [TestCase(0x84)]
+    [TestCase(0x86)]
+    [TestCase(0x9F)]
     public void M09_WriteRawUtf8_Xml11_RejectsLiteralC1RestrictedCharacters(int scalar)
     {
         var buffer = new ArrayBufferWriter<byte>();
@@ -117,11 +115,11 @@ public sealed class P30MediumCoreSecurityTests
         writer.StartElement("root");
 
         byte[] fragment = Encoding.UTF8.GetBytes(char.ConvertFromUtf32(scalar));
-        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8(fragment));
-        Assert.Throws<InvalidOperationException>(() => writer.EndElement());
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8(fragment));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.EndElement());
     }
 
-    [Fact]
+    [Test]
     public void M09_WriteRawUtf8_Xml11_AcceptsNumericCharRefAndPrefixUndeclaration_Xml10Rejects()
     {
         var xml11Buf = new ArrayBufferWriter<byte>();
@@ -134,24 +132,24 @@ public sealed class P30MediumCoreSecurityTests
             writer.Complete();
         }
         string xml11Out = Encoding.UTF8.GetString(xml11Buf.WrittenSpan);
-        Assert.Contains("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>", xml11Out, StringComparison.Ordinal);
+        xml11Out.ShouldContain("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>",Shouldly.Case.Sensitive);
 
         var xml10RefBuf = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8XmlWriter(xml10RefBuf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml10, NamespaceMode = true }))
         {
             writer.StartElement("root");
-            Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("&#x1;"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8("&#x1;"u8));
         }
 
         var xml10UndeclBuf = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8XmlWriter(xml10UndeclBuf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml10, NamespaceMode = true }))
         {
             writer.StartElement("root");
-            Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8("<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8));
         }
     }
 
-    [Fact]
+    [Test]
     public void M09_WriteRawUtf8_CachesScopeWithinSameElement_AndEnforcesCumulativeWorkBudget()
     {
         // Repeated small WriteRawUtf8 calls inside a stable scope with 1,000 bindings reuse the cached resolver
@@ -175,7 +173,7 @@ public sealed class P30MediumCoreSecurityTests
             writer.EndElement();
             writer.Complete();
         }
-        Assert.True(stableBuf.WrittenCount > 6_000);
+        (stableBuf.WrittenCount > 6_000).ShouldBeTrue();
 
         // Distinct scopes that repeatedly invalidate the resolver DO exhaust the cumulative 16M work budget.
         var budgetBuf = new ArrayBufferWriter<byte>();
@@ -206,10 +204,10 @@ public sealed class P30MediumCoreSecurityTests
                 break;
             }
         }
-        Assert.True(threw, "Expected cumulative raw-validation work budget to reject repeated distinct-scope WriteRawUtf8 calls.");
+        threw.ShouldBeTrue("Expected cumulative raw-validation work budget to reject repeated distinct-scope WriteRawUtf8 calls.");
     }
 
-    [Fact]
+    [Test]
     public void M09_WriteRawUtf8_ResetBetweenXml11AndXml10_InvalidatesCachedScope()
     {
         var buf = new ArrayBufferWriter<byte>();
@@ -223,12 +221,12 @@ public sealed class P30MediumCoreSecurityTests
         buf.Clear();
         writer.Reset(buf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml10, NamespaceMode = true });
         writer.StartElement("root");
-        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("&#x1;"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8("&#x1;"u8));
 
         buf.Clear();
         writer.Reset(buf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml10, NamespaceMode = true });
         writer.StartElement("root");
-        Assert.Throws<XmlProcessingException>(() => writer.WriteRawUtf8("<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.WriteRawUtf8("<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8));
 
         buf.Clear();
         writer.Reset(buf, new XmlWriterOptions { XmlVersion = XmlVersion.Xml11, NamespaceMode = true });
@@ -236,29 +234,25 @@ public sealed class P30MediumCoreSecurityTests
         writer.WriteRawUtf8("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>"u8);
         writer.EndElement();
         writer.Complete();
-        Assert.Contains("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>", Encoding.UTF8.GetString(buf.WrittenSpan), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(buf.WrittenSpan).ShouldContain("&#x1;<a xmlns:p=\"urn:1\"><b xmlns:p=\"\"/></a>",Shouldly.Case.Sensitive);
     }
-
-    // --- M-11 (#927): DataContract source generator validates TypeInfoPropertyName and emits CXMLG003 ---
-
-    [Theory]
-    [InlineData("")]
-    [InlineData(" ")]
-    [InlineData("a-b")]
-    [InlineData("a:b")]
-    [InlineData("@event")]
-    [InlineData("\\u0061")]
-    [InlineData("A\u200CB")]
-    [InlineData("x; [System.Runtime.CompilerServices.ModuleInitializer] static void Boom() {} //")]
-    [InlineData("x { }")]
-    [InlineData("x\nInjected")]
-    [InlineData("__xmlInfo0")]
-    [InlineData("__xmlDcCtor_0")]
-    [InlineData("Default")]
-    [InlineData("Options")]
-    [InlineData("GetTypeInfo")]
-    [InlineData("get_Default")]
-    [InlineData("CreateGeneratedOptions")]
+    [TestCase("")]
+    [TestCase(" ")]
+    [TestCase("a-b")]
+    [TestCase("a:b")]
+    [TestCase("@event")]
+    [TestCase("\\u0061")]
+    [TestCase("A\u200CB")]
+    [TestCase("x; [System.Runtime.CompilerServices.ModuleInitializer] static void Boom() {} //")]
+    [TestCase("x { }")]
+    [TestCase("x\nInjected")]
+    [TestCase("__xmlInfo0")]
+    [TestCase("__xmlDcCtor_0")]
+    [TestCase("Default")]
+    [TestCase("Options")]
+    [TestCase("GetTypeInfo")]
+    [TestCase("get_Default")]
+    [TestCase("CreateGeneratedOptions")]
     public void M11_DataContractGenerator_RejectsHostileOrReservedTypeInfoPropertyName_WithSTXG003(string name)
     {
         string source =
@@ -270,15 +264,13 @@ public sealed class P30MediumCoreSecurityTests
             "public partial class Context : XmlSerializerContext {}\n";
 
         GeneratorDriverRunResult run = RunGenerator(source);
-        Assert.Contains(run.Diagnostics, static d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error);
-        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        run.Diagnostics.Any(static d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
-
-    [Theory]
-    [InlineData("public int Model;")]
-    [InlineData("public object get_Model() => new();")]
-    [InlineData("private int __xmlInfo0;")]
-    [InlineData("public override CoreXml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(System.Type type) => null;")]
+    [TestCase("public int Model;")]
+    [TestCase("public object get_Model() => new();")]
+    [TestCase("private int __xmlInfo0;")]
+    [TestCase("public override CoreXml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(System.Type type) => null;")]
     public void M11_DataContractGenerator_RejectsExistingContextMemberCollisions_WithSTXG003(string members)
     {
         string source =
@@ -290,11 +282,11 @@ public sealed class P30MediumCoreSecurityTests
             "public partial class Context : XmlSerializerContext { " + members + " }\n";
 
         GeneratorDriverRunResult run = RunGenerator(source);
-        Assert.Contains(run.Diagnostics, static d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error);
-        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        run.Diagnostics.Any(static d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void M11_DataContractGenerator_AllowsValidExplicitPropertyName_AndRejectsCrossModelCollisions()
     {
         const string validSource = """
@@ -306,8 +298,8 @@ public sealed class P30MediumCoreSecurityTests
             public partial class Context : XmlSerializerContext {}
             """;
         GeneratorDriverRunResult validRun = RunGenerator(validSource);
-        Assert.Empty(validRun.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error));
-        Assert.Single(Assert.Single(validRun.Results).GeneratedSources);
+        validRun.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        validRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
 
         const string collisionSource = """
             using System.Runtime.Serialization;
@@ -320,8 +312,8 @@ public sealed class P30MediumCoreSecurityTests
             public partial class Context : XmlSerializerContext {}
             """;
         GeneratorDriverRunResult collisionRun = RunGenerator(collisionSource);
-        Assert.Contains(collisionRun.Diagnostics, static d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error);
-        Assert.Empty(Assert.Single(collisionRun.Results).GeneratedSources);
+        collisionRun.Diagnostics.Any(static d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
+        collisionRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
 
     private static GeneratorDriverRunResult RunGenerator(string source)

@@ -1,10 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <IsTestProject>true</IsTestProject>
-    <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <Import Project="../NUnitMtp.props" />
   <ItemGroup>
     <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
     <ProjectReference Include="../CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
@@ -34,8 +33,5 @@
     <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Lookalikes.cs" Link="EntryIdentity.Lookalikes.cs" LogicalName="EntryIdentity.Lookalikes.cs" />
     <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/expected.json" Link="EntryIdentity.expected.json" LogicalName="EntryIdentity.expected.json" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" Condition="'$(TargetFramework)' == 'net11.0'" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
 </Project>

@@ -7,7 +7,9 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests.P7EModels
 {
@@ -314,76 +316,76 @@ namespace CoreXml.Tests
             public XmlTypeInfo? GetTypeInfo(Type type) { Interlocked.Increment(ref Calls); return resolve(type); }
         }
 
-        [Fact]
+        [Test]
         public void Generic_GetTypeInfo_And_TryGetTypeInfo_PublicShape_CacheSharing_And_ResolverPrecedence()
         {
             // 1. Public signature, conditional nullability, and trim/AOT attributes
             MethodInfo genericGet = typeof(XmlSerializerOptions).GetMethods()
                 .Single(m => string.Equals(m.Name, nameof(XmlSerializerOptions.GetTypeInfo), StringComparison.Ordinal) && m.IsGenericMethodDefinition);
-            Assert.True(genericGet.IsPublic && !genericGet.IsStatic);
-            Assert.Empty(genericGet.GetParameters());
-            Assert.Equal(typeof(XmlTypeInfo<>), genericGet.ReturnType.GetGenericTypeDefinition());
-            Assert.NotNull(genericGet.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-            Assert.NotNull(genericGet.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+            (genericGet.IsPublic && !genericGet.IsStatic).ShouldBeTrue();
+            genericGet.GetParameters().ShouldBeEmpty();
+            genericGet.ReturnType.GetGenericTypeDefinition().ShouldBe(typeof(XmlTypeInfo<>));
+            genericGet.GetCustomAttribute<RequiresUnreferencedCodeAttribute>().ShouldNotBeNull();
+            genericGet.GetCustomAttribute<RequiresDynamicCodeAttribute>().ShouldNotBeNull();
 
             MethodInfo genericTry = typeof(XmlSerializerOptions).GetMethods()
                 .Single(m => string.Equals(m.Name, nameof(XmlSerializerOptions.TryGetTypeInfo), StringComparison.Ordinal) && m.IsGenericMethodDefinition);
-            Assert.True(genericTry.IsPublic && !genericTry.IsStatic);
-            Assert.Equal(typeof(bool), genericTry.ReturnType);
-            ParameterInfo outParam = Assert.Single(genericTry.GetParameters());
-            Assert.Equal("typeInfo", outParam.Name);
-            Assert.True(outParam.IsOut);
-            Assert.True(outParam.GetCustomAttribute<NotNullWhenAttribute>()!.ReturnValue);
-            Assert.NotNull(genericTry.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-            Assert.NotNull(genericTry.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+            (genericTry.IsPublic && !genericTry.IsStatic).ShouldBeTrue();
+            genericTry.ReturnType.ShouldBe(typeof(bool));
+            ParameterInfo outParam = genericTry.GetParameters().ShouldHaveSingleItem();
+            outParam.Name.ShouldBe("typeInfo");
+            outParam.IsOut.ShouldBeTrue();
+            outParam.GetCustomAttribute<NotNullWhenAttribute>()!.ReturnValue.ShouldBeTrue();
+            genericTry.GetCustomAttribute<RequiresUnreferencedCodeAttribute>().ShouldNotBeNull();
+            genericTry.GetCustomAttribute<RequiresDynamicCodeAttribute>().ShouldNotBeNull();
 
             // 2. Source-generated context returns the EXACT cached XmlTypeInfo<T> without wrapping or reflection
             var genContext = LegacyP7EGenContext.Default;
             XmlTypeInfo<TypedQuerySimple> fromGen = genContext.Options.GetTypeInfo<TypedQuerySimple>();
-            Assert.Same(genContext.TypedQuerySimple, fromGen);
-            Assert.True(genContext.Options.TryGetTypeInfo<TypedQuerySimple>(out XmlTypeInfo<TypedQuerySimple>? tryGen));
-            Assert.Same(genContext.TypedQuerySimple, tryGen);
-            Assert.False(genContext.Options.TryGetTypeInfo<P7EGeneratedContractsTests>(out XmlTypeInfo<P7EGeneratedContractsTests>? missingGen));
-            Assert.Null(missingGen);
-            Assert.Throws<NotSupportedException>(() => genContext.Options.GetTypeInfo<P7EGeneratedContractsTests>());
+            fromGen.ShouldBeSameAs(genContext.TypedQuerySimple);
+            (genContext.Options.TryGetTypeInfo<TypedQuerySimple>(out XmlTypeInfo<TypedQuerySimple>? tryGen)).ShouldBeTrue();
+            tryGen.ShouldBeSameAs(genContext.TypedQuerySimple);
+            (genContext.Options.TryGetTypeInfo<P7EGeneratedContractsTests>(out XmlTypeInfo<P7EGeneratedContractsTests>? missingGen)).ShouldBeFalse();
+            missingGen.ShouldBeNull();
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => genContext.Options.GetTypeInfo<P7EGeneratedContractsTests>());
 
             // 3. Reflection options return cached XmlTypeInfo<T> projection sharing a single resolution with GetTypeInfo(Type)
             var reflOptions = new XmlSerializerOptions();
             XmlTypeInfo<TypedQuerySimple> reflTyped1 = reflOptions.GetTypeInfo<TypedQuerySimple>();
-            Assert.True(reflOptions.IsReadOnly);
+            reflOptions.IsReadOnly.ShouldBeTrue();
             XmlTypeInfo<TypedQuerySimple> reflTyped2 = reflOptions.GetTypeInfo<TypedQuerySimple>();
-            Assert.Same(reflTyped1, reflTyped2);
-            Assert.True(reflOptions.TryGetTypeInfo<TypedQuerySimple>(out XmlTypeInfo<TypedQuerySimple>? reflTry));
-            Assert.Same(reflTyped1, reflTry);
+            reflTyped2.ShouldBeSameAs(reflTyped1);
+            reflOptions.TryGetTypeInfo<TypedQuerySimple>(out XmlTypeInfo<TypedQuerySimple>? reflTry).ShouldBeTrue();
+            reflTry.ShouldBeSameAs(reflTyped1);
             string xml = XmlSerializer.Serialize(new TypedQuerySimple { Id = 7, Name = "ok" }, reflOptions, reflTyped1);
             TypedQuerySimple back = XmlSerializer.Deserialize(xml, reflOptions, reflTyped1)!;
-            Assert.Equal(7, back.Id);
-            Assert.Equal("ok", back.Name);
+            back.Id.ShouldBe(7);
+            back.Name.ShouldBe("ok");
 
             // 4. Custom untyped resolver shares exact single call across GetTypeInfo(Type), GetTypeInfo<T>(), TryGetTypeInfo<T>()
             var untypedInfo = new XmlTypeInfo(typeof(TypedQuerySimple), "custom", () => new TypedQuerySimple(),
                 [new XmlPropertyInfo("Id", typeof(int), o => ((TypedQuerySimple)o).Id, (o, v) => ((TypedQuerySimple)o).Id = (int)v!)]);
             var probe = new ProbeResolver(t => t == typeof(TypedQuerySimple) ? untypedInfo : null);
             var customOptions = new XmlSerializerOptions { TypeInfoResolver = probe };
-            Assert.True(customOptions.TryGetTypeInfo<TypedQuerySimple>(out XmlTypeInfo<TypedQuerySimple>? projected));
-            Assert.Equal(1, probe.Calls);
-            Assert.Same(projected, customOptions.GetTypeInfo<TypedQuerySimple>());
-            Assert.Same(untypedInfo, customOptions.GetTypeInfo(typeof(TypedQuerySimple)));
-            Assert.Equal(1, probe.Calls);
-            Assert.Equal("custom", projected!.RootName.Name);
+            customOptions.TryGetTypeInfo<TypedQuerySimple>(out XmlTypeInfo<TypedQuerySimple>? projected).ShouldBeTrue();
+            probe.Calls.ShouldBe(1);
+            customOptions.GetTypeInfo<TypedQuerySimple>().ShouldBeSameAs(projected);
+            customOptions.GetTypeInfo(typeof(TypedQuerySimple)).ShouldBeSameAs(untypedInfo);
+            probe.Calls.ShouldBe(1);
+            projected!.RootName.Name.ShouldBe("custom");
 
             // 5. Misses cache identical NotSupportedException; faults & wrong-type metadata propagate (never swallowed as false)
-            var missEx1 = Assert.Throws<NotSupportedException>(() => customOptions.GetTypeInfo<PrivateZeroCtorModel>());
-            var missEx2 = Assert.Throws<NotSupportedException>(() => customOptions.GetTypeInfo(typeof(PrivateZeroCtorModel)));
-            Assert.Same(missEx1, missEx2);
-            Assert.False(customOptions.TryGetTypeInfo<PrivateZeroCtorModel>(out _));
+            var missEx1 = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => customOptions.GetTypeInfo<PrivateZeroCtorModel>());
+            var missEx2 = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => customOptions.GetTypeInfo(typeof(PrivateZeroCtorModel)));
+            missEx2.ShouldBeSameAs(missEx1);
+            customOptions.TryGetTypeInfo<PrivateZeroCtorModel>(out _).ShouldBeFalse();
 
             var faultOptions = new XmlSerializerOptions { TypeInfoResolver = new ProbeResolver(_ => throw new FormatException("boom")) };
-            Assert.Throws<FormatException>(() => faultOptions.TryGetTypeInfo<TypedQuerySimple>(out _));
-            Assert.Throws<FormatException>(() => faultOptions.GetTypeInfo<TypedQuerySimple>());
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => faultOptions.TryGetTypeInfo<TypedQuerySimple>(out _));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => faultOptions.GetTypeInfo<TypedQuerySimple>());
 
             var wrongOptions = new XmlSerializerOptions { TypeInfoResolver = new ProbeResolver(_ => untypedInfo) };
-            Assert.Throws<InvalidOperationException>(() => wrongOptions.TryGetTypeInfo<PrivateZeroCtorModel>(out _));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => wrongOptions.TryGetTypeInfo<PrivateZeroCtorModel>(out _));
 
             // 6. Resolver precedence via Combine + WithAddedModifier
             var modified = XmlTypeInfoResolver.Combine(genContext, ReflectionXmlTypeInfoResolver.Instance)
@@ -391,10 +393,10 @@ namespace CoreXml.Tests
                     ? new XmlTypeInfo<TypedQuerySimple>("renamed", () => new TypedQuerySimple(), info.Properties)
                     : info);
             var combinedOptions = new XmlSerializerOptions { TypeInfoResolver = modified };
-            Assert.Equal("renamed", combinedOptions.GetTypeInfo<TypedQuerySimple>().RootName.Name);
+            combinedOptions.GetTypeInfo<TypedQuerySimple>().RootName.Name.ShouldBe("renamed");
         }
 
-        [Fact]
+        [Test]
         public void XmlIncludeMember_InaccessiblePropertiesAndFields_AgreeBetweenReflectionAndGenerator()
         {
             var context = LegacyP7EGenContext.Default;
@@ -412,15 +414,15 @@ namespace CoreXml.Tests
 
             string reflXml = XmlSerializer.Serialize(model);
             string genXml = XmlSerializer.Serialize(model, context);
-            Assert.Equal(reflXml, genXml);
-            Assert.Contains("internalAttr=\"attr-val\"", genXml, StringComparison.Ordinal);
-            Assert.Contains("<BaseSecret>base-val</BaseSecret>", genXml, StringComparison.Ordinal);
-            Assert.Contains("<PrivateProp>42</PrivateProp>", genXml, StringComparison.Ordinal);
-            Assert.Contains("<PrivateSetterProp>set-val</PrivateSetterProp>", genXml, StringComparison.Ordinal);
-            Assert.Contains("<PrivateGetterProp>99</PrivateGetterProp>", genXml, StringComparison.Ordinal);
-            Assert.Contains("<_privateField>123</_privateField>", genXml, StringComparison.Ordinal);
-            Assert.Contains("RenamedField", genXml, StringComparison.Ordinal);
-            Assert.Contains("<_readonlyTag>ro-tag</_readonlyTag>", genXml, StringComparison.Ordinal);
+            genXml.ShouldBe(reflXml);
+            genXml.ShouldContain("internalAttr=\"attr-val\"",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<BaseSecret>base-val</BaseSecret>",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<PrivateProp>42</PrivateProp>",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<PrivateSetterProp>set-val</PrivateSetterProp>",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<PrivateGetterProp>99</PrivateGetterProp>",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<_privateField>123</_privateField>",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("RenamedField",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<_readonlyTag>ro-tag</_readonlyTag>",Shouldly.Case.Sensitive);
 
             // Round-trip both reflection and source-gen (removing readonly tag since readonly field has no setter)
             string roundTripXml = genXml.Replace("<_readonlyTag>ro-tag</_readonlyTag>", string.Empty, StringComparison.Ordinal);
@@ -429,19 +431,19 @@ namespace CoreXml.Tests
 
             foreach (IncludedMembersModel actual in new[] { reflBack, genBack })
             {
-                Assert.Equal("base-val", actual.ReadBaseSecret());
-                Assert.Equal(42, actual.ReadPrivateProp());
-                Assert.Equal("attr-val", actual.InternalAttr);
-                Assert.Equal("set-val", actual.PrivateSetterProp);
-                Assert.Equal(99, actual.ReadPrivateGetterProp());
-                Assert.Equal(123, actual.ReadPrivateField());
-                Assert.Equal("renamed-val", actual._internalField);
-                Assert.Equal([10, 20, 30], actual.IncludedListField);
-                Assert.Equal("ro-tag", actual.ReadReadonlyTag());
+                actual.ReadBaseSecret().ShouldBe("base-val");
+                actual.ReadPrivateProp().ShouldBe(42);
+                actual.InternalAttr.ShouldBe("attr-val");
+                actual.PrivateSetterProp.ShouldBe("set-val");
+                actual.ReadPrivateGetterProp().ShouldBe(99);
+                actual.ReadPrivateField().ShouldBe(123);
+                actual._internalField.ShouldBe("renamed-val");
+                actual.IncludedListField.ShouldBe([10, 20, 30]);
+                actual.ReadReadonlyTag().ShouldBe("ro-tag");
             }
         }
 
-        [Fact]
+        [Test]
         public void AttributedInaccessibleConstructors_And_ByRef_In_Ref_RefReadOnly_Out_AgreeBetweenReflectionAndGenerator()
         {
             var context = LegacyP7EGenContext.Default;
@@ -450,19 +452,19 @@ namespace CoreXml.Tests
             const string privZeroXml = "<PrivateZeroCtorModel><Value>17</Value></PrivateZeroCtorModel>";
             PrivateZeroCtorModel reflZero = XmlSerializer.Deserialize<PrivateZeroCtorModel>(privZeroXml)!;
             PrivateZeroCtorModel genZero = XmlSerializer.Deserialize<PrivateZeroCtorModel>(privZeroXml, context)!;
-            Assert.True(reflZero.UsedPrivateCtor && genZero.UsedPrivateCtor);
-            Assert.Equal(17, reflZero.Value);
-            Assert.Equal(17, genZero.Value);
-            Assert.Equal(XmlSerializer.Serialize(reflZero), XmlSerializer.Serialize(genZero, context));
+            (reflZero.UsedPrivateCtor && genZero.UsedPrivateCtor).ShouldBeTrue();
+            reflZero.Value.ShouldBe(17);
+            genZero.Value.ShouldBe(17);
+            XmlSerializer.Serialize(genZero, context).ShouldBe(XmlSerializer.Serialize(reflZero));
 
             // 2. Internal parameterized [XmlConstructor] (beats public zero-arg ctor)
             const string intParamXml = "<InternalParamCtorModel><Id>5</Id></InternalParamCtorModel>";
             InternalParamCtorModel reflInt = XmlSerializer.Deserialize<InternalParamCtorModel>(intParamXml)!;
             InternalParamCtorModel genInt = XmlSerializer.Deserialize<InternalParamCtorModel>(intParamXml, context)!;
-            Assert.Equal(5, reflInt.Id);
-            Assert.Equal("def", reflInt.Label);
-            Assert.Equal(5, genInt.Id);
-            Assert.Equal("def", genInt.Label);
+            reflInt.Id.ShouldBe(5);
+            reflInt.Label.ShouldBe("def");
+            genInt.Id.ShouldBe(5);
+            genInt.Label.ShouldBe("def");
 
             // 3. Private [XmlConstructor] with in, ref, ref readonly, out, and optional in parameters
             const string byRefXml = "<ByRefCtorModel><Id>7</Id><Tag>hi</Tag><Active>true</Active><AfterProp>33</AfterProp></ByRefCtorModel>";
@@ -470,21 +472,21 @@ namespace CoreXml.Tests
             ByRefCtorModel genByRef = XmlSerializer.Deserialize<ByRefCtorModel>(byRefXml, context)!;
             foreach (ByRefCtorModel actual in new[] { reflByRef, genByRef })
             {
-                Assert.Equal(7, actual.Id);
-                Assert.Equal("hi", actual.Tag);
-                Assert.True(actual.Active);
-                Assert.Equal(99, actual.Optional);
-                Assert.Equal(70, actual.ComputedFromCtor);
-                Assert.Equal(33, actual.AfterProp);
+                actual.Id.ShouldBe(7);
+                actual.Tag.ShouldBe("hi");
+                actual.Active.ShouldBeTrue();
+                actual.Optional.ShouldBe(99);
+                actual.ComputedFromCtor.ShouldBe(70);
+                actual.AfterProp.ShouldBe(33);
             }
-            Assert.Equal(XmlSerializer.Serialize(reflByRef), XmlSerializer.Serialize(genByRef, context));
+            XmlSerializer.Serialize(genByRef, context).ShouldBe(XmlSerializer.Serialize(reflByRef));
 
             // Verify out parameter is NOT in ConstructorParameters, and required constructor parameters check respects in/ref/ref readonly
-            Assert.Equal(4, context.ByRefCtorModel.ConstructorParameters.Count);
-            Assert.Equal(3, context.ByRefCtorModel.RequiredConstructorParameters.Count);
+            context.ByRefCtorModel.ConstructorParameters.Count.ShouldBe(4);
+            context.ByRefCtorModel.RequiredConstructorParameters.Count.ShouldBe(3);
             var reqOptions = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ByRefCtorModel>("<ByRefCtorModel><Id>7</Id></ByRefCtorModel>", reqOptions));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ByRefCtorModel>("<ByRefCtorModel><Id>7</Id></ByRefCtorModel>", new LegacyP7EGenContext(new XmlSerializerOptions { RespectRequiredConstructorParameters = true })));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ByRefCtorModel>("<ByRefCtorModel><Id>7</Id></ByRefCtorModel>", reqOptions));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ByRefCtorModel>("<ByRefCtorModel><Id>7</Id></ByRefCtorModel>", new LegacyP7EGenContext(new XmlSerializerOptions { RespectRequiredConstructorParameters = true })));
 
             // 4. Out-only constructor activates via CreateObject and matching writable property receives XML value after construction
             const string outOnlyXml = "<OutOnlyCtorModel><Name>alpha</Name><Token>555</Token></OutOnlyCtorModel>";
@@ -492,16 +494,16 @@ namespace CoreXml.Tests
             OutOnlyCtorModel genOut = XmlSerializer.Deserialize<OutOnlyCtorModel>(outOnlyXml, context)!;
             foreach (OutOnlyCtorModel actual in new[] { reflOut, genOut })
             {
-                Assert.True(actual.CreatedByOutCtor);
-                Assert.Equal("alpha", actual.Name);
-                Assert.Equal(555, actual.Token);
+                actual.CreatedByOutCtor.ShouldBeTrue();
+                actual.Name.ShouldBe("alpha");
+                actual.Token.ShouldBe(555);
             }
 
             // 5. Unattributed private constructor remains rejected
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<UnattributedPrivateCtorOnly>("<UnattributedPrivateCtorOnly/>"));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<UnattributedPrivateCtorOnly>("<UnattributedPrivateCtorOnly/>"));
         }
 
-        [Fact]
+        [Test]
         public async Task PreserveInitOnlyPropertyDefaults_PreservesLegacyDefault_And_OptInSeedPreservation_MatchesAcrossReflectionGeneratorAndAsync()
         {
             const string partialXml = "<SeededInitConfig><Port>9090</Port></SeededInitConfig>";
@@ -509,25 +511,25 @@ namespace CoreXml.Tests
             // 1. Default (PreserveInitOnlyPropertyDefaults = false): deliberate backward-compatible legacy seed-overwrite behavior
             SeededInitConfig legacyRefl = XmlSerializer.Deserialize<SeededInitConfig>(partialXml)!;
             SeededInitConfig legacyGen = XmlSerializer.Deserialize<SeededInitConfig>(partialXml, LegacyP7EGenContext.Default)!;
-            Assert.Null(legacyRefl.Host);
-            Assert.Equal(9090, legacyRefl.Port);
-            Assert.Equal(["Host", "Port"], legacyRefl.SetTrace);
-            Assert.Null(legacyGen.Host);
-            Assert.Equal(9090, legacyGen.Port);
-            Assert.Equal(["Host", "Port"], legacyGen.SetTrace);
+            legacyRefl.Host.ShouldBeNull();
+            legacyRefl.Port.ShouldBe(9090);
+            legacyRefl.SetTrace.ShouldBe(["Host", "Port"]);
+            legacyGen.Host.ShouldBeNull();
+            legacyGen.Port.ShouldBe(9090);
+            legacyGen.SetTrace.ShouldBe(["Host", "Port"]);
 
             // 2. Opt-in (PreserveInitOnlyPropertyDefaults = true): absent init-only seed preserved & setter NOT called
             var preserveOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
             var preserveGen = SeedPreservingP7EGenContext.Default;
-            Assert.True(preserveGen.Options.PreserveInitOnlyPropertyDefaults);
+            preserveGen.Options.PreserveInitOnlyPropertyDefaults.ShouldBeTrue();
 
             SeededInitConfig optInRefl = XmlSerializer.Deserialize<SeededInitConfig>(partialXml, preserveOpts)!;
             SeededInitConfig optInGen = XmlSerializer.Deserialize<SeededInitConfig>(partialXml, preserveGen)!;
             foreach (SeededInitConfig actual in new[] { optInRefl, optInGen })
             {
-                Assert.Equal("localhost", actual.Host);
-                Assert.Equal(9090, actual.Port);
-                Assert.Equal(["Port"], actual.SetTrace);
+                actual.Host.ShouldBe("localhost");
+                actual.Port.ShouldBe(9090);
+                actual.SetTrace.ShouldBe(["Port"]);
             }
 
             // Async PipeReader + Stream with opt-in seed preservation
@@ -536,24 +538,24 @@ namespace CoreXml.Tests
             await pipe.Writer.CompleteAsync();
             SeededInitConfig asyncPipe = (await XmlSerializer.DeserializeAsync<SeededInitConfig>(pipe.Reader, preserveGen))!;
             await pipe.Reader.CompleteAsync();
-            Assert.Equal("localhost", asyncPipe.Host);
-            Assert.Equal(9090, asyncPipe.Port);
-            Assert.Equal(["Port"], asyncPipe.SetTrace);
+            asyncPipe.Host.ShouldBe("localhost");
+            asyncPipe.Port.ShouldBe(9090);
+            asyncPipe.SetTrace.ShouldBe(["Port"]);
 
             // 3. Parameterized constructor + additional init-only properties preserve omitted seeds under opt-in
             const string paramPartialXml = "<ParamPlusInitConfig><Name>api</Name></ParamPlusInitConfig>";
             ParamPlusInitConfig legacyParam = XmlSerializer.Deserialize<ParamPlusInitConfig>(paramPartialXml, LegacyP7EGenContext.Default)!;
-            Assert.Equal("api", legacyParam.Name);
-            Assert.Equal(0, legacyParam.Port);
-            Assert.Null(legacyParam.Region);
+            legacyParam.Name.ShouldBe("api");
+            legacyParam.Port.ShouldBe(0);
+            legacyParam.Region.ShouldBeNull();
 
             ParamPlusInitConfig optInParamRefl = XmlSerializer.Deserialize<ParamPlusInitConfig>(paramPartialXml, preserveOpts)!;
             ParamPlusInitConfig optInParamGen = XmlSerializer.Deserialize<ParamPlusInitConfig>(paramPartialXml, preserveGen)!;
             foreach (ParamPlusInitConfig actual in new[] { optInParamRefl, optInParamGen })
             {
-                Assert.Equal("api", actual.Name);
-                Assert.Equal(8443, actual.Port);
-                Assert.Equal("us-east", actual.Region);
+                actual.Name.ShouldBe("api");
+                actual.Port.ShouldBe(8443);
+                actual.Region.ShouldBe("us-east");
             }
 
             // 4. Nested object, collection, and [XmlIncludeMember] private init preserve seeds when absent and bind when present
@@ -562,25 +564,25 @@ namespace CoreXml.Tests
             NestedCollectionInitConfig nestedGen = XmlSerializer.Deserialize<NestedCollectionInitConfig>(nestedPartialXml, preserveGen)!;
             foreach (NestedCollectionInitConfig actual in new[] { nestedRefl, nestedGen })
             {
-                Assert.Equal("seed-nested", actual.Nested.Name);
-                Assert.Equal(["seed-tag"], actual.Tags);
-                Assert.Equal(9443, actual.SecretPort);
+                actual.Nested.Name.ShouldBe("seed-nested");
+                actual.Tags.ShouldBe(["seed-tag"]);
+                actual.SecretPort.ShouldBe(9443);
             }
 
             // 5. C# required init-only property enforces presence on the wire while preserving other omitted init-only seeds
             const string reqOkXml = "<RequiredInitConfig><ApiKey>secret-key</ApiKey></RequiredInitConfig>";
             RequiredInitConfig reqRefl = XmlSerializer.Deserialize<RequiredInitConfig>(reqOkXml, preserveOpts)!;
             RequiredInitConfig reqGen = XmlSerializer.Deserialize<RequiredInitConfig>(reqOkXml, preserveGen)!;
-            Assert.Equal("secret-key", reqRefl.ApiKey);
-            Assert.Equal(30, reqRefl.TimeoutSeconds);
-            Assert.Equal("secret-key", reqGen.ApiKey);
-            Assert.Equal(30, reqGen.TimeoutSeconds);
+            reqRefl.ApiKey.ShouldBe("secret-key");
+            reqRefl.TimeoutSeconds.ShouldBe(30);
+            reqGen.ApiKey.ShouldBe("secret-key");
+            reqGen.TimeoutSeconds.ShouldBe(30);
 
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredInitConfig>("<RequiredInitConfig/>", preserveOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredInitConfig>("<RequiredInitConfig/>", preserveGen));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredInitConfig>("<RequiredInitConfig/>", preserveOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredInitConfig>("<RequiredInitConfig/>", preserveGen));
         }
 
-        [Fact]
+        [Test]
         public void ImportedPeAssembly_UnsafeAccessors_ByRefConstructor_And_SeedPreservation_WorkAcrossAssemblyBoundaries()
         {
             const string importedSource = """
@@ -719,7 +721,7 @@ namespace CoreXml.Tests
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             using var importedStream = new MemoryStream();
             var importedEmit = importedComp.Emit(importedStream);
-            Assert.True(importedEmit.Success, string.Join("\n", importedEmit.Diagnostics));
+            importedEmit.Success.ShouldBeTrue(string.Join("\n", importedEmit.Diagnostics));
             byte[] importedBytes = importedStream.ToArray();
 
             var consumerRefs = baseRefs.Concat([MetadataReference.CreateFromImage(importedBytes)]).ToList();
@@ -746,12 +748,12 @@ namespace CoreXml.Tests
                     generators: [generator.AsSourceGenerator()],
                     parseOptions: parseOptions);
                 driver.RunGeneratorsAndUpdateCompilation(consumerComp, out Compilation updatedComp, out var genDiagnostics);
-                Assert.Empty(genDiagnostics);
+                genDiagnostics.ShouldBeEmpty();
 
                 using var consumerStream = new MemoryStream();
                 var consumerEmit = updatedComp.Emit(consumerStream);
-                Assert.True(consumerEmit.Success, string.Join("\n", consumerEmit.Diagnostics));
-                Assert.DoesNotContain(consumerEmit.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+                consumerEmit.Success.ShouldBeTrue(string.Join("\n", consumerEmit.Diagnostics));
+                consumerEmit.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
 
                 var alc = new AssemblyLoadContext("P7EImportedPeTest_" + assemblyName, isCollectible: true);
                 try
@@ -761,7 +763,7 @@ namespace CoreXml.Tests
                     object? result = consumerAsm.GetType(runnerType, throwOnError: true)!
                         .GetMethod("Run")!
                         .Invoke(null, null);
-                    Assert.Equal("ok", result);
+                    result.ShouldBe("ok");
                 }
                 finally
                 {
@@ -770,62 +772,62 @@ namespace CoreXml.Tests
             }
         }
 
-        [Fact]
+        [Test]
         public void Review_Regression_EdgeCases_Reflection_And_SourceGen_Parity()
         {
             // 1. ReflectionFastRead must not bypass [XmlConstructor] out-only ctor when a public zero-arg ctor exists
             const string outXml = "<PreferOutOverZeroModel><Value>12</Value></PreferOutOverZeroModel>";
             var reflOut = XmlSerializer.Deserialize<PreferOutOverZeroModel>(outXml)!;
             var genOut = XmlSerializer.Deserialize<PreferOutOverZeroModel>(outXml, LegacyP7EGenContext.Default)!;
-            Assert.Equal("right-out", reflOut.ChosenCtor);
-            Assert.Equal(12, reflOut.Value);
-            Assert.Equal("right-out", genOut.ChosenCtor);
-            Assert.Equal(12, genOut.Value);
+            reflOut.ChosenCtor.ShouldBe("right-out");
+            reflOut.Value.ShouldBe(12);
+            genOut.ChosenCtor.ShouldBe("right-out");
+            genOut.Value.ShouldBe(12);
 
             // 2. FastWrite bypass: serializing null required init attribute must throw XmlProcessingException
             var preserveOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
             var nullRequired = new RequiredInitAttrModel { ApiKey = null! };
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(nullRequired, preserveOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(nullRequired, SeedPreservingP7EGenContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(nullRequired, preserveOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(nullRequired, SeedPreservingP7EGenContext.Default));
 
             // 3. Nested generic declaring types (Outer.GenericBase<T> and GenericOuter<T>.InnerBase)
             var nestedGen = new DerivedFromNestedGenericBase { Id = 5 };
             nestedGen.WriteSecret("nested-secret");
             string nestedGenXml = XmlSerializer.Serialize(nestedGen, LegacyP7EGenContext.Default);
-            Assert.Equal(XmlSerializer.Serialize(nestedGen), nestedGenXml);
+            nestedGenXml.ShouldBe(XmlSerializer.Serialize(nestedGen));
             var nestedGenRoundTrip = XmlSerializer.Deserialize<DerivedFromNestedGenericBase>(nestedGenXml, LegacyP7EGenContext.Default)!;
-            Assert.Equal(5, nestedGenRoundTrip.Id);
-            Assert.Equal("nested-secret", nestedGenRoundTrip.ReadSecret());
+            nestedGenRoundTrip.Id.ShouldBe(5);
+            nestedGenRoundTrip.ReadSecret().ShouldBe("nested-secret");
 
             var outerGen = new DerivedFromGenericOuterInner { Code = 8 };
             outerGen.WriteOuterSecret("outer-secret");
             string outerGenXml = XmlSerializer.Serialize(outerGen, LegacyP7EGenContext.Default);
-            Assert.Equal(XmlSerializer.Serialize(outerGen), outerGenXml);
+            outerGenXml.ShouldBe(XmlSerializer.Serialize(outerGen));
             var outerGenRoundTrip = XmlSerializer.Deserialize<DerivedFromGenericOuterInner>(outerGenXml, LegacyP7EGenContext.Default)!;
-            Assert.Equal(8, outerGenRoundTrip.Code);
-            Assert.Equal("outer-secret", outerGenRoundTrip.ReadOuterSecret());
+            outerGenRoundTrip.Code.ShouldBe(8);
+            outerGenRoundTrip.ReadOuterSecret().ShouldBe("outer-secret");
 
             // 4. Overloaded public [XmlConstructor] with out parameter uses typed out discard
             const string overloadedOutXml = "<OverloadedOutCtorModel><Value>33</Value></OverloadedOutCtorModel>";
             var reflOver = XmlSerializer.Deserialize<OverloadedOutCtorModel>(overloadedOutXml)!;
             var genOver = XmlSerializer.Deserialize<OverloadedOutCtorModel>(overloadedOutXml, LegacyP7EGenContext.Default)!;
-            Assert.Equal("int-out", reflOver.Overload);
-            Assert.Equal(33, reflOver.Value);
-            Assert.Equal("int-out", genOver.Overload);
-            Assert.Equal(33, genOver.Value);
+            reflOver.Overload.ShouldBe("int-out");
+            reflOver.Value.ShouldBe(33);
+            genOver.Overload.ShouldBe("int-out");
+            genOver.Value.ShouldBe(33);
 
             // 5. Parameterized ctor with readonly [XmlIncludeMember] field rejects cleanly in reflection
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<ParamCtorWithReadOnlyIncludedField>("<ParamCtorWithReadOnlyIncludedField><Id>1</Id></ParamCtorWithReadOnlyIncludedField>"));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<ParamCtorWithReadOnlyIncludedField>("<ParamCtorWithReadOnlyIncludedField><Id>1</Id></ParamCtorWithReadOnlyIncludedField>"));
 
             // 6. Inherited [XmlIncludeMember] on overridden virtual property (reflection vs source-gen parity)
             const string virtXml = "<VirtualIncludedDerived><Secret>updated-secret</Secret></VirtualIncludedDerived>";
             var reflVirt = XmlSerializer.Deserialize<VirtualIncludedDerived>(virtXml)!;
             var genVirt = XmlSerializer.Deserialize<VirtualIncludedDerived>(virtXml, LegacyP7EGenContext.Default)!;
-            Assert.Equal("updated-secret", reflVirt.Secret);
-            Assert.Equal("updated-secret", genVirt.Secret);
+            reflVirt.Secret.ShouldBe("updated-secret");
+            genVirt.Secret.ShouldBe("updated-secret");
         }
 
-        [Fact]
+        [Test]
         public void Review_Regression_SourceGen_CompileTime_STXG002_Diagnostics()
         {
             var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
@@ -885,7 +887,7 @@ namespace CoreXml.Tests
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
                 GeneratorDriver driver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()], parseOptions: parseOptions);
                 driver.RunGeneratorsAndUpdateCompilation(comp, out _, out var genDiags);
-                Assert.Contains(genDiags, d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
+                genDiags.Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
             }
         }
     }

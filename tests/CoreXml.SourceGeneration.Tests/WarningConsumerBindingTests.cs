@@ -3,13 +3,15 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using CoreXml.Serialization;
 using System.Text.Json.Nodes;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class WarningConsumerBindingTests
 {
-    [Fact]
+    [Test]
     public void Negative_consumer_binds_each_public_serializer_overload_and_genuine_reflection_acquisition()
     {
         using var input = typeof(WarningConsumerBindingTests).Assembly.GetManifestResourceStream("WarningConsumers.Negative.cs")!;
@@ -18,7 +20,7 @@ public sealed class WarningConsumerBindingTests
         var compilation = CSharpCompilation.Create("WarningBindings", [tree],
             CoreXml.TestSupport.RoslynTestReferences.Full,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-        Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
+        compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
         var model = compilation.GetSemanticModel(tree);
         var serializer = compilation.GetTypeByMetadataName("CoreXml.XmlSerializer")!;
         var reflection = compilation.GetTypeByMetadataName("CoreXml.Serialization.Metadata.ReflectionXmlTypeInfoResolver")!;
@@ -30,15 +32,15 @@ public sealed class WarningConsumerBindingTests
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer))
             .Select(m => m.OriginalDefinition.GetDocumentationCommentId()!).OrderBy(id => id, StringComparer.Ordinal).ToArray();
-        Assert.Equal(142, declared.Length);
-        Assert.Equal(declared, bound); // Exact equality also rejects duplicate/omitted overloads.
-        Assert.Equal(142, bound.Distinct(StringComparer.Ordinal).Count());
-        Assert.Equal(3, root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
+        declared.Length.ShouldBe(142);
+        bound.ShouldBe(declared); // Exact equality also rejects duplicate/omitted overloads.
+        bound.Distinct(StringComparer.Ordinal).Count().ShouldBe(142);
+        root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
-            .Count(m => m.MethodKind == MethodKind.Constructor && SymbolEqualityComparer.Default.Equals(m.ContainingType, reflection)));
-        Assert.Equal(3, root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
+            .Count(m => m.MethodKind == MethodKind.Constructor && SymbolEqualityComparer.Default.Equals(m.ContainingType, reflection)).ShouldBe(3);
+        root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IPropertySymbol>()
-            .Count(p => string.Equals(p.Name, "Instance", StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(p.ContainingType, reflection)));
+            .Count(p => string.Equals(p.Name, "Instance", StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(p.ContainingType, reflection)).ShouldBe(3);
 
         var expected = JsonNode.Parse(ReadResource("WarningConsumers.expected.json"))!;
         var policy = JsonNode.Parse(ReadResource("WarningConsumers.route-policy.json"))!;
@@ -53,9 +55,9 @@ public sealed class WarningConsumerBindingTests
         {
             var changed = policy.DeepClone();
             mutate(changed);
-            var error = Assert.Throws<InvalidDataException>(() =>
+            var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() =>
                 AssertInventory(changed, expected, root, model, serializer, reflection, source, resolverRoot));
-            Assert.StartsWith(invariant + ":", error.Message);
+            error.Message.ShouldStartWith(invariant + ":",Shouldly.Case.Sensitive);
         }
 
         Reject("coverage", n => n["serializerRoutes"]!.AsArray().RemoveAt(0));
@@ -85,10 +87,10 @@ public sealed class WarningConsumerBindingTests
         var swapped = tree.WithRootAndOptions(root.ReplaceNodes(new[] { first, second },
             (node, _) => node == first ? second.WithTriviaFrom(first) : first.WithTriviaFrom(second)), tree.Options);
         var swappedCompilation = compilation.ReplaceSyntaxTree(tree, swapped);
-        var identityError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, swapped.GetRoot(),
+        var identityError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, swapped.GetRoot(),
             swappedCompilation.GetSemanticModel(swapped), swappedCompilation.GetTypeByMetadataName(serializer.ToDisplayString())!,
             swappedCompilation.GetTypeByMetadataName(reflection.ToDisplayString())!, source, resolverRoot));
-        Assert.StartsWith("identity:", identityError.Message);
+        identityError.Message.ShouldStartWith("identity:",Shouldly.Case.Sensitive);
 
         // Source-side mutations must fail the same route-local chain invariant, not merely JSON equality.
         var prepare = sourceTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
@@ -96,24 +98,24 @@ public sealed class WarningConsumerBindingTests
             .DescendantNodes().OfType<ExpressionStatementSyntax>().Single(s => string.Equals(Tokens(s), "options=Prepare(options);", StringComparison.Ordinal));
         var withoutPrepare = sourceTree.WithRootAndOptions(sourceTree.GetRoot().RemoveNode(prepare,
             SyntaxRemoveOptions.KeepNoTrivia)!, sourceTree.Options);
-        var prepareError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+        var prepareError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, new RouteSource(compilation, new[] { withoutPrepare }.Concat(partialTrees).ToArray()), resolverRoot));
-        Assert.StartsWith("chain:", prepareError.Message);
+        prepareError.Message.ShouldStartWith("chain:",Shouldly.Case.Sensitive);
         var write = prepare.Ancestors().OfType<MethodDeclarationSyntax>().Single()
             .DescendantNodes().OfType<InvocationExpressionSyntax>().Single(i =>
                 i.Expression is IdentifierNameSyntax { Identifier.ValueText: "WriteRoot" });
         var wrongEngine = sourceTree.WithRootAndOptions(sourceTree.GetRoot().ReplaceNode(write,
             SyntaxFactory.ParseExpression("ReadRoot(null!, inputType, options)").WithTriviaFrom(write)), sourceTree.Options);
-        var engineError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+        var engineError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, new RouteSource(compilation, new[] { wrongEngine }.Concat(partialTrees).ToArray()), resolverRoot));
-        Assert.StartsWith("chain:", engineError.Message);
+        engineError.Message.ShouldStartWith("chain:",Shouldly.Case.Sensitive);
         var forward = sourceTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(m => string.Equals(MethodKey(m), "Serialize<T>(T,XmlSerializerOptions?)", StringComparison.Ordinal)).ExpressionBody!.Expression;
         var wrongForward = sourceTree.WithRootAndOptions(sourceTree.GetRoot().ReplaceNode(forward,
             SyntaxFactory.ParseExpression("Serialize(value, options, (XmlTypeInfo<T>)null!)").WithTriviaFrom(forward)), sourceTree.Options);
-        var forwardError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+        var forwardError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, new RouteSource(compilation, new[] { wrongForward }.Concat(partialTrees).ToArray()), resolverRoot));
-        Assert.StartsWith("chain:", forwardError.Message);
+        forwardError.Message.ShouldStartWith("chain:",Shouldly.Case.Sensitive);
 
         foreach (var (index, before, after) in new[] {
             (0, "Prepare(options)", "Prepare(null)"),
@@ -150,13 +152,13 @@ public sealed class WarningConsumerBindingTests
                 "VerifyAsyncMetadataBounds(info.RootName.Name, string.Empty);") })
         {
             var original = partialTrees[index];
-            Assert.Equal(1, original.GetText().ToString().Split(before, StringSplitOptions.None).Length - 1);
+            (original.GetText().ToString().Split(before, StringSplitOptions.None).Length - 1).ShouldBe(1);
             var changed = CSharpSyntaxTree.ParseText(original.GetText().ToString().Replace(before, after),
                 (CSharpParseOptions)original.Options, original.FilePath);
             var mutated = partialTrees.Select((t, i) => i == index ? changed : t);
-            var error = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
                 serializer, reflection, new RouteSource(compilation, new[] { sourceTree }.Concat(mutated).ToArray()), resolverRoot));
-            Assert.StartsWith("chain:", error.Message);
+            error.Message.ShouldStartWith("chain:",Shouldly.Case.Sensitive);
         }
         // Bind a harmless source-only same-name method, then require semantic rejection before token comparison.
         var readTree = partialTrees[0];
@@ -176,15 +178,15 @@ public sealed class WarningConsumerBindingTests
         var fakeCall = fakeTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
             .Single(m => string.Equals(m.Identifier.ValueText, "ReadAsyncNode", StringComparison.Ordinal))
             .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
-        var fakeSymbol = Assert.IsAssignableFrom<IMethodSymbol>(fakeSource.GetModel(fakeCall).GetSymbolInfo(fakeCall).Symbol);
-        Assert.Equal("CoreXml.XmlSerializer.FakeAsyncReader", fakeSymbol.ContainingType.ToDisplayString());
-        Assert.Equal("ReadAsync", fakeSymbol.Name);
-        Assert.Equal("System.Threading.CancellationToken", Assert.Single(fakeSymbol.Parameters).Type.ToDisplayString());
-        Assert.Equal("System.Threading.Tasks.ValueTask<bool>", fakeSymbol.ReturnType.ToDisplayString());
-        Assert.Contains(fakeSymbol.DeclaringSyntaxReferences, r => r.SyntaxTree == fakeTree);
-        var fakeError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+        var fakeSymbol = fakeSource.GetModel(fakeCall).GetSymbolInfo(fakeCall).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        fakeSymbol.ContainingType.ToDisplayString().ShouldBe("CoreXml.XmlSerializer.FakeAsyncReader");
+        fakeSymbol.Name.ShouldBe("ReadAsync");
+        fakeSymbol.Parameters.ShouldHaveSingleItem().Type.ToDisplayString().ShouldBe("System.Threading.CancellationToken");
+        fakeSymbol.ReturnType.ToDisplayString().ShouldBe("System.Threading.Tasks.ValueTask<bool>");
+        fakeSymbol.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == fakeTree).ShouldBeTrue();
+        var fakeError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, fakeSource, resolverRoot));
-        Assert.StartsWith("chain: unbound or lookalike call:", fakeError.Message);
+        fakeError.Message.ShouldStartWith("chain: unbound or lookalike call:",Shouldly.Case.Sensitive);
 
         // A real same-signature factory must bind to the fake source owner, then reject semantically.
         var writeTree = partialTrees[2];
@@ -205,21 +207,19 @@ public sealed class WarningConsumerBindingTests
             .Concat(partialTrees.Select((t, i) => i == 2 ? fakeStageTree : t)).ToArray());
         var fakeStageCall = fakeStageTree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
             .Single(c => string.Equals(c.Expression.ToString(), "FakeAsyncStageFactory.CreateAsyncStage", StringComparison.Ordinal));
-        var fakeStageSymbol = Assert.IsAssignableFrom<IMethodSymbol>(
-            fakeStageSource.GetModel(fakeStageCall).GetSymbolInfo(fakeStageCall).Symbol);
-        Assert.Equal("CoreXml.XmlSerializer.FakeAsyncStageFactory", fakeStageSymbol.ContainingType.ToDisplayString());
-        Assert.Equal("CreateAsyncStage", fakeStageSymbol.Name);
-        Assert.True(fakeStageSymbol.IsStatic);
-        Assert.Equal(0, fakeStageSymbol.Arity);
-        Assert.Equal(Accessibility.Internal, fakeStageSymbol.DeclaredAccessibility);
-        Assert.Equal(new[] { "System.Buffers.IBufferWriter<byte>", "CoreXml.XmlSerializerOptions" },
-            fakeStageSymbol.Parameters.Select(p => p.Type.ToDisplayString()).ToArray());
-        Assert.All(fakeStageSymbol.Parameters, p => { Assert.Equal(RefKind.None, p.RefKind); Assert.False(p.IsOptional); });
-        Assert.Equal("CoreXml.Internal.Writer.CoreUtf8XmlWriter", fakeStageSymbol.ReturnType.ToDisplayString());
-        Assert.Contains(fakeStageSymbol.DeclaringSyntaxReferences, r => r.SyntaxTree == fakeStageTree);
-        var fakeStageError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+        var fakeStageSymbol = fakeStageSource.GetModel(fakeStageCall).GetSymbolInfo(fakeStageCall).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        fakeStageSymbol.ContainingType.ToDisplayString().ShouldBe("CoreXml.XmlSerializer.FakeAsyncStageFactory");
+        fakeStageSymbol.Name.ShouldBe("CreateAsyncStage");
+        fakeStageSymbol.IsStatic.ShouldBeTrue();
+        fakeStageSymbol.Arity.ShouldBe(0);
+        fakeStageSymbol.DeclaredAccessibility.ShouldBe(Accessibility.Internal);
+        fakeStageSymbol.Parameters.Select(p => p.Type.ToDisplayString()).ToArray().ShouldBe(new[] { "System.Buffers.IBufferWriter<byte>", "CoreXml.XmlSerializerOptions" });
+        fakeStageSymbol.Parameters.ShouldAllMatch(p => { p.RefKind.ShouldBe(RefKind.None); p.IsOptional.ShouldBeFalse(); });
+        fakeStageSymbol.ReturnType.ToDisplayString().ShouldBe("CoreXml.Internal.Writer.CoreUtf8XmlWriter");
+        fakeStageSymbol.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == fakeStageTree).ShouldBeTrue();
+        var fakeStageError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, fakeStageSource, resolverRoot));
-        Assert.StartsWith("chain: unbound or lookalike call:", fakeStageError.Message);
+        fakeStageError.Message.ShouldStartWith("chain: unbound or lookalike call:",Shouldly.Case.Sensitive);
 
         // Registration-count selection now excludes generated handlers, not owned writers.
         foreach (var (before, after) in new[] {
@@ -228,13 +228,13 @@ public sealed class WarningConsumerBindingTests
             ("options.Converters.Count == 0", "options.Converters.Count != 0"),
             ("VerifySelectedEditionName(name.Name, options)", "VerifySelectedEditionName(name.Name, DefaultOptions)") })
         {
-            Assert.Equal(1, sourceTree.GetText().ToString().Split(before, StringSplitOptions.None).Length - 1);
+            (sourceTree.GetText().ToString().Split(before, StringSplitOptions.None).Length - 1).ShouldBe(1);
             var changed = CSharpSyntaxTree.ParseText(sourceTree.GetText().ToString().Replace(before, after),
                 (CSharpParseOptions)sourceTree.Options, sourceTree.FilePath);
-            Assert.NotEqual(sourceTree.GetText().ToString(), changed.GetText().ToString(), StringComparer.Ordinal);
-            var error = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            string.Equals(changed.GetText().ToString(), sourceTree.GetText().ToString(), StringComparison.Ordinal).ShouldBeFalse();
+            var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
                 serializer, reflection, new RouteSource(compilation, new[] { changed }.Concat(partialTrees).ToArray()), resolverRoot));
-            Assert.StartsWith("chain:", error.Message);
+            error.Message.ShouldStartWith("chain:",Shouldly.Case.Sensitive);
         }
         foreach (var (sink, wrongOutput, expectedSink) in new[] {
             ("Stream", "Stream.Null", "System.IO.Stream"),
@@ -248,9 +248,9 @@ public sealed class WarningConsumerBindingTests
             var wrongSink = sourceTree.WithRootAndOptions(writerRoot.ReplaceNode(factoryCall,
                 SyntaxFactory.ParseExpression($"options.CreateCandidateWriter({wrongOutput})").WithTriviaFrom(factoryCall)),
                 sourceTree.Options);
-            var sinkError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            var sinkError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
                 serializer, reflection, new RouteSource(compilation, new[] { wrongSink }.Concat(partialTrees).ToArray()), resolverRoot));
-            Assert.StartsWith("chain:", sinkError.Message);
+            sinkError.Message.ShouldStartWith("chain:",Shouldly.Case.Sensitive);
 
             var writerClass = helper.Ancestors().OfType<ClassDeclarationSyntax>().Single();
             var fakeWriter = SyntaxFactory.ParseMemberDeclaration(
@@ -263,26 +263,25 @@ public sealed class WarningConsumerBindingTests
             var fakeWriterCall = fakeWriterTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Single(m => string.Equals(MethodKey(m), $"CreateOwnedWriter({sink},XmlSerializerOptions)", StringComparison.Ordinal))
                 .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
-            var fakeWriterSymbol = Assert.IsAssignableFrom<IMethodSymbol>(
-                fakeWriterSource.GetModel(fakeWriterCall).GetSymbolInfo(fakeWriterCall).Symbol);
-            Assert.Equal("CoreXml.XmlSerializer.FakeWriterOptions", fakeWriterSymbol.ContainingType.ToDisplayString());
-            Assert.Equal("CreateCandidateWriter", fakeWriterSymbol.Name);
-            Assert.False(fakeWriterSymbol.IsStatic);
-            Assert.Equal(0, fakeWriterSymbol.Arity);
-            Assert.Equal(Accessibility.Internal, fakeWriterSymbol.DeclaredAccessibility);
-            var fakeParameter = Assert.Single(fakeWriterSymbol.Parameters);
-            Assert.Equal(expectedSink, fakeParameter.Type.ToDisplayString());
-            Assert.Equal(RefKind.None, fakeParameter.RefKind);
-            Assert.False(fakeParameter.IsOptional);
-            Assert.Equal("CoreXml.CoreXmlWriter", fakeWriterSymbol.ReturnType.ToDisplayString());
-            Assert.Contains(fakeWriterSymbol.DeclaringSyntaxReferences, r => r.SyntaxTree == fakeWriterTree);
-            var fakeWriterError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+            var fakeWriterSymbol = fakeWriterSource.GetModel(fakeWriterCall).GetSymbolInfo(fakeWriterCall).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+            fakeWriterSymbol.ContainingType.ToDisplayString().ShouldBe("CoreXml.XmlSerializer.FakeWriterOptions");
+            fakeWriterSymbol.Name.ShouldBe("CreateCandidateWriter");
+            fakeWriterSymbol.IsStatic.ShouldBeFalse();
+            fakeWriterSymbol.Arity.ShouldBe(0);
+            fakeWriterSymbol.DeclaredAccessibility.ShouldBe(Accessibility.Internal);
+            var fakeParameter = fakeWriterSymbol.Parameters.ShouldHaveSingleItem();
+            fakeParameter.Type.ToDisplayString().ShouldBe(expectedSink);
+            fakeParameter.RefKind.ShouldBe(RefKind.None);
+            fakeParameter.IsOptional.ShouldBeFalse();
+            fakeWriterSymbol.ReturnType.ToDisplayString().ShouldBe("CoreXml.CoreXmlWriter");
+            fakeWriterSymbol.DeclaringSyntaxReferences.Any(r => r.SyntaxTree == fakeWriterTree).ShouldBeTrue();
+            var fakeWriterError = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
                 serializer, reflection, fakeWriterSource, resolverRoot));
-            Assert.StartsWith("chain: unbound or lookalike call:", fakeWriterError.Message);
+            fakeWriterError.Message.ShouldStartWith("chain: unbound or lookalike call:",Shouldly.Case.Sensitive);
         }
-        var missingPartial = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+        var missingPartial = ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, new RouteSource(compilation, sourceTree), resolverRoot));
-        Assert.StartsWith("signature:", missingPartial.Message);
+        missingPartial.Message.ShouldStartWith("signature:",Shouldly.Case.Sensitive);
     }
 
     private static void Require(bool condition, string invariant, string detail)

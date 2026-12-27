@@ -6,8 +6,10 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -15,79 +17,79 @@ public sealed class GeneratedMetadataPropertyTests
 {
     private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
 
-    [Fact]
+    [Test]
     public void Existing_attribute_base_constructor_and_typed_metadata_factory_contracts_coexist()
     {
         var attribute = new XmlSerializableAttribute(typeof(MetadataRecord));
-        Assert.Equal(typeof(MetadataRecord), attribute.Type); Assert.Null(attribute.TypeInfoPropertyName);
-        attribute.TypeInfoPropertyName = "Entry"; Assert.Equal("Entry", attribute.TypeInfoPropertyName);
-        attribute.TypeInfoPropertyName = null; Assert.Null(attribute.TypeInfoPropertyName);
+        attribute.Type.ShouldBe(typeof(MetadataRecord)); attribute.TypeInfoPropertyName.ShouldBeNull();
+        attribute.TypeInfoPropertyName = "Entry"; attribute.TypeInfoPropertyName.ShouldBe("Entry");
+        attribute.TypeInfoPropertyName = null; attribute.TypeInfoPropertyName.ShouldBeNull();
         var old = new XmlTypeInfo(typeof(MetadataRecord), "r", () => new MetadataRecord(), []);
         XmlTypeInfo typed = new XmlTypeInfo<MetadataRecord>("r", () => new MetadataRecord(), []);
-        Assert.Equal(old.Type, typed.Type); Assert.IsType<MetadataRecord>(typed.CreateObject!());
-        Assert.All(typeof(XmlTypeInfo).GetProperties(), p => { Assert.False(p.CanWrite); Assert.False(p.GetMethod!.IsVirtual); });
-        Assert.False(typeof(XmlTypeInfo).IsSealed); Assert.True(typeof(XmlTypeInfo<MetadataRecord>).IsSealed);
-        Assert.Equal(typeof(int), new XmlTypeInfo<int>("number", () => 42, []).Type);
-        Assert.Equal(42, new XmlTypeInfo<int>("number", () => 42, []).CreateObject!());
-        Assert.Null(new XmlTypeInfo<MetadataRecord>("r", null, []).CreateObject);
-        Assert.Null(new XmlTypeInfo<MetadataRecord>("r", () => null!, []).CreateObject!());
-        Assert.IsType<DerivedMetadataRecord>(new XmlTypeInfo<MetadataRecord>("r", () => new DerivedMetadataRecord(), []).CreateObject!());
-        Assert.Throws<CoreXml.XmlProcessingException>(() => new XmlTypeInfo<MetadataRecord>("not a name", null, []));
+        typed.Type.ShouldBe(old.Type); typed.CreateObject!().ShouldBeOfType<MetadataRecord>();
+        typeof(XmlTypeInfo).GetProperties().ShouldAllMatch(p => { p.CanWrite.ShouldBeFalse(); p.GetMethod!.IsVirtual.ShouldBeFalse(); });
+        typeof(XmlTypeInfo).IsSealed.ShouldBeFalse(); typeof(XmlTypeInfo<MetadataRecord>).IsSealed.ShouldBeTrue();
+        new XmlTypeInfo<int>("number", () => 42, []).Type.ShouldBe(typeof(int));
+        new XmlTypeInfo<int>("number", () => 42, []).CreateObject!().ShouldBe(42);
+        new XmlTypeInfo<MetadataRecord>("r", null, []).CreateObject.ShouldBeNull();
+        new XmlTypeInfo<MetadataRecord>("r", () => null!, []).CreateObject!().ShouldBeNull();
+        new XmlTypeInfo<MetadataRecord>("r", () => new DerivedMetadataRecord(), []).CreateObject!().ShouldBeOfType<DerivedMetadataRecord>();
+        ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => new XmlTypeInfo<MetadataRecord>("not a name", null, []));
     }
 
-    [Fact]
+    [Test]
     public void Typed_properties_share_resolver_identity_but_not_other_context_caches()
     {
         var first = new MetadataNamedContext(); var second = new MetadataNamedContext();
         XmlTypeInfo<MetadataRecord> entry = first.Entry;
         XmlTypeInfo<MetadataChild> child = first.ChildInfo;
-        Assert.Same(entry, first.GetTypeInfo(typeof(MetadataRecord))); Assert.Same(entry, second.Entry);
-        Assert.Same(child, first.GetTypeInfo(typeof(MetadataChild))); Assert.Same(child, second.ChildInfo);
+        first.GetTypeInfo(typeof(MetadataRecord)).ShouldBeSameAs(entry); second.Entry.ShouldBeSameAs(entry);
+        first.GetTypeInfo(typeof(MetadataChild)).ShouldBeSameAs(child); second.ChildInfo.ShouldBeSameAs(child);
         var defaultContext = new MetadataDefaultContext();
-        Assert.NotSame(entry, defaultContext.MetadataRecord);
+        defaultContext.MetadataRecord.ShouldNotBeSameAs(entry);
         XmlTypeInfo<MetadataChild> transitive = defaultContext.MetadataChild;
-        Assert.Same(transitive, defaultContext.GetTypeInfo(typeof(MetadataChild)));
-        Assert.Same(new MetadataKeywordContext().@event, new MetadataKeywordContext().GetTypeInfo(typeof(MetadataRecord)));
-        Assert.Equal(typeof(MetadataRecord), entry.Type); Assert.Equal("wire", entry.RootName.Name); Assert.Equal("urn:typed", entry.RootName.Namespace);
-        Assert.IsType<MetadataRecord>(entry.CreateObject!());
+        defaultContext.GetTypeInfo(typeof(MetadataChild)).ShouldBeSameAs(transitive);
+        (new MetadataKeywordContext().GetTypeInfo(typeof(MetadataRecord))).ShouldBeSameAs(new MetadataKeywordContext().@event);
+        entry.Type.ShouldBe(typeof(MetadataRecord)); entry.RootName.Name.ShouldBe("wire"); entry.RootName.Namespace.ShouldBe("urn:typed");
+        entry.CreateObject!().ShouldBeOfType<MetadataRecord>();
     }
 
-    [Fact]
+    [Test]
     public void Concurrent_first_publication_constructs_metadata_not_models_and_preserves_recursive_contracts()
     {
         var values = new XmlTypeInfo<MetadataConcurrentRecord>[64];
         Parallel.For(0, values.Length, i => values[i] = new MetadataConcurrentContext().MetadataConcurrentRecord);
-        Assert.All(values, value => Assert.Same(values[0], value));
-        Assert.Equal(0, MetadataConcurrentRecord.Constructed);
-        Assert.Single(values[0].Properties); Assert.Equal(typeof(MetadataConcurrentRecord), values[0].Properties[0].PropertyType);
+        values.ShouldAllMatch(value => value.ShouldBeSameAs(values[0]));
+        MetadataConcurrentRecord.Constructed.ShouldBe(0);
+        values[0].Properties.ShouldHaveSingleItem(); values[0].Properties[0].PropertyType.ShouldBe(typeof(MetadataConcurrentRecord));
     }
 
-    [Fact]
+    [Test]
     public void Names_do_not_change_wire_mappings_options_or_explicit_resolver_miss_behavior()
     {
         var context = new MetadataNamedContext();
         var model = new MetadataRecord { Value = 7, Child = new MetadataChild { Name = "child" } };
         var generated = new XmlSerializerOptions { TypeInfoResolver = context };
-        Assert.Equal(Serializer.Serialize(model), Serializer.Serialize(model, generated));
+        Serializer.Serialize(model, generated).ShouldBe(Serializer.Serialize(model));
         var copy = Serializer.Deserialize<MetadataRecord>(Serializer.Serialize(model, generated), generated)!;
-        Assert.Equal(7, copy.Value); Assert.Equal("child", copy.Child!.Name);
+        copy.Value.ShouldBe(7); copy.Child!.Name.ShouldBe("child");
         var omit = new XmlSerializerOptions { TypeInfoResolver = context, IgnoreNullValues = true };
         var keep = new XmlSerializerOptions { TypeInfoResolver = context, IgnoreNullValues = false };
-        Assert.DoesNotContain("nil=", Serializer.Serialize(new MetadataRecord(), omit));
-        Assert.Contains("nil=", Serializer.Serialize(new MetadataRecord(), keep));
-        Assert.Null(context.GetTypeInfo(typeof(UnregisteredMetadataRecord)));
-        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new UnregisteredMetadataRecord(), generated));
+        Serializer.Serialize(new MetadataRecord(), omit).ShouldNotContain("nil=",Shouldly.Case.Sensitive);
+        Serializer.Serialize(new MetadataRecord(), keep).ShouldContain("nil=",Shouldly.Case.Sensitive);
+        context.GetTypeInfo(typeof(UnregisteredMetadataRecord)).ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Serialize(new UnregisteredMetadataRecord(), generated));
         var strict = new XmlSerializerOptions { TypeInfoResolver = context, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        Assert.Throws<CoreXml.XmlProcessingException>(() => Serializer.Deserialize<MetadataRecord>("<wire xmlns='urn:typed'><extra/></wire>", strict));
+        ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => Serializer.Deserialize<MetadataRecord>("<wire xmlns='urn:typed'><extra/></wire>", strict));
         var converted = new XmlSerializerOptions { TypeInfoResolver = context, IgnoreNullValues = true };
         converted.Converters.Add(new OffsetIntConverter());
         string convertedXml = Serializer.Serialize(new MetadataRecord { Value = 7 }, converted);
-        Assert.Contains("<Value xmlns=\"\">107</Value>", convertedXml);
-        Assert.Equal(7, Serializer.Deserialize<MetadataRecord>(convertedXml, converted)!.Value);
+        convertedXml.ShouldContain("<Value xmlns=\"\">107</Value>",Shouldly.Case.Sensitive);
+        Serializer.Deserialize<MetadataRecord>(convertedXml, converted)!.Value.ShouldBe(7);
         string plainXml = Serializer.Serialize(new MetadataRecord { Value = 7 }, omit);
-        Assert.Contains("<Value xmlns=\"\">7</Value>", plainXml);
-        Assert.Equal(7, Serializer.Deserialize<MetadataRecord>(plainXml, omit)!.Value);
-        Assert.Same(context.Entry, context.GetTypeInfo(typeof(MetadataRecord)));
+        plainXml.ShouldContain("<Value xmlns=\"\">7</Value>",Shouldly.Case.Sensitive);
+        Serializer.Deserialize<MetadataRecord>(plainXml, omit)!.Value.ShouldBe(7);
+        context.GetTypeInfo(typeof(MetadataRecord)).ShouldBeSameAs(context.Entry);
     }
 
     private sealed class OffsetIntConverter : XmlConverter<int>
@@ -96,7 +98,7 @@ public sealed class GeneratedMetadataPropertyTests
         public override void Write(global::CoreXml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 
-    [Fact]
+    [Test]
     public void Emitted_public_consumer_executes_typed_keyword_property_and_existing_serializer_path()
     {
         var (output, run) = Generate("""
@@ -112,68 +114,56 @@ public sealed class GeneratedMetadataPropertyTests
             }
             """);
         Valid(output, run);
-        using var bytes = new MemoryStream(); var emitted = output.Emit(bytes); Assert.True(emitted.Success, string.Join('\n', emitted.Diagnostics)); bytes.Position = 0;
+        using var bytes = new MemoryStream(); var emitted = output.Emit(bytes); emitted.Success.ShouldBeTrue(string.Join('\n', emitted.Diagnostics)); bytes.Position = 0;
         var load = new AssemblyLoadContext("stx-public-consumer-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
             var assembly = load.LoadFromStream(bytes); var method = assembly.GetType("Consumer", throwOnError: true)!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
-            Assert.Equal("<wire><Value>9</Value></wire>", Assert.IsType<string>(method.Invoke(null, null)));
+            method.Invoke(null, null).ShouldBeOfType<string>().ShouldBe("<wire><Value>9</Value></wire>");
         }
         finally { load.Unload(); }
     }
-
-    [Theory]
-    [InlineData("Entry")] [InlineData("event")] [InlineData("record")] [InlineData("value")] [InlineData("Δεδομένα")] [InlineData("_")]
+    [TestCase("Entry")] [TestCase("event")] [TestCase("record")] [TestCase("value")] [TestCase("Δεδομένα")] [TestCase("_")]
     public void Valid_logical_names_compile_as_typed_properties(string name)
     {
         var (output, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model), TypeInfoPropertyName=" + Literal(name) + ")] public partial class Context : XmlSerializerContext {}");
         Valid(output, run);
-        var property = Assert.Single(output.GetTypeByMetadataName("Context")!.GetMembers(name).OfType<IPropertySymbol>());
-        Assert.Equal("CoreXml.Serialization.Metadata.XmlTypeInfo<Model>", property.Type.ToDisplayString());
+        var property = output.GetTypeByMetadataName("Context")!.GetMembers(name).OfType<IPropertySymbol>().ShouldHaveSingleItem();
+        property.Type.ToDisplayString().ShouldBe("CoreXml.Serialization.Metadata.XmlTypeInfo<Model>");
     }
-
-    [Theory]
-    [InlineData("")] [InlineData(" ")] [InlineData("a-b")] [InlineData("a:b")] [InlineData("@event")] [InlineData("\\u0061")]
-    [InlineData("A\u200CB")] [InlineData("A\u200DB")] [InlineData("A\uFEFFB")] [InlineData("x; public int Injected => 1; //")]
-    [InlineData("x\nInjected")] [InlineData("x\0")]
+    [TestCase("")] [TestCase(" ")] [TestCase("a-b")] [TestCase("a:b")] [TestCase("@event")] [TestCase("\\u0061")]
+    [TestCase("A\u200CB")] [TestCase("A\u200DB")] [TestCase("A\uFEFFB")] [TestCase("x; public int Injected => 1; //")]
+    [TestCase("x\nInjected")] [TestCase("x\0")]
     public void Hostile_or_noncanonical_names_report_STXG003_without_emitting_context(string name)
     {
         Invalid("public class Model {}\n[XmlSerializable(typeof(Model), TypeInfoPropertyName=" + Literal(name) + ")] public partial class Context : XmlSerializerContext {}");
     }
-
-    [Theory]
-    [InlineData("Context")] [InlineData("GetTypeInfo")] [InlineData("ToString")] [InlineData("GetType")] [InlineData("Default")]
-    [InlineData("Options")] [InlineData("get_Default")] [InlineData("get_Options")] [InlineData("__xmlInfo0")] [InlineData("__xmlInfo999")]
+    [TestCase("Context")] [TestCase("GetTypeInfo")] [TestCase("ToString")] [TestCase("GetType")] [TestCase("Default")]
+    [TestCase("Options")] [TestCase("get_Default")] [TestCase("get_Options")] [TestCase("__xmlInfo0")] [TestCase("__xmlInfo999")]
     public void Reserved_metadata_names_are_diagnosed_instead_of_hidden_or_auto_suffixed(string name)
     {
         Invalid("public class Model {}\n[XmlSerializable(typeof(Model), TypeInfoPropertyName=" + Literal(name) + ")] public partial class Context : XmlSerializerContext {}");
     }
-
-    [Theory]
-    [InlineData("public int Model;")]
-    [InlineData("public object get_Model() => new();")]
-    [InlineData("public object get_Model(int value) => new();")]
-    [InlineData("private int __xmlInfo0;")]
-    [InlineData("public override XmlTypeInfo? GetTypeInfo(Type type) => null;")]
+    [TestCase("public int Model;")]
+    [TestCase("public object get_Model() => new();")]
+    [TestCase("public object get_Model(int value) => new();")]
+    [TestCase("private int __xmlInfo0;")]
+    [TestCase("public override XmlTypeInfo? GetTypeInfo(Type type) => null;")]
     public void Existing_context_members_and_generated_getter_footprints_are_reserved_by_name(string members)
     {
         Invalid("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext { " + members + " }");
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Properties_cannot_collide_with_another_generated_getter_in_either_order(bool reverse)
     {
         string a = "[XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")]";
         string b = "[XmlSerializable(typeof(Other),TypeInfoPropertyName=\"get_Entry\")]";
         Invalid("public class Model {} public class Other {}\n" + (reverse ? b + a : a + b) + "public partial class Context : XmlSerializerContext {}");
     }
-
-    [Theory]
-    [InlineData("omitted", "null", false)] [InlineData("omitted", "\"Model\"", false)] [InlineData("omitted", "\"Entry\"", true)]
-    [InlineData("null", "null", false)] [InlineData("null", "\"Model\"", false)]
-    [InlineData("\"Entry\"", "\"Entry\"", false)] [InlineData("null", "\"Entry\"", true)]
-    [InlineData("\"Entry\"", "\"Other\"", true)]
+    [TestCase("omitted","null",false)] [TestCase("omitted","\"Model\"",false)] [TestCase("omitted","\"Entry\"",true)]
+    [TestCase("null","null",false)] [TestCase("null","\"Model\"",false)]
+    [TestCase("\"Entry\"","\"Entry\"",false)] [TestCase("null","\"Entry\"",true)]
+    [TestCase("\"Entry\"","\"Other\"",true)]
     public void Duplicate_explicit_registrations_have_order_independent_effective_name_rules(string first, string second, bool conflict)
     {
         foreach (bool reverse in new[] { false, true })
@@ -187,57 +177,53 @@ public sealed class GeneratedMetadataPropertyTests
                 var (output, run) = Generate(source); Valid(output, run);
                 var type = output.GetTypeByMetadataName("Context")!;
                 var properties = type.GetMembers().OfType<IPropertySymbol>().ToArray();
-                Assert.Equal(2, properties.Length);
-                Assert.Equal("CoreXml.Serialization.Metadata.XmlTypeInfo<Model>", Assert.Single(properties, p => !p.IsStatic).Type.ToDisplayString());
-                var singleton = Assert.Single(properties, p => p.IsStatic);
-                Assert.Equal("Default", singleton.Name); Assert.True(SymbolEqualityComparer.Default.Equals(type, singleton.Type));
+                properties.Length.ShouldBe(2);
+                properties.Where(p => !p.IsStatic).ShouldHaveSingleItem().Type.ToDisplayString().ShouldBe("CoreXml.Serialization.Metadata.XmlTypeInfo<Model>");
+                var singleton = properties.Where(p => p.IsStatic).ShouldHaveSingleItem();
+                singleton.Name.ShouldBe("Default"); SymbolEqualityComparer.Default.Equals(type, singleton.Type).ShouldBeTrue();
             }
         }
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Explicit_child_name_wins_over_transitive_discovery_in_either_registration_order(bool reverse)
     {
         string root = "[XmlSerializable(typeof(Model))]"; string child = "[XmlSerializable(typeof(Child),TypeInfoPropertyName=\"Nested\")]";
         var (output, run) = Generate("public class Model { public Child? Child {get;set;} } public class Child {public Child? Next{get;set;}}\n" +
             (reverse ? child + root : root + child) + "public partial class Context : XmlSerializerContext {}");
         Valid(output, run); var type = output.GetTypeByMetadataName("Context")!;
-        Assert.Single(type.GetMembers("Nested").OfType<IPropertySymbol>()); Assert.Empty(type.GetMembers("Child"));
+        type.GetMembers("Nested").OfType<IPropertySymbol>().ShouldHaveSingleItem(); type.GetMembers("Child").ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void Same_simple_name_models_require_explicit_disambiguation_and_do_not_change_wire_names()
     {
         const string models = "namespace A {public class Model {}} namespace B {public class Model {}}\n";
         Invalid(models + "[XmlSerializable(typeof(A.Model)),XmlSerializable(typeof(B.Model))] public partial class Context : XmlSerializerContext {}");
         var (output, run) = Generate(models + "[XmlSerializable(typeof(A.Model),TypeInfoPropertyName=\"First\"),XmlSerializable(typeof(B.Model),TypeInfoPropertyName=\"Second\")] public partial class Context : XmlSerializerContext {}");
-        Valid(output, run); Assert.Single(output.GetTypeByMetadataName("Context")!.GetMembers("First").OfType<IPropertySymbol>());
-        Assert.Single(output.GetTypeByMetadataName("Context")!.GetMembers("Second").OfType<IPropertySymbol>());
-        string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString(); Assert.Contains("(\"Model\",", generated);
+        Valid(output, run); output.GetTypeByMetadataName("Context")!.GetMembers("First").OfType<IPropertySymbol>().ShouldHaveSingleItem();
+        output.GetTypeByMetadataName("Context")!.GetMembers("Second").OfType<IPropertySymbol>().ShouldHaveSingleItem();
+        string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString(); generated.ShouldContain("(\"Model\",",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Invalid_context_does_not_suppress_a_valid_sibling_context()
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model),TypeInfoPropertyName=\"bad-name\")] public partial class Bad : XmlSerializerContext {}\n[XmlSerializable(typeof(Model))] public partial class Good : XmlSerializerContext {}");
-        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal));
-        Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
+        run.Diagnostics.Any(d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal)).ShouldBeTrue();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().HintName.ShouldBe("0047006F006F0064.XmlSerializer.g.cs");
     }
-
-    [Theory]
-    [InlineData("GetTypeInfo")] [InlineData("__xmlInfo0")]
+    [TestCase("GetTypeInfo")] [TestCase("__xmlInfo0")]
     public void Context_name_cannot_collide_with_its_generated_method_or_cache(string name)
     {
         Invalid("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class " + name + " : XmlSerializerContext {}");
     }
 
-    [Fact]
+    [Test]
     public void Metadata_property_identity_is_ordinal_and_case_sensitive()
     {
         var (output, run) = Generate("public class Model {} public class Other {}\n[XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\"),XmlSerializable(typeof(Other),TypeInfoPropertyName=\"entry\")] public partial class Context : XmlSerializerContext {}");
         Valid(output, run); var type = output.GetTypeByMetadataName("Context")!;
-        Assert.Single(type.GetMembers("Entry").OfType<IPropertySymbol>()); Assert.Single(type.GetMembers("entry").OfType<IPropertySymbol>());
+        type.GetMembers("Entry").OfType<IPropertySymbol>().ShouldHaveSingleItem(); type.GetMembers("entry").OfType<IPropertySymbol>().ShouldHaveSingleItem();
     }
 
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(string source)
@@ -253,13 +239,13 @@ public sealed class GeneratedMetadataPropertyTests
     }
     private static void Valid(Compilation output, GeneratorDriverRunResult run)
     {
-        Assert.Empty(run.Diagnostics); Assert.Empty(output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        run.Diagnostics.ShouldBeEmpty(); output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
     }
     private static void Invalid(string source)
     {
         var (_, run) = Generate(source);
-        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource);
-        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        run.Diagnostics.Any(d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource).ShouldBeTrue();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
     private static string Literal(string value) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(value, quote: true);
 }

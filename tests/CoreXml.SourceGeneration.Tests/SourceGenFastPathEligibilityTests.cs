@@ -5,7 +5,9 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -348,56 +350,56 @@ public sealed class SourceGenFastPathEligibilityTests
             : XmlSerializer.Serialize(instance, reflectionOptions);
 
         // 2. Direct FastWrite: byte[], IBufferWriter<byte>, Stream, ToString
-        Assert.True(context.TrySerialize(typeof(T), instance, out byte[]? fastBytes));
-        Assert.NotNull(fastBytes);
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(fastBytes));
+        context.TrySerialize(typeof(T), instance, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldNotBeNull();
+        Encoding.UTF8.GetString(fastBytes).ShouldBe(expectedXml);
 
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(context.TrySerialize(typeof(T), instance, abw));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(abw.WrittenSpan));
+        context.TrySerialize(typeof(T), instance, abw).ShouldBeTrue();
+        Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(expectedXml);
 
         using (var ms = new MemoryStream())
         {
-            Assert.True(context.TrySerialize(typeof(T), instance, ms));
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(ms.ToArray()));
+            context.TrySerialize(typeof(T), instance, ms).ShouldBeTrue();
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedXml);
         }
 
-        Assert.True(context.TrySerializeToString(typeof(T), instance, out string? fastStr));
-        Assert.Equal(expectedXml, fastStr);
+        context.TrySerializeToString(typeof(T), instance, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(expectedXml);
 
         // 3. Direct CoreXmlWriter fast path
         using (var cwStream = new MemoryStream())
         {
             using (var cw = context.Options.CreateCandidateWriter(cwStream))
             {
-                Assert.True(context.TrySerialize(typeof(T), instance, cw));
+                context.TrySerialize(typeof(T), instance, cw).ShouldBeTrue();
             }
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(cwStream.ToArray()));
+            Encoding.UTF8.GetString(cwStream.ToArray()).ShouldBe(expectedXml);
         }
 
         // 4. Direct FastRead: ReadOnlySpan<byte>
-        Assert.True(context.TryDeserialize(typeof(T), fastBytes, out object? fastObj));
-        T roundTripped = Assert.IsType<T>(fastObj);
-        Assert.Equal(expectedXml, XmlSerializer.Serialize(roundTripped, context));
+        context.TryDeserialize(typeof(T), fastBytes, out object? fastObj).ShouldBeTrue();
+        T roundTripped = fastObj.ShouldBeOfType<T>();
+        XmlSerializer.Serialize(roundTripped, context).ShouldBe(expectedXml);
 
         // 5. Direct CoreXmlReader fast path
         using (var crStream = new MemoryStream(fastBytes))
         using (var cr = context.Options.CreateCandidateReader(crStream))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
             bool coreReadHit = context.TryDeserialize(typeof(T), cr, out object? coreObj);
-            Assert.Equal(expectCoreReaderFastPath, coreReadHit);
+            coreReadHit.ShouldBe(expectCoreReaderFastPath);
             if (expectCoreReaderFastPath)
             {
-                T coreCopy = Assert.IsType<T>(coreObj);
-                Assert.Equal(expectedXml, XmlSerializer.Serialize(coreCopy, context));
+                T coreCopy = coreObj.ShouldBeOfType<T>();
+                XmlSerializer.Serialize(coreCopy, context).ShouldBe(expectedXml);
             }
         }
 
         return (expectedXml, roundTripped);
     }
 
-    [Fact]
+    [Test]
     public async Task RecordClass_MutableAndPositional_HitFastPathsAndPipeStreaming()
     {
         var ctx = SgFastPathEligibilityContext.Default;
@@ -412,42 +414,42 @@ public sealed class SourceGenFastPathEligibilityTests
         };
 
         var (xml, copy) = VerifyFullFastPathRoundTrip(ctx, mutable);
-        Assert.Contains("<Status>in-progress</Status>", xml);
-        Assert.Contains("<PreviousStatus>shipped</PreviousStatus>", xml);
-        Assert.Equal(42, copy.Id);
-        Assert.Equal("Order <A&B>", copy.Title);
-        Assert.Equal(SgOrderStatus.InProgress, copy.Status);
-        Assert.Equal(SgOrderStatus.Shipped, copy.PreviousStatus);
-        Assert.Equal(mutable.History, copy.History);
-        Assert.Equal(mutable.Tags, copy.Tags);
+        xml.ShouldContain("<Status>in-progress</Status>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<PreviousStatus>shipped</PreviousStatus>",Shouldly.Case.Sensitive);
+        copy.Id.ShouldBe(42);
+        copy.Title.ShouldBe("Order <A&B>");
+        copy.Status.ShouldBe(SgOrderStatus.InProgress);
+        copy.PreviousStatus.ShouldBe(SgOrderStatus.Shipped);
+        copy.History.ShouldBe(mutable.History);
+        copy.Tags.ShouldBe(mutable.Tags);
 
         // Alias wire name reads back into the shared enum value
         byte[] aliasXml = Encoding.UTF8.GetBytes("<SgMutableOrderRecord id=\"7\"><Title>T</Title><Status>ActiveAlias</Status><PreviousStatus xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><History /><Tags /></SgMutableOrderRecord>");
-        Assert.True(ctx.TryDeserialize(typeof(SgMutableOrderRecord), aliasXml, out object? aliasObj));
-        var aliasCopy = Assert.IsType<SgMutableOrderRecord>(aliasObj);
-        Assert.Equal(SgOrderStatus.InProgress, aliasCopy.Status);
-        Assert.Null(aliasCopy.PreviousStatus);
+        ctx.TryDeserialize(typeof(SgMutableOrderRecord), aliasXml, out object? aliasObj).ShouldBeTrue();
+        var aliasCopy = aliasObj.ShouldBeOfType<SgMutableOrderRecord>();
+        aliasCopy.Status.ShouldBe(SgOrderStatus.InProgress);
+        aliasCopy.PreviousStatus.ShouldBeNull();
 
         // PipeWriter streaming fast path for collection-bearing record
         var pipe = new Pipe();
         await XmlSerializer.SerializeAsync(pipe.Writer, mutable, ctx);
         await pipe.Writer.CompleteAsync();
         var readRes = await pipe.Reader.ReadAsync();
-        Assert.Equal(xml, Encoding.UTF8.GetString(readRes.Buffer));
+        Encoding.UTF8.GetString(readRes.Buffer).ShouldBe(xml);
         await pipe.Reader.CompleteAsync();
 
         // Positional record class (uses ScalarCtorOrInitializer on both FastRead and CoreReader)
         var positional = new SgPositionalItemRecord(99, "Widget", SgOrderStatus.Shipped);
         var (posXml, posCopy) = VerifyFullFastPathRoundTrip(ctx, positional, expectCoreReaderFastPath: true);
-        Assert.Equal(positional, posCopy);
+        posCopy.ShouldBe(positional);
 
         // Positional record default parameter preserved when omitted on wire
         byte[] omittedDefaultXml = Encoding.UTF8.GetBytes("<SgPositionalItemRecord><Id>12</Id><Name>Minimal</Name></SgPositionalItemRecord>");
-        Assert.True(ctx.TryDeserialize(typeof(SgPositionalItemRecord), omittedDefaultXml, out object? defObj));
-        Assert.Equal(new SgPositionalItemRecord(12, "Minimal", SgOrderStatus.InProgress), Assert.IsType<SgPositionalItemRecord>(defObj));
+        ctx.TryDeserialize(typeof(SgPositionalItemRecord), omittedDefaultXml, out object? defObj).ShouldBeTrue();
+        defObj.ShouldBeOfType<SgPositionalItemRecord>().ShouldBe(new SgPositionalItemRecord(12, "Minimal", SgOrderStatus.InProgress));
     }
 
-    [Fact]
+    [Test]
     public void NestedClasses_And_ClosedGenerics_HitFastPathsWithExactWireParity()
     {
         var ctx = SgFastPathEligibilityContext.Default;
@@ -458,20 +460,20 @@ public sealed class SourceGenFastPathEligibilityTests
             Note = new SgOuterContainer.Middle.LeafNote { Level = SgOrderStatus.Shipped },
         };
         var (_, nestedCopy) = VerifyFullFastPathRoundTrip(ctx, nested);
-        Assert.Equal(501, nestedCopy.Code);
-        Assert.Equal(SgOrderStatus.Shipped, nestedCopy.Note!.Level);
+        nestedCopy.Code.ShouldBe(501);
+        nestedCopy.Note!.Level.ShouldBe(SgOrderStatus.Shipped);
 
         var genericOuterNested = new SgGenericOuter<int>.NestedItem { Value = 777 };
         var (genNestedXml, genNestedCopy) = VerifyFullFastPathRoundTrip(ctx, genericOuterNested);
-        Assert.Equal("<NestedItem><Value>777</Value></NestedItem>", genNestedXml);
-        Assert.Equal(777, genNestedCopy.Value);
+        genNestedXml.ShouldBe("<NestedItem><Value>777</Value></NestedItem>");
+        genNestedCopy.Value.ShouldBe(777);
 
         // Closed generic without [XmlRoot] uses Reflection-matching encoded root name <SgApiResponse_x0060_1>
         var intResp = new SgApiResponse<int> { Code = 200, Data = 1234 };
         var (intRespXml, intRespCopy) = VerifyFullFastPathRoundTrip(ctx, intResp);
-        Assert.StartsWith("<SgApiResponse_x0060_1>", intRespXml, StringComparison.Ordinal);
-        Assert.Equal(200, intRespCopy.Code);
-        Assert.Equal(1234, intRespCopy.Data);
+        intRespXml.ShouldStartWith("<SgApiResponse_x0060_1>",Shouldly.Case.Sensitive);
+        intRespCopy.Code.ShouldBe(200);
+        intRespCopy.Data.ShouldBe(1234);
 
         var orderResp = new SgApiResponse<SgMutableOrderRecord>
         {
@@ -479,8 +481,8 @@ public sealed class SourceGenFastPathEligibilityTests
             Data = new SgMutableOrderRecord { Id = 3, Title = "Wrapped", Status = SgOrderStatus.Pending },
         };
         var (_, orderRespCopy) = VerifyFullFastPathRoundTrip(ctx, orderResp);
-        Assert.Equal(201, orderRespCopy.Code);
-        Assert.Equal("Wrapped", orderRespCopy.Data!.Title);
+        orderRespCopy.Code.ShouldBe(201);
+        orderRespCopy.Data!.Title.ShouldBe("Wrapped");
 
         // Closed generic with [XmlRoot("PagedResult")] and List<NestedOrder>
         var paged = new SgPagedResult<SgOuterContainer.NestedOrder>
@@ -493,13 +495,13 @@ public sealed class SourceGenFastPathEligibilityTests
             ],
         };
         var (pagedXml, pagedCopy) = VerifyFullFastPathRoundTrip(ctx, paged);
-        Assert.StartsWith("<PagedResult>", pagedXml, StringComparison.Ordinal);
-        Assert.Equal(2, pagedCopy.Total);
-        Assert.Equal(2, pagedCopy.Items.Count);
-        Assert.Equal(SgOrderStatus.InProgress, pagedCopy.Items[1].Note!.Level);
+        pagedXml.ShouldStartWith("<PagedResult>",Shouldly.Case.Sensitive);
+        pagedCopy.Total.ShouldBe(2);
+        pagedCopy.Items.Count.ShouldBe(2);
+        pagedCopy.Items[1].Note!.Level.ShouldBe(SgOrderStatus.InProgress);
     }
 
-    [Fact]
+    [Test]
     public async Task InheritedClasses_GenericBase_And_ShadowedMembers_HitFastPathsSafely()
     {
         var ctx = SgFastPathEligibilityContext.Default;
@@ -513,42 +515,42 @@ public sealed class SourceGenFastPathEligibilityTests
             Status = SgOrderStatus.Shipped,
         };
         var (invXml, invCopy) = VerifyFullFastPathRoundTrip(ctx, invoice);
-        Assert.Equal("alice", invCopy.CreatedBy);
-        Assert.Equal(4, invCopy.Version);
-        Assert.Equal(88, invCopy.Id);
-        Assert.Equal(199.95m, invCopy.Amount);
-        Assert.Equal(SgOrderStatus.Shipped, invCopy.Status);
+        invCopy.CreatedBy.ShouldBe("alice");
+        invCopy.Version.ShouldBe(4);
+        invCopy.Id.ShouldBe(88);
+        invCopy.Amount.ShouldBe(199.95m);
+        invCopy.Status.ShouldBe(SgOrderStatus.Shipped);
 
         // Runtime subtype of concrete inherited class must NOT truncate on fast path
         var sub = new SgSubInvoice { CreatedBy = "bob", Version = 1, Id = 9, Amount = 1m };
-        Assert.False(ctx.TrySerialize(typeof(SgConcreteInvoice), sub, out _));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize<SgConcreteInvoice>(sub, ctx));
+        ctx.TrySerialize(typeof(SgConcreteInvoice), sub, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize<SgConcreteInvoice>(sub, ctx));
 
         // Shadowed base property via `new` field must access base property without touching shadow field
         var shadowed = new SgShadowingDerived { Version = 2, Sequence = 15 };
         ((SgAuditBase)shadowed).CreatedBy = "base-owner";
         var (shadowXml, shadowCopy) = VerifyFullFastPathRoundTrip(ctx, shadowed);
-        Assert.Contains("<CreatedBy>base-owner</CreatedBy>", shadowXml);
-        Assert.Equal("base-owner", ((SgAuditBase)shadowCopy).CreatedBy);
-        Assert.Equal("shadow-field-untouched", shadowCopy.CreatedBy);
-        Assert.Equal(15, shadowCopy.Sequence);
+        shadowXml.ShouldContain("<CreatedBy>base-owner</CreatedBy>",Shouldly.Case.Sensitive);
+        ((SgAuditBase)shadowCopy).CreatedBy.ShouldBe("base-owner");
+        shadowCopy.CreatedBy.ShouldBe("shadow-field-untouched");
+        shadowCopy.Sequence.ShouldBe(15);
 
         // PipeWriter path on shadowed inherited class
         var pipe = new Pipe();
         await XmlSerializer.SerializeAsync(pipe.Writer, shadowed, ctx);
         await pipe.Writer.CompleteAsync();
         var pipeRes = await pipe.Reader.ReadAsync();
-        Assert.Equal(shadowXml, Encoding.UTF8.GetString(pipeRes.Buffer));
+        Encoding.UTF8.GetString(pipeRes.Buffer).ShouldBe(shadowXml);
         await pipe.Reader.CompleteAsync();
 
         // Derived from closed generic base class
         var derivedGeneric = new SgDerivedFromGeneric { Key = "k-42", Rank = 7 };
         var (_, derivedGenericCopy) = VerifyFullFastPathRoundTrip(ctx, derivedGeneric);
-        Assert.Equal("k-42", derivedGenericCopy.Key);
-        Assert.Equal(7, derivedGenericCopy.Rank);
+        derivedGenericCopy.Key.ShouldBe("k-42");
+        derivedGenericCopy.Rank.ShouldBe(7);
     }
 
-    [Fact]
+    [Test]
     public void Required_And_InitOnly_Properties_HitFastPaths_InBothLegacyAndPreserveModes()
     {
         var model = new SgRequiredAndInitModel
@@ -563,46 +565,46 @@ public sealed class SourceGenFastPathEligibilityTests
         var preserveReflOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
         var legacyCtx = SgFastPathEligibilityContext.Default;
         var (legacyXml, legacyCopy) = VerifyFullFastPathRoundTrip(legacyCtx, model, expectCoreReaderFastPath: true, reflectionOptions: preserveReflOpts);
-        Assert.Equal("C-100", legacyCopy.Code);
-        Assert.Equal(5, legacyCopy.Count);
-        Assert.Equal("eu-west", legacyCopy.Region);
-        Assert.Equal(SgOrderStatus.InProgress, legacyCopy.Status);
+        legacyCopy.Code.ShouldBe("C-100");
+        legacyCopy.Count.ShouldBe(5);
+        legacyCopy.Region.ShouldBe("eu-west");
+        legacyCopy.Status.ShouldBe(SgOrderStatus.InProgress);
 
         // Omitting non-required init-only properties in legacy mode overwrites seeds with default(T)
         byte[] partialXml = Encoding.UTF8.GetBytes("<SgRequiredAndInitModel code=\"C-2\"><Count>9</Count></SgRequiredAndInitModel>");
-        Assert.True(legacyCtx.TryDeserialize(typeof(SgRequiredAndInitModel), partialXml, out object? legacyPartialObj));
-        var legacyPartial = Assert.IsType<SgRequiredAndInitModel>(legacyPartialObj);
-        Assert.Equal("C-2", legacyPartial.Code);
-        Assert.Equal(9, legacyPartial.Count);
-        Assert.Null(legacyPartial.Region);
-        Assert.Equal(SgOrderStatus.Pending, legacyPartial.Status);
+        legacyCtx.TryDeserialize(typeof(SgRequiredAndInitModel), partialXml, out object? legacyPartialObj).ShouldBeTrue();
+        var legacyPartial = legacyPartialObj.ShouldBeOfType<SgRequiredAndInitModel>();
+        legacyPartial.Code.ShouldBe("C-2");
+        legacyPartial.Count.ShouldBe(9);
+        legacyPartial.Region.ShouldBeNull();
+        legacyPartial.Status.ShouldBe(SgOrderStatus.Pending);
 
         // Missing C# required member fails fast path and throws XmlProcessingException end-to-end
         byte[] missingReqXml = Encoding.UTF8.GetBytes("<SgRequiredAndInitModel code=\"C-2\"><Region>ap</Region></SgRequiredAndInitModel>");
-        Assert.False(legacyCtx.TryDeserialize(typeof(SgRequiredAndInitModel), missingReqXml, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgRequiredAndInitModel>(missingReqXml, legacyCtx));
+        legacyCtx.TryDeserialize(typeof(SgRequiredAndInitModel), missingReqXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<SgRequiredAndInitModel>(missingReqXml, legacyCtx));
 
         // 2. PreserveInitOnlyPropertyDefaults = true mode (both FastRead AND CoreReader hit!)
         var preserveCtx = SgPreserveInitFastContext.Default;
         var (_, preserveFullCopy) = VerifyFullFastPathRoundTrip(preserveCtx, model, expectCoreReaderFastPath: true, reflectionOptions: preserveReflOpts);
-        Assert.Equal(legacyXml, XmlSerializer.Serialize(preserveFullCopy, preserveCtx));
+        XmlSerializer.Serialize(preserveFullCopy, preserveCtx).ShouldBe(legacyXml);
 
         // Omitted init-only properties preserve their seeded defaults ("us-east", Shipped) on both FastRead and CoreReader
-        Assert.True(preserveCtx.TryDeserialize(typeof(SgRequiredAndInitModel), partialXml, out object? preservePartialObj));
-        var preservePartial = Assert.IsType<SgRequiredAndInitModel>(preservePartialObj);
-        Assert.Equal("C-2", preservePartial.Code);
-        Assert.Equal(9, preservePartial.Count);
-        Assert.Equal("us-east", preservePartial.Region);
-        Assert.Equal(SgOrderStatus.Shipped, preservePartial.Status);
+        preserveCtx.TryDeserialize(typeof(SgRequiredAndInitModel), partialXml, out object? preservePartialObj).ShouldBeTrue();
+        var preservePartial = preservePartialObj.ShouldBeOfType<SgRequiredAndInitModel>();
+        preservePartial.Code.ShouldBe("C-2");
+        preservePartial.Count.ShouldBe(9);
+        preservePartial.Region.ShouldBe("us-east");
+        preservePartial.Status.ShouldBe(SgOrderStatus.Shipped);
 
         using (var ms = new MemoryStream(partialXml))
         using (var cr = preserveCtx.Options.CreateCandidateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            Assert.True(preserveCtx.TryDeserialize(typeof(SgRequiredAndInitModel), cr, out object? corePreserveObj));
-            var corePreserve = Assert.IsType<SgRequiredAndInitModel>(corePreserveObj);
-            Assert.Equal("us-east", corePreserve.Region);
-            Assert.Equal(SgOrderStatus.Shipped, corePreserve.Status);
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            preserveCtx.TryDeserialize(typeof(SgRequiredAndInitModel), cr, out object? corePreserveObj).ShouldBeTrue();
+            var corePreserve = corePreserveObj.ShouldBeOfType<SgRequiredAndInitModel>();
+            corePreserve.Region.ShouldBe("us-east");
+            corePreserve.Status.ShouldBe(SgOrderStatus.Shipped);
         }
 
         // Closed generic wrapping required/init model under PreserveInitOnlyPropertyDefaults = true
@@ -610,22 +612,22 @@ public sealed class SourceGenFastPathEligibilityTests
         VerifyFullFastPathRoundTrip(preserveCtx, wrapped, expectCoreReaderFastPath: true, reflectionOptions: preserveReflOpts);
 
         // Missing C# required member under PreserveInitOnlyPropertyDefaults = true throws on both FastRead and CoreReader
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgRequiredAndInitModel>(missingReqXml, preserveCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<SgRequiredAndInitModel>(missingReqXml, preserveCtx));
         using (var ms = new MemoryStream(missingReqXml))
         using (var cr = preserveCtx.Options.CreateCandidateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            Assert.Throws<XmlProcessingException>(() => { _ = preserveCtx.TryDeserialize(typeof(SgRequiredAndInitModel), cr, out _); });
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = preserveCtx.TryDeserialize(typeof(SgRequiredAndInitModel), cr, out _); });
         }
 
         // [XmlRequired] attributes & elements
         var reqModel = new SgXmlRequiredModel { Key = "k1", Body = "hello" };
         VerifyFullFastPathRoundTrip(legacyCtx, reqModel);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(new SgXmlRequiredModel { Key = null!, Body = "b" }, legacyCtx));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgXmlRequiredModel>("<SgXmlRequiredModel><Body>b</Body></SgXmlRequiredModel>", legacyCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(new SgXmlRequiredModel { Key = null!, Body = "b" }, legacyCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<SgXmlRequiredModel>("<SgXmlRequiredModel><Body>b</Body></SgXmlRequiredModel>", legacyCtx));
     }
 
-    [Fact]
+    [Test]
     public void EnumFastPath_Errors_WhenWritingDefault_And_UnsupportedFallbacks_MatchReflection()
     {
         var ctx = SgFastPathEligibilityContext.Default;
@@ -634,78 +636,78 @@ public sealed class SourceGenFastPathEligibilityTests
         var omitCtx = new SgFastPathEligibilityContext(new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
         var defaultStatusRec = new SgMutableOrderRecord { Id = 1, Title = "x", Status = SgOrderStatus.Pending };
         string expectedOmit = XmlSerializer.Serialize(defaultStatusRec, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
-        Assert.True(omitCtx.TrySerializeToString(typeof(SgMutableOrderRecord), defaultStatusRec, out string? actualOmit));
-        Assert.Equal(expectedOmit, actualOmit);
-        Assert.DoesNotContain("<Status>", actualOmit);
+        omitCtx.TrySerializeToString(typeof(SgMutableOrderRecord), defaultStatusRec, out string? actualOmit).ShouldBeTrue();
+        actualOmit.ShouldBe(expectedOmit);
+        actualOmit!.ShouldNotContain("<Status>",Shouldly.Case.Sensitive);
 
         // Undefined enum value throws InvalidOperationException with exact reflection message
         var badStatusRec = new SgMutableOrderRecord { Id = 1, Title = "x", Status = (SgOrderStatus)999 };
-        var reflEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(badStatusRec));
-        var fastEx = Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgMutableOrderRecord), badStatusRec, out _));
-        Assert.Equal(reflEx.Message, fastEx.Message);
+        var reflEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(badStatusRec));
+        var fastEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgMutableOrderRecord), badStatusRec, out _));
+        fastEx.Message.ShouldBe(reflEx.Message);
 
         // ulong enum > long.MaxValue throws OverflowException matching reflection
         var overflowHolder = new SgULongEnumHolder { Code = (SgULongCode)ulong.MaxValue };
-        Assert.Throws<OverflowException>(() => XmlSerializer.Serialize(overflowHolder));
-        Assert.Throws<OverflowException>(() => ctx.TrySerialize(typeof(SgULongEnumHolder), overflowHolder, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => XmlSerializer.Serialize(overflowHolder));
+        ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => ctx.TrySerialize(typeof(SgULongEnumHolder), overflowHolder, out _));
         VerifyFullFastPathRoundTrip(ctx, new SgULongEnumHolder { Code = SgULongCode.BigSafe });
 
         // Unknown enum wire token fails fast path and throws InvalidOperationException + XmlProcessingException inner
         byte[] unknownEnumXml = Encoding.UTF8.GetBytes("<SgMutableOrderRecord id=\"1\"><Title>x</Title><Status>NotAValue</Status><PreviousStatus xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><History /><Tags /></SgMutableOrderRecord>");
-        Assert.False(ctx.TryDeserialize(typeof(SgMutableOrderRecord), unknownEnumXml, out _));
-        var readReflEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<SgMutableOrderRecord>(unknownEnumXml));
-        var readGenEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<SgMutableOrderRecord>(unknownEnumXml, ctx));
-        Assert.Equal(readReflEx.Message, readGenEx.Message);
-        Assert.IsType<XmlProcessingException>(readGenEx.InnerException);
+        ctx.TryDeserialize(typeof(SgMutableOrderRecord), unknownEnumXml, out _).ShouldBeFalse();
+        var readReflEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<SgMutableOrderRecord>(unknownEnumXml));
+        var readGenEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<SgMutableOrderRecord>(unknownEnumXml, ctx));
+        readGenEx.Message.ShouldBe(readReflEx.Message);
+        readGenEx.InnerException.ShouldBeOfType<XmlProcessingException>();
 
         using (var ms = new MemoryStream(unknownEnumXml))
         using (var cr = ctx.Options.CreateCandidateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            var coreReadEx = Assert.Throws<InvalidOperationException>(() => { _ = ctx.TryDeserialize(typeof(SgMutableOrderRecord), cr, out _); });
-            Assert.Equal(readReflEx.Message, coreReadEx.Message);
-            Assert.IsType<XmlProcessingException>(coreReadEx.InnerException);
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            var coreReadEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { _ = ctx.TryDeserialize(typeof(SgMutableOrderRecord), cr, out _); });
+            coreReadEx.Message.ShouldBe(readReflEx.Message);
+            coreReadEx.InnerException.ShouldBeOfType<XmlProcessingException>();
         }
 
         // [Flags] enums and XML-escaped [XmlEnum] wire names now engage full SourceGen fast paths (#1348)
         var flags = new SgFlagsHolder { Mask = SgFlagsMask.Read | SgFlagsMask.Write };
         var (flagsXml, flagsCopy) = VerifyFullFastPathRoundTrip(ctx, flags);
-        Assert.Equal("<SgFlagsHolder><Mask>Read Write</Mask></SgFlagsHolder>", flagsXml);
-        Assert.Equal(flags.Mask, flagsCopy.Mask);
+        flagsXml.ShouldBe("<SgFlagsHolder><Mask>Read Write</Mask></SgFlagsHolder>");
+        flagsCopy.Mask.ShouldBe(flags.Mask);
 
         var unsafeEnum = new SgUnsafeEnumHolder { Value = SgUnsafeCharEnum.Amp };
         var (unsafeXml, unsafeCopy) = VerifyFullFastPathRoundTrip(ctx, unsafeEnum);
-        Assert.Equal("<SgUnsafeEnumHolder><Value>a&amp;b</Value></SgUnsafeEnumHolder>", unsafeXml);
-        Assert.Equal(SgUnsafeCharEnum.Amp, unsafeCopy.Value);
+        unsafeXml.ShouldBe("<SgUnsafeEnumHolder><Value>a&amp;b</Value></SgUnsafeEnumHolder>");
+        unsafeCopy.Value.ShouldBe(SgUnsafeCharEnum.Amp);
 
         // [XmlUnmappedMemberHandling(Disallow)] now engages full SourceGen fast paths (#1350)
         var strict = new SgStrictUnmappedModel { Value = 5 };
         var (strictXml, strictCopy) = VerifyFullFastPathRoundTrip(ctx, strict);
-        Assert.Equal("<SgStrictUnmappedModel><Value>5</Value></SgStrictUnmappedModel>", strictXml);
-        Assert.Equal(5, strictCopy.Value);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel><Value>5</Value><Extra>1</Extra></SgStrictUnmappedModel>", ctx));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel extra=\"1\"><Value>5</Value></SgStrictUnmappedModel>", ctx));
+        strictXml.ShouldBe("<SgStrictUnmappedModel><Value>5</Value></SgStrictUnmappedModel>");
+        strictCopy.Value.ShouldBe(5);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel><Value>5</Value><Extra>1</Extra></SgStrictUnmappedModel>", ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel extra=\"1\"><Value>5</Value></SgStrictUnmappedModel>", ctx));
         using (var crStream = new MemoryStream(Encoding.UTF8.GetBytes("<SgStrictUnmappedModel><Value>5</Value><Extra>1</Extra></SgStrictUnmappedModel>")))
         using (var cr = ctx.Options.CreateCandidateReader(crStream))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
         }
         using (var crStream = new MemoryStream(Encoding.UTF8.GetBytes("<SgStrictUnmappedModel extra=\"1\"><Value>5</Value></SgStrictUnmappedModel>")))
         using (var cr = ctx.Options.CreateCandidateReader(crStream))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
         }
 
         // Remaining unsupported constructs cleanly decline fast path and fall back with exact runtime semantics
         var cb = new SgCallbackModel { Value = 9 };
-        Assert.False(ctx.TrySerialize(typeof(SgCallbackModel), cb, out _));
+        ctx.TrySerialize(typeof(SgCallbackModel), cb, out _).ShouldBeFalse();
         _ = XmlSerializer.Serialize(cb, ctx);
-        Assert.Equal(1, cb.CallbackCount);
+        cb.CallbackCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void GeneratorSnapshot_EmitsZeroReflectionEnumHelpers_And_RejectsNonPublicNestedAndMutualGrowingGenerics()
     {
         const string validSrc = """
@@ -728,23 +730,23 @@ public sealed class SourceGenFastPathEligibilityTests
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(comp, out var outComp, out _);
         var run = driver.GetRunResult();
-        Assert.Empty(run.Diagnostics);
-        string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+        run.Diagnostics.ShouldBeEmpty();
+        string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
 
         // NativeAOT / zero-reflection check on fast enum & generic/nested fast paths
-        Assert.Contains("__WriteEnumUtf8_", generated, StringComparison.Ordinal);
-        Assert.Contains("__FormatEnum_", generated, StringComparison.Ordinal);
-        Assert.Contains("__TryParseEnum_", generated, StringComparison.Ordinal);
-        Assert.Contains("__ParseEnum_", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Enum.Parse", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Scalar.FormatEnum", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Scalar.ParseEnum", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedElement", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.ParseScalar", generated, StringComparison.Ordinal);
+        generated.ShouldContain("__WriteEnumUtf8_",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__FormatEnum_",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__TryParseEnum_",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__ParseEnum_",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Enum.Parse",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Scalar.FormatEnum",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Scalar.ParseEnum",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedElement",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.ParseScalar",Shouldly.Case.Sensitive);
 
         using var pe = new MemoryStream();
         var emit = outComp.Emit(pe);
-        Assert.True(emit.Success, string.Join('\n', emit.Diagnostics));
+        emit.Success.ShouldBeTrue(string.Join('\n', emit.Diagnostics));
 
         // Non-public outer containing type must still be rejected (CXMLG002)
         const string nonPublicNestedSrc = """
@@ -757,7 +759,7 @@ public sealed class SourceGenFastPathEligibilityTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var badNestedRun = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()])
             .RunGenerators(badNestedComp).GetRunResult();
-        Assert.Contains(badNestedRun.Diagnostics, d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
+        badNestedRun.Diagnostics.Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Mutual infinitely growing generics A<T> -> B<List<T>> -> A<U> must be rejected (CXMLG002) without hanging
         const string mutualGrowingSrc = """
@@ -772,7 +774,7 @@ public sealed class SourceGenFastPathEligibilityTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var badMutualRun = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()])
             .RunGenerators(badMutualComp).GetRunResult();
-        Assert.Contains(badMutualRun.Diagnostics, d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
+        badMutualRun.Diagnostics.Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Growing generic cycle routed through a polymorphic [XmlDerivedType(typeof(Impl<>))] base must be rejected (CXMLG002)
         const string polyGrowingSrc = """
@@ -789,11 +791,11 @@ public sealed class SourceGenFastPathEligibilityTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var badPolyRun = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()])
             .RunGenerators(badPolyComp).GetRunResult();
-        Assert.Contains(badPolyRun.Diagnostics, d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
-        Assert.Empty(Assert.Single(badPolyRun.Results).GeneratedSources);
+        badPolyRun.Diagnostics.Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
+        badPolyRun.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void RequiredNullableValueText_ThrowsOnNullAcrossFastWriteAndCoreWriter_AndRoundTripsNonNull()
     {
         var ctx = SgFastPathEligibilityContext.Default;
@@ -805,31 +807,31 @@ public sealed class SourceGenFastPathEligibilityTests
         VerifyFullFastPathRoundTrip(ctx, new SgRequiredNullableIntTextHost { Child = new SgRequiredNullableIntText { Value = 7 } });
 
         var nullRoot = new SgRequiredNullableIntText { Value = null };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(nullRoot));
-        Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRequiredNullableIntText), nullRoot, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(nullRoot));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRequiredNullableIntText), nullRoot, out _));
         using (var ms = new MemoryStream())
         using (var cw = ctx.Options.CreateCandidateWriter(ms))
         {
-            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TrySerialize(typeof(SgRequiredNullableIntText), nullRoot, cw); });
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TrySerialize(typeof(SgRequiredNullableIntText), nullRoot, cw); });
         }
 
         var nullChildHost = new SgRequiredNullableIntTextHost { Child = new SgRequiredNullableIntText { Value = null } };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(nullChildHost));
-        Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRequiredNullableIntTextHost), nullChildHost, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(nullChildHost));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgRequiredNullableIntTextHost), nullChildHost, out _));
 
         // 2. C# required [XmlText] SgOrderStatus? under PreserveInitOnlyPropertyDefaults = true
         VerifyFullFastPathRoundTrip(preserveCtx, new SgCSharpRequiredNullableEnumText { Level = SgOrderStatus.Shipped }, reflectionOptions: preserveOpts);
         var nullEnumText = new SgCSharpRequiredNullableEnumText { Level = null };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(nullEnumText, preserveOpts));
-        Assert.Throws<XmlProcessingException>(() => preserveCtx.TrySerialize(typeof(SgCSharpRequiredNullableEnumText), nullEnumText, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(nullEnumText, preserveOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => preserveCtx.TrySerialize(typeof(SgCSharpRequiredNullableEnumText), nullEnumText, out _));
         using (var ms = new MemoryStream())
         using (var cw = preserveCtx.Options.CreateCandidateWriter(ms))
         {
-            Assert.Throws<XmlProcessingException>(() => { _ = preserveCtx.TrySerialize(typeof(SgCSharpRequiredNullableEnumText), nullEnumText, cw); });
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = preserveCtx.TrySerialize(typeof(SgCSharpRequiredNullableEnumText), nullEnumText, cw); });
         }
     }
 
-    [Fact]
+    [Test]
     public void NonFieldShadowing_InternalBaseFallback_EnumBoundaries_And_PreserveInitVariations()
     {
         var ctx = SgFastPathEligibilityContext.Default;
@@ -841,14 +843,14 @@ public sealed class SourceGenFastPathEligibilityTests
         ((SgAuditBase)mHide).CreatedBy = "m-owner";
         ((SgAuditBase)mHide).Version = 8;
         var (_, mCopy) = VerifyFullFastPathRoundTrip(ctx, mHide);
-        Assert.Equal("m-owner", ((SgAuditBase)mCopy).CreatedBy);
-        Assert.Equal(8, ((SgAuditBase)mCopy).Version);
-        Assert.Equal("method-shadow", mCopy.CreatedBy());
+        ((SgAuditBase)mCopy).CreatedBy.ShouldBe("m-owner");
+        ((SgAuditBase)mCopy).Version.ShouldBe(8);
+        mCopy.CreatedBy().ShouldBe("method-shadow");
 
         var nHide = new SgNestedTypeHide { Sequence = 4 };
         ((SgAuditBase)nHide).CreatedBy = "n-owner";
         var (_, nCopy) = VerifyFullFastPathRoundTrip(ctx, nHide);
-        Assert.Equal("n-owner", ((SgAuditBase)nCopy).CreatedBy);
+        ((SgAuditBase)nCopy).CreatedBy.ShouldBe("n-owner");
 
         // Enum boundary values (sbyte.MinValue, long.MinValue, [Obsolete] field, uint.MaxValue, ulong long.MaxValue, nested enum)
         var boundaries = new SgEnumBoundaryHolder
@@ -860,61 +862,61 @@ public sealed class SourceGenFastPathEligibilityTests
             Inner = SgNestedEnumOwner.InnerState.Beta,
         };
         var (_, bCopy) = VerifyFullFastPathRoundTrip(ctx, boundaries);
-        Assert.Equal(SgSByteBoundary.Min, bCopy.SB);
-        Assert.Equal(SgLongBoundary.Min, bCopy.LB);
-        Assert.Equal(SgUIntBoundary.Max, bCopy.UI);
-        Assert.Equal(SgULongMaxSafe.MaxSafe, bCopy.UL);
-        Assert.Equal(SgNestedEnumOwner.InnerState.Beta, bCopy.Inner);
+        bCopy.SB.ShouldBe(SgSByteBoundary.Min);
+        bCopy.LB.ShouldBe(SgLongBoundary.Min);
+        bCopy.UI.ShouldBe(SgUIntBoundary.Max);
+        bCopy.UL.ShouldBe(SgULongMaxSafe.MaxSafe);
+        bCopy.Inner.ShouldBe(SgNestedEnumOwner.InnerState.Beta);
 
         // Nested enum WriteDisplay ("CoreXml.Tests.SgNestedEnumOwner.InnerState") vs ShortName ("InnerState")
         var badNestedEnum = new SgEnumBoundaryHolder { Inner = (SgNestedEnumOwner.InnerState)77 };
-        var reflNestedWriteEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(badNestedEnum));
-        var fastNestedWriteEx = Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgEnumBoundaryHolder), badNestedEnum, out _));
-        Assert.Equal(reflNestedWriteEx.Message, fastNestedWriteEx.Message);
-        Assert.Contains("SgNestedEnumOwner.InnerState", fastNestedWriteEx.Message);
+        var reflNestedWriteEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(badNestedEnum));
+        var fastNestedWriteEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgEnumBoundaryHolder), badNestedEnum, out _));
+        fastNestedWriteEx.Message.ShouldBe(reflNestedWriteEx.Message);
+        fastNestedWriteEx.Message.ShouldContain("SgNestedEnumOwner.InnerState",Shouldly.Case.Sensitive);
 
         byte[] badNestedReadXml = Encoding.UTF8.GetBytes("<SgEnumBoundaryHolder inner=\"Bogus\"><SB>Min</SB><LB>Min</LB><UI>Zero</UI><UL>Zero</UL></SgEnumBoundaryHolder>");
-        var reflNestedReadEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<SgEnumBoundaryHolder>(badNestedReadXml));
+        var reflNestedReadEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<SgEnumBoundaryHolder>(badNestedReadXml));
         using (var ms = new MemoryStream(badNestedReadXml))
         using (var cr = ctx.Options.CreateCandidateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            var coreNestedReadEx = Assert.Throws<InvalidOperationException>(() => { _ = ctx.TryDeserialize(typeof(SgEnumBoundaryHolder), cr, out _); });
-            Assert.Equal(reflNestedReadEx.Message, coreNestedReadEx.Message);
-            Assert.Contains("for InnerState.", coreNestedReadEx.Message);
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            var coreNestedReadEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { _ = ctx.TryDeserialize(typeof(SgEnumBoundaryHolder), cr, out _); });
+            coreNestedReadEx.Message.ShouldBe(reflNestedReadEx.Message);
+            coreNestedReadEx.Message.ShouldContain("for InnerState.",Shouldly.Case.Sensitive);
         }
 
         // WhenWritingDefault omits default (0) even when 0 is not a declared enum member
         var omitCtx = new SgFastPathEligibilityContext(new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
         var nonZeroDefault = new SgNonZeroEnumHolder { Value = default };
         string expectedNonZeroOmit = XmlSerializer.Serialize(nonZeroDefault, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
-        Assert.True(omitCtx.TrySerializeToString(typeof(SgNonZeroEnumHolder), nonZeroDefault, out string? actualNonZeroOmit));
-        Assert.Equal(expectedNonZeroOmit, actualNonZeroOmit);
-        Assert.DoesNotContain("<Value>", actualNonZeroOmit);
+        omitCtx.TrySerializeToString(typeof(SgNonZeroEnumHolder), nonZeroDefault, out string? actualNonZeroOmit).ShouldBeTrue();
+        actualNonZeroOmit.ShouldBe(expectedNonZeroOmit);
+        actualNonZeroOmit!.ShouldNotContain("<Value>",Shouldly.Case.Sensitive);
 
         // PreserveInitOnlyPropertyDefaults = true with required mutable { get; set; } + shadowed base init-only
         var reqMut = new SgRequiredMutableDerived { MutableReq = "req-val", Optional = 99 };
         VerifyFullFastPathRoundTrip(preserveCtx, reqMut, reflectionOptions: preserveOpts);
         byte[] wireBaseInitXml = Encoding.UTF8.GetBytes("<SgRequiredMutableDerived><MutableReq>req-val</MutableReq><Optional>99</Optional><BaseInit>from-wire</BaseInit></SgRequiredMutableDerived>");
-        Assert.True(preserveCtx.TryDeserialize(typeof(SgRequiredMutableDerived), wireBaseInitXml, out object? wireBaseObj));
-        var wireBase = Assert.IsType<SgRequiredMutableDerived>(wireBaseObj);
-        Assert.Equal("from-wire", ((SgRequiredMutableAndSetsReqBase)wireBase).BaseInit);
-        Assert.Equal("shadow-field", wireBase.BaseInit);
+        preserveCtx.TryDeserialize(typeof(SgRequiredMutableDerived), wireBaseInitXml, out object? wireBaseObj).ShouldBeTrue();
+        var wireBase = wireBaseObj.ShouldBeOfType<SgRequiredMutableDerived>();
+        ((SgRequiredMutableAndSetsReqBase)wireBase).BaseInit.ShouldBe("from-wire");
+        wireBase.BaseInit.ShouldBe("shadow-field");
         byte[] partialMutXml = Encoding.UTF8.GetBytes("<SgRequiredMutableDerived><MutableReq>only-req</MutableReq></SgRequiredMutableDerived>");
-        Assert.True(preserveCtx.TryDeserialize(typeof(SgRequiredMutableDerived), partialMutXml, out object? partialMutObj));
-        var partialMut = Assert.IsType<SgRequiredMutableDerived>(partialMutObj);
-        Assert.Equal("only-req", partialMut.MutableReq);
-        Assert.Equal("base-seed", ((SgRequiredMutableAndSetsReqBase)partialMut).BaseInit);
-        Assert.Equal("shadow-field", partialMut.BaseInit);
-        Assert.Equal(77, partialMut.Optional);
+        preserveCtx.TryDeserialize(typeof(SgRequiredMutableDerived), partialMutXml, out object? partialMutObj).ShouldBeTrue();
+        var partialMut = partialMutObj.ShouldBeOfType<SgRequiredMutableDerived>();
+        partialMut.MutableReq.ShouldBe("only-req");
+        ((SgRequiredMutableAndSetsReqBase)partialMut).BaseInit.ShouldBe("base-seed");
+        partialMut.BaseInit.ShouldBe("shadow-field");
+        partialMut.Optional.ShouldBe(77);
 
         // [SetsRequiredMembers] parameterless ctor under PreserveInitOnlyPropertyDefaults = true
         var setsReq = new SgSetsRequiredCtorModel { Name = "explicit", Count = 21 };
         VerifyFullFastPathRoundTrip(preserveCtx, setsReq, reflectionOptions: preserveOpts);
         byte[] setsReqPartial = Encoding.UTF8.GetBytes("<SgSetsRequiredCtorModel><Name>wire-name</Name></SgSetsRequiredCtorModel>");
-        Assert.True(preserveCtx.TryDeserialize(typeof(SgSetsRequiredCtorModel), setsReqPartial, out object? setsReqObj));
-        var setsReqCopy = Assert.IsType<SgSetsRequiredCtorModel>(setsReqObj);
-        Assert.Equal("wire-name", setsReqCopy.Name);
-        Assert.Equal(12, setsReqCopy.Count);
+        preserveCtx.TryDeserialize(typeof(SgSetsRequiredCtorModel), setsReqPartial, out object? setsReqObj).ShouldBeTrue();
+        var setsReqCopy = setsReqObj.ShouldBeOfType<SgSetsRequiredCtorModel>();
+        setsReqCopy.Name.ShouldBe("wire-name");
+        setsReqCopy.Count.ShouldBe(12);
     }
 }

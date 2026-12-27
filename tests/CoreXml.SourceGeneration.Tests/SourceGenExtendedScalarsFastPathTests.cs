@@ -5,8 +5,10 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -25,21 +27,21 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out var genDiags);
-        Assert.Empty(genDiags.Where(d => d.Severity >= DiagnosticSeverity.Warning));
+        genDiags.Where(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeEmpty();
 
-        var result = Assert.Single(driver.GetRunResult().Results);
-        Assert.Null(result.Exception);
+        var result = driver.GetRunResult().Results.ShouldHaveSingleItem();
+        result.Exception.ShouldBeNull();
         string generated = string.Concat(result.GeneratedSources.Select(s => s.SourceText.ToString()));
 
         var compileErrors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-        Assert.Empty(compileErrors);
+        compileErrors.ShouldBeEmpty();
         using var pe = new MemoryStream();
         var emit = output.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
         return (output, generated);
     }
 
-    [Fact]
+    [Test]
     public void ExtendedScalars_EmitDirectUtf8FastPath_WithoutReflectionScalarFallback()
     {
         const string source = """
@@ -105,43 +107,43 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
 
         (_, string generated) = RunGenerator(source, LanguageVersion.Latest);
 
-        Assert.Contains("public override bool TrySerialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("public override bool TryDeserialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("sb.WriteFormat(", generated, StringComparison.Ordinal);
-        Assert.Contains("sb.WriteHex(", generated, StringComparison.Ordinal);
-        Assert.Contains("sb.WriteBase64(", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadChar", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadHalf", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadInt128", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadUInt128", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadDateOnly", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadTimeOnly", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadHexBinary", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadMemoryByte", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadReadOnlyMemoryByte", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadVersion", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.TryParseUri", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseChar", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseHalf", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseInt128", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseUInt128", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseDateOnly", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseTimeOnly", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseHexBinary", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseMemoryByte", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseReadOnlyMemoryByte", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseUri", generated, StringComparison.Ordinal);
-        Assert.Contains("FastScalar.ParseVersion", generated, StringComparison.Ordinal);
-        Assert.Contains("__FormatCore_Half", generated, StringComparison.Ordinal);
-        Assert.Contains("__FormatCore_HexBinary", generated, StringComparison.Ordinal);
-        Assert.Contains("__FormatCore_Base64Memory", generated, StringComparison.Ordinal);
-        Assert.Contains("AppendEscapedAttr", generated, StringComparison.Ordinal);
+        generated.ShouldContain("public override bool TrySerialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("public override bool TryDeserialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("sb.WriteFormat(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("sb.WriteHex(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("sb.WriteBase64(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadChar",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadHalf",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadInt128",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadUInt128",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadDateOnly",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadTimeOnly",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadHexBinary",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadMemoryByte",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadReadOnlyMemoryByte",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadVersion",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.TryParseUri",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseChar",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseHalf",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseInt128",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseUInt128",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseDateOnly",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseTimeOnly",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseHexBinary",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseMemoryByte",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseReadOnlyMemoryByte",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseUri",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.ParseVersion",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__FormatCore_Half",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__FormatCore_HexBinary",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__FormatCore_Base64Memory",Shouldly.Case.Sensitive);
+        generated.ShouldContain("AppendEscapedAttr",Shouldly.Case.Sensitive);
 
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedElement", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedAttribute", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteTextFormatted", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.ReadElementScalar", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.ParseScalar", generated, StringComparison.Ordinal);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedElement",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedAttribute",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteTextFormatted",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.ReadElementScalar",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.ParseScalar",Shouldly.Case.Sensitive);
 
         // Also confirm C# 10 consumer compilation has no WriteBase64(byte[]) overload ambiguity (CS0121).
         const string cs10Source = """
@@ -164,7 +166,7 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         RunGenerator(cs10Source, LanguageVersion.CSharp10);
     }
 
-    [Fact]
+    [Test]
     public void UriOnlyAttributeModel_EmitsAppendEscapedAttr_AndCompilesCleanly()
     {
         const string source = """
@@ -184,8 +186,19 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             """;
 
         (_, string generated) = RunGenerator(source, LanguageVersion.Latest);
-        Assert.Contains("private static void AppendEscapedAttr(", generated, StringComparison.Ordinal);
-        Assert.Contains("AppendEscapedAttr(ref sb,", generated, StringComparison.Ordinal);
+        SyntaxNode generatedRoot = CSharpSyntaxTree.ParseText(generated).GetRoot();
+        var helper = generatedRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+            .Where(m => string.Equals(m.Identifier.ValueText, "AppendEscapedAttr", StringComparison.Ordinal))
+            .ShouldHaveSingleItem();
+        helper.Modifiers.Any(m => m.IsKind(SyntaxKind.PrivateKeyword)).ShouldBeTrue();
+        helper.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword)).ShouldBeTrue();
+        helper.ReturnType.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.PredefinedTypeSyntax>().Keyword.IsKind(SyntaxKind.VoidKeyword).ShouldBeTrue();
+        generatedRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Any(inv => string.Equals(inv.Expression.ToString(), "AppendEscapedAttr", StringComparison.Ordinal) &&
+                        inv.ArgumentList.Arguments.Count >= 1 &&
+                        inv.ArgumentList.Arguments[0].RefKindKeyword.IsKind(SyntaxKind.RefKeyword) &&
+                        string.Equals(inv.ArgumentList.Arguments[0].Expression.ToString(), "sb", StringComparison.Ordinal))
+            .ShouldBeTrue();
     }
 
     private static SgExtendedScalarsEnvelope CreateSampleEnvelope() => new()
@@ -256,14 +269,12 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         UnwrappedUris = [new Uri("urn:one", UriKind.Absolute), null, new Uri(string.Empty, UriKind.Relative), new Uri("two&three", UriKind.Relative)],
         UnwrappedHexes = [new XmlHexBinary(new byte[] { 0xAB }), new XmlHexBinary(Array.Empty<byte>())],
     };
-
-    [Theory]
-    [InlineData(XmlIgnoreCondition.Never, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, false)]
-    [InlineData(XmlIgnoreCondition.Never, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, true)]
+    [TestCase(XmlIgnoreCondition.Never,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,false)]
+    [TestCase(XmlIgnoreCondition.Never,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,true)]
     public void All11ExtendedScalars_FullParity_AcrossFastPathCoreAndMetadata(XmlIgnoreCondition ignoreCondition, bool indented)
     {
         var reflOpts = new XmlSerializerOptions { DefaultIgnoreCondition = ignoreCondition, WriteIndented = indented };
@@ -273,32 +284,32 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         SgExtendedScalarsEnvelope sample = CreateSampleEnvelope();
         string reflXml = S.Serialize(sample, reflOpts);
         string metaXml = S.Serialize(sample, metaCtx);
-        Assert.Equal(reflXml, metaXml);
+        metaXml.ShouldBe(reflXml);
 
         // 1. Direct UTF-8 byte[] fast path
-        Assert.True(fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, out byte[]? fastBytes));
-        Assert.NotNull(fastBytes);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes));
+        fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldNotBeNull();
+        Encoding.UTF8.GetString(fastBytes).ShouldBe(reflXml);
 
         // 2. Direct IBufferWriter<byte> fast path
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, abw));
-        Assert.Equal(fastBytes, abw.WrittenSpan.ToArray());
+        fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, abw).ShouldBeTrue();
+        abw.WrittenSpan.ToArray().ShouldBe(fastBytes);
 
         // 3. Direct Stream fast path
         using (var ms = new MemoryStream())
         {
-            Assert.True(fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, ms));
-            Assert.Equal(fastBytes, ms.ToArray());
+            fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, ms).ShouldBeTrue();
+            ms.ToArray().ShouldBe(fastBytes);
         }
 
         // 4. Direct ToString fast path
-        Assert.True(fastCtx.TrySerializeToString(typeof(SgExtendedScalarsEnvelope), sample, out string? fastStr));
-        Assert.Equal(reflXml, fastStr);
+        fastCtx.TrySerializeToString(typeof(SgExtendedScalarsEnvelope), sample, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(reflXml);
 
         // 5. Direct UTF-8 ReadOnlySpan<byte> fast read
-        Assert.True(fastCtx.TryDeserialize(typeof(SgExtendedScalarsEnvelope), fastBytes, out object? fastObj));
-        AssertEnvelopeEqual(sample, Assert.IsType<SgExtendedScalarsEnvelope>(fastObj), ignoreCondition);
+        fastCtx.TryDeserialize(typeof(SgExtendedScalarsEnvelope), fastBytes, out object? fastObj).ShouldBeTrue();
+        AssertEnvelopeEqual(sample, fastObj.ShouldBeOfType<SgExtendedScalarsEnvelope>(), ignoreCondition);
 
         // 6. Direct CoreXmlWriter & CoreXmlReader fast paths (non-indented for CoreXmlWriter)
         if (!indented)
@@ -306,175 +317,175 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             using var cwStream = new MemoryStream();
             using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
             {
-                Assert.True(fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, cw));
+                fastCtx.TrySerialize(typeof(SgExtendedScalarsEnvelope), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
             string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-            Assert.Equal(reflXml, cwXml);
+            cwXml.ShouldBe(reflXml);
 
             using var cr = fastCtx.Options.CreateReader(new StringReader(cwXml));
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgExtendedScalarsEnvelope), cr, out object? coreObj));
-            AssertEnvelopeEqual(sample, Assert.IsType<SgExtendedScalarsEnvelope>(coreObj), ignoreCondition);
+            fastCtx.TryDeserialize(typeof(SgExtendedScalarsEnvelope), cr, out object? coreObj).ShouldBeTrue();
+            AssertEnvelopeEqual(sample, coreObj.ShouldBeOfType<SgExtendedScalarsEnvelope>(), ignoreCondition);
         }
 
         if (ignoreCondition == XmlIgnoreCondition.WhenWritingDefault)
         {
-            Assert.DoesNotContain("<ElemCharZero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemHalfZero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemHalfNegZero", reflXml, StringComparison.Ordinal);
-            Assert.Contains("<ElemHalfNaN>NaN</ElemHalfNaN>", reflXml, StringComparison.Ordinal);
-            Assert.Contains("<ElemHalfPosInf>INF</ElemHalfPosInf>", reflXml, StringComparison.Ordinal);
-            Assert.Contains("<ElemHalfNegInf>-INF</ElemHalfNegInf>", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemInt128Zero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemUInt128Zero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemDateDefault", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemTimeDefault", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemHexEmpty", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemMemDefault", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<ElemRomDefault", reflXml, StringComparison.Ordinal);
-            Assert.Contains("<ElemMemEmptyArray />", reflXml, StringComparison.Ordinal);
-            Assert.Contains("<ElemRomEmptyArray />", reflXml, StringComparison.Ordinal);
+            reflXml.ShouldNotContain("<ElemCharZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemHalfZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemHalfNegZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldContain("<ElemHalfNaN>NaN</ElemHalfNaN>",Shouldly.Case.Sensitive);
+            reflXml.ShouldContain("<ElemHalfPosInf>INF</ElemHalfPosInf>",Shouldly.Case.Sensitive);
+            reflXml.ShouldContain("<ElemHalfNegInf>-INF</ElemHalfNegInf>",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemInt128Zero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemUInt128Zero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemDateDefault",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemTimeDefault",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemHexEmpty",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemMemDefault",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<ElemRomDefault",Shouldly.Case.Sensitive);
+            reflXml.ShouldContain("<ElemMemEmptyArray />",Shouldly.Case.Sensitive);
+            reflXml.ShouldContain("<ElemRomEmptyArray />",Shouldly.Case.Sensitive);
         }
     }
 
     private static void AssertEnvelopeEqual(SgExtendedScalarsEnvelope expected, SgExtendedScalarsEnvelope actual, XmlIgnoreCondition ignoreCondition)
     {
-        Assert.Equal(expected.AttrChar, actual.AttrChar);
-        Assert.Equal(expected.AttrHalf, actual.AttrHalf);
-        Assert.Equal(expected.AttrInt128, actual.AttrInt128);
-        Assert.Equal(expected.AttrUInt128, actual.AttrUInt128);
-        Assert.Equal(expected.AttrDate, actual.AttrDate);
-        Assert.Equal(expected.AttrTime, actual.AttrTime);
-        Assert.Equal(expected.AttrHex, actual.AttrHex);
-        Assert.Equal(expected.AttrMem.ToArray(), actual.AttrMem.ToArray());
-        Assert.Equal(expected.AttrRom.ToArray(), actual.AttrRom.ToArray());
-        Assert.Equal(expected.AttrUri, actual.AttrUri);
-        Assert.Equal(expected.AttrVersion, actual.AttrVersion);
-        Assert.Equal(expected.NullableAttrChar, actual.NullableAttrChar);
-        Assert.Equal(expected.NullableAttrTime, actual.NullableAttrTime);
-        Assert.Null(actual.NullableAttrHalf);
+        actual.AttrChar.ShouldBe(expected.AttrChar);
+        actual.AttrHalf.ShouldBe(expected.AttrHalf);
+        actual.AttrInt128.ShouldBe(expected.AttrInt128);
+        actual.AttrUInt128.ShouldBe(expected.AttrUInt128);
+        actual.AttrDate.ShouldBe(expected.AttrDate);
+        actual.AttrTime.ShouldBe(expected.AttrTime);
+        actual.AttrHex.ShouldBe(expected.AttrHex);
+        actual.AttrMem.ToArray().ShouldBe(expected.AttrMem.ToArray());
+        actual.AttrRom.ToArray().ShouldBe(expected.AttrRom.ToArray());
+        actual.AttrUri.ShouldBe(expected.AttrUri);
+        actual.AttrVersion.ShouldBe(expected.AttrVersion);
+        actual.NullableAttrChar.ShouldBe(expected.NullableAttrChar);
+        actual.NullableAttrTime.ShouldBe(expected.NullableAttrTime);
+        actual.NullableAttrHalf.ShouldBeNull();
 
-        Assert.Equal(expected.ElemChar, actual.ElemChar);
-        Assert.Equal(expected.ElemHalf, actual.ElemHalf);
-        Assert.True(Half.IsPositiveInfinity(actual.ElemHalfPosInf));
-        Assert.True(Half.IsNegativeInfinity(actual.ElemHalfNegInf));
-        Assert.True(Half.IsNaN(actual.ElemHalfNaN));
-        Assert.Equal(Half.Zero, actual.ElemHalfNegZero);
+        actual.ElemChar.ShouldBe(expected.ElemChar);
+        actual.ElemHalf.ShouldBe(expected.ElemHalf);
+        Half.IsPositiveInfinity(actual.ElemHalfPosInf).ShouldBeTrue();
+        Half.IsNegativeInfinity(actual.ElemHalfNegInf).ShouldBeTrue();
+        Half.IsNaN(actual.ElemHalfNaN).ShouldBeTrue();
+        actual.ElemHalfNegZero.ShouldBe(Half.Zero);
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.True(Half.IsNegative(actual.ElemHalfNegZero));
-        Assert.Equal(expected.ElemInt128, actual.ElemInt128);
-        Assert.Equal(expected.ElemUInt128, actual.ElemUInt128);
-        Assert.Equal(expected.ElemDate, actual.ElemDate);
-        Assert.Equal(expected.ElemTime, actual.ElemTime);
-        Assert.Equal(expected.ElemHex, actual.ElemHex);
-        Assert.Empty(actual.ElemHexEmpty.Bytes.ToArray());
-        Assert.Equal(expected.ElemMem.ToArray(), actual.ElemMem.ToArray());
-        Assert.Empty(actual.ElemMemEmptyArray.ToArray());
+            Half.IsNegative(actual.ElemHalfNegZero).ShouldBeTrue();
+        actual.ElemInt128.ShouldBe(expected.ElemInt128);
+        actual.ElemUInt128.ShouldBe(expected.ElemUInt128);
+        actual.ElemDate.ShouldBe(expected.ElemDate);
+        actual.ElemTime.ShouldBe(expected.ElemTime);
+        actual.ElemHex.ShouldBe(expected.ElemHex);
+        actual.ElemHexEmpty.Bytes.ToArray().ShouldBeEmpty();
+        actual.ElemMem.ToArray().ShouldBe(expected.ElemMem.ToArray());
+        actual.ElemMemEmptyArray.ToArray().ShouldBeEmpty();
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.False(actual.ElemMemEmptyArray.Equals(default));
-        Assert.Equal(expected.ElemRom.ToArray(), actual.ElemRom.ToArray());
-        Assert.Empty(actual.ElemRomEmptyArray.ToArray());
+            actual.ElemMemEmptyArray.Equals(default).ShouldBeFalse();
+        actual.ElemRom.ToArray().ShouldBe(expected.ElemRom.ToArray());
+        actual.ElemRomEmptyArray.ToArray().ShouldBeEmpty();
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.False(actual.ElemRomEmptyArray.Equals(default));
-        Assert.Equal(expected.ElemUri, actual.ElemUri);
-        Assert.Equal(expected.ElemUriEmpty, actual.ElemUriEmpty);
-        Assert.Null(actual.ElemUriNil);
-        Assert.Equal(expected.ElemVersion, actual.ElemVersion);
-        Assert.Null(actual.ElemVersionNil);
+            actual.ElemRomEmptyArray.Equals(default).ShouldBeFalse();
+        actual.ElemUri.ShouldBe(expected.ElemUri);
+        actual.ElemUriEmpty.ShouldBe(expected.ElemUriEmpty);
+        actual.ElemUriNil.ShouldBeNull();
+        actual.ElemVersion.ShouldBe(expected.ElemVersion);
+        actual.ElemVersionNil.ShouldBeNull();
 
-        Assert.Equal(expected.NullableCharPresent, actual.NullableCharPresent);
-        Assert.Null(actual.NullableCharNil);
-        Assert.Equal(expected.NullableHalfPresent, actual.NullableHalfPresent);
-        Assert.Null(actual.NullableInt128Nil);
-        Assert.Equal(expected.NullableUInt128Present, actual.NullableUInt128Present);
-        Assert.Equal(expected.NullableDatePresent, actual.NullableDatePresent);
-        Assert.Null(actual.NullableTimeNil);
-        Assert.Equal(expected.NullableHexPresent, actual.NullableHexPresent);
-        Assert.Equal(expected.NullableMemPresent!.Value.ToArray(), actual.NullableMemPresent!.Value.ToArray());
-        Assert.Null(actual.NullableRomNil);
+        actual.NullableCharPresent.ShouldBe(expected.NullableCharPresent);
+        actual.NullableCharNil.ShouldBeNull();
+        actual.NullableHalfPresent.ShouldBe(expected.NullableHalfPresent);
+        actual.NullableInt128Nil.ShouldBeNull();
+        actual.NullableUInt128Present.ShouldBe(expected.NullableUInt128Present);
+        actual.NullableDatePresent.ShouldBe(expected.NullableDatePresent);
+        actual.NullableTimeNil.ShouldBeNull();
+        actual.NullableHexPresent.ShouldBe(expected.NullableHexPresent);
+        actual.NullableMemPresent!.Value.ToArray().ShouldBe(expected.NullableMemPresent!.Value.ToArray());
+        actual.NullableRomNil.ShouldBeNull();
 
-        Assert.Equal(expected.HalfArray, actual.HalfArray);
-        Assert.Equal(expected.DateList, actual.DateList);
-        Assert.Equal(expected.UriArray, actual.UriArray);
-        Assert.Equal(expected.VersionList, actual.VersionList);
-        Assert.Equal(expected.HexList, actual.HexList);
-        Assert.Equal(2, actual.MemArray!.Length);
-        Assert.Equal(expected.MemArray![0].ToArray(), actual.MemArray[0].ToArray());
-        Assert.Empty(actual.MemArray[1].ToArray());
-        Assert.Equal(2, actual.RomList!.Count);
-        Assert.Equal(expected.RomList![0].ToArray(), actual.RomList[0].ToArray());
-        Assert.Empty(actual.RomList[1].ToArray());
-        Assert.Equal(expected.UnwrappedUris, actual.UnwrappedUris);
-        Assert.Equal(expected.UnwrappedHexes, actual.UnwrappedHexes);
+        actual.HalfArray.ShouldBe(expected.HalfArray);
+        actual.DateList.ShouldBe(expected.DateList);
+        actual.UriArray.ShouldBe(expected.UriArray);
+        actual.VersionList.ShouldBe(expected.VersionList);
+        actual.HexList.ShouldBe(expected.HexList);
+        actual.MemArray!.Length.ShouldBe(2);
+        actual.MemArray[0].ToArray().ShouldBe(expected.MemArray![0].ToArray());
+        actual.MemArray[1].ToArray().ShouldBeEmpty();
+        actual.RomList!.Count.ShouldBe(2);
+        actual.RomList[0].ToArray().ShouldBe(expected.RomList![0].ToArray());
+        actual.RomList[1].ToArray().ShouldBeEmpty();
+        actual.UnwrappedUris.ShouldBe(expected.UnwrappedUris);
+        actual.UnwrappedHexes.ShouldBe(expected.UnwrappedHexes);
     }
 
-    [Fact]
+    [Test]
     public void PropertyLevelWhenWritingNull_UriAndVersion_MatchReflectionOnFastWriteAndCoreWriter()
     {
         var model = new SgPropertyIgnoreUriVerModel { OptionalUri = null, OptionalVersion = null, AlwaysEmitUri = null };
         var ctx = SgExtendedScalarsFastContext.Default;
         string expected = S.Serialize(model);
 
-        Assert.True(ctx.TrySerialize(typeof(SgPropertyIgnoreUriVerModel), model, out byte[]? fastBytes));
-        Assert.Equal(expected, Encoding.UTF8.GetString(fastBytes!));
-        Assert.DoesNotContain("OptionalUri", expected, StringComparison.Ordinal);
-        Assert.DoesNotContain("OptionalVersion", expected, StringComparison.Ordinal);
-        Assert.Contains("AlwaysEmitUri", expected, StringComparison.Ordinal);
+        ctx.TrySerialize(typeof(SgPropertyIgnoreUriVerModel), model, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(expected);
+        expected.ShouldNotContain("OptionalUri",Shouldly.Case.Sensitive);
+        expected.ShouldNotContain("OptionalVersion",Shouldly.Case.Sensitive);
+        expected.ShouldContain("AlwaysEmitUri",Shouldly.Case.Sensitive);
 
         using var ms = new MemoryStream();
         using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(ms))
         {
-            Assert.True(ctx.TrySerialize(typeof(SgPropertyIgnoreUriVerModel), model, cw));
+            ctx.TrySerialize(typeof(SgPropertyIgnoreUriVerModel), model, cw).ShouldBeTrue();
             cw.Flush();
         }
-        Assert.Equal(expected, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void EmptySelfClosingAndTimeOnlyEdgeCases_EngageFastReadWithParity()
     {
         var ctx = SgExtendedScalarsFastContext.Default;
         const string emptyXml = "<SgEmptyScalarModel><U /><H /><M /><R /></SgEmptyScalarModel>";
 
-        Assert.True(ctx.TryDeserialize(typeof(SgEmptyScalarModel), Encoding.UTF8.GetBytes(emptyXml), out object? fastObj));
-        var fast = Assert.IsType<SgEmptyScalarModel>(fastObj);
-        Assert.Equal(new Uri(string.Empty, UriKind.Relative), fast.U);
-        Assert.True(fast.H.Bytes.IsEmpty);
-        Assert.True(fast.M.IsEmpty);
-        Assert.False(fast.M.Equals(default));
-        Assert.True(fast.R.IsEmpty);
-        Assert.False(fast.R.Equals(default));
+        ctx.TryDeserialize(typeof(SgEmptyScalarModel), Encoding.UTF8.GetBytes(emptyXml), out object? fastObj).ShouldBeTrue();
+        var fast = fastObj.ShouldBeOfType<SgEmptyScalarModel>();
+        fast.U.ShouldBe(new Uri(string.Empty, UriKind.Relative));
+        fast.H.Bytes.IsEmpty.ShouldBeTrue();
+        fast.M.IsEmpty.ShouldBeTrue();
+        fast.M.Equals(default).ShouldBeFalse();
+        fast.R.IsEmpty.ShouldBeTrue();
+        fast.R.Equals(default).ShouldBeFalse();
 
         using (var cr = ctx.Options.CreateReader(new StringReader(emptyXml)))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgEmptyScalarModel), cr, out object? coreObj));
-            var core = Assert.IsType<SgEmptyScalarModel>(coreObj);
-            Assert.Equal(new Uri(string.Empty, UriKind.Relative), core.U);
-            Assert.True(core.H.Bytes.IsEmpty);
-            Assert.True(core.M.IsEmpty);
-            Assert.False(core.M.Equals(default));
-            Assert.True(core.R.IsEmpty);
-            Assert.False(core.R.Equals(default));
+            ctx.TryDeserialize(typeof(SgEmptyScalarModel), cr, out object? coreObj).ShouldBeTrue();
+            var core = coreObj.ShouldBeOfType<SgEmptyScalarModel>();
+            core.U.ShouldBe(new Uri(string.Empty, UriKind.Relative));
+            core.H.Bytes.IsEmpty.ShouldBeTrue();
+            core.M.IsEmpty.ShouldBeTrue();
+            core.M.Equals(default).ShouldBeFalse();
+            core.R.IsEmpty.ShouldBeTrue();
+            core.R.Equals(default).ShouldBeFalse();
         }
 
         // Write back should re-emit self-closing empty tags.
-        Assert.True(ctx.TrySerialize(typeof(SgEmptyScalarModel), fast, out byte[]? rewritten));
-        Assert.Equal(emptyXml, Encoding.UTF8.GetString(rewritten!));
-        Assert.Equal(S.Serialize(fast), Encoding.UTF8.GetString(rewritten!));
+        ctx.TrySerialize(typeof(SgEmptyScalarModel), fast, out byte[]? rewritten).ShouldBeTrue();
+        Encoding.UTF8.GetString(rewritten!).ShouldBe(emptyXml);
+        Encoding.UTF8.GetString(rewritten!).ShouldBe(S.Serialize(fast));
 
         // TimeOnly 24:00:00 and character-entity edge cases.
         byte[] timeXml = "<SgTimeOnlyEdgeModel t=\"24:00:00\"><EndOfDay>24:00:00</EndOfDay><EndOfDayFractional>24:00:00.0000000</EndOfDayFractional><ShortFraction>08:09:10.5&#x30;</ShortFraction></SgTimeOnlyEdgeModel>"u8.ToArray();
-        Assert.True(ctx.TryDeserialize(typeof(SgTimeOnlyEdgeModel), timeXml, out object? timeObj));
-        var tDoc = Assert.IsType<SgTimeOnlyEdgeModel>(timeObj);
-        Assert.Equal(TimeOnly.MinValue, tDoc.AttrTime);
-        Assert.Equal(TimeOnly.MinValue, tDoc.EndOfDay);
-        Assert.Equal(TimeOnly.MinValue, tDoc.EndOfDayFractional);
-        Assert.Equal(new TimeOnly(8, 9, 10, 500), tDoc.ShortFraction);
+        ctx.TryDeserialize(typeof(SgTimeOnlyEdgeModel), timeXml, out object? timeObj).ShouldBeTrue();
+        var tDoc = timeObj.ShouldBeOfType<SgTimeOnlyEdgeModel>();
+        tDoc.AttrTime.ShouldBe(TimeOnly.MinValue);
+        tDoc.EndOfDay.ShouldBe(TimeOnly.MinValue);
+        tDoc.EndOfDayFractional.ShouldBe(TimeOnly.MinValue);
+        tDoc.ShortFraction.ShouldBe(new TimeOnly(8, 9, 10, 500));
     }
 
-    [Fact]
+    [Test]
     public void UriEscapingAndInvalidCharacters_MatchReflectionAcrossFastWriteAndCoreWriter()
     {
         var ctx = SgExtendedScalarsFastContext.Default;
@@ -485,23 +496,23 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             Elem = new Uri("path?a=1&b=<tag>&c=>&d=\"q\"", UriKind.Relative),
         };
         string reflXml = S.Serialize(escaped);
-        Assert.True(ctx.TrySerialize(typeof(SgUriEscapingModel), escaped, out byte[]? fastBytes));
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes!));
+        ctx.TrySerialize(typeof(SgUriEscapingModel), escaped, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(reflXml);
 
         using (var ms = new MemoryStream())
         {
             using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(ms))
             {
-                Assert.True(ctx.TrySerialize(typeof(SgUriEscapingModel), escaped, cw));
+                ctx.TrySerialize(typeof(SgUriEscapingModel), escaped, cw).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(reflXml, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(reflXml);
         }
 
-        Assert.True(ctx.TryDeserialize(typeof(SgUriEscapingModel), fastBytes!, out object? backObj));
-        var back = Assert.IsType<SgUriEscapingModel>(backObj);
-        Assert.Equal(escaped.Attr, back.Attr);
-        Assert.Equal(escaped.Elem, back.Elem);
+        ctx.TryDeserialize(typeof(SgUriEscapingModel), fastBytes!, out object? backObj).ShouldBeTrue();
+        var back = backObj.ShouldBeOfType<SgUriEscapingModel>();
+        back.Attr.ShouldBe(escaped.Attr);
+        back.Elem.ShouldBe(escaped.Elem);
 
         // Invalid XML control character & unpaired surrogate in Uri element and attribute.
         foreach (SgUriEscapingModel bad in new[]
@@ -512,20 +523,20 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             new SgUriEscapingModel { Attr = new Uri("a\uD800b", UriKind.Relative) },
         })
         {
-            var reflEx = Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes(bad));
-            var fastEx = Assert.Throws<ArgumentException>(() => ctx.TrySerialize(typeof(SgUriEscapingModel), bad, out _));
-            Assert.Equal(reflEx.Message, fastEx.Message);
-            Assert.Equal(reflEx.ParamName, fastEx.ParamName);
+            var reflEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.SerializeToUtf8Bytes(bad));
+            var fastEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ctx.TrySerialize(typeof(SgUriEscapingModel), bad, out _));
+            fastEx.Message.ShouldBe(reflEx.Message);
+            fastEx.ParamName.ShouldBe(reflEx.ParamName);
 
             using var cwStream = new MemoryStream();
             using CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(cwStream);
-            var cwEx = Assert.Throws<ArgumentException>(() => ctx.TrySerialize(typeof(SgUriEscapingModel), bad, cw));
-            Assert.Equal(reflEx.Message, cwEx.Message);
-            Assert.Equal(reflEx.ParamName, cwEx.ParamName);
+            var cwEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ctx.TrySerialize(typeof(SgUriEscapingModel), bad, cw));
+            cwEx.Message.ShouldBe(reflEx.Message);
+            cwEx.ParamName.ShouldBe(reflEx.ParamName);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlText_ExtendedScalars_RoundTripAndEmptyNullableThrowParity()
     {
         var ctx = SgExtendedScalarsFastContext.Default;
@@ -553,18 +564,18 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         })
         {
             string expected = S.Serialize(emptyNonNull, emptyNonNull.GetType());
-            Assert.Contains("></", expected, StringComparison.Ordinal);
+            expected.ShouldContain("></",Shouldly.Case.Sensitive);
 
-            Assert.True(ctx.TrySerialize(emptyNonNull.GetType(), emptyNonNull, out byte[]? fastBytes));
-            Assert.Equal(expected, Encoding.UTF8.GetString(fastBytes!));
+            ctx.TrySerialize(emptyNonNull.GetType(), emptyNonNull, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(expected);
 
             using var ms = new MemoryStream();
             using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(ms))
             {
-                Assert.True(ctx.TrySerialize(emptyNonNull.GetType(), emptyNonNull, cw));
+                ctx.TrySerialize(emptyNonNull.GetType(), emptyNonNull, cw).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(expected, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expected);
         }
 
         // Nullable [XmlText] non-empty round-trip + null self-closing + empty value throws exact XmlProcessingException.
@@ -585,8 +596,8 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         })
         {
             string expected = S.Serialize(nullText, nullText.GetType());
-            Assert.True(ctx.TrySerialize(nullText.GetType(), nullText, out byte[]? fastBytes));
-            Assert.Equal(expected, Encoding.UTF8.GetString(fastBytes!));
+            ctx.TrySerialize(nullText.GetType(), nullText, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(expected);
         }
 
         foreach (object emptyNullable in new object[]
@@ -596,92 +607,92 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             new SgNullableTextRomNode { Payload = new ReadOnlyMemory<byte>(Array.Empty<byte>()) },
         })
         {
-            var reflEx = Assert.Throws<XmlProcessingException>(() => S.Serialize(emptyNullable, emptyNullable.GetType()));
-            Assert.Equal("Empty nullable text 'Payload' would read as null; use an element member.", reflEx.Message);
+            var reflEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(emptyNullable, emptyNullable.GetType()));
+            reflEx.Message.ShouldBe("Empty nullable text 'Payload' would read as null; use an element member.");
 
-            var fastEx = Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(emptyNullable.GetType(), emptyNullable, out _));
-            Assert.Equal(reflEx.Message, fastEx.Message);
+            var fastEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(emptyNullable.GetType(), emptyNullable, out _));
+            fastEx.Message.ShouldBe(reflEx.Message);
 
             using var ms = new MemoryStream();
             using CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(ms);
-            var cwEx = Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(emptyNullable.GetType(), emptyNullable, cw));
-            Assert.Equal(reflEx.Message, cwEx.Message);
+            var cwEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(emptyNullable.GetType(), emptyNullable, cw));
+            cwEx.Message.ShouldBe(reflEx.Message);
         }
 
         // Nullable [XmlText] read parity: <Node /> and <Node></Node> -> null; <Node> </Node> -> present empty value!
-        Assert.Null(S.Deserialize<SgNullableTextMemNode>("<SgNullableTextMemNode />", ctx)!.Payload);
+        S.Deserialize<SgNullableTextMemNode>("<SgNullableTextMemNode />", ctx)!.Payload.ShouldBeNull();
         const string emptyMemXml = "<SgNullableTextMemNode></SgNullableTextMemNode>";
-        Assert.True(ctx.TryDeserialize(typeof(SgNullableTextMemNode), Encoding.UTF8.GetBytes(emptyMemXml), out object? emptyMemObj));
-        Assert.Null(Assert.IsType<SgNullableTextMemNode>(emptyMemObj).Payload);
+        ctx.TryDeserialize(typeof(SgNullableTextMemNode), Encoding.UTF8.GetBytes(emptyMemXml), out object? emptyMemObj).ShouldBeTrue();
+        emptyMemObj.ShouldBeOfType<SgNullableTextMemNode>().Payload.ShouldBeNull();
         using (var cr = ctx.Options.CreateReader(new StringReader(emptyMemXml)))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgNullableTextMemNode), cr, out object? emptyMemCoreObj));
-            Assert.Null(Assert.IsType<SgNullableTextMemNode>(emptyMemCoreObj).Payload);
+            ctx.TryDeserialize(typeof(SgNullableTextMemNode), cr, out object? emptyMemCoreObj).ShouldBeTrue();
+            emptyMemCoreObj.ShouldBeOfType<SgNullableTextMemNode>().Payload.ShouldBeNull();
         }
         const string emptyRomXml = "<SgNullableTextRomNode></SgNullableTextRomNode>";
-        Assert.True(ctx.TryDeserialize(typeof(SgNullableTextRomNode), Encoding.UTF8.GetBytes(emptyRomXml), out object? emptyRomObj));
-        Assert.Null(Assert.IsType<SgNullableTextRomNode>(emptyRomObj).Payload);
+        ctx.TryDeserialize(typeof(SgNullableTextRomNode), Encoding.UTF8.GetBytes(emptyRomXml), out object? emptyRomObj).ShouldBeTrue();
+        emptyRomObj.ShouldBeOfType<SgNullableTextRomNode>().Payload.ShouldBeNull();
         using (var cr = ctx.Options.CreateReader(new StringReader(emptyRomXml)))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgNullableTextRomNode), cr, out object? emptyRomCoreObj));
-            Assert.Null(Assert.IsType<SgNullableTextRomNode>(emptyRomCoreObj).Payload);
+            ctx.TryDeserialize(typeof(SgNullableTextRomNode), cr, out object? emptyRomCoreObj).ShouldBeTrue();
+            emptyRomCoreObj.ShouldBeOfType<SgNullableTextRomNode>().Payload.ShouldBeNull();
         }
 
         const string spaceMemXml = "<SgNullableTextMemNode> </SgNullableTextMemNode>";
-        Assert.True(ctx.TryDeserialize(typeof(SgNullableTextMemNode), Encoding.UTF8.GetBytes(spaceMemXml), out object? spaceMemObj));
-        var spaceMem = Assert.IsType<SgNullableTextMemNode>(spaceMemObj);
-        Assert.True(spaceMem.Payload.HasValue);
-        Assert.True(spaceMem.Payload.Value.IsEmpty);
+        ctx.TryDeserialize(typeof(SgNullableTextMemNode), Encoding.UTF8.GetBytes(spaceMemXml), out object? spaceMemObj).ShouldBeTrue();
+        var spaceMem = spaceMemObj.ShouldBeOfType<SgNullableTextMemNode>();
+        spaceMem.Payload.HasValue.ShouldBeTrue();
+        spaceMem.Payload.Value.IsEmpty.ShouldBeTrue();
 
         using (var cr = ctx.Options.CreateReader(new StringReader(spaceMemXml)))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgNullableTextMemNode), cr, out object? spaceMemCoreObj));
-            var spaceMemCore = Assert.IsType<SgNullableTextMemNode>(spaceMemCoreObj);
-            Assert.True(spaceMemCore.Payload.HasValue);
-            Assert.True(spaceMemCore.Payload.Value.IsEmpty);
+            ctx.TryDeserialize(typeof(SgNullableTextMemNode), cr, out object? spaceMemCoreObj).ShouldBeTrue();
+            var spaceMemCore = spaceMemCoreObj.ShouldBeOfType<SgNullableTextMemNode>();
+            spaceMemCore.Payload.HasValue.ShouldBeTrue();
+            spaceMemCore.Payload.Value.IsEmpty.ShouldBeTrue();
         }
 
         const string spaceRomXml = "<SgNullableTextRomNode> </SgNullableTextRomNode>";
-        Assert.True(ctx.TryDeserialize(typeof(SgNullableTextRomNode), Encoding.UTF8.GetBytes(spaceRomXml), out object? spaceRomObj));
-        var spaceRom = Assert.IsType<SgNullableTextRomNode>(spaceRomObj);
-        Assert.True(spaceRom.Payload.HasValue);
-        Assert.True(spaceRom.Payload.Value.IsEmpty);
+        ctx.TryDeserialize(typeof(SgNullableTextRomNode), Encoding.UTF8.GetBytes(spaceRomXml), out object? spaceRomObj).ShouldBeTrue();
+        var spaceRom = spaceRomObj.ShouldBeOfType<SgNullableTextRomNode>();
+        spaceRom.Payload.HasValue.ShouldBeTrue();
+        spaceRom.Payload.Value.IsEmpty.ShouldBeTrue();
 
         const string spaceHexXml = "<SgNullableTextHexNode> </SgNullableTextHexNode>";
-        Assert.True(ctx.TryDeserialize(typeof(SgNullableTextHexNode), Encoding.UTF8.GetBytes(spaceHexXml), out object? spaceHexObj));
-        var spaceHex = Assert.IsType<SgNullableTextHexNode>(spaceHexObj);
-        Assert.True(spaceHex.Payload.HasValue);
-        Assert.True(spaceHex.Payload.Value.Bytes.IsEmpty);
+        ctx.TryDeserialize(typeof(SgNullableTextHexNode), Encoding.UTF8.GetBytes(spaceHexXml), out object? spaceHexObj).ShouldBeTrue();
+        var spaceHex = spaceHexObj.ShouldBeOfType<SgNullableTextHexNode>();
+        spaceHex.Payload.HasValue.ShouldBeTrue();
+        spaceHex.Payload.Value.Bytes.IsEmpty.ShouldBeTrue();
     }
 
     private static void AssertFastAndCoreTextRoundTrip<T>(XmlSerializerContext ctx, T sample, Func<T, T, bool> equals)
         where T : class
     {
         string expected = S.Serialize(sample);
-        Assert.True(ctx.TrySerialize(typeof(T), sample, out byte[]? fastBytes));
-        Assert.Equal(expected, Encoding.UTF8.GetString(fastBytes!));
+        ctx.TrySerialize(typeof(T), sample, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(expected);
 
-        Assert.True(ctx.TryDeserialize(typeof(T), fastBytes!, out object? fastBack));
-        Assert.True(equals(sample, Assert.IsType<T>(fastBack)));
+        ctx.TryDeserialize(typeof(T), fastBytes!, out object? fastBack).ShouldBeTrue();
+        equals(sample, fastBack.ShouldBeOfType<T>()).ShouldBeTrue();
 
         using var ms = new MemoryStream();
         using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(ms))
         {
-            Assert.True(ctx.TrySerialize(typeof(T), sample, cw));
+            ctx.TrySerialize(typeof(T), sample, cw).ShouldBeTrue();
             cw.Flush();
         }
-        Assert.Equal(expected, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expected);
 
         using var cr = ctx.Options.CreateReader(new StringReader(expected));
         cr.MoveToContent();
-        Assert.True(ctx.TryDeserialize(typeof(T), cr, out object? coreBack));
-        Assert.True(equals(sample, Assert.IsType<T>(coreBack)));
+        ctx.TryDeserialize(typeof(T), cr, out object? coreBack).ShouldBeTrue();
+        equals(sample, coreBack.ShouldBeOfType<T>()).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void InvalidLexicalValuesAndControlBytes_DeclineFastReadWithExactExceptionParity()
     {
         var ctx = SgExtendedScalarsFastContext.Default;
@@ -710,14 +721,14 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
 
         foreach ((byte[] xml, Type expectedException) in cases)
         {
-            Assert.False(ctx.TryDeserialize(typeof(SgInvalidTargetModel), xml, out _));
-            Exception reflEx = Assert.Throws(expectedException, () => S.Deserialize<SgInvalidTargetModel>(xml));
-            Exception sgEx = Assert.Throws(expectedException, () => S.Deserialize<SgInvalidTargetModel>(xml, ctx));
-            Assert.Equal(reflEx.GetType(), sgEx.GetType());
+            ctx.TryDeserialize(typeof(SgInvalidTargetModel), xml, out _).ShouldBeFalse();
+            Exception reflEx = ShouldlyTestExtensions.ShouldThrowExact(expectedException,() => S.Deserialize<SgInvalidTargetModel>(xml));
+            Exception sgEx = ShouldlyTestExtensions.ShouldThrowExact(expectedException,() => S.Deserialize<SgInvalidTargetModel>(xml, ctx));
+            sgEx.GetType().ShouldBe(reflEx.GetType());
         }
     }
 
-    [Fact]
+    [Test]
     public async Task PipeWriter_SmallFastPathAndLargeVariableLengthStreaming_RoundTripCleanly()
     {
         var ctx = SgExtendedScalarsFastContext.Default;
@@ -732,17 +743,17 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             Rom = new ReadOnlyMemory<byte>([5, 6, 7, 8]),
         };
         var smallPipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(SgPipeVarLenModel), small, smallPipe.Writer, CancellationToken.None, out Task? smallTask));
+        ctx.TrySerializeAsync(typeof(SgPipeVarLenModel), small, smallPipe.Writer, CancellationToken.None, out Task? smallTask).ShouldBeTrue();
         await smallTask!;
         await smallPipe.Writer.CompleteAsync();
         var smallBack = await S.DeserializeAsync<SgPipeVarLenModel>(smallPipe.Reader, ctx);
         await smallPipe.Reader.CompleteAsync();
-        Assert.NotNull(smallBack);
-        Assert.Equal(small.AttrUri, smallBack!.AttrUri);
-        Assert.Equal(small.ElemUri, smallBack.ElemUri);
-        Assert.Equal(small.Hex, smallBack.Hex);
-        Assert.Equal(small.Mem.ToArray(), smallBack.Mem.ToArray());
-        Assert.Equal(small.Rom.ToArray(), smallBack.Rom.ToArray());
+        smallBack.ShouldNotBeNull();
+        (smallBack!.AttrUri).ShouldBe(small.AttrUri);
+        smallBack.ElemUri.ShouldBe(small.ElemUri);
+        smallBack.Hex.ShouldBe(small.Hex);
+        smallBack.Mem.ToArray().ShouldBe(small.Mem.ToArray());
+        smallBack.Rom.ToArray().ShouldBe(small.Rom.ToArray());
 
         // 2. Oversized variable-length extended scalars (element & attribute) decline small-pipe shortcut cleanly
         //    and round-trip cleanly via SerializeAsync / DeserializeAsync.
@@ -765,7 +776,7 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         foreach (SgPipeVarLenModel large in largeCases)
         {
             var probePipe = new Pipe();
-            Assert.False(ctx.TrySerializeAsync(typeof(SgPipeVarLenModel), large, probePipe.Writer, CancellationToken.None, out _));
+            ctx.TrySerializeAsync(typeof(SgPipeVarLenModel), large, probePipe.Writer, CancellationToken.None, out _).ShouldBeFalse();
             await probePipe.Writer.CompleteAsync();
             await probePipe.Reader.CompleteAsync();
 
@@ -780,8 +791,8 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             await streamPipe.Reader.CompleteAsync();
             await writeTask;
 
-            Assert.NotNull(streamed);
-            Assert.Equal(expected, S.Serialize(streamed!, ctx));
+            streamed.ShouldNotBeNull();
+            S.Serialize(streamed!, ctx).ShouldBe(expected);
         }
 
         // 3. Collection model with variable-length extended scalars streams via chunked batch PipeWriter fast path.
@@ -794,15 +805,15 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         };
         string colExpected = S.Serialize(colModel);
         var colPipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(SgPipeVarLenCollectionModel), colModel, colPipe.Writer, CancellationToken.None, out Task? colTask));
+        ctx.TrySerializeAsync(typeof(SgPipeVarLenCollectionModel), colModel, colPipe.Writer, CancellationToken.None, out Task? colTask).ShouldBeTrue();
         await colTask!;
         await colPipe.Writer.CompleteAsync();
         var colBack = await S.DeserializeAsync<SgPipeVarLenCollectionModel>(colPipe.Reader, ctx);
         await colPipe.Reader.CompleteAsync();
-        Assert.Equal(colExpected, S.Serialize(colBack!, ctx));
+        S.Serialize(colBack!, ctx).ShouldBe(colExpected);
     }
 
-    [Fact]
+    [Test]
     public void ValueTypeExtendedScalars_FastWriteToBufferWriter_ZeroAllocations()
     {
         var ctx = SgExtendedScalarsFastContext.Default;
@@ -824,7 +835,7 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         for (int i = 0; i < 8; i++)
         {
             writer.Clear();
-            Assert.True(ctx.TrySerialize(typeof(SgValueExtendedScalarsModel), sample, writer));
+            ctx.TrySerialize(typeof(SgValueExtendedScalarsModel), sample, writer).ShouldBeTrue();
         }
 
         writer.Clear();
@@ -832,9 +843,9 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         bool ok = ctx.TrySerialize(typeof(SgValueExtendedScalarsModel), sample, writer);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.True(ok);
-        Assert.Equal(0L, allocated);
-        Assert.Equal(S.Serialize(sample), Encoding.UTF8.GetString(writer.WrittenSpan));
+        ok.ShouldBeTrue();
+        allocated.ShouldBe(0L);
+        Encoding.UTF8.GetString(writer.WrittenSpan).ShouldBe(S.Serialize(sample));
     }
 }
 

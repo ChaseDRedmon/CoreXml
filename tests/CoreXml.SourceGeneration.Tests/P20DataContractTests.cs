@@ -5,8 +5,10 @@ using CoreXml.Serialization;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -240,7 +242,7 @@ public sealed class P20DataContractTests
         return (T)dcs.ReadObject(xr)!;
     }
 
-    [Fact]
+    [Test]
     public void Reflection_and_Bcl_interoperate_on_hierarchy_ordering_private_members_and_EmitDefaultValue()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -256,8 +258,8 @@ public sealed class P20DataContractTests
         };
 
         string stxXml = StxSerializer.Serialize(item, opts);
-        Assert.DoesNotContain("UnmarkedIgnored", stxXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("OptionalCount", stxXml, StringComparison.Ordinal);
+        stxXml.ShouldNotContain("UnmarkedIgnored",Shouldly.Case.Sensitive);
+        stxXml.ShouldNotContain("OptionalCount",Shouldly.Case.Sensitive);
 
         // Verify base-first + (Order, Ordinal) ordering in emitted XML
         int idxBaseA = stxXml.IndexOf("BaseA", StringComparison.Ordinal);
@@ -265,28 +267,28 @@ public sealed class P20DataContractTests
         int idxAlpha = stxXml.IndexOf("Alpha", StringComparison.Ordinal);
         int idxPayload = stxXml.IndexOf("Payload", StringComparison.Ordinal);
         int idxSecret = stxXml.IndexOf("SecretField", StringComparison.Ordinal);
-        Assert.True(idxBaseA > 0 && idxBaseA < idxBaseZ && idxBaseZ < idxAlpha && idxAlpha < idxPayload && idxPayload < idxSecret);
+        (idxBaseA > 0 && idxBaseA < idxBaseZ && idxBaseZ < idxAlpha && idxAlpha < idxPayload && idxPayload < idxSecret).ShouldBeTrue();
 
         // STX -> BCL
         DcDerivedItem bclRead = DeserializeWithBcl<DcDerivedItem>(stxXml);
-        Assert.Equal(7, bclRead.BaseA);
-        Assert.Equal("base-z", bclRead.BaseZ);
-        Assert.Equal("a1", bclRead.Alpha);
-        Assert.Equal(0, bclRead.OptionalCount);
-        Assert.Equal("c1", bclRead.Code);
-        Assert.Equal("top-secret", bclRead.Secret);
+        bclRead.BaseA.ShouldBe(7);
+        bclRead.BaseZ.ShouldBe("base-z");
+        bclRead.Alpha.ShouldBe("a1");
+        bclRead.OptionalCount.ShouldBe(0);
+        bclRead.Code.ShouldBe("c1");
+        bclRead.Secret.ShouldBe("top-secret");
 
         // BCL -> STX
         string bclXml = SerializeWithBcl(item);
         DcDerivedItem stxRead = StxSerializer.Deserialize<DcDerivedItem>(bclXml, opts)!;
-        Assert.Equal(7, stxRead.BaseA);
-        Assert.Equal("base-z", stxRead.BaseZ);
-        Assert.Equal("a1", stxRead.Alpha);
-        Assert.Equal("c1", stxRead.Code);
-        Assert.Equal("top-secret", stxRead.Secret);
+        stxRead.BaseA.ShouldBe(7);
+        stxRead.BaseZ.ShouldBe("base-z");
+        stxRead.Alpha.ShouldBe("a1");
+        stxRead.Code.ShouldBe("c1");
+        stxRead.Secret.ShouldBe("top-secret");
     }
 
-    [Fact]
+    [Test]
     public void Composite_envelope_interoperates_with_Bcl_across_enums_flags_DateTimeOffset_collections_dicts_and_KnownType()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -305,77 +307,77 @@ public sealed class P20DataContractTests
         };
 
         string stxXml = StxSerializer.Serialize(env, opts);
-        Assert.Contains("high-priority", stxXml, StringComparison.Ordinal);
-        Assert.Contains("r x", stxXml, StringComparison.Ordinal);
-        Assert.Contains("OffsetMinutes", stxXml, StringComparison.Ordinal);
-        Assert.Contains("KeyValueOfstringint", stxXml, StringComparison.Ordinal);
+        stxXml.ShouldContain("high-priority",Shouldly.Case.Sensitive);
+        stxXml.ShouldContain("r x",Shouldly.Case.Sensitive);
+        stxXml.ShouldContain("OffsetMinutes",Shouldly.Case.Sensitive);
+        stxXml.ShouldContain("KeyValueOfstringint",Shouldly.Case.Sensitive);
 
         // STX -> BCL
         DcCompositeEnvelope fromStx = DeserializeWithBcl<DcCompositeEnvelope>(stxXml);
-        Assert.Equal("ORD-42", fromStx.Id);
-        Assert.Equal(DcPriority.High, fromStx.Priority);
-        Assert.Equal(DcPermissions.Read | DcPermissions.Execute, fromStx.Permissions);
-        Assert.Equal(env.CreatedAt, fromStx.CreatedAt);
-        Assert.Equal(env.UpdatedAt, fromStx.UpdatedAt);
-        Assert.Equal(["alpha", "beta"], fromStx.Tags);
-        Assert.Equal(["t1", "t2"], fromStx.CustomTags);
-        Assert.Equal(90, fromStx.Metrics!["cpu"]);
-        Assert.Equal(100, fromStx.CustomScores!["alice"]);
-        var derived = Assert.IsType<DcDerivedItem>(fromStx.Item);
-        Assert.Equal("derived", derived.Code);
-        Assert.Equal(5, derived.OptionalCount);
-        Assert.Equal("s", derived.Secret);
+        fromStx.Id.ShouldBe("ORD-42");
+        fromStx.Priority.ShouldBe(DcPriority.High);
+        fromStx.Permissions.ShouldBe(DcPermissions.Read | DcPermissions.Execute);
+        fromStx.CreatedAt.ShouldBe(env.CreatedAt);
+        fromStx.UpdatedAt.ShouldBe(env.UpdatedAt);
+        fromStx.Tags.ShouldBe(["alpha", "beta"]);
+        fromStx.CustomTags.ShouldBe(["t1", "t2"]);
+        fromStx.Metrics!["cpu"].ShouldBe(90);
+        fromStx.CustomScores!["alice"].ShouldBe(100);
+        var derived = fromStx.Item.ShouldBeOfType<DcDerivedItem>();
+        derived.Code.ShouldBe("derived");
+        derived.OptionalCount.ShouldBe(5);
+        derived.Secret.ShouldBe("s");
 
         // BCL -> STX
         string bclXml = SerializeWithBcl(env);
         DcCompositeEnvelope fromBcl = StxSerializer.Deserialize<DcCompositeEnvelope>(bclXml, opts)!;
-        Assert.Equal("ORD-42", fromBcl.Id);
-        Assert.Equal(DcPriority.High, fromBcl.Priority);
-        Assert.Equal(DcPermissions.Read | DcPermissions.Execute, fromBcl.Permissions);
-        Assert.Equal(env.CreatedAt, fromBcl.CreatedAt);
-        Assert.Equal(env.UpdatedAt, fromBcl.UpdatedAt);
-        Assert.Equal(["alpha", "beta"], fromBcl.Tags);
-        Assert.Equal(["t1", "t2"], fromBcl.CustomTags);
-        Assert.Equal(64, fromBcl.Metrics!["mem"]);
-        Assert.Equal(85, fromBcl.CustomScores!["bob"]);
-        var derived2 = Assert.IsType<DcDerivedItem>(fromBcl.Item);
-        Assert.Equal("derived", derived2.Code);
-        Assert.Equal("s", derived2.Secret);
+        fromBcl.Id.ShouldBe("ORD-42");
+        fromBcl.Priority.ShouldBe(DcPriority.High);
+        fromBcl.Permissions.ShouldBe(DcPermissions.Read | DcPermissions.Execute);
+        fromBcl.CreatedAt.ShouldBe(env.CreatedAt);
+        fromBcl.UpdatedAt.ShouldBe(env.UpdatedAt);
+        fromBcl.Tags.ShouldBe(["alpha", "beta"]);
+        fromBcl.CustomTags.ShouldBe(["t1", "t2"]);
+        fromBcl.Metrics!["mem"].ShouldBe(64);
+        fromBcl.CustomScores!["bob"].ShouldBe(85);
+        var derived2 = fromBcl.Item.ShouldBeOfType<DcDerivedItem>();
+        derived2.Code.ShouldBe("derived");
+        derived2.Secret.ShouldBe("s");
     }
 
-    [Fact]
+    [Test]
     public void KnownType_method_name_resolves_polymorphic_derived_type()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
         DcMethodBaseItem value = new DcMethodKnownItem { BaseA = 9, BaseZ = "z", Score = 99.5 };
         string stxXml = StxSerializer.Serialize(value, opts);
         DcMethodBaseItem bclRead = DeserializeWithBcl<DcMethodBaseItem>(stxXml);
-        var dyn = Assert.IsType<DcMethodKnownItem>(bclRead);
-        Assert.Equal(99.5, dyn.Score);
+        var dyn = bclRead.ShouldBeOfType<DcMethodKnownItem>();
+        dyn.Score.ShouldBe(99.5);
 
         string bclXml = SerializeWithBcl(value);
         DcMethodBaseItem stxRead = StxSerializer.Deserialize<DcMethodBaseItem>(bclXml, opts)!;
-        var dyn2 = Assert.IsType<DcMethodKnownItem>(stxRead);
-        Assert.Equal(99.5, dyn2.Score);
+        var dyn2 = stxRead.ShouldBeOfType<DcMethodKnownItem>();
+        dyn2.Score.ShouldBe(99.5);
     }
 
-    [Fact]
+    [Test]
     public void IsRequired_throws_when_missing_on_deserialization()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
         const string missingId = "<DcCompositeEnvelope xmlns=\"urn:p20:dc\"><Priority>low-priority</Priority></DcCompositeEnvelope>";
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<DcCompositeEnvelope>(missingId, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<DcCompositeEnvelope>(missingId, opts));
     }
 
-    [Fact]
+    [Test]
     public void EnumMember_rejects_unmarked_DataContract_enum_value()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
         var env = new DcCompositeEnvelope { Id = "1", Priority = DcPriority.NotIncluded };
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Serialize(env, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Serialize(env, opts));
     }
 
-    [Fact]
+    [Test]
     public void IExtensibleDataObject_round_trips_unknown_elements()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -390,14 +392,14 @@ public sealed class P20DataContractTests
             "</DcCompositeEnvelope>";
 
         DcCompositeEnvelope parsed = StxSerializer.Deserialize<DcCompositeEnvelope>(v2Xml, opts)!;
-        Assert.NotNull(parsed.ExtensionData);
+        parsed.ExtensionData.ShouldNotBeNull();
 
         string reemitted = StxSerializer.Serialize(parsed, opts);
-        Assert.Contains("<FutureField>preserved-42</FutureField>", reemitted, StringComparison.Ordinal);
-        Assert.Contains("<FutureNested><Child>ok</Child></FutureNested>", reemitted, StringComparison.Ordinal);
+        reemitted.ShouldContain("<FutureField>preserved-42</FutureField>",Shouldly.Case.Sensitive);
+        reemitted.ShouldContain("<FutureNested><Child>ok</Child></FutureNested>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void IsReference_and_PreserveObjectReferences_interoperate_with_Bcl_on_cycles_and_shared_graphs()
     {
         XmlSerializerOptions defaultOpts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -406,60 +408,60 @@ public sealed class P20DataContractTests
         shared.Next = root; // cycle!
 
         string stxXml = StxSerializer.Serialize(root, defaultOpts);
-        Assert.Contains("Id=\"i1\"", stxXml, StringComparison.Ordinal);
-        Assert.Contains("Ref=\"i1\"", stxXml, StringComparison.Ordinal);
+        stxXml.ShouldContain("Id=\"i1\"",Shouldly.Case.Sensitive);
+        stxXml.ShouldContain("Ref=\"i1\"",Shouldly.Case.Sensitive);
 
         // STX -> BCL
         DcGraphNode bclGraph = DeserializeWithBcl<DcGraphNode>(stxXml);
-        Assert.Same(bclGraph.Next, bclGraph.Twin);
-        Assert.Same(bclGraph, bclGraph.Next!.Next);
+        bclGraph.Twin.ShouldBeSameAs(bclGraph.Next);
+        bclGraph.Next!.Next.ShouldBeSameAs(bclGraph);
 
         // BCL -> STX
         string bclXml = SerializeWithBcl(root);
         DcGraphNode stxGraph = StxSerializer.Deserialize<DcGraphNode>(bclXml, defaultOpts)!;
-        Assert.Same(stxGraph.Next, stxGraph.Twin);
-        Assert.Same(stxGraph, stxGraph.Next!.Next);
+        stxGraph.Twin.ShouldBeSameAs(stxGraph.Next);
+        stxGraph.Next!.Next.ShouldBeSameAs(stxGraph);
 
         // Non-IsReference type emits no z:Id under default options
         var nonRef = new DcNonRefNode { Name = "plain" };
         string nonRefXml = StxSerializer.Serialize(nonRef, defaultOpts);
-        Assert.DoesNotContain("Id=", nonRefXml, StringComparison.Ordinal);
+        nonRefXml.ShouldNotContain("Id=",Shouldly.Case.Sensitive);
 
         // PreserveObjectReferences = true preserves cycles even without [DataContract(IsReference = true)]
         XmlSerializerOptions preserveOpts = DataContractXmlTypeInfoResolver.CreateOptions(new XmlDataContractOptions { PreserveObjectReferences = true });
         nonRef.Peer = nonRef;
         string preservedXml = StxSerializer.Serialize(nonRef, preserveOpts);
         DcNonRefNode bclCycle = DeserializeWithBcl<DcNonRefNode>(preservedXml, preserveRefs: true);
-        Assert.Same(bclCycle, bclCycle.Peer);
+        bclCycle.Peer.ShouldBeSameAs(bclCycle);
     }
 
-    [Fact]
+    [Test]
     public void Lifecycle_callbacks_plain_poco_and_no_paramless_ctor_work()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
 
         var cb = new DcCallbackModel { Value = "hello" };
         string cbXml = StxSerializer.Serialize(cb, opts);
-        Assert.Equal(["Serializing", "Serialized"], cb.Events);
+        cb.Events.ShouldBe(["Serializing", "Serialized"]);
         DcCallbackModel cbRead = StxSerializer.Deserialize<DcCallbackModel>(cbXml, opts)!;
-        Assert.Equal("hello", cbRead.Value);
-        Assert.Equal(["Deserializing", "Deserialized"], cbRead.Events);
+        cbRead.Value.ShouldBe("hello");
+        cbRead.Events.ShouldBe(["Deserializing", "Deserialized"]);
 
         var poco = new DcPlainPoco { Zeta = "z", Alpha = 3, Ignored = "drop" };
         string pocoXml = StxSerializer.Serialize(poco, opts);
-        Assert.DoesNotContain("Ignored", pocoXml, StringComparison.Ordinal);
-        Assert.True(pocoXml.IndexOf("Alpha", StringComparison.Ordinal) < pocoXml.IndexOf("Zeta", StringComparison.Ordinal));
+        pocoXml.ShouldNotContain("Ignored",Shouldly.Case.Sensitive);
+        (pocoXml.IndexOf("Alpha", StringComparison.Ordinal) < pocoXml.IndexOf("Zeta", StringComparison.Ordinal)).ShouldBeTrue();
         DcPlainPoco bclPoco = DeserializeWithBcl<DcPlainPoco>(pocoXml);
-        Assert.Equal(3, bclPoco.Alpha);
-        Assert.Equal("z", bclPoco.Zeta);
+        bclPoco.Alpha.ShouldBe(3);
+        bclPoco.Zeta.ShouldBe("z");
 
         var noCtor = new DcNoParamlessCtor("k-9");
         string noCtorXml = StxSerializer.Serialize(noCtor, opts);
         DcNoParamlessCtor noCtorRead = StxSerializer.Deserialize<DcNoParamlessCtor>(noCtorXml, opts)!;
-        Assert.Equal("k-9", noCtorRead.Key);
+        noCtorRead.Key.ShouldBe("k-9");
     }
 
-    [Fact]
+    [Test]
     public void Source_generated_DataContract_context_round_trips_and_matches_Bcl()
     {
         P20DataContractGenContext ctx = P20DataContractGenContext.Default;
@@ -478,32 +480,32 @@ public sealed class P20DataContractTests
 
         string genXml = StxSerializer.Serialize(env, ctx);
         DcCompositeEnvelope bclParsed = DeserializeWithBcl<DcCompositeEnvelope>(genXml);
-        Assert.Equal("GEN-1", bclParsed.Id);
-        Assert.Equal(DcPriority.High, bclParsed.Priority);
-        Assert.Equal(DcPermissions.Read | DcPermissions.Write, bclParsed.Permissions);
-        Assert.Equal(env.CreatedAt, bclParsed.CreatedAt);
-        var bclDerived = Assert.IsType<DcDerivedItem>(bclParsed.Item);
-        Assert.Equal("gen-secret", bclDerived.Secret);
+        bclParsed.Id.ShouldBe("GEN-1");
+        bclParsed.Priority.ShouldBe(DcPriority.High);
+        bclParsed.Permissions.ShouldBe(DcPermissions.Read | DcPermissions.Write);
+        bclParsed.CreatedAt.ShouldBe(env.CreatedAt);
+        var bclDerived = bclParsed.Item.ShouldBeOfType<DcDerivedItem>();
+        bclDerived.Secret.ShouldBe("gen-secret");
 
         string bclXml = SerializeWithBcl(env);
         DcCompositeEnvelope genParsed = StxSerializer.Deserialize<DcCompositeEnvelope>(bclXml, ctx)!;
-        Assert.Equal("GEN-1", genParsed.Id);
-        Assert.Equal("gen-secret", Assert.IsType<DcDerivedItem>(genParsed.Item).Secret);
+        genParsed.Id.ShouldBe("GEN-1");
+        genParsed.Item.ShouldBeOfType<DcDerivedItem>().Secret.ShouldBe("gen-secret");
 
         // Source-generated cycle preservation with [DataContract(IsReference = true)]
         var node = new DcGraphNode { Label = "gen-cycle" };
         node.Next = node;
         string nodeXml = StxSerializer.Serialize(node, ctx);
         DcGraphNode nodeRead = StxSerializer.Deserialize<DcGraphNode>(nodeXml, ctx)!;
-        Assert.Same(nodeRead, nodeRead.Next);
+        nodeRead.Next.ShouldBeSameAs(nodeRead);
 
         // Source-generated no-paramless-ctor
         var noCtor = new DcNoParamlessCtor("gen-k");
         string noCtorXml = StxSerializer.Serialize(noCtor, ctx);
-        Assert.Equal("gen-k", StxSerializer.Deserialize<DcNoParamlessCtor>(noCtorXml, ctx)!.Key);
+        StxSerializer.Deserialize<DcNoParamlessCtor>(noCtorXml, ctx)!.Key.ShouldBe("gen-k");
     }
 
-    [Fact]
+    [Test]
     public void Source_generated_DataContract_Queue_Stack_and_encoded_names_match_reflection_and_Bcl()
     {
         var model = new DcQueueStackModel
@@ -518,21 +520,21 @@ public sealed class P20DataContractTests
         string reflectionXml = StxSerializer.Serialize(model, reflectionOpts);
         string generatedXml = StxSerializer.Serialize(model, genCtx);
 
-        Assert.Contains(XmlConvert.EncodeLocalName("Queue Stack/Model"), generatedXml, StringComparison.Ordinal);
-        Assert.Contains(XmlConvert.EncodeLocalName("Work Queue"), generatedXml, StringComparison.Ordinal);
-        Assert.Contains(XmlConvert.EncodeLocalName("Undo Stack"), generatedXml, StringComparison.Ordinal);
-        Assert.Equal(reflectionXml, generatedXml);
+        generatedXml.ShouldContain(XmlConvert.EncodeLocalName("Queue Stack/Model"),Shouldly.Case.Sensitive);
+        generatedXml.ShouldContain(XmlConvert.EncodeLocalName("Work Queue"),Shouldly.Case.Sensitive);
+        generatedXml.ShouldContain(XmlConvert.EncodeLocalName("Undo Stack"),Shouldly.Case.Sensitive);
+        generatedXml.ShouldBe(reflectionXml);
 
         // Round-trip generated XML through both source-generated context and reflection DataContract resolver
         DcQueueStackModel genRoundTrip = StxSerializer.Deserialize<DcQueueStackModel>(generatedXml, genCtx)!;
         DcQueueStackModel reflectionRoundTrip = StxSerializer.Deserialize<DcQueueStackModel>(generatedXml, reflectionOpts)!;
-        Assert.Equal(["first", "second", "third"], genRoundTrip.WorkQueue!.ToArray());
-        Assert.Equal(reflectionRoundTrip.WorkQueue!.ToArray(), genRoundTrip.WorkQueue!.ToArray());
+        genRoundTrip.WorkQueue!.ToArray().ShouldBe(["first", "second", "third"]);
+        genRoundTrip.WorkQueue!.ToArray().ShouldBe(reflectionRoundTrip.WorkQueue!.ToArray());
         // Stack<T> enumerates top-to-bottom and pushes in order on deserialization (identical across source-gen & reflection)
-        Assert.Equal(reflectionRoundTrip.UndoStack!.ToArray(), genRoundTrip.UndoStack!.ToArray());
+        genRoundTrip.UndoStack!.ToArray().ShouldBe(reflectionRoundTrip.UndoStack!.ToArray());
     }
 
-    [Fact]
+    [Test]
     public void L11_DataContract_SourceGen_Roots_Collection_Mutators_For_Aot()
     {
         const string source = """
@@ -561,14 +563,14 @@ public sealed class P20DataContractTests
         var generator = new CoreXml.SourceGeneration.XmlSerializerGenerator();
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generator).RunGenerators(compilation);
         GeneratorDriverRunResult result = driver.GetRunResult();
-        Assert.Empty(result.Diagnostics);
+        result.Diagnostics.ShouldBeEmpty();
         string generated = string.Join("\n", result.GeneratedTrees.Select(static t => t.ToString()));
 
-        Assert.Contains("DynamicDependency(\"Add\", typeof(global::System.Collections.Generic.HashSet<string>))", generated, StringComparison.Ordinal);
-        Assert.Contains("DynamicDependency(\"Enqueue\", typeof(global::System.Collections.Generic.Queue<string>))", generated, StringComparison.Ordinal);
-        Assert.Contains("DynamicDependency(\"Push\", typeof(global::System.Collections.Generic.Stack<int>))", generated, StringComparison.Ordinal);
-        Assert.Contains("new global::System.Collections.Generic.HashSet<string>().Add(default!);", generated, StringComparison.Ordinal);
-        Assert.Contains("new global::System.Collections.Generic.Queue<string>().Enqueue(default!);", generated, StringComparison.Ordinal);
-        Assert.Contains("new global::System.Collections.Generic.Stack<int>().Push(default!);", generated, StringComparison.Ordinal);
+        generated.ShouldContain("DynamicDependency(\"Add\", typeof(global::System.Collections.Generic.HashSet<string>))",Shouldly.Case.Sensitive);
+        generated.ShouldContain("DynamicDependency(\"Enqueue\", typeof(global::System.Collections.Generic.Queue<string>))",Shouldly.Case.Sensitive);
+        generated.ShouldContain("DynamicDependency(\"Push\", typeof(global::System.Collections.Generic.Stack<int>))",Shouldly.Case.Sensitive);
+        generated.ShouldContain("new global::System.Collections.Generic.HashSet<string>().Add(default!);",Shouldly.Case.Sensitive);
+        generated.ShouldContain("new global::System.Collections.Generic.Queue<string>().Enqueue(default!);",Shouldly.Case.Sensitive);
+        generated.ShouldContain("new global::System.Collections.Generic.Stack<int>().Push(default!);",Shouldly.Case.Sensitive);
     }
 }

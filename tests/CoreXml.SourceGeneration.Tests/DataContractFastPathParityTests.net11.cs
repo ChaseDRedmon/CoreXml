@@ -5,13 +5,14 @@ using System.Numerics;
 using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed partial class DataContractFastPathParityTests
 {
-    [Fact]
+    [Test]
     public async Task DataContractSourceGen_Net11ExtendedNumerics_FastPathFullParity()
     {
         var ctx = DcParityNet11Context.Default;
@@ -37,18 +38,18 @@ public sealed partial class DataContractFastPathParityTests
             NullableD64List = [Decimal64.Parse("3.25", CultureInfo.InvariantCulture), null],
         };
 
-        Assert.True(ctx.TrySerialize(typeof(DcParityNet11NumericsModel), sample, out byte[]? fastBytes));
+        ctx.TrySerialize(typeof(DcParityNet11NumericsModel), sample, out byte[]? fastBytes).ShouldBeTrue();
         string xml = Encoding.UTF8.GetString(fastBytes!);
-        Assert.Equal(XmlSerializer.Serialize(sample, reflOpts), xml);
-        Assert.DoesNotContain("<OmitDefaultD32", xml, StringComparison.Ordinal);
-        Assert.Contains("<OmitDefaultD64>7.5</OmitDefaultD64>", xml, StringComparison.Ordinal);
+        xml.ShouldBe(XmlSerializer.Serialize(sample, reflOpts));
+        xml.ShouldNotContain("<OmitDefaultD32",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<OmitDefaultD64>7.5</OmitDefaultD64>",Shouldly.Case.Sensitive);
 
-        Assert.True(ctx.TryDeserialize(typeof(DcParityNet11NumericsModel), fastBytes!, out object? rtObj));
-        AssertNet11NumericsEqual(sample, Assert.IsType<DcParityNet11NumericsModel>(rtObj));
+        ctx.TryDeserialize(typeof(DcParityNet11NumericsModel), fastBytes!, out object? rtObj).ShouldBeTrue();
+        AssertNet11NumericsEqual(sample, rtObj.ShouldBeOfType<DcParityNet11NumericsModel>());
 
         // PipeWriter fast path engagement
         var pipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(DcParityNet11NumericsModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask));
+        ctx.TrySerializeAsync(typeof(DcParityNet11NumericsModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask).ShouldBeTrue();
         await pipeTask!;
         await pipe.Writer.CompleteAsync();
         DcParityNet11NumericsModel? pipeRt = await XmlSerializer.DeserializeAsync<DcParityNet11NumericsModel>(pipe.Reader, ctx);
@@ -58,26 +59,26 @@ public sealed partial class DataContractFastPathParityTests
 
     private static void AssertNet11NumericsEqual(DcParityNet11NumericsModel expected, DcParityNet11NumericsModel actual)
     {
-        Assert.Equal(expected.Bf, actual.Bf);
-        Assert.True(BFloat16.IsNegative(actual.BfNegZero) && actual.BfNegZero == (BFloat16)0f);
-        Assert.True(BFloat16.IsPositiveInfinity(actual.BfPosInf));
-        Assert.True(BFloat16.IsNaN(actual.BfNaN));
-        Assert.Equal(expected.D32, actual.D32);
-        Assert.Equal(expected.D64, actual.D64);
-        Assert.Equal(expected.D128, actual.D128);
-        Assert.Equal(expected.NullableBfSet, actual.NullableBfSet);
-        Assert.Null(actual.NullableD128Null);
-        Assert.Equal(expected.OmitDefaultD32, actual.OmitDefaultD32);
-        Assert.Equal(expected.OmitDefaultD64, actual.OmitDefaultD64);
-        Assert.Equal(3, actual.BfArray!.Length);
-        Assert.Equal((BFloat16)0.5f, actual.BfArray[0]);
-        Assert.True(BFloat16.IsNegativeInfinity(actual.BfArray[1]));
-        Assert.True(BFloat16.IsNaN(actual.BfArray[2]));
-        Assert.True(expected.D32Set!.SetEquals(actual.D32Set!));
-        Assert.Equal(2, actual.D128Imm.Length);
-        Assert.True(Decimal128.IsNegative(actual.D128Imm[0]) && actual.D128Imm[0] == Decimal128.Zero);
-        Assert.True(Decimal128.IsPositiveInfinity(actual.D128Imm[1]));
-        Assert.Equal(expected.NullableD64List, actual.NullableD64List);
+        actual.Bf.ShouldBe(expected.Bf);
+        (BFloat16.IsNegative(actual.BfNegZero) && actual.BfNegZero == (BFloat16)0f).ShouldBeTrue();
+        BFloat16.IsPositiveInfinity(actual.BfPosInf).ShouldBeTrue();
+        BFloat16.IsNaN(actual.BfNaN).ShouldBeTrue();
+        actual.D32.ShouldBe(expected.D32);
+        actual.D64.ShouldBe(expected.D64);
+        actual.D128.ShouldBe(expected.D128);
+        actual.NullableBfSet.ShouldBe(expected.NullableBfSet);
+        actual.NullableD128Null.ShouldBeNull();
+        actual.OmitDefaultD32.ShouldBe(expected.OmitDefaultD32);
+        actual.OmitDefaultD64.ShouldBe(expected.OmitDefaultD64);
+        actual.BfArray!.Length.ShouldBe(3);
+        actual.BfArray[0].ShouldBe((BFloat16)0.5f);
+        BFloat16.IsNegativeInfinity(actual.BfArray[1]).ShouldBeTrue();
+        BFloat16.IsNaN(actual.BfArray[2]).ShouldBeTrue();
+        expected.D32Set!.SetEquals(actual.D32Set!).ShouldBeTrue();
+        actual.D128Imm.Length.ShouldBe(2);
+        (Decimal128.IsNegative(actual.D128Imm[0]) && actual.D128Imm[0] == Decimal128.Zero).ShouldBeTrue();
+        Decimal128.IsPositiveInfinity(actual.D128Imm[1]).ShouldBeTrue();
+        actual.NullableD64List.ShouldBe(expected.NullableD64List);
     }
 }
 

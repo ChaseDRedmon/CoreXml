@@ -4,10 +4,12 @@ using CoreXml;
 using CoreXml.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using BclXmlElement = System.Xml.Serialization.XmlElementAttribute;
 using BclXmlChoiceIdentifier = System.Xml.Serialization.XmlChoiceIdentifierAttribute;
 using BclXmlIgnore = System.Xml.Serialization.XmlIgnoreAttribute;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -186,9 +188,8 @@ public partial class P18ChoiceContext : XmlSerializerContext;
 
 public sealed class P18ChoiceTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task FhirObservation_ScalarChoice_RoundTrips_AllBranches_SyncAndAsync(bool useContext)
     {
         var cases = new FhirObservationChoice[]
@@ -207,15 +208,15 @@ public sealed class P18ChoiceTests
                 : XmlSerializer.Serialize(expected);
 
             if (expected.Value is string)
-                Assert.Contains("<valueString>positive</valueString>", xml, StringComparison.Ordinal);
+                xml.ShouldContain("<valueString>positive</valueString>",Shouldly.Case.Sensitive);
             else if (expected.Value is int)
-                Assert.Contains("<valueInteger>120</valueInteger>", xml, StringComparison.Ordinal);
+                xml.ShouldContain("<valueInteger>120</valueInteger>",Shouldly.Case.Sensitive);
             else if (expected.Value is bool)
-                Assert.Contains("<valueBoolean>true</valueBoolean>", xml, StringComparison.Ordinal);
+                xml.ShouldContain("<valueBoolean>true</valueBoolean>",Shouldly.Case.Sensitive);
             else if (expected.Value is FhirQuantity)
-                Assert.Contains("<valueQuantity>", xml, StringComparison.Ordinal);
+                xml.ShouldContain("<valueQuantity>",Shouldly.Case.Sensitive);
             else
-                Assert.DoesNotContain("value", xml, StringComparison.Ordinal);
+                xml.ShouldNotContain("value",Shouldly.Case.Sensitive);
 
             FhirObservationChoice? syncBack = useContext
                 ? XmlSerializer.Deserialize<FhirObservationChoice>(xml, P18ChoiceContext.Default)
@@ -243,24 +244,22 @@ public sealed class P18ChoiceTests
 
         static void AssertObservationEqual(FhirObservationChoice exp, FhirObservationChoice? act)
         {
-            Assert.NotNull(act);
-            Assert.Equal(exp.Id, act.Id);
+            act.ShouldNotBeNull();
+            act.Id.ShouldBe(exp.Id);
             if (exp.Value is FhirQuantity eq)
             {
-                var aq = Assert.IsType<FhirQuantity>(act.Value);
-                Assert.Equal(eq.Value, aq.Value);
-                Assert.Equal(eq.Unit, aq.Unit);
+                var aq = act.Value.ShouldBeOfType<FhirQuantity>();
+                aq.Value.ShouldBe(eq.Value);
+                aq.Unit.ShouldBe(eq.Unit);
             }
             else
             {
-                Assert.Equal(exp.Value, act.Value);
+                act.Value.ShouldBe(exp.Value);
             }
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task CcdaSection_HeterogeneousUnwrappedCollection_PreservesDocumentOrder(bool useContext)
     {
         var section = new CcdaChoiceSection
@@ -279,7 +278,7 @@ public sealed class P18ChoiceTests
             ? XmlSerializer.Serialize(section, P18ChoiceContext.Default)
             : XmlSerializer.Serialize(section);
 
-        Assert.Contains("<paragraph>First paragraph</paragraph><note>Inline note</note><table border=\"1\"><caption>Labs</caption></table><paragraph>Second paragraph</paragraph>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<paragraph>First paragraph</paragraph><note>Inline note</note><table border=\"1\"><caption>Labs</caption></table><paragraph>Second paragraph</paragraph>",Shouldly.Case.Sensitive);
 
         CcdaChoiceSection? syncBack = useContext
             ? XmlSerializer.Deserialize<CcdaChoiceSection>(xml, P18ChoiceContext.Default)
@@ -298,36 +297,34 @@ public sealed class P18ChoiceTests
 
         static void AssertSection(CcdaChoiceSection? actual)
         {
-            Assert.NotNull(actual);
-            Assert.Equal("Assessment", actual.Title);
-            Assert.NotNull(actual.Items);
-            Assert.Equal(4, actual.Items.Length);
-            Assert.Equal("First paragraph", Assert.IsType<CcdaParagraph>(actual.Items[0]).Text);
-            Assert.Equal("Inline note", Assert.IsType<string>(actual.Items[1]));
-            var tbl = Assert.IsType<CcdaTable>(actual.Items[2]);
-            Assert.Equal(1, tbl.Border);
-            Assert.Equal("Labs", tbl.Caption);
-            Assert.Equal("Second paragraph", Assert.IsType<CcdaParagraph>(actual.Items[3]).Text);
+            actual.ShouldNotBeNull();
+            actual.Title.ShouldBe("Assessment");
+            actual.Items.ShouldNotBeNull();
+            actual.Items.Length.ShouldBe(4);
+            actual.Items[0].ShouldBeOfType<CcdaParagraph>().Text.ShouldBe("First paragraph");
+            actual.Items[1].ShouldBeOfType<string>().ShouldBe("Inline note");
+            var tbl = actual.Items[2].ShouldBeOfType<CcdaTable>();
+            tbl.Border.ShouldBe(1);
+            tbl.Caption.ShouldBe("Labs");
+            actual.Items[3].ShouldBeOfType<CcdaParagraph>().Text.ShouldBe("Second paragraph");
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task ChoiceIdentifier_SameClrType_ScalarAndCollection_RoundTrip(bool useContext)
     {
         var scalar = new SameTypeScalarChoiceDto { Endpoint = "555-0199", EndpointKind = ContactEndpointKind.Fax };
         string scalarXml = useContext
             ? XmlSerializer.Serialize(scalar, P18ChoiceContext.Default)
             : XmlSerializer.Serialize(scalar);
-        Assert.Equal("<Contact><fax-number>555-0199</fax-number></Contact>", scalarXml);
+        scalarXml.ShouldBe("<Contact><fax-number>555-0199</fax-number></Contact>");
 
         SameTypeScalarChoiceDto? scalarBack = useContext
             ? XmlSerializer.Deserialize<SameTypeScalarChoiceDto>(scalarXml, P18ChoiceContext.Default)
             : XmlSerializer.Deserialize<SameTypeScalarChoiceDto>(scalarXml);
-        Assert.NotNull(scalarBack);
-        Assert.Equal("555-0199", scalarBack.Endpoint);
-        Assert.Equal(ContactEndpointKind.Fax, scalarBack.EndpointKind);
+        scalarBack.ShouldNotBeNull();
+        scalarBack.Endpoint.ShouldBe("555-0199");
+        scalarBack.EndpointKind.ShouldBe(ContactEndpointKind.Fax);
 
         var col = new SameTypeCollectionChoiceDto
         {
@@ -337,21 +334,19 @@ public sealed class P18ChoiceTests
         string colXml = useContext
             ? XmlSerializer.Serialize(col, P18ChoiceContext.Default)
             : XmlSerializer.Serialize(col);
-        Assert.Contains("<Secondary>alpha</Secondary><Extra xmlns=\"urn:ns:ext\">beta</Extra><Primary>gamma</Primary>", colXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("PartKinds", colXml, StringComparison.Ordinal);
+        colXml.ShouldContain("<Secondary>alpha</Secondary><Extra xmlns=\"urn:ns:ext\">beta</Extra><Primary>gamma</Primary>",Shouldly.Case.Sensitive);
+        colXml.ShouldNotContain("PartKinds",Shouldly.Case.Sensitive);
 
         await using var ms = new MemoryStream(Encoding.UTF8.GetBytes(colXml));
         SameTypeCollectionChoiceDto? colBack = useContext
             ? await XmlSerializer.DeserializeAsync<SameTypeCollectionChoiceDto>(ms, P18ChoiceContext.Default)
             : await XmlSerializer.DeserializeAsync<SameTypeCollectionChoiceDto>(ms);
-        Assert.NotNull(colBack);
-        Assert.Equal(["alpha", "beta", "gamma"], colBack.Parts);
-        Assert.Equal([NarrativePartKind.Secondary, NarrativePartKind.Extra, NarrativePartKind.Primary], colBack.PartKinds);
+        colBack.ShouldNotBeNull();
+        colBack.Parts.ShouldBe(["alpha", "beta", "gamma"]);
+        colBack.PartKinds.ShouldBe([NarrativePartKind.Secondary, NarrativePartKind.Extra, NarrativePartKind.Primary]);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void BclXsdChoiceAttributes_RoundTrip_ReflectionAndSourceGen(bool useContext)
     {
         var dto = new BclXsdChoiceDto
@@ -363,39 +358,37 @@ public sealed class P18ChoiceTests
         string xml = useContext
             ? XmlSerializer.Serialize(dto, P18ChoiceContext.Default)
             : XmlSerializer.Serialize(dto);
-        Assert.Equal("<BclXsdChoiceDto><CodeB>first</CodeB><CodeA>second</CodeA></BclXsdChoiceDto>", xml);
+        xml.ShouldBe("<BclXsdChoiceDto><CodeB>first</CodeB><CodeA>second</CodeA></BclXsdChoiceDto>");
 
         BclXsdChoiceDto? back = useContext
             ? XmlSerializer.Deserialize<BclXsdChoiceDto>(xml, P18ChoiceContext.Default)
             : XmlSerializer.Deserialize<BclXsdChoiceDto>(xml);
-        Assert.NotNull(back);
-        Assert.NotNull(back.Items);
-        Assert.NotNull(back.ItemsElementName);
-        Assert.Equal(["first", "second"], back.Items);
-        Assert.Equal([BclItemChoiceKind.CodeB, BclItemChoiceKind.CodeA], back.ItemsElementName);
+        back.ShouldNotBeNull();
+        back.Items.ShouldNotBeNull();
+        back.ItemsElementName.ShouldNotBeNull();
+        back.Items.ShouldBe(["first", "second"]);
+        back.ItemsElementName.ShouldBe([BclItemChoiceKind.CodeB, BclItemChoiceKind.CodeA]);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Choice_SecurityAndValidation_EnforcesAllowlistSingleOccurrenceAndRequired(bool useContext)
     {
         // Unlisted runtime type rejected on write
         var badObs = new FhirObservationChoice { Id = "bad", Value = new UnlistedChoiceType() };
-        Assert.Throws<NotSupportedException>(() =>
-            useContext ? XmlSerializer.Serialize(badObs, P18ChoiceContext.Default) : XmlSerializer.Serialize(badObs));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
+            _ = useContext ? XmlSerializer.Serialize(badObs, P18ChoiceContext.Default) : XmlSerializer.Serialize(badObs));
 
         // Duplicate scalar choice branches rejected on read
         const string dupXml = "<Observation xmlns=\"http://hl7.org/fhir\"><id>1</id><valueString>a</valueString><valueInteger>2</valueInteger></Observation>";
-        Assert.Throws<XmlProcessingException>(() =>
-            useContext ? XmlSerializer.Deserialize<FhirObservationChoice>(dupXml, P18ChoiceContext.Default) : XmlSerializer.Deserialize<FhirObservationChoice>(dupXml));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+            _ = useContext ? XmlSerializer.Deserialize<FhirObservationChoice>(dupXml, P18ChoiceContext.Default) : XmlSerializer.Deserialize<FhirObservationChoice>(dupXml));
 
         // Unlisted element rejected under Disallow
         var disallowOpts = useContext
             ? new XmlSerializerOptions { TypeInfoResolver = P18ChoiceContext.Default, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }
             : new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         const string unknownXml = "<Observation xmlns=\"http://hl7.org/fhir\"><id>1</id><valueEvil>x</valueEvil></Observation>";
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<FhirObservationChoice>(unknownXml, disallowOpts));
 
         // [XmlRequired] satisfied by any branch, rejected when missing
@@ -405,10 +398,10 @@ public sealed class P18ChoiceTests
         var reqBack = useContext
             ? XmlSerializer.Deserialize<RequiredChoiceDto>(reqXml, P18ChoiceContext.Default)
             : XmlSerializer.Deserialize<RequiredChoiceDto>(reqXml);
-        Assert.Equal(7, reqBack?.Payload);
+        (reqBack?.Payload).ShouldBe(7);
 
-        Assert.Throws<XmlProcessingException>(() =>
-            useContext ? XmlSerializer.Deserialize<RequiredChoiceDto>("<RequiredChoiceDto />", P18ChoiceContext.Default)
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+            _ = useContext ? XmlSerializer.Deserialize<RequiredChoiceDto>("<RequiredChoiceDto />", P18ChoiceContext.Default)
                        : XmlSerializer.Deserialize<RequiredChoiceDto>("<RequiredChoiceDto />"));
 
         // Mismatched identifier collection length rejected on write
@@ -417,14 +410,14 @@ public sealed class P18ChoiceTests
             Parts = ["a", "b"],
             PartKinds = [NarrativePartKind.Primary]
         };
-        Assert.Throws<InvalidOperationException>(() =>
-            useContext ? XmlSerializer.Serialize(mismatch, P18ChoiceContext.Default) : XmlSerializer.Serialize(mismatch));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
+            _ = useContext ? XmlSerializer.Serialize(mismatch, P18ChoiceContext.Default) : XmlSerializer.Serialize(mismatch));
     }
 
-    [Fact]
+    [Test]
     public void AmbiguousChoiceWithoutIdentifier_RejectedInReflection_AndReportsSTXG011InSourceGen()
     {
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new AmbiguousChoiceWithoutIdDto { Value = "x" }));
 
         const string src = """
@@ -447,13 +440,11 @@ public sealed class P18ChoiceTests
         var driver = CSharpGeneratorDriver.Create(new CoreXml.SourceGeneration.XmlSerializerGenerator()).RunGenerators(compilation);
         var diagnostics = driver.GetRunResult().Diagnostics;
 
-        var stxg011 = Assert.Single(diagnostics, d => string.Equals(d.Id, "CXMLG011", StringComparison.Ordinal));
-        Assert.Equal(DiagnosticSeverity.Error, stxg011.Severity);
+        var stxg011 = diagnostics.Where(d => string.Equals(d.Id, "CXMLG011", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        stxg011.Severity.ShouldBe(DiagnosticSeverity.Error);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void ChoiceEdgeCases_InheritedId_InitOnlyWithPrecedingIgnore_IListAndNil(bool useContext)
     {
         // Inherited [XmlChoiceIdentifier] must be excluded from XML and round-trip cleanly
@@ -461,53 +452,53 @@ public sealed class P18ChoiceTests
         string inheritedXml = useContext
             ? XmlSerializer.Serialize(inherited, P18ChoiceContext.Default)
             : XmlSerializer.Serialize(inherited);
-        Assert.Equal("<InheritedContact><Phone>555-1234</Phone></InheritedContact>", inheritedXml);
+        inheritedXml.ShouldBe("<InheritedContact><Phone>555-1234</Phone></InheritedContact>");
         var inheritedBack = useContext
             ? XmlSerializer.Deserialize<InheritedChoiceIdDerived>(inheritedXml, P18ChoiceContext.Default)
             : XmlSerializer.Deserialize<InheritedChoiceIdDerived>(inheritedXml);
-        Assert.NotNull(inheritedBack);
-        Assert.Equal("555-1234", inheritedBack.Endpoint);
-        Assert.Equal(ContactEndpointKind.Phone, inheritedBack.EndpointKind);
+        inheritedBack.ShouldNotBeNull();
+        inheritedBack.Endpoint.ShouldBe("555-1234");
+        inheritedBack.EndpointKind.ShouldBe(ContactEndpointKind.Phone);
 
         // init-only [XmlChoiceIdentifier] with preceding [XmlIgnore] property
         var initDto = new InitChoiceIdWithPrecedingIgnoreDto { Endpoint = "a@b.com", Kind = ContactEndpointKind.Email };
         string initXml = useContext
             ? XmlSerializer.Serialize(initDto, P18ChoiceContext.Default)
             : XmlSerializer.Serialize(initDto);
-        Assert.Equal("<InitAndIgnoreChoice><Email>a@b.com</Email></InitAndIgnoreChoice>", initXml);
+        initXml.ShouldBe("<InitAndIgnoreChoice><Email>a@b.com</Email></InitAndIgnoreChoice>");
         var initBack = useContext
             ? XmlSerializer.Deserialize<InitChoiceIdWithPrecedingIgnoreDto>(initXml, P18ChoiceContext.Default)
             : XmlSerializer.Deserialize<InitChoiceIdWithPrecedingIgnoreDto>(initXml);
-        Assert.NotNull(initBack);
-        Assert.Equal("a@b.com", initBack.Endpoint);
-        Assert.Equal(ContactEndpointKind.Email, initBack.Kind);
+        initBack.ShouldNotBeNull();
+        initBack.Endpoint.ShouldBe("a@b.com");
+        initBack.Kind.ShouldBe(ContactEndpointKind.Email);
 
         // IList<object> interface collection choice
         var ifaceDto = new InterfaceCollectionChoiceDto { Items = ["hello", 99] };
         string ifaceXml = useContext
             ? XmlSerializer.Serialize(ifaceDto, P18ChoiceContext.Default)
             : XmlSerializer.Serialize(ifaceDto);
-        Assert.Equal("<InterfaceChoiceList><Text>hello</Text><Num>99</Num></InterfaceChoiceList>", ifaceXml);
+        ifaceXml.ShouldBe("<InterfaceChoiceList><Text>hello</Text><Num>99</Num></InterfaceChoiceList>");
         var ifaceBack = useContext
             ? XmlSerializer.Deserialize<InterfaceCollectionChoiceDto>(ifaceXml, P18ChoiceContext.Default)
             : XmlSerializer.Deserialize<InterfaceCollectionChoiceDto>(ifaceXml);
-        Assert.NotNull(ifaceBack?.Items);
-        Assert.Equal(2, ifaceBack.Items.Count);
-        Assert.Equal("hello", ifaceBack.Items[0]);
-        Assert.Equal(99, ifaceBack.Items[1]);
+        (ifaceBack?.Items).ShouldNotBeNull();
+        ifaceBack.Items.Count.ShouldBe(2);
+        ifaceBack.Items[0].ShouldBe("hello");
+        ifaceBack.Items[1].ShouldBe(99);
 
         // xsi:nil on nullable choice branch sets null + identifier; on non-nullable value-type branch throws XmlProcessingException
         const string nilStringXml = "<Contact xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><Email xsi:nil=\"true\" /></Contact>";
         var nilContact = useContext
             ? XmlSerializer.Deserialize<SameTypeScalarChoiceDto>(nilStringXml, P18ChoiceContext.Default)
             : XmlSerializer.Deserialize<SameTypeScalarChoiceDto>(nilStringXml);
-        Assert.NotNull(nilContact);
-        Assert.Null(nilContact.Endpoint);
-        Assert.Equal(ContactEndpointKind.Email, nilContact.EndpointKind);
+        nilContact.ShouldNotBeNull();
+        nilContact.Endpoint.ShouldBeNull();
+        nilContact.EndpointKind.ShouldBe(ContactEndpointKind.Email);
 
         const string nilIntXml = "<Observation xmlns=\"http://hl7.org/fhir\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><id>1</id><valueInteger xsi:nil=\"true\" /></Observation>";
-        Assert.Throws<XmlProcessingException>(() =>
-            useContext
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+            _ = useContext
                 ? XmlSerializer.Deserialize<FhirObservationChoice>(nilIntXml, P18ChoiceContext.Default)
                 : XmlSerializer.Deserialize<FhirObservationChoice>(nilIntXml));
     }

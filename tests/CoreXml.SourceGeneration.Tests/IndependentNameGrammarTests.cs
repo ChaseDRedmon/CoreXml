@@ -4,8 +4,9 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using System.Xml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -24,120 +25,108 @@ public sealed class IndependentNameGrammarTests
     private static readonly Func<int, bool> FifthCharacter = Bind<Func<int, bool>>("IsCharacter");
     private static readonly Func<string, bool> FifthNCName = Bind<Func<string, bool>>("IsNCName");
     private static readonly Func<string, string> Encode = Bind<Func<string, string>>("EncodeLocalName");
-
-    // Fourth REC [4], [5], [84]-[89], pinned xml-fourth.html SHA-256
-    // a520bc8c34a6ae9a6b9f80440f0edc5d017c8562f6ec259d3888f2a2a3520021.
-    // Fifth REC [4]/[4a]. These literal examples are not inferred from native XML behavior.
-    [Theory]
-    [InlineData(0x0041, true, true, true, true)]
-    [InlineData(0x005F, true, true, true, true)]
-    [InlineData(0x003A, true, true, true, true)]
-    [InlineData(0x0030, false, true, false, true)]
-    [InlineData(0x002D, false, true, false, true)]
-    [InlineData(0x002E, false, true, false, true)]
-    [InlineData(0x00B7, false, true, false, true)]
-    [InlineData(0x0300, false, true, false, true)]
-    [InlineData(0x0131, true, true, true, true)]
-    [InlineData(0x0132, false, false, true, true)]
-    [InlineData(0x0134, true, true, true, true)]
-    [InlineData(0x0387, false, true, true, true)]
-    [InlineData(0x10000, false, false, true, true)]
+    [TestCase(0x0041,true,true,true,true)]
+    [TestCase(0x005F,true,true,true,true)]
+    [TestCase(0x003A,true,true,true,true)]
+    [TestCase(0x0030,false,true,false,true)]
+    [TestCase(0x002D,false,true,false,true)]
+    [TestCase(0x002E,false,true,false,true)]
+    [TestCase(0x00B7,false,true,false,true)]
+    [TestCase(0x0300,false,true,false,true)]
+    [TestCase(0x0131,true,true,true,true)]
+    [TestCase(0x0132,false,false,true,true)]
+    [TestCase(0x0134,true,true,true,true)]
+    [TestCase(0x0387,false,true,true,true)]
+    [TestCase(0x10000,false,false,true,true)]
     public void Normative_start_and_continuation_examples(int scalar, bool fourthStart, bool fourthCharacter,
         bool fifthStart, bool fifthCharacter)
     {
-        Assert.Equal(fourthStart, FourthStart(scalar));
-        Assert.Equal(fourthCharacter, FourthCharacter(scalar));
-        Assert.Equal(fifthStart, FifthStart(scalar));
-        Assert.Equal(fifthCharacter, FifthCharacter(scalar));
+        FourthStart(scalar).ShouldBe(fourthStart);
+        FourthCharacter(scalar).ShouldBe(fourthCharacter);
+        FifthStart(scalar).ShouldBe(fifthStart);
+        FifthCharacter(scalar).ShouldBe(fifthCharacter);
     }
-
-    [Theory]
-    [InlineData("A_0.-", true, true)]
-    [InlineData("\u0131", true, true)]
-    [InlineData("\u0132", false, true)]
-    [InlineData("A\u0132", false, true)]
-    [InlineData("\u0387", false, true)]
-    [InlineData("A\u0387", true, true)]
-    [InlineData("\U00010000", false, true)]
-    [InlineData("A\U00010000", false, true)]
-    [InlineData("A\u0300", true, true)]
-    [InlineData("0A", false, false)]
-    [InlineData(":", false, false)]
-    [InlineData("A:B", false, false)]
-    [InlineData("", false, false)]
+    [TestCase("A_0.-",true,true)]
+    [TestCase("\u0131",true,true)]
+    [TestCase("\u0132",false,true)]
+    [TestCase("A\u0132",false,true)]
+    [TestCase("\u0387",false,true)]
+    [TestCase("A\u0387",true,true)]
+    [TestCase("\U00010000",false,true)]
+    [TestCase("A\U00010000",false,true)]
+    [TestCase("A\u0300",true,true)]
+    [TestCase("0A",false,false)]
+    [TestCase(":",false,false)]
+    [TestCase("A:B",false,false)]
+    [TestCase("",false,false)]
     public void Normative_NCNames_exclude_colon_in_both_editions(string name, bool fourth, bool fifth)
     {
-        Assert.Equal(fourth, FourthNCName(name));
-        Assert.Equal(fifth, FifthNCName(name));
+        FourthNCName(name).ShouldBe(fourth);
+        FifthNCName(name).ShouldBe(fifth);
     }
 
-    [Fact]
+    [Test]
     public void Actual_Fourth_BMP_predicates_have_normative_counts_and_are_a_Fifth_subset()
     {
         int starts = 0, characters = 0, ncStarts = 0, ncCharacters = 0;
         for (int scalar = 0; scalar <= 0xFFFF; scalar++)
         {
             bool start = FourthStart(scalar), character = FourthCharacter(scalar);
-            if (start) { starts++; Assert.True(character); Assert.True(FifthStart(scalar)); }
-            if (character) { characters++; Assert.True(FifthCharacter(scalar)); }
+            if (start) { starts++; character.ShouldBeTrue(); FifthStart(scalar).ShouldBeTrue(); }
+            if (character) { characters++; FifthCharacter(scalar).ShouldBeTrue(); }
             string single = ((char)scalar).ToString();
             bool ncStart = start && scalar != ':';
             bool ncCharacter = character && scalar != ':';
-            Assert.Equal(ncStart, FourthNCName(single));
-            Assert.Equal(ncCharacter, FourthNCName("A" + single));
+            FourthNCName(single).ShouldBe(ncStart);
+            FourthNCName("A" + single).ShouldBe(ncCharacter);
             if (ncStart) ncStarts++;
             if (ncCharacter) ncCharacters++;
         }
-        Assert.Equal(34516, starts);
-        Assert.Equal(35122, characters);
-        Assert.Equal(34515, ncStarts);
-        Assert.Equal(35121, ncCharacters);
+        starts.ShouldBe(34516);
+        characters.ShouldBe(35122);
+        ncStarts.ShouldBe(34515);
+        ncCharacters.ShouldBe(35121);
     }
-
-    // Literal wire spellings are the oracle; native EncodeLocalName is only a second comparison.
-    [Theory]
-    [InlineData("Customer", "Customer")]
-    [InlineData("Order_2", "Order_2")]
-    [InlineData("\u00C9l\u00E8ve", "\u00C9l\u00E8ve")]
-    [InlineData("1Order", "_x0031_Order")]
-    [InlineData("Order:Line", "Order_x003A_Line")]
-    [InlineData("List`1", "List_x0060_1")]
-    [InlineData("_x0041_", "_x005F_x0041_")]
-    [InlineData("_X00010000_", "_x005F_X00010000_")]
-    [InlineData("_x0041__x0042_", "_x005F_x0041__x005F_x0042_")]
-    [InlineData("_x0041_x0042_", "_x005F_x0041_x005F_x0042_")]
-    [InlineData("\u0132Order", "_x0132_Order")]
-    [InlineData("\u0387Order", "_x0387_Order")]
-    [InlineData("A\u0387", "A\u0387")]
-    [InlineData("\U00010000Order", "_x00010000_Order")]
+    [TestCase("Customer","Customer")]
+    [TestCase("Order_2","Order_2")]
+    [TestCase("\u00C9l\u00E8ve","\u00C9l\u00E8ve")]
+    [TestCase("1Order","_x0031_Order")]
+    [TestCase("Order:Line","Order_x003A_Line")]
+    [TestCase("List`1","List_x0060_1")]
+    [TestCase("_x0041_","_x005F_x0041_")]
+    [TestCase("_X00010000_","_x005F_X00010000_")]
+    [TestCase("_x0041__x0042_","_x005F_x0041__x005F_x0042_")]
+    [TestCase("_x0041_x0042_","_x005F_x0041_x005F_x0042_")]
+    [TestCase("\u0132Order","_x0132_Order")]
+    [TestCase("\u0387Order","_x0387_Order")]
+    [TestCase("A\u0387","A\u0387")]
+    [TestCase("\U00010000Order","_x00010000_Order")]
     public void Default_local_name_encoding_matches_literal_forms(string name, string expected)
     {
-        Assert.Equal(expected, Encode(name));
-        Assert.Equal(expected, XmlConvert.EncodeLocalName(name));
+        Encode(name).ShouldBe(expected);
+        XmlConvert.EncodeLocalName(name).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void Unchanged_encoding_retains_the_input_reference()
     {
         string ordinary = new string("Order_2".ToCharArray());
-        Assert.Same(ordinary, Encode(ordinary));
-        Assert.Same(string.Empty, Encode(string.Empty));
-        Assert.Null(Encode(null!));
+        Encode(ordinary).ShouldBeSameAs(ordinary);
+        Encode(string.Empty).ShouldBeSameAs(string.Empty);
+        Encode(null!).ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData(typeof(ĲIndependentRoot), "_x0132_IndependentRoot")]
-    [InlineData(typeof(IndependentNameBox<int>), "IndependentNameBox_x0060_1")]
-    [InlineData(typeof(_x0041_), "_x005F_x0041_")]
+    [TestCase(typeof(ĲIndependentRoot),"_x0132_IndependentRoot")]
+    [TestCase(typeof(IndependentNameBox<int>),"IndependentNameBox_x0060_1")]
+    [TestCase(typeof(_x0041_),"_x005F_x0041_")]
     public void Reflection_automatic_roots_use_encoded_CLR_names(Type type, string expected)
     {
         var resolver = ReflectionXmlTypeInfoResolver.Instance;
-        Assert.Equal(expected, resolver.GetTypeInfo(type)!.RootName.Name);
+        resolver.GetTypeInfo(type)!.RootName.Name.ShouldBe(expected);
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         AssertRoot(Serializer.Serialize(Activator.CreateInstance(type), type, options), expected);
     }
 
-    [Fact]
+    [Test]
     public void Default_converter_and_collection_roots_use_literal_local_names()
     {
         var options = new XmlSerializerOptions();
@@ -146,35 +135,35 @@ public sealed class IndependentNameGrammarTests
         using (var reader = XmlReader.Create(new StringReader(converted)))
         {
             reader.MoveToContent();
-            Assert.Equal("_x0132_IndependentValue", reader.LocalName);
-            Assert.Equal("", reader.NamespaceURI);
-            Assert.Equal("value", reader.ReadElementContentAsString());
+            reader.LocalName.ShouldBe("_x0132_IndependentValue");
+            reader.NamespaceURI.ShouldBe("");
+            reader.ReadElementContentAsString().ShouldBe("value");
         }
         AssertRoot(Serializer.Serialize(new List<int> { 1 }), "List");
         AssertRoot(Serializer.Serialize(new[] { 1 }), "Array");
     }
 
-    [Fact]
+    [Test]
     public void Actual_loaded_generator_assembly_has_no_System_Xml_assembly_references()
     {
         var assembly = typeof(XmlSerializerGenerator).Assembly;
-        Assert.Equal("CoreXml.SourceGeneration", assembly.GetName().Name);
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference => string.Equals(reference.Name, "System.Xml", StringComparison.Ordinal) || reference.Name!.StartsWith("System.Xml.", StringComparison.Ordinal));
+        assembly.GetName().Name.ShouldBe("CoreXml.SourceGeneration");
+        assembly.GetReferencedAssemblies().Any(reference => string.Equals(reference.Name, "System.Xml", StringComparison.Ordinal) || reference.Name!.StartsWith("System.Xml.", StringComparison.Ordinal)).ShouldBeFalse();
     }
 
     private static void AssertRoot(string xml, string expected)
     {
         using var reader = XmlReader.Create(new StringReader(xml));
-        Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
-        Assert.Equal(expected, reader.LocalName);
-        Assert.Equal("", reader.NamespaceURI);
+        reader.MoveToContent().ShouldBe(XmlNodeType.Element);
+        reader.LocalName.ShouldBe(expected);
+        reader.NamespaceURI.ShouldBe("");
     }
 
     private sealed class IndependentNameConverter : XmlConverter<ĲIndependentValue>
     {
         public override ĲIndependentValue Read(CoreXmlReader reader, XmlSerializerOptions options)
         {
-            Assert.Equal("value", reader.ReadElementContentAsString());
+            reader.ReadElementContentAsString().ShouldBe("value");
             return new();
         }
         public override void Write(global::CoreXml.CoreXmlWriter writer, ĲIndependentValue value, XmlSerializerOptions options) => writer.WriteString("value");

@@ -2,13 +2,15 @@ using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.SourceGeneration;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class SourceWriterTests
 {
-    [Fact]
+    [Test]
     public void DeclarativeScopes_EmitValidBalancedCSharpAndCompileCleanly()
     {
         var w = new SourceWriter();
@@ -64,7 +66,7 @@ public sealed class SourceWriterTests
             }
         }
 
-        Assert.Equal(0, w.Indentation);
+        w.Indentation.ShouldBe(0);
         string code = w.ToString();
 
         var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
@@ -76,10 +78,10 @@ public sealed class SourceWriterTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-        Assert.Empty(errors);
+        errors.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void NamespaceNullAndConditionalBlockFalse_AreNoOps()
     {
         var w = new SourceWriter();
@@ -93,7 +95,7 @@ public sealed class SourceWriterTests
             }
         }
 
-        Assert.Equal(0, w.Indentation);
+        w.Indentation.ShouldBe(0);
         string normalized = w.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);
         const string expected = """
             public sealed class GlobalType
@@ -104,10 +106,10 @@ public sealed class SourceWriterTests
                 };
             }
             """;
-        Assert.Equal(expected.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n", normalized);
+        normalized.ShouldBe(expected.Replace("\r\n", "\n", StringComparison.Ordinal) + "\n");
     }
 
-    [Fact]
+    [Test]
     public void WhileForCatchAndIndentScope_BalanceIndentationExactly()
     {
         var w = new SourceWriter();
@@ -129,15 +131,15 @@ public sealed class SourceWriterTests
             }
         }
 
-        Assert.Equal(0, w.Indentation);
+        w.Indentation.ShouldBe(0);
         string text = w.ToString();
-        Assert.Contains("while (flag)", text, StringComparison.Ordinal);
-        Assert.Contains("for (int i = 0; i < 3; i++)", text, StringComparison.Ordinal);
-        Assert.Contains("catch (global::System.Exception)", text, StringComparison.Ordinal);
-        Assert.Contains("                // handled", text, StringComparison.Ordinal);
+        text.ShouldContain("while (flag)",Shouldly.Case.Sensitive);
+        text.ShouldContain("for (int i = 0; i < 3; i++)",Shouldly.Case.Sensitive);
+        text.ShouldContain("catch (global::System.Exception)",Shouldly.Case.Sensitive);
+        text.ShouldContain("                // handled",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void WriteThrowIfNull_EmitsBclThrowHelperCall()
     {
         var w = new SourceWriter();
@@ -146,27 +148,27 @@ public sealed class SourceWriterTests
             w.WriteThrowIfNull("value");
         }
 
-        Assert.Equal(0, w.Indentation);
-        Assert.Contains("    global::System.ArgumentNullException.ThrowIfNull(value);", w.ToString(), StringComparison.Ordinal);
+        w.Indentation.ShouldBe(0);
+        w.ToString().ShouldContain("    global::System.ArgumentNullException.ThrowIfNull(value);",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void XmlThrowHelper_ThrowsExactContractExceptions()
     {
-        var reqAttr = Assert.Throws<XmlProcessingException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull("id"));
-        Assert.Equal("Required attribute 'id' is null.", reqAttr.Message);
+        var reqAttr = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull("id"));
+        reqAttr.Message.ShouldBe("Required attribute 'id' is null.");
 
-        var reqMember = Assert.Throws<XmlProcessingException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull("Items"));
-        Assert.Equal("Required member 'Items' is null.", reqMember.Message);
+        var reqMember = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull("Items"));
+        reqMember.Message.ShouldBe("Required member 'Items' is null.");
 
-        var nullText = Assert.Throws<XmlProcessingException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember("Body"));
-        Assert.Equal("Null text 'Body' has no unambiguous XML representation; use an element member.", nullText.Message);
+        var nullText = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember("Body"));
+        nullText.Message.ShouldBe("Null text 'Body' has no unambiguous XML representation; use an element member.");
 
-        var poly = Assert.Throws<NotSupportedException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported());
-        Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).", poly.Message);
+        var poly = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported());
+        poly.Message.ShouldBe("Polymorphism requires an explicit converter (not implicit type truncation).");
     }
 
-    [Fact]
+    [Test]
     public void LineHandler_LazyIndentation_SkipsTrailingSpacesForEmptyInterpolations()
     {
         var w = new SourceWriter();
@@ -185,12 +187,12 @@ public sealed class SourceWriterTests
             w.WriteLine($"{42}");
         }
 
-        Assert.Equal(0, w.Indentation);
+        w.Indentation.ShouldBe(0);
         const string expected = "if (true)\n{\n\n\n\n\n\n    x\n    abc\n    42\n}\n";
-        Assert.Equal(expected, w.ToString());
+        w.ToString().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void WriteIndented_InterpolatedHandler_AlwaysEmitsIndentationForEmptyAndNonEmpty()
     {
         var w = new SourceWriter();
@@ -206,7 +208,7 @@ public sealed class SourceWriterTests
             w.WriteIndented($"{"a"}{1}").AppendLine(";");
         }
 
-        Assert.Equal(0, w.Indentation);
+        w.Indentation.ShouldBe(0);
         const string expected =
             "if (true)\n{\n" +
             "    // plain\n" +
@@ -216,10 +218,10 @@ public sealed class SourceWriterTests
             "    // emptySpanFmt\n" +
             "    a1;\n" +
             "}\n";
-        Assert.Equal(expected, w.ToString());
+        w.ToString().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void InterpolatedHandlers_HandleLongSpanFormattableAndInvariantCulture()
     {
         string longExpected = new('z', 70);
@@ -237,7 +239,7 @@ public sealed class SourceWriterTests
                 w.WriteIndented("").Append(123456).AppendLine($"|{longValue}");
             }
 
-            Assert.Equal(0, w.Indentation);
+            w.Indentation.ShouldBe(0);
             string expected =
                 "if (true)\n{\n" +
                 $"    {longExpected}\n" +
@@ -245,7 +247,7 @@ public sealed class SourceWriterTests
                 "    1.5\n" +
                 $"    123456|{longExpected}\n" +
                 "}\n";
-            Assert.Equal(expected, w.ToString());
+            w.ToString().ShouldBe(expected);
         }
         finally
         {
@@ -253,7 +255,7 @@ public sealed class SourceWriterTests
         }
     }
 
-    [Fact]
+    [Test]
     public void UsingDoWhileAndWriteIf_EmitExpectedSyntax()
     {
         var w = new SourceWriter();
@@ -265,7 +267,7 @@ public sealed class SourceWriterTests
             }
         }
 
-        Assert.Equal(0, w.Indentation);
+        w.Indentation.ShouldBe(0);
         const string expected =
             "using (var s = GetStream())\n" +
             "{\n" +
@@ -274,7 +276,7 @@ public sealed class SourceWriterTests
             "        if (done) break;\n" +
             "    } while (s.CanRead);\n" +
             "}\n";
-        Assert.Equal(expected, w.ToString());
+        w.ToString().ShouldBe(expected);
     }
 
     private readonly struct EmptySpanFormattable : ISpanFormattable

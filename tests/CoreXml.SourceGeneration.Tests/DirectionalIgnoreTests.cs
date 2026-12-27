@@ -4,8 +4,10 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -19,28 +21,28 @@ public sealed class DirectionalIgnoreTests
             kind, "", required, 0, predicate, nullable, nullable, condition);
     private static XmlTypeInfo<DirectionalBox> Info(XmlPropertyInfo member) => new("r", () => new(), [member]);
 
-    [Fact]
+    [Test]
     public void Local_directional_definitions_and_typed_factories_validate_without_invoking_user_code()
     {
         int probes = 0;
         foreach (var condition in new[] { XmlIgnoreCondition.WhenWriting, XmlIgnoreCondition.WhenReading })
         {
             var member = Member(typeof(string), condition, get: _ => { probes++; throw new Exception(); });
-            Assert.Equal(condition, member.IgnoreCondition);
+            member.IgnoreCondition.ShouldBe(condition);
             var typed = XmlPropertyInfo.Create<int>("v", _ => { probes++; throw new Exception(); }, null,
                 XmlMemberKind.Element, "", false, 0, (_, _) => { probes++; throw new Exception(); }, condition);
-            Assert.Equal(condition, typed.IgnoreCondition);
-            Assert.Throws<NotSupportedException>(() => Member(typeof(string), condition, XmlMemberKind.Text));
-            Assert.Throws<NotSupportedException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null,
+            typed.IgnoreCondition.ShouldBe(condition);
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Member(typeof(string), condition, XmlMemberKind.Text));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null,
                 XmlMemberKind.Text, "", false, 0, null, condition));
         }
-        Assert.Throws<InvalidOperationException>(() => Member(typeof(int), XmlIgnoreCondition.WhenReading, required: true, nullable: false));
-        Assert.Throws<InvalidOperationException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null,
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Member(typeof(int), XmlIgnoreCondition.WhenReading, required: true, nullable: false));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null,
             XmlMemberKind.Element, "", true, 0, null, XmlIgnoreCondition.WhenReading));
-        Assert.Equal(0, probes);
+        probes.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void WhenWriting_gets_then_predicates_once_and_skips_all_downstream_effects_but_not_owned_faults()
     {
         foreach (var kind in new[] { XmlMemberKind.Element, XmlMemberKind.Attribute })
@@ -50,73 +52,71 @@ public sealed class DirectionalIgnoreTests
             var options = new XmlSerializerOptions { RespectNullableAnnotations = true, DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
             var converter = new ObservedConverter(typeof(string)); options.Converters.Add(converter);
             var member = Member(typeof(string), XmlIgnoreCondition.WhenWriting, kind, nullable: false,
-                get: _ => { gets++; return null; }, predicate: (_, v) => { predicates++; Assert.Null(v); return include; });
-            Assert.Equal("<r />", S.Serialize(new DirectionalBox(), options, Info(member)));
-            Assert.Equal(1, gets); Assert.Equal(1, predicates);
-            Assert.Equal(0, converter.Writes); Assert.Equal(0, converter.Comparisons); Assert.Equal(0, converter.Reads);
-            Assert.Equal(1, converter.TypeProbes); // Only the root dispatch probe, no ignored-member probe.
+                get: _ => { gets++; return null; }, predicate: (_, v) => { predicates++; v.ShouldBeNull(); return include; });
+            S.Serialize(new DirectionalBox(), options, Info(member)).ShouldBe("<r />");
+            gets.ShouldBe(1); predicates.ShouldBe(1);
+            converter.Writes.ShouldBe(0); converter.Comparisons.ShouldBe(0); converter.Reads.ShouldBe(0);
+            converter.TypeProbes.ShouldBe(1); // Only the root dispatch probe, no ignored-member probe.
         }
         var childResolver = new CountingResolver();
-        Assert.Equal("<r />", S.Serialize(new DirectionalBox(), new XmlSerializerOptions { TypeInfoResolver = childResolver },
-            Info(Member(typeof(DirectionalChild), XmlIgnoreCondition.WhenWriting, get: _ => new DirectionalChild()))));
-        Assert.Equal(0, childResolver.Calls);
+        S.Serialize(new DirectionalBox(), new XmlSerializerOptions { TypeInfoResolver = childResolver },
+            Info(Member(typeof(DirectionalChild), XmlIgnoreCondition.WhenWriting, get: _ => new DirectionalChild()))).ShouldBe("<r />");
+        childResolver.Calls.ShouldBe(0);
         var oddConverter = new ObservedConverter(typeof(DirectionalOdd)); var oddOptions = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
         oddOptions.Converters.Add(oddConverter);
-        Assert.Equal("<r />", S.Serialize(new DirectionalBox { Value = default(DirectionalOdd) }, oddOptions,
-            Info(Member(typeof(DirectionalOdd), XmlIgnoreCondition.WhenWriting, nullable: false))));
-        Assert.Equal(0, oddConverter.Comparisons); Assert.Equal(0, oddConverter.Writes); Assert.Equal(1, oddConverter.TypeProbes);
+        S.Serialize(new DirectionalBox { Value = default(DirectionalOdd) }, oddOptions,
+            Info(Member(typeof(DirectionalOdd), XmlIgnoreCondition.WhenWriting, nullable: false))).ShouldBe("<r />");
+        oddConverter.Comparisons.ShouldBe(0); oddConverter.Writes.ShouldBe(0); oddConverter.TypeProbes.ShouldBe(1);
         DirectionalOdd.Equalities = 0;
         var typed = XmlPropertyInfo.Create<DirectionalOdd>("v", _ => default, null, XmlMemberKind.Element, "", false, 0, null, XmlIgnoreCondition.WhenWriting);
-        Assert.Equal("<r />", S.Serialize(new DirectionalBox(), new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }, Info(typed)));
-        Assert.Equal(0, DirectionalOdd.Equalities);
+        S.Serialize(new DirectionalBox(), new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }, Info(typed)).ShouldBe("<r />");
+        DirectionalOdd.Equalities.ShouldBe(0);
         var fault = new ApplicationException("owned directional phase"); int predicatesAfterGet = 0;
-        Assert.Same(fault, Assert.Throws<ApplicationException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
             Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, get: _ => throw fault,
-                predicate: (_, _) => { predicatesAfterGet++; return false; })))));
-        Assert.Equal(0, predicatesAfterGet);
-        Assert.Same(fault, Assert.Throws<ApplicationException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
-            Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, predicate: (_, _) => throw fault)))));
+                predicate: (_, _) => { predicatesAfterGet++; return false; })))).ShouldBeSameAs(fault);
+        predicatesAfterGet.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
+            Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, predicate: (_, _) => throw fault)))).ShouldBeSameAs(fault);
         var trace = new List<string>();
         var lifecycle = new XmlTypeInfo<DirectionalBox>("r", () => new(), [Member(typeof(string), XmlIgnoreCondition.WhenWriting,
-            get: _ => { trace.Add("get"); return "captured"; }, predicate: (_, v) => { Assert.Equal("captured", v); trace.Add("predicate"); return true; })], "",
+            get: _ => { trace.Add("get"); return "captured"; }, predicate: (_, v) => { v.ShouldBe("captured"); trace.Add("predicate"); return true; })], "",
             _ => trace.Add("before"), _ => trace.Add("after"), null, null);
-        Assert.Equal("<r />", S.Serialize(new DirectionalBox(), new XmlSerializerOptions(), lifecycle));
-        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal);
+        S.Serialize(new DirectionalBox(), new XmlSerializerOptions(), lifecycle).ShouldBe("<r />");
+        NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "before", "get", "predicate", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var reading = new ObservedConverter(typeof(string)); var readOptions = new XmlSerializerOptions(); readOptions.Converters.Add(reading);
-        Assert.Equal("ignored converter read", Assert.Throws<Exception>(() => S.Deserialize("<r><v>x</v></r>", readOptions,
-            Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting)))).Message);
-        Assert.Equal(1, reading.Reads);
+        ShouldlyTestExtensions.ShouldThrowExact<Exception>(() => S.Deserialize("<r><v>x</v></r>", readOptions,
+            Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting)))).Message.ShouldBe("ignored converter read");
+        reading.Reads.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Required_output_bypasses_WhenWriting_omission_not_predicate_NRT_or_XML_representation()
     {
         foreach (var kind in new[] { XmlMemberKind.Element, XmlMemberKind.Attribute })
         {
             var member = Member(typeof(int), XmlIgnoreCondition.WhenWriting, kind, required: true, nullable: false, get: _ => 0);
-            Assert.Equal(kind == XmlMemberKind.Element ? "<r><v>0</v></r>" : "<r v=\"0\" />",
-                S.Serialize(new DirectionalBox(), new XmlSerializerOptions(), Info(member)));
+            S.Serialize(new DirectionalBox(), new XmlSerializerOptions(), Info(member)).ShouldBe(kind == XmlMemberKind.Element ? "<r><v>0</v></r>" : "<r v=\"0\" />");
             var blocked = Member(typeof(string), XmlIgnoreCondition.WhenWriting, kind, required: true, nullable: false, predicate: (_, _) => false);
-            Assert.Equal("Required member 'v' cannot be suppressed by ShouldSerialize.",
-                Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true }, Info(blocked))).Message);
-            Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true },
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true }, Info(blocked))).Message.ShouldBe("Required member 'v' cannot be suppressed by ShouldSerialize.");
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true },
                 Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, kind, required: true, nullable: false))));
         }
-        Assert.Equal(Nil, S.Serialize(new DirectionalBox(), new XmlSerializerOptions { IgnoreNullValues = true },
-            Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, required: true))));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
+        S.Serialize(new DirectionalBox(), new XmlSerializerOptions { IgnoreNullValues = true },
+            Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, required: true))).ShouldBe(Nil);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
             Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, XmlMemberKind.Attribute, required: true))));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r/>", new XmlSerializerOptions(),
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<r/>", new XmlSerializerOptions(),
             Info(Member(typeof(int), XmlIgnoreCondition.WhenWriting, required: true, nullable: false))));
-        Assert.Equal(9, S.Deserialize("<r><v>9</v></r>", new XmlSerializerOptions(),
-            Info(Member(typeof(int), XmlIgnoreCondition.WhenWriting, nullable: false)))!.Value);
-        Assert.Throws<FormatException>(() => S.Deserialize("<r><v>not-an-int</v></r>", new XmlSerializerOptions(),
+        S.Deserialize("<r><v>9</v></r>", new XmlSerializerOptions(),
+            Info(Member(typeof(int), XmlIgnoreCondition.WhenWriting, nullable: false)))!.Value.ShouldBe(9);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize("<r><v>not-an-int</v></r>", new XmlSerializerOptions(),
             Info(Member(typeof(int), XmlIgnoreCondition.WhenWriting, nullable: false))));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(Nil, new XmlSerializerOptions { RespectNullableAnnotations = true },
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(Nil, new XmlSerializerOptions { RespectNullableAnnotations = true },
             Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, nullable: false))));
     }
 
-    [Fact]
+    [Test]
     public void WhenReading_writes_like_explicit_Never_under_actual_global_and_legacy_options()
     {
         foreach (var global in new[] { XmlIgnoreCondition.Never, XmlIgnoreCondition.WhenWritingDefault, XmlIgnoreCondition.WhenWritingNull })
@@ -124,18 +124,18 @@ public sealed class DirectionalIgnoreTests
         {
             if (legacy && global != XmlIgnoreCondition.Never) continue;
             var options = new XmlSerializerOptions { DefaultIgnoreCondition = global, IgnoreNullValues = legacy };
-            Assert.Equal(Nil, S.Serialize(new DirectionalBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading))));
-            Assert.Equal("<r><v>0</v></r>", S.Serialize(new DirectionalBox { Value = 0 }, options,
-                Info(Member(typeof(int), XmlIgnoreCondition.WhenReading, nullable: false))));
-            Assert.Equal("<r />", S.Serialize(new DirectionalBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, XmlMemberKind.Attribute))));
-            Assert.Equal("<r />", S.Serialize(new DirectionalBox { Value = "x" }, options,
-                Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, predicate: (_, _) => false))));
+            S.Serialize(new DirectionalBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading))).ShouldBe(Nil);
+            S.Serialize(new DirectionalBox { Value = 0 }, options,
+                Info(Member(typeof(int), XmlIgnoreCondition.WhenReading, nullable: false))).ShouldBe("<r><v>0</v></r>");
+            S.Serialize(new DirectionalBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, XmlMemberKind.Attribute))).ShouldBe("<r />");
+            S.Serialize(new DirectionalBox { Value = "x" }, options,
+                Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, predicate: (_, _) => false))).ShouldBe("<r />");
             var nrt = new XmlSerializerOptions(options) { RespectNullableAnnotations = true };
-            Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), nrt, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, nullable: false))));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), nrt, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, nullable: false))));
         }
     }
 
-    [Fact]
+    [Test]
     public void WhenReading_consumes_known_elements_and_attributes_before_conversion_creation_set_and_NRT()
     {
         foreach (var kind in new[] { XmlMemberKind.Element, XmlMemberKind.Attribute })
@@ -150,28 +150,28 @@ public sealed class DirectionalIgnoreTests
                 ? "<r><v unknown='allowed'><nested>not-an-int</nested></v><k>8</k></r>"
                 : "<r v='not-an-int'><k>8</k></r>";
             var read = S.Deserialize(input, new XmlSerializerOptions { RespectNullableAnnotations = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info)!;
-            Assert.Equal(37, read.Value); Assert.Equal(8, read.Keep); Assert.Equal(0, gets); Assert.Equal(0, sets);
-            Assert.Equal(new[] { "create", "before", "set", "after" }, trace, StringComparer.Ordinal);
+            read.Value.ShouldBe(37); read.Keep.ShouldBe(8); gets.ShouldBe(0); sets.ShouldBe(0);
+            NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "create", "before", "set", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         }
         int childSets = 0;
         var converter = new ObservedConverter(typeof(DirectionalChild)); var resolver = new CountingResolver();
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver, RespectNullableAnnotations = true }; options.Converters.Add(converter);
         var child = Info(Member(typeof(DirectionalChild), XmlIgnoreCondition.WhenReading, nullable: false, set: (_, _) => childSets++));
-        Assert.Null(S.Deserialize("<r><v xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='not-a-boolean'><bad/></v></r>", options, child)!.Value);
-        Assert.Equal(0, converter.Reads); Assert.Equal(0, converter.Writes); Assert.Equal(0, resolver.Calls); Assert.Equal(0, childSets);
+        S.Deserialize("<r><v xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='not-a-boolean'><bad/></v></r>", options, child)!.Value.ShouldBeNull();
+        converter.Reads.ShouldBe(0); converter.Writes.ShouldBe(0); resolver.Calls.ShouldBe(0); childSets.ShouldBe(0);
         // With no converter either, suppression must still precede child resolution/creation/callbacks.
-        Assert.Null(S.Deserialize("<r><v><bad/></v></r>", new XmlSerializerOptions { TypeInfoResolver = resolver }, child)!.Value);
-        Assert.Equal(0, resolver.Calls); Assert.Equal(1, converter.TypeProbes);
+        S.Deserialize("<r><v><bad/></v></r>", new XmlSerializerOptions { TypeInfoResolver = resolver }, child)!.Value.ShouldBeNull();
+        resolver.Calls.ShouldBe(0); converter.TypeProbes.ShouldBe(1);
         var getterOnly = new XmlPropertyInfo("v", typeof(string), _ => "seed", null, XmlMemberKind.Element, "", false, 0, null, false, false, XmlIgnoreCondition.WhenReading);
-        Assert.NotNull(S.Deserialize(Nil, new XmlSerializerOptions { RespectNullableAnnotations = true }, Info(getterOnly)));
+        S.Deserialize(Nil, new XmlSerializerOptions { RespectNullableAnnotations = true }, Info(getterOnly)).ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Ignored_members_remain_known_but_duplicate_alias_unknown_and_lexical_security_failures_survive()
     {
         var info = Info(Member(typeof(int), XmlIgnoreCondition.WhenReading, nullable: false));
         var strict = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow, PropertyNameCaseInsensitive = true };
-        Assert.NotNull(S.Deserialize("<r><V><unknown/></V></r><!--tail--><?done ok?>", strict, info));
+        S.Deserialize("<r><V><unknown/></V></r><!--tail--><?done ok?>", strict, info).ShouldNotBeNull();
         string[] invalid = [
             "<r><v/><v/></r>", "<r><v/><V/></r>", "<r><v/><unknown/></r>", "<r unknown='1'><v/></r>",
             "<r><v xmlns='urn:other'/></r>", "<r v='1'/>", "<r><v><broken></v></r>", "<r><v><p:unbound/></v></r>",
@@ -179,30 +179,30 @@ public sealed class DirectionalIgnoreTests
             "<!DOCTYPE r [<!ENTITY x 'x'>]><r><v>&x;</v></r>",
             "<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///must-not-be-opened'>]><r><v>&x;</v></r>"
         ];
-        foreach (string input in invalid) Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, strict, info));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><v><a><b/></a></v></r>", new XmlSerializerOptions { MaxDepth = 2 }, info));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><v>long ignored payload</v></r>", new XmlSerializerOptions { MaxCharactersInDocument = 12 }, info));
+        foreach (string input in invalid) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(input, strict, info));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<r><v><a><b/></a></v></r>", new XmlSerializerOptions { MaxDepth = 2 }, info));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<r><v>long ignored payload</v></r>", new XmlSerializerOptions { MaxCharactersInDocument = 12 }, info));
         // Entity policy is not relaxed by a high expansion allowance: DTD remains prohibited.
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x 'expanded'>]><r><v>&x;</v></r>",
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x 'expanded'>]><r><v>&x;</v></r>",
             new XmlSerializerOptions { MaxCharactersFromEntities = 100 }, info));
         const string entities = "<!DOCTYPE r [<!ENTITY x 'expanded'>]><r><v>&x;&x;</v></r>";
-        Assert.NotNull(S.Deserialize(entities, new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 100 }, info));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(entities, new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 5 }, info));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///must-not-be-opened'>]><r><v>&x;</v></r>",
+        S.Deserialize(entities, new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 100 }, info).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(entities, new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 5 }, info));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///must-not-be-opened'>]><r><v>&x;</v></r>",
             new XmlSerializerOptions { AllowDtd = true }, info));
         using var good = new MemoryStream(Encoding.UTF8.GetBytes("<r><v><a/></v></r>"));
-        Assert.NotNull(S.Deserialize(good, strict, info)); Assert.True(good.CanRead);
+        S.Deserialize(good, strict, info).ShouldNotBeNull(); good.CanRead.ShouldBeTrue();
         using var bad = new MemoryStream(Encoding.UTF8.GetBytes("<r><v/></r><r/>"));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bad, strict, info)); Assert.True(bad.CanRead);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(bad, strict, info)); bad.CanRead.ShouldBeTrue();
         using var utf8 = new MemoryStream([.. Encoding.UTF8.GetBytes("<r><v>"), 0xff, .. Encoding.UTF8.GetBytes("</v></r>")]);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(utf8, strict, info)); Assert.True(utf8.CanRead);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(utf8, strict, info)); utf8.CanRead.ShouldBeTrue();
         var attribute = Info(Member(typeof(int), XmlIgnoreCondition.WhenReading, XmlMemberKind.Attribute, nullable: false));
-        Assert.NotNull(S.Deserialize("<r v='not-an-int'/>", strict, attribute));
+        S.Deserialize("<r v='not-an-int'/>", strict, attribute).ShouldNotBeNull();
         foreach (string input in new[] { "<r v='1' V='2'/>", "<r v='1' v='2'/>", "<r v='1' unknown='2'/>" })
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, strict, attribute));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(input, strict, attribute));
     }
 
-    [Fact]
+    [Test]
     public void Creator_plans_reject_exact_ignored_slots_but_unassociated_setters_never_enter_the_gathered_assignment_order()
     {
         int calls = 0, sets = 0; var trace = new List<string>();
@@ -211,53 +211,53 @@ public sealed class DirectionalIgnoreTests
             XmlMemberKind.Element, "", false, 0, null, false, false, XmlIgnoreCondition.WhenReading);
         foreach (bool typed in new[] { false, true })
         {
-            Assert.Throws<NotSupportedException>(() => typed
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => _=typed
                 ? new XmlTypeInfo<DirectionalCreator>("r", null, [ignored], "", null, null, null, null, null,
                     _ => { calls++; return new(0); }, [ignored], [0])
                 : new XmlTypeInfo(typeof(DirectionalCreator), "r", null, [ignored], "", null, null, null, null, null,
                     _ => { calls++; return new DirectionalCreator(0); }, [ignored], [0]));
         }
-        Assert.Equal(0, calls);
+        calls.ShouldBe(0);
         var keep = new XmlPropertyInfo("keep", typeof(int), o => ((DirectionalCreator)o).Keep, (o, v) => { trace.Add("set"); ((DirectionalCreator)o).Keep = (int)v!; });
         var info = new XmlTypeInfo<DirectionalCreator>("r", null, [argument, ignored, keep], "", null, null,
             _ => trace.Add("before"), _ => trace.Add("after"), null,
-            a => { calls++; trace.Add("creator"); Assert.Equal(new object?[] { 9 }, a); return new((int)a[0]!); }, [argument], [7], [argument]);
+            a => { calls++; trace.Add("creator"); a.ShouldBe(new object?[] { 9 }); return new((int)a[0]!); }, [argument], [7], [argument]);
         var options = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
         var result = S.Deserialize("<r><skip>not-an-int</skip><keep>8</keep><id>9</id></r>", options, info)!;
-        Assert.Equal(9, result.Id); Assert.Equal(37, result.Skip); Assert.Equal(8, result.Keep); Assert.Equal(0, sets); Assert.Equal(1, calls);
-        Assert.Equal(new[] { "creator", "before", "set", "after" }, trace, StringComparer.Ordinal);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><skip/></r>", options, info)); Assert.Equal(1, calls);
+        result.Id.ShouldBe(9); result.Skip.ShouldBe(37); result.Keep.ShouldBe(8); sets.ShouldBe(0); calls.ShouldBe(1);
+        NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "creator", "before", "set", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<r><skip/></r>", options, info)); calls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Reflection_rejects_required_Text_real_optional_and_init_associations_without_creating_models()
     {
         foreach (Type type in new[] { typeof(DirectionalRequired), typeof(DirectionalTextWrite), typeof(DirectionalTextRead),
             typeof(DirectionalArgumentRead), typeof(DirectionalOptionalRead), typeof(DirectionalInitRead), typeof(DirectionalRequiredSetRead) })
         {
-            var failure = global::Xunit.Record.Exception(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type));
-            Assert.NotNull(failure);
-            Assert.True(failure is NotSupportedException or InvalidOperationException, failure.ToString());
+            var failure = TestRecord.Exception(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type));
+            failure.ShouldNotBeNull();
+            (failure is NotSupportedException or InvalidOperationException).ShouldBeTrue(failure.ToString());
         }
         foreach (var info in new[] { ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DirectionalArgumentWrite))!,
             new DirectionalDefault().GetTypeInfo(typeof(DirectionalArgumentWrite))!, new DirectionalMetadata().GetTypeInfo(typeof(DirectionalArgumentWrite))! })
         {
-            Assert.Single(info.ConstructorParameters); Assert.Single(info.RequiredConstructorParameters);
+            info.ConstructorParameters.ShouldHaveSingleItem(); info.RequiredConstructorParameters.ShouldHaveSingleItem();
             var options = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<DirectionalArgumentWrite/>", options, info));
-            var value = Assert.IsType<DirectionalArgumentWrite>(S.Deserialize("<DirectionalArgumentWrite><Id>9</Id></DirectionalArgumentWrite>", options, info));
-            Assert.Equal(9, value.Id); Assert.Equal("<DirectionalArgumentWrite />", S.Serialize(value, options, info));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<DirectionalArgumentWrite/>", options, info));
+            var value = S.Deserialize("<DirectionalArgumentWrite><Id>9</Id></DirectionalArgumentWrite>", options, info).ShouldBeOfType<DirectionalArgumentWrite>();
+            value.Id.ShouldBe(9); S.Serialize(value, options, info).ShouldBe("<DirectionalArgumentWrite />");
         }
         foreach (var info in new[] { ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DirectionalSetsOrdinary))!,
             new DirectionalDefault().GetTypeInfo(typeof(DirectionalSetsOrdinary))!, new DirectionalMetadata().GetTypeInfo(typeof(DirectionalSetsOrdinary))! })
         {
-            Assert.Equal("Id", Assert.Single(info.ConstructorParameters).Name);
-            var value = Assert.IsType<DirectionalSetsOrdinary>(S.Deserialize("<DirectionalSetsOrdinary><Value>ignored</Value></DirectionalSetsOrdinary>", new XmlSerializerOptions(), info));
-            Assert.Equal(7, value.Id); Assert.Equal("seed", value.Value); Assert.Equal(0, value.Sets);
+            info.ConstructorParameters.ShouldHaveSingleItem().Name.ShouldBe("Id");
+            var value = S.Deserialize("<DirectionalSetsOrdinary><Value>ignored</Value></DirectionalSetsOrdinary>", new XmlSerializerOptions(), info).ShouldBeOfType<DirectionalSetsOrdinary>();
+            value.Id.ShouldBe(7); value.Value.ShouldBe("seed"); value.Sets.ShouldBe(0);
         }
     }
 
-    [Fact]
+    [Test]
     public void Reflection_generated_and_manual_replacement_definitions_share_every_public_route_and_actual_options()
     {
         const string output = "<r><Skip>seed</Skip><Keep>8</Keep></r>";
@@ -275,7 +275,7 @@ public sealed class DirectionalIgnoreTests
                 definition = typed; context = new DefinitionContext(options, definition);
             }
             SafeIndentedWritingTests.AssertRoutes(new DirectionalPacket(), options, definition, context, output);
-            AssertReadRoutes(input, options, definition, context, (DirectionalPacket p) => { Assert.Equal(9, p.Drop); Assert.Equal("seed", p.Skip); Assert.Equal(11, p.Keep); });
+            AssertReadRoutes(input, options, definition, context, (DirectionalPacket p) => { p.Drop.ShouldBe(9); p.Skip.ShouldBe("seed"); p.Keep.ShouldBe(11); });
         }
         var original = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(DirectionalPacket))!;
         var replacement = new XmlTypeInfo<DirectionalPacket>("r", () => new(), [
@@ -283,19 +283,19 @@ public sealed class DirectionalIgnoreTests
             new XmlPropertyInfo("Skip", typeof(string), o => ((DirectionalPacket)o).Skip, (o,v) => ((DirectionalPacket)o).Skip = (string?)v,
                 XmlMemberKind.Element, "", false, 0, null, true, true, XmlIgnoreCondition.WhenWriting)]);
         var actual = new XmlSerializerOptions { TypeInfoResolver = new Definitions(original), DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
-        Assert.Same(original, actual.GetTypeInfo(typeof(DirectionalPacket)));
-        Assert.Equal("<r><Drop>7</Drop></r>", S.Serialize(new DirectionalPacket(), actual, replacement));
-        Assert.Equal("<r><Drop>7</Drop></r>", S.Serialize(new DirectionalPacket(), actual, (XmlTypeInfo)replacement));
-        Assert.Equal("changed", S.Deserialize("<r><Skip>changed</Skip></r>", actual, replacement)!.Skip);
-        Assert.Same(original, actual.GetTypeInfo(typeof(DirectionalPacket)));
+        actual.GetTypeInfo(typeof(DirectionalPacket)).ShouldBeSameAs(original);
+        S.Serialize(new DirectionalPacket(), actual, replacement).ShouldBe("<r><Drop>7</Drop></r>");
+        S.Serialize(new DirectionalPacket(), actual, (XmlTypeInfo)replacement).ShouldBe("<r><Drop>7</Drop></r>");
+        S.Deserialize("<r><Skip>changed</Skip></r>", actual, replacement)!.Skip.ShouldBe("changed");
+        actual.GetTypeInfo(typeof(DirectionalPacket)).ShouldBeSameAs(original);
         int modifications = 0;
         var modified = new XmlSerializerOptions { TypeInfoResolver = new Definitions(original).WithAddedModifier(_ => { modifications++; return replacement; }) };
-        Assert.Equal("<r><Drop>7</Drop></r>", S.Serialize(new DirectionalPacket(), modified));
-        Assert.Equal("changed", S.Deserialize<DirectionalPacket>("<r><Skip>changed</Skip></r>", modified)!.Skip);
-        Assert.Equal(1, modifications);
+        S.Serialize(new DirectionalPacket(), modified).ShouldBe("<r><Drop>7</Drop></r>");
+        S.Deserialize<DirectionalPacket>("<r><Skip>changed</Skip></r>", modified)!.Skip.ShouldBe("changed");
+        modifications.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Directional_members_preserve_layout_opaque_converter_Text_nil_and_collection_value_boundaries()
     {
         foreach (bool indented in new[] { false, true })
@@ -307,21 +307,19 @@ public sealed class DirectionalIgnoreTests
                 Member(typeof(int), XmlIgnoreCondition.WhenWriting, nullable: false, get: _ => 7),
                 new XmlPropertyInfo("opaque", typeof(DirectionalChild), _ => new DirectionalChild(), null, XmlMemberKind.Element, "", false, 0, null, true, true, XmlIgnoreCondition.WhenReading),
                 new XmlPropertyInfo("nil", typeof(string), _ => null, null, XmlMemberKind.Element, "", false, 0, null, true, true, XmlIgnoreCondition.WhenReading)]);
-            Assert.Equal("<r xml:space=\"preserve\"><opaque><e />tail</opaque><nil xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></r>",
-                S.Serialize(new DirectionalBox(), options, definition));
-            Assert.Equal(1, writes);
+            S.Serialize(new DirectionalBox(), options, definition).ShouldBe("<r xml:space=\"preserve\"><opaque><e />tail</opaque><nil xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></r>");
+            writes.ShouldBe(1);
             var text = new XmlTypeInfo<DirectionalBox>("r", () => new(), [new XmlPropertyInfo("text", typeof(string), _ => "head < tail", null, XmlMemberKind.Text)]);
-            Assert.Equal("<r>head &lt; tail</r>", S.Serialize(new DirectionalBox(), options, text));
+            S.Serialize(new DirectionalBox(), options, text).ShouldBe("<r>head &lt; tail</r>");
             var collection = Info(Member(typeof(List<int>), XmlIgnoreCondition.WhenReading, get: _ => new List<int> { 0, 1 }));
             string n = Environment.NewLine;
-            Assert.Equal(indented ? "<r>" + n + "  <v>" + n + "    <Item>0</Item>" + n + "    <Item>1</Item>" + n + "  </v>" + n + "</r>" : "<r><v><Item>0</Item><Item>1</Item></v></r>",
-                S.Serialize(new DirectionalBox(), options, collection));
+            S.Serialize(new DirectionalBox(), options, collection).ShouldBe(indented ? "<r>" + n + "  <v>" + n + "    <Item>0</Item>" + n + "    <Item>1</Item>" + n + "  </v>" + n + "</r>" : "<r><v><Item>0</Item><Item>1</Item></v></r>");
             // Root converter dispatch is opaque even if the unused property is WhenWriting.
             var opaqueRoot = new XmlTypeInfo<DirectionalChild>("DirectionalChild", null, [
                 new XmlPropertyInfo("unused", typeof(int), _ => throw new Exception("opaque root getter"), null,
                     XmlMemberKind.Element, "", false, 0, null, false, false, XmlIgnoreCondition.WhenWriting)]);
-            Assert.Equal("<DirectionalChild><e />tail</DirectionalChild>", S.Serialize(new DirectionalChild(), options, opaqueRoot));
-            Assert.Equal(2, writes);
+            S.Serialize(new DirectionalChild(), options, opaqueRoot).ShouldBe("<DirectionalChild><e />tail</DirectionalChild>");
+            writes.ShouldBe(2);
         }
     }
 
@@ -350,8 +348,8 @@ public sealed class DirectionalIgnoreTests
                 0 => S.Deserialize<T>(source, options), 1 => S.Deserialize(source, typeof(T), options),
                 2 => S.Deserialize(source, options, typed), 3 => S.Deserialize(source, options, definition),
                 4 => S.Deserialize<T>(source, context), _ => S.Deserialize(source, typeof(T), context) };
-            Assert.True(source.CanRead);
-            foreach (object? value in new[] { text, chars, utf8, stream }) check(Assert.IsType<T>(value));
+            source.CanRead.ShouldBeTrue();
+            foreach (object? value in new[] { text, chars, utf8, stream }) check(value.ShouldBeOfType<T>());
         }
     }
 
@@ -365,7 +363,7 @@ public sealed class DirectionalIgnoreTests
     {
         public override DirectionalChild Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(global::CoreXml.CoreXmlWriter writer, DirectionalChild value, XmlSerializerOptions options)
-        { wrote(); Assert.False(writer.Settings!.Indent); writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail"); }
+        { wrote(); writer.Settings!.Indent.ShouldBeFalse(); writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail"); }
     }
     private sealed class ObservedConverter(Type type) : XmlConverter
     {

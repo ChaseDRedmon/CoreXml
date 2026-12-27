@@ -14,8 +14,10 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -179,139 +181,128 @@ public sealed class FastPathMilestoneS1Tests
 {
     private static byte[] Utf8(string s) => Encoding.UTF8.GetBytes(s);
     private static readonly S1FastContext Ctx = new(new XmlSerializerOptions());
-
-    // #409
-    [Theory]
-    [InlineData("S1Simple><Value>1</Value></S1Simple>")]
-    [InlineData("<?xml version=\"2.0\"?><S1Simple><Value>1</Value></S1Simple>")]
-    [InlineData("<?xml?><S1Simple><Value>1</Value></S1Simple>")]
-    [InlineData("<?xml encoding=\"utf-16\"?><S1Simple><Value>1</Value></S1Simple>")]
+    [TestCase("S1Simple><Value>1</Value></S1Simple>")]
+    [TestCase("<?xml version=\"2.0\"?><S1Simple><Value>1</Value></S1Simple>")]
+    [TestCase("<?xml?><S1Simple><Value>1</Value></S1Simple>")]
+    [TestCase("<?xml encoding=\"utf-16\"?><S1Simple><Value>1</Value></S1Simple>")]
     public void InvalidOpenersAndDeclarations_DeclineAndRejectViaReflection(string xml)
     {
-        Assert.False(Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), Ctx));
+        Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), Ctx));
     }
 
-    [Fact]
+    [Test]
     public void ValidXmlDeclaration_DeclinesToReflection_AndSucceeds()
     {
         byte[] xml = Utf8("<?xml version=\"1.0\" encoding=\"utf-8\"?><S1Simple><Value>7</Value></S1Simple>");
-        Assert.False(Ctx.TryDeserialize(typeof(S1Simple), xml, out _));
+        Ctx.TryDeserialize(typeof(S1Simple), xml, out _).ShouldBeFalse();
         var result = S.Deserialize<S1Simple>(xml, Ctx);
-        Assert.NotNull(result);
-        Assert.Equal(7, result!.Value);
+        result.ShouldNotBeNull();
+        result!.Value.ShouldBe(7);
     }
-
-    // #410
-    [Theory]
-    [InlineData("<S1SimpleText>a]]>b</S1SimpleText>")]
-    [InlineData("<S1SimpleText><![CDATA[ok]]>tail]]>end</S1SimpleText>")]
-    [InlineData("<S1SimpleText>\uFFFE</S1SimpleText>")]
-    [InlineData("<S1SimpleText>\uFFFF</S1SimpleText>")]
-    [InlineData("<S1SimpleText><![CDATA[\uFFFE]]></S1SimpleText>")]
-    [InlineData("<S1SimpleText><![CDATA[\uFFFF]]></S1SimpleText>")]
+    [TestCase("<S1SimpleText>a]]>b</S1SimpleText>")]
+    [TestCase("<S1SimpleText><![CDATA[ok]]>tail]]>end</S1SimpleText>")]
+    [TestCase("<S1SimpleText>\uFFFE</S1SimpleText>")]
+    [TestCase("<S1SimpleText>\uFFFF</S1SimpleText>")]
+    [TestCase("<S1SimpleText><![CDATA[\uFFFE]]></S1SimpleText>")]
+    [TestCase("<S1SimpleText><![CDATA[\uFFFF]]></S1SimpleText>")]
     public void TextAndCdataWellFormednessViolations_DeclineAndReject(string xml)
     {
-        Assert.False(Ctx.TryDeserialize(typeof(S1SimpleText), Utf8(xml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1SimpleText>(Utf8(xml), Ctx));
+        Ctx.TryDeserialize(typeof(S1SimpleText), Utf8(xml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1SimpleText>(Utf8(xml), Ctx));
     }
-
-    [Theory]
-    [InlineData("<S1AttrModel A=\"\uFFFE\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel A=\"\uFFFF\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Unknown=\"a&amp;b\" Bad=\"c&d\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Extra=\"&bogus;\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Extra=\"&#0;\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Extra=\"x\u0001\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Extra=\"\uFFFE\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns=\"http://www.w3.org/2000/xmlns/\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns:p=\"http://www.w3.org/2000/xmlns/\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns=\"urn:&#x61;\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel 1=\"x\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns:1=\"urn:a\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel a:b:c=\"x\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns:a:b=\"urn:a\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel A=\"\uFFFE\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel A=\"\uFFFF\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Unknown=\"a&amp;b\" Bad=\"c&d\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Extra=\"&bogus;\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Extra=\"&#0;\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Extra=\"x\u0001\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Extra=\"\uFFFE\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns=\"http://www.w3.org/2000/xmlns/\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns:p=\"http://www.w3.org/2000/xmlns/\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns=\"urn:&#x61;\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel 1=\"x\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns:1=\"urn:a\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel a:b:c=\"x\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns:a:b=\"urn:a\"><Value>1</Value></S1AttrModel>")]
     public void AttributeWellFormednessAndNamespaceViolations_DeclineAndReject(string xml)
     {
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrModel), Utf8(xml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), Ctx));
+        Ctx.TryDeserialize(typeof(S1AttrModel), Utf8(xml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), Ctx));
     }
 
-    [Fact]
+    [Test]
     public void UnmappedAttributeInvalidUtf8_DeclinesAndRejects()
     {
         byte[] raw = Utf8("<S1AttrModel Extra=\"X\"><Value>1</Value></S1AttrModel>");
         int idx = Array.IndexOf(raw, (byte)'X');
         raw[idx] = 0xFF;
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrModel), raw, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(raw, Ctx));
+        Ctx.TryDeserialize(typeof(S1AttrModel), raw, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(raw, Ctx));
     }
 
     // #411
-    [Fact]
+    [Test]
     public void IsName_DoesNotTruncateUtf16ToByte()
     {
-        Assert.False(FastXmlReader.IsName("A"u8, "\u0141"));
-        Assert.True(FastXmlReader.IsName("\u0141"u8, "\u0141"));
-        Assert.True(Ctx.TryDeserialize(typeof(S1UnicodeMember), Utf8("<S1UnicodeMember><A>42</A></S1UnicodeMember>"), out object? skipped));
-        Assert.Equal(0, Assert.IsType<S1UnicodeMember>(skipped).Value);
-        Assert.True(Ctx.TryDeserialize(typeof(S1UnicodeMember), Utf8("<S1UnicodeMember><\u0141>42</\u0141></S1UnicodeMember>"), out object? ok));
-        Assert.Equal(42, Assert.IsType<S1UnicodeMember>(ok).Value);
+        FastXmlReader.IsName("A"u8, "\u0141").ShouldBeFalse();
+        FastXmlReader.IsName("\u0141"u8, "\u0141").ShouldBeTrue();
+        Ctx.TryDeserialize(typeof(S1UnicodeMember), Utf8("<S1UnicodeMember><A>42</A></S1UnicodeMember>"), out object? skipped).ShouldBeTrue();
+        skipped.ShouldBeOfType<S1UnicodeMember>().Value.ShouldBe(0);
+        Ctx.TryDeserialize(typeof(S1UnicodeMember), Utf8("<S1UnicodeMember><\u0141>42</\u0141></S1UnicodeMember>"), out object? ok).ShouldBeTrue();
+        ok.ShouldBeOfType<S1UnicodeMember>().Value.ShouldBe(42);
     }
 
     // #412
-    [Fact]
+    [Test]
     public void SkipElement_HandlesSelfClosingCommentsCdataPiQuotesNamespacesAndErrors()
     {
         // Self-closing child + comment + CDATA + PI + quoted '>' + namespaces before sibling <Next>
         var xml = Utf8("<Root><Skip xmlns=\"urn:skip\" xmlns:p=\"urn:p\" a=\"x>y\"><!-- <fake> --><![CDATA[</Skip><fake>]]><?pi <tag> ?><Self c=\">\"/><p:Inner b=\">\"/></Skip><Next>ok</Next></Root>");
         var r = new FastXmlReader(xml);
         var root = r.SkipRootOpenTag();
-        Assert.True(FastXmlReader.IsName(root, "Root"));
-        Assert.True(r.NextTag(out var first));
-        Assert.True(FastXmlReader.IsName(first, "Skip"));
+        FastXmlReader.IsName(root, "Root").ShouldBeTrue();
+        r.NextTag(out var first).ShouldBeTrue();
+        FastXmlReader.IsName(first, "Skip").ShouldBeTrue();
         r.SkipElement();
-        Assert.False(r.StructuralError);
-        Assert.Null(r.NamespaceUri);
+        r.StructuralError.ShouldBeFalse();
+        r.NamespaceUri.ShouldBeNull();
 
-        Assert.True(r.NextTag(out var next));
-        Assert.True(FastXmlReader.IsName(next, "Next"));
-        Assert.Equal("ok", r.ReadText());
-        Assert.False(r.NextTag(out var closeRoot));
-        Assert.True(FastXmlReader.IsName(closeRoot, "Root"));
-        Assert.False(r.StructuralError);
-        Assert.True(r.AtDocumentEnd());
+        r.NextTag(out var next).ShouldBeTrue();
+        FastXmlReader.IsName(next, "Next").ShouldBeTrue();
+        r.ReadText().ShouldBe("ok");
+        r.NextTag(out var closeRoot).ShouldBeFalse();
+        FastXmlReader.IsName(closeRoot, "Root").ShouldBeTrue();
+        r.StructuralError.ShouldBeFalse();
+        r.AtDocumentEnd().ShouldBeTrue();
 
         // Self-closing skipped element directly
         var selfXml = Utf8("<Root><Skip x=\">\"/><Next>ok</Next></Root>");
         var rs = new FastXmlReader(selfXml);
         _ = rs.SkipRootOpenTag();
-        Assert.True(rs.NextTag(out _));
-        Assert.True(rs.IsSelfClosing);
+        rs.NextTag(out _).ShouldBeTrue();
+        rs.IsSelfClosing.ShouldBeTrue();
         rs.SkipElement();
-        Assert.False(rs.StructuralError);
-        Assert.True(rs.NextTag(out var n2));
-        Assert.True(FastXmlReader.IsName(n2, "Next"));
+        rs.StructuralError.ShouldBeFalse();
+        rs.NextTag(out var n2).ShouldBeTrue();
+        FastXmlReader.IsName(n2, "Next").ShouldBeTrue();
 
         // Mismatched close tag sets StructuralError
         var badClose = new FastXmlReader(Utf8("<Root><Skip></Wrong></Root>"));
         _ = badClose.SkipRootOpenTag();
-        Assert.True(badClose.NextTag(out _));
+        badClose.NextTag(out _).ShouldBeTrue();
         badClose.SkipElement();
-        Assert.True(badClose.StructuralError);
+        badClose.StructuralError.ShouldBeTrue();
 
         // Premature EOF sets StructuralError
         var eofReader = new FastXmlReader(Utf8("<Root><Skip><Inner>"));
         _ = eofReader.SkipRootOpenTag();
-        Assert.True(eofReader.NextTag(out _));
+        eofReader.NextTag(out _).ShouldBeTrue();
         eofReader.SkipElement();
-        Assert.True(eofReader.StructuralError);
+        eofReader.StructuralError.ShouldBeTrue();
     }
-
-    // #413
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void NullCollectionItems_MatchReflectionByteForByte(bool writeIndented)
     {
         var model = new S1NullBag
@@ -325,43 +316,43 @@ public sealed class FastPathMilestoneS1Tests
         var ctx = new S1FastContext(opts);
         byte[] reflection = S.SerializeToUtf8Bytes(model, opts);
         byte[] fast = S.SerializeToUtf8Bytes(model, ctx);
-        Assert.Equal(Encoding.UTF8.GetString(reflection), Encoding.UTF8.GetString(fast));
-        Assert.Equal(reflection, fast);
+        Encoding.UTF8.GetString(fast).ShouldBe(Encoding.UTF8.GetString(reflection));
+        fast.ShouldBe(reflection);
     }
 
     // #414
-    [Fact]
+    [Test]
     public void NilRootAndInvalidXsiNil_DeclineCleanly()
     {
         byte[] nilRoot = Utf8("<S1AttrRoot xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"></S1AttrRoot>");
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrRoot), nilRoot, out _));
-        Assert.Null(S.Deserialize<S1AttrRoot>(nilRoot, Ctx));
+        Ctx.TryDeserialize(typeof(S1AttrRoot), nilRoot, out _).ShouldBeFalse();
+        S.Deserialize<S1AttrRoot>(nilRoot, Ctx).ShouldBeNull();
 
         byte[] invalidNilRoot = Utf8("<S1AttrRoot xsi:nil=\"bogus\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><Value>1</Value></S1AttrRoot>");
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrRoot), invalidNilRoot, out _));
-        Assert.Throws<FormatException>(() => S.Deserialize<S1AttrRoot>(invalidNilRoot, Ctx));
-        Assert.Throws<FormatException>(() => S.Deserialize<S1AttrRoot>(invalidNilRoot, new XmlSerializerOptions()));
+        Ctx.TryDeserialize(typeof(S1AttrRoot), invalidNilRoot, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<S1AttrRoot>(invalidNilRoot, Ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<S1AttrRoot>(invalidNilRoot, new XmlSerializerOptions()));
     }
 
-    [Fact]
+    [Test]
     public void FourthEdition_DeclinesFifthEditionNames_OnBothSerializeAndDeserialize()
     {
         var fifthCtx = new S1FastContext(new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth });
         var fourthCtx = new S1FastContext(new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth });
         var model = new S1FifthEditionModel { Value = 11 };
 
-        Assert.True(fifthCtx.TrySerialize(typeof(S1FifthEditionModel), model, out byte[]? wire));
-        Assert.True(fifthCtx.TryDeserialize(typeof(S1FifthEditionModel), wire!, out object? ok));
-        Assert.Equal(11, Assert.IsType<S1FifthEditionModel>(ok).Value);
+        fifthCtx.TrySerialize(typeof(S1FifthEditionModel), model, out byte[]? wire).ShouldBeTrue();
+        fifthCtx.TryDeserialize(typeof(S1FifthEditionModel), wire!, out object? ok).ShouldBeTrue();
+        ok.ShouldBeOfType<S1FifthEditionModel>().Value.ShouldBe(11);
 
-        Assert.False(fourthCtx.TrySerialize(typeof(S1FifthEditionModel), model, out _));
-        Assert.False(fourthCtx.TryDeserialize(typeof(S1FifthEditionModel), wire!, out _));
-        Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(model, fourthCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1FifthEditionModel>(wire!, fourthCtx));
+        fourthCtx.TrySerialize(typeof(S1FifthEditionModel), model, out _).ShouldBeFalse();
+        fourthCtx.TryDeserialize(typeof(S1FifthEditionModel), wire!, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.SerializeToUtf8Bytes(model, fourthCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1FifthEditionModel>(wire!, fourthCtx));
     }
 
     // #415
-    [Fact]
+    [Test]
     public void GeneratedSource_HasZeroXmlConvertAndXmlExceptionReferences()
     {
         var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
@@ -389,50 +380,48 @@ public sealed class FastPathMilestoneS1Tests
         var comp = CSharpCompilation.Create("GenAudit", [CSharpSyntaxTree.ParseText(src)], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]).RunGenerators(comp);
-        string generated = Assert.Single(Assert.Single(driver.GetRunResult().Results).GeneratedSources).SourceText.ToString();
-        Assert.DoesNotContain("System.Xml.XmlConvert", generated);
-        Assert.DoesNotContain("System.Xml.XmlException", generated);
-        Assert.Contains("FastScalar.Parse", generated);
+        string generated = driver.GetRunResult().Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+        generated.ShouldNotContain("System.Xml.XmlConvert",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("System.Xml.XmlException",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastScalar.Parse",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("<S1UnsignedModel><B>+1</B></S1UnsignedModel>")]
-    [InlineData("<S1UnsignedModel><U16>+1</U16></S1UnsignedModel>")]
-    [InlineData("<S1UnsignedModel><U32>+1</U32></S1UnsignedModel>")]
-    [InlineData("<S1UnsignedModel><U64>+1</U64></S1UnsignedModel>")]
-    [InlineData("<S1UnsignedModel AttrU32=\"+1\"><B>0</B></S1UnsignedModel>")]
+    [TestCase("<S1UnsignedModel><B>+1</B></S1UnsignedModel>")]
+    [TestCase("<S1UnsignedModel><U16>+1</U16></S1UnsignedModel>")]
+    [TestCase("<S1UnsignedModel><U32>+1</U32></S1UnsignedModel>")]
+    [TestCase("<S1UnsignedModel><U64>+1</U64></S1UnsignedModel>")]
+    [TestCase("<S1UnsignedModel AttrU32=\"+1\"><B>0</B></S1UnsignedModel>")]
     public void UnsignedInts_RejectLeadingPlus_MatchingScalarParse(string xml)
     {
-        Assert.Throws<FormatException>(() => S.Deserialize<S1UnsignedModel>(Utf8(xml), Ctx));
-        Assert.Throws<FormatException>(() => S.Deserialize<S1UnsignedModel>(Utf8(xml), new XmlSerializerOptions()));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<S1UnsignedModel>(Utf8(xml), Ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<S1UnsignedModel>(Utf8(xml), new XmlSerializerOptions()));
     }
 
-    [Fact]
+    [Test]
     public void MalformedCloseTagWithInvalidScalarText_DeclinesToReflectionXmlProcessingException()
     {
         byte[] xml = Utf8("<S1Simple><Value>notanint</Wrong></S1Simple>");
-        Assert.False(Ctx.TryDeserialize(typeof(S1Simple), xml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1Simple>(xml, Ctx));
+        Ctx.TryDeserialize(typeof(S1Simple), xml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(xml, Ctx));
     }
 
-    [Fact]
+    [Test]
     public void InvalidAttributeAndTextScalars_FailBeforeConstructingModel_AndAbsentAttributePreservesDefault()
     {
         S1OrderProbe.ConstructorsCalled = 0;
         S1OrderProbe.SettersCalled = 0;
-        Assert.Throws<FormatException>(() => S.Deserialize<S1OrderProbe>(Utf8("<S1OrderProbe Attr=\"bad\"><Elem>5</Elem></S1OrderProbe>"), Ctx));
-        Assert.Equal(0, S1OrderProbe.ConstructorsCalled);
-        Assert.Equal(0, S1OrderProbe.SettersCalled);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<S1OrderProbe>(Utf8("<S1OrderProbe Attr=\"bad\"><Elem>5</Elem></S1OrderProbe>"), Ctx));
+        S1OrderProbe.ConstructorsCalled.ShouldBe(0);
+        S1OrderProbe.SettersCalled.ShouldBe(0);
 
         S1TextOrderProbe.ConstructorsCalled = 0;
-        Assert.Throws<FormatException>(() => S.Deserialize<S1TextOrderProbe>(Utf8("<S1TextOrderProbe>bad</S1TextOrderProbe>"), Ctx));
-        Assert.Equal(0, S1TextOrderProbe.ConstructorsCalled);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<S1TextOrderProbe>(Utf8("<S1TextOrderProbe>bad</S1TextOrderProbe>"), Ctx));
+        S1TextOrderProbe.ConstructorsCalled.ShouldBe(0);
 
         var ok = S.Deserialize<S1OrderProbe>(Utf8("<S1OrderProbe Attr=\"9\"><Elem>3</Elem></S1OrderProbe>"), Ctx);
-        Assert.NotNull(ok);
-        Assert.Equal(9, ok!.Attr);
-        Assert.Equal(77, ok.DefaultVal);
-        Assert.Equal(3, ok.Elem);
+        ok.ShouldNotBeNull();
+        ok!.Attr.ShouldBe(9);
+        ok.DefaultVal.ShouldBe(77);
+        ok.Elem.ShouldBe(3);
     }
 
     // #416
@@ -448,30 +437,30 @@ public sealed class FastPathMilestoneS1Tests
         }
     }
 
-    [Fact]
+    [Test]
     public void SerializeToUtf8Bytes_ObjectTypeContextOverload_InvokesTrySerializeFastPath()
     {
         var rec = new RecordingContext();
         byte[] bytes = S.SerializeToUtf8Bytes((object)new S1Simple { Value = 9, Note = "hi" }, typeof(S1Simple), rec);
-        Assert.Equal(1, rec.TrySerializeCalls);
-        Assert.Equal(S.SerializeToUtf8Bytes(new S1Simple { Value = 9, Note = "hi" }, Ctx), bytes);
+        rec.TrySerializeCalls.ShouldBe(1);
+        bytes.ShouldBe(S.SerializeToUtf8Bytes(new S1Simple { Value = 9, Note = "hi" }, Ctx));
     }
 
-    [Fact]
+    [Test]
     public void FastUtf8Buffer_GrowthPastStackallocAndExceptionSafety_WorksCleanly()
     {
         string big = new string('x', 2000) + "&<>\"'" + new string('y', 500);
         var model = new S1Simple { Value = 123, Note = big };
         byte[] wire = S.SerializeToUtf8Bytes(model, Ctx);
-        Assert.True(wire.Length > 2500);
+        (wire.Length > 2500).ShouldBeTrue();
         var back = S.Deserialize<S1Simple>(wire, Ctx);
-        Assert.Equal(big, back!.Note);
+        back!.Note.ShouldBe(big);
 
         var bad = new S1Simple { Value = 1, Note = new string('z', 1500) + "\u0001" };
-        Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes(bad, Ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.SerializeToUtf8Bytes(bad, Ctx));
     }
 
-    [Fact]
+    [Test]
     public void IncrementalGenerator_CachesContextOutputAcrossUnrelatedEdits()
     {
         var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
@@ -498,100 +487,89 @@ public sealed class FastPathMilestoneS1Tests
 
         var comp2 = comp1.ReplaceSyntaxTree(unrelatedV1, unrelatedV2);
         driver = driver.RunGenerators(comp2);
-        var runResult = Assert.Single(driver.GetRunResult().Results);
+        var runResult = driver.GetRunResult().Results.ShouldHaveSingleItem();
         var outputSteps = runResult.TrackedOutputSteps.SelectMany(kv => kv.Value).SelectMany(s => s.Outputs).ToList();
-        Assert.NotEmpty(outputSteps);
-        Assert.All(outputSteps, step => Assert.True(
-            step.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
-            $"Expected Cached or Unchanged, got {step.Reason}"));
+        outputSteps.ShouldNotBeEmpty();
+        outputSteps.ShouldAllMatch(step => (step.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged).ShouldBeTrue(            $"Expected Cached or Unchanged, got {step.Reason}"));
     }
-
-    // Gate 2 Adversarial Regression Probes (#409-#416)
-    [Theory]
-    [InlineData("   XRoot><Value>1</Value></Root>")]
-    [InlineData("<?xml version=\"1.0\" standalone=\"maybe\"?><S1Simple><Value>1</Value></S1Simple>")]
-    [InlineData("<?xml version=\"1.0\" encoding=\"utf-16\"?><S1Simple><Value>1</Value></S1Simple>")]
-    [InlineData("<?xml version=\"1.0\"?><S1Simple><Value>1</Value></S1Simple>X")]
+    [TestCase("   XRoot><Value>1</Value></Root>")]
+    [TestCase("<?xml version=\"1.0\" standalone=\"maybe\"?><S1Simple><Value>1</Value></S1Simple>")]
+    [TestCase("<?xml version=\"1.0\" encoding=\"utf-16\"?><S1Simple><Value>1</Value></S1Simple>")]
+    [TestCase("<?xml version=\"1.0\"?><S1Simple><Value>1</Value></S1Simple>X")]
     public void Gate2_InvalidPrologAndPi_DeclineAndRejectViaReflection(string xml)
     {
-        Assert.False(Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), Ctx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), new XmlSerializerOptions()));
+        Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), Ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), new XmlSerializerOptions()));
     }
-
-    [Theory]
-    [InlineData("   <S1Simple><Value>12</Value></S1Simple>", 12)]
-    [InlineData("<!-- prolog --><S1Simple><Value>13</Value></S1Simple>", 13)]
-    [InlineData("<?pi?><S1Simple><Value>14</Value></S1Simple>", 14)]
-    [InlineData("<?pi a=\"b\"?><S1Simple><Value>15</Value></S1Simple>", 15)]
+    [TestCase("   <S1Simple><Value>12</Value></S1Simple>",12)]
+    [TestCase("<!-- prolog --><S1Simple><Value>13</Value></S1Simple>",13)]
+    [TestCase("<?pi?><S1Simple><Value>14</Value></S1Simple>",14)]
+    [TestCase("<?pi a=\"b\"?><S1Simple><Value>15</Value></S1Simple>",15)]
     public void Gate2_ValidPrologWhitespaceAndComment_DeclineAndSucceedViaReflection(string xml, int expected)
     {
-        Assert.False(Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _));
+        Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _).ShouldBeFalse();
         var r = S.Deserialize<S1Simple>(Utf8(xml), Ctx);
-        Assert.NotNull(r);
-        Assert.Equal(expected, r!.Value);
+        r.ShouldNotBeNull();
+        r!.Value.ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("<S1SimpleText>a]]>b<![CDATA[ok]]></S1SimpleText>")]
-    [InlineData("<S1Simple><Note>a]]>b</Note></S1Simple>")]
-    [InlineData("<S1SimpleText>\u0001</S1SimpleText>")]
-    [InlineData("<S1SimpleText><![CDATA[\u0001]]></S1SimpleText>")]
-    [InlineData("<S1SimpleText>\u000B</S1SimpleText>")]
-    [InlineData("<S1SimpleText>\u000C</S1SimpleText>")]
-    [InlineData("<S1AttrModel A=\"\u0001\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Unknown=\"http://www.w3.org/2000/xmlns/\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1SimpleText>a]]>b<![CDATA[ok]]></S1SimpleText>")]
+    [TestCase("<S1Simple><Note>a]]>b</Note></S1Simple>")]
+    [TestCase("<S1SimpleText>\u0001</S1SimpleText>")]
+    [TestCase("<S1SimpleText><![CDATA[\u0001]]></S1SimpleText>")]
+    [TestCase("<S1SimpleText>\u000B</S1SimpleText>")]
+    [TestCase("<S1SimpleText>\u000C</S1SimpleText>")]
+    [TestCase("<S1AttrModel A=\"\u0001\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Unknown=\"http://www.w3.org/2000/xmlns/\"><Value>1</Value></S1AttrModel>")]
     public void Gate2_TextAndAttrWellFormednessProbe(string xml)
     {
         if (xml.Contains("Unknown=\"http://www.w3.org/2000/xmlns/\""))
         {
             var fast = S.Deserialize<S1AttrModel>(Utf8(xml), Ctx);
             var refl = S.Deserialize<S1AttrModel>(Utf8(xml), new XmlSerializerOptions());
-            Assert.Equal(refl!.Value, fast!.Value);
+            fast!.Value.ShouldBe(refl!.Value);
         }
         else if (xml.Contains("S1SimpleText"))
         {
-            Assert.False(Ctx.TryDeserialize(typeof(S1SimpleText), Utf8(xml), out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1SimpleText>(Utf8(xml), Ctx));
+            Ctx.TryDeserialize(typeof(S1SimpleText), Utf8(xml), out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1SimpleText>(Utf8(xml), Ctx));
         }
         else if (xml.Contains("S1Simple"))
         {
-            Assert.False(Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), Ctx));
+            Ctx.TryDeserialize(typeof(S1Simple), Utf8(xml), out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8(xml), Ctx));
         }
         else
         {
-            Assert.False(Ctx.TryDeserialize(typeof(S1AttrModel), Utf8(xml), out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), Ctx));
+            Ctx.TryDeserialize(typeof(S1AttrModel), Utf8(xml), out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), Ctx));
         }
     }
-
-    [Theory]
-    [InlineData("<S1AttrModel xmlns=\"http://www.w3.org/2000/&#x78;mlns/\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns:p=\"http://www.w3.org/2000/&#x78;mlns/\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns:p=\"http://www.w3.org/XML/1998/&#x6e;amespace\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Unknown=\"a&amp;b\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Unknown=\"a&b\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Unknown=\"&#X41;\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Unknown=\"&#xD800;\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel Unknown=\"&#x110000;\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel :a=\"x\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel a:=\"x\"><Value>1</Value></S1AttrModel>")]
-    [InlineData("<S1AttrModel xmlns:=\"urn:a\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns=\"http://www.w3.org/2000/&#x78;mlns/\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns:p=\"http://www.w3.org/2000/&#x78;mlns/\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns:p=\"http://www.w3.org/XML/1998/&#x6e;amespace\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Unknown=\"a&amp;b\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Unknown=\"a&b\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Unknown=\"&#X41;\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Unknown=\"&#xD800;\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel Unknown=\"&#x110000;\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel :a=\"x\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel a:=\"x\"><Value>1</Value></S1AttrModel>")]
+    [TestCase("<S1AttrModel xmlns:=\"urn:a\"><Value>1</Value></S1AttrModel>")]
     public void Gate2_EscapedReservedNsAndBadUnknownAttrs_MatchReflection(string xml)
     {
         if (xml.Contains("Unknown=\"a&amp;b\""))
         {
             var fast = S.Deserialize<S1AttrModel>(Utf8(xml), Ctx);
-            Assert.Equal(1, fast!.Value);
+            fast!.Value.ShouldBe(1);
             return;
         }
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrModel), Utf8(xml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), Ctx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), new XmlSerializerOptions()));
+        Ctx.TryDeserialize(typeof(S1AttrModel), Utf8(xml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), Ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8(xml), new XmlSerializerOptions()));
     }
 
-    [Fact]
+    [Test]
     public void Gate2_LiteralNulAndUtf8NonCharsInAllPositions_RejectWithXmlProcessingException()
     {
         byte[][] badPayloads =
@@ -611,39 +589,39 @@ public sealed class FastPathMilestoneS1Tests
         for (int i = 0; i < badPayloads.Length; i++)
         {
             Type target = i < 2 ? typeof(S1SimpleText) : typeof(S1AttrModel);
-            Assert.False(Ctx.TryDeserialize(target, badPayloads[i], out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(badPayloads[i], target, Ctx));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(badPayloads[i], target, new XmlSerializerOptions()));
+            Ctx.TryDeserialize(target, badPayloads[i], out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(badPayloads[i], target, Ctx));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(badPayloads[i], target, new XmlSerializerOptions()));
         }
     }
 
-    [Fact]
+    [Test]
     public void Gate2_ValidNonAsciiAndAstralNames_FastPathAndIsName()
     {
-        Assert.True(FastXmlReader.IsName("\U00010000"u8, "\U00010000"));
-        Assert.False(FastXmlReader.IsName("\U00010001"u8, "\U00010000"));
-        Assert.False(FastXmlReader.IsName("A"u8, "\U00010000"));
-        Assert.False(FastXmlReader.IsName("\U00010000"u8, "A"));
+        FastXmlReader.IsName("\U00010000"u8, "\U00010000").ShouldBeTrue();
+        FastXmlReader.IsName("\U00010001"u8, "\U00010000").ShouldBeFalse();
+        FastXmlReader.IsName("A"u8, "\U00010000").ShouldBeFalse();
+        FastXmlReader.IsName("\U00010000"u8, "A").ShouldBeFalse();
 
         var uModel = new S1UnicodeRootAndAttr { Attr = "val", Elem = 55 };
         byte[] uWire = S.SerializeToUtf8Bytes(uModel, Ctx);
-        Assert.Equal(S.SerializeToUtf8Bytes(uModel, new XmlSerializerOptions()), uWire);
-        Assert.True(Ctx.TryDeserialize(typeof(S1UnicodeRootAndAttr), uWire, out object? uBack));
-        Assert.Equal("val", Assert.IsType<S1UnicodeRootAndAttr>(uBack).Attr);
-        Assert.Equal(55, ((S1UnicodeRootAndAttr)uBack!).Elem);
+        uWire.ShouldBe(S.SerializeToUtf8Bytes(uModel, new XmlSerializerOptions()));
+        Ctx.TryDeserialize(typeof(S1UnicodeRootAndAttr), uWire, out object? uBack).ShouldBeTrue();
+        uBack.ShouldBeOfType<S1UnicodeRootAndAttr>().Attr.ShouldBe("val");
+        ((S1UnicodeRootAndAttr)uBack!).Elem.ShouldBe(55);
 
         var astral = new S1AstralModel { Value = 88 };
         byte[] aWire = S.SerializeToUtf8Bytes(astral, Ctx);
-        Assert.Equal(S.SerializeToUtf8Bytes(astral, new XmlSerializerOptions()), aWire);
-        Assert.True(Ctx.TryDeserialize(typeof(S1AstralModel), aWire, out object? aBack));
-        Assert.Equal(88, Assert.IsType<S1AstralModel>(aBack).Value);
+        aWire.ShouldBe(S.SerializeToUtf8Bytes(astral, new XmlSerializerOptions()));
+        Ctx.TryDeserialize(typeof(S1AstralModel), aWire, out object? aBack).ShouldBeTrue();
+        aBack.ShouldBeOfType<S1AstralModel>().Value.ShouldBe(88);
 
         byte[] fifthUnknown = Utf8("<S1AttrModel \u037F=\"ok\"><Value>7</Value></S1AttrModel>");
         var fifthRes = S.Deserialize<S1AttrModel>(fifthUnknown, Ctx);
-        Assert.Equal(7, fifthRes!.Value);
+        fifthRes!.Value.ShouldBe(7);
     }
 
-    [Fact]
+    [Test]
     public void Gate2_CSharp10Fallback_EmitsCompilableNonU8FastPath()
     {
         var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
@@ -666,17 +644,17 @@ public sealed class FastPathMilestoneS1Tests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         var driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOpts);
         driver.RunGeneratorsAndUpdateCompilation(comp, out var outComp, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
         var compileDiags = outComp.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-        Assert.Empty(compileDiags);
+        compileDiags.ShouldBeEmpty();
 
-        string generated = Assert.Single(outComp.SyntaxTrees.Skip(1)).ToString();
-        Assert.DoesNotContain("\"u8", generated);
-        Assert.Contains("FastXmlReader.IsName", generated);
+        string generated = outComp.SyntaxTrees.Skip(1).ShouldHaveSingleItem().ToString();
+        generated.ShouldNotContain("\"u8",Shouldly.Case.Sensitive);
+        generated.ShouldContain("FastXmlReader.IsName",Shouldly.Case.Sensitive);
 
         using var ms = new MemoryStream();
         var emit = outComp.Emit(ms);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
         ms.Position = 0;
         var alc = new AssemblyLoadContext("cs10-alc", isCollectible: true);
         try
@@ -688,10 +666,10 @@ public sealed class FastPathMilestoneS1Tests
             var item = Activator.CreateInstance(itemType)!;
             itemType.GetProperty("A")!.SetValue(item, "hello");
             itemType.GetProperty("E")!.SetValue(item, 42);
-            Assert.True(ctx.TrySerialize(itemType, item, out byte[]? bytes));
-            Assert.True(ctx.TryDeserialize(itemType, bytes!, out object? back));
-            Assert.Equal("hello", itemType.GetProperty("A")!.GetValue(back));
-            Assert.Equal(42, itemType.GetProperty("E")!.GetValue(back));
+            ctx.TrySerialize(itemType, item, out byte[]? bytes).ShouldBeTrue();
+            ctx.TryDeserialize(itemType, bytes!, out object? back).ShouldBeTrue();
+            itemType.GetProperty("A")!.GetValue(back).ShouldBe("hello");
+            itemType.GetProperty("E")!.GetValue(back).ShouldBe(42);
         }
         finally
         {
@@ -699,7 +677,7 @@ public sealed class FastPathMilestoneS1Tests
         }
     }
 
-    [Fact]
+    [Test]
     public void Gate2_SkipElement_DeepNestingAndMalformedCommentsPiCdata()
     {
         var sb = new StringBuilder("<Root><Skip>");
@@ -710,33 +688,31 @@ public sealed class FastPathMilestoneS1Tests
 
         var r = new FastXmlReader(Utf8(sb.ToString()));
         _ = r.SkipRootOpenTag();
-        Assert.True(r.NextTag(out var t1));
-        Assert.True(FastXmlReader.IsName(t1, "Skip"));
+        r.NextTag(out var t1).ShouldBeTrue();
+        FastXmlReader.IsName(t1, "Skip").ShouldBeTrue();
         r.SkipElement();
-        Assert.False(r.StructuralError);
-        Assert.True(r.NextTag(out var t2));
-        Assert.True(FastXmlReader.IsName(t2, "After"));
-        Assert.Equal("done", r.ReadText());
-        Assert.False(r.NextTag(out var closeRoot));
-        Assert.True(FastXmlReader.IsName(closeRoot, "Root"));
-        Assert.True(r.AtDocumentEnd());
+        r.StructuralError.ShouldBeFalse();
+        r.NextTag(out var t2).ShouldBeTrue();
+        FastXmlReader.IsName(t2, "After").ShouldBeTrue();
+        r.ReadText().ShouldBe("done");
+        r.NextTag(out var closeRoot).ShouldBeFalse();
+        FastXmlReader.IsName(closeRoot, "Root").ShouldBeTrue();
+        r.AtDocumentEnd().ShouldBeTrue();
 
         var badComment = new FastXmlReader(Utf8("<Root><Skip><!-- a -- b --></Skip></Root>"));
         _ = badComment.SkipRootOpenTag();
-        Assert.True(badComment.NextTag(out _));
+        badComment.NextTag(out _).ShouldBeTrue();
         badComment.SkipElement();
-        Assert.True(badComment.StructuralError);
+        badComment.StructuralError.ShouldBeTrue();
 
         var badPi = new FastXmlReader(Utf8("<Root><Skip><?pi a>b</Skip></Root>"));
         _ = badPi.SkipRootOpenTag();
-        Assert.True(badPi.NextTag(out _));
+        badPi.NextTag(out _).ShouldBeTrue();
         badPi.SkipElement();
-        Assert.True(badPi.StructuralError);
+        badPi.StructuralError.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Gate2_ArrayAndMultiCollectionNullItems_MatchReflectionByteForByteAndRoundTrip(bool writeIndented)
     {
         var model = new S1ArrayAndMultiBag
@@ -750,50 +726,50 @@ public sealed class FastPathMilestoneS1Tests
         var ctx = new S1FastContext(opts);
         byte[] refl = S.SerializeToUtf8Bytes(model, opts);
         byte[] fast = S.SerializeToUtf8Bytes(model, ctx);
-        Assert.Equal(Encoding.UTF8.GetString(refl), Encoding.UTF8.GetString(fast));
-        Assert.Equal(refl, fast);
+        Encoding.UTF8.GetString(fast).ShouldBe(Encoding.UTF8.GetString(refl));
+        fast.ShouldBe(refl);
 
         var back = S.Deserialize<S1ArrayAndMultiBag>(fast, ctx);
-        Assert.NotNull(back);
-        Assert.Equal(model.ArrNames, back!.ArrNames);
-        Assert.Equal(3, back.ArrItems.Length);
-        Assert.Null(back.ArrItems[0]);
-        Assert.Equal(1, back.ArrItems[1]!.Id);
-        Assert.Null(back.ArrItems[2]);
-        Assert.Empty(back.EmptyList);
-        Assert.Equal(model.SubNames, back.SubNames);
+        back.ShouldNotBeNull();
+        back!.ArrNames.ShouldBe(model.ArrNames);
+        back.ArrItems.Length.ShouldBe(3);
+        back.ArrItems[0].ShouldBeNull();
+        back.ArrItems[1]!.Id.ShouldBe(1);
+        back.ArrItems[2].ShouldBeNull();
+        back.EmptyList.ShouldBeEmpty();
+        back.SubNames.ShouldBe(model.SubNames);
     }
 
-    [Fact]
+    [Test]
     public void Gate2_AttributedNilRootSelfClosingAndFalseNil_AndFourthEditionCompileTime()
     {
         byte[] selfClosingNil = Utf8("<S1AttrRoot xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />");
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrRoot), selfClosingNil, out _));
-        Assert.Null(S.Deserialize<S1AttrRoot>(selfClosingNil, Ctx));
+        Ctx.TryDeserialize(typeof(S1AttrRoot), selfClosingNil, out _).ShouldBeFalse();
+        S.Deserialize<S1AttrRoot>(selfClosingNil, Ctx).ShouldBeNull();
 
         byte[] falseNil = Utf8("<S1AttrRoot xsi:nil=\"false\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" Flag=\"ok\"><Value>42</Value></S1AttrRoot>");
-        Assert.True(Ctx.TryDeserialize(typeof(S1AttrRoot), falseNil, out object? obj));
-        var typed = Assert.IsType<S1AttrRoot>(obj);
-        Assert.Equal("ok", typed.Flag);
-        Assert.Equal(42, typed.Value);
+        Ctx.TryDeserialize(typeof(S1AttrRoot), falseNil, out object? obj).ShouldBeTrue();
+        var typed = obj.ShouldBeOfType<S1AttrRoot>();
+        typed.Flag.ShouldBe("ok");
+        typed.Value.ShouldBe(42);
 
         var fifthModel = new S1FifthEditionModel { Value = 5 };
-        Assert.False(S1FourthCompiledContext.Default.TrySerialize(typeof(S1FifthEditionModel), fifthModel, out _));
-        Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(fifthModel, S1FourthCompiledContext.Default));
+        S1FourthCompiledContext.Default.TrySerialize(typeof(S1FifthEditionModel), fifthModel, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.SerializeToUtf8Bytes(fifthModel, S1FourthCompiledContext.Default));
         byte[] wire = Utf8("<\u037F><\u037FMember>5</\u037FMember></\u037F>");
-        Assert.False(S1FourthCompiledContext.Default.TryDeserialize(typeof(S1FifthEditionModel), wire, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1FifthEditionModel>(wire, S1FourthCompiledContext.Default));
+        S1FourthCompiledContext.Default.TryDeserialize(typeof(S1FifthEditionModel), wire, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1FifthEditionModel>(wire, S1FourthCompiledContext.Default));
 
         var fourthSimpleCtx = new S1FastContext(new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth });
         byte[] unknownFifthElem = Utf8("<S1Simple><\u037F>1</\u037F></S1Simple>");
-        Assert.False(fourthSimpleCtx.TryDeserialize(typeof(S1Simple), unknownFifthElem, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1Simple>(unknownFifthElem, fourthSimpleCtx));
+        fourthSimpleCtx.TryDeserialize(typeof(S1Simple), unknownFifthElem, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(unknownFifthElem, fourthSimpleCtx));
         byte[] unknownFifthAttr = Utf8("<S1AttrModel \u037F=\"1\"><Value>1</Value></S1AttrModel>");
-        Assert.False(fourthSimpleCtx.TryDeserialize(typeof(S1AttrModel), unknownFifthAttr, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(unknownFifthAttr, fourthSimpleCtx));
+        fourthSimpleCtx.TryDeserialize(typeof(S1AttrModel), unknownFifthAttr, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(unknownFifthAttr, fourthSimpleCtx));
     }
 
-    [Fact]
+    [Test]
     public void Gate2_ScalarDifferentialParity_FloatsTemporalGuidAndBadEntities()
     {
         var g = Guid.NewGuid();
@@ -813,26 +789,26 @@ public sealed class FastPathMilestoneS1Tests
             </S1AllScalars>
             """;
         var refl = S.Deserialize<S1AllScalars>(Utf8(xml), new XmlSerializerOptions())!;
-        Assert.True(Ctx.TryDeserialize(typeof(S1AllScalars), Utf8(xml), out object? fastObj));
-        var fast = Assert.IsType<S1AllScalars>(fastObj);
-        Assert.Equal(refl.Flag, fast.Flag);
-        Assert.True(float.IsNaN(fast.F));
-        Assert.True(double.IsNegative(fast.D) && fast.D == 0);
-        Assert.Equal(refl.M, fast.M);
-        Assert.Equal(dt, fast.Dt);
-        Assert.Equal(dto, fast.Dto);
-        Assert.Equal(TimeSpan.FromMinutes(30), fast.Ts);
-        Assert.Equal(g, fast.G);
-        Assert.Equal(float.PositiveInfinity, fast.AttrF);
-        Assert.Equal(double.NegativeInfinity, fast.AttrD);
-        Assert.Equal(ts, fast.AttrTs);
-        Assert.Equal(g, fast.AttrG);
+        Ctx.TryDeserialize(typeof(S1AllScalars), Utf8(xml), out object? fastObj).ShouldBeTrue();
+        var fast = fastObj.ShouldBeOfType<S1AllScalars>();
+        fast.Flag.ShouldBe(refl.Flag);
+        float.IsNaN(fast.F).ShouldBeTrue();
+        (double.IsNegative(fast.D) && fast.D == 0).ShouldBeTrue();
+        fast.M.ShouldBe(refl.M);
+        fast.Dt.ShouldBe(dt);
+        fast.Dto.ShouldBe(dto);
+        fast.Ts.ShouldBe(TimeSpan.FromMinutes(30));
+        fast.G.ShouldBe(g);
+        fast.AttrF.ShouldBe(float.PositiveInfinity);
+        fast.AttrD.ShouldBe(double.NegativeInfinity);
+        fast.AttrTs.ShouldBe(ts);
+        fast.AttrG.ShouldBe(g);
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8("<S1AttrModel A=\"&bogus;\"><Value>1</Value></S1AttrModel>"), Ctx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8("<S1Simple><Note>&#0;</Note></S1Simple>"), Ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(Utf8("<S1AttrModel A=\"&bogus;\"><Value>1</Value></S1AttrModel>"), Ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1Simple>(Utf8("<S1Simple><Note>&#0;</Note></S1Simple>"), Ctx));
     }
 
-    [Fact]
+    [Test]
     public void Gate2_FastUtf8Buffer_Over4KbRollbackAndPoolReuse()
     {
         var model = new S1OuterBufferModel
@@ -845,18 +821,18 @@ public sealed class FastPathMilestoneS1Tests
         var ctx = new S1FastContext(opts);
         byte[] refl = S.SerializeToUtf8Bytes(model, opts);
         byte[] fast = S.SerializeToUtf8Bytes(model, ctx);
-        Assert.True(fast.Length > 10000);
-        Assert.Equal(refl, fast);
-        Assert.Contains("<Empty />", Encoding.UTF8.GetString(fast));
+        (fast.Length > 10000).ShouldBeTrue();
+        fast.ShouldBe(refl);
+        Encoding.UTF8.GetString(fast).ShouldContain("<Empty />",Shouldly.Case.Sensitive);
 
         var bad = new S1OuterBufferModel { Big = new string('Z', 5000) + "\u0002" };
-        Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes(bad, ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.SerializeToUtf8Bytes(bad, ctx));
 
         byte[] fast2 = S.SerializeToUtf8Bytes(model, ctx);
-        Assert.Equal(refl, fast2);
+        fast2.ShouldBe(refl);
     }
 
-    [Fact]
+    [Test]
     public void Gate2_FastWriteValidation_SimdVectorBoundariesAndSplitSurrogates()
     {
         int w = Vector512<ushort>.Count;
@@ -871,10 +847,10 @@ public sealed class FastPathMilestoneS1Tests
                 char[] chars = valid.ToCharArray();
                 chars[pos] = '\u0001';
                 string s = new string(chars);
-                var expected = Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(s.AsSpan()));
-                var actual = Assert.Throws<ArgumentException>(() => FastWriteValidation.Validate(s));
-                Assert.Equal(expected.ParamName, actual.ParamName);
-                Assert.Equal(expected.Message, actual.Message);
+                var expected = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(s.AsSpan()));
+                var actual = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => FastWriteValidation.Validate(s));
+                actual.ParamName.ShouldBe(expected.ParamName);
+                actual.Message.ShouldBe(expected.Message);
             }
         }
 
@@ -890,26 +866,26 @@ public sealed class FastPathMilestoneS1Tests
 
         char[] unpairedHigh = new string('a', w + 1).ToCharArray();
         unpairedHigh[w - 1] = '\uD83D';
-        var expHigh = Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(unpairedHigh));
-        var actHigh = Assert.Throws<ArgumentException>(() => FastWriteValidation.Validate(new string(unpairedHigh)));
-        Assert.Equal(expHigh.Message, actHigh.Message);
+        var expHigh = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(unpairedHigh));
+        var actHigh = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => FastWriteValidation.Validate(new string(unpairedHigh)));
+        actHigh.Message.ShouldBe(expHigh.Message);
 
         char[] unpairedLow = new string('a', 2 * w).ToCharArray();
         unpairedLow[w] = '\uDE00';
-        var expLow = Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(unpairedLow));
-        var actLow = Assert.Throws<ArgumentException>(() => FastWriteValidation.Validate(new string(unpairedLow)));
-        Assert.Equal(expLow.Message, actLow.Message);
+        var expLow = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(unpairedLow));
+        var actLow = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => FastWriteValidation.Validate(new string(unpairedLow)));
+        actLow.Message.ShouldBe(expLow.Message);
 
         char[] splitPlusBad = new string('a', w + 2).ToCharArray();
         splitPlusBad[w - 1] = '\uD83D';
         splitPlusBad[w] = '\uDE00';
         splitPlusBad[w + 1] = '\uFFFE';
-        var expTail = Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(splitPlusBad));
-        var actTail = Assert.Throws<ArgumentException>(() => FastWriteValidation.Validate(new string(splitPlusBad)));
-        Assert.Equal(expTail.Message, actTail.Message);
+        var expTail = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(splitPlusBad));
+        var actTail = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => FastWriteValidation.Validate(new string(splitPlusBad)));
+        actTail.Message.ShouldBe(expTail.Message);
     }
 
-    [Fact]
+    [Test]
     public void Gate2_IncrementalGenerator_OptionsOnlyDiagnosticStabilityAcrossUnrelatedEdits()
     {
         var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
@@ -931,63 +907,63 @@ public sealed class FastPathMilestoneS1Tests
         var driverOpts = new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true);
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], driverOptions: driverOpts);
         driver = driver.RunGenerators(comp1);
-        var d1 = Assert.Single(driver.GetRunResult().Diagnostics);
-        Assert.Equal("CXMLG005", d1.Id);
+        var d1 = driver.GetRunResult().Diagnostics.ShouldHaveSingleItem();
+        d1.Id.ShouldBe("CXMLG005");
 
         var comp2 = comp1.ReplaceSyntaxTree(helperV1, helperV2);
         driver = driver.RunGenerators(comp2);
-        var res2 = Assert.Single(driver.GetRunResult().Results);
-        var d2 = Assert.Single(res2.Diagnostics);
-        Assert.Equal(d1.Id, d2.Id);
-        Assert.Equal(d1.GetMessage(System.Globalization.CultureInfo.InvariantCulture), d2.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(d1.Location.GetLineSpan().Span, d2.Location.GetLineSpan().Span);
+        var res2 = driver.GetRunResult().Results.ShouldHaveSingleItem();
+        var d2 = res2.Diagnostics.ShouldHaveSingleItem();
+        d2.Id.ShouldBe(d1.Id);
+        d2.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldBe(d1.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        d2.Location.GetLineSpan().Span.ShouldBe(d1.Location.GetLineSpan().Span);
     }
 
-    [Fact]
+    [Test]
     public void Gate2_MoreThan32AttributesAndSingleQuotedGt_MatchReflection()
     {
         var sb = new StringBuilder("<S1AttrModel A='x>y' ");
         for (int i = 0; i < 35; i++) sb.Append('u').Append(i).Append("='v").Append(i).Append("' ");
         sb.Append("><Value>99</Value></S1AttrModel>");
         byte[] okBytes = Utf8(sb.ToString());
-        Assert.True(Ctx.TryDeserialize(typeof(S1AttrModel), okBytes, out object? okObj));
-        var ok = Assert.IsType<S1AttrModel>(okObj);
-        Assert.Equal("x>y", ok.A);
-        Assert.Equal(99, ok.Value);
+        Ctx.TryDeserialize(typeof(S1AttrModel), okBytes, out object? okObj).ShouldBeTrue();
+        var ok = okObj.ShouldBeOfType<S1AttrModel>();
+        ok.A.ShouldBe("x>y");
+        ok.Value.ShouldBe(99);
 
         // Duplicate attribute at index 34 (beyond PairwiseDuplicateCap = 32)
         sb.Insert(sb.Length - "><Value>99</Value></S1AttrModel>".Length, "u0='dup' ");
         byte[] dupBytes = Utf8(sb.ToString());
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrModel), dupBytes, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(dupBytes, Ctx));
+        Ctx.TryDeserialize(typeof(S1AttrModel), dupBytes, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1AttrModel>(dupBytes, Ctx));
     }
 
-    [Fact]
+    [Test]
     public void Gate2_XsiNilOneAndFifthEditionAttrModelAndLongNonAsciiWrite()
     {
         byte[] nilOne = Utf8("<S1AttrRoot xsi:nil=\"1\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"></S1AttrRoot>");
-        Assert.False(Ctx.TryDeserialize(typeof(S1AttrRoot), nilOne, out _));
-        Assert.Null(S.Deserialize<S1AttrRoot>(nilOne, Ctx));
+        Ctx.TryDeserialize(typeof(S1AttrRoot), nilOne, out _).ShouldBeFalse();
+        S.Deserialize<S1AttrRoot>(nilOne, Ctx).ShouldBeNull();
 
         var fifthCtx = new S1FastContext(new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth });
         var fourthCtx = new S1FastContext(new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth });
         var attrModel = new S1FifthAttrModel { Attr = "ok", Value = 3 };
-        Assert.True(fifthCtx.TrySerialize(typeof(S1FifthAttrModel), attrModel, out byte[]? attrWire));
+        fifthCtx.TrySerialize(typeof(S1FifthAttrModel), attrModel, out byte[]? attrWire).ShouldBeTrue();
         var fifthBack = S.Deserialize<S1FifthAttrModel>(attrWire!, fifthCtx);
-        Assert.Equal("ok", fifthBack!.Attr);
-        Assert.Equal(3, fifthBack.Value);
-        Assert.False(fourthCtx.TrySerialize(typeof(S1FifthAttrModel), attrModel, out _));
-        Assert.False(fourthCtx.TryDeserialize(typeof(S1FifthAttrModel), attrWire!, out _));
-        Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(attrModel, fourthCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S1FifthAttrModel>(attrWire!, fourthCtx));
+        fifthBack!.Attr.ShouldBe("ok");
+        fifthBack.Value.ShouldBe(3);
+        fourthCtx.TrySerialize(typeof(S1FifthAttrModel), attrModel, out _).ShouldBeFalse();
+        fourthCtx.TryDeserialize(typeof(S1FifthAttrModel), attrWire!, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.SerializeToUtf8Bytes(attrModel, fourthCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S1FifthAttrModel>(attrWire!, fourthCtx));
 
         // >256 non-ASCII chars + astral surrogate pairs + escapes exercises WriteUnescaped >256 branch
         string nonAscii = new string('Ł', 300) + "&" + string.Concat(Enumerable.Repeat("😀", 300));
         var m = new S1Simple { Value = 1, Note = nonAscii };
         byte[] refl = S.SerializeToUtf8Bytes(m, new XmlSerializerOptions());
         byte[] fast = S.SerializeToUtf8Bytes(m, Ctx);
-        Assert.Equal(refl, fast);
+        fast.ShouldBe(refl);
         var back = S.Deserialize<S1Simple>(fast, Ctx);
-        Assert.Equal(nonAscii, back!.Note);
+        back!.Note.ShouldBe(nonAscii);
     }
 }

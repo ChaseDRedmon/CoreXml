@@ -9,8 +9,10 @@ using CoreXml.Internal;
 using CoreXml.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using BclDataContractSerializer = System.Runtime.Serialization.DataContractSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -56,7 +58,7 @@ public sealed partial class DataContractFastPathParityTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create(new CoreXml.SourceGeneration.XmlSerializerGenerator());
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation outCompilation, out System.Collections.Immutable.ImmutableArray<Diagnostic> genDiags);
-        Assert.DoesNotContain(genDiags, d => d.Severity == DiagnosticSeverity.Error);
+        genDiags.Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
 
         var sb = new StringBuilder();
         foreach (SyntaxTree st in outCompilation.SyntaxTrees.Skip(1))
@@ -66,7 +68,7 @@ public sealed partial class DataContractFastPathParityTests
 
     #region 1. DataContract Enums in SourceGen
 
-    [Fact]
+    [Test]
     public void DataContractSourceGen_Enums_GeneratedCodeIsReflectionFree()
     {
         const string src = """
@@ -97,16 +99,16 @@ public sealed partial class DataContractFastPathParityTests
             """;
 
         (_, string generated) = RunGenerator(src);
-        Assert.Contains("public override bool TrySerialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("public override bool TryDeserialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("__xmlDcWriteEnum_", generated, StringComparison.Ordinal);
-        Assert.Contains("__xmlDcTryParseEnum_", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("DataContractFastEnum", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Enum.Parse", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("Enum.TryParse", generated, StringComparison.Ordinal);
+        generated.ShouldContain("public override bool TrySerialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("public override bool TryDeserialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__xmlDcWriteEnum_",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__xmlDcTryParseEnum_",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("DataContractFastEnum",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Enum.Parse",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("Enum.TryParse",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task DataContractSourceGen_Enums_FullParityAndFlagsGreedySemantics()
     {
         var ctx = DcParityContext.Default;
@@ -139,36 +141,36 @@ public sealed partial class DataContractFastPathParityTests
         };
 
         // Fast-path write engagement
-        Assert.True(ctx.TrySerialize(typeof(DcParityEnumModel), sample, out byte[]? fastBytes));
+        ctx.TrySerialize(typeof(DcParityEnumModel), sample, out byte[]? fastBytes).ShouldBeTrue();
         string xml = Encoding.UTF8.GetString(fastBytes!);
-        Assert.Equal(xml, XmlSerializer.Serialize(sample, ctx));
+        XmlSerializer.Serialize(sample, ctx).ShouldBe(xml);
 
         // Verify exact DataContract [Flags] wire format
-        Assert.Contains("<FlagsGreedy>ReadWrite Execute</FlagsGreedy>", xml, StringComparison.Ordinal);
-        Assert.Contains("<FlagsExactComposite>ReadWrite</FlagsExactComposite>", xml, StringComparison.Ordinal);
-        Assert.Contains("<FlagsZeroNoMember />", xml, StringComparison.Ordinal);
-        Assert.Contains("<FlagsZeroWithMember>None</FlagsZeroWithMember>", xml, StringComparison.Ordinal);
-        Assert.Contains("<Selective>a&amp;b&lt;c&gt;\"'</Selective>", xml, StringComparison.Ordinal);
-        Assert.Contains("<UnicodeSelective>café</UnicodeSelective>", xml, StringComparison.Ordinal);
-        Assert.Contains("<UlongFlags>Low HighBit</UlongFlags>", xml, StringComparison.Ordinal);
-        Assert.Contains("<UlongAll>AllMax</UlongAll>", xml, StringComparison.Ordinal);
-        Assert.Contains("<SignedNeg>MinNeg</SignedNeg>", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<OmitDefaultZero", xml, StringComparison.Ordinal);
-        Assert.Contains("<OmitDefaultNonZero>Green</OmitDefaultNonZero>", xml, StringComparison.Ordinal);
-        Assert.Contains("<OmitNullableDefaultZero>Red</OmitNullableDefaultZero>", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<OmitNullableNull", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<FlagsGreedy>ReadWrite Execute</FlagsGreedy>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<FlagsExactComposite>ReadWrite</FlagsExactComposite>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<FlagsZeroNoMember />",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<FlagsZeroWithMember>None</FlagsZeroWithMember>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Selective>a&amp;b&lt;c&gt;\"'</Selective>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<UnicodeSelective>café</UnicodeSelective>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<UlongFlags>Low HighBit</UlongFlags>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<UlongAll>AllMax</UlongAll>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<SignedNeg>MinNeg</SignedNeg>",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("<OmitDefaultZero",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<OmitDefaultNonZero>Green</OmitDefaultNonZero>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<OmitNullableDefaultZero>Red</OmitNullableDefaultZero>",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("<OmitNullableNull",Shouldly.Case.Sensitive);
 
         // Exact wire parity with Reflection DataContract mode
         string reflXml = XmlSerializer.Serialize(sample, reflOpts);
-        Assert.Equal(reflXml, xml);
+        xml.ShouldBe(reflXml);
 
         // Fast-path read engagement
-        Assert.True(ctx.TryDeserialize(typeof(DcParityEnumModel), fastBytes!, out object? rtObj));
-        AssertEnumModelEqual(sample, Assert.IsType<DcParityEnumModel>(rtObj));
+        ctx.TryDeserialize(typeof(DcParityEnumModel), fastBytes!, out object? rtObj).ShouldBeTrue();
+        AssertEnumModelEqual(sample, rtObj.ShouldBeOfType<DcParityEnumModel>());
 
         // PipeWriter fast-path engagement
         var pipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(DcParityEnumModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask));
+        ctx.TrySerializeAsync(typeof(DcParityEnumModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask).ShouldBeTrue();
         await pipeTask!;
         await pipe.Writer.CompleteAsync();
         DcParityEnumModel? pipeRt = await XmlSerializer.DeserializeAsync<DcParityEnumModel>(pipe.Reader, ctx);
@@ -185,38 +187,38 @@ public sealed partial class DataContractFastPathParityTests
             SignedNeg = DcParitySignedByteEnum.NegOne,
         };
         string bclXml = SerializeWithBcl(bclSample);
-        Assert.True(ctx.TryDeserialize(typeof(DcParityBclEnumModel), Encoding.UTF8.GetBytes(bclXml), out object? fromBclObj));
-        var fromBcl = Assert.IsType<DcParityBclEnumModel>(fromBclObj);
-        Assert.Equal(bclSample.Selective, fromBcl.Selective);
-        Assert.Equal(bclSample.FlagsGreedy, fromBcl.FlagsGreedy);
-        Assert.Equal(bclSample.FlagsZeroNoMember, fromBcl.FlagsZeroNoMember);
-        Assert.Equal(bclSample.UlongFlags, fromBcl.UlongFlags);
-        Assert.Equal(bclSample.SignedNeg, fromBcl.SignedNeg);
+        ctx.TryDeserialize(typeof(DcParityBclEnumModel), Encoding.UTF8.GetBytes(bclXml), out object? fromBclObj).ShouldBeTrue();
+        var fromBcl = fromBclObj.ShouldBeOfType<DcParityBclEnumModel>();
+        fromBcl.Selective.ShouldBe(bclSample.Selective);
+        fromBcl.FlagsGreedy.ShouldBe(bclSample.FlagsGreedy);
+        fromBcl.FlagsZeroNoMember.ShouldBe(bclSample.FlagsZeroNoMember);
+        fromBcl.UlongFlags.ShouldBe(bclSample.UlongFlags);
+        fromBcl.SignedNeg.ShouldBe(bclSample.SignedNeg);
 
-        Assert.True(ctx.TrySerialize(typeof(DcParityBclEnumModel), bclSample, out byte[]? sgBclBytes));
+        ctx.TrySerialize(typeof(DcParityBclEnumModel), bclSample, out byte[]? sgBclBytes).ShouldBeTrue();
         DcParityBclEnumModel bclFromSg = DeserializeWithBcl<DcParityBclEnumModel>(Encoding.UTF8.GetString(sgBclBytes!));
-        Assert.Equal(bclSample.Selective, bclFromSg.Selective);
-        Assert.Equal(bclSample.FlagsGreedy, bclFromSg.FlagsGreedy);
-        Assert.Equal(bclSample.FlagsZeroNoMember, bclFromSg.FlagsZeroNoMember);
-        Assert.Equal(bclSample.UlongFlags, bclFromSg.UlongFlags);
-        Assert.Equal(bclSample.SignedNeg, bclFromSg.SignedNeg);
+        bclFromSg.Selective.ShouldBe(bclSample.Selective);
+        bclFromSg.FlagsGreedy.ShouldBe(bclSample.FlagsGreedy);
+        bclFromSg.FlagsZeroNoMember.ShouldBe(bclSample.FlagsZeroNoMember);
+        bclFromSg.UlongFlags.ShouldBe(bclSample.UlongFlags);
+        bclFromSg.SignedNeg.ShouldBe(bclSample.SignedNeg);
     }
 
-    [Fact]
+    [Test]
     public void DataContractSourceGen_Enums_InvalidValuesWhitespaceAndCustomConverter()
     {
         var ctx = DcParityContext.Default;
 
         // Invalid enum write throws XmlProcessingException (NOT InvalidOperationException)
         var badPlain = new DcParityBclEnumModel { Selective = DcParitySelectiveEnum.Excluded };
-        Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(DcParityBclEnumModel), badPlain, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(badPlain, ctx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(DcParityBclEnumModel), badPlain, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(badPlain, ctx));
 
         var badUnmapped = new DcParityBclEnumModel { Selective = (DcParitySelectiveEnum)999 };
-        Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(DcParityBclEnumModel), badUnmapped, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(DcParityBclEnumModel), badUnmapped, out _));
 
         var badFlags = new DcParityBclEnumModel { FlagsGreedy = (DcParityFlagsNoZero)0x80 };
-        Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(DcParityBclEnumModel), badFlags, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(DcParityBclEnumModel), badFlags, out _));
 
         // Read whitespace trimming + empty->0 iff [Flags]
         byte[] wsXml = Encoding.UTF8.GetBytes(
@@ -227,25 +229,25 @@ public sealed partial class DataContractFastPathParityTests
             "<UlongFlags>  HighBit  </UlongFlags>" +
             "<SignedNeg> MinNeg </SignedNeg>" +
             "</DcParityBclEnumModel>");
-        Assert.True(ctx.TryDeserialize(typeof(DcParityBclEnumModel), wsXml, out object? wsObj));
-        var wsParsed = Assert.IsType<DcParityBclEnumModel>(wsObj);
-        Assert.Equal(DcParitySelectiveEnum.Beta, wsParsed.Selective);
-        Assert.Equal(DcParityFlagsNoZero.Read | DcParityFlagsNoZero.Execute, wsParsed.FlagsGreedy);
-        Assert.Equal((DcParityFlagsNoZero)0, wsParsed.FlagsZeroNoMember);
-        Assert.Equal(DcParityUlongFlags.HighBit, wsParsed.UlongFlags);
-        Assert.Equal(DcParitySignedByteEnum.MinNeg, wsParsed.SignedNeg);
+        ctx.TryDeserialize(typeof(DcParityBclEnumModel), wsXml, out object? wsObj).ShouldBeTrue();
+        var wsParsed = wsObj.ShouldBeOfType<DcParityBclEnumModel>();
+        wsParsed.Selective.ShouldBe(DcParitySelectiveEnum.Beta);
+        wsParsed.FlagsGreedy.ShouldBe(DcParityFlagsNoZero.Read | DcParityFlagsNoZero.Execute);
+        wsParsed.FlagsZeroNoMember.ShouldBe((DcParityFlagsNoZero)0);
+        wsParsed.UlongFlags.ShouldBe(DcParityUlongFlags.HighBit);
+        wsParsed.SignedNeg.ShouldBe(DcParitySignedByteEnum.MinNeg);
 
         // Empty non-flags enum declines fast read & throws XmlProcessingException
         byte[] emptyNonFlags = Encoding.UTF8.GetBytes(
             "<DcParityBclEnumModel xmlns=\"urn:dc:parity\"><Selective>   </Selective></DcParityBclEnumModel>");
-        Assert.False(ctx.TryDeserialize(typeof(DcParityBclEnumModel), emptyNonFlags, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclEnumModel>(emptyNonFlags, ctx));
+        ctx.TryDeserialize(typeof(DcParityBclEnumModel), emptyNonFlags, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclEnumModel>(emptyNonFlags, ctx));
 
         // Unknown flags token declines fast read & throws XmlProcessingException
         byte[] badFlagToken = Encoding.UTF8.GetBytes(
             "<DcParityBclEnumModel xmlns=\"urn:dc:parity\"><FlagsGreedy>Read Bogus</FlagsGreedy></DcParityBclEnumModel>");
-        Assert.False(ctx.TryDeserialize(typeof(DcParityBclEnumModel), badFlagToken, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclEnumModel>(badFlagToken, ctx));
+        ctx.TryDeserialize(typeof(DcParityBclEnumModel), badFlagToken, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclEnumModel>(badFlagToken, ctx));
 
         // Custom DataContractEnumConverter<E> on custom options declines fast path and applies custom mapping
         var customOpts = new XmlSerializerOptions();
@@ -263,18 +265,18 @@ public sealed partial class DataContractFastPathParityTests
             isFlags: false));
         var customCtx = new DcParityContext(customOpts);
         var customVal = new DcParityBclEnumModel { Selective = DcParitySelectiveEnum.Alpha };
-        Assert.False(customCtx.TrySerialize(typeof(DcParityBclEnumModel), customVal, out _));
+        customCtx.TrySerialize(typeof(DcParityBclEnumModel), customVal, out _).ShouldBeFalse();
         string customXml = XmlSerializer.Serialize(customVal, customCtx);
-        Assert.Contains("<Selective>CUSTOM-ALPHA</Selective>", customXml, StringComparison.Ordinal);
-        Assert.False(customCtx.TryDeserialize(typeof(DcParityBclEnumModel), Encoding.UTF8.GetBytes(customXml), out _));
-        Assert.Equal(DcParitySelectiveEnum.Alpha, XmlSerializer.Deserialize<DcParityBclEnumModel>(customXml, customCtx)!.Selective);
+        customXml.ShouldContain("<Selective>CUSTOM-ALPHA</Selective>",Shouldly.Case.Sensitive);
+        customCtx.TryDeserialize(typeof(DcParityBclEnumModel), Encoding.UTF8.GetBytes(customXml), out _).ShouldBeFalse();
+        XmlSerializer.Deserialize<DcParityBclEnumModel>(customXml, customCtx)!.Selective.ShouldBe(DcParitySelectiveEnum.Alpha);
     }
 
     #endregion
 
     #region 2. DataContract DateTimeOffset (SourceGen + Reflection)
 
-    [Fact]
+    [Test]
     public async Task DataContract_DateTimeOffset_SourceGenAndReflection_FullParity()
     {
         var sgCtx = DcParityContext.Default;
@@ -316,18 +318,18 @@ public sealed partial class DataContractFastPathParityTests
         };
 
         // SourceGen fast write + read
-        Assert.True(sgCtx.TrySerialize(typeof(DcParityDtoModel), sample, out byte[]? sgBytes));
+        sgCtx.TrySerialize(typeof(DcParityDtoModel), sample, out byte[]? sgBytes).ShouldBeTrue();
         string sgXml = Encoding.UTF8.GetString(sgBytes!);
-        Assert.DoesNotContain("<OmitDefaultZero", sgXml, StringComparison.Ordinal);
-        Assert.Contains("<DateTime xmlns=\"http://schemas.datacontract.org/2004/07/System\">", sgXml, StringComparison.Ordinal);
-        Assert.Contains("<OffsetMinutes xmlns=\"http://schemas.datacontract.org/2004/07/System\">-840</OffsetMinutes>", sgXml, StringComparison.Ordinal);
-        Assert.Contains("<OffsetMinutes xmlns=\"http://schemas.datacontract.org/2004/07/System\">840</OffsetMinutes>", sgXml, StringComparison.Ordinal);
-        Assert.True(sgCtx.TryDeserialize(typeof(DcParityDtoModel), sgBytes!, out object? sgRtObj));
-        AssertDtoModelEqual(sample, Assert.IsType<DcParityDtoModel>(sgRtObj));
+        sgXml.ShouldNotContain("<OmitDefaultZero",Shouldly.Case.Sensitive);
+        sgXml.ShouldContain("<DateTime xmlns=\"http://schemas.datacontract.org/2004/07/System\">",Shouldly.Case.Sensitive);
+        sgXml.ShouldContain("<OffsetMinutes xmlns=\"http://schemas.datacontract.org/2004/07/System\">-840</OffsetMinutes>",Shouldly.Case.Sensitive);
+        sgXml.ShouldContain("<OffsetMinutes xmlns=\"http://schemas.datacontract.org/2004/07/System\">840</OffsetMinutes>",Shouldly.Case.Sensitive);
+        sgCtx.TryDeserialize(typeof(DcParityDtoModel), sgBytes!, out object? sgRtObj).ShouldBeTrue();
+        AssertDtoModelEqual(sample, sgRtObj.ShouldBeOfType<DcParityDtoModel>());
 
         // SourceGen PipeWriter fast path
         var sgPipe = new Pipe();
-        Assert.True(sgCtx.TrySerializeAsync(typeof(DcParityDtoModel), sample, sgPipe.Writer, CancellationToken.None, out Task? sgPipeTask));
+        sgCtx.TrySerializeAsync(typeof(DcParityDtoModel), sample, sgPipe.Writer, CancellationToken.None, out Task? sgPipeTask).ShouldBeTrue();
         await sgPipeTask!;
         await sgPipe.Writer.CompleteAsync();
         DcParityDtoModel? sgPipeRt = await XmlSerializer.DeserializeAsync<DcParityDtoModel>(sgPipe.Reader, sgCtx);
@@ -335,13 +337,13 @@ public sealed partial class DataContractFastPathParityTests
         AssertDtoModelEqual(sample, sgPipeRt!);
 
         // Reflection fast write + read (loop 5x to cover BOTH interpreted AND compiled paths!)
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(DcParityDtoModel), reflOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(DcParityDtoModel), reflOpts, rootInfo: null, out _).ShouldBeTrue();
         for (int i = 0; i < 5; i++)
         {
             byte[] reflBytes = XmlSerializer.SerializeToUtf8Bytes(sample, reflOpts);
-            Assert.Equal(sgXml, Encoding.UTF8.GetString(reflBytes));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(reflBytes.AsSpan(), typeof(DcParityDtoModel), reflOpts, rootInfo: null, out object? reflRtObj));
-            AssertDtoModelEqual(sample, Assert.IsType<DcParityDtoModel>(reflRtObj));
+            Encoding.UTF8.GetString(reflBytes).ShouldBe(sgXml);
+            ReflectionFastRead.TryDeserializeSpan(reflBytes.AsSpan(), typeof(DcParityDtoModel), reflOpts, rootInfo: null, out object? reflRtObj).ShouldBeTrue();
+            AssertDtoModelEqual(sample, reflRtObj.ShouldBeOfType<DcParityDtoModel>());
         }
 
         // Reflection CoreXmlWriter + CoreXmlReader path
@@ -350,7 +352,7 @@ public sealed partial class DataContractFastPathParityTests
             using (CoreXmlWriter cw = reflOpts.CreateCandidateWriter(cwMs))
                 XmlSerializer.Serialize(cw, sample, reflOpts);
             string cwXml = Encoding.UTF8.GetString(cwMs.ToArray());
-            Assert.Equal(sgXml, cwXml);
+            cwXml.ShouldBe(sgXml);
             using CoreXmlReader cr = reflOpts.CreateReader(new StringReader(cwXml));
             DcParityDtoModel? crRt = XmlSerializer.Deserialize<DcParityDtoModel>(cr, reflOpts);
             AssertDtoModelEqual(sample, crRt!);
@@ -366,22 +368,22 @@ public sealed partial class DataContractFastPathParityTests
 
         // System namespace parent omits redundant xmlns on <DateTime> / <OffsetMinutes>
         var sysModel = new DcParitySystemNsDto { Stamp = sample.PositiveFractional };
-        Assert.True(sgCtx.TrySerialize(typeof(DcParitySystemNsDto), sysModel, out byte[]? sysSgBytes));
+        sgCtx.TrySerialize(typeof(DcParitySystemNsDto), sysModel, out byte[]? sysSgBytes).ShouldBeTrue();
         string sysSgXml = Encoding.UTF8.GetString(sysSgBytes!);
-        Assert.Contains("<DateTime>", sysSgXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<DateTime xmlns=", sysSgXml, StringComparison.Ordinal);
-        Assert.Contains("<OffsetMinutes>330</OffsetMinutes>", sysSgXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<OffsetMinutes xmlns=", sysSgXml, StringComparison.Ordinal);
-        Assert.True(sgCtx.TryDeserialize(typeof(DcParitySystemNsDto), sysSgBytes!, out object? sysSgRt));
-        Assert.Equal(sysModel.Stamp, Assert.IsType<DcParitySystemNsDto>(sysSgRt).Stamp);
+        sysSgXml.ShouldContain("<DateTime>",Shouldly.Case.Sensitive);
+        sysSgXml.ShouldNotContain("<DateTime xmlns=",Shouldly.Case.Sensitive);
+        sysSgXml.ShouldContain("<OffsetMinutes>330</OffsetMinutes>",Shouldly.Case.Sensitive);
+        sysSgXml.ShouldNotContain("<OffsetMinutes xmlns=",Shouldly.Case.Sensitive);
+        sgCtx.TryDeserialize(typeof(DcParitySystemNsDto), sysSgBytes!, out object? sysSgRt).ShouldBeTrue();
+        sysSgRt.ShouldBeOfType<DcParitySystemNsDto>().Stamp.ShouldBe(sysModel.Stamp);
 
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(sysModel, typeof(DcParitySystemNsDto), reflOpts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(sysModel, typeof(DcParitySystemNsDto), reflOpts, rootInfo: null, out _).ShouldBeTrue();
         for (int i = 0; i < 4; i++)
         {
             byte[] sysReflBytes = XmlSerializer.SerializeToUtf8Bytes(sysModel, reflOpts);
-            Assert.Equal(sysSgXml, Encoding.UTF8.GetString(sysReflBytes));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(sysReflBytes.AsSpan(), typeof(DcParitySystemNsDto), reflOpts, rootInfo: null, out object? sysReflRt));
-            Assert.Equal(sysModel.Stamp, Assert.IsType<DcParitySystemNsDto>(sysReflRt).Stamp);
+            Encoding.UTF8.GetString(sysReflBytes).ShouldBe(sysSgXml);
+            ReflectionFastRead.TryDeserializeSpan(sysReflBytes.AsSpan(), typeof(DcParitySystemNsDto), reflOpts, rootInfo: null, out object? sysReflRt).ShouldBeTrue();
+            sysReflRt.ShouldBeOfType<DcParitySystemNsDto>().Stamp.ShouldBe(sysModel.Stamp);
         }
 
         // Indented wire parity (SourceGen fast path == Reflection fast path == CoreXmlWriter)
@@ -393,35 +395,35 @@ public sealed partial class DataContractFastPathParityTests
         reflIndentedOpts.WriteIndented = true;
         reflIndentedOpts.MakeReadOnly();
 
-        Assert.True(sgIndentedCtx.TrySerialize(typeof(DcParitySystemNsDto), sysModel, out byte[]? sgIndSysBytes));
+        sgIndentedCtx.TrySerialize(typeof(DcParitySystemNsDto), sysModel, out byte[]? sgIndSysBytes).ShouldBeTrue();
         string sgIndSysXml = Encoding.UTF8.GetString(sgIndSysBytes!);
         string reflIndSysXml = XmlSerializer.Serialize(sysModel, reflIndentedOpts);
-        Assert.Equal(reflIndSysXml, sgIndSysXml);
+        sgIndSysXml.ShouldBe(reflIndSysXml);
 
-        Assert.True(sgIndentedCtx.TrySerialize(typeof(DcParityDtoModel), sample, out byte[]? sgIndFullBytes));
+        sgIndentedCtx.TrySerialize(typeof(DcParityDtoModel), sample, out byte[]? sgIndFullBytes).ShouldBeTrue();
         string sgIndFullXml = Encoding.UTF8.GetString(sgIndFullBytes!);
         for (int i = 0; i < 4; i++)
-            Assert.Equal(sgIndFullXml, XmlSerializer.Serialize(sample, reflIndentedOpts));
+            XmlSerializer.Serialize(sample, reflIndentedOpts).ShouldBe(sgIndFullXml);
         using (var cwMs = new MemoryStream())
         {
             using (CoreXmlWriter cw = reflIndentedOpts.CreateCandidateWriter(cwMs))
                 XmlSerializer.Serialize(cw, sample, reflIndentedOpts);
-            Assert.Equal(Encoding.UTF8.GetString(cwMs.ToArray()), sgIndFullXml);
+            sgIndFullXml.ShouldBe(Encoding.UTF8.GetString(cwMs.ToArray()));
         }
 
         // BCL DataContractSerializer interoperability (including BCL prefixed d2p1:DateTime)
         var bclDto = new DcParityBclDtoModel { Stamp = sample.PositiveFractional };
         string bclXml = SerializeWithBcl(bclDto);
-        Assert.True(sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), Encoding.UTF8.GetBytes(bclXml), out object? fromBclSg));
-        Assert.Equal(bclDto.Stamp, Assert.IsType<DcParityBclDtoModel>(fromBclSg).Stamp);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(bclXml), typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out object? fromBclRefl));
-        Assert.Equal(bclDto.Stamp, Assert.IsType<DcParityBclDtoModel>(fromBclRefl).Stamp);
+        sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), Encoding.UTF8.GetBytes(bclXml), out object? fromBclSg).ShouldBeTrue();
+        fromBclSg.ShouldBeOfType<DcParityBclDtoModel>().Stamp.ShouldBe(bclDto.Stamp);
+        ReflectionFastRead.TryDeserializeSpan(Encoding.UTF8.GetBytes(bclXml), typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out object? fromBclRefl).ShouldBeTrue();
+        fromBclRefl.ShouldBeOfType<DcParityBclDtoModel>().Stamp.ShouldBe(bclDto.Stamp);
 
-        Assert.True(sgCtx.TrySerialize(typeof(DcParityBclDtoModel), bclDto, out byte[]? sgBclBytes));
-        Assert.Equal(bclDto.Stamp, DeserializeWithBcl<DcParityBclDtoModel>(Encoding.UTF8.GetString(sgBclBytes!)).Stamp);
+        sgCtx.TrySerialize(typeof(DcParityBclDtoModel), bclDto, out byte[]? sgBclBytes).ShouldBeTrue();
+        DeserializeWithBcl<DcParityBclDtoModel>(Encoding.UTF8.GetString(sgBclBytes!)).Stamp.ShouldBe(bclDto.Stamp);
     }
 
-    [Fact]
+    [Test]
     public void DataContract_DateTimeOffset_ReflectionRootsAndEdgeCases()
     {
         var sgCtx = DcParityContext.Default;
@@ -434,31 +436,31 @@ public sealed partial class DataContractFastPathParityTests
         {
             byte[] rootBytes = XmlSerializer.SerializeToUtf8Bytes(dto, reflOpts);
             string rootXml = Encoding.UTF8.GetString(rootBytes);
-            Assert.Contains("<DateTime>", rootXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<DateTime xmlns=", rootXml, StringComparison.Ordinal);
-            Assert.Contains("<OffsetMinutes>-240</OffsetMinutes>", rootXml, StringComparison.Ordinal);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(rootBytes.AsSpan(), typeof(DateTimeOffset), reflOpts, rootInfo: null, out object? rootRt));
-            Assert.Equal(dto, Assert.IsType<DateTimeOffset>(rootRt));
+            rootXml.ShouldContain("<DateTime>",Shouldly.Case.Sensitive);
+            rootXml.ShouldNotContain("<DateTime xmlns=",Shouldly.Case.Sensitive);
+            rootXml.ShouldContain("<OffsetMinutes>-240</OffsetMinutes>",Shouldly.Case.Sensitive);
+            ReflectionFastRead.TryDeserializeSpan(rootBytes.AsSpan(), typeof(DateTimeOffset), reflOpts, rootInfo: null, out object? rootRt).ShouldBeTrue();
+            rootRt.ShouldBeOfType<DateTimeOffset>().ShouldBe(dto);
 
             DateTimeOffset? nullableVal = dto;
             byte[] nBytes = XmlSerializer.SerializeToUtf8Bytes(nullableVal, reflOpts);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(nBytes.AsSpan(), typeof(DateTimeOffset?), reflOpts, rootInfo: null, out object? nRt));
-            Assert.Equal(dto, Assert.IsType<DateTimeOffset>(nRt));
+            ReflectionFastRead.TryDeserializeSpan(nBytes.AsSpan(), typeof(DateTimeOffset?), reflOpts, rootInfo: null, out object? nRt).ShouldBeTrue();
+            nRt.ShouldBeOfType<DateTimeOffset>().ShouldBe(dto);
 
             DateTimeOffset? nullableNull = null;
             byte[] nullBytes = XmlSerializer.SerializeToUtf8Bytes(nullableNull, reflOpts);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(nullBytes.AsSpan(), typeof(DateTimeOffset?), reflOpts, rootInfo: null, out object? nullRt));
-            Assert.Null(nullRt);
+            ReflectionFastRead.TryDeserializeSpan(nullBytes.AsSpan(), typeof(DateTimeOffset?), reflOpts, rootInfo: null, out object? nullRt).ShouldBeTrue();
+            nullRt.ShouldBeNull();
 
             DateTimeOffset[] arr = [dto, new DateTimeOffset(2026, 5, 1, 0, 0, 0, TimeSpan.FromHours(3))];
             byte[] arrBytes = XmlSerializer.SerializeToUtf8Bytes(arr, reflOpts);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(arrBytes.AsSpan(), typeof(DateTimeOffset[]), reflOpts, rootInfo: null, out object? arrRt));
-            Assert.Equal(arr, Assert.IsType<DateTimeOffset[]>(arrRt));
+            ReflectionFastRead.TryDeserializeSpan(arrBytes.AsSpan(), typeof(DateTimeOffset[]), reflOpts, rootInfo: null, out object? arrRt).ShouldBeTrue();
+            arrRt.ShouldBeOfType<DateTimeOffset[]>().ShouldBe(arr);
 
             List<DateTimeOffset?> nList = [dto, null];
             byte[] nListBytes = XmlSerializer.SerializeToUtf8Bytes(nList, reflOpts);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(nListBytes.AsSpan(), typeof(List<DateTimeOffset?>), reflOpts, rootInfo: null, out object? nListRt));
-            Assert.Equal(nList, Assert.IsType<List<DateTimeOffset?>>(nListRt));
+            ReflectionFastRead.TryDeserializeSpan(nListBytes.AsSpan(), typeof(List<DateTimeOffset?>), reflOpts, rootInfo: null, out object? nListRt).ShouldBeTrue();
+            nListRt.ShouldBeOfType<List<DateTimeOffset?>>().ShouldBe(nList);
         }
 
         // 2. Reversed order (<OffsetMinutes> before <DateTime>) + unknown skipped elements
@@ -472,10 +474,10 @@ public sealed partial class DataContractFastPathParityTests
             "</Stamp>" +
             "</DcParityBclDtoModel>");
         var expectedReversed = new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.FromHours(-5));
-        Assert.True(sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), reversedAndUnknown, out object? sgRev));
-        Assert.Equal(expectedReversed, Assert.IsType<DcParityBclDtoModel>(sgRev).Stamp);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(reversedAndUnknown, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out object? reflRev));
-        Assert.Equal(expectedReversed, Assert.IsType<DcParityBclDtoModel>(reflRev).Stamp);
+        sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), reversedAndUnknown, out object? sgRev).ShouldBeTrue();
+        sgRev.ShouldBeOfType<DcParityBclDtoModel>().Stamp.ShouldBe(expectedReversed);
+        ReflectionFastRead.TryDeserializeSpan(reversedAndUnknown, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out object? reflRev).ShouldBeTrue();
+        reflRev.ShouldBeOfType<DcParityBclDtoModel>().Stamp.ShouldBe(expectedReversed);
 
         // 3. <DateTime> with numeric +02:00 offset declines fast read and succeeds via general converter
         byte[] numericOffsetDt = Encoding.UTF8.GetBytes(
@@ -483,10 +485,10 @@ public sealed partial class DataContractFastPathParityTests
             "<DateTime xmlns=\"" + SystemDcNs + "\">2026-06-15T17:30:00+02:00</DateTime>" +
             "<OffsetMinutes xmlns=\"" + SystemDcNs + "\">-300</OffsetMinutes>" +
             "</Stamp></DcParityBclDtoModel>");
-        Assert.False(sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), numericOffsetDt, out _));
-        Assert.Equal(expectedReversed, XmlSerializer.Deserialize<DcParityBclDtoModel>(numericOffsetDt, sgCtx)!.Stamp);
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(numericOffsetDt, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out _));
-        Assert.Equal(expectedReversed, XmlSerializer.Deserialize<DcParityBclDtoModel>(numericOffsetDt, reflOpts)!.Stamp);
+        sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), numericOffsetDt, out _).ShouldBeFalse();
+        XmlSerializer.Deserialize<DcParityBclDtoModel>(numericOffsetDt, sgCtx)!.Stamp.ShouldBe(expectedReversed);
+        ReflectionFastRead.TryDeserializeSpan(numericOffsetDt, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out _).ShouldBeFalse();
+        XmlSerializer.Deserialize<DcParityBclDtoModel>(numericOffsetDt, reflOpts)!.Stamp.ShouldBe(expectedReversed);
 
         // 4. Invalid/malformed inputs decline fast read and throw XmlProcessingException
         string[] invalidInputs =
@@ -514,10 +516,10 @@ public sealed partial class DataContractFastPathParityTests
         foreach (string bad in invalidInputs)
         {
             byte[] badBytes = Encoding.UTF8.GetBytes(bad);
-            Assert.False(sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), badBytes, out _));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(badBytes, sgCtx));
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badBytes, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out _));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(badBytes, reflOpts));
+            sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), badBytes, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(badBytes, sgCtx));
+            ReflectionFastRead.TryDeserializeSpan(badBytes, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(badBytes, reflOpts));
         }
 
         // 5. Unknown element inside DateTimeOffset bounded by MaxDepth (exceeding depth 64 declines & throws)
@@ -527,39 +529,39 @@ public sealed partial class DataContractFastPathParityTests
         deepSb.Append("<DateTime xmlns=\"").Append(SystemDcNs).Append("\">2026-06-15T15:30:00Z</DateTime>")
               .Append("<OffsetMinutes xmlns=\"").Append(SystemDcNs).Append("\">0</OffsetMinutes></Stamp></DcParityBclDtoModel>");
         byte[] deepBytes = Encoding.UTF8.GetBytes(deepSb.ToString());
-        Assert.False(sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), deepBytes, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(deepBytes, sgCtx));
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(deepBytes, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(deepBytes, reflOpts));
+        sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), deepBytes, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(deepBytes, sgCtx));
+        ReflectionFastRead.TryDeserializeSpan(deepBytes, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityBclDtoModel>(deepBytes, reflOpts));
 
         // 6. Reflection MaxDepth = 2 declines fast path for object containing DateTimeOffset (requires depth 3); MaxDepth = 3 engages
         XmlSerializerOptions depth2Opts = DataContractXmlTypeInfoResolver.CreateOptions();
         depth2Opts.MaxDepth = 2;
         depth2Opts.MakeReadOnly();
         var model = new DcParityBclDtoModel { Stamp = dto };
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(model, typeof(DcParityBclDtoModel), depth2Opts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(model, depth2Opts));
+        ReflectionFastWrite.TryGetEligiblePlan(model, typeof(DcParityBclDtoModel), depth2Opts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(model, depth2Opts));
 
         XmlSerializerOptions depth3Opts = DataContractXmlTypeInfoResolver.CreateOptions();
         depth3Opts.MaxDepth = 3;
         depth3Opts.MakeReadOnly();
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(model, typeof(DcParityBclDtoModel), depth3Opts, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(model, typeof(DcParityBclDtoModel), depth3Opts, rootInfo: null, out _).ShouldBeTrue();
         byte[] d3Bytes = XmlSerializer.SerializeToUtf8Bytes(model, depth3Opts);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(d3Bytes, typeof(DcParityBclDtoModel), depth3Opts, rootInfo: null, out object? d3Rt));
-        Assert.Equal(dto, Assert.IsType<DcParityBclDtoModel>(d3Rt).Stamp);
+        ReflectionFastRead.TryDeserializeSpan(d3Bytes, typeof(DcParityBclDtoModel), depth3Opts, rootInfo: null, out object? d3Rt).ShouldBeTrue();
+        d3Rt.ShouldBeOfType<DcParityBclDtoModel>().Stamp.ShouldBe(dto);
 
         // 7. CoreWCF-style prefixed envelope XML read parity
         byte[] prefixedEnvelope = Encoding.UTF8.GetBytes(
             "<s:DcParityBclDtoModel xmlns:s=\"urn:dc:parity\" xmlns:sys=\"" + SystemDcNs + "\">" +
             "<s:Stamp><sys:DateTime>2026-06-15T15:30:00Z</sys:DateTime><sys:OffsetMinutes>-300</sys:OffsetMinutes></s:Stamp>" +
             "</s:DcParityBclDtoModel>");
-        Assert.True(sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), prefixedEnvelope, out object? pfxSg));
-        Assert.Equal(expectedReversed, Assert.IsType<DcParityBclDtoModel>(pfxSg).Stamp);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(prefixedEnvelope, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out object? pfxRefl));
-        Assert.Equal(expectedReversed, Assert.IsType<DcParityBclDtoModel>(pfxRefl).Stamp);
+        sgCtx.TryDeserialize(typeof(DcParityBclDtoModel), prefixedEnvelope, out object? pfxSg).ShouldBeTrue();
+        pfxSg.ShouldBeOfType<DcParityBclDtoModel>().Stamp.ShouldBe(expectedReversed);
+        ReflectionFastRead.TryDeserializeSpan(prefixedEnvelope, typeof(DcParityBclDtoModel), reflOpts, rootInfo: null, out object? pfxRefl).ShouldBeTrue();
+        pfxRefl.ShouldBeOfType<DcParityBclDtoModel>().Stamp.ShouldBe(expectedReversed);
     }
 
-    [Fact]
+    [Test]
     public void DataContractFastHelper_WriteDepthEnforcement_ThrowsAndAllowsExactBoundary()
     {
         var stamp = new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.FromHours(-5));
@@ -579,24 +581,22 @@ public sealed partial class DataContractFastPathParityTests
         }
 
         var depth1 = new XmlSerializerOptions { MaxDepth = 1 };
-        Assert.Throws<XmlProcessingException>(() => WriteHelper(stamp, SystemDcNs, depth1, depth: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => WriteHelper(stamp, SystemDcNs, depth1, depth: 0));
 
         var depth2 = new XmlSerializerOptions { MaxDepth = 2 };
-        Assert.Throws<XmlProcessingException>(() => WriteHelper(stamp, SystemDcNs, depth2, depth: 1));
-        Assert.Throws<XmlProcessingException>(() => WriteHelper(stamp, SystemDcNs, depth2, depth: -1));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => WriteHelper(stamp, SystemDcNs, depth2, depth: 1));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => WriteHelper(stamp, SystemDcNs, depth2, depth: -1));
 
         // Exact valid boundary: MaxDepth = 2 at depth = 0 (outer element at depth 1, <DateTime>/<OffsetMinutes> at depth 2)
         string validSystem = WriteHelper(stamp, SystemDcNs, depth2, depth: 0);
-        Assert.Equal("<DateTime>2026-06-15T15:30:00Z</DateTime><OffsetMinutes>-300</OffsetMinutes>", validSystem);
+        validSystem.ShouldBe("<DateTime>2026-06-15T15:30:00Z</DateTime><OffsetMinutes>-300</OffsetMinutes>");
 
         string validOther = WriteHelper(stamp, "urn:dc:parity", depth2, depth: 0);
-        Assert.Equal(
-            "<DateTime xmlns=\"" + SystemDcNs + "\">2026-06-15T15:30:00Z</DateTime>" +
-            "<OffsetMinutes xmlns=\"" + SystemDcNs + "\">-300</OffsetMinutes>",
-            validOther);
+        validOther.ShouldBe(            "<DateTime xmlns=\"" + SystemDcNs + "\">2026-06-15T15:30:00Z</DateTime>" +
+            "<OffsetMinutes xmlns=\"" + SystemDcNs + "\">-300</OffsetMinutes>");
     }
 
-    [Fact]
+    [Test]
     public void DataContractFastHelper_TryRead_RejectsNonNamespaceAttributesOnOuterAndInnerTags()
     {
         var expected = new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.FromHours(-5));
@@ -605,57 +605,57 @@ public sealed partial class DataContractFastPathParityTests
         {
             var r = new FastXmlReader(Encoding.UTF8.GetBytes(xml));
             ReadOnlySpan<byte> root = r.SkipRootOpenTag();
-            Assert.False(root.IsEmpty);
+            root.IsEmpty.ShouldBeFalse();
             return DataContractFastHelper.TryReadDataContractDateTimeOffset(ref r, out parsed);
         }
 
         // Accepts xmlns / xmlns:p declarations on outer and inner tags
-        Assert.True(TryReadHelper(
+        TryReadHelper(
             "<Stamp xmlns=\"urn:dc:parity\">" +
             "<DateTime xmlns=\"" + SystemDcNs + "\">2026-06-15T15:30:00Z</DateTime>" +
             "<OffsetMinutes xmlns=\"" + SystemDcNs + "\">-300</OffsetMinutes>" +
             "</Stamp>",
-            out DateTimeOffset okDefaultNs));
-        Assert.Equal(expected, okDefaultNs);
+            out DateTimeOffset okDefaultNs).ShouldBeTrue();
+        okDefaultNs.ShouldBe(expected);
 
-        Assert.True(TryReadHelper(
+        TryReadHelper(
             "<Stamp xmlns=\"urn:dc:parity\" xmlns:sys=\"" + SystemDcNs + "\">" +
             "<sys:DateTime>2026-06-15T15:30:00Z</sys:DateTime>" +
             "<sys:OffsetMinutes>-300</sys:OffsetMinutes>" +
             "</Stamp>",
-            out DateTimeOffset okPrefixedNs));
-        Assert.Equal(expected, okPrefixedNs);
+            out DateTimeOffset okPrefixedNs).ShouldBeTrue();
+        okPrefixedNs.ShouldBe(expected);
 
         // Rejects non-namespace attributes on outer <Stamp> tag
-        Assert.False(TryReadHelper(
+        TryReadHelper(
             "<Stamp xmlns=\"urn:dc:parity\" extra=\"1\">" +
             "<DateTime xmlns=\"" + SystemDcNs + "\">2026-06-15T15:30:00Z</DateTime>" +
             "<OffsetMinutes xmlns=\"" + SystemDcNs + "\">-300</OffsetMinutes>" +
             "</Stamp>",
-            out _));
+            out _).ShouldBeFalse();
 
         // Rejects non-namespace attributes on inner <DateTime> tag
-        Assert.False(TryReadHelper(
+        TryReadHelper(
             "<Stamp xmlns=\"urn:dc:parity\">" +
             "<DateTime xmlns=\"" + SystemDcNs + "\" extra=\"1\">2026-06-15T15:30:00Z</DateTime>" +
             "<OffsetMinutes xmlns=\"" + SystemDcNs + "\">-300</OffsetMinutes>" +
             "</Stamp>",
-            out _));
+            out _).ShouldBeFalse();
 
         // Rejects non-namespace attributes on inner <OffsetMinutes> tag
-        Assert.False(TryReadHelper(
+        TryReadHelper(
             "<Stamp xmlns=\"urn:dc:parity\">" +
             "<DateTime xmlns=\"" + SystemDcNs + "\">2026-06-15T15:30:00Z</DateTime>" +
             "<OffsetMinutes xmlns=\"" + SystemDcNs + "\" extra=\"2\">-300</OffsetMinutes>" +
             "</Stamp>",
-            out _));
+            out _).ShouldBeFalse();
     }
 
     #endregion
 
     #region 3. Extended Scalars in DataContract SourceGen
 
-    [Fact]
+    [Test]
     public async Task DataContractSourceGen_ExtendedScalars_FullParityAndPipeBudget()
     {
         var ctx = DcParityContext.Default;
@@ -699,23 +699,23 @@ public sealed partial class DataContractFastPathParityTests
             UriList = [new Uri("urn:dc:1", UriKind.Absolute), null, new Uri(string.Empty, UriKind.Relative)],
         };
 
-        Assert.True(ctx.TrySerialize(typeof(DcParityExtendedScalarsModel), sample, out byte[]? fastBytes));
+        ctx.TrySerialize(typeof(DcParityExtendedScalarsModel), sample, out byte[]? fastBytes).ShouldBeTrue();
         string xml = Encoding.UTF8.GetString(fastBytes!);
-        Assert.Equal(XmlSerializer.Serialize(sample, reflOpts), xml);
-        Assert.Contains("<AbsUri>https://example.test/dc?a=1&amp;b=2</AbsUri>", xml, StringComparison.Ordinal);
-        Assert.Contains("<EmptyUri />", xml, StringComparison.Ordinal);
-        Assert.Contains("<EmptyHex />", xml, StringComparison.Ordinal);
-        Assert.Contains("<EmptyMem />", xml, StringComparison.Ordinal);
-        Assert.Contains("<EmptyRom />", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<OmitDefaultDate", xml, StringComparison.Ordinal);
-        Assert.Contains("<OmitDefaultI128>42</OmitDefaultI128>", xml, StringComparison.Ordinal);
+        xml.ShouldBe(XmlSerializer.Serialize(sample, reflOpts));
+        xml.ShouldContain("<AbsUri>https://example.test/dc?a=1&amp;b=2</AbsUri>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<EmptyUri />",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<EmptyHex />",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<EmptyMem />",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<EmptyRom />",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("<OmitDefaultDate",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<OmitDefaultI128>42</OmitDefaultI128>",Shouldly.Case.Sensitive);
 
-        Assert.True(ctx.TryDeserialize(typeof(DcParityExtendedScalarsModel), fastBytes!, out object? rtObj));
-        AssertExtendedScalarsEqual(sample, Assert.IsType<DcParityExtendedScalarsModel>(rtObj));
+        ctx.TryDeserialize(typeof(DcParityExtendedScalarsModel), fastBytes!, out object? rtObj).ShouldBeTrue();
+        AssertExtendedScalarsEqual(sample, rtObj.ShouldBeOfType<DcParityExtendedScalarsModel>());
 
         // PipeWriter fast path engages for normal payload
         var pipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(DcParityExtendedScalarsModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask));
+        ctx.TrySerializeAsync(typeof(DcParityExtendedScalarsModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask).ShouldBeTrue();
         await pipeTask!;
         await pipe.Writer.CompleteAsync();
         DcParityExtendedScalarsModel? pipeRt = await XmlSerializer.DeserializeAsync<DcParityExtendedScalarsModel>(pipe.Reader, ctx);
@@ -731,21 +731,21 @@ public sealed partial class DataContractFastPathParityTests
             I128Imm = ImmutableArray<Int128>.Empty,
         };
         var largePipe = new Pipe();
-        Assert.False(ctx.TrySerializeAsync(typeof(DcParityExtendedScalarsModel), largeSample, largePipe.Writer, CancellationToken.None, out _));
+        ctx.TrySerializeAsync(typeof(DcParityExtendedScalarsModel), largeSample, largePipe.Writer, CancellationToken.None, out _).ShouldBeFalse();
         await XmlSerializer.SerializeAsync(largePipe.Writer, largeSample, ctx);
         await largePipe.Writer.CompleteAsync();
         DcParityExtendedScalarsModel? largeRt = await XmlSerializer.DeserializeAsync<DcParityExtendedScalarsModel>(largePipe.Reader, ctx);
         await largePipe.Reader.CompleteAsync();
-        Assert.Equal(largeSample.AbsUri, largeRt!.AbsUri);
-        Assert.Equal(1200, largeRt.Hex.Bytes.Length);
-        Assert.Equal(2200, largeRt.Mem.Length);
+        largeRt!.AbsUri.ShouldBe(largeSample.AbsUri);
+        largeRt.Hex.Bytes.Length.ShouldBe(1200);
+        largeRt.Mem.Length.ShouldBe(2200);
     }
 
     #endregion
 
     #region 4. Set & Collection Containers + ImmutableArray<T> in DataContract SourceGen
 
-    [Fact]
+    [Test]
     public async Task DataContractSourceGen_SetsCollectionAndImmutableArray_FullParityAndDefaultHandling()
     {
         var ctx = DcParityContext.Default;
@@ -769,65 +769,65 @@ public sealed partial class DataContractFastPathParityTests
             OmitDefaultImm = default, // EmitDefaultValue = false -> omitted!
         };
 
-        Assert.True(ctx.TrySerialize(typeof(DcParityCollectionsModel), sample, out byte[]? fastBytes));
+        ctx.TrySerialize(typeof(DcParityCollectionsModel), sample, out byte[]? fastBytes).ShouldBeTrue();
         string xml = Encoding.UTF8.GetString(fastBytes!);
-        Assert.Equal(XmlSerializer.Serialize(sample, reflOpts), xml);
-        Assert.Contains("<ImmEmpty />", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<OmitDefaultImm", xml, StringComparison.Ordinal);
+        xml.ShouldBe(XmlSerializer.Serialize(sample, reflOpts));
+        xml.ShouldContain("<ImmEmpty />",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("<OmitDefaultImm",Shouldly.Case.Sensitive);
 
-        Assert.True(ctx.TryDeserialize(typeof(DcParityCollectionsModel), fastBytes!, out object? rtObj));
-        var rt = Assert.IsType<DcParityCollectionsModel>(rtObj);
-        Assert.Equal(sample.HashTags.OrderBy(x => x, StringComparer.Ordinal), rt.HashTags!.OrderBy(x => x, StringComparer.Ordinal));
-        Assert.Equal(sample.InterfaceSet.OrderBy(x => x), rt.InterfaceSet!.OrderBy(x => x));
-        Assert.Equal(sample.ReadOnlySet.OrderBy(x => x, StringComparer.Ordinal), rt.ReadOnlySet!.OrderBy(x => x, StringComparer.Ordinal));
-        Assert.Equal(2, rt.ObjCollection!.Count);
-        Assert.Equal("k2", rt.ObjCollection[1].Key);
-        Assert.False(rt.ImmScalars.IsDefault);
-        Assert.Equal([1, 2, 3], rt.ImmScalars.ToArray());
-        Assert.False(rt.ImmEmpty.IsDefault);
-        Assert.Empty(rt.ImmEmpty);
-        Assert.Single(rt.ImmNested);
-        Assert.Equal("n1", rt.ImmNested[0].Key);
-        Assert.Null(rt.NullableImmNull);
-        Assert.True(rt.NullableImmSet.HasValue && !rt.NullableImmSet.Value.IsDefault);
-        Assert.Equal([new DateOnly(2026, 3, 14)], rt.NullableImmSet.Value.ToArray());
-        Assert.Equal([7, null, 9], rt.NullableIntList!);
-        Assert.Contains(new DateOnly(2026, 1, 1), rt.NullableDateSet!);
-        Assert.Contains((DateOnly?)null, rt.NullableDateSet!);
-        Assert.Equal(2, rt.NullableDtoImm.Length);
-        Assert.Equal(sample.NullableDtoImm[0], rt.NullableDtoImm[0]);
-        Assert.Null(rt.NullableDtoImm[1]);
+        ctx.TryDeserialize(typeof(DcParityCollectionsModel), fastBytes!, out object? rtObj).ShouldBeTrue();
+        var rt = rtObj.ShouldBeOfType<DcParityCollectionsModel>();
+        rt.HashTags!.OrderBy(x => x, StringComparer.Ordinal).ShouldBe(sample.HashTags.OrderBy(x => x, StringComparer.Ordinal));
+        rt.InterfaceSet!.OrderBy(x => x).ShouldBe(sample.InterfaceSet.OrderBy(x => x));
+        rt.ReadOnlySet!.OrderBy(x => x, StringComparer.Ordinal).ShouldBe(sample.ReadOnlySet.OrderBy(x => x, StringComparer.Ordinal));
+        rt.ObjCollection!.Count.ShouldBe(2);
+        rt.ObjCollection[1].Key.ShouldBe("k2");
+        rt.ImmScalars.IsDefault.ShouldBeFalse();
+        rt.ImmScalars.ToArray().ShouldBe([1, 2, 3]);
+        rt.ImmEmpty.IsDefault.ShouldBeFalse();
+        rt.ImmEmpty.ShouldBeEmpty();
+        rt.ImmNested.ShouldHaveSingleItem();
+        rt.ImmNested[0].Key.ShouldBe("n1");
+        rt.NullableImmNull.ShouldBeNull();
+        (rt.NullableImmSet.HasValue && !rt.NullableImmSet.Value.IsDefault).ShouldBeTrue();
+        rt.NullableImmSet.Value.ToArray().ShouldBe([new DateOnly(2026, 3, 14)]);
+        (rt.NullableIntList!).ShouldBe([7, null, 9]);
+        (rt.NullableDateSet!).ShouldContain(new DateOnly(2026, 1, 1));
+        (rt.NullableDateSet!).ShouldContain((DateOnly?)null);
+        rt.NullableDtoImm.Length.ShouldBe(2);
+        rt.NullableDtoImm[0].ShouldBe(sample.NullableDtoImm[0]);
+        rt.NullableDtoImm[1].ShouldBeNull();
 
         // PipeWriter fast path engages for valid initialized ImmutableArray
         var pipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(DcParityCollectionsModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask));
+        ctx.TrySerializeAsync(typeof(DcParityCollectionsModel), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask).ShouldBeTrue();
         await pipeTask!;
         await pipe.Writer.CompleteAsync();
         DcParityCollectionsModel? pipeRt = await XmlSerializer.DeserializeAsync<DcParityCollectionsModel>(pipe.Reader, ctx);
         await pipe.Reader.CompleteAsync();
-        Assert.Equal([1, 2, 3], pipeRt!.ImmScalars.ToArray());
-        Assert.False(pipeRt.ImmEmpty.IsDefault);
-        Assert.Empty(pipeRt.ImmEmpty);
+        pipeRt!.ImmScalars.ToArray().ShouldBe([1, 2, 3]);
+        pipeRt.ImmEmpty.IsDefault.ShouldBeFalse();
+        pipeRt.ImmEmpty.ShouldBeEmpty();
 
         // default(ImmutableArray<T>) throws InvalidOperationException("Cannot serialize an uninitialized ImmutableArray.") — NEVER NullReferenceException!
         var uninit = new DcParityImmOnlyModel { Items = default };
-        var ex1 = Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(DcParityImmOnlyModel), uninit, out _));
-        Assert.Equal("Cannot serialize an uninitialized ImmutableArray.", ex1.Message);
-        var ex2 = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(uninit, ctx));
-        Assert.Equal("Cannot serialize an uninitialized ImmutableArray.", ex2.Message);
+        var ex1 = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(DcParityImmOnlyModel), uninit, out _));
+        ex1.Message.ShouldBe("Cannot serialize an uninitialized ImmutableArray.");
+        var ex2 = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(uninit, ctx));
+        ex2.Message.ShouldBe("Cannot serialize an uninitialized ImmutableArray.");
 
         // PipeWriter with default(ImmutableArray<T>) declines sync TrySerializeAsync and faults async cleanly with InvalidOperationException (no NRE)
         var badPipe = new Pipe();
-        Assert.False(ctx.TrySerializeAsync(typeof(DcParityImmOnlyModel), uninit, badPipe.Writer, CancellationToken.None, out _));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => XmlSerializer.SerializeAsync(badPipe.Writer, uninit, ctx));
+        ctx.TrySerializeAsync(typeof(DcParityImmOnlyModel), uninit, badPipe.Writer, CancellationToken.None, out _).ShouldBeFalse();
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => XmlSerializer.SerializeAsync(badPipe.Writer, uninit, ctx));
 
         // xsi:nil="true" on non-nullable ImmutableArray<T> declines fast read and throws XmlProcessingException
         byte[] nilImm = Encoding.UTF8.GetBytes(
             "<DcParityImmOnlyModel xmlns=\"urn:dc:parity\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">" +
             "<Items i:nil=\"true\" />" +
             "</DcParityImmOnlyModel>");
-        Assert.False(ctx.TryDeserialize(typeof(DcParityImmOnlyModel), nilImm, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityImmOnlyModel>(nilImm, ctx));
+        ctx.TryDeserialize(typeof(DcParityImmOnlyModel), nilImm, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityImmOnlyModel>(nilImm, ctx));
 
         // BCL DataContractSerializer interop for HashSet<T> & Collection<T>
         var bclCols = new DcParityBclCollectionsModel
@@ -836,28 +836,28 @@ public sealed partial class DataContractFastPathParityTests
             Leaves = new Collection<DcParityLeaf> { new() { Key = "a", Value = 5 } },
         };
         string bclXml = SerializeWithBcl(bclCols);
-        Assert.True(ctx.TryDeserialize(typeof(DcParityBclCollectionsModel), Encoding.UTF8.GetBytes(bclXml), out object? bclRtObj));
-        var bclRt = Assert.IsType<DcParityBclCollectionsModel>(bclRtObj);
-        Assert.NotNull(bclRt.Tags);
-        Assert.True(bclRt.Tags.SetEquals(bclCols.Tags));
-        Assert.NotNull(bclRt.Leaves);
-        Assert.Single(bclRt.Leaves);
-        Assert.Equal("a", bclRt.Leaves[0].Key);
+        ctx.TryDeserialize(typeof(DcParityBclCollectionsModel), Encoding.UTF8.GetBytes(bclXml), out object? bclRtObj).ShouldBeTrue();
+        var bclRt = bclRtObj.ShouldBeOfType<DcParityBclCollectionsModel>();
+        bclRt.Tags.ShouldNotBeNull();
+        bclRt.Tags.SetEquals(bclCols.Tags).ShouldBeTrue();
+        bclRt.Leaves.ShouldNotBeNull();
+        bclRt.Leaves.ShouldHaveSingleItem();
+        bclRt.Leaves[0].Key.ShouldBe("a");
 
-        Assert.True(ctx.TrySerialize(typeof(DcParityBclCollectionsModel), bclCols, out byte[]? sgBclColBytes));
+        ctx.TrySerialize(typeof(DcParityBclCollectionsModel), bclCols, out byte[]? sgBclColBytes).ShouldBeTrue();
         DcParityBclCollectionsModel bclFromSg = DeserializeWithBcl<DcParityBclCollectionsModel>(Encoding.UTF8.GetString(sgBclColBytes!));
-        Assert.NotNull(bclFromSg.Tags);
-        Assert.True(bclFromSg.Tags.SetEquals(bclCols.Tags));
-        Assert.NotNull(bclFromSg.Leaves);
-        Assert.Single(bclFromSg.Leaves);
-        Assert.Equal(5, bclFromSg.Leaves[0].Value);
+        bclFromSg.Tags.ShouldNotBeNull();
+        bclFromSg.Tags.SetEquals(bclCols.Tags).ShouldBeTrue();
+        bclFromSg.Leaves.ShouldNotBeNull();
+        bclFromSg.Leaves.ShouldHaveSingleItem();
+        bclFromSg.Leaves[0].Value.ShouldBe(5);
     }
 
     #endregion
 
     #region 5. init-only and required init in DataContract SourceGen
 
-    [Fact]
+    [Test]
     public void DataContractSourceGen_InitOnlyAndRequiredInitRecords_EngageFastReadAndPreserveDefaults()
     {
         var ctx = DcParityContext.Default;
@@ -874,119 +874,119 @@ public sealed partial class DataContractFastPathParityTests
             ImmScores = [10, 20],
             Note = "custom-note",
         };
-        Assert.True(ctx.TrySerialize(typeof(DcParityRequiredInitRecord), rec, out byte[]? recBytes));
-        Assert.Equal(XmlSerializer.Serialize(rec, reflOpts), Encoding.UTF8.GetString(recBytes!));
-        Assert.True(ctx.TryDeserialize(typeof(DcParityRequiredInitRecord), recBytes!, out object? recRtObj));
-        var recRt = Assert.IsType<DcParityRequiredInitRecord>(recRtObj);
-        Assert.Equal("REC-7", recRt.Id);
-        Assert.Equal(rec.Stamp, recRt.Stamp);
-        Assert.Equal(rec.Flags, recRt.Flags);
-        Assert.True(recRt.Tags!.SetEquals(rec.Tags));
-        Assert.Equal([10, 20], recRt.ImmScores.ToArray());
-        Assert.Equal("custom-note", recRt.Note);
+        ctx.TrySerialize(typeof(DcParityRequiredInitRecord), rec, out byte[]? recBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(recBytes!).ShouldBe(XmlSerializer.Serialize(rec, reflOpts));
+        ctx.TryDeserialize(typeof(DcParityRequiredInitRecord), recBytes!, out object? recRtObj).ShouldBeTrue();
+        var recRt = recRtObj.ShouldBeOfType<DcParityRequiredInitRecord>();
+        recRt.Id.ShouldBe("REC-7");
+        recRt.Stamp.ShouldBe(rec.Stamp);
+        recRt.Flags.ShouldBe(rec.Flags);
+        recRt.Tags!.SetEquals(rec.Tags).ShouldBeTrue();
+        recRt.ImmScores.ToArray().ShouldBe([10, 20]);
+        recRt.Note.ShouldBe("custom-note");
 
         // Omitting optional Note preserves constructor/property initializer default ("default-note") — proving __xmlDcCtor ran!
         byte[] partialXml = Encoding.UTF8.GetBytes(
             "<DcParityRequiredInitRecord xmlns=\"urn:dc:parity\">" +
             "<Id>REC-8</Id>" +
             "</DcParityRequiredInitRecord>");
-        Assert.True(ctx.TryDeserialize(typeof(DcParityRequiredInitRecord), partialXml, out object? partialObj));
-        var partialRt = Assert.IsType<DcParityRequiredInitRecord>(partialObj);
-        Assert.Equal("REC-8", partialRt.Id);
-        Assert.Equal("default-note", partialRt.Note);
+        ctx.TryDeserialize(typeof(DcParityRequiredInitRecord), partialXml, out object? partialObj).ShouldBeTrue();
+        var partialRt = partialObj.ShouldBeOfType<DcParityRequiredInitRecord>();
+        partialRt.Id.ShouldBe("REC-8");
+        partialRt.Note.ShouldBe("default-note");
 
         // Missing [DataMember(IsRequired = true)] required init member declines fast read & throws XmlProcessingException
         byte[] missingReq = Encoding.UTF8.GetBytes(
             "<DcParityRequiredInitRecord xmlns=\"urn:dc:parity\"><Note>only-note</Note></DcParityRequiredInitRecord>");
-        Assert.False(ctx.TryDeserialize(typeof(DcParityRequiredInitRecord), missingReq, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityRequiredInitRecord>(missingReq, ctx));
+        ctx.TryDeserialize(typeof(DcParityRequiredInitRecord), missingReq, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcParityRequiredInitRecord>(missingReq, ctx));
 
         // 2. Positional record (no parameterless ctor -> GetUninitializedObject + __xmlDcSet on fast read)
         var pos = new DcParityPositionalRecord("P-1", 99);
-        Assert.True(ctx.TrySerialize(typeof(DcParityPositionalRecord), pos, out byte[]? posBytes));
-        Assert.True(ctx.TryDeserialize(typeof(DcParityPositionalRecord), posBytes!, out object? posRtObj));
-        Assert.Equal(pos, Assert.IsType<DcParityPositionalRecord>(posRtObj));
+        ctx.TrySerialize(typeof(DcParityPositionalRecord), pos, out byte[]? posBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(DcParityPositionalRecord), posBytes!, out object? posRtObj).ShouldBeTrue();
+        posRtObj.ShouldBeOfType<DcParityPositionalRecord>().ShouldBe(pos);
     }
 
     #endregion
 
     private static void AssertEnumModelEqual(DcParityEnumModel expected, DcParityEnumModel actual)
     {
-        Assert.Equal(expected.Plain, actual.Plain);
-        Assert.Equal(expected.Selective, actual.Selective);
-        Assert.Equal(expected.UnicodeSelective, actual.UnicodeSelective);
-        Assert.Equal(expected.FlagsGreedy, actual.FlagsGreedy);
-        Assert.Equal(expected.FlagsExactComposite, actual.FlagsExactComposite);
-        Assert.Equal(expected.FlagsZeroNoMember, actual.FlagsZeroNoMember);
-        Assert.Equal(expected.FlagsZeroWithMember, actual.FlagsZeroWithMember);
-        Assert.Equal(expected.UlongFlags, actual.UlongFlags);
-        Assert.Equal(expected.UlongAll, actual.UlongAll);
-        Assert.Equal(expected.SignedNeg, actual.SignedNeg);
-        Assert.Equal(expected.NullableEnumSet, actual.NullableEnumSet);
-        Assert.Equal(expected.NullableEnumNull, actual.NullableEnumNull);
-        Assert.Equal(expected.OmitDefaultZero, actual.OmitDefaultZero);
-        Assert.Equal(expected.OmitDefaultNonZero, actual.OmitDefaultNonZero);
-        Assert.Equal(expected.OmitNullableDefaultZero, actual.OmitNullableDefaultZero);
-        Assert.Equal(expected.OmitNullableNull, actual.OmitNullableNull);
-        Assert.Equal(expected.EnumArray, actual.EnumArray);
-        Assert.Equal(expected.FlagsList, actual.FlagsList);
-        Assert.True(expected.SelectiveSet!.SetEquals(actual.SelectiveSet!));
-        Assert.Equal(expected.UlongImm.ToArray(), actual.UlongImm.ToArray());
-        Assert.Equal(expected.NullableEnumList, actual.NullableEnumList);
+        actual.Plain.ShouldBe(expected.Plain);
+        actual.Selective.ShouldBe(expected.Selective);
+        actual.UnicodeSelective.ShouldBe(expected.UnicodeSelective);
+        actual.FlagsGreedy.ShouldBe(expected.FlagsGreedy);
+        actual.FlagsExactComposite.ShouldBe(expected.FlagsExactComposite);
+        actual.FlagsZeroNoMember.ShouldBe(expected.FlagsZeroNoMember);
+        actual.FlagsZeroWithMember.ShouldBe(expected.FlagsZeroWithMember);
+        actual.UlongFlags.ShouldBe(expected.UlongFlags);
+        actual.UlongAll.ShouldBe(expected.UlongAll);
+        actual.SignedNeg.ShouldBe(expected.SignedNeg);
+        actual.NullableEnumSet.ShouldBe(expected.NullableEnumSet);
+        actual.NullableEnumNull.ShouldBe(expected.NullableEnumNull);
+        actual.OmitDefaultZero.ShouldBe(expected.OmitDefaultZero);
+        actual.OmitDefaultNonZero.ShouldBe(expected.OmitDefaultNonZero);
+        actual.OmitNullableDefaultZero.ShouldBe(expected.OmitNullableDefaultZero);
+        actual.OmitNullableNull.ShouldBe(expected.OmitNullableNull);
+        actual.EnumArray.ShouldBe(expected.EnumArray);
+        actual.FlagsList.ShouldBe(expected.FlagsList);
+        expected.SelectiveSet!.SetEquals(actual.SelectiveSet!).ShouldBeTrue();
+        actual.UlongImm.ToArray().ShouldBe(expected.UlongImm.ToArray());
+        actual.NullableEnumList.ShouldBe(expected.NullableEnumList);
     }
 
     private static void AssertDtoModelEqual(DcParityDtoModel expected, DcParityDtoModel actual)
     {
-        Assert.Equal(expected.NegativeMax, actual.NegativeMax);
-        Assert.Equal(expected.ZeroUtc, actual.ZeroUtc);
-        Assert.Equal(expected.PositiveFractional, actual.PositiveFractional);
-        Assert.Equal(expected.PositiveMax, actual.PositiveMax);
-        Assert.Equal(expected.OptionalSet, actual.OptionalSet);
-        Assert.Equal(expected.OptionalNull, actual.OptionalNull);
-        Assert.Equal(expected.OmitDefaultZero, actual.OmitDefaultZero);
-        Assert.Equal(expected.OmitDefaultNonZero, actual.OmitDefaultNonZero);
-        Assert.Equal(expected.ArrayStamps, actual.ArrayStamps);
-        Assert.Equal(expected.ListStamps, actual.ListStamps);
-        Assert.Equal(expected.NullableListStamps, actual.NullableListStamps);
-        Assert.True(expected.SetStamps!.SetEquals(actual.SetStamps!));
-        Assert.Equal(expected.ImmStamps.ToArray(), actual.ImmStamps.ToArray());
+        actual.NegativeMax.ShouldBe(expected.NegativeMax);
+        actual.ZeroUtc.ShouldBe(expected.ZeroUtc);
+        actual.PositiveFractional.ShouldBe(expected.PositiveFractional);
+        actual.PositiveMax.ShouldBe(expected.PositiveMax);
+        actual.OptionalSet.ShouldBe(expected.OptionalSet);
+        actual.OptionalNull.ShouldBe(expected.OptionalNull);
+        actual.OmitDefaultZero.ShouldBe(expected.OmitDefaultZero);
+        actual.OmitDefaultNonZero.ShouldBe(expected.OmitDefaultNonZero);
+        actual.ArrayStamps.ShouldBe(expected.ArrayStamps);
+        actual.ListStamps.ShouldBe(expected.ListStamps);
+        actual.NullableListStamps.ShouldBe(expected.NullableListStamps);
+        expected.SetStamps!.SetEquals(actual.SetStamps!).ShouldBeTrue();
+        actual.ImmStamps.ToArray().ShouldBe(expected.ImmStamps.ToArray());
     }
 
     private static void AssertExtendedScalarsEqual(DcParityExtendedScalarsModel expected, DcParityExtendedScalarsModel actual)
     {
-        Assert.Equal(expected.Ch, actual.Ch);
-        Assert.Equal(expected.HalfVal, actual.HalfVal);
-        Assert.True(Half.IsNegative(actual.HalfNegZero) && actual.HalfNegZero == (Half)0f);
-        Assert.True(Half.IsPositiveInfinity(actual.HalfPosInf));
-        Assert.True(Half.IsNegativeInfinity(actual.HalfNegInf));
-        Assert.True(Half.IsNaN(actual.HalfNaN));
-        Assert.Equal(expected.I128, actual.I128);
-        Assert.Equal(expected.U128, actual.U128);
-        Assert.Equal(expected.Date, actual.Date);
-        Assert.Equal(expected.Time, actual.Time);
-        Assert.Equal(expected.AbsUri, actual.AbsUri);
-        Assert.Equal(expected.EmptyUri, actual.EmptyUri);
-        Assert.Equal(expected.NullUri, actual.NullUri);
-        Assert.Equal(expected.Ver, actual.Ver);
-        Assert.Equal(expected.NullVer, actual.NullVer);
-        Assert.Equal(expected.Hex, actual.Hex);
-        Assert.True(actual.EmptyHex.Bytes.IsEmpty);
-        Assert.Equal(expected.NullableHexSet, actual.NullableHexSet);
-        Assert.Null(actual.NullableHexNull);
-        Assert.True(expected.Mem.Span.SequenceEqual(actual.Mem.Span));
-        Assert.True(actual.EmptyMem.IsEmpty);
-        Assert.Null(actual.NullableMemNull);
-        Assert.True(expected.Rom.Span.SequenceEqual(actual.Rom.Span));
-        Assert.True(actual.EmptyRom.IsEmpty);
-        Assert.True(expected.NullableRomSet!.Value.Span.SequenceEqual(actual.NullableRomSet!.Value.Span));
-        Assert.Equal(expected.OmitDefaultDate, actual.OmitDefaultDate);
-        Assert.Equal(expected.OmitDefaultI128, actual.OmitDefaultI128);
-        Assert.Equal(expected.HalfArray, actual.HalfArray);
-        Assert.Equal(expected.DateList, actual.DateList);
-        Assert.Equal(expected.NullableDateList, actual.NullableDateList);
-        Assert.True(expected.TimeSet!.SetEquals(actual.TimeSet!));
-        Assert.Equal(expected.I128Imm.ToArray(), actual.I128Imm.ToArray());
-        Assert.Equal(expected.UriList, actual.UriList);
+        actual.Ch.ShouldBe(expected.Ch);
+        actual.HalfVal.ShouldBe(expected.HalfVal);
+        (Half.IsNegative(actual.HalfNegZero) && actual.HalfNegZero == (Half)0f).ShouldBeTrue();
+        Half.IsPositiveInfinity(actual.HalfPosInf).ShouldBeTrue();
+        Half.IsNegativeInfinity(actual.HalfNegInf).ShouldBeTrue();
+        Half.IsNaN(actual.HalfNaN).ShouldBeTrue();
+        actual.I128.ShouldBe(expected.I128);
+        actual.U128.ShouldBe(expected.U128);
+        actual.Date.ShouldBe(expected.Date);
+        actual.Time.ShouldBe(expected.Time);
+        actual.AbsUri.ShouldBe(expected.AbsUri);
+        actual.EmptyUri.ShouldBe(expected.EmptyUri);
+        actual.NullUri.ShouldBe(expected.NullUri);
+        actual.Ver.ShouldBe(expected.Ver);
+        actual.NullVer.ShouldBe(expected.NullVer);
+        actual.Hex.ShouldBe(expected.Hex);
+        actual.EmptyHex.Bytes.IsEmpty.ShouldBeTrue();
+        actual.NullableHexSet.ShouldBe(expected.NullableHexSet);
+        actual.NullableHexNull.ShouldBeNull();
+        expected.Mem.Span.SequenceEqual(actual.Mem.Span).ShouldBeTrue();
+        actual.EmptyMem.IsEmpty.ShouldBeTrue();
+        actual.NullableMemNull.ShouldBeNull();
+        expected.Rom.Span.SequenceEqual(actual.Rom.Span).ShouldBeTrue();
+        actual.EmptyRom.IsEmpty.ShouldBeTrue();
+        expected.NullableRomSet!.Value.Span.SequenceEqual(actual.NullableRomSet!.Value.Span).ShouldBeTrue();
+        actual.OmitDefaultDate.ShouldBe(expected.OmitDefaultDate);
+        actual.OmitDefaultI128.ShouldBe(expected.OmitDefaultI128);
+        actual.HalfArray.ShouldBe(expected.HalfArray);
+        actual.DateList.ShouldBe(expected.DateList);
+        actual.NullableDateList.ShouldBe(expected.NullableDateList);
+        expected.TimeSet!.SetEquals(actual.TimeSet!).ShouldBeTrue();
+        actual.I128Imm.ToArray().ShouldBe(expected.I128Imm.ToArray());
+        actual.UriList.ShouldBe(expected.UriList);
     }
 }
 

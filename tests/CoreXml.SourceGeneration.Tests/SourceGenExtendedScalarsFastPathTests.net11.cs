@@ -5,14 +5,16 @@ using System.Numerics;
 using System.Text;
 using CoreXml.Serialization;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed partial class SourceGenExtendedScalarsFastPathTests
 {
-    [Fact]
+    [Test]
     public void Net11ExtendedNumerics_EmitDirectUtf8FastPath_WithoutP7FBailoutOrFallback()
     {
         const string source = """
@@ -56,22 +58,22 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
 
         (_, string generated) = RunGenerator(source, LanguageVersion.Latest);
 
-        Assert.Contains("public override bool TrySerialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("public override bool TryDeserialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("sb.WriteExtendedNumeric(", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadExtendedNumeric<global::System.Numerics.BFloat16>", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadExtendedNumeric<global::System.Numerics.Decimal32>", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadExtendedNumeric<global::System.Numerics.Decimal64>", generated, StringComparison.Ordinal);
-        Assert.Contains("TryReadExtendedNumeric<global::System.Numerics.Decimal128>", generated, StringComparison.Ordinal);
-        Assert.Contains("TryParseExtendedNumeric<global::System.Numerics.BFloat16>", generated, StringComparison.Ordinal);
-        Assert.Contains("ParseExtendedNumeric<global::System.Numerics.Decimal128>", generated, StringComparison.Ordinal);
-        Assert.Contains("__FormatCore_ExtendedNumeric", generated, StringComparison.Ordinal);
+        generated.ShouldContain("public override bool TrySerialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("public override bool TryDeserialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("sb.WriteExtendedNumeric(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadExtendedNumeric<global::System.Numerics.BFloat16>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadExtendedNumeric<global::System.Numerics.Decimal32>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadExtendedNumeric<global::System.Numerics.Decimal64>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryReadExtendedNumeric<global::System.Numerics.Decimal128>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("TryParseExtendedNumeric<global::System.Numerics.BFloat16>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("ParseExtendedNumeric<global::System.Numerics.Decimal128>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__FormatCore_ExtendedNumeric",Shouldly.Case.Sensitive);
 
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedElement", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedAttribute", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteTextFormatted", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.ReadElementScalar", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.ParseScalar", generated, StringComparison.Ordinal);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedElement",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedAttribute",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteTextFormatted",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.ReadElementScalar",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.ParseScalar",Shouldly.Case.Sensitive);
     }
 
     private static SgNet11NumericEnvelope CreateNet11Sample() => new()
@@ -123,14 +125,12 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         D128s = [Decimal128.Parse("-42.125", CultureInfo.InvariantCulture), Decimal128.NegativeInfinity],
         UnwrappedBfs = [(BFloat16)3.0f, (BFloat16)(-4.0f)],
     };
-
-    [Theory]
-    [InlineData(XmlIgnoreCondition.Never, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, false)]
-    [InlineData(XmlIgnoreCondition.Never, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, true)]
+    [TestCase(XmlIgnoreCondition.Never,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,false)]
+    [TestCase(XmlIgnoreCondition.Never,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,true)]
     public async Task Net11ExtendedNumerics_FullParity_AcrossFastPathCorePipeAndSpecialValues(XmlIgnoreCondition ignoreCondition, bool indented)
     {
         var reflOpts = new XmlSerializerOptions { DefaultIgnoreCondition = ignoreCondition, WriteIndented = indented };
@@ -139,32 +139,32 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
 
         SgNet11NumericEnvelope sample = CreateNet11Sample();
         string reflXml = S.Serialize(sample, reflOpts);
-        Assert.Equal(reflXml, S.Serialize(sample, metaCtx));
+        S.Serialize(sample, metaCtx).ShouldBe(reflXml);
 
         // 1. Direct UTF-8 byte[] fast path
-        Assert.True(fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, out byte[]? fastBytes));
-        Assert.NotNull(fastBytes);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes));
+        fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldNotBeNull();
+        Encoding.UTF8.GetString(fastBytes).ShouldBe(reflXml);
 
         // 2. Direct IBufferWriter<byte> fast path
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, abw));
-        Assert.Equal(fastBytes, abw.WrittenSpan.ToArray());
+        fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, abw).ShouldBeTrue();
+        abw.WrittenSpan.ToArray().ShouldBe(fastBytes);
 
         // 3. Direct Stream fast path
         using (var ms = new MemoryStream())
         {
-            Assert.True(fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, ms));
-            Assert.Equal(fastBytes, ms.ToArray());
+            fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, ms).ShouldBeTrue();
+            ms.ToArray().ShouldBe(fastBytes);
         }
 
         // 4. Direct ToString fast path
-        Assert.True(fastCtx.TrySerializeToString(typeof(SgNet11NumericEnvelope), sample, out string? fastStr));
-        Assert.Equal(reflXml, fastStr);
+        fastCtx.TrySerializeToString(typeof(SgNet11NumericEnvelope), sample, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(reflXml);
 
         // 5. Direct UTF-8 ReadOnlySpan<byte> fast read
-        Assert.True(fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), fastBytes, out object? fastObj));
-        AssertNet11EnvelopeEqual(sample, Assert.IsType<SgNet11NumericEnvelope>(fastObj), ignoreCondition);
+        fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), fastBytes, out object? fastObj).ShouldBeTrue();
+        AssertNet11EnvelopeEqual(sample, fastObj.ShouldBeOfType<SgNet11NumericEnvelope>(), ignoreCondition);
 
         // 6. CoreXmlWriter / CoreXmlReader + PipeWriter fast paths (non-indented)
         if (!indented)
@@ -172,96 +172,96 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             using var cwStream = new MemoryStream();
             using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
             {
-                Assert.True(fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, cw));
+                fastCtx.TrySerialize(typeof(SgNet11NumericEnvelope), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
             string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-            Assert.Equal(reflXml, cwXml);
+            cwXml.ShouldBe(reflXml);
 
             using var cr = fastCtx.Options.CreateReader(new StringReader(cwXml));
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), cr, out object? coreObj));
-            AssertNet11EnvelopeEqual(sample, Assert.IsType<SgNet11NumericEnvelope>(coreObj), ignoreCondition);
+            fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), cr, out object? coreObj).ShouldBeTrue();
+            AssertNet11EnvelopeEqual(sample, coreObj.ShouldBeOfType<SgNet11NumericEnvelope>(), ignoreCondition);
 
             var pipe = new Pipe();
-            Assert.True(fastCtx.TrySerializeAsync(typeof(SgNet11NumericEnvelope), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask));
+            fastCtx.TrySerializeAsync(typeof(SgNet11NumericEnvelope), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask).ShouldBeTrue();
             await pipeTask!;
             await pipe.Writer.CompleteAsync();
             var pipeBack = await S.DeserializeAsync<SgNet11NumericEnvelope>(pipe.Reader, fastCtx);
             await pipe.Reader.CompleteAsync();
-            AssertNet11EnvelopeEqual(sample, Assert.IsType<SgNet11NumericEnvelope>(pipeBack), ignoreCondition);
+            AssertNet11EnvelopeEqual(sample, pipeBack.ShouldBeOfType<SgNet11NumericEnvelope>(), ignoreCondition);
         }
 
         if (ignoreCondition == XmlIgnoreCondition.WhenWritingDefault)
         {
-            Assert.DoesNotContain("<BfZero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<BfNegZero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<D32Zero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<D32NegZero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<D64Zero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<D64NegZero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<D128Zero", reflXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("<D128NegZero", reflXml, StringComparison.Ordinal);
-            Assert.Contains("<BfNaN>NaN</BfNaN>", reflXml, StringComparison.Ordinal);
-            Assert.Contains("<D128PosInf>INF</D128PosInf>", reflXml, StringComparison.Ordinal);
+            reflXml.ShouldNotContain("<BfZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<BfNegZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<D32Zero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<D32NegZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<D64Zero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<D64NegZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<D128Zero",Shouldly.Case.Sensitive);
+            reflXml.ShouldNotContain("<D128NegZero",Shouldly.Case.Sensitive);
+            reflXml.ShouldContain("<BfNaN>NaN</BfNaN>",Shouldly.Case.Sensitive);
+            reflXml.ShouldContain("<D128PosInf>INF</D128PosInf>",Shouldly.Case.Sensitive);
         }
     }
 
     private static void AssertNet11EnvelopeEqual(SgNet11NumericEnvelope expected, SgNet11NumericEnvelope actual, XmlIgnoreCondition ignoreCondition)
     {
-        Assert.Equal(expected.AttrBf, actual.AttrBf);
-        Assert.Equal(expected.AttrD32, actual.AttrD32);
-        Assert.Equal(expected.AttrD64, actual.AttrD64);
-        Assert.Equal(expected.AttrD128, actual.AttrD128);
-        Assert.Equal(expected.NullableAttrBf, actual.NullableAttrBf);
-        Assert.Null(actual.NullableAttrD128);
+        actual.AttrBf.ShouldBe(expected.AttrBf);
+        actual.AttrD32.ShouldBe(expected.AttrD32);
+        actual.AttrD64.ShouldBe(expected.AttrD64);
+        actual.AttrD128.ShouldBe(expected.AttrD128);
+        actual.NullableAttrBf.ShouldBe(expected.NullableAttrBf);
+        actual.NullableAttrD128.ShouldBeNull();
 
-        Assert.Equal(expected.Bf, actual.Bf);
-        Assert.True(BFloat16.IsPositiveInfinity(actual.BfPosInf));
-        Assert.True(BFloat16.IsNegativeInfinity(actual.BfNegInf));
-        Assert.True(BFloat16.IsNaN(actual.BfNaN));
+        actual.Bf.ShouldBe(expected.Bf);
+        BFloat16.IsPositiveInfinity(actual.BfPosInf).ShouldBeTrue();
+        BFloat16.IsNegativeInfinity(actual.BfNegInf).ShouldBeTrue();
+        BFloat16.IsNaN(actual.BfNaN).ShouldBeTrue();
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.True(BFloat16.IsNegative(actual.BfNegZero));
+            BFloat16.IsNegative(actual.BfNegZero).ShouldBeTrue();
 
-        Assert.Equal(expected.D32, actual.D32);
-        Assert.True(Decimal32.IsPositiveInfinity(actual.D32PosInf));
-        Assert.True(Decimal32.IsNegativeInfinity(actual.D32NegInf));
-        Assert.True(Decimal32.IsNaN(actual.D32NaN));
+        actual.D32.ShouldBe(expected.D32);
+        Decimal32.IsPositiveInfinity(actual.D32PosInf).ShouldBeTrue();
+        Decimal32.IsNegativeInfinity(actual.D32NegInf).ShouldBeTrue();
+        Decimal32.IsNaN(actual.D32NaN).ShouldBeTrue();
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.True(Decimal32.IsNegative(actual.D32NegZero));
+            Decimal32.IsNegative(actual.D32NegZero).ShouldBeTrue();
 
-        Assert.Equal(expected.D64, actual.D64);
-        Assert.True(Decimal64.IsPositiveInfinity(actual.D64PosInf));
-        Assert.True(Decimal64.IsNegativeInfinity(actual.D64NegInf));
-        Assert.True(Decimal64.IsNaN(actual.D64NaN));
+        actual.D64.ShouldBe(expected.D64);
+        Decimal64.IsPositiveInfinity(actual.D64PosInf).ShouldBeTrue();
+        Decimal64.IsNegativeInfinity(actual.D64NegInf).ShouldBeTrue();
+        Decimal64.IsNaN(actual.D64NaN).ShouldBeTrue();
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.True(Decimal64.IsNegative(actual.D64NegZero));
+            Decimal64.IsNegative(actual.D64NegZero).ShouldBeTrue();
 
-        Assert.Equal(expected.D128, actual.D128);
-        Assert.True(Decimal128.IsPositiveInfinity(actual.D128PosInf));
-        Assert.True(Decimal128.IsNegativeInfinity(actual.D128NegInf));
-        Assert.True(Decimal128.IsNaN(actual.D128NaN));
+        actual.D128.ShouldBe(expected.D128);
+        Decimal128.IsPositiveInfinity(actual.D128PosInf).ShouldBeTrue();
+        Decimal128.IsNegativeInfinity(actual.D128NegInf).ShouldBeTrue();
+        Decimal128.IsNaN(actual.D128NaN).ShouldBeTrue();
         if (ignoreCondition != XmlIgnoreCondition.WhenWritingDefault)
-            Assert.True(Decimal128.IsNegative(actual.D128NegZero));
+            Decimal128.IsNegative(actual.D128NegZero).ShouldBeTrue();
 
-        Assert.True(actual.NullableBfPresent.HasValue && BFloat16.IsNegative(actual.NullableBfPresent.Value));
-        Assert.Null(actual.NullableBfNil);
-        Assert.Equal(expected.NullableD32Present, actual.NullableD32Present);
-        Assert.Null(actual.NullableD64Nil);
-        Assert.True(actual.NullableD128Present.HasValue && Decimal128.IsNegative(actual.NullableD128Present.Value));
+        (actual.NullableBfPresent.HasValue && BFloat16.IsNegative(actual.NullableBfPresent.Value)).ShouldBeTrue();
+        actual.NullableBfNil.ShouldBeNull();
+        actual.NullableD32Present.ShouldBe(expected.NullableD32Present);
+        actual.NullableD64Nil.ShouldBeNull();
+        (actual.NullableD128Present.HasValue && Decimal128.IsNegative(actual.NullableD128Present.Value)).ShouldBeTrue();
 
-        Assert.Equal(expected.Bfs, actual.Bfs);
-        Assert.Equal(2, actual.D32s!.Count);
-        Assert.Equal(expected.D32s![0], actual.D32s[0]);
-        Assert.True(Decimal32.IsNaN(actual.D32s[1]));
-        Assert.Equal(2, actual.D64s!.Length);
-        Assert.True(Decimal64.IsNegative(actual.D64s[0]));
-        Assert.True(Decimal64.IsPositiveInfinity(actual.D64s[1]));
-        Assert.Equal(expected.D128s, actual.D128s);
-        Assert.Equal(expected.UnwrappedBfs, actual.UnwrappedBfs);
+        actual.Bfs.ShouldBe(expected.Bfs);
+        actual.D32s!.Count.ShouldBe(2);
+        actual.D32s[0].ShouldBe(expected.D32s![0]);
+        Decimal32.IsNaN(actual.D32s[1]).ShouldBeTrue();
+        actual.D64s!.Length.ShouldBe(2);
+        Decimal64.IsNegative(actual.D64s[0]).ShouldBeTrue();
+        Decimal64.IsPositiveInfinity(actual.D64s[1]).ShouldBeTrue();
+        actual.D128s.ShouldBe(expected.D128s);
+        actual.UnwrappedBfs.ShouldBe(expected.UnwrappedBfs);
     }
 
-    [Fact]
+    [Test]
     public void Net11ExtendedNumerics_XmlText_InvalidInputs_ZeroAlloc_And_DictionaryKeyBailout()
     {
         var ctx = SgNet11ExtendedNumericsFastContext.Default;
@@ -274,9 +274,9 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         AssertFastAndCoreTextRoundTrip(ctx, nullableText, (a, b) => a.Value == b.Value);
 
         var nullText = new SgNet11NullableTextNode { Value = null };
-        Assert.True(ctx.TrySerialize(typeof(SgNet11NullableTextNode), nullText, out byte[]? nullTextBytes));
-        Assert.Equal("<SgNet11NullableTextNode />", Encoding.UTF8.GetString(nullTextBytes!));
-        Assert.Null(S.Deserialize<SgNet11NullableTextNode>(nullTextBytes!, ctx)!.Value);
+        ctx.TrySerialize(typeof(SgNet11NullableTextNode), nullText, out byte[]? nullTextBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(nullTextBytes!).ShouldBe("<SgNet11NullableTextNode />");
+        S.Deserialize<SgNet11NullableTextNode>(nullTextBytes!, ctx)!.Value.ShouldBeNull();
 
         // Invalid lexical inputs cleanly decline fast read and throw FormatException matching reflection
         byte[][] badPayloads =
@@ -289,9 +289,9 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         ];
         foreach (byte[] bad in badPayloads)
         {
-            Assert.False(ctx.TryDeserialize(typeof(SgNet11FlatModel), bad, out _));
-            Assert.Throws<FormatException>(() => S.Deserialize<SgNet11FlatModel>(bad));
-            Assert.Throws<FormatException>(() => S.Deserialize<SgNet11FlatModel>(bad, ctx));
+            ctx.TryDeserialize(typeof(SgNet11FlatModel), bad, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgNet11FlatModel>(bad));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgNet11FlatModel>(bad, ctx));
         }
 
         // Zero-allocation fast write to reused ArrayBufferWriter<byte>
@@ -308,7 +308,7 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         for (int i = 0; i < 64; i++)
         {
             writer.Clear();
-            Assert.True(ctx.TrySerialize(typeof(SgNet11FlatModel), flat, writer));
+            ctx.TrySerialize(typeof(SgNet11FlatModel), flat, writer).ShouldBeTrue();
             flat.AttrBf.TryFormat(bclProbe, out _, default, NumberFormatInfo.InvariantInfo);
             flat.Bf.TryFormat(bclProbe, out _, default, NumberFormatInfo.InvariantInfo);
             flat.D32.TryFormat(bclProbe, out _, default, NumberFormatInfo.InvariantInfo);
@@ -327,23 +327,23 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         bool ok = ctx.TrySerialize(typeof(SgNet11FlatModel), flat, writer);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(ok);
-        Assert.True(allocated <= bclAlloc, $"Expected zero serializer allocation overhead above BCL TryFormat (allocated={allocated}, bclAlloc={bclAlloc}).");
+        ok.ShouldBeTrue();
+        (allocated <= bclAlloc).ShouldBeTrue($"Expected zero serializer allocation overhead above BCL TryFormat (allocated={allocated}, bclAlloc={bclAlloc}).");
 
         // Dictionary with extended numeric key still cleanly declines fast path while round-tripping via metadata
         var dictModel = new SgNet11DictModel
         {
             Map = new Dictionary<BFloat16, string> { [(BFloat16)2.0f] = "two", [BFloat16.PositiveInfinity] = "inf" },
         };
-        Assert.False(ctx.TrySerialize(typeof(SgNet11DictModel), dictModel, out _));
+        ctx.TrySerialize(typeof(SgNet11DictModel), dictModel, out _).ShouldBeFalse();
         string dictXml = S.Serialize(dictModel, ctx);
-        Assert.Equal(S.Serialize(dictModel), dictXml);
-        Assert.False(ctx.TryDeserialize(typeof(SgNet11DictModel), Encoding.UTF8.GetBytes(dictXml), out _));
+        dictXml.ShouldBe(S.Serialize(dictModel));
+        ctx.TryDeserialize(typeof(SgNet11DictModel), Encoding.UTF8.GetBytes(dictXml), out _).ShouldBeFalse();
         var dictBack = S.Deserialize<SgNet11DictModel>(dictXml, ctx)!;
-        Assert.Equal("inf", dictBack.Map![BFloat16.PositiveInfinity]);
+        dictBack.Map![BFloat16.PositiveInfinity].ShouldBe("inf");
     }
 
-    [Fact]
+    [Test]
     public void Net11ExtendedNumerics_NonCanonicalNonFiniteInputs_MatchAcrossReflectionMetadataAndSourceGen()
     {
         var fastCtx = SgNet11ExtendedNumericsFastContext.Default;
@@ -361,7 +361,7 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
 
             // Speculative UTF-8 FastRead cleanly declines non-canonical non-finite tokens.
-            Assert.False(fastCtx.TryDeserialize(typeof(SgNet11FlatModel), utf8, out _));
+            fastCtx.TryDeserialize(typeof(SgNet11FlatModel), utf8, out _).ShouldBeFalse();
 
             // Terminal CoreReader fast path + public Deserialize match Reflection and Metadata identically.
             var refl = S.Deserialize<SgNet11FlatModel>(xml)!;
@@ -370,50 +370,50 @@ public sealed partial class SourceGenExtendedScalarsFastPathTests
 
             using var cr = fastCtx.Options.CreateReader(new StringReader(xml));
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgNet11FlatModel), cr, out object? coreObj));
-            var core = Assert.IsType<SgNet11FlatModel>(coreObj);
+            fastCtx.TryDeserialize(typeof(SgNet11FlatModel), cr, out object? coreObj).ShouldBeTrue();
+            var core = coreObj.ShouldBeOfType<SgNet11FlatModel>();
 
             foreach (SgNet11FlatModel actual in new[] { meta, sg, core })
             {
-                Assert.Equal(BFloat16.IsPositiveInfinity(refl.AttrBf), BFloat16.IsPositiveInfinity(actual.AttrBf));
-                Assert.Equal(BFloat16.IsNegativeInfinity(refl.AttrBf), BFloat16.IsNegativeInfinity(actual.AttrBf));
-                Assert.Equal(BFloat16.IsNaN(refl.AttrBf), BFloat16.IsNaN(actual.AttrBf));
+                BFloat16.IsPositiveInfinity(actual.AttrBf).ShouldBe(BFloat16.IsPositiveInfinity(refl.AttrBf));
+                BFloat16.IsNegativeInfinity(actual.AttrBf).ShouldBe(BFloat16.IsNegativeInfinity(refl.AttrBf));
+                BFloat16.IsNaN(actual.AttrBf).ShouldBe(BFloat16.IsNaN(refl.AttrBf));
 
-                Assert.Equal(BFloat16.IsPositiveInfinity(refl.Bf), BFloat16.IsPositiveInfinity(actual.Bf));
-                Assert.Equal(BFloat16.IsNegativeInfinity(refl.Bf), BFloat16.IsNegativeInfinity(actual.Bf));
-                Assert.Equal(BFloat16.IsNaN(refl.Bf), BFloat16.IsNaN(actual.Bf));
+                BFloat16.IsPositiveInfinity(actual.Bf).ShouldBe(BFloat16.IsPositiveInfinity(refl.Bf));
+                BFloat16.IsNegativeInfinity(actual.Bf).ShouldBe(BFloat16.IsNegativeInfinity(refl.Bf));
+                BFloat16.IsNaN(actual.Bf).ShouldBe(BFloat16.IsNaN(refl.Bf));
 
-                Assert.Equal(Decimal32.IsPositiveInfinity(refl.D32), Decimal32.IsPositiveInfinity(actual.D32));
-                Assert.Equal(Decimal32.IsNegativeInfinity(refl.D32), Decimal32.IsNegativeInfinity(actual.D32));
-                Assert.Equal(Decimal32.IsNaN(refl.D32), Decimal32.IsNaN(actual.D32));
+                Decimal32.IsPositiveInfinity(actual.D32).ShouldBe(Decimal32.IsPositiveInfinity(refl.D32));
+                Decimal32.IsNegativeInfinity(actual.D32).ShouldBe(Decimal32.IsNegativeInfinity(refl.D32));
+                Decimal32.IsNaN(actual.D32).ShouldBe(Decimal32.IsNaN(refl.D32));
 
-                Assert.Equal(Decimal64.IsPositiveInfinity(refl.D64), Decimal64.IsPositiveInfinity(actual.D64));
-                Assert.Equal(Decimal64.IsNegativeInfinity(refl.D64), Decimal64.IsNegativeInfinity(actual.D64));
-                Assert.Equal(Decimal64.IsNaN(refl.D64), Decimal64.IsNaN(actual.D64));
+                Decimal64.IsPositiveInfinity(actual.D64).ShouldBe(Decimal64.IsPositiveInfinity(refl.D64));
+                Decimal64.IsNegativeInfinity(actual.D64).ShouldBe(Decimal64.IsNegativeInfinity(refl.D64));
+                Decimal64.IsNaN(actual.D64).ShouldBe(Decimal64.IsNaN(refl.D64));
 
-                Assert.Equal(Decimal128.IsPositiveInfinity(refl.D128), Decimal128.IsPositiveInfinity(actual.D128));
-                Assert.Equal(Decimal128.IsNegativeInfinity(refl.D128), Decimal128.IsNegativeInfinity(actual.D128));
-                Assert.Equal(Decimal128.IsNaN(refl.D128), Decimal128.IsNaN(actual.D128));
+                Decimal128.IsPositiveInfinity(actual.D128).ShouldBe(Decimal128.IsPositiveInfinity(refl.D128));
+                Decimal128.IsNegativeInfinity(actual.D128).ShouldBe(Decimal128.IsNegativeInfinity(refl.D128));
+                Decimal128.IsNaN(actual.D128).ShouldBe(Decimal128.IsNaN(refl.D128));
             }
         }
 
         // Verify all 4 .NET 11 extended numeric types in attribute positions as well.
         const string attrXml = "<SgNet11NumericEnvelope bf=\"Infinity\" d32=\"-Infinity\" d64=\"nan\" d128=\"Infinity\" />";
-        Assert.False(fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), Encoding.UTF8.GetBytes(attrXml), out _));
+        fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), Encoding.UTF8.GetBytes(attrXml), out _).ShouldBeFalse();
         var attrRefl = S.Deserialize<SgNet11NumericEnvelope>(attrXml)!;
         var attrMeta = S.Deserialize<SgNet11NumericEnvelope>(attrXml, metaCtx)!;
         var attrSg = S.Deserialize<SgNet11NumericEnvelope>(attrXml, fastCtx)!;
         using (var cr = fastCtx.Options.CreateReader(new StringReader(attrXml)))
         {
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), cr, out object? attrCoreObj));
-            var attrCore = Assert.IsType<SgNet11NumericEnvelope>(attrCoreObj);
+            fastCtx.TryDeserialize(typeof(SgNet11NumericEnvelope), cr, out object? attrCoreObj).ShouldBeTrue();
+            var attrCore = attrCoreObj.ShouldBeOfType<SgNet11NumericEnvelope>();
             foreach (SgNet11NumericEnvelope actual in new[] { attrMeta, attrSg, attrCore })
             {
-                Assert.Equal(BFloat16.IsPositiveInfinity(attrRefl.AttrBf), BFloat16.IsPositiveInfinity(actual.AttrBf));
-                Assert.Equal(Decimal32.IsNegativeInfinity(attrRefl.AttrD32), Decimal32.IsNegativeInfinity(actual.AttrD32));
-                Assert.Equal(Decimal64.IsNaN(attrRefl.AttrD64), Decimal64.IsNaN(actual.AttrD64));
-                Assert.Equal(Decimal128.IsPositiveInfinity(attrRefl.AttrD128), Decimal128.IsPositiveInfinity(actual.AttrD128));
+                BFloat16.IsPositiveInfinity(actual.AttrBf).ShouldBe(BFloat16.IsPositiveInfinity(attrRefl.AttrBf));
+                Decimal32.IsNegativeInfinity(actual.AttrD32).ShouldBe(Decimal32.IsNegativeInfinity(attrRefl.AttrD32));
+                Decimal64.IsNaN(actual.AttrD64).ShouldBe(Decimal64.IsNaN(attrRefl.AttrD64));
+                Decimal128.IsPositiveInfinity(actual.AttrD128).ShouldBe(Decimal128.IsPositiveInfinity(attrRefl.AttrD128));
             }
         }
     }

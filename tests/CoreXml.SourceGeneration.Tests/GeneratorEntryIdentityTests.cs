@@ -3,7 +3,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -50,7 +52,7 @@ public class GeneratorEntryIdentityTests
         [Settings(WriteIndented=true, MaxDepth=23, PropertyNameCaseInsensitive=true)] public partial class Context {}
         """;
 
-    [Fact]
+    [Test]
     public void Entry_contracts_match_the_unique_referenced_Core_symbols() => Check(new XmlSerializerGenerator(), legacy: false);
 
     // The finite external pre-edit probe invokes this same case matrix with its preserved generator.
@@ -77,8 +79,8 @@ public class GeneratorEntryIdentityTests
                 var genuine = ((IAssemblySymbol)input.GetAssemblyOrModuleSymbol(Core)!).GetTypeByMetadataName(Prefix + contract)!;
                 var foreign = metadata ? ((IAssemblySymbol)input.GetAssemblyOrModuleSymbol(references.Last())!).GetTypeByMetadataName(Prefix + contract)!
                     : input.Assembly.GetTypeByMetadataName(Prefix + contract)!;
-                Assert.Equal(genuine.ToDisplayString(), foreign.ToDisplayString());
-                Assert.False(SymbolEqualityComparer.Default.Equals(genuine, foreign));
+                foreign.ToDisplayString().ShouldBe(genuine.ToDisplayString());
+                SymbolEqualityComparer.Default.Equals(genuine, foreign).ShouldBeFalse();
                 string[] expected = string.Equals(kind, "base", StringComparison.Ordinal) ? legacy ? [] : ["CXMLG001"]
                     : !legacy ? [] : string.Equals(kind, "registration", global::System.StringComparison.Ordinal) ? ["CXMLG001"] : ["CXMLG004", "CXMLG005"];
                 int generated = string.Equals(kind, "base", StringComparison.Ordinal) ? legacy ? 1 : 0 : string.Equals(kind, "mixed-settings", StringComparison.Ordinal) && !legacy ? 1 : 0;
@@ -88,8 +90,8 @@ public class GeneratorEntryIdentityTests
             }
         }
         string positiveSource = Run("genuine-alias-partial", Input(Positive), [], 1, expectedInputErrors: ["CS0534"]);
-        Assert.Contains("WriteIndented = true", positiveSource); Assert.Contains("MaxDepth = 23", positiveSource);
-        Assert.Contains("PropertyNameCaseInsensitive = true", positiveSource); Assert.Contains(" Entry =>", positiveSource);
+        positiveSource.ShouldContain("WriteIndented = true",Shouldly.Case.Sensitive); positiveSource.ShouldContain("MaxDepth = 23",Shouldly.Case.Sensitive);
+        positiveSource.ShouldContain("PropertyNameCaseInsensitive = true",Shouldly.Case.Sensitive); positiveSource.ShouldContain(" Entry =>",Shouldly.Case.Sensitive);
         rows.Add("genuine-source-sha256=" + Convert.ToHexString(global::System.Security.Cryptography.SHA256.HashData(global::System.Text.Encoding.UTF8.GetBytes(positiveSource))));
         Run("genuine-fqn", Input("extern alias core; " + Model + Registration), [], 1, expectedInputErrors: ["CS0534"]);
         Run("genuine-settings-only-diagnostic", Input("extern alias core; [core::" + Prefix + "XmlSourceGenerationOptions(MaxDepth=0)] public class Plain {}"), ["CXMLG005"], 0);
@@ -119,29 +121,29 @@ public class GeneratorEntryIdentityTests
                 string declaration = missing == 2 ? "public class Marked {}" : "public partial class Context : foreign::" + Prefix + "XmlSerializerContext {}";
                 var input = Input("extern alias foreign; " + Model + use + declaration, withoutCore.Append(reference));
                 var assembly = (IAssemblySymbol)input.GetAssemblyOrModuleSymbol(reference)!;
-                Assert.NotNull(assembly.GetTypeByMetadataName(Anchor));
-                for (int i = 0; i < contracts.Length; i++) Assert.Equal(i != missing, assembly.GetTypeByMetadataName(Prefix + contracts[i]) is not null);
+                assembly.GetTypeByMetadataName(Anchor).ShouldNotBeNull();
+                for (int i = 0; i < contracts.Length; i++) (assembly.GetTypeByMetadataName(Prefix + contracts[i]) is not null).ShouldBe(i != missing);
                 Run("missing-contract-" + contracts[missing], input, [], 0);
             }
             string sourceCore = "namespace CoreXml { public static class XmlSerializer {} }" + FakeRegistration + FakeSettings + minimalBase;
             Run("source-owned-full-core", Input(sourceCore + Model + "[global::" + Prefix + "XmlSerializable(typeof(Model))] public partial class Context : global::" + Prefix + "XmlSerializerContext {}", withoutCore), [], 0);
-            Assert.Equal(positiveSource, Run("source-anchor-does-not-replace-reference", Input(Positive + "namespace CoreXml { public static class XmlSerializer {} }"), [], 1, expectedInputErrors: ["CS0534"]));
+            Run("source-anchor-does-not-replace-reference", Input(Positive + "namespace CoreXml { public static class XmlSerializer {} }"), [], 1, expectedInputErrors: ["CS0534"]).ShouldBe(positiveSource);
             string forwarderSource = "extern alias core; [assembly:global::System.Runtime.CompilerServices.TypeForwardedTo(typeof(core::CoreXml.XmlSerializer))]";
             var forwarder = Foreign(forwarderSource);
             var forwardedInput = Input(Positive, References.Append(forwarder));
             var facade = (IAssemblySymbol)forwardedInput.GetAssemblyOrModuleSymbol(forwarder)!;
-            Assert.Null(facade.GetTypeByMetadataName(Anchor)); Assert.NotNull(facade.ResolveForwardedType(Anchor));
-            Assert.Equal(positiveSource, Run("forwarder-not-an-anchor", forwardedInput, [], 1, expectedInputErrors: ["CS0534"]));
-            Assert.Equal(positiveSource, Run("duplicate-core-alias", Input(Positive, References.Append(Core.WithAliases(["duplicate"]))), [], 1, expectedInputErrors: ["CS0534"]));
+            facade.GetTypeByMetadataName(Anchor).ShouldBeNull(); facade.ResolveForwardedType(Anchor).ShouldNotBeNull();
+            Run("forwarder-not-an-anchor", forwardedInput, [], 1, expectedInputErrors: ["CS0534"]).ShouldBe(positiveSource);
+            Run("duplicate-core-alias", Input(Positive, References.Append(Core.WithAliases(["duplicate"]))), [], 1, expectedInputErrors: ["CS0534"]).ShouldBe(positiveSource);
 
             GeneratorDriver driver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()]);
             driver = driver.RunGeneratorsAndUpdateCompilation(Input(Positive), out _, out _);
-            Assert.Single(Assert.Single(driver.GetRunResult().Results).GeneratedSources);
+            driver.GetRunResult().Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
             driver = driver.RunGeneratorsAndUpdateCompilation(Input(Positive, References.Append(incomplete)), out _, out _);
-            Assert.Empty(driver.GetRunResult().Diagnostics); Assert.Empty(Assert.Single(driver.GetRunResult().Results).GeneratedSources);
+            driver.GetRunResult().Diagnostics.ShouldBeEmpty(); driver.GetRunResult().Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
             driver = driver.RunGeneratorsAndUpdateCompilation(Input(Positive), out var restored, out _);
-            Assert.Empty(driver.GetRunResult().Diagnostics); Assert.Single(Assert.Single(driver.GetRunResult().Results).GeneratedSources);
-            using var restoredPe = new MemoryStream(); Assert.True(restored.Emit(restoredPe).Success);
+            driver.GetRunResult().Diagnostics.ShouldBeEmpty(); driver.GetRunResult().Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
+            using var restoredPe = new MemoryStream(); restored.Emit(restoredPe).Success.ShouldBeTrue();
             rows.Add("reference-change=unique/ambiguous/unique");
         }
         string result = string.Join("\n", rows); Console.WriteLine(result); return result;
@@ -151,25 +153,25 @@ public class GeneratorEntryIdentityTests
         {
             expectedInputErrors ??= []; expectedOutputErrors ??= [];
             using var inputPe = new MemoryStream(); var before = input.Emit(inputPe);
-            Assert.Equal(expectedInputErrors.Order(StringComparer.Ordinal), before.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order(StringComparer.Ordinal));
-            Assert.Equal(expectedInputErrors.Length == 0, before.Success);
-            Assert.Equal(expectedWarnings, before.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning));
-            Assert.All(before.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning), d => Assert.Equal("CS0436", d.Id));
+            before.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order(StringComparer.Ordinal).ShouldBe(expectedInputErrors.Order(StringComparer.Ordinal));
+            before.Success.ShouldBe(expectedInputErrors.Length == 0);
+            before.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning).ShouldBe(expectedWarnings);
+            before.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
             GeneratorDriver driver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()]);
             driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics);
-            var run = driver.GetRunResult(); var item = Assert.Single(run.Results); Assert.Null(item.Exception);
-            Assert.Equal(expected.Order(StringComparer.Ordinal), run.Diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal));
-            Assert.Equal(expected.Order(StringComparer.Ordinal), diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal));
-            Assert.All(run.Diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
-            Assert.Equal(generated, item.GeneratedSources.Length);
+            var run = driver.GetRunResult(); var item = run.Results.ShouldHaveSingleItem(); item.Exception.ShouldBeNull();
+            run.Diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal).ShouldBe(expected.Order(StringComparer.Ordinal));
+            diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal).ShouldBe(expected.Order(StringComparer.Ordinal));
+            run.Diagnostics.ShouldAllMatch(d => d.Severity.ShouldBe(DiagnosticSeverity.Error));
+            item.GeneratedSources.Length.ShouldBe(generated);
             var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
-            Assert.Equal(expectedWarnings, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
+            warnings.Length.ShouldBe(expectedWarnings); warnings.ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
             using var pe = new MemoryStream(); var emitted = output.Emit(pe);
             var errors = emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order(StringComparer.Ordinal).ToArray();
-            Assert.Equal(expectedOutputErrors.Order(StringComparer.Ordinal), errors, StringComparer.Ordinal);
-            Assert.Equal(expectedOutputErrors.Length == 0, emitted.Success); Assert.Equal(emitted.Success, pe.Length != 0);
-            Assert.Equal(expectedWarnings, emitted.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning));
-            Assert.All(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning), d => Assert.Equal("CS0436", d.Id));
+            NUnit.Framework.Assert.That(errors, Is.EqualTo(expectedOutputErrors.Order(StringComparer.Ordinal)).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            emitted.Success.ShouldBe(expectedOutputErrors.Length == 0); (pe.Length != 0).ShouldBe(emitted.Success);
+            emitted.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning).ShouldBe(expectedWarnings);
+            emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning).ShouldAllMatch(d => d.Id.ShouldBe("CS0436"));
             rows.Add(label + " input=" + before.Success + " input-errors=[" + string.Join(",", expectedInputErrors) + "] generators=[" + string.Join(",", run.Diagnostics.Select(d => d.Id)) + "] output=" + emitted.Success +
                 " output-errors=[" + string.Join(",", errors) + "] warnings=" + warnings.Length);
             return string.Join("\n", item.GeneratedSources.Select(s => s.SourceText.ToString()));
@@ -185,8 +187,8 @@ public class GeneratorEntryIdentityTests
         var compilation = CSharpCompilation.Create("ForeignEntry", [CSharpSyntaxTree.ParseText(source)], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var pe = new MemoryStream(); var emitted = compilation.Emit(pe);
-        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics)); Assert.NotEqual(0, pe.Length);
-        Assert.Empty(emitted.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emitted.Success.ShouldBeTrue(string.Join("\n", emitted.Diagnostics)); pe.Length.ShouldNotBe(0);
+        emitted.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
         return MetadataReference.CreateFromImage(ImmutableArray.Create(pe.ToArray()), MetadataReferenceProperties.Assembly.WithAliases(["foreign"]));
     }
 }

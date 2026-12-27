@@ -12,7 +12,9 @@ using System.Xml;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -22,80 +24,74 @@ public sealed class WildcardNodeTests
         <r xmlns:v="urn:vendor" xmlns:q="urn:codes" id="42" v:id="x&amp;y" flag="q:Code"><v:note code="q:A">before<b>Ω</b> after</v:note><name>known</name><v:note xmlns:q="urn:local" code="q:B">two</v:note></r>
         """;
     private static readonly XNamespace Vendor = "urn:vendor";
-
-    [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    [InlineData(true, 1)]
-    [InlineData(false, 2)]
-    [InlineData(true, 2)]
+    [TestCase(false,0)]
+    [TestCase(true,0)]
+    [TestCase(false,1)]
+    [TestCase(true,1)]
+    [TestCase(false,2)]
+    [TestCase(true,2)]
     public async Task Unknown_attributes_and_elements_survive_edits_and_replay(bool generated, int route)
     {
         var options = new XmlSerializerOptions { DefaultBufferSize = 256, WriteIndented = true };
         var context = generated ? new WildcardContext(options) : null;
         var model = await Read(Input, options, context, route);
-        Assert.Equal(42, model.Id);
-        Assert.Equal("known", model.Name);
-        Assert.Equal(2, model.OtherAttributes!.Count);
-        Assert.Equal("urn:vendor", model.OtherAttributes[0].NamespaceUri);
-        Assert.Equal("x&y", model.OtherAttributes[0].Value);
-        Assert.Equal("q:Code", model.OtherAttributes[1].Value);
-        Assert.Equal(2, model.Others!.Count);
-        Assert.Equal("note", model.Others[0].LocalName);
-        Assert.Equal("v", model.Others[0].Prefix);
-        Assert.Equal("urn:vendor", model.Others[0].NamespaceUri);
+        model.Id.ShouldBe(42);
+        model.Name.ShouldBe("known");
+        model.OtherAttributes!.Count.ShouldBe(2);
+        model.OtherAttributes[0].NamespaceUri.ShouldBe("urn:vendor");
+        model.OtherAttributes[0].Value.ShouldBe("x&y");
+        model.OtherAttributes[1].Value.ShouldBe("q:Code");
+        model.Others!.Count.ShouldBe(2);
+        model.Others[0].LocalName.ShouldBe("note");
+        model.Others[0].Prefix.ShouldBe("v");
+        model.Others[0].NamespaceUri.ShouldBe("urn:vendor");
         if (route != 0)
-            Assert.True(options.GraphContainsUnionCache.TryGetValue(typeof(WildcardBox), out bool buffered) && !buffered);
+            (options.GraphContainsUnionCache.TryGetValue(typeof(WildcardBox), out bool buffered) && !buffered).ShouldBeTrue();
         model.Name = "changed";
         model.Others[0].SetAttribute(new XmlAttributeNode("new", "a&b"));
         model.Others[1].AppendChild(new XmlTextNode(" <more>"));
         XElement root = XElement.Parse(await Write(model, options, context, route), LoadOptions.PreserveWhitespace);
-        Assert.Equal("42", root.Attribute("id")!.Value);
-        Assert.Equal("x&y", root.Attribute(Vendor + "id")!.Value);
-        Assert.Equal("q:Code", root.Attribute("flag")!.Value);
-        Assert.Equal("urn:codes", root.GetNamespaceOfPrefix("q")!.NamespaceName);
-        Assert.Equal(new[] { XName.Get("name"), Vendor + "note", Vendor + "note" }, root.Elements().Select(e => e.Name));
-        Assert.Equal("changed", root.Element("name")!.Value);
+        root.Attribute("id")!.Value.ShouldBe("42");
+        root.Attribute(Vendor + "id")!.Value.ShouldBe("x&y");
+        root.Attribute("flag")!.Value.ShouldBe("q:Code");
+        root.GetNamespaceOfPrefix("q")!.NamespaceName.ShouldBe("urn:codes");
+        root.Elements().Select(e => e.Name).ShouldBe(new[] { XName.Get("name"), Vendor + "note", Vendor + "note" });
+        root.Element("name")!.Value.ShouldBe("changed");
         XElement[] notes = root.Elements(Vendor + "note").ToArray();
-        Assert.Equal("a&b", notes[0].Attribute("new")!.Value);
-        Assert.Equal("q:A", notes[0].Attribute("code")!.Value);
-        Assert.Equal("urn:codes", notes[0].GetNamespaceOfPrefix("q")!.NamespaceName);
-        Assert.Equal("beforeΩ after", notes[0].Value);
-        Assert.Equal("Ω", notes[0].Element("b")!.Value);
-        Assert.Equal("two <more>", notes[1].Value);
-        Assert.Equal("urn:local", notes[1].GetNamespaceOfPrefix("q")!.NamespaceName);
+        notes[0].Attribute("new")!.Value.ShouldBe("a&b");
+        notes[0].Attribute("code")!.Value.ShouldBe("q:A");
+        notes[0].GetNamespaceOfPrefix("q")!.NamespaceName.ShouldBe("urn:codes");
+        notes[0].Value.ShouldBe("beforeΩ after");
+        notes[0].Element("b")!.Value.ShouldBe("Ω");
+        notes[1].Value.ShouldBe("two <more>");
+        notes[1].GetNamespaceOfPrefix("q")!.NamespaceName.ShouldBe("urn:local");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Quotas_and_disallow_are_not_bypassed_by_wildcards(bool generated)
     {
         var xml = "<r xmlns:p=\"urn:" + new string('x', 90) + "\" extra=\"q\"><u/><u/><u/></r>";
         foreach (int route in new[] { 0, 1, 2 })
         {
             var quota = new XmlSerializerOptions { MaxCharactersInDocument = xml.Length };
-            await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
                 Read(xml, quota, generated ? new WildcardContext(quota) : null, route));
             var depth = new XmlSerializerOptions { MaxDepth = 2 };
             var context = generated ? new WildcardContext(depth) : null;
-            await Assert.ThrowsAsync<XmlProcessingException>(() => Read("<r><u><b/></u></r>", depth, context, route));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read("<r><u><b/></u></r>", depth, context, route));
             var node = new XmlElementNode("u");
             node.AppendChild(new XmlElementNode("b"));
-            await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
                 Write(new WildcardBox { Others = [node] }, depth, context, route));
             var strict = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
             var strictContext = generated ? new WildcardContext(strict) : null;
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() =>
                 Read("<r><unknown/></r>", strict, strictContext, route));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => Write(new WildcardBox(), strict, strictContext, route));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Write(new WildcardBox(), strict, strictContext, route));
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Wildcards_cannot_shadow_contracts_repeat_attributes_or_rebind_prefixes(bool generated)
     {
         var options = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -110,65 +106,65 @@ public sealed class WildcardNodeTests
         ];
         foreach (int route in new[] { 0, 2 })
             foreach (WildcardBox model in conflicts)
-                await Assert.ThrowsAsync<InvalidOperationException>(() => Write(model, options, context, route));
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Write(model, options, context, route));
     }
 
-    [Fact]
+    [Test]
     public async Task Explicit_typed_metadata_does_not_take_the_flat_stream_writer()
     {
         var options = new XmlSerializerOptions();
         var context = new WildcardContext(options);
-        var info = Assert.IsType<XmlTypeInfo<WildcardBox>>(context.GetTypeInfo(typeof(WildcardBox)));
+        var info = context.GetTypeInfo(typeof(WildcardBox)).ShouldBeOfType<XmlTypeInfo<WildcardBox>>();
         var model = XmlSerializer.Deserialize<WildcardBox>(Input, context)!;
         using var output = new MemoryStream();
         await XmlSerializer.SerializeAsync(output, model, options, info);
         XElement root = XElement.Parse(Encoding.UTF8.GetString(output.ToArray()));
-        Assert.Equal("x&y", root.Attribute(Vendor + "id")?.Value);
-        Assert.Equal(2, root.Elements(Vendor + "note").Count());
+        (root.Attribute(Vendor + "id")?.Value).ShouldBe("x&y");
+        root.Elements(Vendor + "note").Count().ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Independent_slots_capture_only_their_own_kind_and_nested_handlers_decline()
     {
         var context = new WildcardContext(new XmlSerializerOptions());
         const string xml = """<wrapper><items a="ignored"><v/></items><attrs id="kept"><x/></attrs></wrapper>""";
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        Assert.False(context.TryDeserialize(typeof(WildcardWrapper), bytes, out _));
+        context.TryDeserialize(typeof(WildcardWrapper), bytes, out _).ShouldBeFalse();
         foreach (var model in new[] { XmlSerializer.Deserialize<WildcardWrapper>(bytes)!,
                                      XmlSerializer.Deserialize<WildcardWrapper>(bytes, context)! })
         {
-            Assert.Equal("v", Assert.Single(model.Items!.Unknown!).LocalName);
-            Assert.Equal("kept", Assert.Single(model.Attributes!.Unknown!).Value);
-            Assert.False(context.TrySerialize(typeof(WildcardWrapper), model, out _));
+            (model.Items!.Unknown!).ShouldHaveSingleItem().LocalName.ShouldBe("v");
+            (model.Attributes!.Unknown!).ShouldHaveSingleItem().Value.ShouldBe("kept");
+            context.TrySerialize(typeof(WildcardWrapper), model, out _).ShouldBeFalse();
             XElement copy = XElement.Parse(XmlSerializer.Serialize(model, context));
-            Assert.Null(copy.Element("items")!.Attribute("a"));
-            Assert.NotNull(copy.Element("items")!.Element("v"));
-            Assert.Equal("kept", copy.Element("attrs")!.Attribute("id")!.Value);
-            Assert.Empty(copy.Element("attrs")!.Elements());
+            copy.Element("items")!.Attribute("a").ShouldBeNull();
+            copy.Element("items")!.Element("v").ShouldNotBeNull();
+            copy.Element("attrs")!.Attribute("id")!.Value.ShouldBe("kept");
+            copy.Element("attrs")!.Elements().ShouldBeEmpty();
         }
     }
 
-    [Fact]
+    [Test]
     public void Direct_handlers_decline_but_ordinary_models_still_dispatch()
     {
         var context = new WildcardContext(new XmlSerializerOptions());
         var model = new WildcardBox { Name = "known", Others = [new XmlElementNode("x")] };
         byte[] wire = XmlSerializer.SerializeToUtf8Bytes(model, context);
-        Assert.NotNull(context.GetTypeInfo(typeof(WildcardBox))!.Wildcards);
-        Assert.False(context.TrySerialize(typeof(WildcardBox), model, out _));
-        Assert.False(context.TryDeserialize(typeof(WildcardBox), wire, out _));
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(model, typeof(WildcardBox), XmlSerializerOptions.Default, null, out _));
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(wire, typeof(WildcardBox), XmlSerializerOptions.Default, null, out _));
+        (context.GetTypeInfo(typeof(WildcardBox))!.Wildcards).ShouldNotBeNull();
+        context.TrySerialize(typeof(WildcardBox), model, out _).ShouldBeFalse();
+        context.TryDeserialize(typeof(WildcardBox), wire, out _).ShouldBeFalse();
+        ReflectionFastWrite.TrySerializeToBytes(model, typeof(WildcardBox), XmlSerializerOptions.Default, null, out _).ShouldBeFalse();
+        ReflectionFastRead.TryDeserializeSpan(wire, typeof(WildcardBox), XmlSerializerOptions.Default, null, out _).ShouldBeFalse();
         var plain = new PlainWildcardControl { Value = 7 };
-        Assert.True(context.TrySerialize(typeof(PlainWildcardControl), plain, out var bytes));
-        Assert.True(context.TryDeserialize(typeof(PlainWildcardControl), bytes, out var result));
-        Assert.Equal(7, Assert.IsType<PlainWildcardControl>(result).Value);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(plain, typeof(PlainWildcardControl), XmlSerializerOptions.Default, null, out var reflected));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(reflected, typeof(PlainWildcardControl), XmlSerializerOptions.Default, null, out var parsed));
-        Assert.Equal(7, Assert.IsType<PlainWildcardControl>(parsed).Value);
+        context.TrySerialize(typeof(PlainWildcardControl), plain, out var bytes).ShouldBeTrue();
+        context.TryDeserialize(typeof(PlainWildcardControl), bytes, out var result).ShouldBeTrue();
+        result.ShouldBeOfType<PlainWildcardControl>().Value.ShouldBe(7);
+        ReflectionFastWrite.TrySerializeToBytes(plain, typeof(PlainWildcardControl), XmlSerializerOptions.Default, null, out var reflected).ShouldBeTrue();
+        ReflectionFastRead.TryDeserializeSpan(reflected, typeof(PlainWildcardControl), XmlSerializerOptions.Default, null, out var parsed).ShouldBeTrue();
+        parsed.ShouldBeOfType<PlainWildcardControl>().Value.ShouldBe(7);
     }
 
-    [Fact]
+    [Test]
     public void A_closed_schema_cannot_silently_drop_open_content()
     {
         var context = new WildcardContext(new XmlSerializerOptions());
@@ -176,35 +172,33 @@ public sealed class WildcardNodeTests
         {
             var reflected = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!;
             var generated = context.GetTypeInfo(type)!;
-            Assert.Throws<NotSupportedException>(() => XmlSchemaProjection.Export(reflected, new()));
-            Assert.Throws<NotSupportedException>(() => XmlSchemaProjection.Export(generated, new()));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSchemaProjection.Export(reflected, new()));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSchemaProjection.Export(generated, new()));
         }
         var plain = context.GetTypeInfo(typeof(PlainWildcardControl))!;
-        Assert.Contains("name=\"Value\"", XmlSchemaProjection.Export(plain, new()), StringComparison.Ordinal);
+        XmlSchemaProjection.Export(plain, new()).ShouldContain("name=\"Value\"",Shouldly.Case.Sensitive);
         var explicitInfo = plain.WithAnyElements(_ => throw new InvalidOperationException(), (_, _) => { });
-        Assert.Throws<NotSupportedException>(() => XmlSchemaProjection.Export(explicitInfo, new()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSchemaProjection.Export(explicitInfo, new()));
     }
 
-    [Fact]
+    [Test]
     public void Wildcard_contracts_cannot_become_polymorphic_in_either_order()
     {
         var resolver = ReflectionXmlTypeInfoResolver.Instance;
         XmlTypeInfo root = resolver.GetTypeInfo(typeof(OrdinaryRoot))!;
         XmlTypeInfo child = resolver.GetTypeInfo(typeof(OrdinaryChild))!;
         var polymorphic = root.WithDerivedTypes([new("child", child)]);
-        Assert.Equal(typeof(OrdinaryChild), polymorphic.DerivedTypes!["child"].Type);
-        Assert.Throws<InvalidOperationException>(() => polymorphic.WithAnyElements(_ => null, (_, _) => { }));
+        polymorphic.DerivedTypes!["child"].Type.ShouldBe(typeof(OrdinaryChild));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => polymorphic.WithAnyElements(_ => null, (_, _) => { }));
         var withAttributes = root.WithAnyAttributes(_ => null, (_, _) => { });
-        Assert.Throws<NotSupportedException>(() => withAttributes.WithDerivedTypes([new("child", child)]));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => withAttributes.WithDerivedTypes([new("child", child)]));
         var childWithElements = child.WithAnyElements(_ => null, (_, _) => { });
-        Assert.Throws<NotSupportedException>(() => root.WithDerivedTypes([new("child", childWithElements)]));
-        Assert.Throws<NotSupportedException>(() => resolver.GetTypeInfo(typeof(AnnotatedWildcardRoot)));
-        Assert.Throws<NotSupportedException>(() => resolver.GetTypeInfo(typeof(AnnotatedPlainRoot)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => root.WithDerivedTypes([new("child", childWithElements)]));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => resolver.GetTypeInfo(typeof(AnnotatedWildcardRoot)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => resolver.GetTypeInfo(typeof(AnnotatedPlainRoot)));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Unwrapped_items_cannot_be_smuggled_back_as_wildcard_elements(bool generated)
     {
         const string xml = """<lines xmlns:d="urn:declared"><d:line>1</d:line><line>kept</line><d:line>2</d:line></lines>""";
@@ -218,43 +212,41 @@ public sealed class WildcardNodeTests
             : XmlSerializer.Serialize(value, options);
         var model = Parse(xml);
         var copy = Parse(Serialize(model));
-        Assert.Equal(new[] { 1, 2 }, copy.Lines);
-        Assert.Equal("", Assert.Single(copy.Unknown!).NamespaceUri);
+        copy.Lines.ShouldBe(new[] { 1, 2 });
+        (copy.Unknown!).ShouldHaveSingleItem().NamespaceUri.ShouldBe("");
         model.Unknown!.Add(new XmlElementNode("LINE", "urn:declared"));
-        Assert.Throws<InvalidOperationException>(() => Serialize(model));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serialize(model));
     }
 
-    [Fact]
+    [Test]
     public void Ambiguous_or_unsupported_reflection_contracts_fail()
     {
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<WrongBucket>("<WrongBucket/>"));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<DuplicateBuckets>("<DuplicateBuckets/>"));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<MixedOverflow>("<MixedOverflow/>"));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<ConflictingMapping>("<ConflictingMapping/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<WrongBucket>("<WrongBucket/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<DuplicateBuckets>("<DuplicateBuckets/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<MixedOverflow>("<MixedOverflow/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<ConflictingMapping>("<ConflictingMapping/>"));
     }
 
-    [Fact]
+    [Test]
     public async Task A_cancelled_pipe_is_not_consumed_or_completed()
     {
         var pipe = PipeReader.Create(new ReadOnlySequence<byte>("<r/>"u8.ToArray()));
         try
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await Should.ThrowAsync<OperationCanceledException>(async () =>
             {
                 _ = await XmlSerializer.DeserializeAsync<WildcardBox>(pipe, new XmlSerializerOptions(), new CancellationToken(true));
             });
-            Assert.NotNull(await XmlSerializer.DeserializeAsync<WildcardBox>(pipe));
+            (await XmlSerializer.DeserializeAsync<WildcardBox>(pipe)).ShouldNotBeNull();
         }
         finally { await pipe.CompleteAsync(); }
     }
-
-    [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    [InlineData(true, 1)]
-    [InlineData(false, 2)]
-    [InlineData(true, 2)]
+    [TestCase(false,0)]
+    [TestCase(true,0)]
+    [TestCase(false,1)]
+    [TestCase(true,1)]
+    [TestCase(false,2)]
+    [TestCase(true,2)]
     public async Task Xsi_type_and_custom_discriminators_are_skipped_without_crashing_when_disabled(bool generated, int route)
     {
         // UseXsiTypeDiscriminator defaults to false; xsi:type on a wildcard element must not crash read.
@@ -262,23 +254,21 @@ public sealed class WildcardNodeTests
         var defaultOptions = new XmlSerializerOptions();
         var defaultContext = generated ? new WildcardContext(defaultOptions) : null;
         var model = await Read(xsiInput, defaultOptions, defaultContext, route);
-        Assert.Equal(7, model.Id);
-        Assert.Equal("n", model.Name);
-        Assert.Equal("ok", Assert.Single(model.OtherAttributes!).Value);
+        model.Id.ShouldBe(7);
+        model.Name.ShouldBe("n");
+        (model.OtherAttributes!).ShouldHaveSingleItem().Value.ShouldBe("ok");
 
         // Configured custom TypeDiscriminatorAttribute is skipped on read and rejected on wildcard write.
         var customOptions = new XmlSerializerOptions { TypeDiscriminatorAttribute = new XmlExpandedName("kind", "urn:disc") };
         var customContext = generated ? new WildcardContext(customOptions) : null;
         const string customInput = """<r xmlns:d="urn:disc" d:kind="custom" extra="ok"><name>n</name></r>""";
         var customModel = await Read(customInput, customOptions, customContext, route);
-        Assert.Equal("ok", Assert.Single(customModel.OtherAttributes!).Value);
+        (customModel.OtherAttributes!).ShouldHaveSingleItem().Value.ShouldBe("ok");
         var smuggled = new WildcardBox { OtherAttributes = [new XmlAttributeNode("kind", "custom", "urn:disc", "d")] };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Write(smuggled, customOptions, customContext, route));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Write(smuggled, customOptions, customContext, route));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Declared_namespaced_attribute_does_not_collide_with_p1_wildcard_prefix_or_qname(bool generated)
     {
         var options = new XmlSerializerOptions();
@@ -287,8 +277,8 @@ public sealed class WildcardNodeTests
         var model = context is not null
             ? XmlSerializer.Deserialize<DeclaredNsWildcardBox>(xml, context)!
             : XmlSerializer.Deserialize<DeclaredNsWildcardBox>(xml, options)!;
-        Assert.Equal("1", model.Declared);
-        Assert.Equal(2, model.Extra!.Count);
+        model.Declared.ShouldBe("1");
+        model.Extra!.Count.ShouldBe(2);
 
         foreach (bool streaming in new[] { false, true })
         {
@@ -307,34 +297,32 @@ public sealed class WildcardNodeTests
                 wire = Encoding.UTF8.GetString(ms.ToArray());
             }
             XElement parsed = XElement.Parse(wire);
-            Assert.Equal("1", parsed.Attribute(XName.Get("declared", "urn:decl"))!.Value);
-            Assert.Equal("2", parsed.Attribute(XName.Get("extra", "urn:wild"))!.Value);
-            Assert.Equal("p1:Code", parsed.Attribute("flag")!.Value);
-            Assert.Equal("urn:wild", parsed.GetNamespaceOfPrefix("p1")!.NamespaceName);
+            parsed.Attribute(XName.Get("declared", "urn:decl"))!.Value.ShouldBe("1");
+            parsed.Attribute(XName.Get("extra", "urn:wild"))!.Value.ShouldBe("2");
+            parsed.Attribute("flag")!.Value.ShouldBe("p1:Code");
+            parsed.GetNamespaceOfPrefix("p1")!.NamespaceName.ShouldBe("urn:wild");
         }
     }
 
-    [Fact]
+    [Test]
     public void Moving_captured_plain_attribute_does_not_leak_unrelated_ancestor_prefixes()
     {
         var source = XmlSerializer.Deserialize<WildcardBox>("""<r xmlns:u="urn:one" plain="hello"/>""")!;
-        XmlAttributeNode plain = Assert.Single(source.OtherAttributes!);
+        XmlAttributeNode plain = (source.OtherAttributes!).ShouldHaveSingleItem();
         var target = new WildcardBox
         {
             OtherAttributes = [plain, new XmlAttributeNode("k", "v", "urn:two", "u")]
         };
         XElement parsed = XElement.Parse(XmlSerializer.Serialize(target));
-        Assert.Equal("hello", parsed.Attribute("plain")!.Value);
-        Assert.Equal("v", parsed.Attribute(XName.Get("k", "urn:two"))!.Value);
+        parsed.Attribute("plain")!.Value.ShouldBe("hello");
+        parsed.Attribute(XName.Get("k", "urn:two"))!.Value.ShouldBe("v");
     }
-
-    [Theory]
-    [InlineData(false, 0)]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    [InlineData(true, 1)]
-    [InlineData(false, 2)]
-    [InlineData(true, 2)]
+    [TestCase(false,0)]
+    [TestCase(true,0)]
+    [TestCase(false,1)]
+    [TestCase(true,1)]
+    [TestCase(false,2)]
+    [TestCase(true,2)]
     public async Task Filtered_any_element_buckets_route_validate_and_round_trip(bool generated, int route)
     {
         const string xml = """
@@ -380,36 +368,36 @@ public sealed class WildcardNodeTests
             finally { await pipe.CompleteAsync(); }
         }
 
-        Assert.Equal("hello", model.BodyText);
-        Assert.Equal(2, model.Headers!.Count);
-        Assert.Equal(["first", "second"], model.Headers.Select(h => h.GetInnerText()).ToArray());
-        Assert.Equal(["tag", "note"], model.Meta!.Select(m => m.LocalName).ToArray());
-        Assert.Equal("extra", Assert.Single(model.Rest!).LocalName);
+        model.BodyText.ShouldBe("hello");
+        model.Headers!.Count.ShouldBe(2);
+        model.Headers.Select(h => h.GetInnerText()).ToArray().ShouldBe(["first", "second"]);
+        model.Meta!.Select(m => m.LocalName).ToArray().ShouldBe(["tag", "note"]);
+        (model.Rest!).ShouldHaveSingleItem().LocalName.ShouldBe("extra");
 
         // Round-trip write preserves all buckets.
         string wire = context is not null
             ? XmlSerializer.Serialize(model, context)
             : XmlSerializer.Serialize(model, options);
         XElement copy = XElement.Parse(wire);
-        Assert.Equal(2, copy.Elements(XName.Get("header", "urn:hdr")).Count());
-        Assert.Single(copy.Elements(XName.Get("tag", "urn:meta")));
-        Assert.Single(copy.Elements(XName.Get("note", "urn:meta")));
-        Assert.Single(copy.Elements("extra"));
+        copy.Elements(XName.Get("header", "urn:hdr")).Count().ShouldBe(2);
+        copy.Elements(XName.Get("tag", "urn:meta")).ShouldHaveSingleItem();
+        copy.Elements(XName.Get("note", "urn:meta")).ShouldHaveSingleItem();
+        copy.Elements("extra").ShouldHaveSingleItem();
 
         // Putting a mismatched element into a filtered bucket must fail on write.
         model.Headers.Add(new XmlElementNode("wrong", "urn:hdr"));
-        Assert.Throws<InvalidOperationException>(() =>
-            context is not null ? XmlSerializer.Serialize(model, context) : XmlSerializer.Serialize(model, options));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
+_=context is not null ? XmlSerializer.Serialize(model, context) : XmlSerializer.Serialize(model, options));
     }
 
-    [Fact]
+    [Test]
     public void Reflection_rejects_nullable_element_type_and_propagates_setter_exceptions_directly()
     {
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<NullableElementBucket>("<NullableElementBucket/>"));
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Deserialize<ThrowingWildcardSetter>("<ThrowingWildcardSetter><u/></ThrowingWildcardSetter>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<NullableElementBucket>("<NullableElementBucket/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Deserialize<ThrowingWildcardSetter>("<ThrowingWildcardSetter><u/></ThrowingWildcardSetter>"));
     }
 
-    [Fact]
+    [Test]
     public void Strongly_typed_WithAnyElements_and_WithAnyAttributes_work()
     {
         var baseInfo = new XmlTypeInfo<ManualWildcardDto>("ManualWildcardDto", static () => new ManualWildcardDto(), []);
@@ -425,8 +413,8 @@ public sealed class WildcardNodeTests
             .WithAnyElements(getRest, setRest);
 
         // Chaining filtered and catch-all on the same strongly-typed accessor pair must fail.
-        Assert.Throws<InvalidOperationException>(() => info.WithAnyElements("extra", "urn:s", getRest, setRest));
-        Assert.Throws<InvalidOperationException>(() => baseInfo
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => info.WithAnyElements("extra", "urn:s", getRest, setRest));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => baseInfo
             .WithAnyElements("special", "urn:s", getSpecials, setSpecials)
             .WithAnyElements(getSpecials, setSpecials));
 
@@ -434,19 +422,19 @@ public sealed class WildcardNodeTests
         var model = XmlSerializer.Deserialize(
             "<ManualWildcardDto k='1'><s:special xmlns:s='urn:s'>ok</s:special><s:note xmlns:s='urn:s'>two</s:note><other/></ManualWildcardDto>",
             opts, info)!;
-        Assert.Equal("1", Assert.Single(model.Attrs!).Value);
-        Assert.Equal(["special", "note"], model.Specials!.Select(e => e.LocalName).ToArray());
-        Assert.Equal("other", Assert.Single(model.Rest!).LocalName);
+        (model.Attrs!).ShouldHaveSingleItem().Value.ShouldBe("1");
+        model.Specials!.Select(e => e.LocalName).ToArray().ShouldBe(["special", "note"]);
+        (model.Rest!).ShouldHaveSingleItem().LocalName.ShouldBe("other");
 
         // Round-trip write must preserve merged bucket entries without throwing.
         string wire = XmlSerializer.Serialize(model, opts, info);
         XElement copy = XElement.Parse(wire);
-        Assert.Single(copy.Elements(XName.Get("special", "urn:s")));
-        Assert.Single(copy.Elements(XName.Get("note", "urn:s")));
-        Assert.Single(copy.Elements("other"));
+        copy.Elements(XName.Get("special", "urn:s")).ShouldHaveSingleItem();
+        copy.Elements(XName.Get("note", "urn:s")).ShouldHaveSingleItem();
+        copy.Elements("other").ShouldHaveSingleItem();
     }
 
-    [Fact]
+    [Test]
     public void Non_CoreUtf8XmlWriter_does_not_emit_duplicate_xmlns_for_wildcard_attributes()
     {
         WildcardBox box = XmlSerializer.Deserialize<WildcardBox>(Input)!;
@@ -457,13 +445,13 @@ public sealed class WildcardNodeTests
             XmlSerializer.Serialize(customWriter, box);
         }
         XElement parsed = XElement.Parse(sb.ToString());
-        Assert.Equal("42", (string?)parsed.Attribute("id"));
-        Assert.Equal("x&y", (string?)parsed.Attribute(Vendor + "id"));
-        Assert.Equal("q:Code", (string?)parsed.Attribute("flag"));
-        Assert.Equal("urn:codes", parsed.GetNamespaceOfPrefix("q")?.NamespaceName);
+        ((string?)parsed.Attribute("id")).ShouldBe("42");
+        ((string?)parsed.Attribute(Vendor + "id")).ShouldBe("x&y");
+        ((string?)parsed.Attribute("flag")).ShouldBe("q:Code");
+        (parsed.GetNamespaceOfPrefix("q")?.NamespaceName).ShouldBe("urn:codes");
     }
 
-    [Fact]
+    [Test]
     public void Conflicting_QName_value_binding_with_current_start_tag_prefix_throws()
     {
         WildcardBox captured = XmlSerializer.Deserialize<WildcardBox>(
@@ -478,29 +466,29 @@ public sealed class WildcardNodeTests
         var opts = new XmlSerializerOptions { TypeInfoResolver = resolver };
         // DiscriminatorAttribute binds p1 to urn:system-text-xml:polymorphism:v1 on the start tag;
         // captured flag="p1:Code" requires p1 -> urn:codes and cannot be silently corrupted.
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new ManualWildcardUnion(captured), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new ManualWildcardUnion(captured), opts));
     }
 
-    [Fact]
+    [Test]
     public void Reflection_rejects_static_wildcard_and_collection_subclass_wildcards()
     {
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<StaticWildcardOwner>("<StaticWildcardOwner/>"));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<StaticAttrWildcardOwner>("<StaticAttrWildcardOwner/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<StaticWildcardOwner>("<StaticWildcardOwner/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<StaticAttrWildcardOwner>("<StaticAttrWildcardOwner/>"));
         var resolver = new ReflectionXmlTypeInfoResolver();
-        Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CollectionWildcardOwner)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CollectionWildcardOwner)));
         var manualCollection = new XmlTypeInfo<CollectionWildcardOwner>("CollectionWildcardOwner", static () => new CollectionWildcardOwner(), []);
-        Assert.Throws<InvalidOperationException>(() => manualCollection.WithAnyElements(static x => x.Extras, static (x, v) => x.Extras = v));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => manualCollection.WithAnyElements(static x => x.Extras, static (x, v) => x.Extras = v));
     }
 
-    [Fact]
+    [Test]
     public void ContainsQNamePrefixToken_ignores_non_QName_colons_and_URI_schemes()
     {
-        Assert.False(XmlSerializer.ContainsQNamePrefixToken("http://example.com", "http"));
-        Assert.False(XmlSerializer.ContainsQNamePrefixToken("q:", "q"));
-        Assert.False(XmlSerializer.ContainsQNamePrefixToken("q:123", "q"));
-        Assert.False(XmlSerializer.ContainsQNamePrefixToken("q::x", "q"));
-        Assert.True(XmlSerializer.ContainsQNamePrefixToken("q:Code", "q"));
-        Assert.True(XmlSerializer.ContainsQNamePrefixToken("a:One q:Two", "q"));
+        XmlSerializer.ContainsQNamePrefixToken("http://example.com", "http").ShouldBeFalse();
+        XmlSerializer.ContainsQNamePrefixToken("q:", "q").ShouldBeFalse();
+        XmlSerializer.ContainsQNamePrefixToken("q:123", "q").ShouldBeFalse();
+        XmlSerializer.ContainsQNamePrefixToken("q::x", "q").ShouldBeFalse();
+        XmlSerializer.ContainsQNamePrefixToken("q:Code", "q").ShouldBeTrue();
+        XmlSerializer.ContainsQNamePrefixToken("a:One q:Two", "q").ShouldBeTrue();
 
         // Moving href="http://example.com" from xmlns:http="urn:one" onto xmlns:http="urn:two" must not fail.
         WildcardBox fromOne = XmlSerializer.Deserialize<WildcardBox>(
@@ -510,16 +498,14 @@ public sealed class WildcardNodeTests
         fromTwo.OtherAttributes!.Add(fromOne.OtherAttributes!.Single());
         string wire = XmlSerializer.Serialize(fromTwo);
         XElement parsed = XElement.Parse(wire);
-        Assert.Equal("http://example.com", (string?)parsed.Attribute("href"));
-        Assert.Equal("http:Code", (string?)parsed.Attribute("code"));
-        Assert.Equal("urn:two", parsed.GetNamespaceOfPrefix("http")?.NamespaceName);
+        ((string?)parsed.Attribute("href")).ShouldBe("http://example.com");
+        ((string?)parsed.Attribute("code")).ShouldBe("http:Code");
+        (parsed.GetNamespaceOfPrefix("http")?.NamespaceName).ShouldBe("urn:two");
     }
-
-    [Theory]
-    [InlineData("[XmlAnyElement(\"123bad\")] public List<XmlElementNode>? X { get; set; }")]
-    [InlineData("[XmlAnyElement(\"bad\", \"urn:\\0bad\")] public List<XmlElementNode>? X { get; set; }")]
-    [InlineData("[XmlElement(\"hdr\", Namespace = \"urn:h\")] public string? H { get; set; } [XmlAnyElement(\"hdr\", \"urn:h\")] public List<XmlElementNode>? X { get; set; }")]
-    [InlineData("public static List<XmlElementNode>? S { get; set; }")]
+    [TestCase("[XmlAnyElement(\"123bad\")] public List<XmlElementNode>? X { get; set; }")]
+    [TestCase("[XmlAnyElement(\"bad\", \"urn:\\0bad\")] public List<XmlElementNode>? X { get; set; }")]
+    [TestCase("[XmlElement(\"hdr\", Namespace = \"urn:h\")] public string? H { get; set; } [XmlAnyElement(\"hdr\", \"urn:h\")] public List<XmlElementNode>? X { get; set; }")]
+    [TestCase("public static List<XmlElementNode>? S { get; set; }")]
     public void Source_generator_reports_diagnostic_for_invalid_wildcard_filters_and_collisions(string memberDecl)
     {
         string body = memberDecl.Contains("static", StringComparison.Ordinal)
@@ -534,10 +520,10 @@ public sealed class WildcardNodeTests
             public partial class BadWildcardCtx : XmlSerializerContext;
             """;
         var (_, run) = RunWildcardGenerator(source);
-        Assert.Contains(run.Diagnostics, d => d.Id.StartsWith("CXML", StringComparison.Ordinal));
+        run.Diagnostics.Any(d => d.Id.StartsWith("CXML", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Source_generator_rejects_collection_subclass_wildcard_and_casts_inherited_wildcard_to_model_type()
     {
         const string badCollection = """
@@ -552,7 +538,7 @@ public sealed class WildcardNodeTests
             public partial class BadListCtx : XmlSerializerContext;
             """;
         var (_, badRun) = RunWildcardGenerator(badCollection);
-        Assert.Contains(badRun.Diagnostics, d => d.Id.StartsWith("CXML", StringComparison.Ordinal));
+        badRun.Diagnostics.Any(d => d.Id.StartsWith("CXML", StringComparison.Ordinal)).ShouldBeTrue();
 
         const string inheritedBase = """
             using System.Collections.Generic;
@@ -570,14 +556,14 @@ public sealed class WildcardNodeTests
             public partial class DerivedWildcardCtx : XmlSerializerContext;
             """;
         var (output, okRun) = RunWildcardGenerator(inheritedBase);
-        Assert.DoesNotContain(okRun.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        okRun.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
         using var pe = new MemoryStream();
         var emit = output.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
         // Generated code casts to PublicDerived, not WildcardHolderBase.
         string generated = string.Join("\n", okRun.GeneratedTrees.Select(t => t.ToString()));
-        Assert.Contains("((global::PublicDerived)o).Extras", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("((global::WildcardHolderBase)o).Extras", generated, StringComparison.Ordinal);
+        generated.ShouldContain("((global::PublicDerived)o).Extras",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("((global::WildcardHolderBase)o).Extras",Shouldly.Case.Sensitive);
     }
 
     private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_generatorReferences = CoreXml.TestSupport.RoslynTestReferences.Full;

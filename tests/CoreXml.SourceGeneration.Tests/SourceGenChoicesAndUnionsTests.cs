@@ -12,8 +12,10 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -920,7 +922,7 @@ public sealed class SourceGenChoicesAndUnionsTests
         using (CoreXmlWriter w = ctx.Options.CreateCandidateWriter(ms))
         {
             bool hit = ctx.TrySerialize(typeof(T), value, w);
-            Assert.Equal(expectFastPath, hit);
+            hit.ShouldBe(expectFastPath);
             if (!hit)
                 S.Serialize(w, value, ctx);
         }
@@ -933,7 +935,7 @@ public sealed class SourceGenChoicesAndUnionsTests
         using CoreXmlReader r = ctx.Options.CreateReader(sr);
         r.MoveToContent();
         bool hit = ctx.TryDeserialize(typeof(T), r, out object? obj);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         return hit ? (T?)obj : S.Deserialize<T>(utf8.AsSpan(), ctx);
     }
 
@@ -941,10 +943,10 @@ public sealed class SourceGenChoicesAndUnionsTests
     {
         var pipe = new Pipe();
         bool hit = ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? task);
-        Assert.Equal(expectFastPath, hit);
+        hit.ShouldBe(expectFastPath);
         if (hit)
         {
-            Assert.NotNull(task);
+            _ = task.ShouldNotBeNull();
             await task!;
         }
         else
@@ -969,40 +971,40 @@ public sealed class SourceGenChoicesAndUnionsTests
         string reflXml = Encoding.UTF8.GetString(reflBytes);
 
         // 1. byte[]
-        Assert.True(fastCtx.TrySerialize(typeof(T), value, out byte[]? fastBytes), $"TrySerialize(byte[]) declined for {typeof(T)}");
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(fastBytes!));
+        fastCtx.TrySerialize(typeof(T), value, out byte[]? fastBytes).ShouldBeTrue($"TrySerialize(byte[]) declined for {typeof(T)}");
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(reflXml);
 
         // 2. IBufferWriter<byte>
         var bw = new ArrayBufferWriter<byte>(256);
-        Assert.True(fastCtx.TrySerialize(typeof(T), value, bw), $"TrySerialize(IBufferWriter) declined for {typeof(T)}");
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(bw.WrittenSpan));
+        fastCtx.TrySerialize(typeof(T), value, bw).ShouldBeTrue($"TrySerialize(IBufferWriter) declined for {typeof(T)}");
+        Encoding.UTF8.GetString(bw.WrittenSpan).ShouldBe(reflXml);
 
         // 3. Stream
         using (var ms = new MemoryStream())
         {
-            Assert.True(fastCtx.TrySerialize(typeof(T), value, ms), $"TrySerialize(Stream) declined for {typeof(T)}");
-            Assert.Equal(reflXml, Encoding.UTF8.GetString(ms.ToArray()));
+            fastCtx.TrySerialize(typeof(T), value, ms).ShouldBeTrue($"TrySerialize(Stream) declined for {typeof(T)}");
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(reflXml);
         }
 
         // 4. string
-        Assert.True(fastCtx.TrySerializeToString(typeof(T), value, out string? fastStr), $"TrySerializeToString declined for {typeof(T)}");
-        Assert.Equal(reflXml, fastStr);
+        fastCtx.TrySerializeToString(typeof(T), value, out string? fastStr).ShouldBeTrue($"TrySerializeToString declined for {typeof(T)}");
+        fastStr.ShouldBe(reflXml);
 
         // 5. CoreXmlWriter
         if (!fastCtx.Options.WriteIndented)
         {
             byte[] cwBytes = SerializeWithCoreWriter(fastCtx, value, expectCoreWriterFastPath);
-            Assert.Equal(reflXml, Encoding.UTF8.GetString(cwBytes));
+            Encoding.UTF8.GetString(cwBytes).ShouldBe(reflXml);
         }
 
         // 6. PipeWriter (small-pipe path declines WriteIndented by design)
         byte[] pipeBytes = await SerializeWithPipeAsync(fastCtx, value, expectPipeFastPath && !fastCtx.Options.WriteIndented);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(reflXml);
 
         // 7. GenerationMode.Metadata parity
         if (metaCtx is not null)
         {
-            Assert.Equal(reflXml, S.Serialize(value, metaCtx));
+            S.Serialize(value, metaCtx).ShouldBe(reflXml);
         }
 
         return reflBytes;
@@ -1012,7 +1014,7 @@ public sealed class SourceGenChoicesAndUnionsTests
     // Pillar 1: Choice Properties Tests
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task Pillar1_Choices_DirectFastPath_Single_Collection_StructOwner_And_Parity()
     {
         var defCtx = SgChoicesAndUnionsDefaultContext.Default;
@@ -1031,60 +1033,60 @@ public sealed class SourceGenChoicesAndUnionsTests
         foreach (var sample in singleCases)
         {
             byte[] utf8 = await VerifyFullFastPathWriteParityAsync(sample, defCtx, metaCtx);
-            Assert.True(defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), utf8, out object? fastObj));
-            var back = Assert.IsType<SgChoiceSingleNoId>(fastObj);
+            defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), utf8, out object? fastObj).ShouldBeTrue();
+            var back = fastObj.ShouldBeOfType<SgChoiceSingleNoId>();
             var coreBack = DeserializeWithCoreReader<SgChoiceSingleNoId>(defCtx, utf8);
-            Assert.NotNull(coreBack);
-            Assert.Equal(sample.Id, back.Id);
-            Assert.Equal(sample.Id, coreBack!.Id);
-            Assert.Equal(Encoding.UTF8.GetString(utf8), S.Serialize(back, defCtx));
-            Assert.Equal(Encoding.UTF8.GetString(utf8), S.Serialize(coreBack, defCtx));
+            coreBack.ShouldNotBeNull();
+            back.Id.ShouldBe(sample.Id);
+            coreBack!.Id.ShouldBe(sample.Id);
+            S.Serialize(back, defCtx).ShouldBe(Encoding.UTF8.GetString(utf8));
+            S.Serialize(coreBack, defCtx).ShouldBe(Encoding.UTF8.GetString(utf8));
         }
 
         // 2. Namespaced choice
         var nsSample = new SgNsChoiceSingle { Code = "N1", Value = new SgChoiceCredit { Last4 = "1111", Limit = 100m } };
         byte[] nsBytes = await VerifyFullFastPathWriteParityAsync(nsSample, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgNsChoiceSingle), nsBytes, out object? nsObj));
-        var nsBack = Assert.IsType<SgNsChoiceSingle>(nsObj);
-        Assert.Equal("1111", Assert.IsType<SgChoiceCredit>(nsBack.Value).Last4);
-        Assert.Equal("1111", Assert.IsType<SgChoiceCredit>(DeserializeWithCoreReader<SgNsChoiceSingle>(defCtx, nsBytes)!.Value).Last4);
+        defCtx.TryDeserialize(typeof(SgNsChoiceSingle), nsBytes, out object? nsObj).ShouldBeTrue();
+        var nsBack = nsObj.ShouldBeOfType<SgNsChoiceSingle>();
+        nsBack.Value.ShouldBeOfType<SgChoiceCredit>().Last4.ShouldBe("1111");
+        DeserializeWithCoreReader<SgNsChoiceSingle>(defCtx, nsBytes)!.Value.ShouldBeOfType<SgChoiceCredit>().Last4.ShouldBe("1111");
 
         // 3. [XmlChoiceIdentifier] on property & field targets + class & struct owners
         var propId = new SgChoiceWithPropId { Endpoint = "555-0100", Kind = SgChoiceKind.Fax };
         byte[] propBytes = await VerifyFullFastPathWriteParityAsync(propId, defCtx, metaCtx);
-        Assert.DoesNotContain("Kind", Encoding.UTF8.GetString(propBytes), StringComparison.Ordinal);
-        Assert.True(defCtx.TryDeserialize(typeof(SgChoiceWithPropId), propBytes, out object? propBackObj));
-        var propBack = Assert.IsType<SgChoiceWithPropId>(propBackObj);
-        Assert.Equal("555-0100", propBack.Endpoint);
-        Assert.Equal(SgChoiceKind.Fax, propBack.Kind);
+        Encoding.UTF8.GetString(propBytes).ShouldNotContain("Kind",Shouldly.Case.Sensitive);
+        defCtx.TryDeserialize(typeof(SgChoiceWithPropId), propBytes, out object? propBackObj).ShouldBeTrue();
+        var propBack = propBackObj.ShouldBeOfType<SgChoiceWithPropId>();
+        propBack.Endpoint.ShouldBe("555-0100");
+        propBack.Kind.ShouldBe(SgChoiceKind.Fax);
         var propCore = DeserializeWithCoreReader<SgChoiceWithPropId>(defCtx, propBytes)!;
-        Assert.Equal(SgChoiceKind.Fax, propCore.Kind);
+        propCore.Kind.ShouldBe(SgChoiceKind.Fax);
 
         var fieldId = new SgChoiceWithFieldId { Endpoint = "user@example.test", KindField = SgChoiceKind.Email };
         byte[] fieldBytes = await VerifyFullFastPathWriteParityAsync(fieldId, defCtx, metaCtx);
-        Assert.DoesNotContain("KindField", Encoding.UTF8.GetString(fieldBytes), StringComparison.Ordinal);
-        Assert.True(defCtx.TryDeserialize(typeof(SgChoiceWithFieldId), fieldBytes, out object? fieldBackObj));
-        var fieldBack = Assert.IsType<SgChoiceWithFieldId>(fieldBackObj);
-        Assert.Equal("user@example.test", fieldBack.Endpoint);
-        Assert.Equal(SgChoiceKind.Email, fieldBack.KindField);
-        Assert.Equal(SgChoiceKind.Email, DeserializeWithCoreReader<SgChoiceWithFieldId>(defCtx, fieldBytes)!.KindField);
+        Encoding.UTF8.GetString(fieldBytes).ShouldNotContain("KindField",Shouldly.Case.Sensitive);
+        defCtx.TryDeserialize(typeof(SgChoiceWithFieldId), fieldBytes, out object? fieldBackObj).ShouldBeTrue();
+        var fieldBack = fieldBackObj.ShouldBeOfType<SgChoiceWithFieldId>();
+        fieldBack.Endpoint.ShouldBe("user@example.test");
+        fieldBack.KindField.ShouldBe(SgChoiceKind.Email);
+        DeserializeWithCoreReader<SgChoiceWithFieldId>(defCtx, fieldBytes)!.KindField.ShouldBe(SgChoiceKind.Email);
 
         // Struct owner with [XmlChoiceIdentifier] (zero copy-mutation + IXmlTypedFastPath<TStruct>)
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgStructOwnerChoice>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgStructOwnerChoice?>>(defCtx);
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgStructOwnerChoice>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgStructOwnerChoice?>>();
         var structChoice = new SgStructOwnerChoice { Endpoint = "a@b.c", Kind = SgChoiceKind.Email };
         byte[] stBytes = await VerifyFullFastPathWriteParityAsync(structChoice, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgStructOwnerChoice), stBytes, out object? stBackObj));
-        Assert.Equal(structChoice, Assert.IsType<SgStructOwnerChoice>(stBackObj));
-        Assert.Equal(structChoice, DeserializeWithCoreReader<SgStructOwnerChoice>(defCtx, stBytes));
-        Assert.Equal(structChoice, S.Deserialize<SgStructOwnerChoice>(stBytes.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgStructOwnerChoice), stBytes, out object? stBackObj).ShouldBeTrue();
+        stBackObj.ShouldBeOfType<SgStructOwnerChoice>().ShouldBe(structChoice);
+        DeserializeWithCoreReader<SgStructOwnerChoice>(defCtx, stBytes).ShouldBe(structChoice);
+        S.Deserialize<SgStructOwnerChoice>(stBytes.AsSpan(), defCtx).ShouldBe(structChoice);
 
         // Non-readonly struct owner with mutating [XmlChoiceIdentifier] getter MUST NOT mutate caller's struct!
         var mutChoice = new SgMutatingStructChoice { Value = 42, Kind = SgValueChoiceKind.Beta };
         byte[] mutBytes = S.SerializeToUtf8Bytes(mutChoice, defCtx);
-        Assert.Equal(0, mutChoice.GetterMutations);
-        Assert.Equal(S.Serialize(mutChoice), Encoding.UTF8.GetString(mutBytes));
-        Assert.Equal(0, mutChoice.GetterMutations);
+        mutChoice.GetterMutations.ShouldBe(0);
+        Encoding.UTF8.GetString(mutBytes).ShouldBe(S.Serialize(mutChoice));
+        mutChoice.GetterMutations.ShouldBe(0);
 
         // 4. Collection choices (object[] without id, List<string?> + List<enum>, string[] + enum[], IReadOnlyList<object>)
         var colChoice = new SgChoiceCollectionModel
@@ -1097,29 +1099,29 @@ public sealed class SourceGenChoicesAndUnionsTests
             TagKinds = [SgValueChoiceKind.Beta, SgValueChoiceKind.Alpha],
         };
         byte[] colBytes = await VerifyFullFastPathWriteParityAsync(colChoice, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgChoiceCollectionModel), colBytes, out object? colObj));
-        var colBack = Assert.IsType<SgChoiceCollectionModel>(colObj);
+        defCtx.TryDeserialize(typeof(SgChoiceCollectionModel), colBytes, out object? colObj).ShouldBeTrue();
+        var colBack = colObj.ShouldBeOfType<SgChoiceCollectionModel>();
         var colCore = DeserializeWithCoreReader<SgChoiceCollectionModel>(defCtx, colBytes)!;
         foreach (var actual in new[] { colBack, colCore })
         {
-            Assert.Equal("batch", actual.Title);
-            Assert.NotNull(actual.Items);
-            Assert.Equal(4, actual.Items!.Length);
-            Assert.Equal("9999", Assert.IsType<SgChoiceCredit>(actual.Items[0]).Last4);
-            Assert.Equal(7, Assert.IsType<int>(actual.Items[1]));
-            Assert.Equal("msg", Assert.IsType<string>(actual.Items[2]));
-            Assert.Equal("123", Assert.IsType<SgChoiceDebit>(actual.Items[3]).Routing);
-            Assert.Equal(["555", null, "a@b"], actual.Contacts);
-            Assert.Equal([SgChoiceKind.Phone, SgChoiceKind.Fax, SgChoiceKind.Email], actual.ContactKinds);
-            Assert.Equal(["x", "y"], actual.Tags!);
-            Assert.Equal([SgValueChoiceKind.Beta, SgValueChoiceKind.Alpha], actual.TagKinds!);
+            actual.Title.ShouldBe("batch");
+            actual.Items.ShouldNotBeNull();
+            actual.Items!.Length.ShouldBe(4);
+            actual.Items[0].ShouldBeOfType<SgChoiceCredit>().Last4.ShouldBe("9999");
+            actual.Items[1].ShouldBeOfType<int>().ShouldBe(7);
+            actual.Items[2].ShouldBeOfType<string>().ShouldBe("msg");
+            actual.Items[3].ShouldBeOfType<SgChoiceDebit>().Routing.ShouldBe("123");
+            actual.Contacts.ShouldBe(["555", null, "a@b"]);
+            actual.ContactKinds.ShouldBe([SgChoiceKind.Phone, SgChoiceKind.Fax, SgChoiceKind.Email]);
+            (actual.Tags!).ShouldBe(["x", "y"]);
+            (actual.TagKinds!).ShouldBe([SgValueChoiceKind.Beta, SgValueChoiceKind.Alpha]);
         }
 
         var roChoice = new SgChoiceReadOnlyListModel { Entries = [new SgChoiceCredit { Last4 = "0001", Limit = 5m }, 12] };
         byte[] roBytes = await VerifyFullFastPathWriteParityAsync(roChoice, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgChoiceReadOnlyListModel), roBytes, out object? roObj));
-        Assert.Equal(2, Assert.IsType<SgChoiceReadOnlyListModel>(roObj).Entries!.Count);
-        Assert.Equal(2, DeserializeWithCoreReader<SgChoiceReadOnlyListModel>(defCtx, roBytes)!.Entries!.Count);
+        defCtx.TryDeserialize(typeof(SgChoiceReadOnlyListModel), roBytes, out object? roObj).ShouldBeTrue();
+        roObj.ShouldBeOfType<SgChoiceReadOnlyListModel>().Entries!.Count.ShouldBe(2);
+        DeserializeWithCoreReader<SgChoiceReadOnlyListModel>(defCtx, roBytes)!.Entries!.Count.ShouldBe(2);
 
         // 5. PreserveInitOnlyPropertyDefaults = true with init-only choice + init-only [XmlChoiceIdentifier] engages fast path!
         var initChoiceCtx = SgInitOnlyChoiceContext.Default;
@@ -1130,17 +1132,17 @@ public sealed class SourceGenChoicesAndUnionsTests
             Kind = SgChoiceKind.Phone,
         };
         byte[] initChoiceBytes = await VerifyFullFastPathWriteParityAsync(initChoice, initChoiceCtx, null);
-        Assert.True(initChoiceCtx.TryDeserialize(typeof(SgInitOnlyChoiceModel), initChoiceBytes, out object? initChoiceObj));
-        var initChoiceBack = Assert.IsType<SgInitOnlyChoiceModel>(initChoiceObj);
-        Assert.Equal("7777", Assert.IsType<SgChoiceCredit>(initChoiceBack.Payload).Last4);
-        Assert.Equal("tel:1", initChoiceBack.Endpoint);
-        Assert.Equal(SgChoiceKind.Phone, initChoiceBack.Kind);
+        initChoiceCtx.TryDeserialize(typeof(SgInitOnlyChoiceModel), initChoiceBytes, out object? initChoiceObj).ShouldBeTrue();
+        var initChoiceBack = initChoiceObj.ShouldBeOfType<SgInitOnlyChoiceModel>();
+        initChoiceBack.Payload.ShouldBeOfType<SgChoiceCredit>().Last4.ShouldBe("7777");
+        initChoiceBack.Endpoint.ShouldBe("tel:1");
+        initChoiceBack.Kind.ShouldBe(SgChoiceKind.Phone);
         var initChoiceCore = DeserializeWithCoreReader<SgInitOnlyChoiceModel>(initChoiceCtx, initChoiceBytes)!;
-        Assert.Equal("7777", Assert.IsType<SgChoiceCredit>(initChoiceCore.Payload).Last4);
-        Assert.Equal(SgChoiceKind.Phone, initChoiceCore.Kind);
+        initChoiceCore.Payload.ShouldBeOfType<SgChoiceCredit>().Last4.ShouldBe("7777");
+        initChoiceCore.Kind.ShouldBe(SgChoiceKind.Phone);
     }
 
-    [Fact]
+    [Test]
     public async Task Pillar1_Choices_Options_Errors_MaxDepth_Purity_And_PendingDispose()
     {
         var defCtx = SgChoicesAndUnionsDefaultContext.Default;
@@ -1151,11 +1153,11 @@ public sealed class SourceGenChoicesAndUnionsTests
         var ignoreDefMeta = new SgChoicesAndUnionsMetadataContext(new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
         var defZero = new SgValueTypeSingleChoice { Number = 0, Kind = SgValueChoiceKind.Beta };
         byte[] defZeroBytes = await VerifyFullFastPathWriteParityAsync(defZero, ignoreDefCtx, ignoreDefMeta);
-        Assert.Equal("<SgValueTypeSingleChoice />", Encoding.UTF8.GetString(defZeroBytes));
+        Encoding.UTF8.GetString(defZeroBytes).ShouldBe("<SgValueTypeSingleChoice />");
 
         var defNonZero = new SgValueTypeSingleChoice { Number = 5, Kind = SgValueChoiceKind.Beta };
         byte[] defNonZeroBytes = await VerifyFullFastPathWriteParityAsync(defNonZero, ignoreDefCtx, ignoreDefMeta);
-        Assert.Equal("<SgValueTypeSingleChoice><Beta>5</Beta></SgValueTypeSingleChoice>", Encoding.UTF8.GetString(defNonZeroBytes));
+        Encoding.UTF8.GetString(defNonZeroBytes).ShouldBe("<SgValueTypeSingleChoice><Beta>5</Beta></SgValueTypeSingleChoice>");
 
         // 2. WhenWritingNull + WriteIndented parity
         var indentCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { WriteIndented = true, DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull });
@@ -1166,52 +1168,52 @@ public sealed class SourceGenChoicesAndUnionsTests
         // 3. WhenReading emits on write and skips on read
         var wrSample = new SgChoiceWhenReadingModel { Tag = "t", WriteOnlyChoice = 77 };
         byte[] wrBytes = await VerifyFullFastPathWriteParityAsync(wrSample, defCtx, metaCtx);
-        Assert.Contains("<Amount>77</Amount>", Encoding.UTF8.GetString(wrBytes), StringComparison.Ordinal);
-        Assert.True(defCtx.TryDeserialize(typeof(SgChoiceWhenReadingModel), wrBytes, out object? wrObj));
-        Assert.Null(Assert.IsType<SgChoiceWhenReadingModel>(wrObj).WriteOnlyChoice);
-        Assert.Null(DeserializeWithCoreReader<SgChoiceWhenReadingModel>(defCtx, wrBytes)!.WriteOnlyChoice);
+        Encoding.UTF8.GetString(wrBytes).ShouldContain("<Amount>77</Amount>",Shouldly.Case.Sensitive);
+        defCtx.TryDeserialize(typeof(SgChoiceWhenReadingModel), wrBytes, out object? wrObj).ShouldBeTrue();
+        wrObj.ShouldBeOfType<SgChoiceWhenReadingModel>().WriteOnlyChoice.ShouldBeNull();
+        DeserializeWithCoreReader<SgChoiceWhenReadingModel>(defCtx, wrBytes)!.WriteOnlyChoice.ShouldBeNull();
 
         // 4. PropertyNameCaseInsensitive on choice branch tags
         var ciCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
         byte[] ciXml = "<SgChoiceWithPropId><FAX-NUM>555-CI</FAX-NUM></SgChoiceWithPropId>"u8.ToArray();
-        Assert.True(ciCtx.TryDeserialize(typeof(SgChoiceWithPropId), ciXml, out object? ciObj));
-        var ciBack = Assert.IsType<SgChoiceWithPropId>(ciObj);
-        Assert.Equal("555-CI", ciBack.Endpoint);
-        Assert.Equal(SgChoiceKind.Fax, ciBack.Kind);
+        ciCtx.TryDeserialize(typeof(SgChoiceWithPropId), ciXml, out object? ciObj).ShouldBeTrue();
+        var ciBack = ciObj.ShouldBeOfType<SgChoiceWithPropId>();
+        ciBack.Endpoint.ShouldBe("555-CI");
+        ciBack.Kind.ShouldBe(SgChoiceKind.Fax);
         var ciCore = DeserializeWithCoreReader<SgChoiceWithPropId>(ciCtx, ciXml)!;
-        Assert.Equal(SgChoiceKind.Fax, ciCore.Kind);
+        ciCore.Kind.ShouldBe(SgChoiceKind.Fax);
 
         // 5. Duplicate single-choice rejection & UnmappedMemberHandling.Disallow
         byte[] dupXml = "<SgChoiceSingleNoId><Id>1</Id><Amount>1</Amount><Note>two</Note></SgChoiceSingleNoId>"u8.ToArray();
-        Assert.False(defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), dupXml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgChoiceSingleNoId>(dupXml.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), dupXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgChoiceSingleNoId>(dupXml.AsSpan(), defCtx));
 
         var disallowCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
         byte[] extraXml = "<SgChoiceSingleNoId><Id>1</Id><Evil>x</Evil></SgChoiceSingleNoId>"u8.ToArray();
-        Assert.False(disallowCtx.TryDeserialize(typeof(SgChoiceSingleNoId), extraXml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgChoiceSingleNoId>(extraXml.AsSpan(), disallowCtx));
-        Assert.Throws<XmlProcessingException>(() => DeserializeWithCoreReader<SgChoiceSingleNoId>(disallowCtx, extraXml));
+        disallowCtx.TryDeserialize(typeof(SgChoiceSingleNoId), extraXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgChoiceSingleNoId>(extraXml.AsSpan(), disallowCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeWithCoreReader<SgChoiceSingleNoId>(disallowCtx, extraXml));
 
         // 6. Enum mismatch / invalid enum / parallel collection shorter & longer / unlisted runtime type
-        Assert.Throws<InvalidOperationException>(() => S.Serialize(new SgChoiceWithPropId { Endpoint = "x", Kind = (SgChoiceKind)999 }, defCtx));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new SgChoiceSingleNoId { Id = "bad", Payload = new SgUnlistedChoicePayload { X = 1 } }, defCtx));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize(new SgChoiceCollectionModel { Contacts = ["a", "b"], ContactKinds = [SgChoiceKind.Phone] }, defCtx));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize(new SgChoiceCollectionModel { Contacts = ["a"], ContactKinds = [SgChoiceKind.Phone, SgChoiceKind.Email] }, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(new SgChoiceWithPropId { Endpoint = "x", Kind = (SgChoiceKind)999 }, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(new SgChoiceSingleNoId { Id = "bad", Payload = new SgUnlistedChoicePayload { X = 1 } }, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(new SgChoiceCollectionModel { Contacts = ["a", "b"], ContactKinds = [SgChoiceKind.Phone] }, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(new SgChoiceCollectionModel { Contacts = ["a"], ContactKinds = [SgChoiceKind.Phone, SgChoiceKind.Email] }, defCtx));
 
         // 7. xsi:nil on nullable vs non-nullable choice branch
         byte[] nilNote = Encoding.UTF8.GetBytes($"<SgChoiceSingleNoId xmlns:xsi='{Xsi}'><Id>n</Id><Note xsi:nil='true' /></SgChoiceSingleNoId>");
-        Assert.True(defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), nilNote, out object? nilObj));
-        Assert.Null(Assert.IsType<SgChoiceSingleNoId>(nilObj).Payload);
+        defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), nilNote, out object? nilObj).ShouldBeTrue();
+        nilObj.ShouldBeOfType<SgChoiceSingleNoId>().Payload.ShouldBeNull();
 
         byte[] nilInt = Encoding.UTF8.GetBytes($"<SgChoiceSingleNoId xmlns:xsi='{Xsi}'><Id>n</Id><Amount xsi:nil='true' /></SgChoiceSingleNoId>");
-        Assert.False(defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), nilInt, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgChoiceSingleNoId>(nilInt.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgChoiceSingleNoId), nilInt, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgChoiceSingleNoId>(nilInt.AsSpan(), defCtx));
 
         // 8. MaxDepth enforcement on deep recursive choice (write + read)
         SgChoiceRecursiveNode deep = new() { Next = 1 };
         for (int i = 0; i < 70; i++)
             deep = new SgChoiceRecursiveNode { Next = deep };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(deep, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(deep, defCtx));
 
         var deepXmlSb = new StringBuilder();
         deepXmlSb.Append("<SgChoiceRecursiveNode>");
@@ -1220,35 +1222,35 @@ public sealed class SourceGenChoicesAndUnionsTests
         for (int i = 0; i < 70; i++) deepXmlSb.Append("</Branch>");
         deepXmlSb.Append("</SgChoiceRecursiveNode>");
         byte[] deepXml = Encoding.UTF8.GetBytes(deepXmlSb.ToString());
-        Assert.False(defCtx.TryDeserialize(typeof(SgChoiceRecursiveNode), deepXml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgChoiceRecursiveNode>(deepXml.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgChoiceRecursiveNode), deepXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgChoiceRecursiveNode>(deepXml.AsSpan(), defCtx));
 
         // 9. Impure constructor single-execution purity when fast path declines on malformed input!
         SgImpureChoiceModel.Reset();
         byte[] goodImpure = "<SgImpureChoiceModel><Num>5</Num><Count>1</Count></SgImpureChoiceModel>"u8.ToArray();
-        Assert.True(defCtx.TryDeserialize(typeof(SgImpureChoiceModel), goodImpure, out object? impOk));
-        Assert.Equal(5, Assert.IsType<SgImpureChoiceModel>(impOk).Payload);
-        Assert.Equal(1, SgImpureChoiceModel.CtorCalls);
+        defCtx.TryDeserialize(typeof(SgImpureChoiceModel), goodImpure, out object? impOk).ShouldBeTrue();
+        impOk.ShouldBeOfType<SgImpureChoiceModel>().Payload.ShouldBe(5);
+        SgImpureChoiceModel.CtorCalls.ShouldBe(1);
 
         SgImpureChoiceModel.Reset();
         byte[] badImpure = "<SgImpureChoiceModel><Num>5</Num><Count>not-int</Count></SgImpureChoiceModel>"u8.ToArray();
-        Assert.False(defCtx.TryDeserialize(typeof(SgImpureChoiceModel), badImpure, out _));
-        Assert.Equal(0, SgImpureChoiceModel.CtorCalls);
-        Assert.Throws<FormatException>(() => S.Deserialize<SgImpureChoiceModel>(badImpure.AsSpan(), defCtx));
-        Assert.Equal(1, SgImpureChoiceModel.CtorCalls);
+        defCtx.TryDeserialize(typeof(SgImpureChoiceModel), badImpure, out _).ShouldBeFalse();
+        SgImpureChoiceModel.CtorCalls.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgImpureChoiceModel>(badImpure.AsSpan(), defCtx));
+        SgImpureChoiceModel.CtorCalls.ShouldBe(1);
 
         // 10. Leak-free PendingBuffer disposal when a struct-pending choice branch fails mid-parse
         byte[] badPendingChoice =
             "<SgChoiceWithPendingBufferBranch><Pts><Points><Item><X>1</X><Y>2</Y></Item><Item><X>3</X><Y>4</Y></Item></Points><Tail>9</Tail></Pts><Check>bad-int</Check></SgChoiceWithPendingBufferBranch>"u8.ToArray();
-        Assert.False(defCtx.TryDeserialize(typeof(SgChoiceWithPendingBufferBranch), badPendingChoice, out _));
-        Assert.Throws<FormatException>(() => S.Deserialize<SgChoiceWithPendingBufferBranch>(badPendingChoice.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgChoiceWithPendingBufferBranch), badPendingChoice, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgChoiceWithPendingBufferBranch>(badPendingChoice.AsSpan(), defCtx));
     }
 
     // =========================================================================
     // Pillar 2: Heterogeneous [XmlArrayItem(typeof(...))] & Complex Array Rules
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task Pillar2_HeterogeneousArrayItems_Jagged_Nullability_And_Security_Parity()
     {
         var defCtx = SgChoicesAndUnionsDefaultContext.Default;
@@ -1275,38 +1277,38 @@ public sealed class SourceGenChoicesAndUnionsTests
 
         byte[] utf8 = await VerifyFullFastPathWriteParityAsync(env, defCtx, metaCtx);
         string xml = Encoding.UTF8.GetString(utf8);
-        Assert.DoesNotContain("NoNilArr", xml, StringComparison.Ordinal);
+        xml.ShouldNotContain("NoNilArr",Shouldly.Case.Sensitive);
 
-        Assert.True(defCtx.TryDeserialize(typeof(SgHeteroArrayEnvelope), utf8, out object? fastObj));
-        var back = Assert.IsType<SgHeteroArrayEnvelope>(fastObj);
+        defCtx.TryDeserialize(typeof(SgHeteroArrayEnvelope), utf8, out object? fastObj).ShouldBeTrue();
+        var back = fastObj.ShouldBeOfType<SgHeteroArrayEnvelope>();
         var coreBack = DeserializeWithCoreReader<SgHeteroArrayEnvelope>(defCtx, utf8)!;
         foreach (var actual in new[] { back, coreBack })
         {
-            Assert.NotNull(actual.Entries);
-            Assert.Equal(7, actual.Entries!.Length);
-            Assert.Equal("a1", Assert.IsType<SgArrAlpha>(actual.Entries[0]).Key);
-            Assert.True(Assert.IsType<SgArrBeta>(actual.Entries[1]).Active);
-            Assert.Equal(42, Assert.IsType<int>(actual.Entries[2]));
-            Assert.Equal("hello", Assert.IsType<string>(actual.Entries[3]));
-            Assert.Null(actual.Entries[4]);
-            Assert.Equal(SgArrBadge.High, Assert.IsType<SgArrBadge>(actual.Entries[5]));
-            Assert.Equal(new SgChoicePoint { X = 3, Y = 4 }, Assert.IsType<SgChoicePoint>(actual.Entries[6]));
-            Assert.Equal(3, actual.ListItems!.Count);
-            Assert.Null(actual.ListItems[1]);
-            Assert.Equal(2, actual.ImmItems.Length);
-            Assert.Equal(["keep", 7], actual.SkipNulls);
-            Assert.Null(actual.NoNilArr);
+            actual.Entries.ShouldNotBeNull();
+            actual.Entries!.Length.ShouldBe(7);
+            actual.Entries[0].ShouldBeOfType<SgArrAlpha>().Key.ShouldBe("a1");
+            actual.Entries[1].ShouldBeOfType<SgArrBeta>().Active.ShouldBeTrue();
+            actual.Entries[2].ShouldBeOfType<int>().ShouldBe(42);
+            actual.Entries[3].ShouldBeOfType<string>().ShouldBe("hello");
+            actual.Entries[4].ShouldBeNull();
+            actual.Entries[5].ShouldBeOfType<SgArrBadge>().ShouldBe(SgArrBadge.High);
+            actual.Entries[6].ShouldBeOfType<SgChoicePoint>().ShouldBe(new SgChoicePoint { X = 3, Y = 4 });
+            actual.ListItems!.Count.ShouldBe(3);
+            actual.ListItems[1].ShouldBeNull();
+            actual.ImmItems.Length.ShouldBe(2);
+            actual.SkipNulls.ShouldBe(["keep", 7]);
+            actual.NoNilArr.ShouldBeNull();
         }
 
         // All-null SkipNulls rewinds cleanly to self-closing <SkipNulls /> (parity with Reflection!)
         var allNullSkip = new SgHeteroArrayEnvelope { SkipNulls = [null, null], NoNilArr = [1, 2] };
         byte[] rewindBytes = await VerifyFullFastPathWriteParityAsync(allNullSkip, defCtx, metaCtx);
-        Assert.Contains("<SkipNulls />", Encoding.UTF8.GetString(rewindBytes), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(rewindBytes).ShouldContain("<SkipNulls />",Shouldly.Case.Sensitive);
 
         // [XmlArray(IsNullable = false)] rejects xsi:nil="true" on read
         byte[] nilNoNilArr = Encoding.UTF8.GetBytes($"<SgHeteroArrayEnvelope xmlns:xsi='{Xsi}'><NoNilArr xsi:nil='true' /></SgHeteroArrayEnvelope>");
-        Assert.False(defCtx.TryDeserialize(typeof(SgHeteroArrayEnvelope), nilNoNilArr, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgHeteroArrayEnvelope>(nilNoNilArr.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgHeteroArrayEnvelope), nilNoNilArr, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgHeteroArrayEnvelope>(nilNoNilArr.AsSpan(), defCtx));
 
         // 2. Namespaced heterogeneous array + UseCollectionPropertyNameAsItemName fallback namespace parity
         var nsEnv = new SgNsHeteroEnvelope
@@ -1315,19 +1317,19 @@ public sealed class SourceGenChoicesAndUnionsTests
             FallbackItems = ["f1", null, "f2"],
         };
         byte[] nsBytes = await VerifyFullFastPathWriteParityAsync(nsEnv, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgNsHeteroEnvelope), nsBytes, out object? nsObj));
-        var nsBack = Assert.IsType<SgNsHeteroEnvelope>(nsObj);
-        Assert.Equal(3, nsBack.Bag!.Count);
-        Assert.Null(nsBack.Bag[1]);
-        Assert.Equal(["f1", "f2"], nsBack.FallbackItems);
+        defCtx.TryDeserialize(typeof(SgNsHeteroEnvelope), nsBytes, out object? nsObj).ShouldBeTrue();
+        var nsBack = nsObj.ShouldBeOfType<SgNsHeteroEnvelope>();
+        nsBack.Bag!.Count.ShouldBe(3);
+        nsBack.Bag[1].ShouldBeNull();
+        nsBack.FallbackItems.ShouldBe(["f1", "f2"]);
 
         var usePropCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true });
         var usePropMeta = new SgChoicesAndUnionsMetadataContext(new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true });
         byte[] upBytes = await VerifyFullFastPathWriteParityAsync(nsEnv, usePropCtx, usePropMeta);
-        Assert.Contains("<FallbackItems>f1</FallbackItems>", Encoding.UTF8.GetString(upBytes), StringComparison.Ordinal);
-        Assert.True(usePropCtx.TryDeserialize(typeof(SgNsHeteroEnvelope), upBytes, out object? upObj));
-        Assert.Equal(["f1", "f2"], Assert.IsType<SgNsHeteroEnvelope>(upObj).FallbackItems);
-        Assert.Equal(["f1", "f2"], DeserializeWithCoreReader<SgNsHeteroEnvelope>(usePropCtx, upBytes)!.FallbackItems);
+        Encoding.UTF8.GetString(upBytes).ShouldContain("<FallbackItems>f1</FallbackItems>",Shouldly.Case.Sensitive);
+        usePropCtx.TryDeserialize(typeof(SgNsHeteroEnvelope), upBytes, out object? upObj).ShouldBeTrue();
+        upObj.ShouldBeOfType<SgNsHeteroEnvelope>().FallbackItems.ShouldBe(["f1", "f2"]);
+        DeserializeWithCoreReader<SgNsHeteroEnvelope>(usePropCtx, upBytes)!.FallbackItems.ShouldBe(["f1", "f2"]);
 
         // 3. Multi-level jagged NestingLevel (0, 1, and 2) + WriteIndented parity
         var jagged = new SgJaggedArrayEnvelope
@@ -1336,17 +1338,17 @@ public sealed class SourceGenChoicesAndUnionsTests
             Cube = [[[1, 2], [3]], [[4, 5, 6]]],
         };
         byte[] jagBytes = await VerifyFullFastPathWriteParityAsync(jagged, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgJaggedArrayEnvelope), jagBytes, out object? jagObj));
-        var jagBack = Assert.IsType<SgJaggedArrayEnvelope>(jagObj);
+        defCtx.TryDeserialize(typeof(SgJaggedArrayEnvelope), jagBytes, out object? jagObj).ShouldBeTrue();
+        var jagBack = jagObj.ShouldBeOfType<SgJaggedArrayEnvelope>();
         var jagCore = DeserializeWithCoreReader<SgJaggedArrayEnvelope>(defCtx, jagBytes)!;
         foreach (var actual in new[] { jagBack, jagCore })
         {
-            Assert.Equal(3, actual.Matrix!.Length);
-            Assert.Equal([1, "two", null], actual.Matrix[0]);
-            Assert.Empty(actual.Matrix[1]!);
-            Assert.Equal([3, "four"], actual.Matrix[2]);
-            Assert.Equal([1, 2], actual.Cube![0][0]);
-            Assert.Equal([4, 5, 6], actual.Cube[1][0]);
+            actual.Matrix!.Length.ShouldBe(3);
+            actual.Matrix[0].ShouldBe([1, "two", null]);
+            (actual.Matrix[1]!).ShouldBeEmpty();
+            actual.Matrix[2].ShouldBe([3, "four"]);
+            actual.Cube![0][0].ShouldBe([1, 2]);
+            actual.Cube[1][0].ShouldBe([4, 5, 6]);
         }
 
         var indentCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { WriteIndented = true });
@@ -1355,48 +1357,47 @@ public sealed class SourceGenChoicesAndUnionsTests
 
         // 4. Unregistered item runtime type fails closed (NotSupportedException) with zero partial bytes
         var badItem = new SgHeteroArrayEnvelope { Entries = [new SgUnlistedChoicePayload { X = 1 }] };
-        Assert.Throws<NotSupportedException>(() => S.Serialize(badItem, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(badItem, defCtx));
         var badBw = new ArrayBufferWriter<byte>(128);
-        Assert.Throws<NotSupportedException>(() => defCtx.TrySerialize(typeof(SgHeteroArrayEnvelope), badItem, badBw));
-        Assert.Equal(0, badBw.WrittenCount);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => defCtx.TrySerialize(typeof(SgHeteroArrayEnvelope), badItem, badBw));
+        badBw.WrittenCount.ShouldBe(0);
 
         // 5. Self-referential collection cycle detection (throws XmlProcessingException on FastWrite & CoreWriter) & IgnoreReferenceCycles clean decline
         var selfList = new List<object>();
         selfList.Add(selfList);
         var cyclic = new SgSelfCycleArrayHost { Nodes = selfList };
-        Assert.Throws<XmlProcessingException>(() => defCtx.TrySerialize(typeof(SgSelfCycleArrayHost), cyclic, out byte[]? _));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(cyclic, defCtx));
-        Assert.Throws<XmlProcessingException>(() => SerializeWithCoreWriter(defCtx, cyclic));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => defCtx.TrySerialize(typeof(SgSelfCycleArrayHost), cyclic, out byte[]? _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(cyclic, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeWithCoreWriter(defCtx, cyclic));
 
         var ignoreCycleCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { IgnoreReferenceCycles = true });
-        Assert.False(ignoreCycleCtx.TrySerialize(typeof(SgSelfCycleArrayHost), cyclic, out byte[]? _));
+        ignoreCycleCtx.TrySerialize(typeof(SgSelfCycleArrayHost), cyclic, out byte[]? _).ShouldBeFalse();
         string ignoredXml = S.Serialize(cyclic, ignoreCycleCtx);
-        Assert.Equal(S.Serialize(cyclic, ignoreCycleCtx.Options), ignoredXml);
+        ignoredXml.ShouldBe(S.Serialize(cyclic, ignoreCycleCtx.Options));
 
         // 6. Leak-free PendingBuffer disposal when malformed XML aborts mid-heterogeneous array
         byte[] badArrBufXml =
             "<SgArrayPendingBufHost><Items><Buf><Points><Item><X>1</X><Y>2</Y></Item></Points><Check>5</Check></Buf><Num>not-int</Num></Items></SgArrayPendingBufHost>"u8.ToArray();
-        Assert.False(defCtx.TryDeserialize(typeof(SgArrayPendingBufHost), badArrBufXml, out _));
-        Assert.Throws<FormatException>(() => S.Deserialize<SgArrayPendingBufHost>(badArrBufXml.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgArrayPendingBufHost), badArrBufXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgArrayPendingBufHost>(badArrBufXml.AsSpan(), defCtx));
     }
-
     // =========================================================================
     // Pillar 3: C# 15 [Union] / [XmlUnion] Discriminated Unions (net11.0+)
     // =========================================================================
 
 #if NET11_0_OR_GREATER
-    [Fact]
+    [Test]
     public async Task Pillar3_Unions_Tagged_Discriminator_Unwrapped_Positions_And_Nil_Parity()
     {
         var defCtx = SgChoicesAndUnionsDefaultContext.Default;
         var metaCtx = SgChoicesAndUnionsMetadataContext.Default;
 
         // 1. IXmlTypedFastPath<TUnion> and IXmlTypedFastPath<TUnion?> directly implemented on context!
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgPetUnion>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgPetUnion?>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgZeroAllocTaggedUnion>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgZeroAllocTaggedUnion?>>(defCtx);
-        Assert.IsAssignableFrom<IXmlTypedFastPath<SgZeroAllocDiscUnion>>(defCtx);
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgPetUnion>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgPetUnion?>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgZeroAllocTaggedUnion>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgZeroAllocTaggedUnion?>>();
+        defCtx.ShouldBeAssignableTo<IXmlTypedFastPath<SgZeroAllocDiscUnion>>();
 
         // 2. Root Tagged union across object, scalar, nullable string, Nullable<TUnionStruct> null & non-null
         SgPetUnion[] rootTagged =
@@ -1409,35 +1410,35 @@ public sealed class SourceGenChoicesAndUnionsTests
         foreach (SgPetUnion u in rootTagged)
         {
             byte[] utf8 = await VerifyFullFastPathWriteParityAsync(u, defCtx, metaCtx);
-            Assert.True(defCtx.TryDeserialize(typeof(SgPetUnion), utf8, out object? fastObj));
-            var back = Assert.IsType<SgPetUnion>(fastObj);
+            defCtx.TryDeserialize(typeof(SgPetUnion), utf8, out object? fastObj).ShouldBeTrue();
+            var back = fastObj.ShouldBeOfType<SgPetUnion>();
             var coreBack = DeserializeWithCoreReader<SgPetUnion>(defCtx, utf8);
-            Assert.Equal(Encoding.UTF8.GetString(utf8), S.Serialize(back, defCtx));
-            Assert.Equal(Encoding.UTF8.GetString(utf8), S.Serialize(coreBack, defCtx));
+            S.Serialize(back, defCtx).ShouldBe(Encoding.UTF8.GetString(utf8));
+            S.Serialize(coreBack, defCtx).ShouldBe(Encoding.UTF8.GetString(utf8));
         }
 
         // Nullable<TUnionStruct> null & non-null (PipeWriter declines null root struct values by design)
         SgPetUnion? nullPet = null;
         byte[] nullPetBytes = await VerifyFullFastPathWriteParityAsync(nullPet, defCtx, metaCtx, expectPipeFastPath: false);
-        Assert.True(defCtx.TryDeserialize(typeof(SgPetUnion?), nullPetBytes, out object? nullPetBack));
-        Assert.Null(nullPetBack);
-        Assert.Null(S.Deserialize<SgPetUnion?>(nullPetBytes.AsSpan(), defCtx));
-        Assert.Null(DeserializeWithCoreReader<SgPetUnion?>(defCtx, nullPetBytes));
+        defCtx.TryDeserialize(typeof(SgPetUnion?), nullPetBytes, out object? nullPetBack).ShouldBeTrue();
+        nullPetBack.ShouldBeNull();
+        (S.Deserialize<SgPetUnion?>(nullPetBytes.AsSpan(), defCtx)).ShouldBeNull();
+        (DeserializeWithCoreReader<SgPetUnion?>(defCtx, nullPetBytes)).ShouldBeNull();
 
         // Non-nullable struct union xsi:nil="true" parity:
         //   SgPetUnion has nullable string? case -> FirstNullableCase(null)
         //   SgNoNullCaseUnion has no nullable case -> default(SgNoNullCaseUnion)
         byte[] petNilXml = Encoding.UTF8.GetBytes($"<SgPetUnion xmlns:xsi='{Xsi}' xsi:nil='true' />");
-        Assert.True(defCtx.TryDeserialize(typeof(SgPetUnion), petNilXml, out object? nonNullNilObj));
-        var nonNullNil = Assert.IsType<SgPetUnion>(nonNullNilObj);
-        Assert.Null(nonNullNil.Value);
-        Assert.Null(S.Deserialize<SgPetUnion>(petNilXml.AsSpan(), defCtx).Value);
-        Assert.Null(DeserializeWithCoreReader<SgPetUnion>(defCtx, petNilXml).Value);
+        defCtx.TryDeserialize(typeof(SgPetUnion), petNilXml, out object? nonNullNilObj).ShouldBeTrue();
+        var nonNullNil = nonNullNilObj.ShouldBeOfType<SgPetUnion>();
+        nonNullNil.Value.ShouldBeNull();
+        (S.Deserialize<SgPetUnion>(petNilXml.AsSpan(), defCtx).Value).ShouldBeNull();
+        (DeserializeWithCoreReader<SgPetUnion>(defCtx, petNilXml).Value).ShouldBeNull();
 
         byte[] strictNilXml = Encoding.UTF8.GetBytes($"<SgNoNullCaseUnion xmlns:xsi='{Xsi}' xsi:nil='true' />");
-        Assert.True(defCtx.TryDeserialize(typeof(SgNoNullCaseUnion), strictNilXml, out object? strictNilObj));
-        Assert.Equal(default(SgNoNullCaseUnion), Assert.IsType<SgNoNullCaseUnion>(strictNilObj));
-        Assert.Equal(default(SgNoNullCaseUnion), DeserializeWithCoreReader<SgNoNullCaseUnion>(defCtx, strictNilXml));
+        defCtx.TryDeserialize(typeof(SgNoNullCaseUnion), strictNilXml, out object? strictNilObj).ShouldBeTrue();
+        (strictNilObj.ShouldBeOfType<SgNoNullCaseUnion>()).ShouldBe(default(SgNoNullCaseUnion));
+        (DeserializeWithCoreReader<SgNoNullCaseUnion>(defCtx, strictNilXml)).ShouldBe(default(SgNoNullCaseUnion));
 
         // 3. DiscriminatorAttribute: default stx:type, xsi:type, custom namespaced, custom local
         var xsiCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
@@ -1452,35 +1453,35 @@ public sealed class SourceGenChoicesAndUnionsTests
         foreach (var d in discSamples)
         {
             byte[] stxBytes = await VerifyFullFastPathWriteParityAsync(d, defCtx, metaCtx);
-            Assert.True(defCtx.TryDeserialize(typeof(SgDefaultDiscPetUnion), stxBytes, out object? stxObj));
-            Assert.Equal(Encoding.UTF8.GetString(stxBytes), S.Serialize(Assert.IsType<SgDefaultDiscPetUnion>(stxObj), defCtx));
-            Assert.Equal(Encoding.UTF8.GetString(stxBytes), S.Serialize(DeserializeWithCoreReader<SgDefaultDiscPetUnion>(defCtx, stxBytes), defCtx));
+            defCtx.TryDeserialize(typeof(SgDefaultDiscPetUnion), stxBytes, out object? stxObj).ShouldBeTrue();
+            S.Serialize(stxObj.ShouldBeOfType<SgDefaultDiscPetUnion>(), defCtx).ShouldBe(Encoding.UTF8.GetString(stxBytes));
+            S.Serialize(DeserializeWithCoreReader<SgDefaultDiscPetUnion>(defCtx, stxBytes), defCtx).ShouldBe(Encoding.UTF8.GetString(stxBytes));
 
             byte[] xsiBytes = await VerifyFullFastPathWriteParityAsync(d, xsiCtx, xsiMeta);
-            Assert.Contains("xsi:type=", Encoding.UTF8.GetString(xsiBytes), StringComparison.Ordinal);
-            Assert.True(xsiCtx.TryDeserialize(typeof(SgDefaultDiscPetUnion), xsiBytes, out object? xsiObj));
-            Assert.Equal(Encoding.UTF8.GetString(xsiBytes), S.Serialize(Assert.IsType<SgDefaultDiscPetUnion>(xsiObj), xsiCtx));
-            Assert.Equal(Encoding.UTF8.GetString(xsiBytes), S.Serialize(DeserializeWithCoreReader<SgDefaultDiscPetUnion>(xsiCtx, xsiBytes), xsiCtx));
+            Encoding.UTF8.GetString(xsiBytes).ShouldContain("xsi:type=", Shouldly.Case.Sensitive);
+            xsiCtx.TryDeserialize(typeof(SgDefaultDiscPetUnion), xsiBytes, out object? xsiObj).ShouldBeTrue();
+            S.Serialize(xsiObj.ShouldBeOfType<SgDefaultDiscPetUnion>(), xsiCtx).ShouldBe(Encoding.UTF8.GetString(xsiBytes));
+            S.Serialize(DeserializeWithCoreReader<SgDefaultDiscPetUnion>(xsiCtx, xsiBytes), xsiCtx).ShouldBe(Encoding.UTF8.GetString(xsiBytes));
         }
 
         var customNsDisc = new SgCustomNsDiscPetUnion(new SgUnionCat { Tag = "cn", Name = "Nori", Lives = 8 });
         byte[] customNsBytes = await VerifyFullFastPathWriteParityAsync(customNsDisc, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgCustomNsDiscPetUnion), customNsBytes, out object? customNsObj));
-        Assert.Equal("Nori", Assert.IsType<SgUnionCat>(Assert.IsType<SgCustomNsDiscPetUnion>(customNsObj).Value).Name);
-        Assert.Equal("Nori", Assert.IsType<SgUnionCat>(DeserializeWithCoreReader<SgCustomNsDiscPetUnion>(defCtx, customNsBytes).Value).Name);
+        defCtx.TryDeserialize(typeof(SgCustomNsDiscPetUnion), customNsBytes, out object? customNsObj).ShouldBeTrue();
+        ((customNsObj.ShouldBeOfType<SgCustomNsDiscPetUnion>().Value).ShouldBeOfType<SgUnionCat>().Name).ShouldBe("Nori");
+        ((DeserializeWithCoreReader<SgCustomNsDiscPetUnion>(defCtx, customNsBytes).Value).ShouldBeOfType<SgUnionCat>().Name).ShouldBe("Nori");
 
         var customLocalDisc = new SgCustomLocalDiscPetUnion(55);
         byte[] customLocalBytes = await VerifyFullFastPathWriteParityAsync(customLocalDisc, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), customLocalBytes, out object? clObj));
-        Assert.Equal(55, Assert.IsType<int>(Assert.IsType<SgCustomLocalDiscPetUnion>(clObj).Value));
-        Assert.Equal(55, Assert.IsType<int>(DeserializeWithCoreReader<SgCustomLocalDiscPetUnion>(defCtx, customLocalBytes).Value));
+        defCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), customLocalBytes, out object? clObj).ShouldBeTrue();
+        ((clObj.ShouldBeOfType<SgCustomLocalDiscPetUnion>().Value).ShouldBeOfType<int>()).ShouldBe(55);
+        ((DeserializeWithCoreReader<SgCustomLocalDiscPetUnion>(defCtx, customLocalBytes).Value).ShouldBeOfType<int>()).ShouldBe(55);
 
         // 4. Unwrapped union with XmlUnionStructuralClassifier: Write engages fast path, Read declines cleanly with exact parity!
         var unwrapped = new SgUnwrappedPetUnion(new SgUnionCat { Tag = "u", Name = "Pixel", Lives = 9 });
         byte[] unwrappedBytes = await VerifyFullFastPathWriteParityAsync(unwrapped, defCtx, metaCtx);
-        Assert.False(defCtx.TryDeserialize(typeof(SgUnwrappedPetUnion), unwrappedBytes, out _));
+        defCtx.TryDeserialize(typeof(SgUnwrappedPetUnion), unwrappedBytes, out _).ShouldBeFalse();
         var unwrappedBack = S.Deserialize<SgUnwrappedPetUnion>(unwrappedBytes.AsSpan(), defCtx);
-        Assert.Equal("Pixel", Assert.IsType<SgUnionCat>(unwrappedBack.Value).Name);
+        (unwrappedBack.Value.ShouldBeOfType<SgUnionCat>().Name).ShouldBe("Pixel");
 
         // 5. Class union (reference type) + all container positions (nested, arrays, lists, IReadOnlyList, ReadOnlyCollection, ImmutableArray, unwrapped, Dictionary, FrozenDictionary, root List/Dict)
         var cat = new SgUnionCat { Tag = "h", Name = "Mochi", Lives = 9 };
@@ -1501,40 +1502,40 @@ public sealed class SourceGenChoicesAndUnionsTests
             HeteroWithUnion = [new SgPetUnion(cat), 88],
         };
         byte[] hostBytes = await VerifyFullFastPathWriteParityAsync(host, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgUnionEnvelopeHost), hostBytes, out object? hostObj));
-        var hostBack = Assert.IsType<SgUnionEnvelopeHost>(hostObj);
+        defCtx.TryDeserialize(typeof(SgUnionEnvelopeHost), hostBytes, out object? hostObj).ShouldBeTrue();
+        var hostBack = hostObj.ShouldBeOfType<SgUnionEnvelopeHost>();
         var hostCore = DeserializeWithCoreReader<SgUnionEnvelopeHost>(defCtx, hostBytes)!;
         foreach (var h in new[] { hostBack, hostCore })
         {
-            Assert.Equal("Mochi", Assert.IsType<SgUnionCat>(h.Primary.Value).Name);
-            Assert.Equal("Husky", Assert.IsType<SgUnionDog>(h.Optional!.Value.Value).Breed);
-            Assert.Equal("Mochi", Assert.IsType<SgUnionCat>(h.ClassVal!.Value).Name);
-            Assert.Equal(2, h.PetArray!.Length);
-            Assert.Equal(2, h.PetList!.Count);
-            Assert.Single(h.RoPets!);
-            Assert.Single(h.RocPets!);
-            Assert.Equal(2, h.ImmPets.Length);
-            Assert.Equal(2, h.UnwrappedPets!.Count);
-            Assert.Equal(5, Assert.IsType<int>(h.PetDict!["b"].Value));
-            Assert.Equal("Husky", Assert.IsType<SgUnionDog>(h.FrozenPetDict!["f"].Value).Breed);
-            Assert.Equal(88, Assert.IsType<int>(h.HeteroWithUnion![1]));
+            (h.Primary.Value.ShouldBeOfType<SgUnionCat>().Name).ShouldBe("Mochi");
+            ((h.Optional!.Value.Value).ShouldBeOfType<SgUnionDog>().Breed).ShouldBe("Husky");
+            ((h.ClassVal!.Value).ShouldBeOfType<SgUnionCat>().Name).ShouldBe("Mochi");
+            (h.PetArray!.Length).ShouldBe(2);
+            (h.PetList!.Count).ShouldBe(2);
+            (h.RoPets!).ShouldHaveSingleItem();
+            (h.RocPets!).ShouldHaveSingleItem();
+            h.ImmPets.Length.ShouldBe(2);
+            (h.UnwrappedPets!.Count).ShouldBe(2);
+            ((h.PetDict!["b"].Value).ShouldBeOfType<int>()).ShouldBe(5);
+            ((h.FrozenPetDict!["f"].Value).ShouldBeOfType<SgUnionDog>().Breed).ShouldBe("Husky");
+            ((h.HeteroWithUnion![1]).ShouldBeOfType<int>()).ShouldBe(88);
         }
 
         // Root List<SgPetUnion> & Dictionary<string, SgPetUnion> (PipeWriter fast path accelerates root models, not root collections/dicts)
         var rootList = new List<SgPetUnion> { new(cat), new(dog), new(7) };
         byte[] rlBytes = await VerifyFullFastPathWriteParityAsync(rootList, defCtx, metaCtx, expectPipeFastPath: false);
-        Assert.True(defCtx.TryDeserialize(typeof(List<SgPetUnion>), rlBytes, out object? rlObj));
-        Assert.Equal(3, Assert.IsType<List<SgPetUnion>>(rlObj).Count);
-        Assert.Equal(3, DeserializeWithCoreReader<List<SgPetUnion>>(defCtx, rlBytes)!.Count);
+        defCtx.TryDeserialize(typeof(List<SgPetUnion>), rlBytes, out object? rlObj).ShouldBeTrue();
+        (rlObj.ShouldBeOfType<List<SgPetUnion>>().Count).ShouldBe(3);
+        (DeserializeWithCoreReader<List<SgPetUnion>>(defCtx, rlBytes)!.Count).ShouldBe(3);
 
         var rootDict = new Dictionary<string, SgPetUnion>(StringComparer.Ordinal) { ["k1"] = new(cat), ["k2"] = new(42) };
         byte[] rdBytes = await VerifyFullFastPathWriteParityAsync(rootDict, defCtx, metaCtx, expectPipeFastPath: false);
-        Assert.True(defCtx.TryDeserialize(typeof(Dictionary<string, SgPetUnion>), rdBytes, out object? rdObj));
-        Assert.Equal(2, Assert.IsType<Dictionary<string, SgPetUnion>>(rdObj).Count);
-        Assert.Equal(2, DeserializeWithCoreReader<Dictionary<string, SgPetUnion>>(defCtx, rdBytes)!.Count);
+        defCtx.TryDeserialize(typeof(Dictionary<string, SgPetUnion>), rdBytes, out object? rdObj).ShouldBeTrue();
+        rdObj.ShouldBeOfType<Dictionary<string, SgPetUnion>>().Count.ShouldBe(2);
+        DeserializeWithCoreReader<Dictionary<string, SgPetUnion>>(defCtx, rdBytes)!.Count.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public async Task Pillar3_Unions_CyclicAst_DefensiveCopy_ZeroAlloc_Security_And_Purity()
     {
         var defCtx = SgChoicesAndUnionsDefaultContext.Default;
@@ -1547,9 +1548,9 @@ public sealed class SourceGenChoicesAndUnionsTests
             Right = new(new SgExprAdd { Left = new(new SgExprLit { N = 20 }), Right = new(new SgExprLit { N = 12 }) }),
         });
         byte[] taggedAstBytes = await VerifyFullFastPathWriteParityAsync(taggedAst, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgTaggedExprUnion), taggedAstBytes, out object? tAstObj));
-        Assert.Equal(Encoding.UTF8.GetString(taggedAstBytes), S.Serialize(Assert.IsType<SgTaggedExprUnion>(tAstObj), defCtx));
-        Assert.Equal(Encoding.UTF8.GetString(taggedAstBytes), S.Serialize(DeserializeWithCoreReader<SgTaggedExprUnion>(defCtx, taggedAstBytes), defCtx));
+        defCtx.TryDeserialize(typeof(SgTaggedExprUnion), taggedAstBytes, out object? tAstObj).ShouldBeTrue();
+        S.Serialize(tAstObj.ShouldBeOfType<SgTaggedExprUnion>(), defCtx).ShouldBe(Encoding.UTF8.GetString(taggedAstBytes));
+        S.Serialize(DeserializeWithCoreReader<SgTaggedExprUnion>(defCtx, taggedAstBytes), defCtx).ShouldBe(Encoding.UTF8.GetString(taggedAstBytes));
 
         SgDiscExprUnion discAst = new(new SgDiscExprAdd
         {
@@ -1557,38 +1558,38 @@ public sealed class SourceGenChoicesAndUnionsTests
             Right = new(new SgDiscExprAdd { Left = new(new SgDiscExprLit { N = 2 }), Right = new(new SgDiscExprLit { N = 3 }) }),
         });
         byte[] discAstBytes = await VerifyFullFastPathWriteParityAsync(discAst, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgDiscExprUnion), discAstBytes, out object? dAstObj));
-        Assert.Equal(Encoding.UTF8.GetString(discAstBytes), S.Serialize(Assert.IsType<SgDiscExprUnion>(dAstObj), defCtx));
-        Assert.Equal(Encoding.UTF8.GetString(discAstBytes), S.Serialize(DeserializeWithCoreReader<SgDiscExprUnion>(defCtx, discAstBytes), defCtx));
+        defCtx.TryDeserialize(typeof(SgDiscExprUnion), discAstBytes, out object? dAstObj).ShouldBeTrue();
+        S.Serialize(dAstObj.ShouldBeOfType<SgDiscExprUnion>(), defCtx).ShouldBe(Encoding.UTF8.GetString(discAstBytes));
+        S.Serialize(DeserializeWithCoreReader<SgDiscExprUnion>(defCtx, discAstBytes), defCtx).ShouldBe(Encoding.UTF8.GetString(discAstBytes));
 
         // Real object cycle inside DiscriminatorAttribute union MUST throw XmlProcessingException!
         var cycleNode = new SgDiscExprAdd();
         cycleNode.Left = new SgDiscExprUnion(cycleNode);
         cycleNode.Right = new SgDiscExprUnion(new SgDiscExprLit { N = 0 });
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new SgDiscExprUnion(cycleNode), defCtx));
-        Assert.Throws<XmlProcessingException>(() => SerializeWithCoreWriter(defCtx, new SgDiscExprUnion(cycleNode)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new SgDiscExprUnion(cycleNode), defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeWithCoreWriter(defCtx, new SgDiscExprUnion(cycleNode)));
 
         // MaxDepth (64) enforcement on deep union AST
         SgTaggedExprUnion deepAst = new(new SgExprLit { N = 1 });
         for (int i = 0; i < 40; i++)
             deepAst = new(new SgExprAdd { Left = deepAst, Right = new(new SgExprLit { N = 0 }) });
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(deepAst, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(deepAst, defCtx));
 
         // 2. Non-readonly mutating [Union] struct defensive copy: caller's struct is NEVER mutated!
         //    (PipeWriter intentionally declines non-readonly struct getters to guarantee single-evaluation safety.)
         var mut = new SgMutatingUnionStruct(77);
         var mutBw = new ArrayBufferWriter<byte>(128);
-        Assert.True(((IXmlTypedFastPath<SgMutatingUnionStruct>)defCtx).TrySerialize(in mut, mutBw));
-        Assert.Equal(0, mut.MutationCount);
+        ((IXmlTypedFastPath<SgMutatingUnionStruct>)defCtx).TrySerialize(in mut, mutBw).ShouldBeTrue();
+        mut.MutationCount.ShouldBe(0);
         mutBw.ResetWrittenCount();
         S.Serialize(mutBw, mut, defCtx);
-        Assert.Equal(0, mut.MutationCount);
+        mut.MutationCount.ShouldBe(0);
         _ = SerializeWithCoreWriter(defCtx, mut);
-        Assert.Equal(0, mut.MutationCount);
+        mut.MutationCount.ShouldBe(0);
         _ = await SerializeWithPipeAsync(defCtx, mut, expectFastPath: false);
-        Assert.Equal(0, mut.MutationCount);
-        Assert.Equal("<SgMutatingUnionStruct><Int32>77</Int32></SgMutatingUnionStruct>", Encoding.UTF8.GetString(mutBw.WrittenSpan));
-        Assert.Equal(S.Serialize(mut), Encoding.UTF8.GetString(mutBw.WrittenSpan));
+        mut.MutationCount.ShouldBe(0);
+        Encoding.UTF8.GetString(mutBw.WrittenSpan).ShouldBe("<SgMutatingUnionStruct><Int32>77</Int32></SgMutatingUnionStruct>");
+        Encoding.UTF8.GetString(mutBw.WrittenSpan).ShouldBe(S.Serialize(mut));
 
         // 3. ZERO-ALLOCATION PROOF via GC.GetAllocatedBytesForCurrentThread() on IBufferWriter<byte> + ReadOnlySpan<byte>!
         var zaTagged = new SgZeroAllocTaggedUnion(123456);
@@ -1600,7 +1601,7 @@ public sealed class SourceGenChoicesAndUnionsTests
         }
         byte[] zaPayload = zaBw.WrittenSpan.ToArray();
         for (int i = 0; i < 8; i++)
-            Assert.Equal(zaTagged, S.Deserialize<SgZeroAllocTaggedUnion>(zaPayload.AsSpan(), defCtx));
+            (S.Deserialize<SgZeroAllocTaggedUnion>(zaPayload.AsSpan(), defCtx)).ShouldBe(zaTagged);
 
         long beforeZaWrite = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++)
@@ -1609,7 +1610,7 @@ public sealed class SourceGenChoicesAndUnionsTests
             S.Serialize(zaBw, zaTagged, defCtx);
         }
         long zaWriteBytes = GC.GetAllocatedBytesForCurrentThread() - beforeZaWrite;
-        Assert.Equal(0L, zaWriteBytes);
+        zaWriteBytes.ShouldBe(0L);
 
         ReadOnlySpan<byte> zaSpan = zaPayload;
         SgZeroAllocTaggedUnion zaLast = default;
@@ -1617,8 +1618,8 @@ public sealed class SourceGenChoicesAndUnionsTests
         for (int i = 0; i < 100; i++)
             zaLast = S.Deserialize<SgZeroAllocTaggedUnion>(zaSpan, defCtx);
         long zaReadBytes = GC.GetAllocatedBytesForCurrentThread() - beforeZaRead;
-        Assert.Equal(zaTagged, zaLast);
-        Assert.Equal(0L, zaReadBytes);
+        zaLast.ShouldBe(zaTagged);
+        zaReadBytes.ShouldBe(0L);
 
         // DiscriminatorAttribute boxing-free struct union: 0 bytes allocated on Write!
         var zaDisc = new SgZeroAllocDiscUnion(987654321L);
@@ -1634,25 +1635,25 @@ public sealed class SourceGenChoicesAndUnionsTests
             S.Serialize(zaBw, zaDisc, defCtx);
         }
         long zaDiscWriteBytes = GC.GetAllocatedBytesForCurrentThread() - beforeZaDiscWrite;
-        Assert.Equal(0L, zaDiscWriteBytes);
+        zaDiscWriteBytes.ShouldBe(0L);
 
         // 4. PropertyNameCaseInsensitive on case tags & discriminator tokens + CI collision decline on BOTH Read & Write!
         var ciCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
         byte[] ciTaggedXml = "<SgPetUnion><SGUNIONCAT TAG=\"k\"><NAME>CiCat</NAME><LIVES>3</LIVES></SGUNIONCAT></SgPetUnion>"u8.ToArray();
-        Assert.True(ciCtx.TryDeserialize(typeof(SgPetUnion), ciTaggedXml, out object? ciTaggedObj));
-        Assert.Equal("CiCat", Assert.IsType<SgUnionCat>(Assert.IsType<SgPetUnion>(ciTaggedObj).Value).Name);
+        ciCtx.TryDeserialize(typeof(SgPetUnion), ciTaggedXml, out object? ciTaggedObj).ShouldBeTrue();
+        ((ciTaggedObj.ShouldBeOfType<SgPetUnion>().Value).ShouldBeOfType<SgUnionCat>().Name).ShouldBe("CiCat");
 
         byte[] ciDiscXml = "<SgCustomLocalDiscPetUnion case=\"SGUNIONDOG\"><BREED>Pug</BREED><GOODBOY>true</GOODBOY></SgCustomLocalDiscPetUnion>"u8.ToArray();
-        Assert.True(ciCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), ciDiscXml, out object? ciDiscObj));
-        Assert.Equal("Pug", Assert.IsType<SgUnionDog>(Assert.IsType<SgCustomLocalDiscPetUnion>(ciDiscObj).Value).Breed);
+        ciCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), ciDiscXml, out object? ciDiscObj).ShouldBeTrue();
+        ((ciDiscObj.ShouldBeOfType<SgCustomLocalDiscPetUnion>().Value).ShouldBeOfType<SgUnionDog>().Breed).ShouldBe("Pug");
 
         // CI collision declines on BOTH Write & Read and propagates to wrapper and root List!
         var ciColVal = new SgUnionCiCollision(new SgUnionCiLower { V = 1 });
-        Assert.False(ciCtx.TrySerialize(typeof(SgUnionCiCollision), ciColVal, out _));
-        Assert.False(ciCtx.TrySerialize(typeof(SgUnionCiWrapper), new SgUnionCiWrapper { Item = ciColVal }, out _));
-        Assert.False(ciCtx.TrySerialize(typeof(List<SgUnionCiCollision>), new List<SgUnionCiCollision> { ciColVal }, out _));
-        Assert.False(ciCtx.TryDeserialize(typeof(SgUnionCiCollision), "<SgUnionCiCollision><alpha><V>1</V></alpha></SgUnionCiCollision>"u8, out _));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize(ciColVal, ciCtx));
+        ciCtx.TrySerialize(typeof(SgUnionCiCollision), ciColVal, out _).ShouldBeFalse();
+        ciCtx.TrySerialize(typeof(SgUnionCiWrapper), new SgUnionCiWrapper { Item = ciColVal }, out _).ShouldBeFalse();
+        ciCtx.TrySerialize(typeof(List<SgUnionCiCollision>), new List<SgUnionCiCollision> { ciColVal }, out _).ShouldBeFalse();
+        ciCtx.TryDeserialize(typeof(SgUnionCiCollision), "<SgUnionCiCollision><alpha><V>1</V></alpha></SgUnionCiCollision>"u8, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(ciColVal, ciCtx));
 
         // 5. Security: fail-closed unknown/duplicate/spoofed/nil-combined discriminators & UnmappedMemberHandling.Disallow
         var disallowCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
@@ -1665,57 +1666,57 @@ public sealed class SourceGenChoicesAndUnionsTests
         ];
         foreach (byte[] bad in badUnionXmls)
         {
-            Assert.False(disallowCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), bad, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgCustomLocalDiscPetUnion>(bad.AsSpan(), disallowCtx));
+            disallowCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), bad, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgCustomLocalDiscPetUnion>(bad.AsSpan(), disallowCtx));
         }
 
         // Spoofed/unknown xsi:type on DiscriminatorAttribute union, Tagged union, and custom-discriminator union must fail closed
         var xsiCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
         byte[] unknownXsiDisc = Encoding.UTF8.GetBytes($"<SgDefaultDiscPetUnion xmlns:xsi='{Xsi}' xsi:type='Evil'>1</SgDefaultDiscPetUnion>");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgDefaultDiscPetUnion), unknownXsiDisc, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDefaultDiscPetUnion>(unknownXsiDisc.AsSpan(), xsiCtx));
+        xsiCtx.TryDeserialize(typeof(SgDefaultDiscPetUnion), unknownXsiDisc, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDefaultDiscPetUnion>(unknownXsiDisc.AsSpan(), xsiCtx));
 
         var xsiDisallowCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
         byte[] spoofedTaggedXsi = Encoding.UTF8.GetBytes($"<SgPetUnion xmlns:xsi='{Xsi}' xsi:type='Evil'><Int32>1</Int32></SgPetUnion>");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgPetUnion), spoofedTaggedXsi, out _));
-        Assert.False(xsiDisallowCtx.TryDeserialize(typeof(SgPetUnion), spoofedTaggedXsi, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPetUnion>(spoofedTaggedXsi.AsSpan(), xsiDisallowCtx));
+        xsiCtx.TryDeserialize(typeof(SgPetUnion), spoofedTaggedXsi, out _).ShouldBeFalse();
+        xsiDisallowCtx.TryDeserialize(typeof(SgPetUnion), spoofedTaggedXsi, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPetUnion>(spoofedTaggedXsi.AsSpan(), xsiDisallowCtx));
 
         byte[] spoofedDiscScalarXsi = Encoding.UTF8.GetBytes($"<SgCustomLocalDiscPetUnion xmlns:xsi='{Xsi}' case='Int32' xsi:type='Evil'>1</SgCustomLocalDiscPetUnion>");
-        Assert.False(xsiCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), spoofedDiscScalarXsi, out _));
-        Assert.False(xsiDisallowCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), spoofedDiscScalarXsi, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgCustomLocalDiscPetUnion>(spoofedDiscScalarXsi.AsSpan(), xsiDisallowCtx));
+        xsiCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), spoofedDiscScalarXsi, out _).ShouldBeFalse();
+        xsiDisallowCtx.TryDeserialize(typeof(SgCustomLocalDiscPetUnion), spoofedDiscScalarXsi, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgCustomLocalDiscPetUnion>(spoofedDiscScalarXsi.AsSpan(), xsiDisallowCtx));
 
         // 6. Options.UnionClassifiers declines fast path on BOTH Write and Read cleanly
         var customClassifierCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UnionClassifiers = { new SgDummyUnionClassifierFactory() } });
-        Assert.False(customClassifierCtx.TrySerialize(typeof(SgZeroAllocTaggedUnion), zaTagged, out _));
-        Assert.False(customClassifierCtx.TryDeserialize(typeof(SgZeroAllocTaggedUnion), zaPayload, out _));
-        Assert.Equal(zaTagged, S.Deserialize<SgZeroAllocTaggedUnion>(S.Serialize(zaTagged, customClassifierCtx), customClassifierCtx));
+        customClassifierCtx.TrySerialize(typeof(SgZeroAllocTaggedUnion), zaTagged, out _).ShouldBeFalse();
+        customClassifierCtx.TryDeserialize(typeof(SgZeroAllocTaggedUnion), zaPayload, out _).ShouldBeFalse();
+        (S.Deserialize<SgZeroAllocTaggedUnion>(S.Serialize(zaTagged, customClassifierCtx), customClassifierCtx)).ShouldBe(zaTagged);
 
         // 7. Polymorphic base case in DiscriminatorAttribute union declines fast path cleanly with exact parity
         var polyUnionVal = new SgUnionWithPolyCase(new SgUnionPolyDerived { Name = "p", Extra = 5 });
-        Assert.False(defCtx.TrySerialize(typeof(SgUnionWithPolyCase), polyUnionVal, out _));
+        defCtx.TrySerialize(typeof(SgUnionWithPolyCase), polyUnionVal, out _).ShouldBeFalse();
         byte[] polyUnionXml = S.SerializeToUtf8Bytes(polyUnionVal, defCtx);
-        Assert.False(defCtx.TryDeserialize(typeof(SgUnionWithPolyCase), polyUnionXml, out _));
+        defCtx.TryDeserialize(typeof(SgUnionWithPolyCase), polyUnionXml, out _).ShouldBeFalse();
 
         // 8. Impure union ctor fallback purity (single execution on fallback!)
         SgImpureUnionStruct.Reset();
         byte[] okImpureUnion = "<SgImpureUnionStruct><Int32>9</Int32></SgImpureUnionStruct>"u8.ToArray();
-        Assert.True(defCtx.TryDeserialize(typeof(SgImpureUnionStruct), okImpureUnion, out _));
-        Assert.Equal(1, SgImpureUnionStruct.CtorCalls);
+        defCtx.TryDeserialize(typeof(SgImpureUnionStruct), okImpureUnion, out _).ShouldBeTrue();
+        SgImpureUnionStruct.CtorCalls.ShouldBe(1);
 
         SgImpureUnionStruct.Reset();
         byte[] badImpureUnion = "<SgImpureUnionStruct><Int32>not-int</Int32></SgImpureUnionStruct>"u8.ToArray();
-        Assert.False(defCtx.TryDeserialize(typeof(SgImpureUnionStruct), badImpureUnion, out _));
-        Assert.Equal(0, SgImpureUnionStruct.CtorCalls);
-        Assert.Throws<FormatException>(() => S.Deserialize<SgImpureUnionStruct>(badImpureUnion.AsSpan(), defCtx));
-        Assert.Equal(0, SgImpureUnionStruct.CtorCalls);
+        defCtx.TryDeserialize(typeof(SgImpureUnionStruct), badImpureUnion, out _).ShouldBeFalse();
+        SgImpureUnionStruct.CtorCalls.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgImpureUnionStruct>(badImpureUnion.AsSpan(), defCtx));
+        SgImpureUnionStruct.CtorCalls.ShouldBe(0);
 
         // 9. Leak-free PendingBuffer disposal when a struct-pending union case fails mid-parse
         byte[] badUnionPendingBuf =
             "<SgUnionWithPendingBufCase><SgUnionStructBufPayload><Points><Item><X>1</X><Y>2</Y></Item></Points><Marker>not-int</Marker></SgUnionStructBufPayload></SgUnionWithPendingBufCase>"u8.ToArray();
-        Assert.False(defCtx.TryDeserialize(typeof(SgUnionWithPendingBufCase), badUnionPendingBuf, out _));
-        Assert.Throws<FormatException>(() => S.Deserialize<SgUnionWithPendingBufCase>(badUnionPendingBuf.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgUnionWithPendingBufCase), badUnionPendingBuf, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<SgUnionWithPendingBufCase>(badUnionPendingBuf.AsSpan(), defCtx));
     }
 #endif
 
@@ -1723,11 +1724,10 @@ public sealed class SourceGenChoicesAndUnionsTests
     // Roslyn Compilation Matrix & Down-Level CoreXml Graceful Degradation
     // =========================================================================
 
-    [Theory]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.CSharp10, NullableContextOptions.Disable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Enable)]
-    [InlineData(LanguageVersion.Latest, NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.CSharp10,NullableContextOptions.Disable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Enable)]
+    [TestCase(LanguageVersion.Latest,NullableContextOptions.Disable)]
     public void RoslynCompilationMatrix_ChoicesArraysUnions_ZeroWarnings_NoImplicitUsings(
         LanguageVersion langVersion,
         NullableContextOptions nullableMode)
@@ -1818,25 +1818,25 @@ public sealed class SourceGenChoicesAndUnionsTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
 
         string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(static t => t.ToString()));
-        Assert.Contains("__WriteArrLevel_", generated, StringComparison.Ordinal);
+        generated.ShouldContain("__WriteArrLevel_",Shouldly.Case.Sensitive);
 #if NET11_0_OR_GREATER
         if (langVersion == LanguageVersion.Latest)
         {
-            Assert.Contains("TryReadUnionDiscriminatorAttribute", generated, StringComparison.Ordinal);
-            Assert.Contains("IXmlTypedFastPath<", generated, StringComparison.Ordinal);
+            generated.ShouldContain("TryReadUnionDiscriminatorAttribute", Shouldly.Case.Sensitive);
+            generated.ShouldContain("IXmlTypedFastPath<", Shouldly.Case.Sensitive);
         }
 #endif
     }
 
-    [Fact]
+    [Test]
     public void DownlevelCoreXml_WithoutPromotedUnionOrChoiceHelpers_DegradesCleanlyInDefaultAndMetadataModes()
     {
         // Stub CoreXml assembly omitting TryReadUnionDiscriminatorAttribute, IsConsumedXsiTypeAtCurrentDepth,
@@ -1996,7 +1996,7 @@ public sealed class SourceGenChoicesAndUnionsTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var corePe = new MemoryStream();
         var coreEmit = coreComp.Emit(corePe);
-        Assert.True(coreEmit.Success, string.Join("\n", coreEmit.Diagnostics));
+        coreEmit.Success.ShouldBeTrue(string.Join("\n", coreEmit.Diagnostics));
         MetadataReference downlevelCoreRef = MetadataReference.CreateFromImage(corePe.ToArray());
 
         const string consumerSource = """
@@ -2060,20 +2060,20 @@ public sealed class SourceGenChoicesAndUnionsTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
 
         string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(static t => t.ToString()));
-        Assert.Contains("GetTypeInfo", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("TryReadUnionDiscriminatorAttribute", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("__WriteArrLevel_", generated, StringComparison.Ordinal);
+        generated.ShouldContain("GetTypeInfo",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("TryReadUnionDiscriminatorAttribute",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("__WriteArrLevel_",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task AdversarialReviewRegressions_ChoicesArraysUnions_AllFixed()
     {
         var defCtx = SgChoicesAndUnionsDefaultContext.Default;
@@ -2088,41 +2088,41 @@ public sealed class SourceGenChoicesAndUnionsTests
             "<SgJaggedArrayEnvelope><Matrix><Row><N>1</N>"u8.ToArray(),
             "<SgChoiceModelColBranchHost><Group><Item><Limit>1</Limit></Item>"u8.ToArray(),
         ];
-        Assert.False(defCtx.TryDeserialize(typeof(SgHeteroArrayEnvelope), truncatedInputs[0], out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgHeteroArrayEnvelope>(truncatedInputs[0].AsSpan(), defCtx));
-        Assert.False(defCtx.TryDeserialize(typeof(SgJaggedArrayEnvelope), truncatedInputs[1], out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgJaggedArrayEnvelope>(truncatedInputs[1].AsSpan(), defCtx));
-        Assert.False(defCtx.TryDeserialize(typeof(SgChoiceModelColBranchHost), truncatedInputs[2], out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgChoiceModelColBranchHost>(truncatedInputs[2].AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgHeteroArrayEnvelope), truncatedInputs[0], out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgHeteroArrayEnvelope>(truncatedInputs[0].AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgJaggedArrayEnvelope), truncatedInputs[1], out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgJaggedArrayEnvelope>(truncatedInputs[1].AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgChoiceModelColBranchHost), truncatedInputs[2], out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgChoiceModelColBranchHost>(truncatedInputs[2].AsSpan(), defCtx));
 
         // Regression 2 (CRITICAL): Non-nullable struct & XmlExpandedName single-choice properties under Never and WhenWritingDefault
         var ptChoice = new SgNonNullableStructSingleChoice { Point = new SgChoicePoint { X = 3, Y = 4 }, Kind = SgPointChoiceKind.Target };
         byte[] ptBytes = await VerifyFullFastPathWriteParityAsync(ptChoice, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgNonNullableStructSingleChoice), ptBytes, out object? ptObj));
-        Assert.Equal(SgPointChoiceKind.Target, Assert.IsType<SgNonNullableStructSingleChoice>(ptObj).Kind);
-        Assert.Equal(new SgChoicePoint { X = 3, Y = 4 }, Assert.IsType<SgNonNullableStructSingleChoice>(ptObj).Point);
-        Assert.Equal(SgPointChoiceKind.Target, DeserializeWithCoreReader<SgNonNullableStructSingleChoice>(defCtx, ptBytes)!.Kind);
+        defCtx.TryDeserialize(typeof(SgNonNullableStructSingleChoice), ptBytes, out object? ptObj).ShouldBeTrue();
+        ptObj.ShouldBeOfType<SgNonNullableStructSingleChoice>().Kind.ShouldBe(SgPointChoiceKind.Target);
+        ptObj.ShouldBeOfType<SgNonNullableStructSingleChoice>().Point.ShouldBe(new SgChoicePoint { X = 3, Y = 4 });
+        DeserializeWithCoreReader<SgNonNullableStructSingleChoice>(defCtx, ptBytes)!.Kind.ShouldBe(SgPointChoiceKind.Target);
 
         // Under WhenWritingDefault: declines fast write cleanly and matches Reflection & Metadata NotSupportedException parity!
         var defPtChoice = new SgNonNullableStructSingleChoice { Point = default, Kind = SgPointChoiceKind.Origin };
-        Assert.False(defIgnoreCtx.TrySerialize(typeof(SgNonNullableStructSingleChoice), defPtChoice, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(defPtChoice, defIgnoreCtx.Options));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(defPtChoice, defIgnoreCtx));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(defPtChoice, defIgnoreMetaCtx));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(ptChoice, defIgnoreCtx.Options));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(ptChoice, defIgnoreCtx));
+        defIgnoreCtx.TrySerialize(typeof(SgNonNullableStructSingleChoice), defPtChoice, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(defPtChoice, defIgnoreCtx.Options));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(defPtChoice, defIgnoreCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(defPtChoice, defIgnoreMetaCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(ptChoice, defIgnoreCtx.Options));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(ptChoice, defIgnoreCtx));
 
         var explicitDefStructChoice = new SgExplicitDefaultStructChoice { Point = default, Kind = SgPointChoiceKind.Origin };
-        Assert.False(defCtx.TrySerialize(typeof(SgExplicitDefaultStructChoice), explicitDefStructChoice, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(explicitDefStructChoice));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(explicitDefStructChoice, defCtx));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(explicitDefStructChoice, metaCtx));
+        defCtx.TrySerialize(typeof(SgExplicitDefaultStructChoice), explicitDefStructChoice, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(explicitDefStructChoice));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(explicitDefStructChoice, defCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(explicitDefStructChoice, metaCtx));
 
         var expNameChoice = new SgExpandedNameSingleChoice { Target = XmlExpandedName.Get("local", "urn:exp"), Kind = SgValueChoiceKind.Beta };
         byte[] expNameBytes = await VerifyFullFastPathWriteParityAsync(expNameChoice, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgExpandedNameSingleChoice), expNameBytes, out object? expNameObj));
-        Assert.Equal(expNameChoice.Target, Assert.IsType<SgExpandedNameSingleChoice>(expNameObj).Target);
-        Assert.Equal(SgValueChoiceKind.Beta, Assert.IsType<SgExpandedNameSingleChoice>(expNameObj).Kind);
+        defCtx.TryDeserialize(typeof(SgExpandedNameSingleChoice), expNameBytes, out object? expNameObj).ShouldBeTrue();
+        expNameObj.ShouldBeOfType<SgExpandedNameSingleChoice>().Target.ShouldBe(expNameChoice.Target);
+        expNameObj.ShouldBeOfType<SgExpandedNameSingleChoice>().Kind.ShouldBe(SgValueChoiceKind.Beta);
         var expNameNull = new SgExpandedNameSingleChoice { Target = null, Kind = SgValueChoiceKind.Alpha };
         _ = await VerifyFullFastPathWriteParityAsync(expNameNull, defIgnoreCtx, defIgnoreMetaCtx);
 
@@ -2137,26 +2137,26 @@ public sealed class SourceGenChoicesAndUnionsTests
             Typed = [new SgChoiceDerivedA { V = 1, A = "aa" }, new SgChoiceDerivedB { V = 2, B = 99 }],
         };
         byte[] interChoiceBytes = await VerifyFullFastPathWriteParityAsync(interChoiceHost, initChoiceCtx, initChoiceMetaCtx);
-        Assert.True(initChoiceCtx.TryDeserialize(typeof(SgInitOnlyInterleavedChoiceHost), interChoiceBytes, out object? interChoiceObj));
-        var interChoiceRt = Assert.IsType<SgInitOnlyInterleavedChoiceHost>(interChoiceObj);
-        Assert.Equal("hdr", interChoiceRt.Tag);
-        Assert.Equal(2, interChoiceRt.Extras!.Count);
-        Assert.Equal(2, interChoiceRt.Mixed!.Count);
-        Assert.Equal(2, interChoiceRt.Typed!.Count);
-        Assert.Equal("aa", Assert.IsType<SgChoiceDerivedA>(interChoiceRt.Typed[0]).A);
-        Assert.Equal(99, Assert.IsType<SgChoiceDerivedB>(interChoiceRt.Typed[1]).B);
+        initChoiceCtx.TryDeserialize(typeof(SgInitOnlyInterleavedChoiceHost), interChoiceBytes, out object? interChoiceObj).ShouldBeTrue();
+        var interChoiceRt = interChoiceObj.ShouldBeOfType<SgInitOnlyInterleavedChoiceHost>();
+        interChoiceRt.Tag.ShouldBe("hdr");
+        interChoiceRt.Extras!.Count.ShouldBe(2);
+        interChoiceRt.Mixed!.Count.ShouldBe(2);
+        interChoiceRt.Typed!.Count.ShouldBe(2);
+        interChoiceRt.Typed[0].ShouldBeOfType<SgChoiceDerivedA>().A.ShouldBe("aa");
+        interChoiceRt.Typed[1].ShouldBeOfType<SgChoiceDerivedB>().B.ShouldBe(99);
 
         // Interleaved XML order across unwrapped model collection & choice collections
         byte[] interleavedXml =
             "<SgInitOnlyInterleavedChoiceHost><Tag>mix</Tag><Extra last4=\"1111\"><Limit>1</Limit></Extra><Num>7</Num><DA><V>1</V><A>x</A></DA><Extra last4=\"2222\"><Limit>2</Limit></Extra><Note>hi</Note><DB><V>2</V><B>8</B></DB></SgInitOnlyInterleavedChoiceHost>"u8.ToArray();
-        Assert.True(initChoiceCtx.TryDeserialize(typeof(SgInitOnlyInterleavedChoiceHost), interleavedXml, out object? interObj));
-        var interRt = Assert.IsType<SgInitOnlyInterleavedChoiceHost>(interObj);
-        Assert.Equal(2, interRt.Extras!.Count);
-        Assert.Equal(new object[] { 7, "hi" }, interRt.Mixed!);
-        Assert.Equal(2, interRt.Typed!.Count);
+        initChoiceCtx.TryDeserialize(typeof(SgInitOnlyInterleavedChoiceHost), interleavedXml, out object? interObj).ShouldBeTrue();
+        var interRt = interObj.ShouldBeOfType<SgInitOnlyInterleavedChoiceHost>();
+        interRt.Extras!.Count.ShouldBe(2);
+        (interRt.Mixed!).ShouldBe(new object[] { 7, "hi" });
+        interRt.Typed!.Count.ShouldBe(2);
         var interCore = DeserializeWithCoreReader<SgInitOnlyInterleavedChoiceHost>(initChoiceCtx, interleavedXml)!;
-        Assert.Equal(2, interCore.Extras!.Count);
-        Assert.Equal(2, interCore.Typed!.Count);
+        interCore.Extras!.Count.ShouldBe(2);
+        interCore.Typed!.Count.ShouldBe(2);
 
         // Regression 4 (CRITICAL): Choice collection with model-collection branches (no CS0136 '__j' shadowing)
         var colBranchHost = new SgChoiceModelColBranchHost
@@ -2169,38 +2169,38 @@ public sealed class SourceGenChoicesAndUnionsTests
             ],
         };
         byte[] colBranchBytes = await VerifyFullFastPathWriteParityAsync(colBranchHost, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgChoiceModelColBranchHost), colBranchBytes, out object? colBranchObj));
-        var colBranchRt = Assert.IsType<SgChoiceModelColBranchHost>(colBranchObj);
-        Assert.Equal(3, colBranchRt.Entries!.Count);
-        Assert.Single(Assert.IsType<List<SgChoiceCredit>>(colBranchRt.Entries[0]));
-        Assert.Equal(2, Assert.IsType<List<SgChoicePoint>>(colBranchRt.Entries[1]).Count);
-        Assert.Equal(123, Assert.IsType<int>(colBranchRt.Entries[2]));
-        Assert.Equal(3, DeserializeWithCoreReader<SgChoiceModelColBranchHost>(defCtx, colBranchBytes)!.Entries!.Count);
+        defCtx.TryDeserialize(typeof(SgChoiceModelColBranchHost), colBranchBytes, out object? colBranchObj).ShouldBeTrue();
+        var colBranchRt = colBranchObj.ShouldBeOfType<SgChoiceModelColBranchHost>();
+        colBranchRt.Entries!.Count.ShouldBe(3);
+        colBranchRt.Entries[0].ShouldBeOfType<List<SgChoiceCredit>>().ShouldHaveSingleItem();
+        colBranchRt.Entries[1].ShouldBeOfType<List<SgChoicePoint>>().Count.ShouldBe(2);
+        colBranchRt.Entries[2].ShouldBeOfType<int>().ShouldBe(123);
+        DeserializeWithCoreReader<SgChoiceModelColBranchHost>(defCtx, colBranchBytes)!.Entries!.Count.ShouldBe(3);
 
         // Regression 5 (CRITICAL): readonly struct & plain struct owners with private [XmlChoiceIdentifier] prop/field (no CS8331!)
         var roStruct = new SgReadOnlyStructPrivatePropChoice("ro@example.com", SgChoiceKind.Email);
         byte[] roBytes = await VerifyFullFastPathWriteParityAsync(roStruct, initChoiceCtx, initChoiceMetaCtx);
-        Assert.True(initChoiceCtx.TryDeserialize(typeof(SgReadOnlyStructPrivatePropChoice), roBytes, out object? roObj));
-        Assert.Equal(roStruct, Assert.IsType<SgReadOnlyStructPrivatePropChoice>(roObj));
-        Assert.Equal(roStruct, DeserializeWithCoreReader<SgReadOnlyStructPrivatePropChoice>(initChoiceCtx, roBytes));
+        initChoiceCtx.TryDeserialize(typeof(SgReadOnlyStructPrivatePropChoice), roBytes, out object? roObj).ShouldBeTrue();
+        roObj.ShouldBeOfType<SgReadOnlyStructPrivatePropChoice>().ShouldBe(roStruct);
+        DeserializeWithCoreReader<SgReadOnlyStructPrivatePropChoice>(initChoiceCtx, roBytes).ShouldBe(roStruct);
 
         var privPropStruct = new SgStructPrivatePropChoice("pp@example.com", SgChoiceKind.Email);
         byte[] ppBytes = await VerifyFullFastPathWriteParityAsync(privPropStruct, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgStructPrivatePropChoice), ppBytes, out object? ppObj));
-        Assert.Equal(privPropStruct, Assert.IsType<SgStructPrivatePropChoice>(ppObj));
-        Assert.Equal(privPropStruct, DeserializeWithCoreReader<SgStructPrivatePropChoice>(defCtx, ppBytes));
+        defCtx.TryDeserialize(typeof(SgStructPrivatePropChoice), ppBytes, out object? ppObj).ShouldBeTrue();
+        ppObj.ShouldBeOfType<SgStructPrivatePropChoice>().ShouldBe(privPropStruct);
+        DeserializeWithCoreReader<SgStructPrivatePropChoice>(defCtx, ppBytes).ShouldBe(privPropStruct);
 
         var privFieldStruct = new SgStructPrivateFieldChoice("555-1234", SgChoiceKind.Phone);
         byte[] pfBytes = await VerifyFullFastPathWriteParityAsync(privFieldStruct, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgStructPrivateFieldChoice), pfBytes, out object? pfObj));
-        Assert.Equal(privFieldStruct, Assert.IsType<SgStructPrivateFieldChoice>(pfObj));
-        Assert.Equal(privFieldStruct, DeserializeWithCoreReader<SgStructPrivateFieldChoice>(defCtx, pfBytes));
+        defCtx.TryDeserialize(typeof(SgStructPrivateFieldChoice), pfBytes, out object? pfObj).ShouldBeTrue();
+        pfObj.ShouldBeOfType<SgStructPrivateFieldChoice>().ShouldBe(privFieldStruct);
+        DeserializeWithCoreReader<SgStructPrivateFieldChoice>(defCtx, pfBytes).ShouldBe(privFieldStruct);
 
         var privColStruct = new SgStructPrivatePropColChoice(["555", "a@b"], [SgChoiceKind.Phone, SgChoiceKind.Email]);
         byte[] pcBytes = await VerifyFullFastPathWriteParityAsync(privColStruct, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgStructPrivatePropColChoice), pcBytes, out object? pcObj));
-        var pcRt = Assert.IsType<SgStructPrivatePropColChoice>(pcObj);
-        Assert.Equal(new[] { SgChoiceKind.Phone, SgChoiceKind.Email }, pcRt.PeekKinds());
+        defCtx.TryDeserialize(typeof(SgStructPrivatePropColChoice), pcBytes, out object? pcObj).ShouldBeTrue();
+        var pcRt = pcObj.ShouldBeOfType<SgStructPrivatePropColChoice>();
+        pcRt.PeekKinds().ShouldBe(new[] { SgChoiceKind.Phone, SgChoiceKind.Email });
 
         // Regression 6 (CRITICAL): Single-choice property alongside List<string> in PipeWriter respects budget & cycles!
         var smallPipeChoice = new SgSingleChoiceWithListPipeHost { Tags = ["a", "b"], Payload = "short" };
@@ -2208,7 +2208,7 @@ public sealed class SourceGenChoicesAndUnionsTests
 
         var largePipeChoice = new SgSingleChoiceWithListPipeHost { Tags = ["a"], Payload = new string('z', 6000) };
         byte[] largePipeOut = await SerializeWithPipeAsync(defCtx, largePipeChoice, expectFastPath: false);
-        Assert.Equal(S.Serialize(largePipeChoice), Encoding.UTF8.GetString(largePipeOut));
+        Encoding.UTF8.GetString(largePipeOut).ShouldBe(S.Serialize(largePipeChoice));
 
         var polySmallPipeChoice = new SgSingleChoicePolyCyclePipeHost { Tags = ["a"], Payload = new SgPipePolyCycleNode { Next = new SgPipePolyCycleNode() } };
         _ = await VerifyFullFastPathWriteParityAsync(polySmallPipeChoice, defCtx, metaCtx, expectPipeFastPath: true);
@@ -2216,8 +2216,8 @@ public sealed class SourceGenChoicesAndUnionsTests
         var cycNode = new SgPipePolyCycleNode();
         cycNode.Next = cycNode;
         var cyclicPipeChoice = new SgSingleChoicePolyCyclePipeHost { Tags = ["a"], Payload = cycNode };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(cyclicPipeChoice, defCtx));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () => _ = await SerializeWithPipeAsync(defCtx, cyclicPipeChoice, expectFastPath: false));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(cyclicPipeChoice, defCtx));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => _ = await SerializeWithPipeAsync(defCtx, cyclicPipeChoice, expectFastPath: false));
 
         // Regression 7 (HIGH): [XmlIncludeMember] choice field and complex-array field engage FastRead & CoreReader!
         var incFields = new SgIncludedChoiceAndArrayFieldsHost
@@ -2226,22 +2226,22 @@ public sealed class SourceGenChoicesAndUnionsTests
             ArrayField = [new SgArrAlpha { Key = "f", Score = 5 }, 77],
         };
         byte[] incFieldBytes = await VerifyFullFastPathWriteParityAsync(incFields, defCtx, metaCtx);
-        Assert.True(defCtx.TryDeserialize(typeof(SgIncludedChoiceAndArrayFieldsHost), incFieldBytes, out object? incFieldObj));
-        var incRt = Assert.IsType<SgIncludedChoiceAndArrayFieldsHost>(incFieldObj);
-        Assert.Equal("4242", Assert.IsType<SgChoiceCredit>(incRt.ChoiceField).Last4);
-        Assert.Equal(77, Assert.IsType<int>(incRt.ArrayField![1]));
+        defCtx.TryDeserialize(typeof(SgIncludedChoiceAndArrayFieldsHost), incFieldBytes, out object? incFieldObj).ShouldBeTrue();
+        var incRt = incFieldObj.ShouldBeOfType<SgIncludedChoiceAndArrayFieldsHost>();
+        incRt.ChoiceField.ShouldBeOfType<SgChoiceCredit>().Last4.ShouldBe("4242");
+        incRt.ArrayField![1].ShouldBeOfType<int>().ShouldBe(77);
         var incCore = DeserializeWithCoreReader<SgIncludedChoiceAndArrayFieldsHost>(defCtx, incFieldBytes)!;
-        Assert.Equal("4242", Assert.IsType<SgChoiceCredit>(incCore.ChoiceField).Last4);
-        Assert.Equal(77, Assert.IsType<int>(incCore.ArrayField![1]));
+        incCore.ChoiceField.ShouldBeOfType<SgChoiceCredit>().Last4.ShouldBe("4242");
+        incCore.ArrayField![1].ShouldBeOfType<int>().ShouldBe(77);
 
         // Regression 8 (HIGH): Namespaced Nullable<TStruct> root null attribute order matches CoreUtf8XmlWriter!
         SgNsStruct? nullNsStruct = null;
         byte[] nullNsStructBytes = await VerifyFullFastPathWriteParityAsync(nullNsStruct, defCtx, metaCtx, expectPipeFastPath: false);
-        Assert.Equal($"<NsStruct xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"urn:sg:nsstruct\" />", Encoding.UTF8.GetString(nullNsStructBytes));
-        Assert.True(((IXmlTypedFastPath<SgNsStruct?>)defCtx).TrySerialize(in nullNsStruct, out byte[]? typedNullNsStruct));
-        Assert.Equal(Encoding.UTF8.GetString(nullNsStructBytes), Encoding.UTF8.GetString(typedNullNsStruct!));
-        Assert.True(defCtx.TryDeserialize(typeof(SgNsStruct?), nullNsStructBytes, out object? nullNsStructOut));
-        Assert.Null(nullNsStructOut);
+        Encoding.UTF8.GetString(nullNsStructBytes).ShouldBe($"<NsStruct xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"urn:sg:nsstruct\" />");
+        ((IXmlTypedFastPath<SgNsStruct?>)defCtx).TrySerialize(in nullNsStruct, out byte[]? typedNullNsStruct).ShouldBeTrue();
+        Encoding.UTF8.GetString(typedNullNsStruct!).ShouldBe(Encoding.UTF8.GetString(nullNsStructBytes));
+        defCtx.TryDeserialize(typeof(SgNsStruct?), nullNsStructBytes, out object? nullNsStructOut).ShouldBeTrue();
+        nullNsStructOut.ShouldBeNull();
 
         // Regression 10 (HIGH): Level-0 untyped [XmlArrayItem(Namespace = "urn:items")] fallback + typed [XmlArrayItem("A", typeof(A))]
         var untypedNsHost = new SgUntypedNsFallbackArrayHost { Items = [new SgArrAlpha { Key = "k1", Score = 9 }] };
@@ -2250,10 +2250,10 @@ public sealed class SourceGenChoicesAndUnionsTests
             var uDef = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = usePropName });
             var uMeta = new SgChoicesAndUnionsMetadataContext(new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = usePropName });
             byte[] uBytes = await VerifyFullFastPathWriteParityAsync(untypedNsHost, uDef, uMeta);
-            Assert.Contains("xmlns=\"urn:items\"", Encoding.UTF8.GetString(uBytes), StringComparison.Ordinal);
-            Assert.True(uDef.TryDeserialize(typeof(SgUntypedNsFallbackArrayHost), uBytes, out object? uObj));
-            Assert.Equal("k1", Assert.IsType<SgArrAlpha>(Assert.IsType<SgUntypedNsFallbackArrayHost>(uObj).Items![0]).Key);
-            Assert.Equal("k1", Assert.IsType<SgArrAlpha>(DeserializeWithCoreReader<SgUntypedNsFallbackArrayHost>(uDef, uBytes)!.Items![0]).Key);
+            Encoding.UTF8.GetString(uBytes).ShouldContain("xmlns=\"urn:items\"",Shouldly.Case.Sensitive);
+            uDef.TryDeserialize(typeof(SgUntypedNsFallbackArrayHost), uBytes, out object? uObj).ShouldBeTrue();
+            uObj.ShouldBeOfType<SgUntypedNsFallbackArrayHost>().Items![0].ShouldBeOfType<SgArrAlpha>().Key.ShouldBe("k1");
+            DeserializeWithCoreReader<SgUntypedNsFallbackArrayHost>(uDef, uBytes)!.Items![0].ShouldBeOfType<SgArrAlpha>().Key.ShouldBe("k1");
         }
 
         // Regression 12 (HIGH): Nested jagged complex array exceeding small-payload budget in PipeWriter declines cleanly!
@@ -2266,22 +2266,22 @@ public sealed class SourceGenChoicesAndUnionsTests
         }
         var bigJagged = new SgJaggedArrayEnvelope { Cube = bigCube };
         byte[] bigJaggedPipe = await SerializeWithPipeAsync(defCtx, bigJagged, expectFastPath: false);
-        Assert.Equal(S.Serialize(bigJagged), Encoding.UTF8.GetString(bigJaggedPipe));
+        Encoding.UTF8.GetString(bigJaggedPipe).ShouldBe(S.Serialize(bigJagged));
 
 #if NET11_0_OR_GREATER
         // Regression 1 (CRITICAL — Unions): Truncated Tagged union MUST fail closed!
         byte[] truncUnion = "<SgPetUnion><Int32>42</Int32>"u8.ToArray();
-        Assert.False(defCtx.TryDeserialize(typeof(SgPetUnion), truncUnion, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgPetUnion>(truncUnion.AsSpan(), defCtx));
+        defCtx.TryDeserialize(typeof(SgPetUnion), truncUnion, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgPetUnion>(truncUnion.AsSpan(), defCtx));
 
         // Regression 8 (HIGH — Unions): Namespaced Nullable<TUnionStruct> root null attribute order matches Reflection & Metadata!
         SgNsPetUnion? nullNsPet = null;
         byte[] nullNsPetBytes = await VerifyFullFastPathWriteParityAsync(nullNsPet, defCtx, metaCtx, expectPipeFastPath: false);
-        Assert.Equal($"<NsPet xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"urn:sg:nspet\" />", Encoding.UTF8.GetString(nullNsPetBytes));
-        Assert.True(((IXmlTypedFastPath<SgNsPetUnion?>)defCtx).TrySerialize(in nullNsPet, out byte[]? typedNullNsPet));
-        Assert.Equal(Encoding.UTF8.GetString(nullNsPetBytes), Encoding.UTF8.GetString(typedNullNsPet!));
-        Assert.True(defCtx.TryDeserialize(typeof(SgNsPetUnion?), nullNsPetBytes, out object? nullNsPetOut));
-        Assert.Null(nullNsPetOut);
+        Encoding.UTF8.GetString(nullNsPetBytes).ShouldBe($"<NsPet xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" xmlns=\"urn:sg:nspet\" />");
+        ((IXmlTypedFastPath<SgNsPetUnion?>)defCtx).TrySerialize(in nullNsPet, out byte[]? typedNullNsPet).ShouldBeTrue();
+        Encoding.UTF8.GetString(typedNullNsPet!).ShouldBe(Encoding.UTF8.GetString(nullNsPetBytes));
+        defCtx.TryDeserialize(typeof(SgNsPetUnion?), nullNsPetBytes, out object? nullNsPetOut).ShouldBeTrue();
+        nullNsPetOut.ShouldBeNull();
 
         // Regression 9 (HIGH): CoreXmlReader Tagged union (root + nested) with xsi:type under UseXsiTypeDiscriminator + Skip vs Disallow
         var xsiSkipCtx = new SgChoicesAndUnionsDefaultContext(new XmlSerializerOptions { UseXsiTypeDiscriminator = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip });
@@ -2289,14 +2289,14 @@ public sealed class SourceGenChoicesAndUnionsTests
         byte[] taggedWithXsiRoot = Encoding.UTF8.GetBytes($"<SgPetUnion xmlns:xsi='{Xsi}' xsi:type='Evil'><Int32>5</Int32></SgPetUnion>");
         SgPetUnion reflSkipRoot = S.Deserialize<SgPetUnion>(taggedWithXsiRoot.AsSpan(), xsiSkipCtx.Options);
         SgPetUnion coreSkipRoot = DeserializeWithCoreReader<SgPetUnion>(xsiSkipCtx, taggedWithXsiRoot);
-        Assert.Equal(reflSkipRoot.Value, coreSkipRoot.Value);
-        Assert.Throws<XmlProcessingException>(() => DeserializeWithCoreReader<SgPetUnion>(xsiDisallowCtx, taggedWithXsiRoot));
+        coreSkipRoot.Value.ShouldBe(reflSkipRoot.Value);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeWithCoreReader<SgPetUnion>(xsiDisallowCtx, taggedWithXsiRoot));
 
         byte[] taggedWithXsiNested = Encoding.UTF8.GetBytes($"<SgUnionEnvelopeHost><Primary xmlns:xsi='{Xsi}' xsi:type='Evil'><Int32>9</Int32></Primary></SgUnionEnvelopeHost>");
         SgUnionEnvelopeHost reflSkipNested = S.Deserialize<SgUnionEnvelopeHost>(taggedWithXsiNested.AsSpan(), xsiSkipCtx.Options)!;
         SgUnionEnvelopeHost coreSkipNested = DeserializeWithCoreReader<SgUnionEnvelopeHost>(xsiSkipCtx, taggedWithXsiNested)!;
-        Assert.Equal(reflSkipNested.Primary.Value, coreSkipNested.Primary.Value);
-        Assert.Throws<XmlProcessingException>(() => DeserializeWithCoreReader<SgUnionEnvelopeHost>(xsiDisallowCtx, taggedWithXsiNested));
+        coreSkipNested.Primary.Value.ShouldBe(reflSkipNested.Primary.Value);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeWithCoreReader<SgUnionEnvelopeHost>(xsiDisallowCtx, taggedWithXsiNested));
 
         // Regression 11 (HIGH): Cross-namespace DiscriminatorAttribute union with nested jagged array & ordinary collection when dynPfx != null!
         var crossNsUnion = new SgCrossNsDiscColUnion(new SgNsUnionCaseWithCollections
@@ -2306,13 +2306,13 @@ public sealed class SourceGenChoicesAndUnionsTests
         });
         byte[] crossNsBytes = await VerifyFullFastPathWriteParityAsync(crossNsUnion, defCtx, metaCtx);
         string crossNsXml = Encoding.UTF8.GetString(crossNsBytes);
-        Assert.True(defCtx.TryDeserialize(typeof(SgCrossNsDiscColUnion), crossNsBytes, out object? crossNsObj));
-        Assert.Equal(crossNsXml, S.Serialize(Assert.IsType<SgCrossNsDiscColUnion>(crossNsObj), defCtx));
-        Assert.Equal(crossNsXml, S.Serialize(DeserializeWithCoreReader<SgCrossNsDiscColUnion>(defCtx, crossNsBytes), defCtx));
+        defCtx.TryDeserialize(typeof(SgCrossNsDiscColUnion), crossNsBytes, out object? crossNsObj).ShouldBeTrue();
+        S.Serialize(crossNsObj.ShouldBeOfType<SgCrossNsDiscColUnion>(), defCtx).ShouldBe(crossNsXml);
+        S.Serialize(DeserializeWithCoreReader<SgCrossNsDiscColUnion>(defCtx, crossNsBytes), defCtx).ShouldBe(crossNsXml);
 #endif
     }
 
-    [Fact]
+    [Test]
     public void DownlevelCoreXml_WithPolyHelpersAndWrongSignatureUnionDecoy_DegradesCleanly()
     {
         // Stub CoreXml assembly that DOES satisfy CanEmitPolymorphicFastRead, CanEmitTrySkipElement,
@@ -2476,7 +2476,7 @@ public sealed class SourceGenChoicesAndUnionsTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var corePe = new MemoryStream();
         var coreEmit = coreComp.Emit(corePe);
-        Assert.True(coreEmit.Success, string.Join("\n", coreEmit.Diagnostics));
+        coreEmit.Success.ShouldBeTrue(string.Join("\n", coreEmit.Diagnostics));
         MetadataReference polyStubCoreRef = MetadataReference.CreateFromImage(corePe.ToArray());
 
         const string consumerSource = """
@@ -2517,15 +2517,15 @@ public sealed class SourceGenChoicesAndUnionsTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
 
         string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(static t => t.ToString()));
-        Assert.Contains("TryReadXsiTypeDiscriminator", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("TryReadUnionDiscriminatorAttribute", generated, StringComparison.Ordinal);
+        generated.ShouldContain("TryReadXsiTypeDiscriminator",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("TryReadUnionDiscriminatorAttribute",Shouldly.Case.Sensitive);
     }
 }

@@ -5,7 +5,8 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -43,27 +44,27 @@ public sealed class StrongNameSigningTests
         return refs.ToArray();
     }
 
-    [Fact]
+    [Test]
     public void CoreXml_Assembly_HasExpectedRsa2048StrongName()
     {
         AssemblyName name = typeof(XmlSerializer).Assembly.GetName();
         byte[]? token = name.GetPublicKeyToken();
         byte[]? publicKey = name.GetPublicKey();
 
-        Assert.NotNull(token);
-        Assert.Equal(8, token.Length);
-        Assert.Equal(ExpectedPublicKeyTokenHex, Convert.ToHexStringLower(token));
+        token.ShouldNotBeNull();
+        token.Length.ShouldBe(8);
+        Convert.ToHexStringLower(token).ShouldBe(ExpectedPublicKeyTokenHex);
 
-        Assert.NotNull(publicKey);
-        Assert.Equal(288, publicKey.Length);
-        Assert.True((name.Flags & AssemblyNameFlags.PublicKey) != AssemblyNameFlags.None);
+        publicKey.ShouldNotBeNull();
+        publicKey.Length.ShouldBe(288);
+        ((name.Flags & AssemblyNameFlags.PublicKey) != AssemblyNameFlags.None).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ReferencedCoreXmlAssemblies_ShareIdenticalPublicKeyToken()
     {
         byte[] expectedToken = typeof(XmlSerializer).Assembly.GetName().GetPublicKeyToken()!;
-        Assert.Equal(8, expectedToken.Length);
+        expectedToken.Length.ShouldBe(8);
 
         Assembly[] assemblies =
         [
@@ -74,8 +75,8 @@ public sealed class StrongNameSigningTests
         foreach (Assembly assembly in assemblies)
         {
             byte[]? token = assembly.GetName().GetPublicKeyToken();
-            Assert.NotNull(token);
-            Assert.Equal(expectedToken, token);
+            token.ShouldNotBeNull();
+            token.ShouldBe(expectedToken);
         }
 
         foreach (Assembly loaded in AppDomain.CurrentDomain.GetAssemblies())
@@ -90,12 +91,12 @@ public sealed class StrongNameSigningTests
             }
 
             byte[]? token = loadedName.GetPublicKeyToken();
-            Assert.NotNull(token);
-            Assert.Equal(expectedToken, token);
+            token.ShouldNotBeNull();
+            token.ShouldBe(expectedToken);
         }
     }
 
-    [Fact]
+    [Test]
     public void StrongNamedExternalConsumer_CompilesWithZeroWarningsAndSourceGen()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), "corexml-sn-consumer-" + Guid.NewGuid().ToString("N"));
@@ -154,16 +155,14 @@ public sealed class StrongNameSigningTests
             driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
 
             GeneratorDriverRunResult run = driver.GetRunResult();
-            Assert.Null(Assert.Single(run.Results).Exception);
-            Assert.Empty(run.Diagnostics);
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            run.Diagnostics.ShouldBeEmpty();
 
             using var pe = new MemoryStream();
             Microsoft.CodeAnalysis.Emit.EmitResult emitResult = output.Emit(pe);
-            Assert.True(
-                emitResult.Success,
-                string.Join(Environment.NewLine, emitResult.Diagnostics.Select(static d => d.ToString())));
-            Assert.DoesNotContain(emitResult.Diagnostics, static d => d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error);
-            Assert.True(pe.Length > 0);
+            emitResult.Success.ShouldBeTrue(                string.Join(Environment.NewLine, emitResult.Diagnostics.Select(static d => d.ToString())));
+            emitResult.Diagnostics.Any(static d => d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error).ShouldBeFalse();
+            (pe.Length > 0).ShouldBeTrue();
         }
         finally
         {
@@ -172,7 +171,7 @@ public sealed class StrongNameSigningTests
         }
     }
 
-    [Fact]
+    [Test]
     public void UnsignedExternalConsumer_CompilesWithZeroWarningsAndSourceGen()
     {
         const string source = """
@@ -222,16 +221,14 @@ public sealed class StrongNameSigningTests
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out _);
 
         GeneratorDriverRunResult run = driver.GetRunResult();
-        Assert.Null(Assert.Single(run.Results).Exception);
-        Assert.Empty(run.Diagnostics);
+        run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        run.Diagnostics.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         Microsoft.CodeAnalysis.Emit.EmitResult emitResult = output.Emit(pe);
-        Assert.True(
-            emitResult.Success,
-            string.Join(Environment.NewLine, emitResult.Diagnostics.Select(static d => d.ToString())));
-        Assert.DoesNotContain(emitResult.Diagnostics, static d => d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error);
-        Assert.True(pe.Length > 0);
+        emitResult.Success.ShouldBeTrue(            string.Join(Environment.NewLine, emitResult.Diagnostics.Select(static d => d.ToString())));
+        emitResult.Diagnostics.Any(static d => d.Severity is DiagnosticSeverity.Warning or DiagnosticSeverity.Error).ShouldBeFalse();
+        (pe.Length > 0).ShouldBeTrue();
     }
 
     private static byte[] CreateTestRsa2048Snk()

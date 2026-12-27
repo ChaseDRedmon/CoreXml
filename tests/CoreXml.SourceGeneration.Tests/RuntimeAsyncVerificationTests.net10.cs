@@ -1,4 +1,5 @@
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -12,8 +13,8 @@ public sealed partial class RuntimeAsyncVerificationTests
     {
         // .NET 10 target uses conventional compiler-generated state machines and emits zero runtime-async flags.
         _ = runtimeAsyncMethodNames;
-        Assert.Equal(0, runtimeAsyncMethodCount);
-        Assert.True(compilerAsyncStateMachineCount > 20, $"Expected >20 compiler AsyncStateMachine methods on net10.0, observed {compilerAsyncStateMachineCount}.");
-        Assert.Equal(0, asyncIteratorStateMachineCount);
+        runtimeAsyncMethodCount.ShouldBe(0);
+        (compilerAsyncStateMachineCount > 20).ShouldBeTrue($"Expected >20 compiler AsyncStateMachine methods on net10.0, observed {compilerAsyncStateMachineCount}.");
+        asyncIteratorStateMachineCount.ShouldBe(0);
     }
 }
