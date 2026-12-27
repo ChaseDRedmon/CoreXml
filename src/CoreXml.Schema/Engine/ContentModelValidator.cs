@@ -1,4 +1,3 @@
-using System.Globalization;
 using CoreXml.Schema.Model;
 
 namespace CoreXml.Schema.Engine;
@@ -95,7 +94,7 @@ internal sealed class ContentModelValidator
                                 _stack.RemoveAt(topIdx);
                                 continue;
                             }
-                            failureDetail = string.Create(CultureInfo.InvariantCulture, $"Wildcard element '{elementName}' exceeded maxOccurs={top.Particle.MaxOccurs}.");
+                            failureDetail = $"Wildcard element '{elementName}' exceeded maxOccurs={top.Particle.MaxOccurs}.";
                             return ParticleMatchStatus.TooManyOccurrences;
                         }
                         top.Occurrences++;
@@ -233,7 +232,7 @@ internal sealed class ContentModelValidator
                         if (top.AllCounts[foundIdx] >= member.MaxOccurs)
                         {
                             _stack[topIdx] = top;
-                            failureDetail = string.Create(CultureInfo.InvariantCulture, $"Element '{elementName}' appeared more than maxOccurs={member.MaxOccurs} in xs:all.");
+                            failureDetail = $"Element '{elementName}' appeared more than maxOccurs={member.MaxOccurs} in xs:all.";
                             return ParticleMatchStatus.TooManyOccurrences;
                         }
                         top.AllCounts[foundIdx]++;

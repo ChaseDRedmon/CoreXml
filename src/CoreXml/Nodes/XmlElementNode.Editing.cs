@@ -623,9 +623,11 @@ public sealed partial class XmlElementNode
                 _children = child;
                 return;
             case XmlNode single:
+#pragma warning disable IDE0028 // Target type is object; collection expression cannot be target-typed here
                 _children = index == 0
                     ? new List<XmlNode>(4) { child, single }
                     : new List<XmlNode>(4) { single, child };
+#pragma warning restore IDE0028
                 return;
             case List<XmlNode> list:
                 list.Insert(index, child);

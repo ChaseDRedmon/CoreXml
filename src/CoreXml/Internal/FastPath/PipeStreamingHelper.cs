@@ -63,7 +63,7 @@ public static class PipeStreamingHelper
     }
 
     /// <summary>
-    /// Flushes a buffered chunk to <paramref name="writer"/>. Returns <c>true</c> if the pipe reader
+    /// Flushes a buffered chunk to <paramref name="writer"/>. Returns <see langword="true"/> if the pipe reader
     /// has already completed (signaling early stop); throws on cancellation.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -140,7 +140,7 @@ public static class PipeStreamingHelper
     /// <summary>
     /// Streams a large <see cref="byte"/> array as UTF-8 Base64 directly into <paramref name="writer"/>
     /// in 3,072-byte raw slices (4,096 UTF-8 Base64 bytes) with threshold flushing and zero heap allocations.
-    /// Returns <c>true</c> if the pipe completed early.
+    /// Returns <see langword="true"/> if the pipe completed early.
     /// </summary>
     public static async ValueTask<bool> WriteLargeBase64StreamingAsync(
         PipeWriter writer, byte[] bytes, int flushThreshold, CancellationToken cancellationToken)

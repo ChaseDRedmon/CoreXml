@@ -172,7 +172,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         // XML §4.4.9: retain raw known-unparsed checking, including losing declarations and forward targets.
         // Bypass is unexpanded syntax; the whole-document reader can separately require declared bindings.
-        foreach (var (Name, Location, InParameterEntity) in EntityValueReferences)
+        foreach (var (Name, Location, _) in EntityValueReferences)
         {
             bool declared = EntityDeclarations.TryGetValue((Name, false), out var target);
             if (declared && target!.IsUnparsed)

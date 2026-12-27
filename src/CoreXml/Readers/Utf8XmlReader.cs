@@ -301,7 +301,9 @@ public readonly struct Utf8XmlReaderState
             if (_overflow is null && _inlineCount < 32)
             {
                 long packed = ((long)length << 32) | (uint)start;
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as Span<byte>
                 MemoryMarshal.Cast<byte, long>((Span<byte>)_bytes)[_inlineCount++] = packed;
+#pragma warning restore IDE0004
                 return;
             }
             (_overflow ??= []).Add(buffer.Slice(start, length).ToArray());
@@ -314,7 +316,9 @@ public readonly struct Utf8XmlReaderState
             if (_inlineCount == 0) return false;
             if (_inlineBytesUsed < 0)
             {
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as ReadOnlySpan<byte>
                 long packed = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes)[_inlineCount - 1];
+#pragma warning restore IDE0004
                 int start = (int)(uint)packed;
                 int len = (int)(packed >> 32);
                 return len == name.Length && buffer.Slice(start, len).SequenceEqual(name);
@@ -333,7 +337,9 @@ public readonly struct Utf8XmlReaderState
             if (_inlineCount == 0) return default;
             if (_inlineBytesUsed < 0)
             {
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as ReadOnlySpan<byte>
                 long packed = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes)[_inlineCount - 1];
+#pragma warning restore IDE0004
                 return buffer.Slice((int)(uint)packed, (int)(packed >> 32));
             }
             int len = _lengths[_inlineCount - 1];
@@ -398,7 +404,9 @@ public readonly struct Utf8XmlReaderState
         {
             if (_inlineBytesUsed >= 0) return CloneIfOverflow();
             InlineNameStack result = default;
+#pragma warning disable IDE0004 // Explicit cast required to materialize InlineArray<byte> as ReadOnlySpan<byte>
             ReadOnlySpan<long> entries = MemoryMarshal.Cast<byte, long>((ReadOnlySpan<byte>)_bytes);
+#pragma warning restore IDE0004
             for (int i = 0; i < _inlineCount; i++)
             {
                 long packed = entries[i];

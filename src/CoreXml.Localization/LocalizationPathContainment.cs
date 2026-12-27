@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace CoreXml.Localization;
 
 /// <summary>Categorizes fail-closed security rejections raised by <see cref="ResxSafeReader"/> and <see cref="ResxSafeWriter"/>.</summary>

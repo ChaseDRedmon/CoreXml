@@ -20,7 +20,7 @@ public static class XmlScalar
     private const NumberStyles DecimalExponentNumberStyles = DecimalNumberStyles | NumberStyles.AllowExponent;
     private const NumberStyles FloatNumberStyles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
 
-    /// <summary>Parses a strict XSD <c>xs:boolean</c> lexical value (<c>true</c>, <see langword="false"/>, <c>1</c>, or <c>0</c>) from UTF-8 bytes.</summary>
+    /// <summary>Parses a strict XSD <c>xs:boolean</c> lexical value (<see langword="true"/>, <see langword="false"/>, <c>1</c>, or <c>0</c>) from UTF-8 bytes.</summary>
     public static bool TryParseBoolean(ReadOnlySpan<byte> utf8Lexical, out bool value)
     {
         if (utf8Lexical.SequenceEqual("true"u8) || utf8Lexical.SequenceEqual("1"u8))
@@ -37,7 +37,7 @@ public static class XmlScalar
         return false;
     }
 
-    /// <summary>Parses a strict XSD <c>xs:boolean</c> lexical value (<c>true</c>, <see langword="false"/>, <c>1</c>, or <c>0</c>) from characters.</summary>
+    /// <summary>Parses a strict XSD <c>xs:boolean</c> lexical value (<see langword="true"/>, <see langword="false"/>, <c>1</c>, or <c>0</c>) from characters.</summary>
     public static bool TryParseBoolean(ReadOnlySpan<char> lexical, out bool value)
     {
         if (lexical is "true" or "1")

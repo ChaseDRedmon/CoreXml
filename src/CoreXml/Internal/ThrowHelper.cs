@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using CoreXml.Internal.Reader;
 
@@ -8,7 +7,7 @@ namespace CoreXml;
 /// <summary>
 /// Out-of-line exception helpers for hot XML reader, writer, and scalar code paths.
 /// Marking these methods <see cref="MethodImplOptions.NoInlining"/> and <see cref="DoesNotReturnAttribute"/>
-/// removes <c>throw</c> opcodes and exception-construction IL from hot leaf methods so RyuJIT can inline
+/// removes <see langword="throw"/> opcodes and exception-construction IL from hot leaf methods so RyuJIT can inline
 /// them and keep cold error paths out of the hot instruction cache.
 /// </summary>
 internal static class ThrowHelper

@@ -64,9 +64,47 @@ dotnet_diagnostic.MA0038.severity = none
 dotnet_diagnostic.MA0041.severity = none
 dotnet_diagnostic.MA0042.severity = none
 
+# Promote cleaned Roslyn IDE* and Meziantou MA* style rules to warnings (TreatWarningsAsErrors=true)
+dotnet_diagnostic.IDE0004.severity = warning
+dotnet_diagnostic.IDE0005.severity = warning
+dotnet_diagnostic.IDE0017.severity = warning
+dotnet_diagnostic.IDE0018.severity = warning
+dotnet_diagnostic.IDE0028.severity = warning
+dotnet_diagnostic.IDE0031.severity = warning
+dotnet_diagnostic.IDE0034.severity = warning
+dotnet_diagnostic.IDE0039.severity = warning
+dotnet_diagnostic.IDE0042.severity = warning
+dotnet_diagnostic.IDE0044.severity = warning
+dotnet_diagnostic.IDE0056.severity = warning
+dotnet_diagnostic.IDE0057.severity = warning
+dotnet_diagnostic.IDE0059.severity = warning
+dotnet_diagnostic.IDE0066.severity = warning
+dotnet_diagnostic.IDE0071.severity = warning
+dotnet_diagnostic.IDE0074.severity = warning
+dotnet_diagnostic.IDE0075.severity = warning
+dotnet_diagnostic.IDE0083.severity = warning
+dotnet_diagnostic.IDE0090.severity = warning
+dotnet_diagnostic.IDE0270.severity = warning
+dotnet_diagnostic.IDE0300.severity = warning
+# IDE0301 flags Frozen*/Immutable*/ReadOnlyCollection .Empty singletons where [] either fails to compile or loses singleton reuse
+dotnet_diagnostic.IDE0301.severity = suggestion
+dotnet_diagnostic.IDE0305.severity = warning
+dotnet_diagnostic.IDE0306.severity = warning
+dotnet_diagnostic.IDE0340.severity = warning
+dotnet_diagnostic.IDE0350.severity = warning
+dotnet_diagnostic.IDE0370.severity = warning
+dotnet_diagnostic.MA0154.severity = warning
+dotnet_diagnostic.MA0185.severity = warning
+dotnet_diagnostic.MA0194.severity = warning
+dotnet_diagnostic.MA0206.severity = warning
+
 [{src/CoreXml.Analyzers,src/CoreXml.CodeFixes}/**/*.cs]
 # netstandard2.0 lacks DefaultInterpolatedStringHandler; explicit .ToString() in interpolated strings is required for MA0076
 dotnet_diagnostic.IDE0071.severity = none
+
+[{src/CoreXml.Analyzers,src/CoreXml.CodeFixes,src/CoreXml.SourceGeneration}/**/*.cs]
+# These analyzer/generator assemblies intentionally omit GenerateDocumentationFile; IDE0005=warning triggers EnableGenerateDocumentationFile
+dotnet_diagnostic.IDE0005.severity = suggestion
 
 [{tests,benchmarks,tools,samples}/**/*.cs]
 # Test/harness-only relaxations (SynchronizationContext, intentional test exception/fixture types, static test data)

@@ -81,7 +81,7 @@ internal sealed class ParserInput : IDisposable
         get
         {
             if (_activeEntities is null) return false;
-            foreach (var (Name, IsParameter) in _activeEntities)
+            foreach (var (_, IsParameter) in _activeEntities)
             {
                 if (IsParameter) return true;
             }

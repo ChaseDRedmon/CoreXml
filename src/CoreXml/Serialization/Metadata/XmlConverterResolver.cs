@@ -84,7 +84,8 @@ internal static class XmlConverterResolver
             if (!typeof(XmlConverter).IsAssignableFrom(converterType) || converterType.IsAbstract)
                 throw CreateInvalidConverterException(owner, member, $"Converter type '{converterType}' must be a concrete XmlConverter.");
 
-            ConstructorInfo? ctor = converterType.GetConstructor(BindingFlags.Public | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null) ?? throw CreateInvalidConverterException(owner, member, $"Converter type '{converterType}' requires a public parameterless constructor.");
+            if (converterType.GetConstructor(BindingFlags.Public | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null) is null)
+                throw CreateInvalidConverterException(owner, member, $"Converter type '{converterType}' requires a public parameterless constructor.");
             converter = (XmlConverter)Activator.CreateInstance(converterType)!;
             if (converter is XmlConverterFactory factory)
                 return ResolveFactory(factory, effectiveTarget, targetType, owner, member, options);

@@ -386,7 +386,7 @@ public sealed class XmlSerializerOptions
 
     /// <summary>Enables opt-in discovery of polymorphic derived types from C# 15 <c>closed</c> type hierarchies; defaults to false.</summary>
     public bool InferClosedTypePolymorphism { get => _inferClosedTypePolymorphism; set { VerifyMutable(); _inferClosedTypePolymorphism = value; } }
-    /// <summary>Preserves constructor and property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve existing XML wire behavior.</summary>
+    /// <summary>Preserves constructor and property-initializer defaults for omitted <see langword="init"/>-only properties by invoking their setters only when present in XML; defaults to false to preserve existing XML wire behavior.</summary>
     public bool PreserveInitOnlyPropertyDefaults { get => _preserveInitOnlyPropertyDefaults; set { VerifyMutable(); _preserveInitOnlyPropertyDefaults = value; } }
     /// <summary>Applies declared <see cref="System.ComponentModel.DefaultValueAttribute"/> values to omitted members during deserialization; defaults to false.</summary>
     public bool ApplyDefaultValuesOnRead { get => _applyDefaultValuesOnRead; set { VerifyMutable(); _applyDefaultValuesOnRead = value; } }
