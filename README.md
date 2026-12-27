@@ -67,4 +67,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for W3C 20130923 corpus setup and full te
 
 ## Documentation & License
 
-[Documentation Hub](docs/README.md) · [Engineering Workflow](docs/ENGINEERING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE) · [Third-Party Notices](THIRD-PARTY-NOTICES.md)
+[Documentation Hub](docs/README.md) · [Engineering Workflow](docs/ENGINEERING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE) · [Third-Party Notices](THIRD-PARTY-NOTICES.md) · [Tributes](TRIBUTES.md)
