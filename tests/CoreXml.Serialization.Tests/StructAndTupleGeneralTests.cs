@@ -10,8 +10,10 @@ using System.Text;
 using System.Xml.Linq;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -21,7 +23,7 @@ public sealed class StructAndTupleGeneralTests
 
     #region Mutable Struct DTOs
 
-    [Fact]
+    [Test]
     public async Task MutableStruct_RoundTrips_AllTransports_Attributes_Text_Nested_Collections_And_Nullable()
     {
         var point = new GeoPoint { X = 12, Y = -34 };
@@ -32,17 +34,17 @@ public sealed class StructAndTupleGeneralTests
         await AssertAllTransportsRoundTripAsync(somePoint, "<GeoPoint><X>12</X><Y>-34</Y></GeoPoint>");
         GeoPoint? nullPoint = null;
         string nilXml = S.Serialize(nullPoint);
-        Assert.Contains("xsi:nil=\"true\"", nilXml, StringComparison.Ordinal);
-        Assert.Null(S.Deserialize<GeoPoint?>(nilXml));
-        Assert.Null(S.Deserialize<GeoPoint?>(Encoding.UTF8.GetBytes(nilXml).AsSpan()));
+        nilXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
+        S.Deserialize<GeoPoint?>(nilXml).ShouldBeNull();
+        S.Deserialize<GeoPoint?>(Encoding.UTF8.GetBytes(nilXml).AsSpan()).ShouldBeNull();
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(nilXml)))
-            Assert.Null(await S.DeserializeAsync<GeoPoint?>(ms));
-        Assert.Null(await DeserializeViaChunkedPipeAsync<GeoPoint?>(Encoding.UTF8.GetBytes(nilXml)));
+            (await S.DeserializeAsync<GeoPoint?>(ms)).ShouldBeNull();
+        (await DeserializeViaChunkedPipeAsync<GeoPoint?>(Encoding.UTF8.GetBytes(nilXml))).ShouldBeNull();
 
         // Explicit parameterless constructor preserves defaults for omitted elements
         var explicitDefault = S.Deserialize<ExplicitDefaultStruct>("<ExplicitDefaultStruct><X>5</X></ExplicitDefaultStruct>");
-        Assert.Equal(5, explicitDefault.X);
-        Assert.Equal("seeded", explicitDefault.Tag);
+        explicitDefault.X.ShouldBe(5);
+        explicitDefault.Tag.ShouldBe("seeded");
 
         // [XmlAttribute], [XmlText], [XmlRoot], [XmlPropertyOrder], [XmlIgnore], [XmlIncludeMember] field
         var tagged = new TaggedTextStruct { Code = "A1", Body = "hello <world>" };
@@ -86,44 +88,44 @@ public sealed class StructAndTupleGeneralTests
         };
 
         StructCompositeEnvelope copy = await RoundTripAllTransportsAsync(envelope);
-        Assert.Equal(envelope.Segment.Start, copy.Segment.Start);
-        Assert.Equal(envelope.Segment.End, copy.Segment.End);
-        Assert.Equal(10, copy.Segment.Metadata!.Id);
-        Assert.Equal("seg", copy.Segment.Metadata.Name);
-        Assert.Equal(["a", "b"], copy.Segment.Labels!);
-        Assert.Equal(new GeoPoint { X = 5, Y = 6 }, copy.EmptyEndSegment.Start);
-        Assert.Null(copy.EmptyEndSegment.End);
-        Assert.Null(copy.EmptyEndSegment.Metadata);
-        Assert.Empty(copy.EmptyEndSegment.Labels!);
-        Assert.Equal(envelope.Points, copy.Points);
-        Assert.Equal(envelope.NullablePoints, copy.NullablePoints);
-        Assert.Equal(envelope.PointMap["origin"], copy.PointMap!["origin"]);
-        Assert.Equal(envelope.PointMap["target"], copy.PointMap["target"]);
+        copy.Segment.Start.ShouldBe(envelope.Segment.Start);
+        copy.Segment.End.ShouldBe(envelope.Segment.End);
+        copy.Segment.Metadata!.Id.ShouldBe(10);
+        copy.Segment.Metadata.Name.ShouldBe("seg");
+        (copy.Segment.Labels!).ShouldBe(["a", "b"]);
+        copy.EmptyEndSegment.Start.ShouldBe(new GeoPoint { X = 5, Y = 6 });
+        copy.EmptyEndSegment.End.ShouldBeNull();
+        copy.EmptyEndSegment.Metadata.ShouldBeNull();
+        (copy.EmptyEndSegment.Labels!).ShouldBeEmpty();
+        copy.Points.ShouldBe(envelope.Points);
+        copy.NullablePoints.ShouldBe(envelope.NullablePoints);
+        copy.PointMap!["origin"].ShouldBe(envelope.PointMap["origin"]);
+        copy.PointMap["target"].ShouldBe(envelope.PointMap["target"]);
     }
 
-    [Fact]
+    [Test]
     public async Task Struct_Init_Required_DefaultValue_XmlConstructor_And_NullOmission_WorkAcrossSyncAndAsync()
     {
         // Struct with init-only properties (implicit default ctor, default PreserveInitOnlyPropertyDefaults = false)
         var initVal = new InitOnlyUserStruct { A = 42, B = "beta" };
         await AssertAllTransportsRoundTripAsync(initVal, "<InitOnlyUserStruct><A>42</A><B>beta</B></InitOnlyUserStruct>");
-        Assert.Equal(new InitOnlyUserStruct { A = 0, B = null }, S.Deserialize<InitOnlyUserStruct>("<InitOnlyUserStruct />"));
+        S.Deserialize<InitOnlyUserStruct>("<InitOnlyUserStruct />").ShouldBe(new InitOnlyUserStruct { A = 0, B = null });
 
         // Readonly struct with init-only properties + explicit parameterless ctor under both PreserveInitOnlyPropertyDefaults modes
         var preserveOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
         ReadOnlyInitStruct preserved = S.Deserialize<ReadOnlyInitStruct>("<ReadOnlyInitStruct><X>7</X></ReadOnlyInitStruct>", preserveOpts);
-        Assert.Equal(7, preserved.X);
-        Assert.Equal(99, preserved.Y);
+        preserved.X.ShouldBe(7);
+        preserved.Y.ShouldBe(99);
         ReadOnlyInitStruct legacy = S.Deserialize<ReadOnlyInitStruct>("<ReadOnlyInitStruct><X>7</X></ReadOnlyInitStruct>");
-        Assert.Equal(7, legacy.X);
-        Assert.Equal(0, legacy.Y);
+        legacy.X.ShouldBe(7);
+        legacy.Y.ShouldBe(0);
 
         // C# required members on struct with PreserveInitOnlyPropertyDefaults = true
         var reqVal = new CSharpRequiredStruct { Id = 5, Name = "req" };
         string reqXml = S.Serialize(reqVal, preserveOpts);
-        Assert.Equal(reqVal, S.Deserialize<CSharpRequiredStruct>(reqXml, preserveOpts));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<CSharpRequiredStruct>("<CSharpRequiredStruct><Id>5</Id></CSharpRequiredStruct>", preserveOpts));
-        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(CSharpRequiredStruct)));
+        S.Deserialize<CSharpRequiredStruct>(reqXml, preserveOpts).ShouldBe(reqVal);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<CSharpRequiredStruct>("<CSharpRequiredStruct><Id>5</Id></CSharpRequiredStruct>", preserveOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(CSharpRequiredStruct)));
 
         // C# required members with [SetsRequiredMembers] parameterized ctor works under default options
         var setsReq = new SetsRequiredStruct(11, "set");
@@ -132,8 +134,8 @@ public sealed class StructAndTupleGeneralTests
         // [XmlRequired] on mutable struct
         var xmlReq = new XmlRequiredStruct { Code = "K1", Count = 3 };
         await AssertAllTransportsRoundTripAsync(xmlReq, "<XmlRequiredStruct><Code>K1</Code><Count>3</Count></XmlRequiredStruct>");
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<XmlRequiredStruct>("<XmlRequiredStruct><Count>3</Count></XmlRequiredStruct>"));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<XmlRequiredStruct>("<XmlRequiredStruct><Count>3</Count></XmlRequiredStruct>"));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await DeserializeViaChunkedPipeAsync<XmlRequiredStruct>("<XmlRequiredStruct><Count>3</Count></XmlRequiredStruct>"u8.ToArray()));
 
         // Partial parameterized ctor + mutable unbound property
@@ -147,19 +149,19 @@ public sealed class StructAndTupleGeneralTests
         // [DefaultValue] + ApplyDefaultValuesOnRead on struct
         var applyDefaultsOpts = new XmlSerializerOptions { ApplyDefaultValuesOnRead = true };
         DefaultAttrStruct defRead = S.Deserialize<DefaultAttrStruct>("<DefaultAttrStruct />", applyDefaultsOpts);
-        Assert.Equal(42, defRead.Port);
+        defRead.Port.ShouldBe(42);
 
         // Nullable<TStruct> omission under WhenWritingNull and WhenWritingDefault (while non-nullable struct keeps existing WhenWritingDefault contract)
         var nullableHost = new NullableStructHost { Optional = null, Present = new GeoPoint { X = 1, Y = 2 } };
         var omitNullOpts = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
         string omitNullXml = S.Serialize(nullableHost, omitNullOpts);
-        Assert.Equal("<NullableStructHost><Present><X>1</X><Y>2</Y></Present></NullableStructHost>", omitNullXml);
+        omitNullXml.ShouldBe("<NullableStructHost><Present><X>1</X><Y>2</Y></Present></NullableStructHost>");
 
         var omitDefaultOpts = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
         string omitDefaultXml = S.Serialize(nullableHost, omitDefaultOpts);
-        Assert.Equal("<NullableStructHost><Present><X>1</X><Y>2</Y></Present></NullableStructHost>", omitDefaultXml);
+        omitDefaultXml.ShouldBe("<NullableStructHost><Present><X>1</X><Y>2</Y></Present></NullableStructHost>");
 
-        Assert.Throws<NotSupportedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
             S.Serialize(new NonNullableStructHost { Required = new GeoPoint { X = 1, Y = 2 } }, omitDefaultOpts));
     }
 
@@ -167,7 +169,7 @@ public sealed class StructAndTupleGeneralTests
 
     #region Readonly Record Structs & Closed Generic Structs
 
-    [Fact]
+    [Test]
     public async Task ReadOnlyRecordStruct_And_ClosedGenericStructs_RoundTrip_SyncAndAsync()
     {
         var money = new MoneyAmount(19.95m, "USD");
@@ -178,8 +180,8 @@ public sealed class StructAndTupleGeneralTests
         await AssertAllTransportsRoundTripAsync(someMoney, "<MoneyAmount><Amount>19.95</Amount><Currency>USD</Currency></MoneyAmount>");
         MoneyAmount? nilMoney = null;
         string nilMoneyXml = S.Serialize(nilMoney);
-        Assert.Null(S.Deserialize<MoneyAmount?>(nilMoneyXml));
-        Assert.Null(await DeserializeViaChunkedPipeAsync<MoneyAmount?>(Encoding.UTF8.GetBytes(nilMoneyXml)));
+        S.Deserialize<MoneyAmount?>(nilMoneyXml).ShouldBeNull();
+        (await DeserializeViaChunkedPipeAsync<MoneyAmount?>(Encoding.UTF8.GetBytes(nilMoneyXml))).ShouldBeNull();
 
         // Nested readonly record struct + collections + nullable property
         var invoice = new InvoiceLine(
@@ -188,10 +190,10 @@ public sealed class StructAndTupleGeneralTests
             null,
             [new MoneyAmount(1.25m, "EUR"), new MoneyAmount(2.75m, "EUR")]);
         InvoiceLine invoiceCopy = await RoundTripAllTransportsAsync(invoice);
-        Assert.Equal("SKU-01", invoiceCopy.Sku);
-        Assert.Equal(invoice.UnitPrice, invoiceCopy.UnitPrice);
-        Assert.Null(invoiceCopy.Discount);
-        Assert.Equal(invoice.Fees, invoiceCopy.Fees);
+        invoiceCopy.Sku.ShouldBe("SKU-01");
+        invoiceCopy.UnitPrice.ShouldBe(invoice.UnitPrice);
+        invoiceCopy.Discount.ShouldBeNull();
+        invoiceCopy.Fees.ShouldBe(invoice.Fees);
 
         // Positional readonly record struct with [property: XmlAttribute] and [property: XmlText]
         var attrMoney = new CompactMoney("GBP", 42.5m);
@@ -200,8 +202,8 @@ public sealed class StructAndTupleGeneralTests
         // Default parameter values + RespectRequiredConstructorParameters
         var strictCtorOpts = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
         BoundedWindow defaultWin = S.Deserialize<BoundedWindow>("<BoundedWindow />", strictCtorOpts);
-        Assert.Equal(new BoundedWindow(0, 100), defaultWin);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<MoneyAmount>("<MoneyAmount><Amount>1</Amount></MoneyAmount>", strictCtorOpts));
+        defaultWin.ShouldBe(new BoundedWindow(0, 100));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<MoneyAmount>("<MoneyAmount><Amount>1</Amount></MoneyAmount>", strictCtorOpts));
 
         // Mutable record struct
         var coords = new MutableCoords(3, 4);
@@ -222,7 +224,7 @@ public sealed class StructAndTupleGeneralTests
 
     #region KeyValuePair, ValueTuple, and Tuple
 
-    [Fact]
+    [Test]
     public async Task KeyValuePair_RoundTrips_Root_Nested_Nullable_Collections_And_NamingPolicy()
     {
         var kvp = new KeyValuePair<string, int>("answer", 42);
@@ -230,18 +232,18 @@ public sealed class StructAndTupleGeneralTests
 
         var nestedKvp = new KeyValuePair<string, NestedLeafModel>("leaf", new NestedLeafModel { Id = 7, Name = "oak" });
         KeyValuePair<string, NestedLeafModel> nestedCopy = await RoundTripAllTransportsAsync(nestedKvp);
-        Assert.Equal("leaf", nestedCopy.Key);
-        Assert.Equal(7, nestedCopy.Value.Id);
-        Assert.Equal("oak", nestedCopy.Value.Name);
+        nestedCopy.Key.ShouldBe("leaf");
+        nestedCopy.Value.Id.ShouldBe(7);
+        nestedCopy.Value.Name.ShouldBe("oak");
 
         // Nullable KeyValuePair<string, int>?
         KeyValuePair<string, int>? someKvp = kvp;
         await AssertAllTransportsRoundTripAsync(someKvp, "<KeyValuePair><Key>answer</Key><Value>42</Value></KeyValuePair>");
         KeyValuePair<string, int>? nilKvp = null;
         string nilXml = S.Serialize(nilKvp);
-        Assert.Contains("<KeyValuePair ", nilXml, StringComparison.Ordinal);
-        Assert.Null(S.Deserialize<KeyValuePair<string, int>?>(nilXml));
-        Assert.Null(await DeserializeViaChunkedPipeAsync<KeyValuePair<string, int>?>(Encoding.UTF8.GetBytes(nilXml)));
+        nilXml.ShouldContain("<KeyValuePair ",Shouldly.Case.Sensitive);
+        S.Deserialize<KeyValuePair<string, int>?>(nilXml).ShouldBeNull();
+        (await DeserializeViaChunkedPipeAsync<KeyValuePair<string, int>?>(Encoding.UTF8.GetBytes(nilXml))).ShouldBeNull();
 
         // Collection & property positions
         var host = new TupleAndPairHost
@@ -255,22 +257,22 @@ public sealed class StructAndTupleGeneralTests
             RefTuple = Tuple.Create(30, "thirty")
         };
         TupleAndPairHost hostCopy = await RoundTripAllTransportsAsync(host);
-        Assert.Equal(host.Pair, hostCopy.Pair);
-        Assert.Null(hostCopy.OptionalPair);
-        Assert.Equal(host.Pairs, hostCopy.Pairs);
-        Assert.Equal(host.Pair2, hostCopy.Pair2);
-        Assert.Equal(host.OptionalTuple, hostCopy.OptionalTuple);
-        Assert.Equal(host.ValueTuples, hostCopy.ValueTuples);
-        Assert.Equal(host.RefTuple, hostCopy.RefTuple);
+        hostCopy.Pair.ShouldBe(host.Pair);
+        hostCopy.OptionalPair.ShouldBeNull();
+        hostCopy.Pairs.ShouldBe(host.Pairs);
+        hostCopy.Pair2.ShouldBe(host.Pair2);
+        hostCopy.OptionalTuple.ShouldBe(host.OptionalTuple);
+        hostCopy.ValueTuples.ShouldBe(host.ValueTuples);
+        hostCopy.RefTuple.ShouldBe(host.RefTuple);
 
         // PropertyNamingPolicy
         var camelOpts = new XmlSerializerOptions { PropertyNamingPolicy = XmlNamingPolicy.CamelCase };
         string camelXml = S.Serialize(kvp, camelOpts);
-        Assert.Equal("<KeyValuePair><key>answer</key><value>42</value></KeyValuePair>", camelXml);
-        Assert.Equal(kvp, S.Deserialize<KeyValuePair<string, int>>(camelXml, camelOpts));
+        camelXml.ShouldBe("<KeyValuePair><key>answer</key><value>42</value></KeyValuePair>");
+        S.Deserialize<KeyValuePair<string, int>>(camelXml, camelOpts).ShouldBe(kvp);
     }
 
-    [Fact]
+    [Test]
     public async Task ValueTuple_RoundTrips_AllArities_Nested_Rest_Nullable_Arrays_And_Options()
     {
         // 0-arity ValueTuple
@@ -285,11 +287,11 @@ public sealed class StructAndTupleGeneralTests
         // 4-tuple with DateOnly and nested reference model
         var quad = (1, "two", new DateOnly(2026, 6, 15), new NestedLeafModel { Id = 4, Name = "four" });
         var quadCopy = await RoundTripAllTransportsAsync(quad);
-        Assert.Equal(1, quadCopy.Item1);
-        Assert.Equal("two", quadCopy.Item2);
-        Assert.Equal(new DateOnly(2026, 6, 15), quadCopy.Item3);
-        Assert.Equal(4, quadCopy.Item4.Id);
-        Assert.Equal("four", quadCopy.Item4.Name);
+        quadCopy.Item1.ShouldBe(1);
+        quadCopy.Item2.ShouldBe("two");
+        quadCopy.Item3.ShouldBe(new DateOnly(2026, 6, 15));
+        quadCopy.Item4.Id.ShouldBe(4);
+        quadCopy.Item4.Name.ShouldBe("four");
 
         // 8-tuple and 9-tuple with Rest
         var oct = (1, 2, 3, 4, 5, 6, 7, 8);
@@ -298,38 +300,38 @@ public sealed class StructAndTupleGeneralTests
 
         var nonuple = (1, 2, 3, 4, 5, 6, 7, 8, "nine");
         var nonupleCopy = await RoundTripAllTransportsAsync(nonuple);
-        Assert.Equal(nonuple, nonupleCopy);
+        nonupleCopy.ShouldBe(nonuple);
 
         // Nullable (int, string)?
         (int, string)? someVt = (5, "five");
         await AssertAllTransportsRoundTripAsync(someVt, "<ValueTuple><Item1>5</Item1><Item2>five</Item2></ValueTuple>");
         (int, string)? nilVt = null;
         string nilXml = S.Serialize(nilVt);
-        Assert.Contains("<ValueTuple ", nilXml, StringComparison.Ordinal);
-        Assert.Null(S.Deserialize<(int, string)?>(nilXml));
-        Assert.Null(await DeserializeViaChunkedPipeAsync<(int, string)?>(Encoding.UTF8.GetBytes(nilXml)));
+        nilXml.ShouldContain("<ValueTuple ",Shouldly.Case.Sensitive);
+        S.Deserialize<(int, string)?>(nilXml).ShouldBeNull();
+        (await DeserializeViaChunkedPipeAsync<(int, string)?>(Encoding.UTF8.GetBytes(nilXml))).ShouldBeNull();
 
         // ValueTuple<int, string>[] and Dictionary<string, (int, string)>
         ValueTuple<int, string>[] arr = [(1, "a"), (2, "b")];
-        Assert.Equal(arr, await RoundTripAllTransportsAsync(arr));
+        (await RoundTripAllTransportsAsync(arr)).ShouldBe(arr);
 
         var dict = new Dictionary<string, (int, string)>(StringComparer.Ordinal) { ["x"] = (1, "a"), ["y"] = (2, "b") };
         Dictionary<string, (int, string)> dictCopy = await RoundTripAllTransportsAsync(dict);
-        Assert.Equal(dict["x"], dictCopy["x"]);
-        Assert.Equal(dict["y"], dictCopy["y"]);
+        dictCopy["x"].ShouldBe(dict["x"]);
+        dictCopy["y"].ShouldBe(dict["y"]);
 
         // CamelCase naming policy + RespectRequiredConstructorParameters
         var camelOpts = new XmlSerializerOptions { PropertyNamingPolicy = XmlNamingPolicy.CamelCase };
         string camelXml = S.Serialize((3, "c"), camelOpts);
-        Assert.Equal("<ValueTuple><item1>3</item1><item2>c</item2></ValueTuple>", camelXml);
-        Assert.Equal((3, "c"), S.Deserialize<(int, string)>(camelXml, camelOpts));
+        camelXml.ShouldBe("<ValueTuple><item1>3</item1><item2>c</item2></ValueTuple>");
+        S.Deserialize<(int, string)>(camelXml, camelOpts).ShouldBe((3, "c"));
 
         var reqCtorOpts = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<(int, string)>("<ValueTuple><Item1>3</Item1></ValueTuple>", reqCtorOpts));
-        Assert.Equal((3, (string?)null), S.Deserialize<(int, string?)>("<ValueTuple><Item1>3</Item1></ValueTuple>"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<(int, string)>("<ValueTuple><Item1>3</Item1></ValueTuple>", reqCtorOpts));
+        S.Deserialize<(int, string?)>("<ValueTuple><Item1>3</Item1></ValueTuple>").ShouldBe((3, (string?)null));
     }
 
-    [Fact]
+    [Test]
     public async Task Tuple_RoundTrips_AllArities_Nested_Rest_Null_And_Transports()
     {
         // 1-tuple
@@ -341,10 +343,10 @@ public sealed class StructAndTupleGeneralTests
         // 3-tuple with NestedLeafModel
         var triple = Tuple.Create(1, "two", new NestedLeafModel { Id = 3, Name = "three" });
         Tuple<int, string, NestedLeafModel> tripleCopy = await RoundTripAllTransportsAsync(triple);
-        Assert.Equal(1, tripleCopy.Item1);
-        Assert.Equal("two", tripleCopy.Item2);
-        Assert.Equal(3, tripleCopy.Item3.Id);
-        Assert.Equal("three", tripleCopy.Item3.Name);
+        tripleCopy.Item1.ShouldBe(1);
+        tripleCopy.Item2.ShouldBe("two");
+        tripleCopy.Item3.Id.ShouldBe(3);
+        tripleCopy.Item3.Name.ShouldBe("three");
 
         // 8-tuple with Rest
         var oct = Tuple.Create(1, 2, 3, 4, 5, 6, 7, 8);
@@ -354,16 +356,16 @@ public sealed class StructAndTupleGeneralTests
         // Null Tuple<int, string>
         Tuple<int, string>? nilTuple = null;
         string nilXml = S.Serialize(nilTuple);
-        Assert.Contains("<Tuple ", nilXml, StringComparison.Ordinal);
-        Assert.Null(S.Deserialize<Tuple<int, string>?>(nilXml));
-        Assert.Null(await DeserializeViaChunkedPipeAsync<Tuple<int, string>?>(Encoding.UTF8.GetBytes(nilXml)));
+        nilXml.ShouldContain("<Tuple ",Shouldly.Case.Sensitive);
+        S.Deserialize<Tuple<int, string>?>(nilXml).ShouldBeNull();
+        (await DeserializeViaChunkedPipeAsync<Tuple<int, string>?>(Encoding.UTF8.GetBytes(nilXml))).ShouldBeNull();
     }
 
     #endregion
 
     #region Capabilities, Security, and Error Cases
 
-    [Fact]
+    [Test]
     public void Capabilities_CanSerialize_CanDeserialize_CanDeserializeAsync_Cover_Structs_Nullables_Pairs_Tuples_And_Rejections()
     {
         Type[] supported =
@@ -388,16 +390,16 @@ public sealed class StructAndTupleGeneralTests
 
         foreach (Type t in supported)
         {
-            Assert.True(S.CanSerialize(t), $"CanSerialize failed for {t}");
-            Assert.True(S.CanDeserialize(t), $"CanDeserialize failed for {t}");
-            Assert.True(S.CanDeserializeAsync(t), $"CanDeserializeAsync failed for {t}");
+            S.CanSerialize(t).ShouldBeTrue($"CanSerialize failed for {t}");
+            S.CanDeserialize(t).ShouldBeTrue($"CanDeserialize failed for {t}");
+            S.CanDeserializeAsync(t).ShouldBeTrue($"CanDeserializeAsync failed for {t}");
         }
 
         // Declared nullable vs runtime non-nullable struct
-        Assert.True(S.CanSerialize(typeof(GeoPoint?), typeof(GeoPoint)));
-        Assert.True(S.CanSerialize(typeof(MoneyAmount?), typeof(MoneyAmount)));
-        Assert.True(S.CanSerialize(typeof(KeyValuePair<string, int>?), typeof(KeyValuePair<string, int>)));
-        Assert.True(S.CanSerialize(typeof((int, string)?), typeof((int, string))));
+        S.CanSerialize(typeof(GeoPoint?), typeof(GeoPoint)).ShouldBeTrue();
+        S.CanSerialize(typeof(MoneyAmount?), typeof(MoneyAmount)).ShouldBeTrue();
+        S.CanSerialize(typeof(KeyValuePair<string, int>?), typeof(KeyValuePair<string, int>)).ShouldBeTrue();
+        S.CanSerialize(typeof((int, string)?), typeof((int, string))).ShouldBeTrue();
 
         // Rejected types: ref structs, special runtime value types, primitives (IntPtr/UIntPtr), open generics, ValueType, non-visible structs, object members
         Type[] unsupported =
@@ -438,18 +440,18 @@ public sealed class StructAndTupleGeneralTests
 
         foreach (Type t in unsupported)
         {
-            Assert.False(S.CanSerialize(t), $"CanSerialize should be false for {t}");
-            Assert.False(S.CanDeserialize(t), $"CanDeserialize should be false for {t}");
-            Assert.False(S.CanDeserializeAsync(t), $"CanDeserializeAsync should be false for {t}");
+            S.CanSerialize(t).ShouldBeFalse($"CanSerialize should be false for {t}");
+            S.CanDeserialize(t).ShouldBeFalse($"CanDeserialize should be false for {t}");
+            S.CanDeserializeAsync(t).ShouldBeFalse($"CanDeserializeAsync should be false for {t}");
         }
 
         // Object members inside KVP/ValueTuple/Tuple still fail CanSerialize without object converter
-        Assert.False(S.CanSerialize(typeof(KeyValuePair<string, object>)));
-        Assert.False(S.CanSerialize(typeof(ValueTuple<int, object>)));
-        Assert.False(S.CanSerialize(typeof(Tuple<int, object>)));
+        S.CanSerialize(typeof(KeyValuePair<string, object>)).ShouldBeFalse();
+        S.CanSerialize(typeof(ValueTuple<int, object>)).ShouldBeFalse();
+        S.CanSerialize(typeof(Tuple<int, object>)).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Security_And_Error_Cases_Enforce_Nil_RefStruct_Depth_Duplicates_Unmapped_And_References()
     {
         // 1. xsi:nil="true" on non-nullable struct / readonly record struct / KeyValuePair / ValueTuple rejected on sync + async
@@ -466,17 +468,17 @@ public sealed class StructAndTupleGeneralTests
             Type t = nonNullableTypes[i];
             string xml = nonNullableNils[i];
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, t));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), t));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(xml, t));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), t));
             using var ms = new MemoryStream(utf8);
-            await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync(ms, t).AsTask());
-            await Assert.ThrowsAsync<XmlProcessingException>(() => DeserializeViaChunkedPipeAsync(utf8, t));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => S.DeserializeAsync(ms, t).AsTask());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => DeserializeViaChunkedPipeAsync(utf8, t));
         }
 
         // Null write for non-nullable struct rejected
-        Assert.Throws<InvalidOperationException>(() => S.Serialize((object?)null, typeof(GeoPoint)));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize((object?)null, typeof(MoneyAmount)));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize((object?)null, typeof((int, string))));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize((object?)null, typeof(GeoPoint)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize((object?)null, typeof(MoneyAmount)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize((object?)null, typeof((int, string))));
 
         // 2. ref struct and unsupported runtime value types rejected directly
         foreach (Type bad in new[]
@@ -494,44 +496,44 @@ public sealed class StructAndTupleGeneralTests
             typeof(ValueTuple<int, int, int, int, int, int, int, int>)
         })
         {
-            Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(bad));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(bad));
         }
         // Wildcards on structs fail closed with InvalidOperationException (not unhandled MakeGenericMethod ArgumentException)
-        Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(StructWithAnyElement)));
-        Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(StructWithAnyAttribute)));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize(default(StructWithAnyElement)));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize(default(StructWithAnyAttribute)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(StructWithAnyElement)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(StructWithAnyAttribute)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(default(StructWithAnyElement)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(default(StructWithAnyAttribute)));
         // Struct with ref-returning property fails directly with NotSupportedException
-        Assert.Throws<NotSupportedException>(() => S.Serialize(default(RefReturnPropertyStruct)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(default(RefReturnPropertyStruct)));
         // Invalid 8-arity ValueTuple with non-ValueTuple TRest fails cleanly with NotSupportedException
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<ValueTuple<int, int, int, int, int, int, int, int>>(
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize<ValueTuple<int, int, int, int, int, int, int, int>>(
             "<ValueTuple><Item1>1</Item1><Item2>2</Item2><Item3>3</Item3><Item4>4</Item4><Item5>5</Item5><Item6>6</Item6><Item7>7</Item7><Rest>8</Rest></ValueTuple>"));
         // Explicit private/internal parameterless struct constructors (IL/F#/VB metadata) are NOT bypassed via GetUninitializedObject
         Type privateParamlessType = DefineStructWithNonPublicParameterlessCtor("PrivateParameterlessStruct", MethodAttributes.Private, isInitOnly: false, markXmlConstructor: false);
         Type internalParamlessType = DefineStructWithNonPublicParameterlessCtor("InternalParameterlessStruct", MethodAttributes.Assembly, isInitOnly: false, markXmlConstructor: false);
-        Assert.Null(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(privateParamlessType)!.CreateObject);
-        Assert.Null(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(internalParamlessType)!.CreateObject);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize("<PrivateParameterlessStruct><Value>5</Value></PrivateParameterlessStruct>", privateParamlessType));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize("<InternalParameterlessStruct><Value>5</Value></InternalParameterlessStruct>", internalParamlessType));
-        await Assert.ThrowsAsync<NotSupportedException>(() => DeserializeViaChunkedPipeAsync(Encoding.UTF8.GetBytes("<PrivateParameterlessStruct><Value>5</Value></PrivateParameterlessStruct>"), privateParamlessType));
-        await Assert.ThrowsAsync<NotSupportedException>(() => DeserializeViaChunkedPipeAsync(Encoding.UTF8.GetBytes("<InternalParameterlessStruct><Value>5</Value></InternalParameterlessStruct>"), internalParamlessType));
+        ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(privateParamlessType)!.CreateObject.ShouldBeNull();
+        ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(internalParamlessType)!.CreateObject.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<PrivateParameterlessStruct><Value>5</Value></PrivateParameterlessStruct>", privateParamlessType));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<InternalParameterlessStruct><Value>5</Value></InternalParameterlessStruct>", internalParamlessType));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => DeserializeViaChunkedPipeAsync(Encoding.UTF8.GetBytes("<PrivateParameterlessStruct><Value>5</Value></PrivateParameterlessStruct>"), privateParamlessType));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => DeserializeViaChunkedPipeAsync(Encoding.UTF8.GetBytes("<InternalParameterlessStruct><Value>5</Value></InternalParameterlessStruct>"), internalParamlessType));
         // Init-only structs with private/internal parameterless ctors cannot bypass via implicit struct init or GetUninitializedObject
         Type privateInitType = DefineStructWithNonPublicParameterlessCtor("PrivateParameterlessInitStruct", MethodAttributes.Private, isInitOnly: true, markXmlConstructor: false);
         Type internalInitType = DefineStructWithNonPublicParameterlessCtor("InternalParameterlessInitStruct", MethodAttributes.Assembly, isInitOnly: true, markXmlConstructor: false);
-        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(privateInitType));
-        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(internalInitType));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(privateInitType));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(internalInitType));
         var preserveInitOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
-        Assert.Throws<NotSupportedException>(() => S.Deserialize("<PrivateParameterlessInitStruct><Value>5</Value></PrivateParameterlessInitStruct>", privateInitType, preserveInitOpts));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize("<InternalParameterlessInitStruct><Value>5</Value></InternalParameterlessInitStruct>", internalInitType, preserveInitOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<PrivateParameterlessInitStruct><Value>5</Value></PrivateParameterlessInitStruct>", privateInitType, preserveInitOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<InternalParameterlessInitStruct><Value>5</Value></InternalParameterlessInitStruct>", internalInitType, preserveInitOpts));
         // Explicit [XmlConstructor] on a private parameterless struct constructor continues to work
         Type markedPrivateType = DefineStructWithNonPublicParameterlessCtor("MarkedPrivateParameterlessStruct", MethodAttributes.Private, isInitOnly: false, markXmlConstructor: true);
         object markedSync = S.Deserialize("<MarkedPrivateParameterlessStruct><Value>12</Value></MarkedPrivateParameterlessStruct>", markedPrivateType)!;
-        Assert.True((bool)markedPrivateType.GetProperty("Initialized")!.GetValue(markedSync)!);
-        Assert.Equal(12, (int)markedPrivateType.GetProperty("Value")!.GetValue(markedSync)!);
+        ((bool)markedPrivateType.GetProperty("Initialized")!.GetValue(markedSync)!).ShouldBeTrue();
+        ((int)markedPrivateType.GetProperty("Value")!.GetValue(markedSync)!).ShouldBe(12);
         object markedAsync = (await DeserializeViaChunkedPipeAsync(
             Encoding.UTF8.GetBytes("<MarkedPrivateParameterlessStruct><Value>34</Value></MarkedPrivateParameterlessStruct>"), markedPrivateType))!;
-        Assert.True((bool)markedPrivateType.GetProperty("Initialized")!.GetValue(markedAsync)!);
-        Assert.Equal(34, (int)markedPrivateType.GetProperty("Value")!.GetValue(markedAsync)!);
+        ((bool)markedPrivateType.GetProperty("Initialized")!.GetValue(markedAsync)!).ShouldBeTrue();
+        ((int)markedPrivateType.GetProperty("Value")!.GetValue(markedAsync)!).ShouldBe(34);
         // Field-backed [XmlChoiceIdentifier] on a struct mutates the boxed struct in place (not a temporary copy)
         var choiceNum = new StructWithFieldChoiceIdentifier { Payload = 42, Kind = StructChoiceKind.Number };
         await AssertAllTransportsRoundTripAsync(choiceNum, "<StructWithFieldChoiceIdentifier><Number>42</Number></StructWithFieldChoiceIdentifier>");
@@ -539,26 +541,26 @@ public sealed class StructAndTupleGeneralTests
         await AssertAllTransportsRoundTripAsync(choiceText, "<StructWithFieldChoiceIdentifier><Text>hello</Text></StructWithFieldChoiceIdentifier>");
         // Empty 0-field struct and explicitly [XmlRoot]-annotated struct are admitted
         await AssertAllTransportsRoundTripAsync(default(EmptyMarkerStruct), "<EmptyMarkerStruct />");
-        Assert.Equal("<marker />", S.Serialize(new AnnotatedEmptyStruct()));
+        S.Serialize(new AnnotatedEmptyStruct()).ShouldBe("<marker />");
         _ = S.Deserialize<AnnotatedEmptyStruct>("<marker />");
         // Struct with ref-like property fails directly with NotSupportedException (not TargetInvocationException)
-        Assert.Throws<NotSupportedException>(() => S.Serialize(default(RefLikePropertyStruct)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(default(RefLikePropertyStruct)));
         // Opaque field-only struct without [XmlIncludeMember] fails instead of silently dropping fields
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new OpaqueFieldOnlyStruct { Secret = 42 }));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<OpaqueFieldOnlyStruct>("<OpaqueFieldOnlyStruct />"));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(new OpaqueFieldOnlyStruct { Secret = 42 }));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize<OpaqueFieldOnlyStruct>("<OpaqueFieldOnlyStruct />"));
         // Nullable<TStruct> is unwrapped by XmlSerializer, not directly a DTO contract
-        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(GeoPoint?)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(GeoPoint?)));
 
         // 3. MaxDepth enforced across nested structs and 8-tuples (sync + async)
         var shallowOpts = new XmlSerializerOptions { MaxDepth = 2 };
         const string deepOctXml = "<ValueTuple><Item1>1</Item1><Item2>2</Item2><Item3>3</Item3><Item4>4</Item4><Item5>5</Item5><Item6>6</Item6><Item7>7</Item7><Rest><Item1>8</Item1></Rest></ValueTuple>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<(int, int, int, int, int, int, int, int)>(deepOctXml, shallowOpts));
-        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<(int, int, int, int, int, int, int, int)>(deepOctXml, shallowOpts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             DeserializeViaChunkedPipeAsync<(int, int, int, int, int, int, int, int)>(Encoding.UTF8.GetBytes(deepOctXml), shallowOpts));
 
         const string deepSegXml = "<LineSegment><Start><X>1</X><Y>2</Y></Start></LineSegment>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<LineSegment>(deepSegXml, shallowOpts));
-        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<LineSegment>(deepSegXml, shallowOpts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             DeserializeViaChunkedPipeAsync<LineSegment>(Encoding.UTF8.GetBytes(deepSegXml), shallowOpts));
 
         // 4. Duplicate elements and duplicate attributes rejected (sync + async)
@@ -579,8 +581,8 @@ public sealed class StructAndTupleGeneralTests
         for (int i = 0; i < dupTypes.Length; i++)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(dupPayloads[i]);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(dupPayloads[i], dupTypes[i]));
-            await Assert.ThrowsAsync<XmlProcessingException>(() => DeserializeViaChunkedPipeAsync(utf8, dupTypes[i]));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(dupPayloads[i], dupTypes[i]));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => DeserializeViaChunkedPipeAsync(utf8, dupTypes[i]));
         }
 
         // 5. UnmappedMemberHandling.Disallow rejects unknown elements & attributes (sync + async)
@@ -598,8 +600,8 @@ public sealed class StructAndTupleGeneralTests
         foreach ((Type type, string xml) in unmappedCases)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, type, disallowOpts));
-            await Assert.ThrowsAsync<XmlProcessingException>(() => DeserializeViaChunkedPipeAsync(utf8, type, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(xml, type, disallowOpts));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => DeserializeViaChunkedPipeAsync(utf8, type, disallowOpts));
         }
 
         // 6. PreserveObjectReferences emits NO z:id on structs, while preserving shared reference-type children inside structs/tuples
@@ -618,23 +620,23 @@ public sealed class StructAndTupleGeneralTests
         XName zId = XName.Get("id", XmlReferenceHandler.ReferenceNamespace);
         XName zRef = XName.Get("ref", XmlReferenceHandler.ReferenceNamespace);
 
-        Assert.Null(refRoot.Element("PointA")!.Attribute(zId));
-        Assert.Null(refRoot.Element("PointB")!.Attribute(zId));
-        Assert.Null(refRoot.Element("MoneyA")!.Attribute(zId));
-        Assert.Null(refRoot.Element("TupleWithShared")!.Attribute(zId));
-        Assert.Null(refRoot.Element("PairWithShared")!.Attribute(zId));
+        refRoot.Element("PointA")!.Attribute(zId).ShouldBeNull();
+        refRoot.Element("PointB")!.Attribute(zId).ShouldBeNull();
+        refRoot.Element("MoneyA")!.Attribute(zId).ShouldBeNull();
+        refRoot.Element("TupleWithShared")!.Attribute(zId).ShouldBeNull();
+        refRoot.Element("PairWithShared")!.Attribute(zId).ShouldBeNull();
 
         StructWithSharedReferenceHost refCopy = S.Deserialize<StructWithSharedReferenceHost>(refXml, preserveOpts)!;
-        Assert.Equal(refHost.PointA, refCopy.PointA);
-        Assert.Equal(refHost.MoneyA, refCopy.MoneyA);
-        Assert.Same(refCopy.TupleWithShared.Item1, refCopy.TupleWithShared.Item2);
-        Assert.Same(refCopy.TupleWithShared.Item1, refCopy.PairWithShared.Value);
-        Assert.Equal(55, refCopy.TupleWithShared.Item1.Id);
+        refCopy.PointA.ShouldBe(refHost.PointA);
+        refCopy.MoneyA.ShouldBe(refHost.MoneyA);
+        refCopy.TupleWithShared.Item2.ShouldBeSameAs(refCopy.TupleWithShared.Item1);
+        refCopy.PairWithShared.Value.ShouldBeSameAs(refCopy.TupleWithShared.Item1);
+        refCopy.TupleWithShared.Item1.Id.ShouldBe(55);
 
         // And z:id on a struct element is rejected on read
         string badRefOnStruct = $"<GeoPoint xmlns:z='{XmlReferenceHandler.ReferenceNamespace}' z:id='1'><X>1</X><Y>2</Y></GeoPoint>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<GeoPoint>(badRefOnStruct, preserveOpts));
-        Assert.Null(refRoot.Element("PointB")!.Attribute(zRef));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<GeoPoint>(badRefOnStruct, preserveOpts));
+        refRoot.Element("PointB")!.Attribute(zRef).ShouldBeNull();
     }
 
     #endregion
@@ -644,23 +646,23 @@ public sealed class StructAndTupleGeneralTests
     private static async Task AssertAllTransportsRoundTripAsync<T>(T value, string expectedXml, XmlSerializerOptions? options = null)
     {
         string xml = S.Serialize(value, options);
-        Assert.Equal(expectedXml, xml);
+        xml.ShouldBe(expectedXml);
 
         byte[] utf8 = S.SerializeToUtf8Bytes(value, options);
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(utf8));
+        Encoding.UTF8.GetString(utf8).ShouldBe(expectedXml);
 
         // Sync Stream write
         using (var outStream = new MemoryStream())
         {
             S.Serialize(outStream, value, options);
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(outStream.ToArray()));
+            Encoding.UTF8.GetString(outStream.ToArray()).ShouldBe(expectedXml);
         }
 
         // Async Stream write
         using (var asyncOutStream = new MemoryStream())
         {
             await S.SerializeAsync(asyncOutStream, value, options);
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(asyncOutStream.ToArray()));
+            Encoding.UTF8.GetString(asyncOutStream.ToArray()).ShouldBe(expectedXml);
         }
 
         // Async PipeWriter write
@@ -669,42 +671,42 @@ public sealed class StructAndTupleGeneralTests
         await writeTask;
         await pipe.Writer.CompleteAsync();
         byte[] pipeBytes = await ReadAllPipeBytesAsync(pipe.Reader);
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(expectedXml);
 
         // Sync string, char span, UTF-8 span, Stream read
-        Assert.Equal(value, S.Deserialize<T>(xml, options));
-        Assert.Equal(value, S.Deserialize<T>(xml.AsSpan(), options));
-        Assert.Equal(value, S.Deserialize<T>(utf8.AsSpan(), options));
+        S.Deserialize<T>(xml, options).ShouldBe(value);
+        S.Deserialize<T>(xml.AsSpan(), options).ShouldBe(value);
+        S.Deserialize<T>(utf8.AsSpan(), options).ShouldBe(value);
         using (var inStream = new MemoryStream(utf8))
-            Assert.Equal(value, S.Deserialize<T>(inStream, options));
+            S.Deserialize<T>(inStream, options).ShouldBe(value);
 
         // Async Stream read (MemoryStream + non-seekable Stream)
         using (var asyncInStream = new MemoryStream(utf8))
-            Assert.Equal(value, await S.DeserializeAsync<T>(asyncInStream, options));
+            (await S.DeserializeAsync<T>(asyncInStream, options)).ShouldBe(value);
         using (var nonSeekable = new NonSeekableReadStream(utf8))
-            Assert.Equal(value, await S.DeserializeAsync<T>(nonSeekable, options));
+            (await S.DeserializeAsync<T>(nonSeekable, options)).ShouldBe(value);
 
         // Async PipeReader read (chunked multi-segment to exercise StreamingDeserializer directly)
-        Assert.Equal(value, await DeserializeViaChunkedPipeAsync<T>(utf8, options));
+        (await DeserializeViaChunkedPipeAsync<T>(utf8, options)).ShouldBe(value);
     }
 
     private static async Task<T> RoundTripAllTransportsAsync<T>(T value, XmlSerializerOptions? options = null)
     {
         string xml = S.Serialize(value, options);
         byte[] utf8 = S.SerializeToUtf8Bytes(value, options);
-        Assert.Equal(xml, Encoding.UTF8.GetString(utf8));
+        Encoding.UTF8.GetString(utf8).ShouldBe(xml);
 
         using (var asyncOut = new MemoryStream())
         {
             await S.SerializeAsync(asyncOut, value, options);
-            Assert.Equal(xml, Encoding.UTF8.GetString(asyncOut.ToArray()));
+            Encoding.UTF8.GetString(asyncOut.ToArray()).ShouldBe(xml);
         }
 
         var outPipe = new Pipe();
         await S.SerializeAsync(outPipe.Writer, value, options);
         await outPipe.Writer.CompleteAsync();
         byte[] pipeBytes = await ReadAllPipeBytesAsync(outPipe.Reader);
-        Assert.Equal(xml, Encoding.UTF8.GetString(pipeBytes));
+        Encoding.UTF8.GetString(pipeBytes).ShouldBe(xml);
 
         T fromString = S.Deserialize<T>(xml, options)!;
         T fromUtf8 = S.Deserialize<T>(utf8.AsSpan(), options)!;
@@ -712,10 +714,10 @@ public sealed class StructAndTupleGeneralTests
         T fromAsyncStream = (await S.DeserializeAsync<T>(asyncStream, options))!;
         T fromChunkedPipe = (await DeserializeViaChunkedPipeAsync<T>(utf8, options))!;
 
-        Assert.Equal(xml, S.Serialize(fromString, options));
-        Assert.Equal(xml, S.Serialize(fromUtf8, options));
-        Assert.Equal(xml, S.Serialize(fromAsyncStream, options));
-        Assert.Equal(xml, S.Serialize(fromChunkedPipe, options));
+        S.Serialize(fromString, options).ShouldBe(xml);
+        S.Serialize(fromUtf8, options).ShouldBe(xml);
+        S.Serialize(fromAsyncStream, options).ShouldBe(xml);
+        S.Serialize(fromChunkedPipe, options).ShouldBe(xml);
         return fromChunkedPipe;
     }
 

@@ -1,13 +1,14 @@
 using CoreXml;
 using XmlConformance;
-using Xunit;
 using static CoreXml.Tests.P3InternalDtdValidationTests;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class PositiveOriginalAttributeTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_fixed_default_and_equal_explicit_attribute_preserve_provenance()
     {
         byte[] original = ReadOriginal(new DtdCasePin("o-p60pass1", "valid", "XML 1.0 §3.3.2",
@@ -21,7 +22,7 @@ public sealed class PositiveOriginalAttributeTests
             new("c", true, [new("att", "value", false)]));
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_explicit_tokenized_attribute_delivers_normalized_value()
     {
         byte[] original = ReadOriginal(new DtdCasePin("valid-sa-058", "valid", "XML 1.0 §3.3.3",
@@ -42,12 +43,12 @@ public sealed class PositiveOriginalAttributeTests
             var options = new XmlSerializerOptions { XmlEdition = edition, AllowDtd = true };
             using (var reader = eventReader ? options.CreateEventReader(stream) : options.CreateReader(stream))
             {
-                Assert.True(options.IsReadOnly);
-                var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
-                Assert.Equal(edition, settings.XmlEdition);
-                Assert.Equal(eventReader, settings.EventObservation);
-                Assert.True(settings.AllowDtd);
-                Assert.False(settings.CloseInput);
+                options.IsReadOnly.ShouldBeTrue();
+                var settings = reader.Settings.ShouldBeOfType<CoreXmlReaderSettings>();
+                settings.XmlEdition.ShouldBe(edition);
+                settings.EventObservation.ShouldBe(eventReader);
+                settings.AllowDtd.ShouldBeTrue();
+                settings.CloseInput.ShouldBeFalse();
                 int elements = 0;
                 var ends = new List<string>();
                 while (reader.Read())
@@ -57,52 +58,52 @@ public sealed class PositiveOriginalAttributeTests
                     if (reader.NodeType != CoreXmlNodeType.Element)
                         continue;
 
-                    Assert.True(elements < expected.Length, $"Unexpected element on {edition}/{eventReader}/{chunk}");
+                    (elements < expected.Length).ShouldBeTrue($"Unexpected element on {edition}/{eventReader}/{chunk}");
                     Element element = expected[elements++];
-                    Assert.Equal(element.Name, reader.Name);
-                    Assert.Equal(element.Name, reader.LocalName);
-                    Assert.Equal("", reader.Prefix);
-                    Assert.Equal("", reader.NamespaceURI);
-                    Assert.Equal(element.Empty, reader.IsEmptyElement);
-                    Assert.Equal(element.Attributes.Length, reader.AttributeCount);
+                    reader.Name.ShouldBe(element.Name);
+                    reader.LocalName.ShouldBe(element.Name);
+                    reader.Prefix.ShouldBe("");
+                    reader.NamespaceURI.ShouldBe("");
+                    reader.IsEmptyElement.ShouldBe(element.Empty);
+                    reader.AttributeCount.ShouldBe(element.Attributes.Length);
                     if (element.Attributes.Length == 0)
-                        Assert.False(reader.MoveToFirstAttribute());
+                        reader.MoveToFirstAttribute().ShouldBeFalse();
                     for (int i = 0; i < element.Attributes.Length; i++)
                     {
                         Attribute attribute = element.Attributes[i];
-                        Assert.Equal(attribute.Value, reader.GetAttribute(i));
-                        Assert.Equal(attribute.Value, reader.GetAttribute(attribute.Name));
-                        Assert.True(reader.MoveToAttribute(attribute.Name));
-                        Assert.Equal(CoreXmlNodeType.Attribute, reader.NodeType);
-                        Assert.Equal(attribute.Name, reader.Name);
-                        Assert.Equal(attribute.Name, reader.LocalName);
-                        Assert.Equal("", reader.Prefix);
-                        Assert.Equal("", reader.NamespaceURI);
-                        Assert.Equal(attribute.Value, reader.Value);
-                        Assert.Equal(attribute.IsDefault, reader.IsDefault);
-                        Assert.True(reader.ReadAttributeValue());
-                        Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
-                        Assert.Equal(attribute.Value, reader.Value);
-                        Assert.False(reader.ReadAttributeValue());
-                        Assert.True(reader.MoveToElement());
-                        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-                        Assert.Equal(element.Name, reader.Name);
+                        reader.GetAttribute(i).ShouldBe(attribute.Value);
+                        reader.GetAttribute(attribute.Name).ShouldBe(attribute.Value);
+                        reader.MoveToAttribute(attribute.Name).ShouldBeTrue();
+                        reader.NodeType.ShouldBe(CoreXmlNodeType.Attribute);
+                        reader.Name.ShouldBe(attribute.Name);
+                        reader.LocalName.ShouldBe(attribute.Name);
+                        reader.Prefix.ShouldBe("");
+                        reader.NamespaceURI.ShouldBe("");
+                        reader.Value.ShouldBe(attribute.Value);
+                        reader.IsDefault.ShouldBe(attribute.IsDefault);
+                        reader.ReadAttributeValue().ShouldBeTrue();
+                        reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
+                        reader.Value.ShouldBe(attribute.Value);
+                        reader.ReadAttributeValue().ShouldBeFalse();
+                        reader.MoveToElement().ShouldBeTrue();
+                        reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+                        reader.Name.ShouldBe(element.Name);
                     }
                 }
-                Assert.Equal(expected.Length, elements);
-                Assert.Equal(new[] { "doc" }, ends, StringComparer.Ordinal);
-                Assert.True(reader.EOF);
-                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-                Assert.False(reader.Read());
-                Assert.False(reader.Read());
+                elements.ShouldBe(expected.Length);
+                (ends).ToArray().ShouldBe((new[] { "doc" }).ToArray());
+                reader.EOF.ShouldBeTrue();
+                reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+                reader.Read().ShouldBeFalse();
+                reader.Read().ShouldBeFalse();
                 reader.Close();
-                Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
+                reader.ReadState.ShouldBe(CoreXmlReadState.Closed);
             }
-            Assert.Equal(0, stream.Disposals);
-            Assert.True(stream.CanRead);
-            Assert.True(stream.Reads > 0);
-            if (chunk == 1) Assert.True(stream.Reads > 1);
-            Assert.Equal(-1, stream.ReadByte());
+            stream.Disposals.ShouldBe(0);
+            stream.CanRead.ShouldBeTrue();
+            (stream.Reads > 0).ShouldBeTrue();
+            if (chunk == 1) (stream.Reads > 1).ShouldBeTrue();
+            stream.ReadByte().ShouldBe(-1);
         }
     }
 

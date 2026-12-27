@@ -6,12 +6,14 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class S4SerializerRegressionTests
 {
     public sealed class DictInner
@@ -27,26 +29,26 @@ public sealed class S4SerializerRegressionTests
     }
 
     // #430: Self-closing <Entry key="..." /> must fail instead of stealing sibling <Value>
-    [Fact]
+    [Test]
     public void Dictionary_self_closing_entry_throws_XmlProcessingException_and_does_not_steal_sibling_value()
     {
         const string xml = "<DictOuter><A><Dict><Entry key=\"k\" /><Value>123</Value></Dict></A><B>stolen</B></DictOuter>";
-        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<DictOuter>(xml));
-        Assert.Contains("Value", ex.Message, StringComparison.Ordinal);
-        Assert.True(ex.LineNumber > 0);
-        Assert.True(ex.LinePosition > 0);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<DictOuter>(xml));
+        ex.Message.ShouldContain("Value",Shouldly.Case.Sensitive);
+        (ex.LineNumber > 0).ShouldBeTrue();
+        (ex.LinePosition > 0).ShouldBeTrue();
 
         const string emptyEntry = "<Dictionary><Entry key=\"k\" /></Dictionary>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<Dictionary<string, int>>(emptyEntry));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<Dictionary<string, int>>(emptyEntry));
 
         const string valid = "<DictOuter><A><Dict><Entry key=\"k\"><Value>123</Value></Entry></Dict></A><B>ok</B></DictOuter>";
         var outer = S.Deserialize<DictOuter>(valid)!;
-        Assert.Equal(123, outer.A.Dict["k"]);
-        Assert.Equal("ok", outer.B);
+        outer.A.Dict["k"].ShouldBe(123);
+        outer.B.ShouldBe("ok");
     }
 
     // #431: DeserializeAsyncEnumerable<T> must respect UnmappedMemberHandling.Skip and Disallow
-    [Fact]
+    [Test]
     public async Task DeserializeAsyncEnumerable_respects_UnmappedMemberHandling()
     {
         const string xml =
@@ -62,7 +64,7 @@ public sealed class S4SerializerRegressionTests
             "</List>";
 
         var sync = S.Deserialize<List<int>>(xml)!;
-        Assert.Equal(new[] { 42, 7 }, sync);
+        sync.ShouldBe(new[] { 42, 7 });
 
         var bytes = Encoding.UTF8.GetBytes(xml);
         var asyncItems = new List<int>();
@@ -71,12 +73,12 @@ public sealed class S4SerializerRegressionTests
             await foreach (var item in S.DeserializeAsyncEnumerable<int>(ms))
                 asyncItems.Add(item);
         }
-        Assert.Equal(sync, asyncItems);
+        asyncItems.ShouldBe(sync);
 
         var disallow = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         await using (var ms = new MemoryStream(bytes))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 await foreach (var _ in S.DeserializeAsyncEnumerable<int>(ms, disallow)) { }
             });
@@ -89,11 +91,11 @@ public sealed class S4SerializerRegressionTests
             await foreach (var item in S.DeserializeAsyncEnumerable<int>(ms))
                 emptyExtraItems.Add(item);
         }
-        Assert.Equal(new[] { 1 }, emptyExtraItems);
+        emptyExtraItems.ShouldBe(new[] { 1 });
 
         await using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(selfClosingExtra)))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 await foreach (var _ in S.DeserializeAsyncEnumerable<int>(ms, disallow)) { }
             });
@@ -104,7 +106,7 @@ public sealed class S4SerializerRegressionTests
     public sealed class PolyDog : PolyAnimal { public string? Name { get; set; } }
 
     // #432: Empty polymorphic discriminator type="" throws XmlProcessingException with line/pos, not ArgumentException
-    [Fact]
+    [Test]
     public void ReadRoot_empty_polymorphic_discriminator_throws_XmlProcessingException()
     {
         var baseInfo = new XmlTypeInfo<PolyAnimal>("Animal", null, []);
@@ -116,12 +118,12 @@ public sealed class S4SerializerRegressionTests
         var options = new XmlSerializerOptions();
 
         const string xml = "<Animal xmlns:p='urn:system-text-xml:polymorphism:v1' p:type='' />";
-        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, options, polyInfo));
-        Assert.Contains("Unknown root discriminator", ex.Message, StringComparison.Ordinal);
-        Assert.True(ex.LineNumber > 0);
-        Assert.True(ex.LinePosition > 0);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(xml, options, polyInfo));
+        ex.Message.ShouldContain("Unknown root discriminator",Shouldly.Case.Sensitive);
+        (ex.LineNumber > 0).ShouldBeTrue();
+        (ex.LinePosition > 0).ShouldBeTrue();
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml).AsSpan(), options, polyInfo));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml).AsSpan(), options, polyInfo));
     }
 
     private sealed class CountingConverterFactory : XmlConverterFactory
@@ -162,13 +164,13 @@ public sealed class S4SerializerRegressionTests
     }
 
     // #433: FindConverter frozen array & ConcurrentDictionary cache under concurrency
-    [Fact]
+    [Test]
     public void FindConverter_frozen_cache_and_concurrent_factory_resolution_work()
     {
         var emptyOptions = new XmlSerializerOptions();
         emptyOptions.MakeReadOnly();
-        Assert.Null(emptyOptions.FindConverter(typeof(int)));
-        Assert.Null(emptyOptions.FindConverter(typeof(string)));
+        emptyOptions.FindConverter(typeof(int)).ShouldBeNull();
+        emptyOptions.FindConverter(typeof(string)).ShouldBeNull();
 
         var factory = new CountingConverterFactory();
         var options = new XmlSerializerOptions();
@@ -179,18 +181,18 @@ public sealed class S4SerializerRegressionTests
         Parallel.For(0, 64, _ =>
         {
             resolved.Add(options.FindConverter(typeof(int))!);
-            Assert.Null(options.FindConverter(typeof(string)));
+            options.FindConverter(typeof(string)).ShouldBeNull();
         });
-        Assert.Single(resolved.Distinct(ReferenceEqualityComparer.Instance));
+        resolved.Distinct(ReferenceEqualityComparer.Instance).ShouldHaveSingleItem();
         int callsAfterWarm = factory.CreateCalls;
-        Assert.True(callsAfterWarm >= 1);
-        Assert.Same(resolved.First(), options.FindConverter(typeof(int)));
-        Assert.Equal(callsAfterWarm, factory.CreateCalls);
+        (callsAfterWarm >= 1).ShouldBeTrue();
+        options.FindConverter(typeof(int)).ShouldBeSameAs(resolved.First());
+        factory.CreateCalls.ShouldBe(callsAfterWarm);
 
         var recOptions = new XmlSerializerOptions();
         recOptions.Converters.Add(new RecursiveConverterFactory());
         recOptions.MakeReadOnly();
-        Assert.Throws<InvalidOperationException>(() => recOptions.FindConverter(typeof(int)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => recOptions.FindConverter(typeof(int)));
     }
 
     [XmlRoot("nsroot", Namespace = "urn:s4")]
@@ -209,7 +211,7 @@ public sealed class S4SerializerRegressionTests
     }
 
     // #434.1: Pooled growable Stage in WriteFlatRootAsync and Utf8XmlStreamWriter.Stage budget enforcement
-    [Fact]
+    [Test]
     public async Task AsyncWrite_pooled_stage_matches_sync_for_small_and_large_payloads_and_enforces_budget()
     {
         var model = new AsyncStageModel
@@ -222,7 +224,7 @@ public sealed class S4SerializerRegressionTests
         await using (var ms = new MemoryStream())
         {
             await S.SerializeAsync(ms, model);
-            Assert.Equal(expected, ms.ToArray());
+            ms.ToArray().ShouldBe(expected);
         }
 
         var textModel = new AsyncTextModel { Text = new string('a', 12_000) };
@@ -230,19 +232,19 @@ public sealed class S4SerializerRegressionTests
         await using (var ms = new MemoryStream())
         {
             await S.SerializeAsync(ms, textModel);
-            Assert.Equal(expectedText, ms.ToArray());
+            ms.ToArray().ShouldBe(expectedText);
         }
 
         using var stage = new Utf8XmlStreamWriter.Stage(100);
-        Assert.Equal(100, stage.Capacity);
+        stage.Capacity.ShouldBe(100);
         var span = stage.GetSpan(50);
-        Assert.True(span.Length <= 100);
+        (span.Length <= 100).ShouldBeTrue();
         stage.Advance(50);
-        Assert.Equal(50, stage.Count);
-        Assert.Throws<InvalidOperationException>(() => stage.GetSpan(51));
-        Assert.Throws<InvalidOperationException>(() => stage.Advance(51));
+        stage.Count.ShouldBe(50);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => stage.GetSpan(51));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => stage.Advance(51));
         stage.Reset();
-        Assert.Equal(0, stage.Count);
+        stage.Count.ShouldBe(0);
     }
 
     public sealed class CaseModel
@@ -260,7 +262,7 @@ public sealed class S4SerializerRegressionTests
     }
 
     // #434.2: Cached case-insensitive lookup on XmlTypeInfo
-    [Fact]
+    [Test]
     public void CaseInsensitive_lookup_caches_success_and_ambiguity_per_XmlTypeInfo()
     {
         var ci = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -272,17 +274,17 @@ public sealed class S4SerializerRegressionTests
         Parallel.For(0, 32, _ =>
         {
             var m = S.Deserialize<CaseModel>(wire, ci)!;
-            Assert.Equal(7, m.Alpha);
-            Assert.Equal("hi", m.Beta);
+            m.Alpha.ShouldBe(7);
+            m.Beta.ShouldBe("hi");
         });
 
         var ambigWire = "<AmbiguousCaseModel><item>1</item><ITEM>2</ITEM></AmbiguousCaseModel>";
         var csRes = S.Deserialize<AmbiguousCaseModel>(ambigWire, cs)!;
-        Assert.Equal(1, csRes.Lower);
-        Assert.Equal(2, csRes.Upper);
+        csRes.Lower.ShouldBe(1);
+        csRes.Upper.ShouldBe(2);
 
-        Assert.Throws<InvalidOperationException>(() => S.Deserialize<AmbiguousCaseModel>(ambigWire, ci));
-        Assert.Throws<InvalidOperationException>(() => S.Deserialize<AmbiguousCaseModel>(ambigWire, ci));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize<AmbiguousCaseModel>(ambigWire, ci));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize<AmbiguousCaseModel>(ambigWire, ci));
     }
 
     public sealed class CycleNode
@@ -298,35 +300,35 @@ public sealed class S4SerializerRegressionTests
     }
 
     // #434.3: Value-type array deserialization without ArrayList + lazy HashSet cycle tracking
-    [Fact]
+    [Test]
     public void Array_deserialization_and_lazy_cycle_tracking_preserve_contracts()
     {
         var ints = S.Deserialize<int[]>("<Array><Item>1</Item><Item>2</Item><Item>3</Item></Array>")!;
-        Assert.Equal(new[] { 1, 2, 3 }, ints);
-        Assert.Empty(S.Deserialize<int[]>("<Array />")!);
+        ints.ShouldBe(new[] { 1, 2, 3 });
+        (S.Deserialize<int[]>("<Array />")!).ShouldBeEmpty();
 
         var guids = new[] { Guid.NewGuid(), Guid.NewGuid() };
         var guidXml = S.Serialize(guids);
-        Assert.Equal(guids, S.Deserialize<Guid[]>(guidXml)!);
+        (S.Deserialize<Guid[]>(guidXml)!).ShouldBe(guids);
 
         var imm = S.Deserialize<ImmutableArray<int>>("<ImmutableArray><Item>5</Item><Item>6</Item></ImmutableArray>");
-        Assert.Equal(new[] { 5, 6 }, imm.ToArray());
+        imm.ToArray().ShouldBe(new[] { 5, 6 });
 
         // DAG (shared flat leaf object) succeeds and allocates no spurious cycle error
         var shared = new CaseModel { Alpha = 9, Beta = "x" };
         var dag = new DagHolder { First = shared, Second = shared };
         var dagRoundTrip = S.Deserialize<DagHolder>(S.Serialize(dag))!;
-        Assert.Equal(9, dagRoundTrip.First!.Alpha);
-        Assert.Equal(9, dagRoundTrip.Second!.Alpha);
+        dagRoundTrip.First!.Alpha.ShouldBe(9);
+        dagRoundTrip.Second!.Alpha.ShouldBe(9);
 
         // Actual cycle throws when IgnoreReferenceCycles=false, writes xsi:nil when true
         var node = new CycleNode { Value = 1 };
         node.Next = node;
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(node));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(node));
         string nilCycle = S.Serialize(node, new XmlSerializerOptions { IgnoreReferenceCycles = true });
         var rt = S.Deserialize<CycleNode>(nilCycle)!;
-        Assert.Equal(1, rt.Value);
-        Assert.Null(rt.Next);
+        rt.Value.ShouldBe(1);
+        rt.Next.ShouldBeNull();
     }
 
 
@@ -350,25 +352,25 @@ public sealed class S4SerializerRegressionTests
     }
 
     // #434.4: Reflection field delegates, getter/setter TargetInvocationException, cached DictionaryEntries
-    [Fact]
+    [Test]
     public void Reflection_fields_getter_exceptions_and_cached_dictionary_entries_work()
     {
         var f = new S4FieldModel { Count = 11, Label = "hello" };
         string xml = S.Serialize(f);
         var f2 = S.Deserialize<S4FieldModel>(xml)!;
-        Assert.Equal(11, f2.Count);
-        Assert.Equal("hello", f2.Label);
+        f2.Count.ShouldBe(11);
+        f2.Label.ShouldBe("hello");
 
-        var getterEx = Assert.Throws<TargetInvocationException>(() => S.Serialize(new GetterThrows()));
-        Assert.Same(GetterThrows.Boom, getterEx.InnerException);
+        var getterEx = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Serialize(new GetterThrows()));
+        getterEx.InnerException.ShouldBeSameAs(GetterThrows.Boom);
 
         IReadOnlyDictionary<string, int> ro = new CustomReadOnlyDict<int>(new("a", 1), new("b", 2));
         var opts = new XmlSerializerOptions { DictionaryKeyPolicy = new UpperPolicy() };
         string d1 = S.Serialize(ro, opts);
         string d2 = S.Serialize(ro, opts);
-        Assert.Equal(d1, d2);
-        Assert.Contains("key=\"A\"", d1);
-        Assert.Contains("key=\"B\"", d1);
+        d2.ShouldBe(d1);
+        d1.ShouldContain("key=\"A\"",Shouldly.Case.Sensitive);
+        d1.ShouldContain("key=\"B\"",Shouldly.Case.Sensitive);
     }
 
     private sealed class UpperPolicy : XmlNamingPolicy
@@ -413,26 +415,26 @@ public sealed class S4SerializerRegressionTests
     }
 
     // #434.5: Zero-allocation Scalar.IsDefault across all scalar value types and enums
-    [Fact]
+    [Test]
     public void Scalar_IsDefault_handles_all_supported_value_types_with_zero_allocations()
     {
         var allDefault = new AllScalarsDefaultModel();
         var omit = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
-        Assert.Equal("<AllScalarsDefaultModel />", S.Serialize(allDefault, omit));
+        S.Serialize(allDefault, omit).ShouldBe("<AllScalarsDefaultModel />");
 
         // -0.0f / -0.0d equal 0 in ValueType.Equals; NaN does not; Memory(Array.Empty) != default(Memory)
-        Assert.True(Scalar.IsDefault(-0.0f, typeof(float)));
-        Assert.True(Scalar.IsDefault(-0.0d, typeof(double)));
-        Assert.False(Scalar.IsDefault(float.NaN, typeof(float)));
-        Assert.False(Scalar.IsDefault(double.NaN, typeof(double)));
-        Assert.True(Scalar.IsDefault(default(Memory<byte>), typeof(Memory<byte>)));
-        Assert.False(Scalar.IsDefault(new Memory<byte>(Array.Empty<byte>()), typeof(Memory<byte>)));
-        Assert.True(Scalar.IsDefault(default(ReadOnlyMemory<byte>), typeof(ReadOnlyMemory<byte>)));
-        Assert.False(Scalar.IsDefault(new ReadOnlyMemory<byte>(Array.Empty<byte>()), typeof(ReadOnlyMemory<byte>)));
-        Assert.True(Scalar.IsDefault(SmallByteEnum.Zero, typeof(SmallByteEnum)));
-        Assert.False(Scalar.IsDefault(SmallByteEnum.One, typeof(SmallByteEnum)));
-        Assert.True(Scalar.IsDefault(HugeUlongEnum.Zero, typeof(HugeUlongEnum)));
-        Assert.False(Scalar.IsDefault(HugeUlongEnum.Max, typeof(HugeUlongEnum)));
+        Scalar.IsDefault(-0.0f, typeof(float)).ShouldBeTrue();
+        Scalar.IsDefault(-0.0d, typeof(double)).ShouldBeTrue();
+        Scalar.IsDefault(float.NaN, typeof(float)).ShouldBeFalse();
+        Scalar.IsDefault(double.NaN, typeof(double)).ShouldBeFalse();
+        Scalar.IsDefault(default(Memory<byte>), typeof(Memory<byte>)).ShouldBeTrue();
+        Scalar.IsDefault(new Memory<byte>(Array.Empty<byte>()), typeof(Memory<byte>)).ShouldBeFalse();
+        Scalar.IsDefault(default(ReadOnlyMemory<byte>), typeof(ReadOnlyMemory<byte>)).ShouldBeTrue();
+        Scalar.IsDefault(new ReadOnlyMemory<byte>(Array.Empty<byte>()), typeof(ReadOnlyMemory<byte>)).ShouldBeFalse();
+        Scalar.IsDefault(SmallByteEnum.Zero, typeof(SmallByteEnum)).ShouldBeTrue();
+        Scalar.IsDefault(SmallByteEnum.One, typeof(SmallByteEnum)).ShouldBeFalse();
+        Scalar.IsDefault(HugeUlongEnum.Zero, typeof(HugeUlongEnum)).ShouldBeTrue();
+        Scalar.IsDefault(HugeUlongEnum.Max, typeof(HugeUlongEnum)).ShouldBeFalse();
 
         // Verify zero heap allocations inside Scalar.IsDefault
         object boxedInt = 0;
@@ -456,13 +458,13 @@ public sealed class S4SerializerRegressionTests
         bool r4 = Scalar.IsDefault(boxedGuid, typeof(Guid));
         bool r5 = Scalar.IsDefault(boxedMem, typeof(Memory<byte>));
         long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(r1 && r2 && !r3 && r4 && r5);
-        Assert.Equal(0, after - before);
+        (r1 && r2 && !r3 && r4 && r5).ShouldBeTrue();
+        (after - before).ShouldBe(0);
     }
 
     // --- Adversarial Gate 2 regression tests for #430-#434 ---
 
-    [Fact]
+    [Test]
     public void Dictionary_self_closing_and_malformed_entries_fail_with_line_info()
     {
         const string multiline =
@@ -475,22 +477,22 @@ public sealed class S4SerializerRegressionTests
             "  </A>\n" +
             "  <B>stolen</B>\n" +
             "</DictOuter>";
-        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<DictOuter>(multiline));
-        Assert.Equal(4, ex.LineNumber);
-        Assert.True(ex.LinePosition > 1);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<DictOuter>(multiline));
+        ex.LineNumber.ShouldBe(4);
+        (ex.LinePosition > 1).ShouldBeTrue();
 
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<SortedDictionary<string, int>>("<SortedDictionary><Entry key=\"k\" /></SortedDictionary>"));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<ImmutableDictionary<string, int>>("<ImmutableDictionary><Entry key=\"k\" /></ImmutableDictionary>"));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<Dictionary<string, int>>("<Dictionary><Entry key=\"k\"></Entry><Value>123</Value></Dictionary>"));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<Dictionary<string, int>>("<Dictionary><Entry key=\"k\"><Value>1</Value><Value>2</Value></Entry></Dictionary>"));
 
         const string validDict = "<Dictionary><Entry key=\"k\"><Value>123</Value></Entry></Dictionary>";
         var roundTrip = S.Deserialize<Dictionary<string, int>>(validDict)!;
-        Assert.Equal(123, roundTrip["k"]);
+        roundTrip["k"].ShouldBe(123);
     }
 
     private sealed class ChunkedReadStream(byte[] data, int maxChunkSize) : Stream
@@ -525,7 +527,7 @@ public sealed class S4SerializerRegressionTests
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    [Fact]
+    [Test]
     public async Task DeserializeAsyncEnumerable_skips_complex_unknowns_and_rejects_wrong_item_namespace_and_disallow()
     {
         const string complexXml =
@@ -544,7 +546,7 @@ public sealed class S4SerializerRegressionTests
             "</List>";
 
         var expected = S.Deserialize<List<int>>(complexXml)!;
-        Assert.Equal(new[] { 10, 20 }, expected);
+        expected.ShouldBe(new[] { 10, 20 });
 
         byte[] utf8 = Encoding.UTF8.GetBytes(complexXml);
         foreach (int chunkSize in new[] { utf8.Length, 3 })
@@ -555,7 +557,7 @@ public sealed class S4SerializerRegressionTests
                 await foreach (var x in S.DeserializeAsyncEnumerable<int>(s1))
                     pub.Add(x);
             }
-            Assert.Equal(expected, pub);
+            pub.ShouldBe(expected);
         }
 
         // Wrong namespace on <Item> must still throw XmlProcessingException even under UnmappedMemberHandling.Skip
@@ -569,7 +571,7 @@ public sealed class S4SerializerRegressionTests
             byte[] badBytes = Encoding.UTF8.GetBytes(badItemXml);
             await using (var s1 = new MemoryStream(badBytes))
             {
-                await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 {
                     await foreach (var _ in S.DeserializeAsyncEnumerable<int>(s1, skip)) { }
                 });
@@ -586,14 +588,14 @@ public sealed class S4SerializerRegressionTests
         })
         {
             await using var ms = new MemoryStream(Encoding.UTF8.GetBytes(disallowXml));
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 await foreach (var _ in S.DeserializeAsyncEnumerable<int>(ms, disallow)) { }
             });
         }
     }
 
-    [Fact]
+    [Test]
     public void ReadRoot_polymorphic_discriminator_boundaries_throw_XmlProcessingException_never_ArgumentException()
     {
         var baseInfo = new XmlTypeInfo<PolyAnimal>("Animal", null, []);
@@ -605,20 +607,20 @@ public sealed class S4SerializerRegressionTests
         var options = new XmlSerializerOptions();
 
         const string emptyXml = "\n  <Animal xmlns:p='urn:system-text-xml:polymorphism:v1' p:type='' />";
-        var emptyEx = Assert.Throws<XmlProcessingException>(() => S.Deserialize(emptyXml, options, polyInfo));
-        Assert.Equal(2, emptyEx.LineNumber);
-        Assert.True(emptyEx.LinePosition > 1);
+        var emptyEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(emptyXml, options, polyInfo));
+        emptyEx.LineNumber.ShouldBe(2);
+        (emptyEx.LinePosition > 1).ShouldBeTrue();
 
         const string whitespaceXml = "<Animal xmlns:p='urn:system-text-xml:polymorphism:v1' p:type='  ' />";
-        var wsEx = Assert.Throws<XmlProcessingException>(() => S.Deserialize(whitespaceXml, options, polyInfo));
-        Assert.Equal(0, wsEx.LineNumber);
-        Assert.Equal(1, wsEx.LinePosition);
+        var wsEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(whitespaceXml, options, polyInfo));
+        wsEx.LineNumber.ShouldBe(0);
+        wsEx.LinePosition.ShouldBe(1);
 
         const string missingXml = "\n\n    <Animal xmlns:p='urn:system-text-xml:polymorphism:v1' p:type='Missing' />";
-        var missingEx = Assert.Throws<XmlProcessingException>(() => S.Deserialize(missingXml, options, polyInfo));
-        Assert.Equal(3, missingEx.LineNumber);
-        Assert.True(missingEx.LinePosition > 1);
-        Assert.Contains("Unknown root discriminator", missingEx.Message, StringComparison.Ordinal);
+        var missingEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(missingXml, options, polyInfo));
+        missingEx.LineNumber.ShouldBe(3);
+        (missingEx.LinePosition > 1).ShouldBeTrue();
+        missingEx.Message.ShouldContain("Unknown root discriminator",Shouldly.Case.Sensitive);
     }
 
     private sealed class MultiTypeConverterFactory : XmlConverterFactory
@@ -649,7 +651,7 @@ public sealed class S4SerializerRegressionTests
         }
     }
 
-    [Fact]
+    [Test]
     public void FindConverter_concurrency_zero_alloc_when_empty_and_mutual_recursion_detection()
     {
         // Zero allocations inside FindConverter when frozen with 0 converters
@@ -664,10 +666,10 @@ public sealed class S4SerializerRegressionTests
         for (int i = 0; i < 1000; i++)
         {
             if (empty.FindConverter(typeof(int)) is not null || empty.FindConverter(typeof(string)) is not null)
-                Assert.Fail("Unexpected converter.");
+                NUnit.Framework.Assert.Fail("Unexpected converter.");
         }
         long a0 = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0, a0 - b0);
+        (a0 - b0).ShouldBe(0);
 
         // Concurrent cold factory resolution across 12 threads synchronized via Barrier
         var factory = new MultiTypeConverterFactory();
@@ -688,8 +690,8 @@ public sealed class S4SerializerRegressionTests
                 barrier.SignalAndWait();
                 intConverters.Add(options.FindConverter(typeof(int))!);
                 longConverters.Add(options.FindConverter(typeof(long))!);
-                Assert.Null(options.FindConverter(typeof(double)));
-                Assert.Null(options.FindConverter(typeof(Guid)));
+                options.FindConverter(typeof(double)).ShouldBeNull();
+                options.FindConverter(typeof(Guid)).ShouldBeNull();
             }
             catch (Exception ex)
             {
@@ -699,9 +701,9 @@ public sealed class S4SerializerRegressionTests
         foreach (var t in threads) t.Start();
         foreach (var t in threads) t.Join();
 
-        Assert.Empty(exceptions);
-        Assert.Single(intConverters.Distinct(ReferenceEqualityComparer.Instance));
-        Assert.Single(longConverters.Distinct(ReferenceEqualityComparer.Instance));
+        exceptions.ShouldBeEmpty();
+        intConverters.Distinct(ReferenceEqualityComparer.Instance).ShouldHaveSingleItem();
+        longConverters.Distinct(ReferenceEqualityComparer.Instance).ShouldHaveSingleItem();
 
         // Cached hot path allocates 0 bytes
         for (int i = 0; i < 40; i++)
@@ -716,13 +718,13 @@ public sealed class S4SerializerRegressionTests
             _ = options.FindConverter(typeof(double));
         }
         long a1 = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0, a1 - b1);
+        (a1 - b1).ShouldBe(0);
 
         // Mutual recursion detected cleanly
         var mutual = new XmlSerializerOptions();
         mutual.Converters.Add(new MutualRecursiveFactory());
         mutual.MakeReadOnly();
-        Assert.Throws<InvalidOperationException>(() => mutual.FindConverter(typeof(int)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => mutual.FindConverter(typeof(int)));
     }
 
     private sealed class FaultingAsyncStream(int failAfterWrites, bool cancelInstead = false) : Stream
@@ -750,7 +752,7 @@ public sealed class S4SerializerRegressionTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task AsyncWrite_small_payload_avoids_LOH_and_cleans_up_Stage_on_fault_and_cancellation()
     {
         var small = new AsyncStageModel { Label = "lbl", Body = "hello", Count = 1 };
@@ -762,16 +764,16 @@ public sealed class S4SerializerRegressionTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         await S.SerializeAsync(ms, small);
         long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(after - before < 128 * 1024, $"Expected no 1 MiB LOH allocation, actual bytes: {after - before}");
+        (after - before < 128 * 1024).ShouldBeTrue($"Expected no 1 MiB LOH allocation, actual bytes: {after - before}");
 
         // Fault and cancellation during async write must not corrupt pool or leave Stage broken
         await using (var faultStream = new FaultingAsyncStream(1))
         {
-            await Assert.ThrowsAsync<IOException>(() => S.SerializeAsync(faultStream, small));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => S.SerializeAsync(faultStream, small));
         }
         await using (var cancelStream = new FaultingAsyncStream(1, cancelInstead: true))
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => S.SerializeAsync(cancelStream, small));
+            await Should.ThrowAsync<OperationCanceledException>(() => S.SerializeAsync(cancelStream, small));
         }
 
         // Large payload (> 4 KiB and > 100 KiB) matches sync exactly after faulted runs
@@ -780,28 +782,28 @@ public sealed class S4SerializerRegressionTests
         await using (var largeMs = new MemoryStream())
         {
             await S.SerializeAsync(largeMs, large);
-            Assert.Equal(expected, largeMs.ToArray());
+            largeMs.ToArray().ShouldBe(expected);
         }
 
         // Stage boundary checks and idempotent Dispose
         var stage = new Utf8XmlStreamWriter.Stage(5000);
         var sp0 = stage.GetSpan(0);
-        Assert.True(sp0.Length >= 1);
+        (sp0.Length >= 1).ShouldBeTrue();
         stage.Advance(3000);
         var sp1 = stage.GetSpan(2000);
-        Assert.Equal(2000, sp1.Length);
+        sp1.Length.ShouldBe(2000);
         stage.Advance(2000);
-        Assert.Equal(5000, stage.Count);
-        Assert.Throws<ArgumentOutOfRangeException>(() => stage.GetSpan(-1));
-        Assert.Throws<InvalidOperationException>(() => stage.GetSpan(1));
-        Assert.Throws<InvalidOperationException>(() => stage.Advance(-1));
-        Assert.Throws<InvalidOperationException>(() => stage.Advance(1));
+        stage.Count.ShouldBe(5000);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => stage.GetSpan(-1));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => stage.GetSpan(1));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => stage.Advance(-1));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => stage.Advance(1));
         stage.Dispose();
         stage.Dispose();
-        Assert.Equal(0, stage.Count);
+        stage.Count.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void ValueType_arrays_and_nested_collection_cycles_work_and_flat_roots_avoid_HashSet()
     {
         var doubles = new[] { -0.0, 1.5, double.PositiveInfinity, double.NaN };
@@ -809,13 +811,13 @@ public sealed class S4SerializerRegressionTests
         var largeInts = Enumerable.Range(0, 5000).ToArray();
 
         var rtDoubles = S.Deserialize<double[]>(S.Serialize(doubles))!;
-        Assert.Equal(4, rtDoubles.Length);
-        Assert.True(double.IsNegative(rtDoubles[0]));
-        Assert.Equal(1.5, rtDoubles[1]);
-        Assert.True(double.IsPositiveInfinity(rtDoubles[2]));
-        Assert.True(double.IsNaN(rtDoubles[3]));
-        Assert.Equal(dtArray, S.Deserialize<DateTime[]>(S.Serialize(dtArray))!);
-        Assert.Equal(largeInts, S.Deserialize<int[]>(S.Serialize(largeInts))!);
+        rtDoubles.Length.ShouldBe(4);
+        double.IsNegative(rtDoubles[0]).ShouldBeTrue();
+        rtDoubles[1].ShouldBe(1.5);
+        double.IsPositiveInfinity(rtDoubles[2]).ShouldBeTrue();
+        double.IsNaN(rtDoubles[3]).ShouldBeTrue();
+        (S.Deserialize<DateTime[]>(S.Serialize(dtArray))!).ShouldBe(dtArray);
+        (S.Deserialize<int[]>(S.Serialize(largeInts))!).ShouldBe(largeInts);
 
         // Cycle through List<CycleNode> and Dictionary<string, CycleDictHolder?>
         var rootList = new List<CycleNode>();
@@ -823,26 +825,25 @@ public sealed class S4SerializerRegressionTests
         var child = new CycleNode { Value = 42 };
         rootList.Add(child);
         child.Next = child;
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(listHolder));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(listHolder));
         string listCycleXml = S.Serialize(listHolder, new XmlSerializerOptions { IgnoreReferenceCycles = true });
         var rtListHolder = S.Deserialize<CycleListHolder>(listCycleXml)!;
-        Assert.Single(rtListHolder.Items!);
-        Assert.Equal(42, rtListHolder.Items![0].Value);
-        Assert.Null(rtListHolder.Items[0].Next);
+        (rtListHolder.Items!).ShouldHaveSingleItem();
+        rtListHolder.Items![0].Value.ShouldBe(42);
+        rtListHolder.Items[0].Next.ShouldBeNull();
 
         var dictHolder = new CycleDictHolder();
         dictHolder.Map["self"] = dictHolder;
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(dictHolder));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(dictHolder));
         string dictCycleXml = S.Serialize(dictHolder, new XmlSerializerOptions { IgnoreReferenceCycles = true });
         var rtDict = S.Deserialize<CycleDictHolder>(dictCycleXml)!;
-        Assert.Null(rtDict.Map["self"]);
+        rtDict.Map["self"].ShouldBeNull();
 
         var flat = new FlatEmptyRoot();
         var nonFlat = new NonFlatRoot();
         var defaults = new XmlSerializerOptions();
-        Assert.Equal("<FlatEmptyRoot><X>0</X></FlatEmptyRoot>"u8.ToArray(), S.SerializeToUtf8Bytes(flat, defaults));
-        Assert.Equal("""<NonFlatRoot><X>0</X><Child xsi:nil="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" /></NonFlatRoot>"""u8.ToArray(),
-            S.SerializeToUtf8Bytes(nonFlat, defaults));
+        S.SerializeToUtf8Bytes(flat, defaults).ShouldBe("<FlatEmptyRoot><X>0</X></FlatEmptyRoot>"u8.ToArray());
+        S.SerializeToUtf8Bytes(nonFlat, defaults).ShouldBe("""<NonFlatRoot><X>0</X><Child xsi:nil="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" /></NonFlatRoot>"""u8.ToArray());
 
         // The default reflection fast plans bypass WriteElementCore entirely.
         // Exercise the actual cycle-tracking branch. Omit the null child so
@@ -850,9 +851,9 @@ public sealed class S4SerializerRegressionTests
         var opts = new XmlSerializerOptions { IgnoreReferenceCycles = true, IgnoreNullValues = true };
         var flatInfo = opts.GetTypeInfo(typeof(FlatEmptyRoot));
         var nestedInfo = opts.GetTypeInfo(typeof(NonFlatRoot));
-        Assert.False(flatInfo.HasNonScalarElement);
-        Assert.True(nestedInfo.HasNonScalarElement);
-        Assert.Equal("<NonFlatRoot><X>0</X></NonFlatRoot>"u8.ToArray(), S.SerializeToUtf8Bytes(nonFlat, opts));
+        flatInfo.HasNonScalarElement.ShouldBeFalse();
+        nestedInfo.HasNonScalarElement.ShouldBeTrue();
+        S.SerializeToUtf8Bytes(nonFlat, opts).ShouldBe("<NonFlatRoot><X>0</X></NonFlatRoot>"u8.ToArray());
         const int iterations = 64;
         for (int i = 0; i < 40; i++)
         {
@@ -863,10 +864,9 @@ public sealed class S4SerializerRegressionTests
         _ = Measure(nonFlat, opts);
         long flatBytes = Measure(flat, opts);
         long nestedBytes = Measure(nonFlat, opts);
-        Assert.Null(flatInfo.FastWritePlan);
-        Assert.Null(nestedInfo.FastWritePlan);
-        Assert.True(nestedBytes - flatBytes >= 100L * iterations,
-            $"Expected flat root to skip HashSet<object> allocation (flat={flatBytes / iterations}, nonFlat={nestedBytes / iterations}).");
+        flatInfo.FastWritePlan.ShouldBeNull();
+        nestedInfo.FastWritePlan.ShouldBeNull();
+        (nestedBytes - flatBytes >= 100L * iterations).ShouldBeTrue(            $"Expected flat root to skip HashSet<object> allocation (flat={flatBytes / iterations}, nonFlat={nestedBytes / iterations}).");
 
         static long Measure<T>(T value, XmlSerializerOptions options)
         {
@@ -897,37 +897,37 @@ public sealed class S4SerializerRegressionTests
 
 
 
-    [Fact]
+    [Test]
     public void Reflection_ctor_setter_init_exceptions_and_nullable_fields_preserve_contracts()
     {
-        var ctorEx = Assert.Throws<TargetInvocationException>(() => S.Deserialize<CtorThrows>("<CtorThrows />"));
-        Assert.Same(CtorThrows.CtorBoom, ctorEx.InnerException);
+        var ctorEx = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Deserialize<CtorThrows>("<CtorThrows />"));
+        ctorEx.InnerException.ShouldBeSameAs(CtorThrows.CtorBoom);
 
-        var setEx = Assert.Throws<TargetInvocationException>(() => S.Deserialize<SetterThrows>("<SetterThrows><Value>5</Value></SetterThrows>"));
-        Assert.Same(SetterThrows.SetBoom, setEx.InnerException);
+        var setEx = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Deserialize<SetterThrows>("<SetterThrows><Value>5</Value></SetterThrows>"));
+        setEx.InnerException.ShouldBeSameAs(SetterThrows.SetBoom);
 
-        var initEx = Assert.Throws<TargetInvocationException>(() => S.Deserialize<S4InitThrows>("<S4InitThrows><Value>5</Value></S4InitThrows>"));
-        Assert.Same(S4InitThrows.InitBoom, initEx.InnerException);
+        var initEx = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Deserialize<S4InitThrows>("<S4InitThrows><Value>5</Value></S4InitThrows>"));
+        initEx.InnerException.ShouldBeSameAs(S4InitThrows.InitBoom);
 
         // Nullable value-type field via Expression.Field compiled delegate
         var m = S.Deserialize<S4NullableFieldModel>(
             "<S4NullableFieldModel><num xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/><when>2025-05-06T07:08:09Z</when></S4NullableFieldModel>")!;
-        Assert.Null(m.Num);
-        Assert.Equal(new DateTime(2025, 5, 6, 7, 8, 9, DateTimeKind.Utc), m.When);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<S4FieldModel>(
+        m.Num.ShouldBeNull();
+        m.When.ShouldBe(new DateTime(2025, 5, 6, 7, 8, 9, DateTimeKind.Utc));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<S4FieldModel>(
             "<S4FieldModel><count xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></S4FieldModel>"));
 
         // Non-IDictionary IReadOnlyDictionary with null value and null key check
         IReadOnlyDictionary<string, string?> roStr = new CustomReadOnlyDict<string?>(new("k1", "v1"), new("k2", null));
         string roXml = S.Serialize(roStr);
-        Assert.Contains("key=\"k1\"", roXml);
-        Assert.Contains("xsi:nil=\"true\"", roXml);
+        roXml.ShouldContain("key=\"k1\"",Shouldly.Case.Sensitive);
+        roXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
         IReadOnlyDictionary<string, int> badKey = new CustomReadOnlyDict<int>(new KeyValuePair<string, int>(null!, 1));
-        Assert.Throws<ArgumentNullException>(() => S.Serialize(badKey));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => S.Serialize(badKey));
     }
 
-    [Fact]
+    [Test]
     public void CaseInsensitive_concurrent_barrier_and_derived_types_preserve_cache_and_ambiguity()
     {
         var ci = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -943,14 +943,14 @@ public sealed class S4SerializerRegressionTests
             {
                 barrier.SignalAndWait();
                 var m = S.Deserialize<CaseModel>(wire, ci)!;
-                Assert.Equal(12, m.Alpha);
-                Assert.Equal("ok", m.Beta);
+                m.Alpha.ShouldBe(12);
+                m.Beta.ShouldBe("ok");
             }
             catch (Exception ex) { errors.Enqueue(ex); }
         })).ToArray();
         foreach (var t in runners) t.Start();
         foreach (var t in runners) t.Join();
-        Assert.Empty(errors);
+        errors.ShouldBeEmpty();
 
         // Derived type info shares base cache cleanly
         var baseInfo = new XmlTypeInfo<PolyAnimal>("Animal", null, []);
@@ -962,8 +962,8 @@ public sealed class S4SerializerRegressionTests
         var dog = (PolyDog)S.Deserialize(
             "<Animal xmlns:p='urn:system-text-xml:polymorphism:v1' p:type='dog'><AGE>4</AGE><name>rex</name></Animal>",
             ci, poly)!;
-        Assert.Equal(4, dog.Age);
-        Assert.Equal("rex", dog.Name);
+        dog.Age.ShouldBe(4);
+        dog.Name.ShouldBe("rex");
 
         // Concurrent ambiguous case-insensitive lookup consistently throws InvalidOperationException
         var ambigThreads = Enumerable.Range(0, threads).Select(_ => new Thread(() =>
@@ -971,33 +971,33 @@ public sealed class S4SerializerRegressionTests
             try
             {
                 barrier.SignalAndWait();
-                Assert.Throws<InvalidOperationException>(() =>
+                ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
                     S.Deserialize<AmbiguousCaseModel>("<AmbiguousCaseModel><item>1</item></AmbiguousCaseModel>", ci));
             }
             catch (Exception ex) { errors.Enqueue(ex); }
         })).ToArray();
         foreach (var t in ambigThreads) t.Start();
         foreach (var t in ambigThreads) t.Join();
-        Assert.Empty(errors);
+        errors.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void Scalar_IsDefault_handles_negative_zero_decimal_scale_and_all_primitives_without_allocation()
     {
-        Assert.True(Scalar.IsDefault(0.0m, typeof(decimal)));
-        Assert.True(Scalar.IsDefault(0.00m, typeof(decimal)));
-        Assert.False(Scalar.IsDefault(0.01m, typeof(decimal)));
-        Assert.True(Scalar.IsDefault(default(Half), typeof(Half)));
-        Assert.True(Scalar.IsDefault(-Half.Zero, typeof(Half)));
-        Assert.False(Scalar.IsDefault(Half.NaN, typeof(Half)));
-        Assert.True(Scalar.IsDefault(Int128.Zero, typeof(Int128)));
-        Assert.True(Scalar.IsDefault(UInt128.Zero, typeof(UInt128)));
-        Assert.True(Scalar.IsDefault(default(DateOnly), typeof(DateOnly)));
-        Assert.True(Scalar.IsDefault(default(TimeOnly), typeof(TimeOnly)));
-        Assert.True(Scalar.IsDefault(default(DateTime), typeof(DateTime)));
-        Assert.True(Scalar.IsDefault(default(DateTimeOffset), typeof(DateTimeOffset)));
-        Assert.True(Scalar.IsDefault(default(TimeSpan), typeof(TimeSpan)));
-        Assert.True(Scalar.IsDefault('\0', typeof(char)));
+        Scalar.IsDefault(0.0m, typeof(decimal)).ShouldBeTrue();
+        Scalar.IsDefault(0.00m, typeof(decimal)).ShouldBeTrue();
+        Scalar.IsDefault(0.01m, typeof(decimal)).ShouldBeFalse();
+        Scalar.IsDefault(default(Half), typeof(Half)).ShouldBeTrue();
+        Scalar.IsDefault(-Half.Zero, typeof(Half)).ShouldBeTrue();
+        Scalar.IsDefault(Half.NaN, typeof(Half)).ShouldBeFalse();
+        Scalar.IsDefault(Int128.Zero, typeof(Int128)).ShouldBeTrue();
+        Scalar.IsDefault(UInt128.Zero, typeof(UInt128)).ShouldBeTrue();
+        Scalar.IsDefault(default(DateOnly), typeof(DateOnly)).ShouldBeTrue();
+        Scalar.IsDefault(default(TimeOnly), typeof(TimeOnly)).ShouldBeTrue();
+        Scalar.IsDefault(default(DateTime), typeof(DateTime)).ShouldBeTrue();
+        Scalar.IsDefault(default(DateTimeOffset), typeof(DateTimeOffset)).ShouldBeTrue();
+        Scalar.IsDefault(default(TimeSpan), typeof(TimeSpan)).ShouldBeTrue();
+        Scalar.IsDefault('\0', typeof(char)).ShouldBeTrue();
 
         object[] zeroBoxes =
         [
@@ -1020,9 +1020,9 @@ public sealed class S4SerializerRegressionTests
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < types.Length; i++)
-            Assert.True(Scalar.IsDefault(zeroBoxes[i], types[i]));
+            Scalar.IsDefault(zeroBoxes[i], types[i]).ShouldBeTrue();
         long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0, after - before);
+        (after - before).ShouldBe(0);
     }
 }
 

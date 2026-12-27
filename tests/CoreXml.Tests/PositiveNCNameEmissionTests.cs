@@ -2,18 +2,18 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using CoreWriter = CoreXml.Internal.Writer.CoreUtf8XmlWriter;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class PositiveNCNameEmissionTests
 {
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, false)]
-    [InlineData(Xml10Edition.Fourth, true)]
-    [InlineData(Xml10Edition.Fifth, false)]
-    [InlineData(Xml10Edition.Fifth, true)]
+    [TestCase(Xml10Edition.Fourth,false)]
+    [TestCase(Xml10Edition.Fourth,true)]
+    [TestCase(Xml10Edition.Fifth,false)]
+    [TestCase(Xml10Edition.Fifth,true)]
     public void Every_admitted_NCName_scalar_is_emitted_through_the_public_converter_writer(
         Xml10Edition edition, bool bytes)
     {
@@ -31,27 +31,27 @@ public sealed class PositiveNCNameEmissionTests
             var xml = new StringBuilder(32775).Append("<r>");
             foreach (string name in names) xml.Append('<').Append(name).Append(" />");
             xml.Append("</r>");
-            Assert.InRange(names.Length, 1, 4096);
-            Assert.True(xml.Length <= 32775);
+            names.Length.ShouldBeInRange(1,4096);
+            (xml.Length <= 32775).ShouldBeTrue();
             string expected = xml.ToString();
             int expectedBytes = utf8.GetByteCount(expected);
-            Assert.True(expectedBytes <= 49159);
+            (expectedBytes <= 49159).ShouldBeTrue();
             if (bytes)
             {
                 byte[] actual = XmlSerializer.SerializeToUtf8Bytes(names, options, info);
-                Assert.Equal(utf8.GetBytes(expected), actual);
+                actual.ShouldBe(utf8.GetBytes(expected));
             }
             else
-                Assert.Equal(expected, XmlSerializer.Serialize(names, options, info));
+                XmlSerializer.Serialize(names, options, info).ShouldBe(expected);
             documents++;
             children += names.Length;
-            Assert.Equal(documents, converter.Calls);
-            Assert.Equal(children, converter.Children);
+            converter.Calls.ShouldBe(documents);
+            converter.Children.ShouldBe(children);
         }
-        Assert.Equal(fourth ? 9 : 238, documents);
-        Assert.Equal(fourth ? 35121 : 971632, children);
-        Assert.Same(converter, Assert.Single(options.Converters));
-        Assert.True(options.IsReadOnly);
+        documents.ShouldBe(fourth ? 9 : 238);
+        children.ShouldBe(fourth ? 35121 : 971632);
+        options.Converters.ShouldHaveSingleItem().ShouldBeSameAs(converter);
+        options.IsReadOnly.ShouldBeTrue();
     }
 
     private sealed class NameBlockConverter(XmlSerializerOptions expected, Xml10Edition edition) : XmlConverter<string[]>
@@ -64,14 +64,14 @@ public sealed class PositiveNCNameEmissionTests
         public override void Write(CoreXmlWriter writer, string[] value, XmlSerializerOptions options)
         {
             Calls++;
-            Assert.Same(expected, options);
-            Assert.True(options.IsReadOnly);
-            Assert.Equal(edition, options.XmlEdition);
-            Assert.IsType<CoreWriter>(writer);
-            Assert.Equal(CoreXmlWriteState.Element, writer.WriteState);
-            var settings = Assert.IsType<CoreXmlWriterSettings>(writer.Settings);
-            Assert.Equal(edition, settings.XmlEdition);
-            Assert.False(settings.CloseOutput);
+            options.ShouldBeSameAs(expected);
+            options.IsReadOnly.ShouldBeTrue();
+            options.XmlEdition.ShouldBe(edition);
+            writer.ShouldBeOfType<CoreWriter>();
+            writer.WriteState.ShouldBe(CoreXmlWriteState.Element);
+            var settings = writer.Settings.ShouldBeOfType<CoreXmlWriterSettings>();
+            settings.XmlEdition.ShouldBe(edition);
+            settings.CloseOutput.ShouldBeFalse();
             // The serializer owns the root and writer lifecycle. Emit only its children.
             foreach (string name in value)
             {

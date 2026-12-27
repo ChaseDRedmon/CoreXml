@@ -1,18 +1,18 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.ProductionTransportAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
+public sealed class ProductionTransportArchiveTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Selected_production_reports_keep_strict_unbound_and_structured_contracts_distinct()
     {
         string root = CorpusRepository.CorpusRoot, archivePath = CorpusRepository.ArchivePath;
@@ -25,23 +25,23 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
             string ordinary = Path.Combine(directory, "ordinary.json"), capped = Path.Combine(directory, "capped.json");
             string[] args = ["--edition-matrix", Path.Combine(root, "xmlconf.xml"), ordinary, "--engine", "production", "--archive", archivePath, "--overlay", overlayPath, .. selected.SelectMany(s => new[] { "--case", s })];
             if (structured) args = [.. args, "--production-structured-outcomes"];
-            Assert.Equal(0, EditionMatrix.Run(args)); args[2] = capped; Assert.Equal(0, EditionMatrix.Run([.. args, "--production-short-read"]));
+            EditionMatrix.Run(args).ShouldBe(0); args[2] = capped; EditionMatrix.Run([.. args, "--production-short-read"]).ShouldBe(0);
             RuleIndexFileContractTests.CheckRefusal(ordinary, archivePath, Path.Combine(directory, "rule-index-refused-ordinary.json"));
             RuleIndexFileContractTests.CheckRefusal(capped, archivePath, Path.Combine(directory, "rule-index-refused-capped.json"));
             using var a = ReadReport(ordinary, CanonicalCorpusAudit.ReportLimit); using var b = ReadReport(capped, CanonicalCorpusAudit.ReportLimit);
             foreach (var report in new[] { a.RootElement, b.RootElement }) { Expect(report, "SelectedCases", selected); Expect(report, "Executions", 3); Expect(report, "BehaviorSelection", "selected-ids"); }
             var results = CheckPair(a.RootElement, b.RootElement, ordinary, capped, originals, catalog, overlay, archive, directory, live: true, structured);
-            Assert.All(results, r => Expect(r, "Agreement", true));
+            results.ShouldAllMatch(r => Expect(r, "Agreement", true));
             if (structured)
             {
                 Expect(results[^1], "OutcomeAgreementCounts", new Dictionary<string, int>(StringComparer.Ordinal) { ["accepted-to-eof"] = 1, ["rejected"] = 2, ["policy-excluded"] = 0 });
                 ProductionTransportContractTests.CheckPreflight(a.RootElement, b.RootElement, ordinary, capped, originals, catalog, overlay, archive, directory);
             }
-            output.WriteLine($"Selected original transport reports ({(structured ? "structured" : "unstructured")}) and comparisons: {directory}");
+            global::NUnit.Framework.TestContext.Out.WriteLine($"Selected original transport reports ({(structured ? "structured" : "unstructured")}) and comparisons: {directory}");
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Archived_production_transport_metadata_preserves_legacy_routes_and_actual_report_pairs()
     {
         // Mandatory metadata controls, no original reports required. These
@@ -52,10 +52,10 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
         {
             var header = Header(candidate, shortRead, generation);
             string? expected = candidate ? "CoreXml.XmlProcessingException" : "System.Xml.XmlException";
-            Assert.Equal(expected, CheckPolicy(Element(header), shortRead, candidate, live: false));
+            CheckPolicy(Element(header), shortRead, candidate, live: false).ShouldBe(expected);
             if (generation is null)
             {
-                var unmarked = header.DeepClone(); unmarked["EngineIdentity"]!.AsObject().Remove("OwnedExceptionType"); Assert.Null(CheckPolicy(Element(unmarked), shortRead, candidate, live: false));
+                var unmarked = header.DeepClone(); unmarked["EngineIdentity"]!.AsObject().Remove("OwnedExceptionType"); CheckPolicy(Element(unmarked), shortRead, candidate, live: false).ShouldBeNull();
             }
             void Refuse(Action<JsonNode> mutate) { var changed = header.DeepClone(); mutate(changed); Reject(() => CheckPolicy(Element(changed), shortRead, candidate, live: false)); }
             Refuse(r => r["EngineIdentity"]!["OwnedExceptionType"] = "System.Xml.XmlException");
@@ -79,8 +79,8 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
             if (generation is not null) Refuse(r => r.AsObject().Remove("RoutingContract"));
         }
         string? ordinaryPath = Environment.GetEnvironmentVariable("STX_XML_TEST_TRANSPORT_ORDINARY"), cappedPath = Environment.GetEnvironmentVariable("STX_XML_TEST_TRANSPORT_CAPPED");
-        if (ordinaryPath is null && cappedPath is null) { output.WriteLine("Archived transport reports not supplied; metadata controls only, no historical execution authentication."); return; }
-        Assert.NotNull(ordinaryPath); Assert.NotNull(cappedPath); Assert.True(Path.IsPathFullyQualified(ordinaryPath)); Assert.True(Path.IsPathFullyQualified(cappedPath));
+        if (ordinaryPath is null && cappedPath is null) { global::NUnit.Framework.TestContext.Out.WriteLine("Archived transport reports not supplied; metadata controls only, no historical execution authentication."); return; }
+        ordinaryPath.ShouldNotBeNull(); cappedPath.ShouldNotBeNull(); Path.IsPathFullyQualified(ordinaryPath).ShouldBeTrue(); Path.IsPathFullyQualified(cappedPath).ShouldBeTrue();
         using var ordinary = ReadReport(ordinaryPath, CanonicalCorpusAudit.ReportLimit); using var capped = ReadReport(cappedPath, CanonicalCorpusAudit.ReportLimit);
         bool structured = ordinary.RootElement.TryGetProperty("ProductionStructuredOutcomes", out var flag) && flag.ValueKind == JsonValueKind.True;
         string root = CorpusRepository.CorpusRoot, repository = CorpusRepository.Root;
@@ -89,14 +89,14 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
         var overlay = CanonicalCorpusAudit.Overlay(Path.Combine(repository, "tools/XmlConformance/overlays/w3c-20130923-paths.json"));
         string directory = Path.Combine(CorpusRepository.ReportRoot, "production-archived-transport-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         _ = CheckPair(ordinary.RootElement, capped.RootElement, ordinaryPath, cappedPath, originals, catalog, overlay, archive, directory, live: false, structured);
-        output.WriteLine($"Archived production transport report metadata and comparison outputs verified, no historical execution authentication: {directory}");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"Archived production transport report metadata and comparison outputs verified, no historical execution authentication: {directory}");
     }
 
     internal static JsonElement[] CheckPair(JsonElement ordinary, JsonElement capped, string ordinaryPath, string cappedPath, CanonicalCorpusAudit.Original[] originals, JsonElement catalog, JsonElement overlay, MatrixArchiveVerification archive, string directory, bool live, bool structured)
     {
         bool candidate = ordinary.TryGetProperty("ProductionPolicy", out _);
         var metadataFirst = ValidateMetadata(ordinary, false, candidate, live); var metadataSecond = ValidateMetadata(capped, true, candidate, live);
-        var unbound = Compare(ordinary, capped, metadataFirst, metadataSecond, false); Assert.False(unbound.TryGetProperty("ArchiveBinding", out _));
+        var unbound = Compare(ordinary, capped, metadataFirst, metadataSecond, false); unbound.TryGetProperty("ArchiveBinding", out _).ShouldBeFalse();
         Reject(() => Compare(ordinary, capped, metadataFirst, metadataSecond, true));
         var first = Validate(ordinary, false, candidate, originals, catalog, overlay, archive, live, structured);
         var second = Validate(capped, true, candidate, originals, catalog, overlay, archive, live, structured);
@@ -116,7 +116,7 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
     internal static void WriteComparison(string path, JsonElement value, object inputs)
     {
         var result = value.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal); result.Add("InputReportSha256", inputs);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(result); Assert.InRange(bytes.Length, 1, 32 * 1024 * 1024); using var file = new FileStream(path, FileMode.CreateNew); file.Write(bytes);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(result); bytes.Length.ShouldBeInRange(1,32 * 1024 * 1024); using var file = new FileStream(path, FileMode.CreateNew); file.Write(bytes);
     }
 
     internal static JsonObject Header(bool candidate, bool shortRead, string? generation)
@@ -141,7 +141,7 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
         }
         return header;
     }
-    private static void Reject(Action action) { var error = Xunit.Record.Exception(action); Assert.True(error is XunitException or KeyNotFoundException or InvalidOperationException, error?.ToString() ?? "Unexpected acceptance"); }
+    private static void Reject(Action action) { var error = TestRecord.Exception(action); (error is ShouldAssertException or KeyNotFoundException or InvalidOperationException).ShouldBeTrue(error?.ToString() ?? "Unexpected acceptance"); }
     private static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;
     private static JsonElement Element(JsonNode value) => JsonSerializer.SerializeToElement(value);
 }

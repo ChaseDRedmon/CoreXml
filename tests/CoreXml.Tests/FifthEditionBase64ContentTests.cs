@@ -5,8 +5,10 @@ using CoreXml.Internal.Reader;
 using CoreXml.Internal.Writer;
 using System.Xml;
 using System.Xml.Serialization;
-using Xunit;
 using FrameworkSerializer = System.Xml.Serialization.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,10 +20,8 @@ public sealed class FifthEditionBase64ContentTests
         [XmlElement("data", DataType = "base64Binary")]
         public byte[] Data { get; set; } = Array.Empty<byte>();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void All_small_three_way_splits_match_the_framework_conversion(bool fullEnd)
     {
         for (int length = 0; length <= 12; length++)
@@ -41,11 +41,9 @@ public sealed class FifthEditionBase64ContentTests
             AssertBorrowed(writer, sink);
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
     public void Flush_and_lookup_do_not_finalize_pending_tail(int tail)
     {
         var sink = new Sink();
@@ -56,16 +54,16 @@ public sealed class FifthEditionBase64ContentTests
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
         writer.Flush(); writer.Flush();
-        Assert.Equal("p", writer.LookupPrefix("urn:test"));
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(calls, sink.Calls);
+        writer.LookupPrefix("urn:test").ShouldBe("p");
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        sink.Calls.ShouldBe(calls);
         writer.WriteBase64(bytes, tail, 6);
         writer.WriteEndElement();
         AssertWire(sink, "<p:r xmlns:p=\"urn:test\">" + Convert.ToBase64String(bytes) + "</p:r>");
         AssertBorrowed(writer, sink);
     }
 
-    [Fact]
+    [Test]
     public void Large_offset_slices_are_consumed_before_return_and_use_bounded_sink_blocks()
     {
         byte[] expected = Bytes(180013);
@@ -81,32 +79,28 @@ public sealed class FifthEditionBase64ContentTests
             Array.Fill(slice, (byte)255);
             offset += size;
         }
-        Assert.Equal(expected.Length, offset);
+        offset.ShouldBe(expected.Length);
         writer.WriteEndElement();
         AssertWire(sink, "<r>" + Convert.ToBase64String(expected) + "</r>");
         // A full-input encoding would request hundreds of KB from this sink.
-        Assert.InRange(sink.MaxHint, 1, 4096);
+        sink.MaxHint.ShouldBeInRange(1,4096);
         AssertBorrowed(writer, sink);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Closing_an_active_sequence_never_emits_the_tail(bool dispose)
     {
         var sink = new Sink();
         var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r"); writer.WriteBase64(new byte[] { 1 }, 0, 1);
         var before = sink.Buffer.WrittenSpan.ToArray();
-        Assert.Throws<InvalidOperationException>(() => { if (dispose) writer.Dispose(); else writer.Close(); });
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
-        writer.Close(); Assert.False(sink.Disposed);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { if (dispose) writer.Dispose(); else writer.Close(); });
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed);
+        writer.Close(); sink.Disposed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("<s/>", false)]
-    [InlineData("<s x='1'/>", true)]
+    [TestCase("<s/>",false)]
+    [TestCase("<s x='1'/>",true)]
     public void Inherited_copy_only_reaches_the_fence_if_it_dispatches_a_write(string xml, bool writes)
     {
         using var source = new StandardXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
@@ -117,19 +111,19 @@ public sealed class FifthEditionBase64ContentTests
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         if (writes)
         {
-            Assert.Throws<InvalidOperationException>(() => writer.WriteAttributes(source, false));
-            Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
-            Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteAttributes(source, false));
+            writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
+            sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
         }
         else
         {
             writer.WriteAttributes(source, false);
-            Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
+            sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
             writer.WriteEndElement(); AssertWire(sink, "<r>AQ==</r>");
         }
     }
 
-    [Fact]
+    [Test]
     public void Binary_suffix_after_text_and_child_markup_has_its_own_padding()
     {
         var sink = new Sink();
@@ -140,7 +134,7 @@ public sealed class FifthEditionBase64ContentTests
         AssertWire(sink, "<r>before<c/>AQ==</r>");
     }
 
-    [Fact]
+    [Test]
     public void Ending_an_element_finalizes_only_its_own_sequence()
     {
         var sink = new Sink();
@@ -157,10 +151,8 @@ public sealed class FifthEditionBase64ContentTests
         AssertWire(sink, "<r><a>AQ==</a><b>AgM=</b>after</r>");
         AssertBorrowed(writer, sink);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Default_and_explicit_false_refuse_nonempty_base64(bool explicitFalse)
     {
         var sink = new Sink();
@@ -169,16 +161,14 @@ public sealed class FifthEditionBase64ContentTests
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
-        Assert.Throws<NotSupportedException>(() => writer.WriteBase64(new byte[] { 1 }, 0, 1));
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(calls, sink.Calls);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => writer.WriteBase64(new byte[] { 1 }, 0, 1));
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        sink.Calls.ShouldBe(calls);
         AssertFaulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(0)] // Before root.
-    [InlineData(1)] // Attribute.
-    [InlineData(2)] // After root.
+    [TestCase(0)] // Before root.
+    [TestCase(1)] // Attribute.
+    [TestCase(2)] // After root.
     public void Even_zero_count_requires_element_content(int position)
     {
         var sink = new Sink();
@@ -188,16 +178,14 @@ public sealed class FifthEditionBase64ContentTests
         if (position == 2) writer.WriteEndElement();
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
-        Assert.Throws<InvalidOperationException>(() => writer.WriteBase64(Array.Empty<byte>(), 0, 0));
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(calls, sink.Calls);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteBase64(Array.Empty<byte>(), 0, 0));
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        sink.Calls.ShouldBe(calls);
         AssertFaulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
     public void Sequence_started_even_by_zero_rejects_other_data_and_markup(int count)
     {
         Action<CoreUtf8XmlWriter>[] forbidden =
@@ -219,19 +207,17 @@ public sealed class FifthEditionBase64ContentTests
             writer.WriteBase64(new byte[] { 1, 2 }, 0, count);
             byte[] before = sink.Buffer.WrittenSpan.ToArray();
             int calls = sink.Calls;
-            Assert.NotNull(Xunit.Record.Exception(() => operation(writer)));
-            Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-            Assert.Equal(calls, sink.Calls);
+            TestRecord.Exception(() => operation(writer)).ShouldNotBeNull();
+            sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+            sink.Calls.ShouldBe(calls);
             AssertFaulted(writer, sink);
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
     public void Invalid_segments_fault_before_output_or_sink_access(int invalid)
     {
         var sink = new Sink();
@@ -243,17 +229,15 @@ public sealed class FifthEditionBase64ContentTests
         byte[]? bytes = invalid == 0 ? null : new byte[3];
         int index = invalid == 1 ? -1 : invalid == 3 ? 4 : invalid == 4 ? int.MaxValue : 0;
         int count = invalid == 2 ? -1 : 1;
-        Assert.IsAssignableFrom<ArgumentException>(Xunit.Record.Exception(() => writer.WriteBase64(bytes!, index, count)));
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(calls, sink.Calls);
+        TestRecord.Exception(() => writer.WriteBase64(bytes!, index, count)).ShouldBeAssignableTo<ArgumentException>();
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        sink.Calls.ShouldBe(calls);
         AssertFaulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
     public void Encoded_bytes_and_final_tail_count_toward_document_quota(int length)
     {
         byte[] bytes = Bytes(length);
@@ -272,14 +256,12 @@ public sealed class FifthEditionBase64ContentTests
         var rejected = new CoreUtf8XmlWriter(limited, maxDocumentBytes: budget, base64Content: true);
         rejected.WriteStartElement("r");
         rejected.WriteBase64(bytes, 0, length);
-        Assert.Throws<XmlProcessingException>(() => rejected.WriteEndElement());
-        Assert.True(limited.Buffer.WrittenCount <= budget);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => rejected.WriteEndElement());
+        (limited.Buffer.WrittenCount <= budget).ShouldBeTrue();
         AssertFaulted(rejected, limited);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Sink_reentry_is_sticky_even_if_callback_catches_it(bool advance)
     {
         var sink = new Sink();
@@ -288,15 +270,13 @@ public sealed class FifthEditionBase64ContentTests
         sink.Callback = onAdvance =>
         {
             if (onAdvance == advance)
-                Assert.Throws<InvalidOperationException>(() => writer.WriteBase64(new byte[] { 1 }, 0, 1));
+                ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteBase64(new byte[] { 1 }, 0, 1));
         };
-        Assert.Throws<InvalidOperationException>(() => writer.WriteBase64(Bytes(600), 0, 600));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteBase64(Bytes(600), 0, 600));
         AssertFaulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Sink_failure_preserves_primary_exception(bool advance)
     {
         var sink = new Sink();
@@ -304,15 +284,13 @@ public sealed class FifthEditionBase64ContentTests
         writer.WriteStartElement("r");
         var primary = new IOException("base64 sink");
         sink.Callback = onAdvance => { if (onAdvance == advance) throw primary; };
-        Assert.Same(primary, Xunit.Record.Exception(() => writer.WriteBase64(Bytes(600), 0, 600)));
+        TestRecord.Exception(() => writer.WriteBase64(Bytes(600), 0, 600)).ShouldBeSameAs(primary);
         AssertFaulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(4097)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(4097)]
     public void Real_framework_serializer_writes_byte_property_and_reads_back_typed_bytes(int length)
     {
         byte[] bytes = Bytes(length);
@@ -326,27 +304,26 @@ public sealed class FifthEditionBase64ContentTests
         string body = "<binary><data>" + Convert.ToBase64String(bytes) + "</data></binary>";
         // Framework serializer implementations may skip WriteBase64 for an empty array.
         if (length == 0)
-            Assert.Contains(Encoding.UTF8.GetString(sink.Buffer.WrittenSpan),
-                new[] { declaration + body, declaration + "<binary><data/></binary>" }, StringComparer.Ordinal);
+            (new[] { declaration + body, declaration + "<binary><data/></binary>" }).Contains(Encoding.UTF8.GetString(sink.Buffer.WrittenSpan), StringComparer.Ordinal).ShouldBeTrue();
         else
             AssertWire(sink, declaration + body);
         using var input = new MemoryStream(sink.Buffer.WrittenSpan.ToArray());
-        var read = Assert.IsType<BinaryModel>(serializer.Deserialize(input));
-        Assert.Equal(bytes, read.Data);
+        var read = serializer.Deserialize(input).ShouldBeOfType<BinaryModel>();
+        read.Data.ShouldBe(bytes);
         AssertBorrowed(writer, sink);
     }
 
-    [Fact]
+    [Test]
     public void Real_framework_serializer_refuses_nonempty_byte_property_without_opt_in()
     {
         var sink = new Sink();
         var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, documentOperations: true,
             scalarRawText: true, explicitNamespaceDeclarations: true);
-        var error = Assert.Throws<InvalidOperationException>(() =>
+        var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             new FrameworkSerializer(typeof(BinaryModel)).Serialize(new CoreXmlFrameworkWriter(writer),
                 new BinaryModel { Data = Bytes(7) }, EmptyNamespaces()));
-        Assert.IsType<NotSupportedException>(error.InnerException);
-        Assert.DoesNotContain(Convert.ToBase64String(Bytes(7)), Encoding.UTF8.GetString(sink.Buffer.WrittenSpan));
+        error.InnerException.ShouldBeOfType<NotSupportedException>();
+        Encoding.UTF8.GetString(sink.Buffer.WrittenSpan).ShouldNotContain(Convert.ToBase64String(Bytes(7)),Shouldly.Case.Sensitive);
         AssertFaulted(writer, sink);
     }
 
@@ -360,23 +337,23 @@ public sealed class FifthEditionBase64ContentTests
     }
 
     private static void AssertWire(Sink sink, string expected) =>
-        Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.Buffer.WrittenSpan.ToArray());
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes(expected));
 
     private static void AssertFaulted(CoreUtf8XmlWriter writer, Sink sink)
     {
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
         int calls = sink.Calls;
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
-        Assert.Throws<InvalidOperationException>(() => writer.WriteBase64(Array.Empty<byte>(), 0, 0));
-        Assert.Throws<InvalidOperationException>(() => writer.Flush());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteBase64(Array.Empty<byte>(), 0, 0));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Flush());
         writer.Close(); writer.Close();
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(calls, sink.Calls);
-        Assert.False(sink.Disposed);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed);
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        sink.Calls.ShouldBe(calls);
+        sink.Disposed.ShouldBeFalse();
         sink.Callback = null;
         sink.GetSpan(1)[0] = 42; sink.Advance(1);
-        Assert.Equal(before.Length + 1, sink.Buffer.WrittenCount);
+        sink.Buffer.WrittenCount.ShouldBe(before.Length + 1);
     }
 
     private static void AssertBorrowed(CoreUtf8XmlWriter writer, Sink sink)
@@ -384,12 +361,12 @@ public sealed class FifthEditionBase64ContentTests
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
         writer.Flush(); writer.Close(); writer.Close();
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(calls, sink.Calls);
-        Assert.False(sink.Disposed);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed);
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        sink.Calls.ShouldBe(calls);
+        sink.Disposed.ShouldBeFalse();
         sink.GetSpan(1)[0] = 42; sink.Advance(1);
-        Assert.Equal(before.Length + 1, sink.Buffer.WrittenCount);
+        sink.Buffer.WrittenCount.ShouldBe(before.Length + 1);
     }
 
     private sealed class Sink : IBufferWriter<byte>, IDisposable

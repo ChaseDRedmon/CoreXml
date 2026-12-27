@@ -1,22 +1,22 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 // Synthetic report metadata only. No XML input or producer execution in these facts.
 public sealed class ProductionDtdAuditContractTests
 {
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Owned_and_archived_denial_require_exact_type_cause_and_coordinates()
     {
         var owned = Denied(true);
-        Assert.True(Denial(Observation(Element(owned)), true));
-        Assert.False(Denial(Observation(Element(owned)), false));
-        Assert.True(Denial(Observation(Element(Denied(false))), false));
-        Assert.False(Denial(Observation(Element(Denied(false))), true));
+        Denial(Observation(Element(owned)), true).ShouldBeTrue();
+        Denial(Observation(Element(owned)), false).ShouldBeFalse();
+        Denial(Observation(Element(Denied(false))), false).ShouldBeTrue();
+        Denial(Observation(Element(Denied(false))), true).ShouldBeFalse();
         foreach (Action<JsonNode> change in new Action<JsonNode>[]
         {
             e => e["Type"] = "System.Xml.XmlException", e => e["ParserCode"] = "ExternalResource",
@@ -25,22 +25,22 @@ public sealed class ProductionDtdAuditContractTests
         })
         {
             var changed = owned.DeepClone(); change(changed["Exception"]!);
-            Assert.False(Denial(Observation(Element(changed)), true));
+            Denial(Observation(Element(changed)), true).ShouldBeFalse();
         }
-        Assert.False(Denial(Observation(Element(Returned())), false));
+        Denial(Observation(Element(Returned())), false).ShouldBeFalse();
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Validity_qualification_and_expected_verdict_are_distinct()
     {
-        Assert.True(Qualified(Observation(Element(Returned())), false));
+        Qualified(Observation(Element(Returned())), false).ShouldBeTrue();
         var invalid = Observation(Element(Returned("Invalid", rule: "ID")));
-        Assert.True(Qualified(invalid, false));
-        Assert.NotEqual("valid", invalid.GetProperty("Validation").GetProperty("Validity").GetString()!.ToLowerInvariant(), StringComparer.Ordinal);
-        Assert.False(Qualified(Observation(Element(Returned("Incomplete", complete: false))), false));
-        Assert.False(Qualified(Observation(Element(Returned(eof: false))), false));
+        Qualified(invalid, false).ShouldBeTrue();
+        string.Equals("valid", invalid.GetProperty("Validation").GetProperty("Validity").GetString()!.ToLowerInvariant(), StringComparison.Ordinal).ShouldBeFalse();
+        Qualified(Observation(Element(Returned("Incomplete", complete: false))), false).ShouldBeFalse();
+        Qualified(Observation(Element(Returned(eof: false))), false).ShouldBeFalse();
         var e13 = Returned("Invalid", complete: false, rule: "EntityDeclared");
-        Assert.True(Qualified(Observation(Element(e13)), true));
+        Qualified(Observation(Element(e13)), true).ShouldBeTrue();
         foreach (Action<JsonNode> change in new Action<JsonNode>[]
         {
             v => v["Validity"] = "Valid", v => v["IsComplete"] = true,
@@ -49,16 +49,16 @@ public sealed class ProductionDtdAuditContractTests
         })
         {
             var altered = e13.DeepClone(); change(altered["Validation"]!);
-            Assert.False(Qualified(Observation(Element(altered)), true));
+            Qualified(Observation(Element(altered)), true).ShouldBeFalse();
         }
         var ordinary = Observation(Element(Returned("Invalid", rule: "ID")));
         var capped = Returned("Invalid", rule: "ID");
-        Assert.True(Equivalent(ordinary, Observation(Element(capped))));
+        Equivalent(ordinary, Observation(Element(capped))).ShouldBeTrue();
         capped["Validation"]!["Validity"] = "Valid";
-        Assert.False(Equivalent(ordinary, Observation(Element(capped))));
+        Equivalent(ordinary, Observation(Element(capped))).ShouldBeFalse();
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Full_current_and_archived_report_metadata_preserves_independent_scoring()
     {
         var oracle = Oracle(); var authentication = AuthenticationOracle(oracle);
@@ -69,8 +69,8 @@ public sealed class ProductionDtdAuditContractTests
         {
             var report = Fixture(generation, owned, oracle, authentication);
             string original = report.ToJsonString();
-            Assert.True(CheckValidation(Element(report), oracle, authentication));
-            Assert.Equal(original, report.ToJsonString());
+            CheckValidation(Element(report), oracle, authentication).ShouldBeTrue();
+            report.ToJsonString().ShouldBe(original);
             foreach (Action<JsonNode> change in new Action<JsonNode>[]
             {
                 r => r["EngineIdentity"]!["Engine"] = "native",
@@ -93,7 +93,7 @@ public sealed class ProductionDtdAuditContractTests
                 }) Reject(report, change, oracle, authentication);
                 var archived = report.DeepClone(); archived.AsObject().Remove("RoutingContract");
                 archived["Policy"]!.AsObject().Remove("ReaderBackend"); archived["Policy"]!["UseNativeReader"] = false;
-                Assert.True(CheckValidation(Element(archived), oracle, authentication));
+                CheckValidation(Element(archived), oracle, authentication).ShouldBeTrue();
             }
             // A genuinely unfavorable observation with honestly recomputed flags is a
             // negative comparison, not an invalid report or a falsely accepted pass.
@@ -101,11 +101,11 @@ public sealed class ProductionDtdAuditContractTests
             row["Ordinary"] = Returned("Incomplete", complete: false); row["Capped"] = Returned("Incomplete", complete: false);
             row["Qualified"] = false; row["ExpectedAgreement"] = false; row["Status"] = "fail";
             failed["Summary"]!["Passed"] = 27; failed["Summary"]!["Failed"] = 1;
-            Assert.False(CheckValidation(Element(failed), oracle, authentication));
+            CheckValidation(Element(failed), oracle, authentication).ShouldBeFalse();
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Event_and_validator_require_the_same_generation_and_exact_identity()
     {
         var oracle = Oracle(); var authentication = AuthenticationOracle(oracle);
@@ -115,14 +115,14 @@ public sealed class ProductionDtdAuditContractTests
             var eventReport = EventMetadata(validator, generation);
             string original = eventReport.ToJsonString();
             CheckEventRouting(Element(eventReport), Element(validator));
-            Assert.Equal(original, eventReport.ToJsonString());
+            eventReport.ToJsonString().ShouldBe(original);
             var archived = validator.DeepClone(); archived.AsObject().Remove("RoutingContract");
             archived["Policy"]!.AsObject().Remove("ReaderBackend"); archived["Policy"]!["UseNativeReader"] = false;
             var archivedEvent = EventMetadata(archived, null);
-            Assert.True(CheckValidation(Element(archived), oracle, authentication));
+            CheckValidation(Element(archived), oracle, authentication).ShouldBeTrue();
             CheckEventRouting(Element(archivedEvent), Element(archived));
-            Assert.ThrowsAny<XunitException>(() => CheckEventRouting(Element(eventReport), Element(archived)));
-            Assert.ThrowsAny<XunitException>(() => CheckEventRouting(Element(archivedEvent), Element(validator)));
+            Should.Throw<ShouldAssertException>(() => CheckEventRouting(Element(eventReport), Element(archived)));
+            Should.Throw<ShouldAssertException>(() => CheckEventRouting(Element(archivedEvent), Element(validator)));
             foreach (Action<JsonNode> change in new Action<JsonNode>[]
             {
                 e => e["Components"]![0]!["Role"] = "production-public-candidate-reader",
@@ -132,26 +132,26 @@ public sealed class ProductionDtdAuditContractTests
             })
             {
                 var altered = eventReport.DeepClone(); change(altered["EngineIdentity"]!);
-                Assert.ThrowsAny<XunitException>(() => CheckEventRouting(Element(altered), Element(validator)));
+                Should.Throw<ShouldAssertException>(() => CheckEventRouting(Element(altered), Element(validator)));
             }
             var wrongValidator = validator.DeepClone(); wrongValidator["EngineIdentity"]!["Components"]![0]!["Role"] = "production-public-event-reader";
-            Assert.ThrowsAny<XunitException>(() => CheckEventRouting(Element(eventReport), Element(wrongValidator)));
+            Should.Throw<ShouldAssertException>(() => CheckEventRouting(Element(eventReport), Element(wrongValidator)));
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Canonical_overlay_matches_the_tracked_control()
     {
         string path = Path.Combine(CorpusRepository.Root, "tools/XmlConformance/overlays/w3c-20130923-paths.json");
         byte[] bytes = File.ReadAllBytes(path);
-        Assert.Equal("c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)));
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)).ShouldBe("c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f");
         using var document = JsonDocument.Parse(bytes);
-        Assert.True(Equivalent(document.RootElement, JsonSerializer.SerializeToElement(new
+        Equivalent(document.RootElement, JsonSerializer.SerializeToElement(new
         {
             ManifestSha256 = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52",
             FromBaseUri = "eduni/namespaces/misc/", ToBaseUri = "eduni/misc/",
             Reason = "The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, but the eduni-misc entity and all nine inputs reside in eduni/misc/. Change only xml:base in memory."
-        })));
+        })).ShouldBeTrue();
     }
 
     private static JsonNode EventMetadata(JsonNode validator, string? generation)
@@ -169,7 +169,7 @@ public sealed class ProductionDtdAuditContractTests
     private static void Reject(JsonNode original, Action<JsonNode> change, XmlConformance.DtdCasePin[] oracle, JsonElement authentication)
     {
         var altered = original.DeepClone(); change(altered);
-        Assert.ThrowsAny<XunitException>(() => CheckValidation(Element(altered), oracle, authentication));
+        Should.Throw<ShouldAssertException>(() => CheckValidation(Element(altered), oracle, authentication));
     }
 
     private static JsonNode Returned(string validity = "Valid", bool complete = true, bool eof = true, string? rule = null) =>

@@ -8,8 +8,10 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -19,7 +21,7 @@ public sealed class ConcurrentDictionaryCollectionTests
     private const string Entries = "<Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry>";
     private const string CanonicalEntries = "<Entry key=\"a\"><Value>1</Value></Entry><Entry key=\"b\"><Value>2</Value></Entry>";
 
-    [Fact]
+    [Test]
     public void Existing_runtime_and_generated_ordinary_contracts_preserve_exact_native_unordered_targets()
     {
         const string root = "<ConcurrentDictionary>" + Entries + "</ConcurrentDictionary>";
@@ -40,12 +42,12 @@ public sealed class ConcurrentDictionaryCollectionTests
         XmlSerializerContext[] contexts = [ConcurrentDictionaryDefaultContext.Default, ConcurrentDictionaryMetadataContext.Default];
         foreach (var context in contexts)
         {
-            Assert.NotNull(context.GetTypeInfo(typeof(ConcurrentDictionaryLeaf)));
-            var generated = Assert.IsType<XmlTypeInfo<ConcurrentDictionaryEnvelope>>(context.GetTypeInfo(typeof(ConcurrentDictionaryEnvelope)));
-            Assert.Equal(typeof(ConcurrentDictionary<string, int>), Assert.Single(generated.Properties, p => string.Equals(p.Name, "Values", StringComparison.Ordinal)).PropertyType);
+            context.GetTypeInfo(typeof(ConcurrentDictionaryLeaf)).ShouldNotBeNull();
+            var generated = context.GetTypeInfo(typeof(ConcurrentDictionaryEnvelope)).ShouldBeOfType<XmlTypeInfo<ConcurrentDictionaryEnvelope>>();
+            generated.Properties.Where(p => string.Equals(p.Name, "Values", StringComparison.Ordinal)).ShouldHaveSingleItem().PropertyType.ShouldBe(typeof(ConcurrentDictionary<string, int>));
             foreach (var info in new XmlTypeInfo[] { reflection, manual, generated })
             {
-                var copy = Assert.IsType<ConcurrentDictionaryEnvelope>(S.Deserialize(input, new XmlSerializerOptions(), info));
+                var copy = S.Deserialize(input, new XmlSerializerOptions(), info).ShouldBeOfType<ConcurrentDictionaryEnvelope>();
                 VerifyEnvelope(copy);
                 CompareXml(expected, S.Serialize(copy, new XmlSerializerOptions(), info));
             }
@@ -56,22 +58,22 @@ public sealed class ConcurrentDictionaryCollectionTests
             using (var typedStream = new MemoryStream(Encoding.UTF8.GetBytes(input)))
             {
                 var copy = S.Deserialize(typedStream, new XmlSerializerOptions(), generated)!;
-                VerifyEnvelope(copy); Assert.True(typedStream.CanRead);
+                VerifyEnvelope(copy); typedStream.CanRead.ShouldBeTrue();
                 CompareXml(expected, S.Serialize(copy, new XmlSerializerOptions(), generated));
                 CompareXml(expected, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(copy, new XmlSerializerOptions(), generated)));
                 using var output = new MemoryStream();
-                S.Serialize(output, copy, new XmlSerializerOptions(), generated); Assert.True(output.CanWrite);
+                S.Serialize(output, copy, new XmlSerializerOptions(), generated); output.CanWrite.ShouldBeTrue();
                 CompareXml(expected, Encoding.UTF8.GetString(output.ToArray()));
             }
             var fresh = S.Deserialize<ConcurrentDictionaryEnvelope>(input, context)!;
             var another = S.Deserialize<ConcurrentDictionaryEnvelope>(input, context)!;
             VerifyEnvelope(fresh); VerifyEnvelope(another);
-            Assert.NotSame(fresh.Values, another.Values);
-            Assert.NotSame(fresh.Nested["outer"], another.Nested["outer"]);
+            another.Values.ShouldNotBeSameAs(fresh.Values);
+            another.Nested["outer"].ShouldNotBeSameAs(fresh.Nested["outer"]);
             VerifyEnvelope(S.Deserialize<ConcurrentDictionaryEnvelope>(input.AsSpan(), context)!);
             VerifyEnvelope(S.Deserialize<ConcurrentDictionaryEnvelope>(Encoding.UTF8.GetBytes(input).AsSpan(), context)!);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(input));
-            VerifyEnvelope(S.Deserialize<ConcurrentDictionaryEnvelope>(stream, context)!); Assert.True(stream.CanRead);
+            VerifyEnvelope(S.Deserialize<ConcurrentDictionaryEnvelope>(stream, context)!); stream.CanRead.ShouldBeTrue();
             CompareXml(expected, S.Serialize(S.Deserialize<ConcurrentDictionaryEnvelope>(input, context), context));
         }
         var options = new XmlSerializerOptions();
@@ -79,12 +81,12 @@ public sealed class ConcurrentDictionaryCollectionTests
         VerifyEnvelope(S.Deserialize(Encoding.UTF8.GetBytes(input).AsSpan(), options, manual)!);
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(input)))
         {
-            VerifyEnvelope(S.Deserialize(stream, options, manual)!); Assert.True(stream.CanRead);
+            VerifyEnvelope(S.Deserialize(stream, options, manual)!); stream.CanRead.ShouldBeTrue();
         }
         var rootInfo = new XmlTypeInfo<ConcurrentDictionary<string, int>>("ConcurrentDictionary", static () => new(), []);
         ConcurrentDictionary<string, int>[] roots = [
             S.Deserialize<ConcurrentDictionary<string, int>>(root)!,
-            Assert.IsType<ConcurrentDictionary<string, int>>(S.Deserialize(root, typeof(ConcurrentDictionary<string, int>))),
+            S.Deserialize(root, typeof(ConcurrentDictionary<string, int>)).ShouldBeOfType<ConcurrentDictionary<string, int>>(),
             S.Deserialize<ConcurrentDictionary<string, int>>(root.AsSpan())!,
             S.Deserialize<ConcurrentDictionary<string, int>>(Encoding.UTF8.GetBytes(root).AsSpan())!,
             S.Deserialize(root, new XmlSerializerOptions(), rootInfo)!,
@@ -94,91 +96,91 @@ public sealed class ConcurrentDictionaryCollectionTests
         foreach (var value in roots) { VerifyNumbers(value); CompareXml(expectedRoot, S.Serialize(value)); }
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root)))
         {
-            VerifyNumbers(S.Deserialize<ConcurrentDictionary<string, int>>(stream)!); Assert.True(stream.CanRead);
+            VerifyNumbers(S.Deserialize<ConcurrentDictionary<string, int>>(stream)!); stream.CanRead.ShouldBeTrue();
         }
         var insensitive = new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["A"] = 1 };
         var rebuilt = S.Deserialize<ConcurrentDictionary<string, int>>(S.Serialize(insensitive))!;
-        Assert.True(insensitive.ContainsKey("a")); Assert.True(rebuilt.ContainsKey("A")); Assert.False(rebuilt.ContainsKey("a"));
-        Assert.Same(EqualityComparer<string>.Default, rebuilt.Comparer);
+        insensitive.ContainsKey("a").ShouldBeTrue(); rebuilt.ContainsKey("A").ShouldBeTrue(); rebuilt.ContainsKey("a").ShouldBeFalse();
+        rebuilt.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
         foreach (var context in contexts)
         {
             var external = new XmlSerializerOptions { TypeInfoResolver = context };
             var source = new ConcurrentDictionaryEnvelope { Values = insensitive };
             var copy = S.Deserialize<ConcurrentDictionaryEnvelope>(S.Serialize(source, external), external)!.Values!;
-            Assert.True(copy.ContainsKey("A")); Assert.False(copy.ContainsKey("a")); Assert.Equal(1, copy["A"]);
-            Assert.Same(EqualityComparer<string>.Default, copy.Comparer);
+            copy.ContainsKey("A").ShouldBeTrue(); copy.ContainsKey("a").ShouldBeFalse(); copy["A"].ShouldBe(1);
+            copy.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
         }
         var sharedOptions = new XmlSerializerOptions();
         var independent = new ConcurrentDictionary<string, int>[8];
         Parallel.For(0, independent.Length, i => independent[i] = S.Deserialize<ConcurrentDictionary<string, int>>(root, sharedOptions)!);
-        Assert.True(sharedOptions.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => sharedOptions.MaxDepth = 99);
-        Assert.Equal(independent.Length, independent.Distinct(ReferenceEqualityComparer.Instance).Count());
+        sharedOptions.IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => sharedOptions.MaxDepth = 99);
+        independent.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(independent.Length);
         foreach (var value in independent) VerifyNumbers(value);
-        independent[0]["a"] = 99; Assert.Equal(1, independent[1]["a"]);
+        independent[0]["a"] = 99; independent[1]["a"].ShouldBe(1);
         var derived = S.Deserialize<Derived>("<Derived>" + Entries + "</Derived>")!;
-        Assert.Equal(1, derived["a"]); Assert.Equal(2, derived["b"]);
+        derived["a"].ShouldBe(1); derived["b"].ShouldBe(2);
         CompareXml(expectedRoot, S.Serialize<ConcurrentDictionary<string, int>>(derived));
         var selected = new XmlTypeInfo<ConcurrentDictionary<string, int>>("map", static () => new(), [], "urn:map");
         VerifyNumbers(S.Deserialize("<p:map xmlns:p='urn:map'>" + Entries + "</p:map>", new XmlSerializerOptions(), selected)!);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
         foreach (var context in contexts)
         {
-            Assert.Equal(9, S.Deserialize<ConcurrentDictionaryEnvelope>("<Envelope xmlns='urn:envelope'/>", context)!.Values!["default"]);
-            Assert.Null(S.Deserialize<ConcurrentDictionaryEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values' xmlns:xsi='" + Xsi + "' xsi:nil='true'/></Envelope>", context)!.Values);
-            Assert.Empty(S.Deserialize<ConcurrentDictionaryEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values'/></Envelope>", context)!.Values!);
+            S.Deserialize<ConcurrentDictionaryEnvelope>("<Envelope xmlns='urn:envelope'/>", context)!.Values!["default"].ShouldBe(9);
+            S.Deserialize<ConcurrentDictionaryEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values' xmlns:xsi='" + Xsi + "' xsi:nil='true'/></Envelope>", context)!.Values.ShouldBeNull();
+            (S.Deserialize<ConcurrentDictionaryEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values'/></Envelope>", context)!.Values!).ShouldBeEmpty();
         }
-        Assert.Null(S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary xmlns:xsi='" + Xsi + "' xsi:nil='true'/>"));
-        Assert.Empty(Assert.IsType<ConcurrentDictionary<string, int>>(S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary/>")));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></ConcurrentDictionary>"));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<ConcurrentDictionary<int, int>>("<ConcurrentDictionary/>"));
+        S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary xmlns:xsi='" + Xsi + "' xsi:nil='true'/>").ShouldBeNull();
+        S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary/>").ShouldBeOfType<ConcurrentDictionary<string, int>>().ShouldBeEmpty();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></ConcurrentDictionary>"));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize<ConcurrentDictionary<int, int>>("<ConcurrentDictionary/>"));
 
         static void VerifyNumbers(ConcurrentDictionary<string, int> value)
         {
-            Assert.IsType<ConcurrentDictionary<string, int>>(value);
-            Assert.Equal(2, value.Count); Assert.Same(EqualityComparer<string>.Default, value.Comparer);
-            Assert.True(value.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(["a", "b"])); Assert.Equal(1, value["a"]); Assert.Equal(2, value["b"]);
+            value.ShouldBeOfType<ConcurrentDictionary<string, int>>();
+            value.Count.ShouldBe(2); value.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+            value.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(["a", "b"]).ShouldBeTrue(); value["a"].ShouldBe(1); value["b"].ShouldBe(2);
         }
         static void VerifyEnvelope(ConcurrentDictionaryEnvelope copy)
         {
             VerifyNumbers(copy.Values!);
-            Assert.IsType<ConcurrentDictionary<string, string?>>(copy.Text); Assert.Equal("", copy.Text["a&\"<"]); Assert.Null(copy.Text["nil"]);
-            Assert.IsType<ConcurrentDictionary<string, int?>>(copy.Nullable); Assert.Null(copy.Nullable["nil"]); Assert.Equal(3, copy.Nullable["n"]);
-            Assert.IsType<ConcurrentDictionary<string, ConcurrentDictionaryLeaf>>(copy.Leaves); Assert.Equal(7, copy.Leaves["leaf"].N);
-            Assert.IsType<ConcurrentDictionary<string, ConcurrentDictionary<string, int>>>(copy.Nested); VerifyNumbers(copy.Nested["outer"]);
+            copy.Text.ShouldBeOfType<ConcurrentDictionary<string, string?>>(); copy.Text["a&\"<"].ShouldBe(""); copy.Text["nil"].ShouldBeNull();
+            copy.Nullable.ShouldBeOfType<ConcurrentDictionary<string, int?>>(); copy.Nullable["nil"].ShouldBeNull(); copy.Nullable["n"].ShouldBe(3);
+            copy.Leaves.ShouldBeOfType<ConcurrentDictionary<string, ConcurrentDictionaryLeaf>>(); copy.Leaves["leaf"].N.ShouldBe(7);
+            copy.Nested.ShouldBeOfType<ConcurrentDictionary<string, ConcurrentDictionary<string, int>>>(); VerifyNumbers(copy.Nested["outer"]);
         }
     }
 
-    [Fact]
+    [Test]
     public void Native_ordinal_duplicates_effects_weak_enumeration_and_shared_parser_policies_remain()
     {
         var prior = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-            Assert.False(StringComparer.Ordinal.Equals("é", "e\u0301"));
+            StringComparer.Ordinal.Equals("é", "e\u0301").ShouldBeFalse();
             IDictionary native = new ConcurrentDictionary<string, int>();
             foreach (var (key, value) in new[] { ("é", 1), ("e\u0301", 2), ("A", 3), ("a", 4) }) native.Add(key, value);
-            Assert.Equal(4, native.Count); Assert.Equal(1, native["é"]); Assert.Equal(2, native["e\u0301"]);
-            Assert.Equal(3, native["A"]); Assert.Equal(4, native["a"]);
+            native.Count.ShouldBe(4); native["é"].ShouldBe(1); native["e\u0301"].ShouldBe(2);
+            native["A"].ShouldBe(3); native["a"].ShouldBe(4);
             var distinct = S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary><Entry key='é'><Value>1</Value></Entry><Entry key='e\u0301'><Value>2</Value></Entry><Entry key='A'><Value>3</Value></Entry><Entry key='a'><Value>4</Value></Entry></ConcurrentDictionary>")!;
-            Assert.Equal(4, distinct.Count);
-            foreach (DictionaryEntry item in native) Assert.Equal((int)item.Value!, distinct[(string)item.Key]);
+            distinct.Count.ShouldBe(4);
+            foreach (DictionaryEntry item in native) distinct[(string)item.Key].ShouldBe((int)item.Value!);
             foreach (XmlSerializerContext context in new XmlSerializerContext[] { ConcurrentDictionaryDefaultContext.Default, ConcurrentDictionaryMetadataContext.Default })
             {
                 const string ordinalInput = "<Envelope xmlns='urn:envelope'><Values xmlns='urn:values'><Entry xmlns='' key='é'><Value>1</Value></Entry><Entry xmlns='' key='e\u0301'><Value>2</Value></Entry><Entry xmlns='' key='A'><Value>3</Value></Entry><Entry xmlns='' key='a'><Value>4</Value></Entry></Values></Envelope>";
                 var external = new XmlSerializerOptions { TypeInfoResolver = context };
                 var generated = S.Deserialize<ConcurrentDictionaryEnvelope>(ordinalInput, external)!.Values!;
-                Assert.IsType<ConcurrentDictionary<string, int>>(generated); Assert.Equal(4, generated.Count);
-                Assert.Same(EqualityComparer<string>.Default, generated.Comparer);
-                foreach (DictionaryEntry item in native) Assert.Equal((int)item.Value!, generated[(string)item.Key]);
-                Assert.True(external.IsReadOnly);
+                generated.ShouldBeOfType<ConcurrentDictionary<string, int>>(); generated.Count.ShouldBe(4);
+                generated.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+                foreach (DictionaryEntry item in native) generated[(string)item.Key].ShouldBe((int)item.Value!);
+                external.IsReadOnly.ShouldBeTrue();
             }
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
             const string duplicate = "<ConcurrentDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>intentionally-bad-not-read</Value></Entry></ConcurrentDictionary>";
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(duplicate));
-            Assert.Contains("Duplicate dictionary key.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(stream, options)).Message);
-            Assert.Equal(1, converter.Reads); Assert.True(stream.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(stream, options)).Message.ShouldContain("Duplicate dictionary key.",Shouldly.Case.Sensitive);
+            converter.Reads.ShouldBe(1); stream.CanRead.ShouldBeTrue();
         }
         finally { CultureInfo.CurrentCulture = prior; }
 
@@ -190,65 +192,65 @@ public sealed class ConcurrentDictionaryCollectionTests
         })
         {
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary>" + entry + "</ConcurrentDictionary>", options));
-            Assert.Equal(reads, converter.Reads);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary>" + entry + "</ConcurrentDictionary>", options));
+            converter.Reads.ShouldBe(reads);
         }
         // Native Add is after value conversion; a conversion failure is not duplicate handling.
         var bad = new CountingIntConverter(); var badOptions = new XmlSerializerOptions(); badOptions.Converters.Add(bad);
-        Assert.IsType<FormatException>(Assert.IsType<XmlProcessingException>(Xunit.Record.Exception(() => S.Deserialize<ConcurrentDictionary<string, int>>(
-            "<ConcurrentDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></ConcurrentDictionary>", badOptions))).InnerException);
-        Assert.Equal(2, bad.Reads);
+        TestRecord.Exception(() => S.Deserialize<ConcurrentDictionary<string, int>>(
+            "<ConcurrentDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></ConcurrentDictionary>", badOptions)).ShouldBeOfType<XmlProcessingException>().InnerException.ShouldBeOfType<FormatException>();
+        bad.Reads.ShouldBe(2);
         const string root = "<ConcurrentDictionary>" + Entries + "</ConcurrentDictionary>";
         const string dtd = "<!DOCTYPE ConcurrentDictionary [<!ENTITY n '2'>]><ConcurrentDictionary><Entry key='a'><Value>&n;</Value></Entry></ConcurrentDictionary>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(dtd));
-        Assert.Equal(2, S.Deserialize<ConcurrentDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"]);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>("<!DOCTYPE ConcurrentDictionary SYSTEM 'urn:blocked'><ConcurrentDictionary/>", new XmlSerializerOptions { AllowDtd = true }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Equal(2, S.Deserialize<ConcurrentDictionary<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length })!.Count);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(dtd));
+        S.Deserialize<ConcurrentDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"].ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>("<!DOCTYPE ConcurrentDictionary SYSTEM 'urn:blocked'><ConcurrentDictionary/>", new XmlSerializerOptions { AllowDtd = true }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
+        S.Deserialize<ConcurrentDictionary<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length })!.Count.ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root + "<extra/>")))
         {
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(stream)); Assert.True(stream.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(stream)); stream.CanRead.ShouldBeTrue();
         }
         foreach (string xml in new[] {
             "<ConcurrentDictionary xmlns='urn:wrong'/>",
             "<ConcurrentDictionary><Entry xmlns='urn:wrong' key='a'><Value>1</Value></Entry></ConcurrentDictionary>",
             "<ConcurrentDictionary><Entry key='a'><Value xmlns='urn:wrong'>1</Value></Entry></ConcurrentDictionary>"
-        }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        }) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ConcurrentDictionary<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
 
         var host = new GetterOnly();
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var manual = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => host, reflection.Properties);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize("<GetterOnly><Values>" + Entries + "</Values></GetterOnly>", new XmlSerializerOptions(), manual));
-        Assert.Equal(9, Assert.Single(host.Values).Value);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<GetterOnly><Values>" + Entries + "</Values></GetterOnly>", new XmlSerializerOptions(), manual));
+        host.Values.ShouldHaveSingleItem().Value.ShouldBe(9);
         var opaque = new WholeConverter(); var opaqueOptions = new XmlSerializerOptions(); opaqueOptions.Converters.Add(opaque);
-        Assert.Equal(99, S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary>opaque</ConcurrentDictionary>", opaqueOptions)!["opaque"]);
-        Assert.Equal("<ConcurrentDictionary>opaque</ConcurrentDictionary>", S.Serialize(new ConcurrentDictionary<string, int>(), opaqueOptions));
-        Assert.Null(S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary xmlns:xsi='" + Xsi + "' xsi:nil='true'/>", opaqueOptions));
-        Assert.Equal("true", XElement.Parse(S.Serialize<ConcurrentDictionary<string, int>?>(null, opaqueOptions)).Attribute(XName.Get("nil", Xsi))!.Value);
-        Assert.Equal(1, opaque.Reads); Assert.Equal(1, opaque.Writes);
+        S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary>opaque</ConcurrentDictionary>", opaqueOptions)!["opaque"].ShouldBe(99);
+        S.Serialize(new ConcurrentDictionary<string, int>(), opaqueOptions).ShouldBe("<ConcurrentDictionary>opaque</ConcurrentDictionary>");
+        S.Deserialize<ConcurrentDictionary<string, int>>("<ConcurrentDictionary xmlns:xsi='" + Xsi + "' xsi:nil='true'/>", opaqueOptions).ShouldBeNull();
+        XElement.Parse(S.Serialize<ConcurrentDictionary<string, int>?>(null, opaqueOptions)).Attribute(XName.Get("nil", Xsi))!.Value.ShouldBe("true");
+        opaque.Reads.ShouldBe(1); opaque.Writes.ShouldBe(1);
 
         var writes = new CountingIntConverter(); var collisionOptions = new XmlSerializerOptions { DictionaryKeyPolicy = new KeyPolicy(static key => key.ToLowerInvariant()) };
         collisionOptions.Converters.Add(writes);
         var collision = new ConcurrentDictionary<string, int> { ["A"] = 1, ["a"] = 2 };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(collision, collisionOptions));
-        Assert.Equal(1, writes.Writes); Assert.Equal(2, collision.Count);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(collision, collisionOptions));
+        writes.Writes.ShouldBe(1); collision.Count.ShouldBe(2);
 
         // Pinned runtime b82454cad0aaaae3db2cf18fbf2cccc36e201ccc: buckets are acquired at first MoveNext, not GetEnumerator.
         var replaced = new ConcurrentDictionary<string, int> { ["a"] = 1, ["b"] = 2 };
         var delayed = ((IDictionary)replaced).GetEnumerator();
         replaced.Clear(); replaced["c"] = 3;
-        Assert.True(delayed.MoveNext()); Assert.Equal("c", delayed.Entry.Key); Assert.Equal(3, delayed.Entry.Value);
-        Assert.False(delayed.MoveNext());
+        delayed.MoveNext().ShouldBeTrue(); delayed.Entry.Key.ShouldBe("c"); delayed.Entry.Value.ShouldBe(3);
+        delayed.MoveNext().ShouldBeFalse();
 
         // Paired native control: int IsWriteAtomic updates node values in place; no topology changes or arbitrary schedules.
         var control = new ConcurrentDictionary<string, int> { ["a"] = 1, ["b"] = 2 };
         var iterator = ((IDictionary)control).GetEnumerator();
-        Assert.True(iterator.MoveNext()); var captured = iterator.Entry;
+        iterator.MoveNext().ShouldBeTrue(); var captured = iterator.Entry;
         control["a"] = 99; control["b"] = 99;
-        Assert.Equal(string.Equals((string)captured.Key, "a", StringComparison.Ordinal) ? 1 : 2, captured.Value);
-        Assert.True(iterator.MoveNext()); Assert.NotEqual(captured.Key, iterator.Entry.Key); Assert.Equal(99, iterator.Entry.Value);
-        Assert.False(iterator.MoveNext()); Assert.Equal(99, control["a"]); Assert.Equal(99, control["b"]);
+        captured.Value.ShouldBe(string.Equals((string)captured.Key, "a", StringComparison.Ordinal) ? 1 : 2);
+        iterator.MoveNext().ShouldBeTrue(); iterator.Entry.Key.ShouldNotBe(captured.Key); iterator.Entry.Value.ShouldBe(99);
+        iterator.MoveNext().ShouldBeFalse(); control["a"].ShouldBe(99); control["b"].ShouldBe(99);
         var live = new ConcurrentDictionary<string, int> { ["a"] = 1, ["b"] = 2 };
         int callbacks = 0;
         var mutationOptions = new XmlSerializerOptions { DictionaryKeyPolicy = new KeyPolicy(key =>
@@ -257,17 +259,17 @@ public sealed class ConcurrentDictionaryCollectionTests
             return key;
         }) };
         var entries = XElement.Parse(S.Serialize(live, mutationOptions)).Elements("Entry").ToList();
-        Assert.Equal(2, callbacks); Assert.Equal(2, entries.Count);
-        Assert.True(entries.Select(e => (string)e.Attribute("key")!).ToHashSet(StringComparer.Ordinal).SetEquals(["a", "b"]));
+        callbacks.ShouldBe(2); entries.Count.ShouldBe(2);
+        entries.Select(e => (string)e.Attribute("key")!).ToHashSet(StringComparer.Ordinal).SetEquals(["a", "b"]).ShouldBeTrue();
         string firstKey = (string)entries[0].Attribute("key")!;
-        Assert.Equal(string.Equals(firstKey, "a", StringComparison.Ordinal) ? "1" : "2", entries[0].Element("Value")!.Value);
-        Assert.Equal("99", entries[1].Element("Value")!.Value);
-        Assert.Equal(99, live["a"]); Assert.Equal(99, live["b"]);
+        entries[0].Element("Value")!.Value.ShouldBe(string.Equals(firstKey, "a", StringComparison.Ordinal) ? "1" : "2");
+        entries[1].Element("Value")!.Value.ShouldBe("99");
+        live["a"].ShouldBe(99); live["b"].ShouldBe(99);
         var reference = new ConcurrentDictionaryLeaf { N = 1 };
         var references = new ConcurrentDictionary<string, ConcurrentDictionaryLeaf> { ["leaf"] = reference };
         var referenceOptions = new XmlSerializerOptions { DictionaryKeyPolicy = new KeyPolicy(key => { reference.N = 99; return key; }) };
-        Assert.Equal("99", XElement.Parse(S.Serialize(references, referenceOptions)).Element("Entry")!.Element("Value")!.Element("N")!.Value);
-        Assert.Same(reference, references["leaf"]);
+        XElement.Parse(S.Serialize(references, referenceOptions)).Element("Entry")!.Element("Value")!.Element("N")!.Value.ShouldBe("99");
+        references["leaf"].ShouldBeSameAs(reference);
     }
 
     private static void CompareXml(string expected, string actual)
@@ -277,16 +279,15 @@ public sealed class ConcurrentDictionaryCollectionTests
         {
             // Fixture-only element comparison, not C14N or a mixed-content infoset comparison.
             // Expanded names/content matter; namespace prefixes and empty-tag spelling do not.
-            Assert.Equal(wanted.Name, found.Name);
-            Assert.Equal(wanted.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()),
-                found.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()));
-            Assert.Equal(wanted.Elements().Count(), found.Elements().Count());
-            if (!wanted.HasElements) Assert.Equal(wanted.Value, found.Value);
+            found.Name.ShouldBe(wanted.Name);
+            found.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()).ShouldBe(wanted.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()));
+            found.Elements().Count().ShouldBe(wanted.Elements().Count());
+            if (!wanted.HasElements) found.Value.ShouldBe(wanted.Value);
             // Only unqualified dictionary Entry siblings are unordered. Host/Leaf member order remains checked.
             var wantedChildren = wanted.Elements(); var foundChildren = found.Elements();
             if (wantedChildren.Any() && wantedChildren.All(e => e.Name == XName.Get("Entry") && e.Attribute("key") is not null))
             {
-                Assert.All(foundChildren, e => { Assert.Equal(XName.Get("Entry"), e.Name); Assert.NotNull(e.Attribute("key")); });
+                foundChildren.ShouldAllMatch(e => { e.Name.ShouldBe(XName.Get("Entry")); e.Attribute("key").ShouldNotBeNull(); });
                 wantedChildren = wantedChildren.OrderBy(e => (string)e.Attribute("key")!, StringComparer.Ordinal);
                 foundChildren = foundChildren.OrderBy(e => (string)e.Attribute("key")!, StringComparer.Ordinal);
             }
@@ -309,7 +310,7 @@ public sealed class ConcurrentDictionaryCollectionTests
     {
         internal int Reads, Writes;
         public override ConcurrentDictionary<string, int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options)
-        { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new() { ["opaque"] = 99 }; }
+        { Reads++; reader.ReadElementContentAsString().ShouldBe("opaque"); return new() { ["opaque"] = 99 }; }
         public override void Write(global::CoreXml.CoreXmlWriter writer, ConcurrentDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

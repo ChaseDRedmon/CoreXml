@@ -9,35 +9,35 @@ using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using XmlTools.Shared.HistoricalNativeReader;
-using Xunit;
 using static CoreXml.Tests.OwnedReaderFailureAssertions;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class RuntimeTypeSpanTests
 {
-    [Fact]
+    [Test]
     public void Public_signature_and_warnings_are_exact()
     {
         var method = typeof(S).GetMethod(nameof(S.Deserialize), BindingFlags.Public | BindingFlags.Static, null,
             [typeof(ReadOnlySpan<byte>), typeof(Type), typeof(XmlSerializerOptions)], null)!;
-        Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(object), method.ReturnType);
-        Assert.Equal(new[] { "utf8Xml", "returnType", "options" }, method.GetParameters().Select(p => p.Name), StringComparer.Ordinal);
+        method.ShouldNotBeNull(); method.IsGenericMethod.ShouldBeFalse(); method.ReturnType.ShouldBe(typeof(object));
+        NUnit.Framework.Assert.That(method.GetParameters().Select(p => p.Name), Is.EqualTo(new[] { "utf8Xml", "returnType", "options" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
         var p = method.GetParameters();
-        Assert.False(p[0].IsOptional); Assert.False(p[1].IsOptional); Assert.True(p[2].IsOptional); Assert.Null(p[2].DefaultValue);
+        p[0].IsOptional.ShouldBeFalse(); p[1].IsOptional.ShouldBeFalse(); p[2].IsOptional.ShouldBeTrue(); p[2].DefaultValue.ShouldBeNull();
         var n = new NullabilityInfoContext();
-        Assert.Equal(NullabilityState.NotNull, n.Create(p[0]).ReadState);
-        Assert.Equal(NullabilityState.NotNull, n.Create(p[1]).ReadState);
-        Assert.Equal(NullabilityState.Nullable, n.Create(p[2]).ReadState);
-        Assert.Equal(NullabilityState.Nullable, n.Create(method.ReturnParameter).ReadState);
-        Assert.Equal("Nested XML contracts may reflect over members removed by trimming.", method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message);
-        Assert.Equal("XML collection construction and nested contracts may require runtime code generation.", method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message);
+        n.Create(p[0]).ReadState.ShouldBe(NullabilityState.NotNull);
+        n.Create(p[1]).ReadState.ShouldBe(NullabilityState.NotNull);
+        n.Create(p[2]).ReadState.ShouldBe(NullabilityState.Nullable);
+        n.Create(method.ReturnParameter).ReadState.ShouldBe(NullabilityState.Nullable);
+        method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message.ShouldBe("Nested XML contracts may reflect over members removed by trimming.");
+        method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message.ShouldBe("XML collection construction and nested contracts may require runtime code generation.");
     }
-
-    [Theory]
-    [InlineData("void")][InlineData("open")][InlineData("generic parameter")][InlineData("byref")]
-    [InlineData("pointer")][InlineData("byreflike")][InlineData("function-pointer")]
+    [TestCase("void")][TestCase("open")][TestCase("generic parameter")][TestCase("byref")]
+    [TestCase("pointer")][TestCase("byreflike")][TestCase("function-pointer")]
     public void Invalid_type_is_rejected_before_options_prepare(string kind)
     {
         Type type = kind switch { "void" => typeof(void), "open" => typeof(List<>), "generic parameter" => typeof(List<>).GetGenericArguments()[0],
@@ -45,54 +45,52 @@ public sealed class RuntimeTypeSpanTests
             "function-pointer" => FunctionPointer(), _ => typeof(Span<int>) };
         int calls = 0;
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { calls++; throw new Exception(); }) };
-        Assert.Equal($"'{type}' cannot be used as an XML metadata root.", Assert.Throws<NotSupportedException>(() => S.Deserialize("<x/>"u8, type, options)).Message);
-        Assert.False(options.IsReadOnly); Assert.Equal(0, calls);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<x/>"u8, type, options)).Message.ShouldBe($"'{type}' cannot be used as an XML metadata root.");
+        options.IsReadOnly.ShouldBeFalse(); calls.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Null_type_and_null_default_options()
     {
         var options = new XmlSerializerOptions();
-        Assert.Equal("returnType", Assert.Throws<ArgumentNullException>(() => S.Deserialize("<Int32>17</Int32>"u8, (Type)null!, options)).ParamName);
-        Assert.False(options.IsReadOnly);
-        Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int)));
-        Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int), (XmlSerializerOptions?)null));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => S.Deserialize("<Int32>17</Int32>"u8, (Type)null!, options)).ParamName.ShouldBe("returnType");
+        options.IsReadOnly.ShouldBeFalse();
+        S.Deserialize("<Int32>17</Int32>"u8, typeof(int)).ShouldBe(17);
+        S.Deserialize("<Int32>17</Int32>"u8, typeof(int), (XmlSerializerOptions?)null).ShouldBe(17);
     }
 
-    [Fact]
+    [Test]
     public void Exact_slice_and_input_ownership()
     {
         byte[] whole = "noise<Int32>17</Int32>tail"u8.ToArray(); byte[] before = (byte[])whole.Clone();
-        Assert.Equal(17, S.Deserialize(whole.AsSpan(5, 17), typeof(int)));
-        Assert.Equal(before, whole);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(ReadOnlySpan<byte>.Empty, typeof(int)));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<byte>), typeof(int)));
+        S.Deserialize(whole.AsSpan(5, 17), typeof(int)).ShouldBe(17);
+        whole.ShouldBe(before);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(ReadOnlySpan<byte>.Empty, typeof(int)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<byte>), typeof(int)));
     }
-
-    [Theory]
-    [InlineData(25)] [InlineData(4095)] [InlineData(4096)] [InlineData(4097)]
+    [TestCase(25)] [TestCase(4095)] [TestCase(4096)] [TestCase(4097)]
     public void Owned_span_capacity_boundaries_preserve_all_six_routes_and_exact_character_budget(int byteCount)
     {
         string tail = new('x', byteCount - 25);
         string xml = "<String>Ω😀\r\n" + tail + "</String>";
         string expected = "Ω😀\n" + tail;
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        Assert.Equal(byteCount, bytes.Length);
+        bytes.Length.ShouldBe(byteCount);
         var options = new XmlSerializerOptions { MaxCharactersInDocument = xml.Length };
         var info = new XmlTypeInfo<string>("String", null, []);
         var context = new TestContext(new XmlSerializerOptions { MaxCharactersInDocument = xml.Length });
-        Assert.Equal(expected, S.Deserialize<string>(bytes.AsSpan(), options));
-        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), typeof(string), options));
-        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), options, info));
-        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), options, (XmlTypeInfo)info));
-        Assert.Equal(expected, S.Deserialize<string>(bytes.AsSpan(), context));
-        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), typeof(string), context));
+        S.Deserialize<string>(bytes.AsSpan(), options).ShouldBe(expected);
+        S.Deserialize(bytes.AsSpan(), typeof(string), options).ShouldBe(expected);
+        S.Deserialize(bytes.AsSpan(), options, info).ShouldBe(expected);
+        S.Deserialize(bytes.AsSpan(), options, (XmlTypeInfo)info).ShouldBe(expected);
+        S.Deserialize<string>(bytes.AsSpan(), context).ShouldBe(expected);
+        S.Deserialize(bytes.AsSpan(), typeof(string), context).ShouldBe(expected);
         using var stream = new MemoryStream(bytes, writable: false);
-        Assert.Equal(expected, S.Deserialize<string>(stream, options));
-        Assert.True(stream.CanRead);
+        S.Deserialize<string>(stream, options).ShouldBe(expected);
+        stream.CanRead.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Resolver_mutation_after_copy_cannot_change_parser_input()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("<r><v>17</v></r>" + new string(' ', 200_000));
@@ -100,34 +98,34 @@ public sealed class RuntimeTypeSpanTests
             new XmlPropertyInfo("v", typeof(int), _ => throw new Exception("read must not get"), (o,v) => ((Model)o).Value = (int)v!)
         ], "");
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
-        var result = Assert.IsType<Model>(S.Deserialize(bytes, typeof(Model), options));
-        Assert.Equal(17, result.Value); Assert.All(bytes, b => Assert.Equal((byte)'x', b));
+        var result = S.Deserialize(bytes, typeof(Model), options).ShouldBeOfType<Model>();
+        result.Value.ShouldBe(17); bytes.ShouldAllMatch(b => b.ShouldBe((byte)'x'));
     }
 
-    [Fact]
+    [Test]
     public void Generated_context_and_scalar_wire_shape()
     {
         var options = TestContext.Default.Options;
         var value = new Record { Id = 11, Count = 17, Label = "Ω😀<&\r\n", Numbers = [17] };
         var bytes = S.SerializeToUtf8Bytes(value, options);
-        var result = Assert.IsType<Record>(S.Deserialize(bytes, typeof(Record), options));
-        Assert.Equal(11, result.Id); Assert.Equal(17, result.Count); Assert.Equal(value.Label, result.Label); Assert.Equal(new[] { 17 }, result.Numbers);
-        var reflected = Assert.IsType<Record>(S.Deserialize(bytes, typeof(Record), new XmlSerializerOptions()));
-        Assert.Equal(11, reflected.Id); Assert.Equal(17, reflected.Count); Assert.Equal(value.Label, reflected.Label);
-        Assert.Equal("<Int32>17</Int32>", Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(17, typeof(int))));
-        Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int), options));
+        var result = S.Deserialize(bytes, typeof(Record), options).ShouldBeOfType<Record>();
+        result.Id.ShouldBe(11); result.Count.ShouldBe(17); result.Label.ShouldBe(value.Label); result.Numbers.ShouldBe(new[] { 17 });
+        var reflected = S.Deserialize(bytes, typeof(Record), new XmlSerializerOptions()).ShouldBeOfType<Record>();
+        reflected.Id.ShouldBe(11); reflected.Count.ShouldBe(17); reflected.Label.ShouldBe(value.Label);
+        Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(17, typeof(int))).ShouldBe("<Int32>17</Int32>");
+        S.Deserialize("<Int32>17</Int32>"u8, typeof(int), options).ShouldBe(17);
     }
 
-    [Fact]
+    [Test]
     public void Selected_type_and_actual_options_reach_converter_and_cache()
     {
         var converter = new IntConverter(); var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => throw new Exception("must not resolve")) };
         options.Converters.Add(converter);
-        Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int), options));
-        Assert.Same(options, converter.Options); Assert.Equal(1, converter.Reads); Assert.Equal(0, converter.Writes); Assert.True(options.IsReadOnly);
+        S.Deserialize("<Int32>17</Int32>"u8, typeof(int), options).ShouldBe(17);
+        converter.Options.ShouldBeSameAs(options); converter.Reads.ShouldBe(1); converter.Writes.ShouldBe(0); options.IsReadOnly.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Selected_custom_definition_is_cached_and_resolver_fault_is_cached()
     {
         int calls = 0, factories = 0, sets = 0; var trace = new List<string>();
@@ -135,20 +133,18 @@ public sealed class RuntimeTypeSpanTests
         var info = new XmlTypeInfo(typeof(Model), "r", factory, [new XmlPropertyInfo("v", typeof(int), _ => throw new Exception("read must not get"),
             (o,v) => { sets++; trace.Add("set"); ((Model)o).Value = (int)v!; })], "", null, null,
             o => trace.Add("before:" + ((Model)o).Value), o => trace.Add("after:" + ((Model)o).Value));
-        var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(t => { calls++; Assert.Equal(typeof(Model), t); return info; }) };
-        Assert.Equal(17, Assert.IsType<Model>(S.Deserialize("<r><v>17</v></r>"u8, typeof(Model), options)).Value);
-        Assert.Same(info, options.GetTypeInfo(typeof(Model))); Assert.Same(factory, info.CreateObject); Assert.Equal(1, calls);
-        Assert.Equal(1, factories); Assert.Equal(1, sets); Assert.Equal(new[] { "factory", "before:0", "set", "after:17" }, trace, StringComparer.Ordinal);
-        Assert.Equal(17, Assert.IsType<Model>(S.Deserialize("<r><v>17</v></r>"u8, typeof(Model), options)).Value);
-        Assert.Equal(1, calls); Assert.Equal(2, factories); Assert.Equal(2, sets);
+        var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(t => { calls++; t.ShouldBe(typeof(Model)); return info; }) };
+        S.Deserialize("<r><v>17</v></r>"u8, typeof(Model), options).ShouldBeOfType<Model>().Value.ShouldBe(17);
+        options.GetTypeInfo(typeof(Model)).ShouldBeSameAs(info); info.CreateObject.ShouldBeSameAs(factory); calls.ShouldBe(1);
+        factories.ShouldBe(1); sets.ShouldBe(1); NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "factory", "before:0", "set", "after:17" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        S.Deserialize("<r><v>17</v></r>"u8, typeof(Model), options).ShouldBeOfType<Model>().Value.ShouldBe(17);
+        calls.ShouldBe(1); factories.ShouldBe(2); sets.ShouldBe(2);
         int faults = 0; var exception = new InvalidOperationException("selected fault");
         var bad = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { faults++; throw exception; }) };
-        Assert.Same(exception, Assert.Throws<InvalidOperationException>(() => S.Deserialize("<r/>"u8, typeof(Model), bad)));
-        Assert.Same(exception, Assert.Throws<InvalidOperationException>(() => bad.GetTypeInfo(typeof(Model)))); Assert.Equal(1, faults);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize("<r/>"u8, typeof(Model), bad)).ShouldBeSameAs(exception);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => bad.GetTypeInfo(typeof(Model))).ShouldBeSameAs(exception); faults.ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData("utf8")][InlineData("utf8bom")][InlineData("utf16le")][InlineData("utf16be")][InlineData("latin1")]
+    [TestCase("utf8")][TestCase("utf8bom")][TestCase("utf16le")][TestCase("utf16be")][TestCase("latin1")]
     // Former native-selected coverage now uses the owned shipping reader.
     public void Native_encoding_detection(string profile)
     {
@@ -161,74 +157,68 @@ public sealed class RuntimeTypeSpanTests
             using var historicalInput = new MemoryStream(bytes, writable: false);
             using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
             {
-                Assert.Equal(CoreXmlNodeType.Element, historical.MoveToContent());
-                Assert.Equal("String", historical.LocalName); Assert.Empty(historical.NamespaceURI);
-                Assert.Equal(profile is "utf16le" or "utf16be" ? "Ω😀" : "é", historical.ReadElementContentAsString());
-                Assert.Equal(CoreXmlNodeType.None, historical.MoveToContent());
-                Assert.True(historical.EOF);
+                historical.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+                historical.LocalName.ShouldBe("String"); historical.NamespaceURI.ShouldBeEmpty();
+                historical.ReadElementContentAsString().ShouldBe(profile is "utf16le" or "utf16be" ? "Ω😀" : "é");
+                historical.MoveToContent().ShouldBe(CoreXmlNodeType.None);
+                historical.EOF.ShouldBeTrue();
             }
-            Assert.True(historicalInput.CanRead);
-            AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), new XmlSerializerOptions())), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
+            historicalInput.CanRead.ShouldBeTrue();
+            AssertParserFailure(ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), new XmlSerializerOptions())), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
         }
-        else Assert.Equal(profile is "utf16le" or "utf16be" ? "Ω😀" : "é", S.Deserialize(bytes, typeof(string), new XmlSerializerOptions()));
+        else S.Deserialize(bytes, typeof(string), new XmlSerializerOptions()).ShouldBe(profile is "utf16le" or "utf16be" ? "Ω😀" : "é");
     }
-
-    [Theory]
-    [InlineData("utf-8")][InlineData("utf-16")][InlineData("utf-16BE")]
+    [TestCase("utf-8")][TestCase("utf-16")][TestCase("utf-16BE")]
     public void Default_span_accepts_supported_encoding_declarations(string declaration)
     {
         Encoding encoding = declaration switch { "utf-16" => Encoding.Unicode, "utf-16BE" => Encoding.BigEndianUnicode, _ => Encoding.UTF8 };
         byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes($"<?xml version='1.0' encoding='{declaration}'?><String>éΩ😀</String>")).ToArray();
-        Assert.Equal("éΩ😀", S.Deserialize(bytes, typeof(string)));
+        S.Deserialize(bytes, typeof(string)).ShouldBe("éΩ😀");
     }
 
-    [Fact]
+    [Test]
     // Owned failures retain the exact parser reason; legacy method identity is unchanged.
     public void Default_span_rejects_unsupported_Latin1_declaration()
     {
         byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><String>é</String>");
-        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string))), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
+        AssertParserFailure(ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string))), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
     }
-
-    [Theory]
-    [InlineData(false)][InlineData(true)]
+    [TestCase(false)][TestCase(true)]
     public void Malformed_utf_encodings_fail(bool utf16)
     {
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("<String>" )).Concat(new byte[] { 0, 0xd8 }).Concat(Encoding.Unicode.GetBytes("</String>")).ToArray()
             : [60,83,116,114,105,110,103,62,0xc0,0xaf,60,47,83,116,114,105,110,103,62];
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string)));
     }
 
-    [Fact]
+    [Test]
     // Owned failures retain the exact parser reason; legacy method identity is unchanged.
     public void Dtd_and_document_security_are_preserved()
     {
         byte[] internalDtd = "<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(internalDtd, typeof(string)));
-        Assert.Equal("ok", S.Deserialize(internalDtd, typeof(string), new XmlSerializerOptions { AllowDtd = true }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(internalDtd, typeof(string)));
+        S.Deserialize(internalDtd, typeof(string), new XmlSerializerOptions { AllowDtd = true }).ShouldBe("ok");
         byte[] external = "<!DOCTYPE String SYSTEM 'urn:blocked'><String>ok</String>"u8.ToArray();
-        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(external, typeof(string), new XmlSerializerOptions { AllowDtd = true })), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
+        AssertParserFailure(ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(external, typeof(string), new XmlSerializerOptions { AllowDtd = true })), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
         byte[] entity = "<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>"u8.ToArray();
-        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(entity, typeof(string), new XmlSerializerOptions { AllowDtd = true })), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
+        AssertParserFailure(ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(entity, typeof(string), new XmlSerializerOptions { AllowDtd = true })), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
         foreach (string bad in new[] { "<String>a</String><String>b</String>", "<String>a</String><", "<String>" })
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(bad), typeof(string)));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(bad), typeof(string)));
     }
 
-    [Fact]
+    [Test]
     // Former native-selected coverage now uses the owned shipping reader.
     public void Depth_and_document_quota_failure_and_relaxed_control()
     {
         byte[] xml = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
-        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { MaxDepth = 2 })), ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
-        Assert.IsType<Record>(S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { MaxDepth = 64 }));
+        AssertParserFailure(ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { MaxDepth = 2 })), ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
+        S.Deserialize(xml, typeof(Record), new XmlSerializerOptions { MaxDepth = 64 }).ShouldBeOfType<Record>();
         byte[] text = "<String>123456789</String>"u8.ToArray();
-        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(text, typeof(string), new XmlSerializerOptions { MaxCharactersInDocument = 8 })), ParserErrorCode.DocumentLimit, "XML document character limit exceeded.");
-        Assert.Equal("123456789", S.Deserialize(text, typeof(string), new XmlSerializerOptions()));
+        AssertParserFailure(ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(text, typeof(string), new XmlSerializerOptions { MaxCharactersInDocument = 8 })), ParserErrorCode.DocumentLimit, "XML document character limit exceeded.");
+        S.Deserialize(text, typeof(string), new XmlSerializerOptions()).ShouldBe("123456789");
     }
-
-    [Theory]
-    [InlineData("scalar")] [InlineData("nullable")] [InlineData("nil")]
-    [InlineData("array")] [InlineData("list")] [InlineData("dictionary")]
+    [TestCase("scalar")] [TestCase("nullable")] [TestCase("nil")]
+    [TestCase("array")] [TestCase("list")] [TestCase("dictionary")]
     public void Declared_shapes_use_existing_contracts(string kind)
     {
         (object? Value, Type Type) profile = kind switch {
@@ -238,14 +228,12 @@ public sealed class RuntimeTypeSpanTests
         };
         var bytes = S.SerializeToUtf8Bytes(profile.Value, profile.Type, new XmlSerializerOptions());
         var copy = S.Deserialize(bytes, profile.Type, new XmlSerializerOptions());
-        if (kind is "scalar" or "nullable") Assert.Equal(profile.Value, copy);
-        else if (string.Equals(kind, "nil", StringComparison.Ordinal)) Assert.Null(copy);
-        else if (string.Equals(kind, "dictionary", StringComparison.Ordinal)) Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(copy)["Ω<&"]);
-        else Assert.Equal(new[] { 11, 17 }, Assert.IsAssignableFrom<IEnumerable<int>>(copy));
+        if (kind is "scalar" or "nullable") copy.ShouldBe(profile.Value);
+        else if (string.Equals(kind, "nil", StringComparison.Ordinal)) copy.ShouldBeNull();
+        else if (string.Equals(kind, "dictionary", StringComparison.Ordinal)) copy.ShouldBeOfType<Dictionary<string, int>>()["Ω<&"].ShouldBe(17);
+        else copy.ShouldBeAssignableTo<IEnumerable<int>>().ShouldBe(new[] { 11, 17 });
     }
-
-    [Theory]
-    [InlineData(false, false)] [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    [TestCase(false,false)] [TestCase(false,true)] [TestCase(true,false)] [TestCase(true,true)]
     // Former native-selected coverage now uses the owned shipping reader.
     public void Document_and_entity_quotas_keep_character_units(bool entity, bool utf16)
     {
@@ -253,21 +241,19 @@ public sealed class RuntimeTypeSpanTests
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray() : Encoding.UTF8.GetBytes(xml);
         var restricted = new XmlSerializerOptions { AllowDtd = true };
         if (entity) restricted.MaxCharactersFromEntities = 2; else restricted.MaxCharactersInDocument = 8;
-        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), restricted)), entity ? ParserErrorCode.EntityLimit : ParserErrorCode.DocumentLimit, entity ? "XML expanded entity character limit exceeded." : "XML document character limit exceeded.");
+        AssertParserFailure(ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), restricted)), entity ? ParserErrorCode.EntityLimit : ParserErrorCode.DocumentLimit, entity ? "XML expanded entity character limit exceeded." : "XML document character limit exceeded.");
         var relaxed = new XmlSerializerOptions { AllowDtd = true };
         if (utf16)
         {
             // A finite UTF-16 control, not an encoding-independent UTF-8 bootstrap-boundary promise.
             if (entity) relaxed.MaxCharactersFromEntities = 9; else relaxed.MaxCharactersInDocument = xml.Length;
-            Assert.True(bytes.Length > (entity ? 9 : xml.Length));
+            (bytes.Length > (entity ? 9 : xml.Length)).ShouldBeTrue();
         }
-        Assert.Equal("123456789", S.Deserialize(bytes, typeof(string), relaxed));
+        S.Deserialize(bytes, typeof(string), relaxed).ShouldBe("123456789");
     }
-
-    [Theory]
-    [InlineData("<r/>", "Required member 'v' is missing.")]
-    [InlineData("<r><v>11</v><v>17</v></r>", "Duplicate member 'v'.")]
-    [InlineData("<r><unknown/></r>", "Unmapped XML member '{}unknown'.")]
+    [TestCase("<r/>","Required member 'v' is missing.")]
+    [TestCase("<r><v>11</v><v>17</v></r>","Duplicate member 'v'.")]
+    [TestCase("<r><unknown/></r>","Unmapped XML member '{}unknown'.")]
     public void Binding_errors_preserve_model_effects(string xml, string message)
     {
         int factories = 0, before = 0, after = 0;
@@ -276,32 +262,30 @@ public sealed class RuntimeTypeSpanTests
                 (o,v) => ((Model)o).Value = (int)v!, XmlMemberKind.Element, "", true)
         ], "", null, null, _ => before++, _ => after++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message);
-        Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after); Assert.True(options.IsReadOnly);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message.ShouldContain(message,Shouldly.Case.Sensitive);
+        factories.ShouldBe(1); before.ShouldBe(1); after.ShouldBe(0); options.IsReadOnly.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("<r xmlns='wrong'/>")] [InlineData("<wrong xmlns='urn:selected'/>")]
+    [TestCase("<r xmlns='wrong'/>")] [TestCase("<wrong xmlns='urn:selected'/>")]
     public void Root_expanded_name_is_authoritative(string xml)
     {
         int factories = 0;
         var info = new XmlTypeInfo(typeof(Model), "r", () => { factories++; return new Model(); }, [], "urn:selected");
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
-        Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message);
-        Assert.Equal(0, factories);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message.ShouldContain("Expected root '{urn:selected}r'.",Shouldly.Case.Sensitive);
+        factories.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void DTD_denial_precedes_model_effects()
     {
         int models = 0;
         var info = new XmlTypeInfo(typeof(Model), "r", () => { models++; return new Model(); }, [], "", null, null, _ => models++, _ => models++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
-        Assert.Contains("DTD", Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Model), options)).Message);
-        Assert.Equal(0, models);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Model), options)).Message.ShouldContain("DTD",Shouldly.Case.Sensitive);
+        models.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Completed_model_effects_are_not_rolled_back_after_late_document_error()
     {
         var trace = new List<string>();
@@ -310,17 +294,17 @@ public sealed class RuntimeTypeSpanTests
         ], "", null, null, _ => trace.Add("before"), _ => trace.Add("after"));
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         var bytes = Encoding.UTF8.GetBytes("<r><v>17</v></r>" + new string(' ', 200_000) + "<broken");
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(Model), options));
-        Assert.Equal(new[] { "factory", "before", "set", "after" }, trace, StringComparer.Ordinal);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(bytes, typeof(Model), options));
+        NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "factory", "before", "set", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
     private static Type FunctionPointer()
     {
         var c = CSharpCompilation.Create("SpanFunctionPointer", [CSharpSyntaxTree.ParseText("public unsafe class Holder { public delegate*<void> Value; }")],
             [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-        using var stream = new MemoryStream(); Assert.True(c.Emit(stream).Success);
+        using var stream = new MemoryStream(); c.Emit(stream).Success.ShouldBeTrue();
         var type = Assembly.Load(stream.ToArray()).GetType("Holder")!.GetField("Value")!.FieldType;
-        Assert.True(type.IsFunctionPointer); return type;
+        type.IsFunctionPointer.ShouldBeTrue(); return type;
     }
     private sealed class Model { public int Value; }
     private sealed class Resolver(Func<Type, XmlTypeInfo?> f) : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type t) => f(t); }

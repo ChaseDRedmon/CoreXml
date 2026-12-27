@@ -2,7 +2,9 @@ using System.Buffers;
 using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -81,7 +83,7 @@ public sealed class BufferAndSequenceOverloadTests
         return new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
     }
 
-    [Fact]
+    [Test]
     public void BufferWriterZeroCopy_PresizedFreshAndChunkedAndLargePayloads_ExactParity()
     {
         var opts = new XmlSerializerOptions();
@@ -91,18 +93,18 @@ public sealed class BufferAndSequenceOverloadTests
         // 1. Fresh ArrayBufferWriter<byte> (zero-copy direct slab)
         var fresh = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(fresh, small, opts);
-        Assert.Equal(expectedSmall, fresh.WrittenSpan.ToArray());
+        fresh.WrittenSpan.ToArray().ShouldBe(expectedSmall);
 
         // 2. Pre-sized ArrayBufferWriter<byte> (zero-copy direct slab)
         var presized = new ArrayBufferWriter<byte>(8192);
         XmlSerializer.Serialize(presized, small, opts);
-        Assert.Equal(expectedSmall, presized.WrittenSpan.ToArray());
+        presized.WrittenSpan.ToArray().ShouldBe(expectedSmall);
 
         // 3. Undersized fixed-chunk writer (16-byte chunks -> grows into pooled buffer and copies in chunks)
         var chunked = new ChunkedBufferWriter(16);
         XmlSerializer.Serialize(chunked, small, opts);
-        Assert.Equal(expectedSmall, chunked.ToArray());
-        Assert.True(chunked.AdvanceCount > 1);
+        chunked.ToArray().ShouldBe(expectedSmall);
+        (chunked.AdvanceCount > 1).ShouldBeTrue();
 
         // 4. Large payload exceeding default 4096-byte slab
         var large = new PlainDto { Key = 99, Name = new string('x', 12000), Count = 100 };
@@ -110,23 +112,23 @@ public sealed class BufferAndSequenceOverloadTests
 
         var freshLarge = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(freshLarge, large, opts);
-        Assert.Equal(expectedLarge, freshLarge.WrittenSpan.ToArray());
+        freshLarge.WrittenSpan.ToArray().ShouldBe(expectedLarge);
 
         var presizedLarge = new ArrayBufferWriter<byte>(32768);
         XmlSerializer.Serialize(presizedLarge, large, opts);
-        Assert.Equal(expectedLarge, presizedLarge.WrittenSpan.ToArray());
+        presizedLarge.WrittenSpan.ToArray().ShouldBe(expectedLarge);
 
         // 5. Invalid XML character throws without advancing destination
         var bad = new PlainDto { Key = 1, Name = "bad\0char", Count = 2 };
         var untouched = new ArrayBufferWriter<byte>(4096);
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(untouched, bad, opts));
-        Assert.Equal(0, untouched.WrittenCount);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(untouched, bad, opts));
+        untouched.WrittenCount.ShouldBe(0);
 
         // 6. Empty-span destination throws InvalidOperationException cleanly
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new EmptySpanBufferWriter(), small, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new EmptySpanBufferWriter(), small, opts));
     }
 
-    [Fact]
+    [Test]
     public void RootOverride_BufferWriterAndSpanOverloads_MatchCoreWriterAndRoundTrip()
     {
         XmlSerializerOptions dcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -153,25 +155,25 @@ public sealed class BufferAndSequenceOverloadTests
         {
             var bw = new ArrayBufferWriter<byte>();
             XmlSerializer.Serialize(bw, sample, soapOverride, dcOpts);
-            Assert.Equal(oracle, Encoding.UTF8.GetString(bw.WrittenSpan));
+            Encoding.UTF8.GetString(bw.WrittenSpan).ShouldBe(oracle);
 
             var bwObj = new ArrayBufferWriter<byte>();
             XmlSerializer.Serialize(bwObj, (object)sample, typeof(OrderPayload), soapOverride, dcOpts);
-            Assert.Equal(oracle, Encoding.UTF8.GetString(bwObj.WrittenSpan));
+            Encoding.UTF8.GetString(bwObj.WrittenSpan).ShouldBe(oracle);
         }
 
         // Chunked writer with root override
         var chunked = new ChunkedBufferWriter(24);
         XmlSerializer.Serialize(chunked, sample, soapOverride, dcOpts);
-        Assert.Equal(oracle, Encoding.UTF8.GetString(chunked.ToArray()));
+        Encoding.UTF8.GetString(chunked.ToArray()).ShouldBe(oracle);
 
         // Empty root self-closing with override
         var emptyBw = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(emptyBw, new EmptyDto(), new XmlRootOverride("Ping", "urn:ping"));
-        Assert.Equal("<Ping xmlns=\"urn:ping\" />", Encoding.UTF8.GetString(emptyBw.WrittenSpan));
+        Encoding.UTF8.GetString(emptyBw.WrittenSpan).ShouldBe("<Ping xmlns=\"urn:ping\" />");
 
         // OmitRootElement rejected on IBufferWriter<byte>
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             XmlSerializer.Serialize(new ArrayBufferWriter<byte>(), sample, new XmlRootOverride(omitRootElement: true), dcOpts));
 
         // Deserialize from ReadOnlySpan<byte> with XmlRootOverride (generic & non-generic)
@@ -179,15 +181,15 @@ public sealed class BufferAndSequenceOverloadTests
         for (int iter = 0; iter < 4; iter++)
         {
             OrderPayload? rt = XmlSerializer.Deserialize<OrderPayload>(wire.AsSpan(), soapOverride, dcOpts);
-            Assert.NotNull(rt);
-            Assert.Equal(55, rt!.Id);
-            Assert.Equal("Contoso", rt.Customer);
-            Assert.Equal(199.95m, rt.Total);
-            Assert.Equal(["item-1", "item-2"], rt.Lines!);
+            rt.ShouldNotBeNull();
+            rt!.Id.ShouldBe(55);
+            rt.Customer.ShouldBe("Contoso");
+            rt.Total.ShouldBe(199.95m);
+            (rt.Lines!).ShouldBe(["item-1", "item-2"]);
 
             object? rtObj = XmlSerializer.Deserialize(wire.AsSpan(), typeof(OrderPayload), soapOverride, dcOpts);
-            var cast = Assert.IsType<OrderPayload>(rtObj);
-            Assert.Equal(55, cast.Id);
+            var cast = rtObj.ShouldBeOfType<OrderPayload>();
+            cast.Id.ShouldBe(55);
         }
 
         // DefaultElementNamespace override on span/buffer
@@ -196,17 +198,15 @@ public sealed class BufferAndSequenceOverloadTests
         var defBw = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(defBw, plain, defNsOverride);
         PlainDto? defRt = XmlSerializer.Deserialize<PlainDto>(defBw.WrittenSpan, defNsOverride);
-        Assert.NotNull(defRt);
-        Assert.Equal(3, defRt!.Key);
-        Assert.Equal("ok", defRt.Name);
-        Assert.Equal(9, defRt.Count);
+        defRt.ShouldNotBeNull();
+        defRt!.Key.ShouldBe(3);
+        defRt.Name.ShouldBe("ok");
+        defRt.Count.ShouldBe(9);
     }
-
-    [Theory]
-    [InlineData(0)]     // Single segment (zero-copy)
-    [InlineData(1)]     // 1-byte segments (<= 2KB stackalloc coalesce)
-    [InlineData(7)]     // 7-byte segments (<= 2KB stackalloc coalesce)
-    [InlineData(64)]    // 64-byte segments
+    [TestCase(0)]     // Single segment (zero-copy)
+    [TestCase(1)]     // 1-byte segments (<= 2KB stackalloc coalesce)
+    [TestCase(7)]     // 7-byte segments (<= 2KB stackalloc coalesce)
+    [TestCase(64)]    // 64-byte segments
     public void DeserializeReadOnlySequence_SingleAndMultiSegment_MatchesSpanDeserialization(int chunkSize)
     {
         var opts = new XmlSerializerOptions();
@@ -215,16 +215,16 @@ public sealed class BufferAndSequenceOverloadTests
 
         ReadOnlySequence<byte> seq = chunkSize == 0 ? new ReadOnlySequence<byte>(utf8) : SplitIntoSegments(utf8, chunkSize);
         PlainDto? rt = XmlSerializer.Deserialize<PlainDto>(seq, opts);
-        Assert.NotNull(rt);
-        Assert.Equal(12, rt!.Key);
-        Assert.Equal("segmented-xml-payload", rt.Name);
-        Assert.Equal(345, rt.Count);
+        rt.ShouldNotBeNull();
+        rt!.Key.ShouldBe(12);
+        rt.Name.ShouldBe("segmented-xml-payload");
+        rt.Count.ShouldBe(345);
 
         object? rtObj = XmlSerializer.Deserialize(seq, typeof(PlainDto), opts);
-        Assert.Equal(345, Assert.IsType<PlainDto>(rtObj).Count);
+        rtObj.ShouldBeOfType<PlainDto>().Count.ShouldBe(345);
     }
 
-    [Fact]
+    [Test]
     public void DeserializeReadOnlySequence_PooledMediumAndLargeStreamingAndRootOverrideAndBom()
     {
         var opts = new XmlSerializerOptions();
@@ -234,18 +234,18 @@ public sealed class BufferAndSequenceOverloadTests
         byte[] medBytes = XmlSerializer.SerializeToUtf8Bytes(med, opts);
         ReadOnlySequence<byte> medSeq = SplitIntoSegments(medBytes, 113);
         PlainDto? medRt = XmlSerializer.Deserialize<PlainDto>(medSeq, opts);
-        Assert.NotNull(medRt);
-        Assert.Equal(med.Name, medRt!.Name);
-        Assert.Equal(5000, medRt.Count);
+        medRt.ShouldNotBeNull();
+        medRt!.Name.ShouldBe(med.Name);
+        medRt.Count.ShouldBe(5000);
 
         // Large multi-segment (> 64 KB -> ReadOnlySequenceStream streaming path)
         var large = new PlainDto { Key = 3, Name = new string('L', 90_000), Count = 90_000 };
         byte[] largeBytes = XmlSerializer.SerializeToUtf8Bytes(large, opts);
         ReadOnlySequence<byte> largeSeq = SplitIntoSegments(largeBytes, 4093);
         PlainDto? largeRt = XmlSerializer.Deserialize<PlainDto>(largeSeq, opts);
-        Assert.NotNull(largeRt);
-        Assert.Equal(large.Name, largeRt!.Name);
-        Assert.Equal(90_000, largeRt.Count);
+        largeRt.ShouldNotBeNull();
+        largeRt!.Name.ShouldBe(large.Name);
+        largeRt.Count.ShouldBe(90_000);
 
         // RootOverride + multi-segment sequence (both medium and > 64 KB)
         var rootOverride = new XmlRootOverride("CustomRoot", "urn:seq");
@@ -253,20 +253,20 @@ public sealed class BufferAndSequenceOverloadTests
         XmlSerializer.Serialize(bw, large, rootOverride, opts);
         ReadOnlySequence<byte> overrideSeq = SplitIntoSegments(bw.WrittenSpan.ToArray(), 3001);
         PlainDto? overrideRt = XmlSerializer.Deserialize<PlainDto>(overrideSeq, rootOverride, opts);
-        Assert.NotNull(overrideRt);
-        Assert.Equal(90_000, overrideRt!.Count);
-        Assert.Equal(large.Name, overrideRt.Name);
+        overrideRt.ShouldNotBeNull();
+        overrideRt!.Count.ShouldBe(90_000);
+        overrideRt.Name.ShouldBe(large.Name);
 
         // UTF-8 BOM split across 1-byte segments
         byte[] withBom = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("<PlainDto k=\"4\"><Name>bom</Name><Count>8</Count></PlainDto>")];
         PlainDto? bomRt = XmlSerializer.Deserialize<PlainDto>(SplitIntoSegments(withBom, 1), opts);
-        Assert.NotNull(bomRt);
-        Assert.Equal(4, bomRt!.Key);
-        Assert.Equal("bom", bomRt.Name);
-        Assert.Equal(8, bomRt.Count);
+        bomRt.ShouldNotBeNull();
+        bomRt!.Key.ShouldBe(4);
+        bomRt.Name.ShouldBe("bom");
+        bomRt.Count.ShouldBe(8);
     }
 
-    [Fact]
+    [Test]
     public void ContextOverloads_PooledZeroing_EmptySegments_Quota_TextRoot_AndNullGuards()
     {
         var ctx = BufferSeqTestContext.Default;
@@ -278,72 +278,72 @@ public sealed class BufferAndSequenceOverloadTests
         XmlSerializer.Serialize(bw1, sample, ov, ctx);
         var bw2 = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(bw2, (object)sample, typeof(BufferSeqModel), ov, ctx);
-        Assert.Equal(bw1.WrittenSpan.ToArray(), bw2.WrittenSpan.ToArray());
+        bw2.WrittenSpan.ToArray().ShouldBe(bw1.WrittenSpan.ToArray());
 
-        Assert.Equal(77, XmlSerializer.Deserialize<BufferSeqModel>(bw1.WrittenSpan, ov, ctx)!.Code);
-        Assert.Equal(77, Assert.IsType<BufferSeqModel>(XmlSerializer.Deserialize(bw1.WrittenSpan, typeof(BufferSeqModel), ov, ctx)).Code);
+        XmlSerializer.Deserialize<BufferSeqModel>(bw1.WrittenSpan, ov, ctx)!.Code.ShouldBe(77);
+        XmlSerializer.Deserialize(bw1.WrittenSpan, typeof(BufferSeqModel), ov, ctx).ShouldBeOfType<BufferSeqModel>().Code.ShouldBe(77);
 
         byte[] plainBytes = XmlSerializer.SerializeToUtf8Bytes(sample, ctx);
         var plainSeq = SplitIntoSegments(plainBytes, 5);
-        Assert.Equal("ctx-ok", XmlSerializer.Deserialize<BufferSeqModel>(plainSeq, ctx)!.Label);
-        Assert.Equal("ctx-ok", Assert.IsType<BufferSeqModel>(XmlSerializer.Deserialize(plainSeq, typeof(BufferSeqModel), ctx)).Label);
+        XmlSerializer.Deserialize<BufferSeqModel>(plainSeq, ctx)!.Label.ShouldBe("ctx-ok");
+        XmlSerializer.Deserialize(plainSeq, typeof(BufferSeqModel), ctx).ShouldBeOfType<BufferSeqModel>().Label.ShouldBe("ctx-ok");
 
         var ovSeq = SplitIntoSegments(bw1.WrittenSpan.ToArray(), 5);
-        Assert.Equal("ctx-ok", XmlSerializer.Deserialize<BufferSeqModel>(ovSeq, ov, ctx)!.Label);
-        Assert.Equal("ctx-ok", Assert.IsType<BufferSeqModel>(XmlSerializer.Deserialize(ovSeq, typeof(BufferSeqModel), ov, ctx)).Label);
+        XmlSerializer.Deserialize<BufferSeqModel>(ovSeq, ov, ctx)!.Label.ShouldBe("ctx-ok");
+        XmlSerializer.Deserialize(ovSeq, typeof(BufferSeqModel), ov, ctx).ShouldBeOfType<BufferSeqModel>().Label.ShouldBe("ctx-ok");
 
         // Large (> 64 KB) multi-segment sequence with context hits CoreXmlReader fast path
         var bigModel = new BufferSeqModel { Code = 9, Label = new string('z', 70_000) };
         byte[] bigBytes = XmlSerializer.SerializeToUtf8Bytes(bigModel, ctx);
-        Assert.Equal(70_000, XmlSerializer.Deserialize<BufferSeqModel>(SplitIntoSegments(bigBytes, 4096), ctx)!.Label!.Length);
+        XmlSerializer.Deserialize<BufferSeqModel>(SplitIntoSegments(bigBytes, 4096), ctx)!.Label!.Length.ShouldBe(70_000);
 
         // 2. XmlPooledBufferWriter(zeroBuffersOnDispose: true) records scratch extent on growth and throwing writes
         using (var pooled = new XmlPooledBufferWriter(initialCapacity: 16, zeroBuffersOnDispose: true))
         {
             XmlSerializer.Serialize(pooled, new PlainDto { Key = 1, Name = new string('s', 256), Count = 2 }, new XmlSerializerOptions());
-            Assert.Contains("ssssss", Encoding.UTF8.GetString(pooled.WrittenSpan), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(pooled.WrittenSpan).ShouldContain("ssssss",Shouldly.Case.Sensitive);
         }
         using (var pooledErr = new XmlPooledBufferWriter(initialCapacity: 128, zeroBuffersOnDispose: true))
         {
-            Assert.Throws<ArgumentException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
                 XmlSerializer.Serialize(pooledErr, new PlainDto { Key = 1, Name = "bad\0char", Count = 1 }, new XmlSerializerOptions()));
-            Assert.Equal(0, pooledErr.WrittenCount);
+            pooledErr.WrittenCount.ShouldBe(0);
         }
 
         // 3. Empty sequence, zero-length interleaved segments, and MaxCharactersInDocument enforcement
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<PlainDto>(ReadOnlySequence<byte>.Empty));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<PlainDto>(ReadOnlySequence<byte>.Empty));
 
         var withEmptySegs = BuildSequenceWithEmptySegments(bigBytes);
-        Assert.Equal(9, XmlSerializer.Deserialize<BufferSeqModel>(withEmptySegs, ctx)!.Code);
+        XmlSerializer.Deserialize<BufferSeqModel>(withEmptySegs, ctx)!.Code.ShouldBe(9);
 
         var tinyQuota = new XmlSerializerOptions { MaxCharactersInDocument = 32 };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<BufferSeqModel>(new ReadOnlySequence<byte>(bigBytes), tinyQuota));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<BufferSeqModel>(SplitIntoSegments(bigBytes, 4096), tinyQuota));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<BufferSeqModel>(new ReadOnlySequence<byte>(bigBytes), tinyQuota));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<BufferSeqModel>(SplitIntoSegments(bigBytes, 4096), tinyQuota));
 
         // 4. Clearing default namespace with XmlRootOverride(rootNamespace: ""), [XmlText] root override, and XmlEdition.Fourth
         var clearNs = new XmlRootOverride("OrderCleared", "");
         var dcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
         var clearBw = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(clearBw, new OrderPayload { Id = 1, Customer = "A", Total = 1m }, clearNs, dcOpts);
-        Assert.StartsWith("<OrderCleared>", Encoding.UTF8.GetString(clearBw.WrittenSpan), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(clearBw.WrittenSpan).ShouldStartWith("<OrderCleared>",Shouldly.Case.Sensitive);
 
         var textBw = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(textBw, new TextRootDto { Attr = "x", Body = "hello" }, new XmlRootOverride("Msg", "urn:t"));
-        Assert.Equal("<Msg a=\"x\" xmlns=\"urn:t\">hello</Msg>", Encoding.UTF8.GetString(textBw.WrittenSpan));
+        Encoding.UTF8.GetString(textBw.WrittenSpan).ShouldBe("<Msg a=\"x\" xmlns=\"urn:t\">hello</Msg>");
 
         var ed4Opts = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         var ed4Bw = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(ed4Bw, new PlainDto { Key = 1, Name = "ok", Count = 1 }, new XmlRootOverride("Valid4E", "urn:e4"), ed4Opts);
-        Assert.Equal(1, XmlSerializer.Deserialize<PlainDto>(ed4Bw.WrittenSpan, new XmlRootOverride("Valid4E", "urn:e4"), ed4Opts)!.Key);
+        XmlSerializer.Deserialize<PlainDto>(ed4Bw.WrittenSpan, new XmlRootOverride("Valid4E", "urn:e4"), ed4Opts)!.Key.ShouldBe(1);
 
         // 5. Null argument guards
-        Assert.Throws<ArgumentNullException>(() => XmlSerializer.Serialize<PlainDto>((IBufferWriter<byte>)null!, new PlainDto(), ov));
-        Assert.Throws<ArgumentNullException>(() => XmlSerializer.Serialize(new ArrayBufferWriter<byte>(), new PlainDto(), (Type)null!, ov));
-        Assert.Throws<ArgumentNullException>(() => XmlSerializer.Serialize(new ArrayBufferWriter<byte>(), sample, ov, (XmlSerializerContext)null!));
-        Assert.Throws<ArgumentNullException>(() => XmlSerializer.Deserialize(ReadOnlySpan<byte>.Empty, (Type)null!, ov));
-        Assert.Throws<ArgumentNullException>(() => XmlSerializer.Deserialize<BufferSeqModel>(ReadOnlySpan<byte>.Empty, ov, (XmlSerializerContext)null!));
-        Assert.Throws<ArgumentNullException>(() => XmlSerializer.Deserialize(ReadOnlySequence<byte>.Empty, (Type)null!));
-        Assert.Throws<ArgumentNullException>(() => XmlSerializer.Deserialize<BufferSeqModel>(ReadOnlySequence<byte>.Empty, (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSerializer.Serialize<PlainDto>((IBufferWriter<byte>)null!, new PlainDto(), ov));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSerializer.Serialize(new ArrayBufferWriter<byte>(), new PlainDto(), (Type)null!, ov));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSerializer.Serialize(new ArrayBufferWriter<byte>(), sample, ov, (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSerializer.Deserialize(ReadOnlySpan<byte>.Empty, (Type)null!, ov));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSerializer.Deserialize<BufferSeqModel>(ReadOnlySpan<byte>.Empty, ov, (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSerializer.Deserialize(ReadOnlySequence<byte>.Empty, (Type)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSerializer.Deserialize<BufferSeqModel>(ReadOnlySequence<byte>.Empty, (XmlSerializerContext)null!));
     }
 
     private static ReadOnlySequence<byte> BuildSequenceWithEmptySegments(byte[] data)

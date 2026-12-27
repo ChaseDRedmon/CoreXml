@@ -9,8 +9,10 @@ using CoreXml.Internal.Reader;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -58,74 +60,68 @@ public sealed class GeneratedLanguageTests
     private static readonly XName XmlLang = XNamespace.Xml + "lang";
     private static readonly XName Nil = XNamespace.Get("http://www.w3.org/2001/XMLSchema-instance") + "nil";
     private const string Root = "<Entry xmlns=\"urn:example:entry\" ";
-
-    [Theory]
-    [InlineData("lang='US' xml:lang='en-US'", "US", "en-US")]
-    [InlineData("xml:lang='fr-CA' lang='CA'", "CA", "fr-CA")]
-    [InlineData("xml:lang=''", null, "")]
-    [InlineData("lang='und'", "und", null)]
-    [InlineData("xmlns:p='urn:other' p:lang='other'", null, null)]
-    [InlineData("xmlns:xml='http://www.w3.org/XML/1998/namespace' xml:lang='zh-Hant'", null, "zh-Hant")]
+    [TestCase("lang='US' xml:lang='en-US'","US","en-US")]
+    [TestCase("xml:lang='fr-CA' lang='CA'","CA","fr-CA")]
+    [TestCase("xml:lang=''",null,"")]
+    [TestCase("lang='und'","und",null)]
+    [TestCase("xmlns:p='urn:other' p:lang='other'",null,null)]
+    [TestCase("xmlns:xml='http://www.w3.org/XML/1998/namespace' xml:lang='zh-Hant'",null,"zh-Hant")]
     public void Attributes_match_by_expanded_name(string attrs, string? plain, string? language)
     {
         byte[] xml = Encoding.UTF8.GetBytes(Root + attrs + " />");
         var context = LocalizedEntryContext.Default;
-        Assert.True(context.TryDeserialize(typeof(LocalizedEntry), xml, out var value));
-        Check(Assert.IsType<LocalizedEntry>(value));
+        (context.TryDeserialize(typeof(LocalizedEntry), xml, out var value)).ShouldBeTrue();
+        Check(value.ShouldBeOfType<LocalizedEntry>());
         Check(S.Deserialize<LocalizedEntry>(xml, new XmlSerializerOptions())!);
         using var reader = new XmlByteReader(xml, context.Options, normalizeParserFailures: true);
-        Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-        Assert.True(context.TryDeserialize(typeof(LocalizedEntry), reader, out value));
-        Check(Assert.IsType<LocalizedEntry>(value));
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+        (context.TryDeserialize(typeof(LocalizedEntry), reader, out value)).ShouldBeTrue();
+        Check(value.ShouldBeOfType<LocalizedEntry>());
 
         void Check(LocalizedEntry model)
         {
-            Assert.Equal(plain, model.Plain);
-            Assert.Equal(language, model.Language);
+            model.Plain.ShouldBe(plain);
+            model.Language.ShouldBe(language);
         }
     }
-
-    [Theory]
-    [InlineData("xmlns:xml='urn:wrong' xml:lang='en'")]
-    [InlineData("xmlns:p='http://www.w3.org/XML/1998/namespace' p:lang='en'")]
-    [InlineData("xml:lang='en' xml:lang='fr'")]
+    [TestCase("xmlns:xml='urn:wrong' xml:lang='en'")]
+    [TestCase("xmlns:p='http://www.w3.org/XML/1998/namespace' p:lang='en'")]
+    [TestCase("xml:lang='en' xml:lang='fr'")]
     public void Invalid_bindings_and_duplicates_do_not_commit(string attrs)
     {
         byte[] xml = Encoding.UTF8.GetBytes(Root + attrs + " />");
         var context = LocalizedEntryContext.Default;
-        Assert.False(context.TryDeserialize(typeof(LocalizedEntry), xml, out var value));
-        Assert.Null(value);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<LocalizedEntry>(xml, context));
+        (context.TryDeserialize(typeof(LocalizedEntry), xml, out var value)).ShouldBeFalse();
+        value.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<LocalizedEntry>(xml, context));
     }
 
-    [Fact]
+    [Test]
     public void Invalid_language_characters_fail_before_attribute_output()
     {
         var context = LocalizedEntryContext.Default;
         var sample = new LocalizedEntry { Language = "fr\u0001" };
         var buffer = new ArrayBufferWriter<byte>();
         using var core = CoreUtf8XmlWriter.Create(buffer, context.Options);
-        var direct = Assert.Throws<ArgumentException>(() => context.TrySerialize(typeof(LocalizedEntry), sample, out _));
-        var bridged = Assert.Throws<ArgumentException>(() => context.TrySerialize(typeof(LocalizedEntry), sample, core));
-        Assert.Equal(direct.Message, bridged.Message);
-        Assert.Equal(direct.ParamName, bridged.ParamName);
+        var direct = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => context.TrySerialize(typeof(LocalizedEntry), sample, out _));
+        var bridged = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => context.TrySerialize(typeof(LocalizedEntry), sample, core));
+        bridged.Message.ShouldBe(direct.Message);
+        bridged.ParamName.ShouldBe(direct.ParamName);
     }
 
-    [Fact]
+    [Test]
     public void Other_namespace_and_space_stay_on_their_existing_paths()
     {
         var context = LocalizedEntryContext.Default;
-        Assert.False(context.TrySerialize(typeof(OtherLanguageEntry), new OtherLanguageEntry(), out _));
-        Assert.False(context.TryDeserialize(typeof(OtherLanguageEntry), "<OtherLanguageEntry />"u8, out _));
-        Assert.False(context.TrySerialize(typeof(SpaceEntry), new SpaceEntry(), out _));
-        Assert.False(context.TryDeserialize(typeof(SpaceEntry), "<SpaceEntry />"u8, out _));
+        (context.TrySerialize(typeof(OtherLanguageEntry), new OtherLanguageEntry(), out _)).ShouldBeFalse();
+        (context.TryDeserialize(typeof(OtherLanguageEntry), "<OtherLanguageEntry />"u8, out _)).ShouldBeFalse();
+        (context.TrySerialize(typeof(SpaceEntry), new SpaceEntry(), out _)).ShouldBeFalse();
+        (context.TryDeserialize(typeof(SpaceEntry), "<SpaceEntry />"u8, out _)).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false, false, XmlIgnoreCondition.Never)]
-    [InlineData(false, true, XmlIgnoreCondition.WhenWritingNull)]
-    [InlineData(true, false, XmlIgnoreCondition.Never)]
-    [InlineData(true, true, XmlIgnoreCondition.WhenWritingDefault)]
+    [TestCase(false,false,XmlIgnoreCondition.Never)]
+    [TestCase(false,true,XmlIgnoreCondition.WhenWritingNull)]
+    [TestCase(true,false,XmlIgnoreCondition.Never)]
+    [TestCase(true,true,XmlIgnoreCondition.WhenWritingDefault)]
     public async Task Member_omission_stays_local_across_writers(bool present, bool indent, XmlIgnoreCondition global)
     {
         var model = new LocalizedEntry { Plain = "plain", Language = "fr-CA" };
@@ -141,57 +137,56 @@ public sealed class GeneratedLanguageTests
         var context = new LocalizedEntryContext(new XmlSerializerOptions { WriteIndented = indent, DefaultIgnoreCondition = global });
         var reflection = new XmlSerializerOptions { WriteIndented = indent, DefaultIgnoreCondition = global };
         byte[] expected = S.SerializeToUtf8Bytes(model, reflection);
-        Assert.True(context.TrySerialize(typeof(LocalizedEntry), model, out var bytes));
-        Assert.Equal(expected, bytes);
+        context.TrySerialize(typeof(LocalizedEntry), model, out var bytes).ShouldBeTrue();
+        bytes.ShouldBe(expected);
         CheckShape(expected);
 
         var buffer = new ArrayBufferWriter<byte>();
-        Assert.True(context.TrySerialize(typeof(LocalizedEntry), model, buffer));
-        Assert.Equal(expected, buffer.WrittenSpan.ToArray());
+        context.TrySerialize(typeof(LocalizedEntry), model, buffer).ShouldBeTrue();
+        buffer.WrittenSpan.ToArray().ShouldBe(expected);
 
         using var output = new MemoryStream();
         var writer = PipeWriter.Create(output, new StreamPipeWriterOptions(leaveOpen: true));
-        Assert.True(context.TrySerializeAsync(typeof(LocalizedEntry), model, writer, CancellationToken.None, out Task? task));
+        context.TrySerializeAsync(typeof(LocalizedEntry), model, writer, CancellationToken.None, out Task? task).ShouldBeTrue();
         await task!;
         await writer.CompleteAsync();
-        Assert.Equal(expected, output.ToArray());
+        output.ToArray().ShouldBe(expected);
 
         // The writer bridge has its own settings and XML prefix handling.
         var bridge = new LocalizedEntryContext(new XmlSerializerOptions { DefaultIgnoreCondition = global });
         buffer.Clear();
         using (var core = CoreUtf8XmlWriter.Create(buffer, bridge.Options))
         {
-            Assert.True(bridge.TrySerialize(typeof(LocalizedEntry), model, core));
+            bridge.TrySerialize(typeof(LocalizedEntry), model, core).ShouldBeTrue();
             core.Flush();
         }
         CheckShape(buffer.WrittenSpan.ToArray());
         var copy = S.Deserialize<LocalizedEntry>(expected, context)!;
-        Assert.Equal(model.Language, copy.Language);
-        Assert.Equal(model.Title, copy.Title);
-        Assert.Equal(model.Data, copy.Data);
-        Assert.Equal(model.Label?.Language, copy.Label?.Language);
-        Assert.Equal(model.More?.Count, copy.More?.Count);
+        copy.Language.ShouldBe(model.Language);
+        copy.Title.ShouldBe(model.Title);
+        copy.Data.ShouldBe(model.Data);
+        (copy.Label?.Language).ShouldBe(model.Label?.Language);
+        (copy.More?.Count).ShouldBe(model.More?.Count);
 
         void CheckShape(byte[] result)
         {
             var root = XElement.Load(new MemoryStream(result));
-            Assert.Equal("plain", (string?)root.Attribute("lang"));
-            Assert.Equal("fr-CA", (string?)root.Attribute(XmlLang));
+            ((string?)root.Attribute("lang")).ShouldBe("plain");
+            ((string?)root.Attribute(XmlLang)).ShouldBe("fr-CA");
             if (present)
             {
-                Assert.NotNull(root.Element("Title"));
-                Assert.Equal("it-IT", (string?)root.Element("Label")!.Attribute(XmlLang));
-                Assert.Equal(200, root.Element("More")!.Elements().Count());
-                Assert.Empty(root.Element("More")!.Descendants("Caption"));
-                Assert.Equal(global == XmlIgnoreCondition.Never ? 201 : 0,
-                    root.Descendants("Other").Count(e => string.Equals((string?)e.Attribute(Nil), "true", StringComparison.Ordinal)));
+                root.Element("Title").ShouldNotBeNull();
+                ((string?)root.Element("Label")!.Attribute(XmlLang)).ShouldBe("it-IT");
+                root.Element("More")!.Elements().Count().ShouldBe(200);
+                root.Element("More")!.Descendants("Caption").ShouldBeEmpty();
+                root.Descendants("Other").Count(e => string.Equals((string?)e.Attribute(Nil), "true", StringComparison.Ordinal)).ShouldBe(global == XmlIgnoreCondition.Never ? 201 : 0);
             }
             else
             {
-                foreach (string name in new[] { "Title", "Data", "Label", "More" }) Assert.Null(root.Element(name));
+                foreach (string name in new[] { "Title", "Data", "Label", "More" }) root.Element(name).ShouldBeNull();
             }
-            if (global == XmlIgnoreCondition.Never) Assert.Equal("true", (string?)root.Element("Ordinary")?.Attribute(Nil));
-            else Assert.Null(root.Element("Ordinary"));
+            if (global == XmlIgnoreCondition.Never) ((string?)root.Element("Ordinary")?.Attribute(Nil)).ShouldBe("true");
+            else root.Element("Ordinary").ShouldBeNull();
         }
     }
 }

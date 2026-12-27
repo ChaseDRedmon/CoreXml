@@ -2,11 +2,13 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
-using Xunit;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.DiagnosticCorpusAuditTests;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -56,10 +58,10 @@ internal static class PublicDiagnosticCorpusAudit
         string sourceHash = Hash(raw);
         // Pin the trusted source-only oracle and the exact old independent extraction
         // of its 16 definitions, rather than using producer report-derived metadata.
-        Assert.Equal("b1193f78e718c5cd3710a0b9e3362ee502371ec19ed616b58e182ff8c6f6631e", sourceHash);
+        sourceHash.ShouldBe("b1193f78e718c5cd3710a0b9e3362ee502371ec19ed616b58e182ff8c6f6631e");
         var pins = cases.ToDictionary(p => p.Id, StringComparer.Ordinal);
-        Assert.Equal(16, pins.Count);
-        Assert.Equal("ff021c7cc9e1f467a83db5a337514b0a533120b98ba9e8a958a79c36352380c0", CanonicalHash(JsonSerializer.SerializeToElement(pins)));
+        pins.Count.ShouldBe(16);
+        CanonicalHash(JsonSerializer.SerializeToElement(pins)).ShouldBe("ff021c7cc9e1f467a83db5a337514b0a533120b98ba9e8a958a79c36352380c0");
         return (pins, sourceHash);
     }
 
@@ -69,7 +71,7 @@ internal static class PublicDiagnosticCorpusAudit
         CheckRoutingPair(ordinary, capped, live);
         var (pins, definitionSha) = (definitions ?? Definitions)();
         byte[] raw = ReadBounded(archivePath, 67108864);
-        Assert.Equal(ArchiveHash, Hash(raw));
+        Hash(raw).ShouldBe(ArchiveHash);
         using var source = new ZipArchive(new MemoryStream(raw, false), ZipArchiveMode.Read);
         CheckArchiveLayout(source, 3697, ManifestHash);
         return CompareAuthenticated(ordinary, capped, pins, source, definitionSha, ArchiveHash, ManifestHash, live);
@@ -78,16 +80,16 @@ internal static class PublicDiagnosticCorpusAudit
     internal static void CheckRoutingPair(JsonElement ordinary, JsonElement capped, bool live = false)
     {
         string? generation = CheckHistoricalRouting(ordinary, live);
-        Assert.Equal(generation, CheckHistoricalRouting(capped, live));
+        CheckHistoricalRouting(capped, live).ShouldBe(generation);
         foreach (string key in new[] { "RoutingContract", "HistoricalReaderProvenance" })
             SameOptional(ordinary, capped, key);
-        Assert.Equal(OwnedContract(ordinary), OwnedContract(capped));
+        OwnedContract(capped).ShouldBe(OwnedContract(ordinary));
     }
 
     internal static void CheckArchiveLayout(ZipArchive source, int count, string manifestHash)
     {
-        Assert.Equal(count, source.Entries.Count);
-        Assert.Equal(manifestHash, Hash(Member(source, "xmlconf/xmlconf.xml")));
+        source.Entries.Count.ShouldBe(count);
+        Hash(Member(source, "xmlconf/xmlconf.xml")).ShouldBe(manifestHash);
     }
 
     // Verify is the original-fixture entry point. This test-only seam also lets
@@ -98,7 +100,7 @@ internal static class PublicDiagnosticCorpusAudit
     {
         CheckRoutingPair(ordinary, capped, live);
         string[] ids = Validate(ordinary, pins, source, false, live, manifestHash);
-        Assert.Equal(ids, Validate(capped, pins, source, true, live, manifestHash));
+        Validate(capped, pins, source, true, live, manifestHash).ShouldBe(ids);
         foreach (string key in new[] { "Manifest", "ManifestSha256", "Overlay", "OverlaySha256", "Runtime", "ExtractedCorpusVerified", "Limitations" })
             Equal(ordinary.GetProperty(key), capped.GetProperty(key));
         var records = ordinary.GetProperty("Results").EnumerateArray().Zip(capped.GetProperty("Results").EnumerateArray()).Select(pair =>
@@ -125,28 +127,28 @@ internal static class PublicDiagnosticCorpusAudit
     {
         CheckHistoricalRouting(report, live); bool owned = OwnedContract(report);
         Expect(report, "Mode", "selected-original-diagnostics-with-public-candidate"); Expect(report, "ManifestSha256", manifestHash); Expect(report, "ExtractedCorpusVerified", false);
-        Nonempty(report, "Runtime"); Assert.Equal(JsonValueKind.String, report.GetProperty("Manifest").ValueKind); Assert.Equal(JsonValueKind.String, report.GetProperty("Limitations").ValueKind);
-        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.InRange(rows.Length, 1, 32);
+        Nonempty(report, "Runtime"); report.GetProperty("Manifest").ValueKind.ShouldBe(JsonValueKind.String); report.GetProperty("Limitations").ValueKind.ShouldBe(JsonValueKind.String);
+        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); rows.Length.ShouldBeInRange(1,32);
         var overlay = report.GetProperty("Overlay");
         if (overlay.ValueKind == JsonValueKind.Null) Null(report, "OverlaySha256");
         else
         {
             Fields(overlay, "ManifestSha256", "FromBaseUri", "ToBaseUri", "Reason"); Expect(overlay, "ManifestSha256", manifestHash);
             Expect(overlay, "FromBaseUri", "eduni/namespaces/misc/"); Expect(overlay, "ToBaseUri", "eduni/misc/"); Nonempty(overlay, "Reason");
-            Assert.Matches("^[0-9a-f]{64}$", Get(report, "OverlaySha256"));
+            Get(report, "OverlaySha256").ShouldMatch("^[0-9a-f]{64}$");
         }
         string[] ids = rows.Select(row => Get(row.GetProperty("Oracle"), "Id")).ToArray();
-        Assert.Equal(ids.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), ids, StringComparer.Ordinal); Assert.All(ids, id => Assert.True(pins.ContainsKey(id), id));
-        if (ids.Any(id => id is "hst-lhs-007" or "hst-lhs-008")) Assert.NotEqual(JsonValueKind.Null, overlay.ValueKind);
+        (ids).ToArray().ShouldBe((ids.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)).ToArray()); ids.ShouldAllMatch(id => pins.ContainsKey(id).ShouldBeTrue(id));
+        if (ids.Any(id => id is "hst-lhs-007" or "hst-lhs-008")) overlay.ValueKind.ShouldNotBe(JsonValueKind.Null);
         foreach (var row in rows)
         {
             var pin = pins[Get(row.GetProperty("Oracle"), "Id")]; Expect(row, "Oracle", pin);
-            Assert.Equal(JsonValueKind.String, row.GetProperty("InputPath").ValueKind); Historical(row.GetProperty("Observations"));
-            var attrs = row.GetProperty("Attributes"); Assert.Equal(JsonValueKind.Object, attrs.ValueKind);
-            Assert.All(attrs.EnumerateObject(), p => Assert.Equal(JsonValueKind.String, p.Value.ValueKind));
-            Assert.Equal(pin.AttributesSha256, Hash(Encoding.UTF8.GetBytes(string.Concat(attrs.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => $"{p.Name}={p.Value.GetString()}\n")))));
+            row.GetProperty("InputPath").ValueKind.ShouldBe(JsonValueKind.String); Historical(row.GetProperty("Observations"));
+            var attrs = row.GetProperty("Attributes"); attrs.ValueKind.ShouldBe(JsonValueKind.Object);
+            attrs.EnumerateObject().ShouldAllMatch(p => p.Value.ValueKind.ShouldBe(JsonValueKind.String));
+            Hash(Encoding.UTF8.GetBytes(string.Concat(attrs.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => $"{p.Name}={p.Value.GetString()}\n")))).ShouldBe(pin.AttributesSha256);
             Expect(attrs, "ID", pin.Id); Expect(row, "InputSha256", pin.Sha256);
-            byte[] original = Member(source, "xmlconf/" + pin.RelativePath); Assert.Equal(pin.Length, original.Length); Assert.Equal(pin.Sha256, Hash(original));
+            byte[] original = Member(source, "xmlconf/" + pin.RelativePath); original.Length.ShouldBe(pin.Length); Hash(original).ShouldBe(pin.Sha256);
             Candidate(row.GetProperty("PublicCandidate"), pin, capped, owned);
         }
         return ids;
@@ -166,15 +168,15 @@ internal static class PublicDiagnosticCorpusAudit
         if (!capped) Null(value, "Transports");
         else
         {
-            var routes = value.GetProperty("Transports").EnumerateArray().ToArray(); Assert.Equal(2, routes.Length);
+            var routes = value.GetProperty("Transports").EnumerateArray().ToArray(); routes.Length.ShouldBe(2);
             for (int i = 0; i < routes.Length; i++)
             {
                 var route = routes[i]; int cap = i == 0 ? 1 : 7;
                 Fields(route, "MaxReadSize", "BytesDelivered", "ReadCalls", "Observation", "MatchesOutcomeLocation", "MatchesWording"); Expect(route, "MaxReadSize", cap);
                 int delivered = route.GetProperty("BytesDelivered").GetInt32(); long calls = route.GetProperty("ReadCalls").GetInt64();
-                Assert.InRange(delivered, 0, pin.Length); Assert.True(calls >= 0 && calls >= (delivered + cap - 1) / cap);
+                delivered.ShouldBeInRange(0,pin.Length); (calls >= 0 && calls >= (delivered + cap - 1) / cap).ShouldBeTrue();
                 var actual = route.GetProperty("Observation"); Observation(actual, owned);
-                if (string.Equals(Get(actual, "Outcome"), "accepted-to-eof", StringComparison.Ordinal)) Assert.Equal(pin.Length, delivered);
+                if (string.Equals(Get(actual, "Outcome"), "accepted-to-eof", StringComparison.Ordinal)) delivered.ShouldBe(pin.Length);
                 bool located = string.Equals(outcome, Get(actual, "Outcome"), StringComparison.Ordinal) && string.Equals(policy, Get(actual, "PolicyReason"), StringComparison.Ordinal) && SameError(baseline.GetProperty("Error"), actual.GetProperty("Error"), false, owned);
                 bool wording = SameError(baseline.GetProperty("Error"), actual.GetProperty("Error"), true, owned);
                 Expect(route, "MatchesOutcomeLocation", located); Expect(route, "MatchesWording", wording);
@@ -187,58 +189,58 @@ internal static class PublicDiagnosticCorpusAudit
     internal static void Observation(JsonElement value, bool owned)
     {
         Fields(value, "Engine", "Outcome", "PolicyReason", "Category", "DiagnosticBasis", "Error"); Expect(value, "Engine", Engine);
-        string outcome = Get(value, "Outcome"); Assert.Contains(outcome, new[] { "accepted-to-eof", "rejected", "policy-excluded", "harness-error" }, StringComparer.Ordinal);
-        foreach (string field in new[] { "PolicyReason", "Category", "DiagnosticBasis" }) if (value.GetProperty(field).ValueKind != JsonValueKind.Null) Assert.NotEmpty(Get(value, field));
+        string outcome = Get(value, "Outcome"); (new[] { "accepted-to-eof", "rejected", "policy-excluded", "harness-error" }).Contains(outcome, StringComparer.Ordinal).ShouldBeTrue();
+        foreach (string field in new[] { "PolicyReason", "Category", "DiagnosticBasis" }) if (value.GetProperty(field).ValueKind != JsonValueKind.Null) Get(value, field).ShouldNotBeEmpty();
         string? claimedPolicy = Get(value, "PolicyReason"), claimedCategory = Get(value, "Category"), claimedBasis = Get(value, "DiagnosticBasis");
-        Assert.Equal(claimedCategory is null, claimedBasis is null); Assert.Equal(string.Equals(outcome, "policy-excluded", StringComparison.Ordinal), claimedPolicy is not null);
+        (claimedBasis is null).ShouldBe(claimedCategory is null); (claimedPolicy is not null).ShouldBe(string.Equals(outcome, "policy-excluded", StringComparison.Ordinal));
         var raw = value.GetProperty("Error");
         if (string.Equals(outcome, "accepted-to-eof", StringComparison.Ordinal)) Null(value, "Error", "Category", "DiagnosticBasis");
-        if (outcome is "rejected" or "harness-error") Assert.NotEqual(JsonValueKind.Null, raw.ValueKind);
+        if (outcome is "rejected" or "harness-error") raw.ValueKind.ShouldNotBe(JsonValueKind.Null);
         Error(raw, 0, owned);
         string? category = null, basis = null, policy = null;
         if (raw.ValueKind == JsonValueKind.Null)
         {
-            Assert.Contains(outcome, new[] { "accepted-to-eof", "policy-excluded" }, StringComparer.Ordinal);
+            (new[] { "accepted-to-eof", "policy-excluded" }).Contains(outcome, StringComparer.Ordinal).ShouldBeTrue();
             if (string.Equals(outcome, "policy-excluded", StringComparison.Ordinal)) policy = "unresolved-entity-policy";
         }
         else if (string.Equals(Get(raw, "ExceptionType"), owned ? "CoreXml.XmlProcessingException" : "System.Xml.XmlException", StringComparison.Ordinal))
         {
-            Assert.NotEqual(JsonValueKind.Null, raw.GetProperty("Line").ValueKind);
+            raw.GetProperty("Line").ValueKind.ShouldNotBe(JsonValueKind.Null);
             var cause = raw.GetProperty("Cause");
             if (owned && cause.ValueKind != JsonValueKind.Null)
             {
                 Expect(cause, "ExceptionType", "CoreXml.Internal.Reader.ParserFailure");
                 foreach (string field in new[] { "Line", "Column" }) Equal(raw.GetProperty(field), cause.GetProperty(field));
             }
-            policy = PublicPolicy(raw); Assert.Equal(policy is null ? "rejected" : "policy-excluded", outcome);
+            policy = PublicPolicy(raw); outcome.ShouldBe(policy is null ? "rejected" : "policy-excluded");
             if (policy is null)
                 foreach (var rule in Rules) if (ExactDiagnostic(raw, rule.Message)) { category = rule.Category; basis = "exact-owned-public-diagnostic: " + rule.Message; break; }
         }
         else
         {
             string type = Get(raw, "ExceptionType");
-            Assert.Contains(type, new[] { "System.IO.IOException", "System.ArgumentException", "System.ArgumentNullException", "System.ArgumentOutOfRangeException", "System.NotSupportedException", "System.InvalidOperationException", "System.ObjectDisposedException" }, StringComparer.Ordinal);
+            (new[] { "System.IO.IOException", "System.ArgumentException", "System.ArgumentNullException", "System.ArgumentOutOfRangeException", "System.NotSupportedException", "System.InvalidOperationException", "System.ObjectDisposedException" }).Contains(type, StringComparer.Ordinal).ShouldBeTrue();
             Null(raw, "Line", "SourceUri"); if (string.Equals(type, "System.NotSupportedException", StringComparison.Ordinal)) policy = "unsupported-operation-policy";
-            Assert.Equal(policy is null ? "harness-error" : "policy-excluded", outcome);
+            outcome.ShouldBe(policy is null ? "harness-error" : "policy-excluded");
         }
-        Assert.Equal(policy, claimedPolicy); Assert.Equal(category, claimedCategory); Assert.Equal(basis, claimedBasis);
+        claimedPolicy.ShouldBe(policy); claimedCategory.ShouldBe(category); claimedBasis.ShouldBe(basis);
     }
 
     internal static void Error(JsonElement value, int depth, bool owned)
     {
         if (value.ValueKind == JsonValueKind.Null) return;
-        Assert.True(depth < 32); Fields(value, owned ? [.. ErrorFields, "ParserCode"] : ErrorFields);
-        Assert.NotEmpty(Get(value, "ExceptionType")); _ = value.GetProperty("HResult").GetInt32(); Assert.Equal(JsonValueKind.String, value.GetProperty("Message").ValueKind);
+        (depth < 32).ShouldBeTrue(); Fields(value, owned ? [.. ErrorFields, "ParserCode"] : ErrorFields);
+        Get(value, "ExceptionType").ShouldNotBeEmpty(); _ = value.GetProperty("HResult").GetInt32(); value.GetProperty("Message").ValueKind.ShouldBe(JsonValueKind.String);
         foreach (string field in new[] { "Line", "Column" })
         {
-            var item = value.GetProperty(field); if (item.ValueKind != JsonValueKind.Null) Assert.True(item.GetInt32() >= 0);
+            var item = value.GetProperty(field); if (item.ValueKind != JsonValueKind.Null) (item.GetInt32() >= 0).ShouldBeTrue();
         }
-        Assert.Equal(value.GetProperty("Line").ValueKind == JsonValueKind.Null, value.GetProperty("Column").ValueKind == JsonValueKind.Null);
+        (value.GetProperty("Column").ValueKind == JsonValueKind.Null).ShouldBe(value.GetProperty("Line").ValueKind == JsonValueKind.Null);
         NullableString(value, "SourceUri");
         if (owned)
         {
             bool privateCause = string.Equals(Get(value, "ExceptionType"), "CoreXml.Internal.Reader.ParserFailure", StringComparison.Ordinal);
-            if (privateCause) { Assert.NotEmpty(Get(value, "ParserCode")); Assert.True(depth > 0); Assert.NotEqual(JsonValueKind.Null, value.GetProperty("Line").ValueKind); }
+            if (privateCause) { Get(value, "ParserCode").ShouldNotBeEmpty(); (depth > 0).ShouldBeTrue(); value.GetProperty("Line").ValueKind.ShouldNotBe(JsonValueKind.Null); }
             else Null(value, "ParserCode");
         }
         Error(value.GetProperty("Cause"), depth + 1, owned);
@@ -282,17 +284,17 @@ string.Equals(observed, FormattableString.Invariant($"{message} Line {line.GetIn
         string[] integers = ["HResult", "Line", "Column", "EntityId"];
         string[] optionalStrings = ["NativeResourceTextMatch", "DiagnosticBasis", "ImmediateInnerExceptionType"];
         string[] optional = [.. optionalStrings, "PublishedElements", "IsInGeneralEntityReplacement"];
-        var rows = values.EnumerateArray().ToArray(); Assert.Equal(2, rows.Length);
+        var rows = values.EnumerateArray().ToArray(); rows.Length.ShouldBe(2);
         for (int i = 0; i < rows.Length; i++)
         {
             var value = rows[i]; Fields(value, [.. strings, .. integers, .. optional.Where(field => value.TryGetProperty(field, out _))]);
-            Expect(value, "Engine", i == 0 ? "production-secure" : "decoded-experimental"); Assert.Equal(JsonValueKind.String, value.GetProperty("Outcome").ValueKind);
+            Expect(value, "Engine", i == 0 ? "production-secure" : "decoded-experimental"); value.GetProperty("Outcome").ValueKind.ShouldBe(JsonValueKind.String);
             foreach (string field in strings.Concat(optionalStrings.Where(field => value.TryGetProperty(field, out _)))) NullableString(value, field);
             foreach (string field in integers) NullableInteger(value, field);
             if (value.TryGetProperty("IsInGeneralEntityReplacement", out var replacement)) _ = replacement.GetBoolean();
             if (value.TryGetProperty("PublishedElements", out var published))
             {
-                Fields(published, "Count", "LastName", "RootNamespaceA", "RootNamespaceB"); Assert.True(Integer(published.GetProperty("Count")));
+                Fields(published, "Count", "LastName", "RootNamespaceA", "RootNamespaceB"); Integer(published.GetProperty("Count")).ShouldBeTrue();
                 foreach (string field in new[] { "LastName", "RootNamespaceA", "RootNamespaceB" }) NullableString(published, field);
             }
         }
@@ -300,15 +302,15 @@ string.Equals(observed, FormattableString.Invariant($"{message} Line {line.GetIn
 
     private static byte[] Member(ZipArchive source, string member)
     {
-        var entry = Assert.Single(source.Entries, e => string.Equals(e.FullName, member, StringComparison.Ordinal)); Assert.InRange(entry.Length, 0, 67108864);
-        using var stream = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); Assert.Equal(-1, stream.ReadByte()); return bytes;
+        var entry = source.Entries.Where(e => string.Equals(e.FullName, member, StringComparison.Ordinal)).ShouldHaveSingleItem(); entry.Length.ShouldBeInRange(0,67108864);
+        using var stream = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); stream.ReadByte().ShouldBe(-1); return bytes;
     }
     private static void SameOptional(JsonElement left, JsonElement right, string field)
     {
         bool a = left.TryGetProperty(field, out var first), b = right.TryGetProperty(field, out var second);
-        Assert.Equal(a, b); if (a) Equal(first, second);
+        b.ShouldBe(a); if (a) Equal(first, second);
     }
-    private static void NullableString(JsonElement value, string field) => Assert.Contains(value.GetProperty(field).ValueKind, new[] { JsonValueKind.Null, JsonValueKind.String });
-    private static void NullableInteger(JsonElement value, string field) { var item = value.GetProperty(field); Assert.True(item.ValueKind == JsonValueKind.Null || Integer(item)); }
+    private static void NullableString(JsonElement value, string field) => (new[] { JsonValueKind.Null, JsonValueKind.String }).ShouldContain(value.GetProperty(field).ValueKind);
+    private static void NullableInteger(JsonElement value, string field) { var item = value.GetProperty(field); (item.ValueKind == JsonValueKind.Null || Integer(item)).ShouldBeTrue(); }
     private static bool Integer(JsonElement item) => item.ValueKind == JsonValueKind.Number && item.GetRawText().IndexOfAny(['.', 'e', 'E']) < 0;
 }

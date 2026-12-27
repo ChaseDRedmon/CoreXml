@@ -1,7 +1,9 @@
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,27 +20,25 @@ public sealed class CandidateNameTests
     private static readonly (int First, int Last)[] ExtraRanges =
         [(0x2D, 0x2E), (0x30, 0x39), (0xB7, 0xB7), (0x300, 0x36F), (0x203F, 0x2040)];
 
-    [Fact]
+    [Test]
     public void Classifier_matches_normative_intervals_for_every_Unicode_value_and_sentinels()
     {
         for (int scalar = -1; scalar <= 0x110000; scalar++)
         {
             bool start = InRanges(scalar, StartRanges);
-            Assert.Equal(start, XmlNameCharacters.IsStart(scalar));
-            Assert.Equal(start || InRanges(scalar, ExtraRanges), XmlNameCharacters.IsCharacter(scalar));
+            XmlNameCharacters.IsStart(scalar).ShouldBe(start);
+            XmlNameCharacters.IsCharacter(scalar).ShouldBe(start || InRanges(scalar, ExtraRanges));
         }
         foreach (int sentinel in new[] { int.MinValue, int.MaxValue })
         {
-            Assert.False(XmlNameCharacters.IsStart(sentinel));
-            Assert.False(XmlNameCharacters.IsCharacter(sentinel));
+            XmlNameCharacters.IsStart(sentinel).ShouldBeFalse();
+            XmlNameCharacters.IsCharacter(sentinel).ShouldBeFalse();
         }
     }
 
     public static IEnumerable<object[]> StartSamples() => StartRanges.SelectMany(x => new[] { x.First, x.Last })
         .Concat([0x2FE, 0x200C, 0x309A, 0x1FFFE, 0x1FFFF]).Where(x => x != ':').Distinct().Select(x => new object[] { x });
-
-    [Theory]
-    [MemberData(nameof(StartSamples))]
+    [TestCaseSource(nameof(StartSamples))]
     public void Start_boundaries_work_in_document_DTD_and_reference_contexts(int scalar)
     {
         string name = CodePoint(scalar);
@@ -48,43 +48,41 @@ public sealed class CandidateNameTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var reader = new StandardXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.ProcessingInstruction, reader.NodeType);
-            Assert.Equal(name, reader.Name);
-            Assert.True(reader.Read());
-            Assert.Equal(name, reader.Name);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.ProcessingInstruction);
+            reader.Name.ShouldBe(name);
+            reader.Read().ShouldBeTrue();
+            reader.Name.ShouldBe(name);
             var model = reader.Dtd!;
-            Assert.Equal("value", model.Entities[(name, false)].Text);
-            Assert.True(model.Notations[name].Origin.IsFromParameterEntity);
-            Assert.Equal($"(#PCDATA|{name})*", model.Elements[name].ContentModel);
-            Assert.Equal(new[] { name, "0:" + name }, model.Attributes[(name, "choice")].AllowedValues);
-            Assert.Equal(new[] { name }, model.Attributes[(name, "note")].AllowedValues);
-            Assert.True(reader.Read());
-            Assert.Equal(name, reader.LocalName);
-            Assert.Same(reader.Name, reader.NameTable.Get(reader.Name));
-            Assert.Equal("value", reader.GetAttribute(name));
-            Assert.Equal("value", reader.GetAttribute("d"));
-            Assert.Equal("q", reader.GetAttribute(name, "urn:p"));
-            Assert.True(reader.Read());
-            Assert.True(reader.IsEmptyElement);
-            Assert.Equal(name, reader.Name);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-            Assert.Equal(name, reader.Name);
-            Assert.False(reader.Read());
+            model.Entities[(name, false)].Text.ShouldBe("value");
+            model.Notations[name].Origin.IsFromParameterEntity.ShouldBeTrue();
+            model.Elements[name].ContentModel.ShouldBe($"(#PCDATA|{name})*");
+            model.Attributes[(name, "choice")].AllowedValues.ShouldBe(new[] { name, "0:" + name });
+            model.Attributes[(name, "note")].AllowedValues.ShouldBe(new[] { name });
+            reader.Read().ShouldBeTrue();
+            reader.LocalName.ShouldBe(name);
+            reader.NameTable.Get(reader.Name).ShouldBeSameAs(reader.Name);
+            reader.GetAttribute(name).ShouldBe("value");
+            reader.GetAttribute("d").ShouldBe("value");
+            reader.GetAttribute(name, "urn:p").ShouldBe("q");
+            reader.Read().ShouldBeTrue();
+            reader.IsEmptyElement.ShouldBeTrue();
+            reader.Name.ShouldBe(name);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+            reader.Name.ShouldBe(name);
+            reader.Read().ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData(0x2D)]
-    [InlineData(0x2E)]
-    [InlineData(0x30)]
-    [InlineData(0x39)]
-    [InlineData(0xB7)]
-    [InlineData(0x300)]
-    [InlineData(0x36F)]
-    [InlineData(0x203F)]
-    [InlineData(0x2040)]
+    [TestCase(0x2D)]
+    [TestCase(0x2E)]
+    [TestCase(0x30)]
+    [TestCase(0x39)]
+    [TestCase(0xB7)]
+    [TestCase(0x300)]
+    [TestCase(0x36F)]
+    [TestCase(0x203F)]
+    [TestCase(0x2040)]
     public void Continuation_only_characters_cannot_start_NCNames_but_can_start_Nmtokens(int scalar)
     {
         string character = CodePoint(scalar);
@@ -92,8 +90,8 @@ public sealed class CandidateNameTests
         {
             string name = "n" + character;
             using var input = new ParserInput(new StringReader($"<!ATTLIST {name} {name} ({character}|:{character}:) #IMPLIED>"), bufferSize: buffer);
-            var definition = Assert.Single(new InternalSubsetReader(input).ReadModel().Attributes).Value;
-            Assert.Equal(new[] { character, ":" + character + ":" }, definition.AllowedValues);
+            var definition = (new InternalSubsetReader(input).ReadModel().Attributes).ShouldHaveSingleItem().Value;
+            definition.AllowedValues.ShouldBe(new[] { character, ":" + character + ":" });
             foreach (string document in new[] { $"<{character}/>", $"<r {character}='v'/>", $"<?{character} data?><r/>", $"<!DOCTYPE r [<!ENTITY {character} 'v'>]><r/>" })
                 Reject(document, buffer);
         }
@@ -105,9 +103,7 @@ public sealed class CandidateNameTests
         0x2FF0, 0x3000, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xE000, 0xF8FF, 0xFDD0, 0xFDEF,
         0xFFFE, 0xFFFF, 0xF0000, 0x10FFFF
     }.Select(x => new object[] { x });
-
-    [Theory]
-    [MemberData(nameof(InvalidSamples))]
+    [TestCaseSource(nameof(InvalidSamples))]
     public void Holes_surrogates_and_outside_name_plane_fail_without_unsupported_fallback(int scalar)
     {
         string character = CodePoint(scalar);
@@ -118,22 +114,20 @@ public sealed class CandidateNameTests
             $"<!DOCTYPE r [<!ATTLIST r a ({name}) #IMPLIED>]><r/>" })
             Reject(document, buffer);
     }
-
-    [Theory]
-    [InlineData(":n")]
-    [InlineData("n:")]
-    [InlineData("n::x")]
-    [InlineData("n:x:y")]
-    [InlineData("n:1")]
+    [TestCase(":n")]
+    [TestCase("n:")]
+    [TestCase("n::x")]
+    [TestCase("n:x:y")]
+    [TestCase("n:1")]
     public void QName_separator_rules_remain_distinct_from_Nmtokens(string name)
     {
         Reject($"<{name} xmlns:n='urn:n'/>", 1);
         Reject($"<r xmlns:n='urn:n' {name}='v'/>", 1);
         using var input = new ParserInput(new StringReader($"<!ATTLIST r a ({name}) #IMPLIED>"), bufferSize: 1);
-        Assert.Equal(name, Assert.Single(new InternalSubsetReader(input).ReadModel().Attributes).Value.AllowedValues[0]);
+        (new InternalSubsetReader(input).ReadModel().Attributes).ShouldHaveSingleItem().Value.AllowedValues[0].ShouldBe(name);
     }
 
-    [Fact]
+    [Test]
     public void Colons_in_entity_notation_and_PI_names_are_still_namespace_malformed()
     {
         foreach (var (document, code) in new[] {
@@ -146,28 +140,26 @@ public sealed class CandidateNameTests
             Reject(document, 1, code);
     }
 
-    [Fact]
+    [Test]
     public void Names_are_not_normalized_or_case_folded_and_Unicode_prefixes_bind_normally()
     {
         const string prefix = "\u200C";
         const string composed = "\u00E9", decomposed = "e\u0301";
         string document = $"<{prefix}:r xmlns:{prefix}='urn:n' {composed}='first' {decomposed}='second'/>";
         using var reader = new StandardXmlReader(new StringReader(document), bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.True(reader.Read());
-        Assert.Equal(prefix, reader.Prefix);
-        Assert.Equal("urn:n", reader.NamespaceURI);
-        Assert.Equal("urn:n", reader.LookupNamespace(prefix));
-        Assert.Equal("first", reader.GetAttribute(composed));
-        Assert.Equal("second", reader.GetAttribute(decomposed));
-        Assert.NotEqual(composed, decomposed, StringComparer.Ordinal);
-        Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue();
+        reader.Prefix.ShouldBe(prefix);
+        reader.NamespaceURI.ShouldBe("urn:n");
+        reader.LookupNamespace(prefix).ShouldBe("urn:n");
+        reader.GetAttribute(composed).ShouldBe("first");
+        reader.GetAttribute(decomposed).ShouldBe("second");
+        string.Equals(composed, decomposed, StringComparison.Ordinal).ShouldBeFalse();
+        reader.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(7)]
-    [InlineData(64)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(7)]
+    [TestCase(64)]
     public void Supplementary_names_and_entities_charge_UTF16_units_not_scalar_count(int buffer)
     {
         string name = char.ConvertFromUtf32(0x10000), value = char.ConvertFromUtf32(0x10001);
@@ -175,29 +167,29 @@ public sealed class CandidateNameTests
         using var exact = new StandardXmlReader(new StringReader(document), true,
             documentLimit: document.Length + 2, entityLimit: 2, bufferSize: buffer, historicalExperimentalSemantics: true);
         while (exact.Read()) { }
-        Assert.Equal(document.Length + 2, exact.Input.Budget.DocumentCharacters);
-        Assert.Equal(2, exact.Input.Budget.EntityCharacters);
+        exact.Input.Budget.DocumentCharacters.ShouldBe(document.Length + 2);
+        exact.Input.Budget.EntityCharacters.ShouldBe(2);
         using var shortEntity = new StandardXmlReader(new StringReader(document), true,
             documentLimit: document.Length + 2, entityLimit: 1, bufferSize: buffer, historicalExperimentalSemantics: true);
-        Assert.Equal(ParserErrorCode.EntityLimit, Assert.Throws<ParserFailure>(() => { while (shortEntity.Read()) { } }).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (shortEntity.Read()) { } }).Code.ShouldBe(ParserErrorCode.EntityLimit);
         using var shortDocument = new StandardXmlReader(new StringReader(document), true,
             documentLimit: document.Length + 1, entityLimit: 2, bufferSize: buffer, historicalExperimentalSemantics: true);
-        Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => { while (shortDocument.Read()) { } }).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (shortDocument.Read()) { } }).Code.ShouldBe(ParserErrorCode.DocumentLimit);
     }
 
-    [Fact]
+    [Test]
     public void Name_surrogates_cannot_join_parent_entity_text()
     {
         using var source = new RecordingReader("\uDC00remaining", 1);
         using var input = new ParserInput(source, bufferSize: 1);
         input.PushEntity(new EntityDefinition("fragment", false, "n\uD800"));
-        Assert.Equal(ParserErrorCode.TruncatedToken, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadName()).Code);
-        Assert.Equal(0, source.Supplied);
-        Assert.Equal(ParserInputState.Error, input.State);
-        Assert.Equal(0, input.EntityDepth);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadName()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
+        source.Supplied.ShouldBe(0);
+        input.State.ShouldBe(ParserInputState.Error);
+        input.EntityDepth.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Low_surrogate_refill_faults_preserve_source_identity_and_swallowed_reentry_is_terminal()
     {
         foreach (bool reenter in new[] { false, true })
@@ -205,27 +197,27 @@ public sealed class CandidateNameTests
             string text = char.ConvertFromUtf32(0x10000);
             using var source = new RecordingReader(text, 1) { SwallowCallbackError = reenter };
             using var input = new ParserInput(source, bufferSize: 1);
-            Assert.Equal(text[0], input.Peek());
+            input.Peek().ShouldBe(text[0]);
             var failure = new IOException("low-surrogate read failed");
             source.BeforeRead = reenter ? () => input.Read() : () => throw failure;
-            if (reenter) Assert.Equal(ParserErrorCode.ReentrantOperation, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadName()).Code);
-            else Assert.Same(failure, Assert.Throws<IOException>(() => new InternalSubsetReader(input).ReadName()));
-            Assert.Equal(ParserInputState.Error, input.State);
+            if (reenter) ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadName()).Code.ShouldBe(ParserErrorCode.ReentrantOperation);
+            else ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => new InternalSubsetReader(input).ReadName()).ShouldBeSameAs(failure);
+            input.State.ShouldBe(ParserInputState.Error);
             int calls = source.Requests.Count;
-            Assert.Equal(-1, input.Read());
-            Assert.Equal(calls, source.Requests.Count);
-            Assert.False(source.IsDisposed);
+            input.Read().ShouldBe(-1);
+            source.Requests.Count.ShouldBe(calls);
+            source.IsDisposed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void Characters_above_the_name_ceiling_remain_legal_in_literal_content()
     {
         string value = char.ConvertFromUtf32(0xF0000) + char.ConvertFromUtf32(0x10FFFF);
         using var reader = new StandardXmlReader(new StringReader("<r>" + value + "</r>"), bufferSize: 1, historicalExperimentalSemantics: true);
-        Assert.True(reader.Read()); Assert.True(reader.Read());
-        Assert.Equal(value, reader.Value);
-        Assert.True(reader.Read()); Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue(); reader.Read().ShouldBeTrue();
+        reader.Value.ShouldBe(value);
+        reader.Read().ShouldBeTrue(); reader.Read().ShouldBeFalse();
     }
 
     private static bool InRanges(int scalar, (int First, int Last)[] ranges)
@@ -238,14 +230,14 @@ public sealed class CandidateNameTests
     {
         using var source = new RecordingReader(document);
         using var reader = new StandardXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
-        var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-        if (expected is { } code) Assert.Equal(code, error.Code);
-        else Assert.True(error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.Equal(0, reader.Input.EntityDepth);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
+        if (expected is { } code) error.Code.ShouldBe(code);
+        else (error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument).ShouldBeTrue();
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.Input.EntityDepth.ShouldBe(0);
         int calls = source.Requests.Count;
-        Assert.False(reader.Read());
-        Assert.Equal(calls, source.Requests.Count);
-        Assert.False(source.IsDisposed);
+        reader.Read().ShouldBeFalse();
+        source.Requests.Count.ShouldBe(calls);
+        source.IsDisposed.ShouldBeFalse();
     }
 }

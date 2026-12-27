@@ -3,14 +3,15 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class IntegratedProfilesTests
 {
-    [Fact]
+    [Test]
     public void Scalar_and_collection_profiles_share_metadata_and_generic_context_char_span_routes()
     {
         const string xml = """
@@ -28,45 +29,45 @@ public sealed class IntegratedProfilesTests
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(IntegratedProfileModel))!;
         var manual = new XmlTypeInfo(typeof(IntegratedProfileModel), "IntegratedProfileModel",
             static () => new IntegratedProfileModel(), reflection.Properties);
-        Assert.NotNull(context.GetTypeInfo(typeof(IntegratedProfileLeaf)));
+        context.GetTypeInfo(typeof(IntegratedProfileLeaf)).ShouldNotBeNull();
         var values = new List<IntegratedProfileModel>();
         foreach (var info in new[] { reflection, manual, context.IntegratedProfileModel })
-            values.Add(Assert.IsType<IntegratedProfileModel>(Serializer.Deserialize(xml, new XmlSerializerOptions(), info)));
+            values.Add(Serializer.Deserialize(xml, new XmlSerializerOptions(), info).ShouldBeOfType<IntegratedProfileModel>());
         values.Add(Serializer.Deserialize<IntegratedProfileModel>(xml.AsSpan(), context)!);
 
         foreach (var value in values)
         {
-            Assert.Equal(2, value.Set.Count);
-            Assert.True(value.Set.SetEquals(new Int128[] { 1, 2 }));
-            Assert.Equal(new ushort[] { 0x3c01, 0x4000 }, value.Queue.Select(BitConverter.HalfToUInt16Bits));
-            Assert.Equal(new UInt128[] { 3, 2, 1 }, value.Stack.ToArray());
+            value.Set.Count.ShouldBe(2);
+            value.Set.SetEquals(new Int128[] { 1, 2 }).ShouldBeTrue();
+            value.Queue.Select(BitConverter.HalfToUInt16Bits).ShouldBe(new ushort[] { 0x3c01, 0x4000 });
+            value.Stack.ToArray().ShouldBe(new UInt128[] { 3, 2, 1 });
             var queue = value.ConcurrentQueue.ToArray();
-            Assert.Equal(2, queue.Length);
-            Assert.Equal(new byte[] { 1, 2 }, queue[0].ToArray());
-            Assert.Equal(new byte[] { 4, 5 }, queue[1].ToArray());
+            queue.Length.ShouldBe(2);
+            queue[0].ToArray().ShouldBe(new byte[] { 1, 2 });
+            queue[1].ToArray().ShouldBe(new byte[] { 4, 5 });
             var stack = value.ConcurrentStack.ToArray();
-            Assert.Equal(2, stack.Length);
-            Assert.Equal(new byte[] { 4, 5 }, stack[0].ToArray());
-            Assert.Equal(new byte[] { 1, 2 }, stack[1].ToArray());
-            Assert.Equal(new Version(1, 2, 3, 4), Assert.Single(value.Dictionary).Value);
-            Assert.True(value.Dictionary.ContainsKey("v"));
-            Assert.Equal(new[] { 17, 17, 23 }, Assert.Single(value.Nested).Select(leaf => leaf.N));
+            stack.Length.ShouldBe(2);
+            stack[0].ToArray().ShouldBe(new byte[] { 4, 5 });
+            stack[1].ToArray().ShouldBe(new byte[] { 1, 2 });
+            value.Dictionary.ShouldHaveSingleItem().Value.ShouldBe(new Version(1, 2, 3, 4));
+            value.Dictionary.ContainsKey("v").ShouldBeTrue();
+            value.Nested.ShouldHaveSingleItem().Select(leaf => leaf.N).ShouldBe(new[] { 17, 17, 23 });
 
             var wire = XElement.Parse(Serializer.Serialize(value, context));
-            Assert.Equal("IntegratedProfileModel", wire.Name.LocalName);
+            wire.Name.LocalName.ShouldBe("IntegratedProfileModel");
             var setItems = wire.Element("Set")!.Elements("Item").Select(item => item.Value).ToArray();
-            Assert.Equal(2, setItems.Length);
-            Assert.True(new HashSet<string>(setItems, StringComparer.Ordinal).SetEquals(new[] { "1", "2" }));
-            Assert.Equal(2, wire.Element("Queue")!.Elements("Item").Count());
-            Assert.Equal(new[] { "3", "2", "1" }, wire.Element("Stack")!.Elements("Item").Select(item => item.Value), StringComparer.Ordinal);
-            Assert.Equal(new[] { "AQI=", "BAU=" }, wire.Element("ConcurrentQueue")!.Elements("Item").Select(item => item.Value), StringComparer.Ordinal);
+            setItems.Length.ShouldBe(2);
+            new HashSet<string>(setItems, StringComparer.Ordinal).SetEquals(new[] { "1", "2" }).ShouldBeTrue();
+            wire.Element("Queue")!.Elements("Item").Count().ShouldBe(2);
+            NUnit.Framework.Assert.That(wire.Element("Stack")!.Elements("Item").Select(item => item.Value), Is.EqualTo(new[] { "3", "2", "1" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            NUnit.Framework.Assert.That(wire.Element("ConcurrentQueue")!.Elements("Item").Select(item => item.Value), Is.EqualTo(new[] { "AQI=", "BAU=" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
             // Stack enumeration is top-first; reading this wire intentionally reverses it again.
-            Assert.Equal(new[] { "BAU=", "AQI=" }, wire.Element("ConcurrentStack")!.Elements("Item").Select(item => item.Value), StringComparer.Ordinal);
-            var entry = Assert.Single(wire.Element("Dictionary")!.Elements("Entry"));
-            Assert.Equal("v", (string?)entry.Attribute("key"));
-            Assert.Equal("1.2.3.4", entry.Element("Value")!.Value);
-            Assert.Equal(new[] { "17", "17", "23" }, Assert.Single(wire.Element("Nested")!.Elements("Item"))
-                .Elements("Item").Select(item => item.Element("N")!.Value), StringComparer.Ordinal);
+            NUnit.Framework.Assert.That(wire.Element("ConcurrentStack")!.Elements("Item").Select(item => item.Value), Is.EqualTo(new[] { "BAU=", "AQI=" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            var entry = wire.Element("Dictionary")!.Elements("Entry").ShouldHaveSingleItem();
+            ((string?)entry.Attribute("key")).ShouldBe("v");
+            entry.Element("Value")!.Value.ShouldBe("1.2.3.4");
+            NUnit.Framework.Assert.That(wire.Element("Nested")!.Elements("Item").ShouldHaveSingleItem()
+                .Elements("Item").Select(item => item.Element("N")!.Value), Is.EqualTo(new[] { "17", "17", "23" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         }
     }
 }

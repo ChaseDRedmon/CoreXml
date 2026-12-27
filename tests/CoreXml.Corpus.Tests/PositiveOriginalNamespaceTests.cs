@@ -1,8 +1,9 @@
 using System.Text;
 using CoreXml;
 using XmlConformance;
-using Xunit;
 using static CoreXml.Tests.P3InternalDtdValidationTests;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -17,7 +18,7 @@ public sealed class PositiveOriginalNamespaceTests
         ("c", "http://example.org/Wine")
     ];
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_case_distinct_namespace_uris_preserve_expanded_attribute_identity()
     {
         byte[] original = ReadOriginal(new DtdCasePin("rmt-ns10-007", "valid", "Namespaces in XML 1.0 Third Edition §2.3",
@@ -58,12 +59,12 @@ public sealed class PositiveOriginalNamespaceTests
                 ? (eventReader ? options.CreateEventReader(text) : options.CreateReader(text))
                 : (eventReader ? options.CreateEventReader(stream) : options.CreateReader(stream)))
             {
-                Assert.True(options.IsReadOnly);
-                var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
-                Assert.Equal(edition, settings.XmlEdition);
-                Assert.Equal(eventReader, settings.EventObservation);
-                Assert.True(settings.AllowDtd);
-                Assert.False(settings.CloseInput);
+                options.IsReadOnly.ShouldBeTrue();
+                var settings = reader.Settings.ShouldBeOfType<CoreXmlReaderSettings>();
+                settings.XmlEdition.ShouldBe(edition);
+                settings.EventObservation.ShouldBe(eventReader);
+                settings.AllowDtd.ShouldBeTrue();
+                settings.CloseInput.ShouldBeFalse();
                 var actual = new List<Node>();
                 int documentTypes = 0;
                 bool insideRoot = false;
@@ -71,7 +72,7 @@ public sealed class PositiveOriginalNamespaceTests
                 {
                     if (reader.NodeType == CoreXmlNodeType.DocumentType)
                     {
-                        Assert.Equal("foo", reader.Name);
+                        reader.Name.ShouldBe("foo");
                         documentTypes++;
                     }
                     if (reader.NodeType == CoreXmlNodeType.Element)
@@ -86,32 +87,32 @@ public sealed class PositiveOriginalNamespaceTests
                     if (reader.NodeType == CoreXmlNodeType.EndElement && reader.Depth == 0)
                         insideRoot = false;
                 }
-                Assert.Equal(1, documentTypes);
-                Assert.Equal(expected, actual);
-                Assert.False(insideRoot);
-                Assert.True(reader.EOF);
-                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-                Assert.False(reader.Read());
-                Assert.False(reader.Read());
+                documentTypes.ShouldBe(1);
+                actual.ShouldBe(expected);
+                insideRoot.ShouldBeFalse();
+                reader.EOF.ShouldBeTrue();
+                reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+                reader.Read().ShouldBeFalse();
+                reader.Read().ShouldBeFalse();
                 reader.Close();
-                Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
+                reader.ReadState.ShouldBe(CoreXmlReadState.Closed);
             }
-            Assert.Equal(0, stream.Disposals);
-            Assert.Equal(0, text.Disposals);
-            Assert.True(stream.CanRead);
+            stream.Disposals.ShouldBe(0);
+            text.Disposals.ShouldBe(0);
+            stream.CanRead.ShouldBeTrue();
             if (useText)
             {
-                Assert.True(text.Reads > 0);
-                Assert.Equal(0, stream.Reads);
-                Assert.Equal(-1, text.Peek());
+                (text.Reads > 0).ShouldBeTrue();
+                stream.Reads.ShouldBe(0);
+                text.Peek().ShouldBe(-1);
             }
             else
             {
-                Assert.True(stream.Reads > 0);
-                Assert.Equal(0, text.Reads);
-                Assert.Equal(route != 1, stream.CanSeek);
-                if (route == 1) Assert.True(stream.Reads > 1);
-                Assert.Equal(-1, stream.ReadByte());
+                (stream.Reads > 0).ShouldBeTrue();
+                text.Reads.ShouldBe(0);
+                stream.CanSeek.ShouldBe(route != 1);
+                if (route == 1) (stream.Reads > 1).ShouldBeTrue();
+                stream.ReadByte().ShouldBe(-1);
             }
         }
     }
@@ -119,31 +120,31 @@ public sealed class PositiveOriginalNamespaceTests
     private static void AssertAttributes(CoreXmlReader reader, Attribute[] expected)
     {
         Node owner = Snapshot(reader);
-        Assert.Equal(expected.Length, reader.AttributeCount);
+        reader.AttributeCount.ShouldBe(expected.Length);
         for (int i = 0; i < expected.Length; i++)
         {
             Attribute attribute = expected[i];
-            Assert.Equal(attribute.Value, reader.GetAttribute(i));
-            Assert.Equal(attribute.Value, reader.GetAttribute(attribute.Name));
-            Assert.Equal(attribute.Value, reader.GetAttribute(attribute.Local, attribute.Namespace));
-            Assert.Equal(owner, Snapshot(reader));
+            reader.GetAttribute(i).ShouldBe(attribute.Value);
+            reader.GetAttribute(attribute.Name).ShouldBe(attribute.Value);
+            reader.GetAttribute(attribute.Local, attribute.Namespace).ShouldBe(attribute.Value);
+            Snapshot(reader).ShouldBe(owner);
             Node cursor = new(CoreXmlNodeType.Attribute, owner.Depth + 1, attribute.Name,
                 attribute.Local, attribute.Prefix, attribute.Namespace, attribute.Value, false);
             reader.MoveToAttribute(i);
-            Assert.Equal(cursor, Snapshot(reader));
-            Assert.True(reader.MoveToAttribute(attribute.Name));
-            Assert.Equal(cursor, Snapshot(reader));
-            Assert.True(reader.MoveToAttribute(attribute.Local, attribute.Namespace));
-            Assert.Equal(cursor, Snapshot(reader));
-            Assert.False(reader.IsDefault);
+            Snapshot(reader).ShouldBe(cursor);
+            reader.MoveToAttribute(attribute.Name).ShouldBeTrue();
+            Snapshot(reader).ShouldBe(cursor);
+            reader.MoveToAttribute(attribute.Local, attribute.Namespace).ShouldBeTrue();
+            Snapshot(reader).ShouldBe(cursor);
+            reader.IsDefault.ShouldBeFalse();
             AssertBindings(reader);
-            Assert.True(reader.ReadAttributeValue());
-            Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
-            Assert.Equal(attribute.Value, reader.Value);
+            reader.ReadAttributeValue().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
+            reader.Value.ShouldBe(attribute.Value);
             AssertBindings(reader);
-            Assert.False(reader.ReadAttributeValue());
-            Assert.True(reader.MoveToElement());
-            Assert.Equal(owner, Snapshot(reader));
+            reader.ReadAttributeValue().ShouldBeFalse();
+            reader.MoveToElement().ShouldBeTrue();
+            Snapshot(reader).ShouldBe(owner);
             AssertBindings(reader);
         }
     }
@@ -153,13 +154,13 @@ public sealed class PositiveOriginalNamespaceTests
         Node before = Snapshot(reader);
         foreach (var (prefix, uri) in Bindings)
         {
-            Assert.Equal(uri, reader.LookupNamespace(prefix));
-            Assert.Equal(prefix, reader.LookupPrefix(uri));
+            reader.LookupNamespace(prefix).ShouldBe(uri);
+            reader.LookupPrefix(uri).ShouldBe(prefix);
         }
-        Assert.Equal("", reader.LookupNamespace(""));
-        Assert.Equal(XmlNamespace, reader.LookupNamespace("xml"));
-        Assert.Equal(XmlnsNamespace, reader.LookupNamespace("xmlns"));
-        Assert.Equal(before, Snapshot(reader));
+        reader.LookupNamespace("").ShouldBe("");
+        reader.LookupNamespace("xml").ShouldBe(XmlNamespace);
+        reader.LookupNamespace("xmlns").ShouldBe(XmlnsNamespace);
+        Snapshot(reader).ShouldBe(before);
     }
 
     private static Node Snapshot(CoreXmlReader reader) => new(reader.NodeType, reader.Depth, reader.Name,

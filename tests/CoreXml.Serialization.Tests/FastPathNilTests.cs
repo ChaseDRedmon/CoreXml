@@ -3,8 +3,9 @@ using System.IO;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -89,76 +90,76 @@ public sealed class FastPathNilTests
     private static readonly XmlSerializerOptions Options = new();
     private static readonly NilContext Context = new();
 
-    [Fact]
+    [Test]
     public void ScalarNullSerialize_IsByteIdenticalToReflection()
     {
         var m = new NilScalarModel { Name = null, Count = null, Ratio = null, Label = "keep" };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void ScalarNullDeserialize_MatchesReflection()
     {
         var m = new NilScalarModel { Name = "n", Count = 3, Ratio = 1.5, Label = "l" };
         var xml = S.SerializeToUtf8Bytes(m, Options);
         var fast = S.Deserialize<NilScalarModel>(xml, Context)!;
         var reflection = S.Deserialize<NilScalarModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Name, fast.Name);
-        Assert.Equal(reflection.Count, fast.Count);
-        Assert.Equal(reflection.Ratio, fast.Ratio);
-        Assert.Equal(reflection.Label, fast.Label);
+        fast.Name.ShouldBe(reflection.Name);
+        fast.Count.ShouldBe(reflection.Count);
+        fast.Ratio.ShouldBe(reflection.Ratio);
+        fast.Label.ShouldBe(reflection.Label);
     }
 
-    [Fact]
+    [Test]
     public void ScalarNullDeserialize_MatchesReflection_AllNull()
     {
         var m = new NilScalarModel { Name = null, Count = null, Ratio = null, Label = "l" };
         var xml = S.SerializeToUtf8Bytes(m, Options);
         var fast = S.Deserialize<NilScalarModel>(xml, Context)!;
         var reflection = S.Deserialize<NilScalarModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Name, fast.Name);
-        Assert.Equal(reflection.Count, fast.Count);
-        Assert.Equal(reflection.Ratio, fast.Ratio);
-        Assert.Equal(reflection.Label, fast.Label);
+        fast.Name.ShouldBe(reflection.Name);
+        fast.Count.ShouldBe(reflection.Count);
+        fast.Ratio.ShouldBe(reflection.Ratio);
+        fast.Label.ShouldBe(reflection.Label);
     }
 
-    [Fact]
+    [Test]
     public void NestedNullSerialize_IsByteIdenticalToReflection()
     {
         var m = new NilNestedModel { Child = null, Name = null };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
         var m2 = new NilNestedModel { Child = new NilLeaf { Text = "t", Value = 2.0 }, Name = "x" };
-        Assert.Equal(S.SerializeToUtf8Bytes(m2, Options), S.SerializeToUtf8Bytes(m2, Context));
+        S.SerializeToUtf8Bytes(m2, Context).ShouldBe(S.SerializeToUtf8Bytes(m2, Options));
     }
 
-    [Fact]
+    [Test]
     public void NestedNullDeserialize_MatchesReflection()
     {
         var m = new NilNestedModel { Child = null, Name = "x" };
         var xml = S.SerializeToUtf8Bytes(m, Options);
         var fast = S.Deserialize<NilNestedModel>(xml, Context)!;
         var reflection = S.Deserialize<NilNestedModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Child is null, fast.Child is null);
-        Assert.Equal(reflection.Name, fast.Name);
+        (fast.Child is null).ShouldBe(reflection.Child is null);
+        fast.Name.ShouldBe(reflection.Name);
         if (reflection.Child is not null && fast.Child is not null)
         {
-            Assert.Equal(reflection.Child.Text, fast.Child.Text);
-            Assert.Equal(reflection.Child.Value, fast.Child.Value);
+            fast.Child.Text.ShouldBe(reflection.Child.Text);
+            fast.Child.Value.ShouldBe(reflection.Child.Value);
         }
     }
 
-    [Fact]
+    [Test]
     public void CollectionNullDeserialize_MatchesReflection()
     {
         var m = new NilCollectionModel { Items = null, Name = null };
         var xml = S.SerializeToUtf8Bytes(m, Options);
         var fast = S.Deserialize<NilCollectionModel>(xml, Context)!;
         var reflection = S.Deserialize<NilCollectionModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Items is null, fast.Items is null);
-        Assert.Equal(reflection.Name, fast.Name);
+        (fast.Items is null).ShouldBe(reflection.Items is null);
+        fast.Name.ShouldBe(reflection.Name);
     }
 
-    [Fact]
+    [Test]
     public void CollectionWithNullableLeavesDeserialize_MatchesReflection()
     {
         // The #279 large-model case: a collection whose item type contains nullable members.
@@ -175,15 +176,15 @@ public sealed class FastPathNilTests
         var xml = S.SerializeToUtf8Bytes(m, Options);
         var fast = S.Deserialize<NilCollectionModel>(xml, Context)!;
         var reflection = S.Deserialize<NilCollectionModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Items?.Count, fast.Items?.Count);
+        (fast.Items?.Count).ShouldBe(reflection.Items?.Count);
         for (int i = 0; i < reflection.Items!.Count; i++)
         {
-            Assert.Equal(reflection.Items[i].Text, fast.Items![i].Text);
-            Assert.Equal(reflection.Items[i].Value, fast.Items![i].Value);
+            fast.Items![i].Text.ShouldBe(reflection.Items[i].Text);
+            fast.Items![i].Value.ShouldBe(reflection.Items[i].Value);
         }
     }
 
-    [Fact]
+    [Test]
     public void CollectionWithNullableLeavesSerialize_IsByteIdenticalToReflection()
     {
         var m = new NilCollectionModel
@@ -195,30 +196,30 @@ public sealed class FastPathNilTests
             },
             Name = null,
         };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void DispatchAssertions_NilModelsUseFastPath()
     {
         var m = new NilScalarModel { Name = null, Count = null, Ratio = null, Label = "l" };
-        Assert.True(Context.TrySerialize(typeof(NilScalarModel), m, out var b));
-        Assert.True(Context.TryDeserialize(typeof(NilScalarModel), b!, out _));
+        Context.TrySerialize(typeof(NilScalarModel), m, out var b).ShouldBeTrue();
+        Context.TryDeserialize(typeof(NilScalarModel), b!, out _).ShouldBeTrue();
 
         var c = new NilCollectionModel
         {
             Items = new List<NilLeaf> { new NilLeaf { Text = null, Value = null } },
             Name = null,
         };
-        Assert.True(Context.TrySerialize(typeof(NilCollectionModel), c, out var cb));
-        Assert.True(Context.TryDeserialize(typeof(NilCollectionModel), cb!, out _));
+        Context.TrySerialize(typeof(NilCollectionModel), c, out var cb).ShouldBeTrue();
+        Context.TryDeserialize(typeof(NilCollectionModel), cb!, out _).ShouldBeTrue();
 
         var n = new NilNestedModel { Child = null, Name = null };
-        Assert.True(Context.TrySerialize(typeof(NilNestedModel), n, out var nb));
-        Assert.True(Context.TryDeserialize(typeof(NilNestedModel), nb!, out _));
+        Context.TrySerialize(typeof(NilNestedModel), n, out var nb).ShouldBeTrue();
+        Context.TryDeserialize(typeof(NilNestedModel), nb!, out _).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void NilDeserialize_InitializesObjectExactlyOnce()
     {
         var m = new NilInitModel { Value = null };
@@ -228,12 +229,12 @@ public sealed class FastPathNilTests
         var fast = S.Deserialize<NilInitModel>(xml, Context)!;
         // The fast path handles the nil element, so no reflection fallback: the object is created exactly once
         // and its property is assigned exactly once.
-        Assert.Equal(1, NilInitTracker.Ctor);
-        Assert.Equal(1, NilInitTracker.Set);
-        Assert.Null(fast.Value);
+        NilInitTracker.Ctor.ShouldBe(1);
+        NilInitTracker.Set.ShouldBe(1);
+        fast.Value.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void NonSelfClosingNilWithWhitespace_Deserialize_MatchesReflection()
     {
         // A nil element that is not self-closing (whitespace content) is not handled by the fast path; it falls
@@ -242,11 +243,11 @@ public sealed class FastPathNilTests
             "<NilInitModel><Value xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">   </Value></NilInitModel>");
         var fast = S.Deserialize<NilInitModel>(bytes, Context)!;
         var reflection = S.Deserialize<NilInitModel>(new MemoryStream(bytes), Options)!;
-        Assert.Null(fast.Value);
-        Assert.Null(reflection.Value);
+        fast.Value.ShouldBeNull();
+        reflection.Value.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void NilWithCustomPrefixBoundToXsi_Deserialize_MatchesReflection()
     {
         // Nil recognition follows XML namespace semantics, not a literal \"xsi\" prefix: a custom prefix bound to
@@ -255,12 +256,12 @@ public sealed class FastPathNilTests
             "<NilInitModel xmlns:inst=\"http://www.w3.org/2001/XMLSchema-instance\"><Value inst:nil=\"true\"/></NilInitModel>");
         var fast = S.Deserialize<NilInitModel>(bytes, Context)!;
         var reflection = S.Deserialize<NilInitModel>(new MemoryStream(bytes), Options)!;
-        Assert.Null(fast.Value);
-        Assert.Null(reflection.Value);
-        Assert.True(Context.TryDeserialize(typeof(NilInitModel), bytes, out _));
+        fast.Value.ShouldBeNull();
+        reflection.Value.ShouldBeNull();
+        Context.TryDeserialize(typeof(NilInitModel), bytes, out _).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void NilSelfClosingPrefixDoesNotLeakToSibling_MatchesReflection()
     {
         // The first element rebinds the prefix to the xsi namespace and is nil; the second inherits the prefix
@@ -273,12 +274,12 @@ public sealed class FastPathNilTests
             "</NilLeakModel>");
         var fast = S.Deserialize<NilLeakModel>(bytes, Context)!;
         var reflection = S.Deserialize<NilLeakModel>(new MemoryStream(bytes), Options)!;
-        Assert.Null(fast.First);
-        Assert.Equal(reflection.Second, fast.Second);
-        Assert.NotNull(fast.Second); // Second is not nil in either path.
+        fast.First.ShouldBeNull();
+        fast.Second.ShouldBe(reflection.Second);
+        fast.Second.ShouldNotBeNull(); // Second is not nil in either path.
     }
 
-    [Fact]
+    [Test]
     public void NilLikeTextInAttributeValue_IsNotTreatedAsNil_MatchesReflection()
     {
         // A nil-like attribute value inside a quoted attribute must not be recognized as an xsi:nil marker. The
@@ -294,12 +295,12 @@ public sealed class FastPathNilTests
             var fast = S.Deserialize<NilAttrModel>(bytes, Context)!;
             var reflection = S.Deserialize<NilAttrModel>(new MemoryStream(bytes), Options)!;
             // The nil-like text is inside a quoted attribute value, so Value is not nil; both paths must agree.
-            Assert.Equal(reflection.Value, fast.Value);
-            Assert.NotNull(fast.Value);
+            fast.Value.ShouldBe(reflection.Value);
+            fast.Value.ShouldNotBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void SelfClosingNilWithGreaterThanInAttributeValue_MatchesReflection()
     {
         // A '>' inside an attribute value must not be mistaken for the end of the tag, so the element is still
@@ -310,9 +311,9 @@ public sealed class FastPathNilTests
             "</NilInitModel>");
         var fast = S.Deserialize<NilInitModel>(bytes, Context)!;
         var reflection = S.Deserialize<NilInitModel>(new MemoryStream(bytes), Options)!;
-        Assert.Null(fast.Value);
-        Assert.Null(reflection.Value);
+        fast.Value.ShouldBeNull();
+        reflection.Value.ShouldBeNull();
         // The element must be recognized as self-closing by the fast path, not merely fall back to reflection.
-        Assert.True(Context.TryDeserialize(typeof(NilInitModel), bytes, out _));
+        Context.TryDeserialize(typeof(NilInitModel), bytes, out _).ShouldBeTrue();
     }
 }

@@ -9,8 +9,10 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -20,58 +22,58 @@ public sealed class ImmutableSortedDictionaryCollectionTests
     private const string Root = "ImmutableSortedDictionary";
     private static void Numbers(ImmutableSortedDictionary<string, int> value)
     {
-        Assert.Equal(2, value.Count); Assert.Equal(1, value["a"]); Assert.Equal(2, value["b"]);
-        Assert.Same(Comparer<string>.Default, value.KeyComparer);
+        value.Count.ShouldBe(2); value["a"].ShouldBe(1); value["b"].ShouldBe(2);
+        value.KeyComparer.ShouldBeSameAs(Comparer<string>.Default);
     }
     private static void Wire(string xml)
     {
-        var entries = XElement.Parse(xml).Elements("Entry").ToArray(); Assert.Equal(2, entries.Length);
-        Assert.Equal(1, (int)Assert.Single(entries, e => string.Equals((string?)e.Attribute("key"), "a", StringComparison.Ordinal)).Element("Value")!);
-        Assert.Equal(2, (int)Assert.Single(entries, e => string.Equals((string?)e.Attribute("key"), "b", StringComparison.Ordinal)).Element("Value")!);
+        var entries = XElement.Parse(xml).Elements("Entry").ToArray(); entries.Length.ShouldBe(2);
+        ((int)entries.Where(e => string.Equals((string?)e.Attribute("key"), "a", StringComparison.Ordinal)).ShouldHaveSingleItem().Element("Value")!).ShouldBe(1);
+        ((int)entries.Where(e => string.Equals((string?)e.Attribute("key"), "b", StringComparison.Ordinal)).ShouldHaveSingleItem().Element("Value")!).ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Exact_sorted_maps_preserve_values_presence_persistence_and_recursive_metadata()
     {
         const string entries = "<Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry>";
         string xml = $"<{Root}>{entries}</{Root}>";
         var value = S.Deserialize<ImmutableSortedDictionary<string, int>>(xml)!;
-        Assert.IsType<ImmutableSortedDictionary<string, int>>(value); Numbers(value); Wire(S.Serialize(value));
-        Assert.Equal(3, value.Add("c", 3).Count); Numbers(value); Assert.False(value.Remove("a").ContainsKey("a"));
+        value.ShouldBeOfType<ImmutableSortedDictionary<string, int>>(); Numbers(value); Wire(S.Serialize(value));
+        value.Add("c", 3).Count.ShouldBe(3); Numbers(value); value.Remove("a").ContainsKey("a").ShouldBeFalse();
         var reverse = ImmutableSortedDictionary.Create<string, int>(Comparer<string>.Create((a, b) => StringComparer.Ordinal.Compare(b, a))).Add("a", 1).Add("b", 2);
-        Assert.Equal(new[] { "b", "a" }, XElement.Parse(S.Serialize(reverse)).Elements("Entry").Select(e => (string)e.Attribute("key")!));
+        XElement.Parse(S.Serialize(reverse)).Elements("Entry").Select(e => (string)e.Attribute("key")!).ShouldBe(new[] { "b", "a" });
         Numbers(S.Deserialize<ImmutableSortedDictionary<string, int>>(S.Serialize(reverse))!);
-        foreach (string empty in new[] { $"<{Root}/>", $"<{Root}></{Root}>" }) Assert.Same(ImmutableSortedDictionary<string, int>.Empty, S.Deserialize<ImmutableSortedDictionary<string, int>>(empty));
-        Assert.Null(S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root} xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root} xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true'/></Entry></{Root}>"));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<ImmutableSortedDictionary<int, int>>($"<{Root}/>"));
+        foreach (string empty in new[] { $"<{Root}/>", $"<{Root}></{Root}>" }) S.Deserialize<ImmutableSortedDictionary<string, int>>(empty).ShouldBeSameAs(ImmutableSortedDictionary<string, int>.Empty);
+        S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root} xmlns:i='{Xsi}' i:nil='true'/>").ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root} xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true'/></Entry></{Root}>"));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize<ImmutableSortedDictionary<int, int>>($"<{Root}/>"));
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(ImmutableSortedDictionaryEnvelope))!;
         var manual = new XmlTypeInfo<ImmutableSortedDictionaryEnvelope>("Envelope", static () => new(), reflection.Properties);
         string wrapper = "<Envelope><Values>" + entries + "</Values></Envelope>";
         foreach (var info in new XmlTypeInfo[] { reflection, manual, ImmutableSortedDictionaryDefaultContext.Default.ImmutableSortedDictionaryEnvelope, ImmutableSortedDictionaryMetadataContext.Default.ImmutableSortedDictionaryEnvelope })
         {
             var options = new XmlSerializerOptions();
-            var a = Assert.IsType<ImmutableSortedDictionaryEnvelope>(S.Deserialize(wrapper, options, info));
-            var b = Assert.IsType<ImmutableSortedDictionaryEnvelope>(S.Deserialize(wrapper.AsSpan(), options, info));
-            Numbers(a.Values!); Numbers(b.Values!); Assert.NotSame(a.Values, b.Values);
-            Numbers(Assert.IsType<ImmutableSortedDictionaryEnvelope>(S.Deserialize(Encoding.UTF8.GetBytes(wrapper).AsSpan(), options, info)).Values!);
+            var a = S.Deserialize(wrapper, options, info).ShouldBeOfType<ImmutableSortedDictionaryEnvelope>();
+            var b = S.Deserialize(wrapper.AsSpan(), options, info).ShouldBeOfType<ImmutableSortedDictionaryEnvelope>();
+            Numbers(a.Values!); Numbers(b.Values!); b.Values.ShouldNotBeSameAs(a.Values);
+            Numbers(S.Deserialize(Encoding.UTF8.GetBytes(wrapper).AsSpan(), options, info).ShouldBeOfType<ImmutableSortedDictionaryEnvelope>().Values!);
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(wrapper));
-            var fromStream = Assert.IsType<ImmutableSortedDictionaryEnvelope>(S.Deserialize(input, options, info)); Numbers(fromStream.Values!); Assert.True(input.CanRead);
-            using var output = new MemoryStream(); S.Serialize(output, fromStream, options, info); Assert.True(output.CanWrite);
+            var fromStream = S.Deserialize(input, options, info).ShouldBeOfType<ImmutableSortedDictionaryEnvelope>(); Numbers(fromStream.Values!); input.CanRead.ShouldBeTrue();
+            using var output = new MemoryStream(); S.Serialize(output, fromStream, options, info); output.CanWrite.ShouldBeTrue();
             Wire(XElement.Parse(Encoding.UTF8.GetString(output.ToArray())).Element("Values")!.ToString());
         }
         foreach (XmlSerializerContext context in new XmlSerializerContext[] { ImmutableSortedDictionaryDefaultContext.Default, ImmutableSortedDictionaryMetadataContext.Default })
         {
             const string fixture = "<Envelope xmlns:i='http://www.w3.org/2001/XMLSchema-instance'><Values><Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry></Values><Text><Entry key='a&lt;&amp;é'><Value>x&amp;y</Value></Entry><Entry key='nil'><Value i:nil='true'/></Entry><Entry key='empty'><Value/></Entry></Text><Numbers><Entry key='nil'><Value i:nil='true'/></Entry><Entry key='some'><Value>4</Value></Entry></Numbers><Leaves><Entry key='leaf'><Value><N>7</N></Value></Entry></Leaves><Nested><Entry key='outer'><Value><Entry key='inner'><Value>8</Value></Entry></Value></Entry><Entry key='empty'><Value/></Entry></Nested></Envelope>";
             var model = S.Deserialize<ImmutableSortedDictionaryEnvelope>(fixture, context)!;
-            Numbers(model.Values!); Assert.Equal("x&y", model.Text!["a<&é"]); Assert.Null(model.Text["nil"]); Assert.Equal("", model.Text["empty"]);
-            Assert.True(model.Numbers!.ContainsKey("nil")); Assert.Null(model.Numbers["nil"]); Assert.Equal(4, model.Numbers["some"]);
-            Assert.Equal(7, model.Leaves!["leaf"].N); Assert.NotNull(context.GetTypeInfo(typeof(ImmutableSortedDictionaryLeaf)));
-            Assert.Equal(8, model.Nested!["outer"]["inner"]); Assert.Empty(model.Nested["empty"]);
-            var again = S.Deserialize<ImmutableSortedDictionaryEnvelope>(S.SerializeToUtf8Bytes(model, context).AsSpan(), context)!; Numbers(again.Values!); Assert.Equal("x&y", again.Text!["a<&é"]);
-            Assert.Equal(42, S.Deserialize<ImmutableSortedDictionaryEnvelope>("<Envelope/>", context)!.Values!["initial"]);
-            foreach (string empty in new[] { "<Values/>", "<Values></Values>" }) Assert.Same(ImmutableSortedDictionary<string, int>.Empty, S.Deserialize<ImmutableSortedDictionaryEnvelope>("<Envelope>" + empty + "</Envelope>", context)!.Values);
-            Assert.Null(S.Deserialize<ImmutableSortedDictionaryEnvelope>($"<Envelope xmlns:i='{Xsi}'><Values i:nil='true'/></Envelope>", context)!.Values);
+            Numbers(model.Values!); model.Text!["a<&é"].ShouldBe("x&y"); model.Text["nil"].ShouldBeNull(); model.Text["empty"].ShouldBe("");
+            model.Numbers!.ContainsKey("nil").ShouldBeTrue(); model.Numbers["nil"].ShouldBeNull(); model.Numbers["some"].ShouldBe(4);
+            model.Leaves!["leaf"].N.ShouldBe(7); context.GetTypeInfo(typeof(ImmutableSortedDictionaryLeaf)).ShouldNotBeNull();
+            model.Nested!["outer"]["inner"].ShouldBe(8); model.Nested["empty"].ShouldBeEmpty();
+            var again = S.Deserialize<ImmutableSortedDictionaryEnvelope>(S.SerializeToUtf8Bytes(model, context).AsSpan(), context)!; Numbers(again.Values!); again.Text!["a<&é"].ShouldBe("x&y");
+            S.Deserialize<ImmutableSortedDictionaryEnvelope>("<Envelope/>", context)!.Values!["initial"].ShouldBe(42);
+            foreach (string empty in new[] { "<Values/>", "<Values></Values>" }) S.Deserialize<ImmutableSortedDictionaryEnvelope>("<Envelope>" + empty + "</Envelope>", context)!.Values.ShouldBeSameAs(ImmutableSortedDictionary<string, int>.Empty);
+            S.Deserialize<ImmutableSortedDictionaryEnvelope>($"<Envelope xmlns:i='{Xsi}'><Values i:nil='true'/></Envelope>", context)!.Values.ShouldBeNull();
         }
         var inspect = typeof(S).Assembly.GetType("CoreXml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
         foreach (Type item in new[] { typeof(int), typeof(string), typeof(int?), typeof(ImmutableSortedDictionaryLeaf), typeof(ImmutableSortedDictionary<string, int>) })
@@ -79,87 +81,87 @@ public sealed class ImmutableSortedDictionaryCollectionTests
             var shape = inspect.Invoke(null, [typeof(ImmutableSortedDictionary<,>).MakeGenericType(typeof(string), item)])!;
             var create = (Func<object>)shape.GetType().GetProperty("Create", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
             var complete = (Func<object, object>)shape.GetType().GetProperty("Complete", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
-            object stage = create(); Assert.IsType(typeof(SortedDictionary<,>).MakeGenericType(typeof(string), item), stage); Assert.NotSame(stage, create());
-            Assert.Same(Comparer<string>.Default, stage.GetType().GetProperty("Comparer")!.GetValue(stage));
-            Assert.IsType(typeof(ImmutableSortedDictionary<,>).MakeGenericType(typeof(string), item), complete(stage));
+            object stage = create(); stage.ShouldBeOfType(typeof(SortedDictionary<,>).MakeGenericType(typeof(string), item)); create().ShouldNotBeSameAs(stage);
+            stage.GetType().GetProperty("Comparer")!.GetValue(stage).ShouldBeSameAs(Comparer<string>.Default);
+            complete(stage).ShouldBeOfType(typeof(ImmutableSortedDictionary<,>).MakeGenericType(typeof(string), item));
         }
         var shared = new XmlSerializerOptions(); shared.MakeReadOnly(); var results = new ImmutableSortedDictionary<string, int>[12];
         Parallel.For(0, results.Length, i => results[i] = S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root}><Entry key='a'><Value>{i}</Value></Entry></{Root}>", shared)!);
-        for (int i = 0; i < results.Length; i++) { Assert.Single(results[i]); Assert.Equal(i, results[i]["a"]); }
-        Assert.Equal(12, results.Distinct(ReferenceEqualityComparer.Instance).Count());
+        for (int i = 0; i < results.Length; i++) { results[i].ShouldHaveSingleItem(); results[i]["a"].ShouldBe(i); }
+        results.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(12);
     }
 
-    [Fact]
+    [Test]
     public void Comparison_equal_duplicates_reject_before_repeated_Value_and_effects_are_not_rolled_back()
     {
         var converter = new IntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var assigned = new List<ImmutableSortedDictionary<string, int>>();
-        var info = new XmlTypeInfo<ImmutableSortedDictionaryEnvelope>("Envelope", static () => new(), [new XmlPropertyInfo("Values", typeof(ImmutableSortedDictionary<string, int>), _ => null, (_, v) => assigned.Add(Assert.IsType<ImmutableSortedDictionary<string, int>>(v)))]);
+        var info = new XmlTypeInfo<ImmutableSortedDictionaryEnvelope>("Envelope", static () => new(), [new XmlPropertyInfo("Values", typeof(ImmutableSortedDictionary<string, int>), _ => null, (_, v) => assigned.Add(v.ShouldBeOfType<ImmutableSortedDictionary<string, int>>()))]);
         const string prefix = "<Envelope><Values><Entry key='a'><Value>1</Value></Entry>";
         foreach (string payload in new[] { "1", "2", "bad", "<broken/>" })
         {
             converter.Reads = 0; assigned.Clear();
-            Assert.Contains("Duplicate dictionary key", Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + "<Entry key='a'><Value>" + payload + "</Value></Entry></Values></Envelope>", options, info)).Message);
-            Assert.Equal(1, converter.Reads); Assert.Empty(assigned);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(prefix + "<Entry key='a'><Value>" + payload + "</Value></Entry></Values></Envelope>", options, info)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
+            converter.Reads.ShouldBe(1); assigned.ShouldBeEmpty();
         }
         var culture = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US"); Assert.Equal(0, Comparer<string>.Default.Compare("é", "e\u0301"));
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US"); Comparer<string>.Default.Compare("é", "e\u0301").ShouldBe(0);
             Console.WriteLine($"ImmutableSortedDictionary finite culture={CultureInfo.CurrentCulture.Name} sortversion={CultureInfo.CurrentCulture.CompareInfo.Version.FullVersion} runtime={Environment.Version} invariantEnv={Environment.GetEnvironmentVariable("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT") ?? "unset"}");
             converter.Reads = 0; assigned.Clear();
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Envelope><Values><Entry key='é'><Value>1</Value></Entry><Entry key='e&#x301;'><Value>bad</Value></Entry></Values></Envelope>", options, info));
-            Assert.Equal(1, converter.Reads); Assert.Empty(assigned);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<Envelope><Values><Entry key='é'><Value>1</Value></Entry><Entry key='e&#x301;'><Value>bad</Value></Entry></Values></Envelope>", options, info));
+            converter.Reads.ShouldBe(1); assigned.ShouldBeEmpty();
             var nativePairs = new[] { KeyValuePair.Create("é", 1), KeyValuePair.Create("e\u0301", 1) };
-            Assert.Single(ImmutableSortedDictionary.CreateRange(nativePairs)); // separate native sequence profile
-            Assert.Throws<ArgumentException>(() => ImmutableSortedDictionary.CreateRange(new Dictionary<string, int>(StringComparer.Ordinal) { ["é"] = 1, ["e\u0301"] = 1 }));
+            ImmutableSortedDictionary.CreateRange(nativePairs).ShouldHaveSingleItem(); // separate native sequence profile
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ImmutableSortedDictionary.CreateRange(new Dictionary<string, int>(StringComparer.Ordinal) { ["é"] = 1, ["e\u0301"] = 1 }));
             var map = S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root}><Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry></{Root}>")!;
-            Assert.Equal(new[] { "a", "b" }, map.Keys); Numbers(map);
+            map.Keys.ShouldBe(new[] { "a", "b" }); Numbers(map);
         }
         finally { CultureInfo.CurrentCulture = culture; }
         converter.Reads = 0; assigned.Clear();
-        S.Deserialize(prefix + "<Entry key='b'><Value>2</Value></Entry></Values></Envelope>", options, info); Numbers(Assert.Single(assigned)); Assert.Equal(2, converter.Reads);
+        S.Deserialize(prefix + "<Entry key='b'><Value>2</Value></Entry></Values></Envelope>", options, info); Numbers(assigned.ShouldHaveSingleItem()); converter.Reads.ShouldBe(2);
         assigned.Clear(); converter.Reads = 0; converter.FailAt = 2;
-        Assert.Same(converter.Failure, Assert.Throws<InvalidOperationException>(() => S.Deserialize(prefix + "<Entry key='b'><Value>2</Value></Entry></Values></Envelope>", options, info))); Assert.Empty(assigned);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize(prefix + "<Entry key='b'><Value>2</Value></Entry></Values></Envelope>", options, info)).ShouldBeSameAs(converter.Failure); assigned.ShouldBeEmpty();
         converter.FailAt = 0;
         foreach (string suffix in new[] { "<Entry key='b'><Value>2</Value><Value>3</Value></Entry></Values></Envelope>", "<Entry key='b'><Value>2", "<Entry key='b'><Value>2</Value></Wrong></Values></Envelope>", "<Entry key='b'><Value>2</Value></Entry>" })
         {
-            converter.Reads = 0; assigned.Clear(); Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + suffix, options, info)); Assert.Empty(assigned);
+            converter.Reads = 0; assigned.Clear(); ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(prefix + suffix, options, info)); assigned.ShouldBeEmpty();
         }
-        converter.Reads = 0; assigned.Clear(); Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + "</Values></Envelope><extra/>", options, info)); Assert.Equal(1, Assert.Single(assigned)["a"]);
+        converter.Reads = 0; assigned.Clear(); ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(prefix + "</Values></Envelope><extra/>", options, info)); assigned.ShouldHaveSingleItem()["a"].ShouldBe(1);
         var getter = new ImmutableSortedDictionaryEnvelope();
         var getterInfo = new XmlTypeInfo<ImmutableSortedDictionaryEnvelope>("Envelope", () => getter, [new XmlPropertyInfo("Values", typeof(ImmutableSortedDictionary<string, int>), o => getter.Values, null)]);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize(prefix + "</Values></Envelope>", new XmlSerializerOptions(), getterInfo)); Assert.Equal(42, getter.Values!["initial"]);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize(prefix + "</Values></Envelope>", new XmlSerializerOptions(), getterInfo)); getter.Values!["initial"].ShouldBe(42);
         var whole = new WholeConverter(); var wholeOptions = new XmlSerializerOptions(); wholeOptions.Converters.Add(whole);
-        Assert.Equal(99, S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root}>opaque</{Root}>", wholeOptions)!["opaque"]);
-        Assert.Equal($"<{Root}>opaque</{Root}>", S.Serialize(ImmutableSortedDictionary<string, int>.Empty, wholeOptions));
-        Assert.Null(S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root} xmlns:i='{Xsi}' i:nil='true'/>", wholeOptions)); Assert.Equal(1, whole.Reads);
+        S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root}>opaque</{Root}>", wholeOptions)!["opaque"].ShouldBe(99);
+        S.Serialize(ImmutableSortedDictionary<string, int>.Empty, wholeOptions).ShouldBe($"<{Root}>opaque</{Root}>");
+        S.Deserialize<ImmutableSortedDictionary<string, int>>($"<{Root} xmlns:i='{Xsi}' i:nil='true'/>", wholeOptions).ShouldBeNull(); whole.Reads.ShouldBe(1);
         var collisionOptions = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(ImmutableSortedDictionary<string, int>.Empty.Add("A", 1).Add("a", 2), collisionOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(ImmutableSortedDictionary<string, int>.Empty.Add("A", 1).Add("a", 2), collisionOptions));
         var source = ImmutableSortedDictionary<string, int>.Empty.Add("a", 1).Add("b", 2); var original = source;
         var changingOptions = new XmlSerializerOptions(); changingOptions.Converters.Add(new IntConverter { OnWrite = () => source = source.Clear().Add("changed", 99) });
-        Wire(S.Serialize(source, changingOptions)); Numbers(original); Assert.Equal(99, source["changed"]);
+        Wire(S.Serialize(source, changingOptions)); Numbers(original); source["changed"].ShouldBe(99);
         var leaf = new ImmutableSortedDictionaryLeaf { N = 1 }; var leafOptions = new XmlSerializerOptions(); leafOptions.Converters.Add(new LeafConverter(() => leaf.N = 9));
-        Assert.Equal(9, (int)XElement.Parse(S.Serialize(ImmutableSortedDictionary<string, ImmutableSortedDictionaryLeaf>.Empty.Add("leaf", leaf), leafOptions)).Element("Entry")!.Element("Value")!.Element("N")!);
+        ((int)XElement.Parse(S.Serialize(ImmutableSortedDictionary<string, ImmutableSortedDictionaryLeaf>.Empty.Add("leaf", leaf), leafOptions)).Element("Entry")!.Element("Value")!.Element("N")!).ShouldBe(9);
         string wire = $"<{Root}><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>2</Value></Entry></{Root}>";
         Numbers(S.Deserialize<ImmutableSortedDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, ImmutableSortedDictionary<string, int>>>($"<{Root}><Entry key='a'><Value><Entry key='b'><Value>1</Value></Entry></Value></Entry></{Root}>", new XmlSerializerOptions { MaxDepth = 3 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, ImmutableSortedDictionary<string, int>>>($"<{Root}><Entry key='a'><Value><Entry key='b'><Value>1</Value></Entry></Value></Entry></{Root}>", new XmlSerializerOptions { MaxDepth = 3 }));
         foreach (string bad in new[] { $"<{Root} xmlns='urn:wrong'/>", $"<{Root} bad='1'/>", $"<{Root}><Entry key='a' xmlns:i='{Xsi}' i:nil='false'><Value>1</Value></Entry></{Root}>", $"<{Root}><x:Entry xmlns:x='urn:wrong' key='a'><Value>1</Value></x:Entry></{Root}>", $"<{Root}><Entry><Value>1</Value></Entry></{Root}>", $"<{Root}><Entry key='a'><Value>1</Value><Value>2</Value></Entry></{Root}>", $"<{Root}><Entry key='a'><x:Value xmlns:x='urn:wrong'>1</x:Value></Entry></{Root}>", $"<{Root}><Entry xmlns:x='urn:wrong' x:key='a'><Value>1</Value></Entry></{Root}>", $"<{Root}><Entry key='a'><Value>&#0;</Value></Entry></{Root}>", wire + "<extra/>", $"<{Root}><Entry key='a'><Value>1</Value></Entry>", $"<{Root} xmlns:i='{Xsi}' i:nil='true'>bad</{Root}>" })
         {
-            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); input.CanRead.ShouldBeTrue();
         }
         string dtd = $"<!DOCTYPE {Root} [<!ENTITY e '3'>]><{Root}><Entry key='a'><Value>&e;</Value></Entry></{Root}>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(dtd)); Assert.Equal(3, S.Deserialize<ImmutableSortedDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"]);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(dtd)); S.Deserialize<ImmutableSortedDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"].ShouldBe(3);
         foreach (string external in new[] { $"<!DOCTYPE {Root} SYSTEM 'urn:blocked'><{Root}/>", $"<!DOCTYPE {Root} [<!ENTITY e SYSTEM 'urn:blocked'>]><{Root}><Entry key='a'><Value>&e;</Value></Entry></{Root}>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Entry key='a'><Value>&e;</Value></Entry></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString().ShouldContain("External XML entities and DTDs are not permitted.",Shouldly.Case.Sensitive);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ImmutableSortedDictionary<string, string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Entry key='a'><Value>&e;</Value></Entry></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
         // Private backend characterization: this input is NOT the operation's normal SortedDictionary stage.
         var inspect = typeof(S).Assembly.GetType("CoreXml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
         var shape = inspect.Invoke(null, [typeof(ImmutableSortedDictionary<string, int>)])!;
         var complete = (Func<object, object>)shape.GetType().GetProperty("Complete", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
         var failure = new IOException("private factory enumerable");
-        Assert.Same(failure, global::Xunit.Record.Exception(() => complete(new ThrowingPairs(failure)))); // actual MethodInvoker, not MethodInfo.Invoke wrapper
+        TestRecord.Exception(() => complete(new ThrowingPairs(failure))).ShouldBeSameAs(failure); // actual MethodInvoker, not MethodInfo.Invoke wrapper
     }
 
     private sealed class IntConverter : XmlConverter<int>
@@ -171,7 +173,7 @@ public sealed class ImmutableSortedDictionaryCollectionTests
     private sealed class WholeConverter : XmlConverter<ImmutableSortedDictionary<string, int>>
     {
         internal int Reads;
-        public override ImmutableSortedDictionary<string, int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedDictionary<string, int>.Empty.Add("opaque", 99); }
+        public override ImmutableSortedDictionary<string, int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadElementContentAsString().ShouldBe("opaque"); return ImmutableSortedDictionary<string, int>.Empty.Add("opaque", 99); }
         public override void Write(global::CoreXml.CoreXmlWriter writer, ImmutableSortedDictionary<string, int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableSortedDictionaryLeaf>

@@ -1,5 +1,6 @@
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -7,22 +8,22 @@ internal static class DtdVerdictAssertions
 {
     internal static void AssertVerdict(XmlDtdValidationResult result, string? rule, string? documentType = "r")
     {
-        Assert.Equal(rule is null ? XmlDtdValidity.Valid : XmlDtdValidity.Invalid, result.Validity);
-        Assert.True(result.ReachedEndOfFile); Assert.True(result.IsComplete);
-        if (documentType is not null) Assert.Equal(documentType, result.DocumentTypeName);
-        Assert.Equal(rule, result.Rule);
+        result.Validity.ShouldBe(rule is null ? XmlDtdValidity.Valid : XmlDtdValidity.Invalid);
+        result.ReachedEndOfFile.ShouldBeTrue(); result.IsComplete.ShouldBeTrue();
+        if (documentType is not null) result.DocumentTypeName.ShouldBe(documentType);
+        result.Rule.ShouldBe(rule);
         if (rule is null) AssertNoDiagnostic(result);
         else
         {
-            Assert.False(string.IsNullOrWhiteSpace(result.Message)); Assert.Equal("", result.BaseUri);
-            Assert.True(result.LineNumber > 0); Assert.True(result.LinePosition > 0);
+            string.IsNullOrWhiteSpace(result.Message).ShouldBeFalse(); result.BaseUri.ShouldBe("");
+            (result.LineNumber > 0).ShouldBeTrue(); (result.LinePosition > 0).ShouldBeTrue();
         }
     }
 
     internal static void AssertNoDiagnostic(XmlDtdValidationResult result)
     {
-        Assert.Null(result.Rule); Assert.Null(result.Message); Assert.Null(result.BaseUri);
-        Assert.Null(result.LineNumber); Assert.Null(result.LinePosition);
+        result.Rule.ShouldBeNull(); result.Message.ShouldBeNull(); result.BaseUri.ShouldBeNull();
+        result.LineNumber.ShouldBeNull(); result.LinePosition.ShouldBeNull();
     }
 }
 

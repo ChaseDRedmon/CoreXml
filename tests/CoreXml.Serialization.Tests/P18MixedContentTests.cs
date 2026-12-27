@@ -3,8 +3,10 @@ using System.Text;
 using CoreXml;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -71,7 +73,7 @@ public sealed partial class P18MixedContext : XmlSerializerContext;
 
 public sealed class P18MixedContentTests
 {
-    [Fact]
+    [Test]
     public async Task TypedChoice_MixedContent_Preserves_Exact_Interleaved_Order_Whitespace_And_XmlSpace_Sync_And_Async()
     {
         const string xml =
@@ -83,7 +85,7 @@ public sealed class P18MixedContentTests
         AssertNarrative(refl);
 
         string reflOut = Serializer.Serialize(refl!, indentedOpts);
-        Assert.DoesNotContain('\n', reflOut);
+        reflOut.ShouldNotContain('\n');
         AssertNarrative(Serializer.Deserialize<P18CcdaNarrative>(reflOut));
 
         // 2. Source-generated sync + async Stream + async PipeReader round-trip
@@ -107,27 +109,27 @@ public sealed class P18MixedContentTests
 
         static void AssertNarrative(P18CcdaNarrative? doc)
         {
-            Assert.NotNull(doc);
-            Assert.Equal("text/x-hl7-text+xml", doc!.MediaType);
-            Assert.Equal("preserve", doc.XmlSpace);
-            Assert.NotNull(doc.Parts);
-            Assert.Equal(7, doc.Parts!.Count);
-            Assert.Equal("  Patient: ", doc.Parts[0]);
-            var span = Assert.IsType<P18MixedSpan>(doc.Parts[1]);
-            Assert.Equal("Bold", span.StyleCode);
-            Assert.Equal("Jane Doe", span.Value);
-            Assert.Equal("  ", doc.Parts[2]);
-            Assert.IsType<P18MixedBreak>(doc.Parts[3]);
-            Assert.Equal("Line 2 ", doc.Parts[4]);
-            var ext = Assert.IsType<XmlElementNode>(doc.Parts[5]);
-            Assert.Equal("ext", ext.LocalName);
-            Assert.Equal("1", ext.GetAttribute("attr"));
-            Assert.Equal("custom", ext.GetInnerText());
-            Assert.Equal("  end  ", doc.Parts[6]);
+            doc.ShouldNotBeNull();
+            doc!.MediaType.ShouldBe("text/x-hl7-text+xml");
+            doc.XmlSpace.ShouldBe("preserve");
+            doc.Parts.ShouldNotBeNull();
+            doc.Parts!.Count.ShouldBe(7);
+            doc.Parts[0].ShouldBe("  Patient: ");
+            var span = doc.Parts[1].ShouldBeOfType<P18MixedSpan>();
+            span.StyleCode.ShouldBe("Bold");
+            span.Value.ShouldBe("Jane Doe");
+            doc.Parts[2].ShouldBe("  ");
+            doc.Parts[3].ShouldBeOfType<P18MixedBreak>();
+            doc.Parts[4].ShouldBe("Line 2 ");
+            var ext = doc.Parts[5].ShouldBeOfType<XmlElementNode>();
+            ext.LocalName.ShouldBe("ext");
+            ext.GetAttribute("attr").ShouldBe("1");
+            ext.GetInnerText().ShouldBe("custom");
+            doc.Parts[6].ShouldBe("  end  ");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task NodeList_MixedContent_Preserves_Text_CData_Comments_PI_And_Elements_In_Order()
     {
         const string xml =
@@ -137,7 +139,7 @@ public sealed class P18MixedContentTests
         AssertNodes(refl);
 
         string serialized = Serializer.Serialize(refl!, new XmlSerializerOptions { WriteIndented = true });
-        Assert.Equal(xml, serialized);
+        serialized.ShouldBe(xml);
 
         // Source-generated async round-trip
         using var ms = new MemoryStream();
@@ -148,59 +150,59 @@ public sealed class P18MixedContentTests
 
         static void AssertNodes(P18NodeListNarrative? doc)
         {
-            Assert.NotNull(doc);
-            Assert.Equal("n1", doc!.Id);
-            Assert.NotNull(doc.Nodes);
-            Assert.Equal(6, doc.Nodes!.Count);
-            Assert.Equal("Hello ", Assert.IsType<XmlTextNode>(doc.Nodes[0]).Value);
-            Assert.Equal("note", Assert.IsType<XmlCommentNode>(doc.Nodes[1]).Value);
-            Assert.Equal("<raw>", Assert.IsType<XmlCDataNode>(doc.Nodes[2]).Value);
-            var pi = Assert.IsType<XmlProcessingInstructionNode>(doc.Nodes[3]);
-            Assert.Equal(("pi", "data"), (pi.Target, pi.Data));
-            var b = Assert.IsType<XmlElementNode>(doc.Nodes[4]);
-            Assert.Equal("b", b.LocalName);
-            Assert.Equal("v", b.GetAttribute("k"));
-            Assert.Equal("bold", b.GetInnerText());
-            Assert.Equal("   tail", Assert.IsType<XmlTextNode>(doc.Nodes[5]).Value);
+            doc.ShouldNotBeNull();
+            doc!.Id.ShouldBe("n1");
+            doc.Nodes.ShouldNotBeNull();
+            doc.Nodes!.Count.ShouldBe(6);
+            doc.Nodes[0].ShouldBeOfType<XmlTextNode>().Value.ShouldBe("Hello ");
+            doc.Nodes[1].ShouldBeOfType<XmlCommentNode>().Value.ShouldBe("note");
+            doc.Nodes[2].ShouldBeOfType<XmlCDataNode>().Value.ShouldBe("<raw>");
+            var pi = doc.Nodes[3].ShouldBeOfType<XmlProcessingInstructionNode>();
+            ((pi.Target, pi.Data)).ShouldBe(("pi", "data"));
+            var b = doc.Nodes[4].ShouldBeOfType<XmlElementNode>();
+            b.LocalName.ShouldBe("b");
+            b.GetAttribute("k").ShouldBe("v");
+            b.GetInnerText().ShouldBe("bold");
+            doc.Nodes[5].ShouldBeOfType<XmlTextNode>().Value.ShouldBe("   tail");
         }
     }
 
-    [Fact]
+    [Test]
     public void Array_MixedContent_Empty_Element_And_Unmapped_Handling()
     {
         // Empty self-closing element -> empty array
         P18ArrayMixedDoc? empty = Serializer.Deserialize<P18ArrayMixedDoc>("<arr-mixed />", P18MixedContext.Default);
-        Assert.NotNull(empty);
-        Assert.NotNull(empty!.Items);
-        Assert.Empty(empty.Items!);
+        empty.ShouldNotBeNull();
+        empty!.Items.ShouldNotBeNull();
+        (empty.Items!).ShouldBeEmpty();
 
         // Unknown child skipped by default, rejected under Disallow
         const string withUnknown = "<arr-mixed>a<unknown>x</unknown><span>b</span>c</arr-mixed>";
         P18ArrayMixedDoc? skipped = Serializer.Deserialize<P18ArrayMixedDoc>(withUnknown);
-        Assert.Equal(3, skipped!.Items!.Length);
-        Assert.Equal("a", skipped.Items[0]);
-        Assert.Equal("b", Assert.IsType<P18MixedSpan>(skipped.Items[1]).Value);
-        Assert.Equal("c", skipped.Items[2]);
+        skipped!.Items!.Length.ShouldBe(3);
+        skipped.Items[0].ShouldBe("a");
+        skipped.Items[1].ShouldBeOfType<P18MixedSpan>().Value.ShouldBe("b");
+        skipped.Items[2].ShouldBe("c");
 
         var disallow = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<P18ArrayMixedDoc>(withUnknown, disallow));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<P18ArrayMixedDoc>(withUnknown, disallow));
     }
 
-    [Fact]
+    [Test]
     public void Recursive_MixedContent_Enforces_Cycle_Detection_And_Reference_Preservation()
     {
         var root = new P18RecursiveMixed { Parts = [] };
         root.Parts.Add("outer");
         root.Parts.Add(root);
 
-        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(root));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(root));
 
         var refOpts = new XmlSerializerOptions { ReferenceHandler = XmlReferenceHandler.Preserve };
         string refXml = Serializer.Serialize(root, refOpts);
         P18RecursiveMixed? back = Serializer.Deserialize<P18RecursiveMixed>(refXml, refOpts);
-        Assert.NotNull(back);
-        Assert.Equal("outer", back!.Parts![0]);
-        Assert.Same(back, back.Parts[1]);
+        back.ShouldNotBeNull();
+        back!.Parts![0].ShouldBe("outer");
+        back.Parts[1].ShouldBeSameAs(back);
     }
 
     public sealed class InvalidStringBranchMixed
@@ -219,10 +221,10 @@ public sealed class P18MixedContentTests
         public string? ExtraElement { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void Invalid_MixedContent_Contracts_Are_Rejected()
     {
-        Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new InvalidStringBranchMixed()));
-        Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new InvalidSeparateElementMixed()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Serialize(new InvalidStringBranchMixed()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Serialize(new InvalidSeparateElementMixed()));
     }
 }

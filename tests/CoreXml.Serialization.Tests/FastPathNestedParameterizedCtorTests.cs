@@ -7,8 +7,10 @@ using System.Globalization;
 using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -522,6 +524,7 @@ public sealed class FpPlainImpureSetterFirst
     public FpImpureChild? Child { get; set; }
 }
 
+[NonParallelizable]
 public sealed class FastPathNestedParameterizedCtorTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
@@ -544,34 +547,28 @@ public sealed class FastPathNestedParameterizedCtorTests
         T? lastFast = default;
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(
-                ReflectionFastRead.TryDeserializeSpan(utf8, typeof(T), opts, rootInfo: null, out object? fastObj),
-                $"Expected ReflectionFastRead.TryDeserializeSpan to engage for {typeof(T).Name} on iteration {iter}.");
-            lastFast = Assert.IsAssignableFrom<T>(fastObj);
-            Assert.Equal(canonical, S.Serialize(lastFast, opts));
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(T), opts, rootInfo: null, out object? fastObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeSpan to engage for {typeof(T).Name} on iteration {iter}.");
+            lastFast = fastObj.ShouldBeAssignableTo<T>();
+            S.Serialize(lastFast, opts).ShouldBe(canonical);
         }
 
         if (checkDeferred)
         {
-            Assert.True(
-                ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(T), opts, rootInfo: null, out object? defObj),
-                $"Expected ReflectionFastRead.TryDeserializeSpanInterpretedDeferred to engage for {typeof(T).Name}.");
-            Assert.Equal(canonical, S.Serialize(Assert.IsAssignableFrom<T>(defObj), opts));
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(T), opts, rootInfo: null, out object? defObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeSpanInterpretedDeferred to engage for {typeof(T).Name}.");
+            S.Serialize(defObj.ShouldBeAssignableTo<T>(), opts).ShouldBe(canonical);
         }
 
         if (checkCoreReader)
         {
             using var reader = opts.CreateReader(new StringReader(xml));
-            Assert.True(
-                ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), opts, rootInfo: null, out object? coreObj),
-                $"Expected ReflectionFastRead.TryDeserializeFromCoreReader to engage for {typeof(T).Name}.");
-            Assert.Equal(canonical, S.Serialize(Assert.IsAssignableFrom<T>(coreObj), opts));
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), opts, rootInfo: null, out object? coreObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeFromCoreReader to engage for {typeof(T).Name}.");
+            S.Serialize(coreObj.ShouldBeAssignableTo<T>(), opts).ShouldBe(canonical);
         }
 
         return lastFast!;
     }
 
-    [Fact]
+    [Test]
     public void Deep_positional_record_graph_engages_interpreted_compiled_deferred_and_CoreReader_fast_paths()
     {
         var line1 = new FpOrderLine("SKU-1", 2, 19.99m, ["fragile", "gift"]);
@@ -597,23 +594,23 @@ public sealed class FastPathNestedParameterizedCtorTests
         };
 
         FpOrder parsed = AssertFastPathParity(order);
-        Assert.Equal("ORD-42", parsed.Id);
-        Assert.Equal("C-100", parsed.Customer.Code);
-        Assert.Equal("Seattle", parsed.Customer.Address.City);
-        Assert.Equal(47.6062, parsed.Customer.Address.Geo.Lat);
-        Assert.Equal(2, parsed.Lines.Count);
-        Assert.Equal(["fragile", "gift"], parsed.Lines[0].Labels);
-        Assert.Single(parsed.Backordered!);
-        Assert.Equal(99.00m, parsed.BySku!["spare"].UnitPrice);
-        Assert.Single(parsed.Featured!);
-        Assert.Single(parsed.Archived!);
-        Assert.Equal(2, parsed.FrozenLines.Length);
-        Assert.Equal([10, 20, 30], parsed.Flags.ToArray());
-        Assert.Equal("SKU-2", parsed.FrozenBySku!["f1"].Sku);
-        Assert.Equal("SKU-3", parsed.ImmutableBySku!["i1"].Sku);
-        Assert.Null(parsed.Bonus);
-        Assert.Equal("leave at door", parsed.Note);
-        Assert.Equal(3, parsed.Priority);
+        parsed.Id.ShouldBe("ORD-42");
+        parsed.Customer.Code.ShouldBe("C-100");
+        parsed.Customer.Address.City.ShouldBe("Seattle");
+        parsed.Customer.Address.Geo.Lat.ShouldBe(47.6062);
+        parsed.Lines.Count.ShouldBe(2);
+        parsed.Lines[0].Labels.ShouldBe(["fragile", "gift"]);
+        (parsed.Backordered!).ShouldHaveSingleItem();
+        parsed.BySku!["spare"].UnitPrice.ShouldBe(99.00m);
+        (parsed.Featured!).ShouldHaveSingleItem();
+        (parsed.Archived!).ShouldHaveSingleItem();
+        parsed.FrozenLines.Length.ShouldBe(2);
+        parsed.Flags.ToArray().ShouldBe([10, 20, 30]);
+        parsed.FrozenBySku!["f1"].Sku.ShouldBe("SKU-2");
+        parsed.ImmutableBySku!["i1"].Sku.ShouldBe("SKU-3");
+        parsed.Bonus.ShouldBeNull();
+        parsed.Note.ShouldBe("leave at door");
+        parsed.Priority.ShouldBe(3);
 
         // Omitted optional nested objects, collections, and dictionaries + xsi:nil="true" on nullable nested record.
         var opts = new XmlSerializerOptions();
@@ -623,17 +620,17 @@ public sealed class FastPathNestedParameterizedCtorTests
 
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(minimalXml, typeof(FpOrder), opts, null, out object? minObj));
-            var min = Assert.IsType<FpOrder>(minObj);
-            Assert.Equal("MIN-1", min.Id);
-            Assert.Empty(min.Lines);
-            Assert.Null(min.Backordered);
-            Assert.Null(min.BySku);
-            Assert.True(min.FrozenLines.IsDefault);
-            Assert.True(min.Flags.IsDefault);
-            Assert.Null(min.Bonus);
-            Assert.Null(min.Note);
-            Assert.Equal(0, min.Priority);
+            ReflectionFastRead.TryDeserializeSpan(minimalXml, typeof(FpOrder), opts, null, out object? minObj).ShouldBeTrue();
+            var min = minObj.ShouldBeOfType<FpOrder>();
+            min.Id.ShouldBe("MIN-1");
+            min.Lines.ShouldBeEmpty();
+            min.Backordered.ShouldBeNull();
+            min.BySku.ShouldBeNull();
+            min.FrozenLines.IsDefault.ShouldBeTrue();
+            min.Flags.IsDefault.ShouldBeTrue();
+            min.Bonus.ShouldBeNull();
+            min.Note.ShouldBeNull();
+            min.Priority.ShouldBe(0);
         }
 
         // Ordinary parameterless parent holding parameterized child objects, lists, and dictionaries.
@@ -645,12 +642,12 @@ public sealed class FastPathNestedParameterizedCtorTests
             BySku = new Dictionary<string, FpOrderLine>(StringComparer.Ordinal) { ["k1"] = line3 },
         };
         FpOrdinaryParentWithParamChild parsedParent = AssertFastPathParity(ordinaryParent);
-        Assert.Equal("SKU-1", parsedParent.Primary!.Sku);
-        Assert.Equal(2, parsedParent.Lines!.Count);
-        Assert.Equal("SKU-3", parsedParent.BySku!["k1"].Sku);
+        parsedParent.Primary!.Sku.ShouldBe("SKU-1");
+        parsedParent.Lines!.Count.ShouldBe(2);
+        parsedParent.BySku!["k1"].Sku.ShouldBe("SKU-3");
     }
 
-    [Fact]
+    [Test]
     public void Unwrapped_collections_and_custom_array_items_on_nested_parameterized_records_hit_fast_path()
     {
         var order = new FpUnwrappedOrder(
@@ -666,15 +663,15 @@ public sealed class FastPathNestedParameterizedCtorTests
         };
 
         FpUnwrappedOrder parsed = AssertFastPathParity(order);
-        Assert.Equal("INV-9", parsed.Id);
-        Assert.Equal(2, parsed.Lines.Count);
-        Assert.Equal([new FpTag("t1"), new FpTag("t2")], parsed.Lines[0].Tags);
-        Assert.Equal([1, 2], parsed.Lines[0].Numbers.ToArray());
-        Assert.Equal([new FpTag("cat-a"), new FpTag("cat-b")], parsed.Catalog);
-        Assert.Equal(["x1", "x2"], parsed.Extras);
+        parsed.Id.ShouldBe("INV-9");
+        parsed.Lines.Count.ShouldBe(2);
+        parsed.Lines[0].Tags.ShouldBe([new FpTag("t1"), new FpTag("t2")]);
+        parsed.Lines[0].Numbers.ToArray().ShouldBe([1, 2]);
+        parsed.Catalog.ShouldBe([new FpTag("cat-a"), new FpTag("cat-b")]);
+        parsed.Extras.ShouldBe(["x1", "x2"]);
     }
 
-    [Fact]
+    [Test]
     public void Sets_modern_collections_and_root_collections_or_dictionaries_of_records_hit_fast_path()
     {
         var item1 = new FpRecordItem("a", 1);
@@ -687,12 +684,12 @@ public sealed class FastPathNestedParameterizedCtorTests
             ImmutableItems: ImmutableArray.Create(item1, item2));
 
         FpSetsContainer parsedContainer = AssertFastPathParity(container);
-        Assert.Equal(2, parsedContainer.HashItems.Count);
-        Assert.Contains(item1, parsedContainer.HashItems);
-        Assert.Equal(2, parsedContainer.FrozenItems.Count);
-        Assert.Contains(item2, (IReadOnlySet<FpRecordItem>)parsedContainer.FrozenItems);
-        Assert.Equal([item1, item2], parsedContainer.ReadOnlyItems);
-        Assert.Equal([item1, item2], parsedContainer.ImmutableItems.ToArray());
+        parsedContainer.HashItems.Count.ShouldBe(2);
+        parsedContainer.HashItems.ShouldContain(item1);
+        parsedContainer.FrozenItems.Count.ShouldBe(2);
+        ((IReadOnlySet<FpRecordItem>)parsedContainer.FrozenItems).ShouldContain(item2);
+        parsedContainer.ReadOnlyItems.ShouldBe([item1, item2]);
+        parsedContainer.ImmutableItems.ToArray().ShouldBe([item1, item2]);
 
         // Root collections & root dictionaries of positional records.
         AssertFastPathParity(new List<FpRecordItem> { item1, item2 }, checkCoreReader: false);
@@ -717,20 +714,20 @@ public sealed class FastPathNestedParameterizedCtorTests
         FpCountingEqRecord.HashCalls = 0;
         FpCountingEqRecord.EqualsCalls = 0;
         byte[] badTrailing = "<FpCountingSetEnvelope><HashItems><Item><Key>a</Key><Value>1</Value></Item></HashItems><FrozenItems><Item><Key>b</Key><Value>2</Value></Item></FrozenItems><Trailing>not-an-int</Trailing></FpCountingSetEnvelope>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badTrailing, typeof(FpCountingSetEnvelope), opts, null, out _));
-        Assert.Equal(0, FpCountingEqRecord.HashCalls);
-        Assert.Equal(0, FpCountingEqRecord.EqualsCalls);
+        ReflectionFastRead.TryDeserializeSpan(badTrailing, typeof(FpCountingSetEnvelope), opts, null, out _).ShouldBeFalse();
+        FpCountingEqRecord.HashCalls.ShouldBe(0);
+        FpCountingEqRecord.EqualsCalls.ShouldBe(0);
 
         byte[] goodSetXml = "<FpCountingSetEnvelope><HashItems><Item><Key>a</Key><Value>1</Value></Item><Item><Key>a</Key><Value>9</Value></Item></HashItems><FrozenItems><Item><Key>b</Key><Value>2</Value></Item></FrozenItems><Trailing>7</Trailing></FpCountingSetEnvelope>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(goodSetXml, typeof(FpCountingSetEnvelope), opts, null, out object? goodSetObj));
-        var goodSet = Assert.IsType<FpCountingSetEnvelope>(goodSetObj);
-        Assert.Single(goodSet.HashItems!);
-        Assert.Single(goodSet.FrozenItems!);
-        Assert.Equal(7, goodSet.Trailing);
-        Assert.True(FpCountingEqRecord.HashCalls > 0);
+        ReflectionFastRead.TryDeserializeSpan(goodSetXml, typeof(FpCountingSetEnvelope), opts, null, out object? goodSetObj).ShouldBeTrue();
+        var goodSet = goodSetObj.ShouldBeOfType<FpCountingSetEnvelope>();
+        (goodSet.HashItems!).ShouldHaveSingleItem();
+        (goodSet.FrozenItems!).ShouldHaveSingleItem();
+        goodSet.Trailing.ShouldBe(7);
+        (FpCountingEqRecord.HashCalls > 0).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Marked_XmlConstructor_optional_defaults_XmlText_PreserveInitOnly_and_ApplyDefaultValuesOnRead_hit_fast_path()
     {
         var opts = new XmlSerializerOptions();
@@ -745,29 +742,29 @@ public sealed class FastPathNestedParameterizedCtorTests
         byte[] omittedOptionalXml = "<FpMarkedHost><Child code=\"M-2\" /><Caption lang=\"fr\">bonjour</Caption></FpMarkedHost>"u8.ToArray();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(omittedOptionalXml, typeof(FpMarkedHost), opts, null, out object? obj));
-            var host = Assert.IsType<FpMarkedHost>(obj);
-            Assert.Equal("M-2", host.Child.Code);
-            Assert.Equal(42, host.Child.Count);
-            Assert.Equal("abc", host.Child.Label);
-            Assert.True(double.IsNaN(host.Child.Rate));
-            Assert.Equal(FpCtorMode.Fast, host.Child.Mode);
-            Assert.Equal("seeded-post", host.Child.PostNote);
-            Assert.Equal("fr", host.Caption.Lang);
-            Assert.Equal("bonjour", host.Caption.Body);
+            ReflectionFastRead.TryDeserializeSpan(omittedOptionalXml, typeof(FpMarkedHost), opts, null, out object? obj).ShouldBeTrue();
+            var host = obj.ShouldBeOfType<FpMarkedHost>();
+            host.Child.Code.ShouldBe("M-2");
+            host.Child.Count.ShouldBe(42);
+            host.Child.Label.ShouldBe("abc");
+            double.IsNaN(host.Child.Rate).ShouldBeTrue();
+            host.Child.Mode.ShouldBe(FpCtorMode.Fast);
+            host.Child.PostNote.ShouldBe("seeded-post");
+            host.Caption.Lang.ShouldBe("fr");
+            host.Caption.Body.ShouldBe("bonjour");
         }
 
         byte[] explicitZeroNilXml = Encoding.UTF8.GetBytes(
             $"<FpMarkedHost><Child code=\"M-3\"><Count>0</Count><Label xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /><Rate>0</Rate><Mode>Slow</Mode></Child><Caption lang=\"de\" /></FpMarkedHost>");
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(explicitZeroNilXml, typeof(FpMarkedHost), opts, null, out object? obj));
-            var host = Assert.IsType<FpMarkedHost>(obj);
-            Assert.Equal(0, host.Child.Count);
-            Assert.Null(host.Child.Label);
-            Assert.Equal(0.0, host.Child.Rate);
-            Assert.Equal(FpCtorMode.Slow, host.Child.Mode);
-            Assert.Equal(string.Empty, host.Caption.Body);
+            ReflectionFastRead.TryDeserializeSpan(explicitZeroNilXml, typeof(FpMarkedHost), opts, null, out object? obj).ShouldBeTrue();
+            var host = obj.ShouldBeOfType<FpMarkedHost>();
+            host.Child.Count.ShouldBe(0);
+            host.Child.Label.ShouldBeNull();
+            host.Child.Rate.ShouldBe(0.0);
+            host.Child.Mode.ShouldBe(FpCtorMode.Slow);
+            host.Caption.Body.ShouldBe(string.Empty);
         }
 
         // 2. ApplyDefaultValuesOnRead = false vs true with [DefaultValue] on optional ctor params and post-ctor properties.
@@ -779,19 +776,19 @@ public sealed class FastPathNestedParameterizedCtorTests
 
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(emptyDefaultsXml, typeof(FpDefaultsHost), applyFalse, null, out object? offObj));
-            var off = Assert.IsType<FpDefaultsHost>(offObj);
-            Assert.Equal(42, off.Child.Count);
-            Assert.Equal("ctor-label", off.Child.Label);
-            Assert.Equal(10, off.Child.OverrideMe);
-            Assert.Equal("init-post", off.Child.Post);
+            ReflectionFastRead.TryDeserializeSpan(emptyDefaultsXml, typeof(FpDefaultsHost), applyFalse, null, out object? offObj).ShouldBeTrue();
+            var off = offObj.ShouldBeOfType<FpDefaultsHost>();
+            off.Child.Count.ShouldBe(42);
+            off.Child.Label.ShouldBe("ctor-label");
+            off.Child.OverrideMe.ShouldBe(10);
+            off.Child.Post.ShouldBe("init-post");
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(emptyDefaultsXml, typeof(FpDefaultsHost), applyTrue, null, out object? onObj));
-            var on = Assert.IsType<FpDefaultsHost>(onObj);
-            Assert.Equal(42, on.Child.Count);
-            Assert.Equal("dv-label", on.Child.Label);
-            Assert.Equal(99, on.Child.OverrideMe);
-            Assert.Equal("dv-post", on.Child.Post);
+            ReflectionFastRead.TryDeserializeSpan(emptyDefaultsXml, typeof(FpDefaultsHost), applyTrue, null, out object? onObj).ShouldBeTrue();
+            var on = onObj.ShouldBeOfType<FpDefaultsHost>();
+            on.Child.Count.ShouldBe(42);
+            on.Child.Label.ShouldBe("dv-label");
+            on.Child.OverrideMe.ShouldBe(99);
+            on.Child.Post.ShouldBe("dv-post");
         }
 
         // Explicit wire zero/nil MUST NOT be overwritten by [DefaultValue].
@@ -799,11 +796,11 @@ public sealed class FastPathNestedParameterizedCtorTests
             $"<FpDefaultsHost><Child><Label xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /><OverrideMe>0</OverrideMe><Post /></Child></FpDefaultsHost>");
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(explicitDefaultsXml, typeof(FpDefaultsHost), applyTrue, null, out object? expObj));
-            var exp = Assert.IsType<FpDefaultsHost>(expObj);
-            Assert.Null(exp.Child.Label);
-            Assert.Equal(0, exp.Child.OverrideMe);
-            Assert.Equal(string.Empty, exp.Child.Post);
+            ReflectionFastRead.TryDeserializeSpan(explicitDefaultsXml, typeof(FpDefaultsHost), applyTrue, null, out object? expObj).ShouldBeTrue();
+            var exp = expObj.ShouldBeOfType<FpDefaultsHost>();
+            exp.Child.Label.ShouldBeNull();
+            exp.Child.OverrideMe.ShouldBe(0);
+            exp.Child.Post.ShouldBe(string.Empty);
         }
 
         // 3. PreserveInitOnlyPropertyDefaults = false vs true on nested parameterized records + C# required.
@@ -815,49 +812,49 @@ public sealed class FastPathNestedParameterizedCtorTests
 
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(initXml, typeof(FpInitHost), legacyInitOpts, null, out object? legObj));
-            var leg = Assert.IsType<FpInitHost>(legObj);
-            Assert.Equal(11, leg.Child.Id);
-            Assert.Null(leg.Child.SeededTags);
-            Assert.Equal("kept-set", leg.Child.MutableNote);
+            ReflectionFastRead.TryDeserializeSpan(initXml, typeof(FpInitHost), legacyInitOpts, null, out object? legObj).ShouldBeTrue();
+            var leg = legObj.ShouldBeOfType<FpInitHost>();
+            leg.Child.Id.ShouldBe(11);
+            leg.Child.SeededTags.ShouldBeNull();
+            leg.Child.MutableNote.ShouldBe("kept-set");
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(initXml, typeof(FpInitHost), preserveInitOpts, null, out object? presObj));
-            var pres = Assert.IsType<FpInitHost>(presObj);
-            Assert.Equal(11, pres.Child.Id);
-            Assert.Equal([new FpTag("seed")], pres.Child.SeededTags);
-            Assert.Equal("kept-set", pres.Child.MutableNote);
+            ReflectionFastRead.TryDeserializeSpan(initXml, typeof(FpInitHost), preserveInitOpts, null, out object? presObj).ShouldBeTrue();
+            var pres = presObj.ShouldBeOfType<FpInitHost>();
+            pres.Child.Id.ShouldBe(11);
+            pres.Child.SeededTags.ShouldBe([new FpTag("seed")]);
+            pres.Child.MutableNote.ShouldBe("kept-set");
 
             using var presReader = preserveInitOpts.CreateReader(new StringReader(Encoding.UTF8.GetString(initXml)));
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(presReader, typeof(FpInitHost), preserveInitOpts, null, out object? presCore));
-            Assert.Equal([new FpTag("seed")], Assert.IsType<FpInitHost>(presCore).Child.SeededTags);
+            ReflectionFastRead.TryDeserializeFromCoreReader(presReader, typeof(FpInitHost), preserveInitOpts, null, out object? presCore).ShouldBeTrue();
+            presCore.ShouldBeOfType<FpInitHost>().Child.SeededTags.ShouldBe([new FpTag("seed")]);
         }
 
         byte[] missingCSharpReq = "<FpCSharpRequiredHost><Child><Id>1</Id></Child></FpCSharpRequiredHost>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(missingCSharpReq, typeof(FpCSharpRequiredHost), preserveInitOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpCSharpRequiredHost>(missingCSharpReq, preserveInitOpts));
+        ReflectionFastRead.TryDeserializeSpan(missingCSharpReq, typeof(FpCSharpRequiredHost), preserveInitOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpCSharpRequiredHost>(missingCSharpReq, preserveInitOpts));
 
         byte[] fullCSharpReq = "<FpCSharpRequiredHost><Child><Id>1</Id><Tag><Name>ok</Name></Tag><Items><Item>5</Item></Items></Child></FpCSharpRequiredHost>"u8.ToArray();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fullCSharpReq, typeof(FpCSharpRequiredHost), preserveInitOpts, null, out object? reqObj));
-            var req = Assert.IsType<FpCSharpRequiredHost>(reqObj);
-            Assert.Equal("ok", req.Child.Tag.Name);
-            Assert.Equal([5], req.Child.Items);
-            Assert.Equal("keep-me", req.Child.SeededInit);
+            ReflectionFastRead.TryDeserializeSpan(fullCSharpReq, typeof(FpCSharpRequiredHost), preserveInitOpts, null, out object? reqObj).ShouldBeTrue();
+            var req = reqObj.ShouldBeOfType<FpCSharpRequiredHost>();
+            req.Child.Tag.Name.ShouldBe("ok");
+            req.Child.Items.ShouldBe([5]);
+            req.Child.SeededInit.ShouldBe("keep-me");
         }
 
         byte[] setsReqXml = "<FpSetsRequiredHost><Child><Id>2</Id><Tag><Name>req</Name></Tag><Numbers><Item>8</Item></Numbers></Child></FpSetsRequiredHost>"u8.ToArray();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(setsReqXml, typeof(FpSetsRequiredHost), legacyInitOpts, null, out object? srObj));
-            var sr = Assert.IsType<FpSetsRequiredHost>(srObj);
-            Assert.Equal(2, sr.Child.Id);
-            Assert.Equal("req", sr.Child.Tag.Name);
-            Assert.Equal([8], sr.Child.Numbers);
+            ReflectionFastRead.TryDeserializeSpan(setsReqXml, typeof(FpSetsRequiredHost), legacyInitOpts, null, out object? srObj).ShouldBeTrue();
+            var sr = srObj.ShouldBeOfType<FpSetsRequiredHost>();
+            sr.Child.Id.ShouldBe(2);
+            sr.Child.Tag.Name.ShouldBe("req");
+            sr.Child.Numbers.ShouldBe([8]);
         }
     }
 
-    [Fact]
+    [Test]
     public void Options_Order_CaseInsensitive_Disallow_WhenReading_Quotas_and_Error_Parity_hold_on_fast_path()
     {
         // 1. [XmlPropertyOrder] (ordered & out-of-order XML)
@@ -868,11 +865,11 @@ public sealed class FastPathNestedParameterizedCtorTests
         defaultOpts.MakeReadOnly();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(shuffledOrder, typeof(FpOrderedHost), defaultOpts, null, out object? shObj));
-            var sh = Assert.IsType<FpOrderedHost>(shObj);
-            Assert.Equal(7, sh.Child.First);
-            Assert.Equal("s", sh.Child.Second.Name);
-            Assert.Equal("t", sh.Child.Third);
+            ReflectionFastRead.TryDeserializeSpan(shuffledOrder, typeof(FpOrderedHost), defaultOpts, null, out object? shObj).ShouldBeTrue();
+            var sh = shObj.ShouldBeOfType<FpOrderedHost>();
+            sh.Child.First.ShouldBe(7);
+            sh.Child.Second.Name.ShouldBe("s");
+            sh.Child.Third.ShouldBe("t");
         }
 
         // 2. PropertyNameCaseInsensitive = true
@@ -881,10 +878,10 @@ public sealed class FastPathNestedParameterizedCtorTests
         byte[] mixedCaseXml = "<FpStrictNestedHost><cHiLd K=\"key-1\"><vAlUe>val-1</vAlUe></cHiLd></FpStrictNestedHost>"u8.ToArray();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(mixedCaseXml, typeof(FpStrictNestedHost), ciOpts, null, out object? ciObj));
-            var ci = Assert.IsType<FpStrictNestedHost>(ciObj);
-            Assert.Equal("key-1", ci.Child.Key);
-            Assert.Equal("val-1", ci.Child.Value);
+            ReflectionFastRead.TryDeserializeSpan(mixedCaseXml, typeof(FpStrictNestedHost), ciOpts, null, out object? ciObj).ShouldBeTrue();
+            var ci = ciObj.ShouldBeOfType<FpStrictNestedHost>();
+            ci.Child.Key.ShouldBe("key-1");
+            ci.Child.Value.ShouldBe("val-1");
         }
 
         // 3. UnmappedMemberHandling.Disallow (both global option and nested attribute)
@@ -893,9 +890,9 @@ public sealed class FastPathNestedParameterizedCtorTests
         byte[] validStrictXml = "<FpStrictNestedHost><Child k=\"k1\"><Value>v1</Value></Child></FpStrictNestedHost>"u8.ToArray();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(validStrictXml, typeof(FpStrictNestedHost), defaultOpts, null, out object? sObj));
-            Assert.Equal("v1", Assert.IsType<FpStrictNestedHost>(sObj).Child.Value);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(validStrictXml, typeof(FpStrictNestedHost), disallowOpts, null, out _));
+            ReflectionFastRead.TryDeserializeSpan(validStrictXml, typeof(FpStrictNestedHost), defaultOpts, null, out object? sObj).ShouldBeTrue();
+            sObj.ShouldBeOfType<FpStrictNestedHost>().Child.Value.ShouldBe("v1");
+            ReflectionFastRead.TryDeserializeSpan(validStrictXml, typeof(FpStrictNestedHost), disallowOpts, null, out _).ShouldBeTrue();
         }
         foreach (byte[] badUnmapped in new[]
         {
@@ -903,34 +900,34 @@ public sealed class FastPathNestedParameterizedCtorTests
             "<FpStrictNestedHost><Child k=\"k1\"><Value>v1</Value><Unknown /></Child></FpStrictNestedHost>"u8.ToArray(),
         })
         {
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badUnmapped, typeof(FpStrictNestedHost), defaultOpts, null, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpStrictNestedHost>(badUnmapped, defaultOpts));
+            ReflectionFastRead.TryDeserializeSpan(badUnmapped, typeof(FpStrictNestedHost), defaultOpts, null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpStrictNestedHost>(badUnmapped, defaultOpts));
         }
 
         // 4. [XmlIgnore(Condition = XmlIgnoreCondition.WhenReading)] on nested parameterized record (even under Disallow!)
         byte[] whenReadingXml = "<FpWhenReadingHost><Child skipAttr=\"not-an-int\"><Name>n</Name><Tag><Name>t</Name></Tag><IgnoredElem unknown=\"ok\"><Nested>bad-int</Nested></IgnoredElem><SkipItem>a</SkipItem><SkipItem>b</SkipItem><Kept>wire</Kept></Child></FpWhenReadingHost>"u8.ToArray();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(whenReadingXml, typeof(FpWhenReadingHost), disallowOpts, null, out object? wrObj));
-            var wr = Assert.IsType<FpWhenReadingHost>(wrObj);
-            Assert.Equal("n", wr.Child.Name);
-            Assert.Equal("t", wr.Child.Tag.Name);
-            Assert.Equal(123, wr.Child.IgnoredAttr);
-            Assert.Equal(456, wr.Child.IgnoredElem);
-            Assert.Equal(["keep"], wr.Child.IgnoredUnwrapped);
-            Assert.Equal("wire", wr.Child.Kept);
+            ReflectionFastRead.TryDeserializeSpan(whenReadingXml, typeof(FpWhenReadingHost), disallowOpts, null, out object? wrObj).ShouldBeTrue();
+            var wr = wrObj.ShouldBeOfType<FpWhenReadingHost>();
+            wr.Child.Name.ShouldBe("n");
+            wr.Child.Tag.Name.ShouldBe("t");
+            wr.Child.IgnoredAttr.ShouldBe(123);
+            wr.Child.IgnoredElem.ShouldBe(456);
+            wr.Child.IgnoredUnwrapped.ShouldBe(["keep"]);
+            wr.Child.Kept.ShouldBe("wire");
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(whenReadingXml, typeof(FpWhenReadingHost), disallowOpts, null, out _));
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(whenReadingXml, typeof(FpWhenReadingHost), disallowOpts, null, out _).ShouldBeTrue();
 
             using var wrCore = defaultOpts.CreateReader(new StringReader(Encoding.UTF8.GetString(whenReadingXml)));
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(wrCore, typeof(FpWhenReadingHost), defaultOpts, null, out object? wrCoreObj));
-            Assert.Equal(456, Assert.IsType<FpWhenReadingHost>(wrCoreObj).Child.IgnoredElem);
+            ReflectionFastRead.TryDeserializeFromCoreReader(wrCore, typeof(FpWhenReadingHost), defaultOpts, null, out object? wrCoreObj).ShouldBeTrue();
+            wrCoreObj.ShouldBeOfType<FpWhenReadingHost>().Child.IgnoredElem.ShouldBe(456);
         }
 
         // Duplicate non-unwrapped WhenReading element MUST still fail!
         byte[] dupWhenReadingXml = "<FpWhenReadingHost><Child><Name>n</Name><Tag><Name>t</Name></Tag><IgnoredElem>1</IgnoredElem><IgnoredElem>2</IgnoredElem></Child></FpWhenReadingHost>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(dupWhenReadingXml, typeof(FpWhenReadingHost), defaultOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpWhenReadingHost>(dupWhenReadingXml, defaultOpts));
+        ReflectionFastRead.TryDeserializeSpan(dupWhenReadingXml, typeof(FpWhenReadingHost), defaultOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpWhenReadingHost>(dupWhenReadingXml, defaultOpts));
 
         // 5. RespectRequiredConstructorParameters, RespectNullableAnnotations, invalid xsi:nil on value type, duplicate element/attribute
         var reqCtorOpts = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
@@ -941,24 +938,24 @@ public sealed class FastPathNestedParameterizedCtorTests
         byte[] validReqXml = "<FpNullableAndReqHost><Child><Name>ok</Name><RequiredTag><Name>rt</Name></RequiredTag><Count>3</Count><Flags><Item>1</Item></Flags></Child></FpNullableAndReqHost>"u8.ToArray();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(validReqXml, typeof(FpNullableAndReqHost), reqCtorOpts, null, out object? okReq));
-            Assert.Null(Assert.IsType<FpNullableAndReqHost>(okReq).Child.OptionalTag);
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(validReqXml, typeof(FpNullableAndReqHost), nullableOpts, null, out _));
+            ReflectionFastRead.TryDeserializeSpan(validReqXml, typeof(FpNullableAndReqHost), reqCtorOpts, null, out object? okReq).ShouldBeTrue();
+            okReq.ShouldBeOfType<FpNullableAndReqHost>().Child.OptionalTag.ShouldBeNull();
+            ReflectionFastRead.TryDeserializeSpan(validReqXml, typeof(FpNullableAndReqHost), nullableOpts, null, out _).ShouldBeTrue();
         }
 
         byte[] missingReqParam = "<FpNullableAndReqHost><Child><Name>ok</Name><Count>3</Count><Flags /></Child></FpNullableAndReqHost>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(missingReqParam, typeof(FpNullableAndReqHost), reqCtorOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(missingReqParam, reqCtorOpts));
+        ReflectionFastRead.TryDeserializeSpan(missingReqParam, typeof(FpNullableAndReqHost), reqCtorOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(missingReqParam, reqCtorOpts));
         using (var reqCore = reqCtorOpts.CreateReader(new StringReader(Encoding.UTF8.GetString(missingReqParam))))
-            Assert.Throws<XmlProcessingException>(() => ReflectionFastRead.TryDeserializeFromCoreReader(reqCore, typeof(FpNullableAndReqHost), reqCtorOpts, null, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastRead.TryDeserializeFromCoreReader(reqCore, typeof(FpNullableAndReqHost), reqCtorOpts, null, out _));
 
         byte[] nilNonNullRef = Encoding.UTF8.GetBytes($"<FpNullableAndReqHost><Child><Name>ok</Name><RequiredTag xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /><Count>3</Count><Flags /></Child></FpNullableAndReqHost>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilNonNullRef, typeof(FpNullableAndReqHost), nullableOpts, null, out _));
-        Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(nilNonNullRef, typeof(FpNullableAndReqHost), nullableOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(nilNonNullRef, nullableOpts));
+        ReflectionFastRead.TryDeserializeSpan(nilNonNullRef, typeof(FpNullableAndReqHost), nullableOpts, null, out _).ShouldBeFalse();
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(nilNonNullRef, typeof(FpNullableAndReqHost), nullableOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(nilNonNullRef, nullableOpts));
         // Without RespectNullableAnnotations, xsi:nil on reference param succeeds on fast path!
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilNonNullRef, typeof(FpNullableAndReqHost), defaultOpts, null, out object? allowNilObj));
-        Assert.Null(Assert.IsType<FpNullableAndReqHost>(allowNilObj).Child.RequiredTag);
+        ReflectionFastRead.TryDeserializeSpan(nilNonNullRef, typeof(FpNullableAndReqHost), defaultOpts, null, out object? allowNilObj).ShouldBeTrue();
+        allowNilObj.ShouldBeOfType<FpNullableAndReqHost>().Child.RequiredTag.ShouldBeNull();
 
         // Non-nullable value type (int and ImmutableArray<int>) with xsi:nil="true" ALWAYS fails!
         foreach (byte[] badNilVal in new[]
@@ -967,38 +964,38 @@ public sealed class FastPathNestedParameterizedCtorTests
             Encoding.UTF8.GetBytes($"<FpNullableAndReqHost><Child><Name>ok</Name><RequiredTag><Name>t</Name></RequiredTag><Count>1</Count><Flags xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></Child></FpNullableAndReqHost>"),
         })
         {
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(badNilVal, typeof(FpNullableAndReqHost), defaultOpts, null, out _));
-            Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(badNilVal, typeof(FpNullableAndReqHost), defaultOpts, null, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(badNilVal, defaultOpts));
+            ReflectionFastRead.TryDeserializeSpan(badNilVal, typeof(FpNullableAndReqHost), defaultOpts, null, out _).ShouldBeFalse();
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(badNilVal, typeof(FpNullableAndReqHost), defaultOpts, null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(badNilVal, defaultOpts));
         }
 
         // Duplicate element and duplicate attribute
         byte[] dupElem = "<FpNullableAndReqHost><Child><Name>a</Name><Name>b</Name><RequiredTag><Name>t</Name></RequiredTag><Count>1</Count><Flags /></Child></FpNullableAndReqHost>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(dupElem, typeof(FpNullableAndReqHost), defaultOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(dupElem, defaultOpts));
+        ReflectionFastRead.TryDeserializeSpan(dupElem, typeof(FpNullableAndReqHost), defaultOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(dupElem, defaultOpts));
 
         byte[] dupAttr = "<FpStrictNestedHost><Child k=\"1\" k=\"2\"><Value>v</Value></Child></FpStrictNestedHost>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(dupAttr, typeof(FpStrictNestedHost), defaultOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpStrictNestedHost>(dupAttr, defaultOpts));
+        ReflectionFastRead.TryDeserializeSpan(dupAttr, typeof(FpStrictNestedHost), defaultOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpStrictNestedHost>(dupAttr, defaultOpts));
 
         // 6. MaxCharactersInDocument and MaxCharactersFromEntities quotas
         var tightDocOpts = new XmlSerializerOptions { MaxCharactersInDocument = validReqXml.Length - 1 };
         tightDocOpts.MakeReadOnly();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(validReqXml, typeof(FpNullableAndReqHost), tightDocOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(validReqXml, tightDocOpts));
+        ReflectionFastRead.TryDeserializeSpan(validReqXml, typeof(FpNullableAndReqHost), tightDocOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpNullableAndReqHost>(validReqXml, tightDocOpts));
 
         byte[] dtdEntityXml = "<!DOCTYPE FpStrictNestedHost [<!ENTITY big '12345678'>]><FpStrictNestedHost><Child k=\"k\"><Value>&big;</Value></Child></FpStrictNestedHost>"u8.ToArray();
         var tightEntityOpts = new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 4 };
         tightEntityOpts.MakeReadOnly();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(dtdEntityXml, typeof(FpStrictNestedHost), tightEntityOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpStrictNestedHost>(dtdEntityXml, tightEntityOpts));
+        ReflectionFastRead.TryDeserializeSpan(dtdEntityXml, typeof(FpStrictNestedHost), tightEntityOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpStrictNestedHost>(dtdEntityXml, tightEntityOpts));
 
         var relaxedEntityOpts = new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 64 };
         relaxedEntityOpts.MakeReadOnly();
-        Assert.Equal("12345678", S.Deserialize<FpStrictNestedHost>(dtdEntityXml, relaxedEntityOpts)!.Child.Value);
+        S.Deserialize<FpStrictNestedHost>(dtdEntityXml, relaxedEntityOpts)!.Child.Value.ShouldBe("12345678");
     }
 
-    [Fact]
+    [Test]
     public void Leaf_XmlConverter_on_nested_parameterized_record_preserves_single_execution_purity()
     {
         var converter = new FpCountingLeafTokenConverter();
@@ -1013,38 +1010,38 @@ public sealed class FastPathNestedParameterizedCtorTests
 
         // Valid XML engages fast path directly and invokes converter once per leaf member (2 total: CtorToken + PostToken).
         converter.ReadCount = 0;
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(validBytes, typeof(FpLeafConverterHost), opts, null, out object? obj));
-        var parsed = Assert.IsType<FpLeafConverterHost>(obj);
-        Assert.Equal("leaf", parsed.Child.Name);
-        Assert.Equal(77, parsed.Child.CtorToken.Code);
-        Assert.Equal(88, parsed.Child.PostToken.Code);
-        Assert.Equal(9, parsed.Trailing);
-        Assert.Equal(2, converter.ReadCount);
+        ReflectionFastRead.TryDeserializeSpan(validBytes, typeof(FpLeafConverterHost), opts, null, out object? obj).ShouldBeTrue();
+        var parsed = obj.ShouldBeOfType<FpLeafConverterHost>();
+        parsed.Child.Name.ShouldBe("leaf");
+        parsed.Child.CtorToken.Code.ShouldBe(77);
+        parsed.Child.PostToken.Code.ShouldBe(88);
+        parsed.Trailing.ShouldBe(9);
+        converter.ReadCount.ShouldBe(2);
 
         // allowLeafConverters = false gate declines cleanly with 0 converter invocations.
         converter.ReadCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(validBytes, typeof(FpLeafConverterHost), opts, null, out _, allowLeafConverters: false));
-        Assert.Equal(0, converter.ReadCount);
+        ReflectionFastRead.TryDeserializeSpan(validBytes, typeof(FpLeafConverterHost), opts, null, out _, allowLeafConverters: false).ShouldBeFalse();
+        converter.ReadCount.ShouldBe(0);
 
         // Malformed trailing XML MUST invoke converter 0 times on fast-path decline!
         byte[] trailingGarbage = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(validBytes) + "<Garbage/>");
         converter.ReadCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(trailingGarbage, typeof(FpLeafConverterHost), opts, null, out _));
-        Assert.Equal(0, converter.ReadCount);
+        ReflectionFastRead.TryDeserializeSpan(trailingGarbage, typeof(FpLeafConverterHost), opts, null, out _).ShouldBeFalse();
+        converter.ReadCount.ShouldBe(0);
 
         // Public Deserialize fallback executes converter at most once per element (never double-executes).
         converter.ReadCount = 0;
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpLeafConverterHost>(trailingGarbage, opts));
-        Assert.Equal(2, converter.ReadCount);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpLeafConverterHost>(trailingGarbage, opts));
+        converter.ReadCount.ShouldBe(2);
 
         // Bad trailing scalar element before document end: 0 converter calls on fast-path decline!
         byte[] badTrailingScalar = "<FpLeafConverterHost><Child><Name>leaf</Name><CtorToken>77</CtorToken><PostToken>88</PostToken></Child><Trailing>not-an-int</Trailing></FpLeafConverterHost>"u8.ToArray();
         converter.ReadCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badTrailingScalar, typeof(FpLeafConverterHost), opts, null, out _));
-        Assert.Equal(0, converter.ReadCount);
+        ReflectionFastRead.TryDeserializeSpan(badTrailingScalar, typeof(FpLeafConverterHost), opts, null, out _).ShouldBeFalse();
+        converter.ReadCount.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Side_effecting_constructors_and_setters_execute_zero_times_on_malformed_XML_and_once_on_valid_XML()
     {
         var opts = new XmlSerializerOptions();
@@ -1060,22 +1057,19 @@ public sealed class FastPathNestedParameterizedCtorTests
 
         // 1. Valid XML hits fast path directly, executing each ctor and setter ONCE in exact XML document/encounter order.
         FpImpureChild.Trace.Clear();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(validXml, typeof(FpImpureHost), opts, null, out object? obj));
-        var host = Assert.IsType<FpImpureHost>(obj);
-        Assert.Equal("p1", host.Primary.Name);
-        Assert.Equal("ep", host.Primary.Extra);
-        Assert.Equal("i1", host.Items[0].Name);
-        Assert.Equal("d1", host.ByKey["k"].Name);
-        Assert.Equal(5, host.Tail);
-        Assert.Equal(
-            [
+        ReflectionFastRead.TryDeserializeSpan(validXml, typeof(FpImpureHost), opts, null, out object? obj).ShouldBeTrue();
+        var host = obj.ShouldBeOfType<FpImpureHost>();
+        host.Primary.Name.ShouldBe("p1");
+        host.Primary.Extra.ShouldBe("ep");
+        host.Items[0].Name.ShouldBe("i1");
+        host.ByKey["k"].Name.ShouldBe("d1");
+        host.Tail.ShouldBe(5);
+        NUnit.Framework.Assert.That(FpImpureChild.Trace, Is.EqualTo([
                 "child-ctor:p1:tp", "child-set:ep",
                 "child-ctor:i1:ti", "child-set:ei",
                 "child-ctor:d1:td", "child-set:ed",
                 "host-ctor:p1", "host-set:5",
-            ],
-            FpImpureChild.Trace,
-            StringComparer.Ordinal);
+            ]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         // 2. Malformed trailing XML, bad sibling scalar, duplicate member, missing required ctor param, and Disallow:
         //    ZERO constructor calls and ZERO setter calls on fast-path decline!
@@ -1088,22 +1082,22 @@ public sealed class FastPathNestedParameterizedCtorTests
         foreach (byte[] bad in new[] { trailingGarbage, badTail, dupChild })
         {
             FpImpureChild.Trace.Clear();
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(bad, typeof(FpImpureHost), opts, null, out _));
-            Assert.Empty(FpImpureChild.Trace);
+            ReflectionFastRead.TryDeserializeSpan(bad, typeof(FpImpureHost), opts, null, out _).ShouldBeFalse();
+            FpImpureChild.Trace.ShouldBeEmpty();
 
-            Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bad, typeof(FpImpureHost), opts, null, out _));
-            Assert.Empty(FpImpureChild.Trace);
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bad, typeof(FpImpureHost), opts, null, out _).ShouldBeFalse();
+            FpImpureChild.Trace.ShouldBeEmpty();
         }
 
         // Public Deserialize on trailing garbage runs fallback only once (child ctors called once each, never twice!).
         FpImpureChild.Trace.Clear();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpImpureHost>(trailingGarbage, opts));
-        Assert.Equal(1, FpImpureChild.Trace.Count(static e => string.Equals(e, "child-ctor:p1:tp", StringComparison.Ordinal)));
-        Assert.Equal(1, FpImpureChild.Trace.Count(static e => string.Equals(e, "child-set:ep", StringComparison.Ordinal)));
-        Assert.True(FpImpureChild.Trace.Count(static e => string.Equals(e, "host-ctor:p1", StringComparison.Ordinal)) <= 1);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpImpureHost>(trailingGarbage, opts));
+        FpImpureChild.Trace.Count(static e => string.Equals(e, "child-ctor:p1:tp", StringComparison.Ordinal)).ShouldBe(1);
+        FpImpureChild.Trace.Count(static e => string.Equals(e, "child-set:ep", StringComparison.Ordinal)).ShouldBe(1);
+        (FpImpureChild.Trace.Count(static e => string.Equals(e, "host-ctor:p1", StringComparison.Ordinal)) <= 1).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Self_referential_and_mutually_recursive_parameterized_records_hit_fast_path_and_enforce_MaxDepth()
     {
         var tree = new FpTreeNode(
@@ -1112,13 +1106,13 @@ public sealed class FastPathNestedParameterizedCtorTests
             [new FpTreeNode("C1", null, [new FpTreeNode("C1a")]), new FpTreeNode("C2")]);
 
         FpTreeNode parsedTree = AssertFastPathParity(tree);
-        Assert.Equal("L2", parsedTree.Child!.Child!.Name);
-        Assert.Equal("C1a", parsedTree.Children![0].Children![0].Name);
+        parsedTree.Child!.Child!.Name.ShouldBe("L2");
+        parsedTree.Children![0].Children![0].Name.ShouldBe("C1a");
 
         var mutual = new FpMutualA("a1", new FpMutualB("b1", new FpMutualA("a2", null)));
         FpMutualA parsedMutual = AssertFastPathParity(mutual);
-        Assert.Equal("a2", parsedMutual.B!.A!.Name);
-        Assert.Null(parsedMutual.B.A.B);
+        parsedMutual.B!.A!.Name.ShouldBe("a2");
+        parsedMutual.B.A.B.ShouldBeNull();
 
         var dictTree = new FpDictNode(
             "root",
@@ -1127,7 +1121,7 @@ public sealed class FastPathNestedParameterizedCtorTests
                 ["branch"] = new FpDictNode("leaf", null),
             });
         FpDictNode parsedDictTree = AssertFastPathParity(dictTree);
-        Assert.Equal("leaf", parsedDictTree.Map!["branch"].Name);
+        parsedDictTree.Map!["branch"].Name.ShouldBe("leaf");
 
         // MaxDepth enforcement on cyclic parameterized record (both FastXmlReader and CoreXmlReader!).
         var deepTree = new FpTreeNode("d0", new FpTreeNode("d1", new FpTreeNode("d2", new FpTreeNode("d3"))));
@@ -1136,47 +1130,47 @@ public sealed class FastPathNestedParameterizedCtorTests
 
         var shallowOpts = new XmlSerializerOptions { MaxDepth = 3 };
         shallowOpts.MakeReadOnly();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(deepBytes, typeof(FpTreeNode), shallowOpts, null, out _));
-        Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(deepBytes, typeof(FpTreeNode), shallowOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpTreeNode>(deepBytes, shallowOpts));
+        ReflectionFastRead.TryDeserializeSpan(deepBytes, typeof(FpTreeNode), shallowOpts, null, out _).ShouldBeFalse();
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(deepBytes, typeof(FpTreeNode), shallowOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpTreeNode>(deepBytes, shallowOpts));
         using (var deepCore = new XmlSerializerOptions { MaxDepth = 64 }.CreateReader(new StringReader(deepXml)))
-            Assert.Throws<XmlProcessingException>(() => ReflectionFastRead.TryDeserializeFromCoreReader(deepCore, typeof(FpTreeNode), shallowOpts, null, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastRead.TryDeserializeFromCoreReader(deepCore, typeof(FpTreeNode), shallowOpts, null, out _));
 
         // Exact sufficient depth succeeds on fast path!
         var sufficientOpts = new XmlSerializerOptions { MaxDepth = 6 };
         sufficientOpts.MakeReadOnly();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(deepBytes, typeof(FpTreeNode), sufficientOpts, null, out object? okDeep));
-            Assert.Equal("d3", Assert.IsType<FpTreeNode>(okDeep).Child!.Child!.Child!.Name);
+            ReflectionFastRead.TryDeserializeSpan(deepBytes, typeof(FpTreeNode), sufficientOpts, null, out object? okDeep).ShouldBeTrue();
+            okDeep.ShouldBeOfType<FpTreeNode>().Child!.Child!.Child!.Name.ShouldBe("d3");
         }
 
         // Impure cyclic record: exceeding MaxDepth invokes 0 constructors on fast-path decline!
         FpImpureTreeNode.Created = 0;
         byte[] deepImpure = "<FpImpureTreeNode><Name>0</Name><Child><Name>1</Name><Child><Name>2</Name><Child><Name>3</Name></Child></Child></Child></FpImpureTreeNode>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(deepImpure, typeof(FpImpureTreeNode), shallowOpts, null, out _));
-        Assert.Equal(0, FpImpureTreeNode.Created);
+        ReflectionFastRead.TryDeserializeSpan(deepImpure, typeof(FpImpureTreeNode), shallowOpts, null, out _).ShouldBeFalse();
+        FpImpureTreeNode.Created.ShouldBe(0);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(deepImpure, typeof(FpImpureTreeNode), sufficientOpts, null, out object? okImpure));
-        Assert.Equal("3", Assert.IsType<FpImpureTreeNode>(okImpure).Child!.Child!.Child!.Name);
-        Assert.Equal(4, FpImpureTreeNode.Created);
+        ReflectionFastRead.TryDeserializeSpan(deepImpure, typeof(FpImpureTreeNode), sufficientOpts, null, out object? okImpure).ShouldBeTrue();
+        okImpure.ShouldBeOfType<FpImpureTreeNode>().Child!.Child!.Child!.Name.ShouldBe("3");
+        FpImpureTreeNode.Created.ShouldBe(4);
 
         // Mutual cycle with one pure and one impure record propagates deferred materialization in BOTH root entry directions!
         var mutualOpts = new XmlSerializerOptions();
         mutualOpts.MakeReadOnly();
         FpMutualImpureB.Created = 0;
         byte[] badMutualFromPure = "<FpMutualPureA><Name>a1</Name><B><Name>b1</Name><A><Name>a2</Name></A></B></FpMutualPureA><Trailing/>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badMutualFromPure, typeof(FpMutualPureA), mutualOpts, null, out _));
-        Assert.Equal(0, FpMutualImpureB.Created);
+        ReflectionFastRead.TryDeserializeSpan(badMutualFromPure, typeof(FpMutualPureA), mutualOpts, null, out _).ShouldBeFalse();
+        FpMutualImpureB.Created.ShouldBe(0);
 
         byte[] badMutualFromImpure = "<FpMutualImpureB><Name>b1</Name><A><Name>a1</Name><B><Name>b2</Name></B></A></FpMutualImpureB><Trailing/>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badMutualFromImpure, typeof(FpMutualImpureB), mutualOpts, null, out _));
-        Assert.Equal(0, FpMutualImpureB.Created);
+        ReflectionFastRead.TryDeserializeSpan(badMutualFromImpure, typeof(FpMutualImpureB), mutualOpts, null, out _).ShouldBeFalse();
+        FpMutualImpureB.Created.ShouldBe(0);
 
         byte[] goodMutualFromPure = "<FpMutualPureA><Name>a1</Name><B><Name>b1</Name><A><Name>a2</Name></A></B></FpMutualPureA>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(goodMutualFromPure, typeof(FpMutualPureA), mutualOpts, null, out object? goodMutObj));
-        Assert.Equal("a2", Assert.IsType<FpMutualPureA>(goodMutObj).B!.A!.Name);
-        Assert.Equal(1, FpMutualImpureB.Created);
+        ReflectionFastRead.TryDeserializeSpan(goodMutualFromPure, typeof(FpMutualPureA), mutualOpts, null, out object? goodMutObj).ShouldBeTrue();
+        goodMutObj.ShouldBeOfType<FpMutualPureA>().B!.A!.Name.ShouldBe("a2");
+        FpMutualImpureB.Created.ShouldBe(1);
 
         // Dictionary<string, List<Record>> (CollectionDictionary) as a constructor parameter!
         var grouped = new FpCollectionDictRecord(new Dictionary<string, List<FpOrderLine>>(StringComparer.Ordinal)
@@ -1185,8 +1179,8 @@ public sealed class FastPathNestedParameterizedCtorTests
             ["west"] = [new FpOrderLine("W-1", 4, 3.25m, ["bulk"])],
         });
         FpCollectionDictRecord parsedGrouped = AssertFastPathParity(grouped);
-        Assert.Equal(2, parsedGrouped.Grouped["east"].Count);
-        Assert.Equal("W-1", parsedGrouped.Grouped["west"][0].Sku);
+        parsedGrouped.Grouped["east"].Count.ShouldBe(2);
+        parsedGrouped.Grouped["west"][0].Sku.ShouldBe("W-1");
 
         // Verify pure nested positional records actually compile a JIT DynamicMethod reader after warm-up!
         if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
@@ -1195,24 +1189,24 @@ public sealed class FastPathNestedParameterizedCtorTests
             jitOpts.MakeReadOnly();
             byte[] treeBytes = S.SerializeToUtf8Bytes(tree, jitOpts);
             for (int i = 0; i < 4; i++)
-                Assert.True(ReflectionFastRead.TryDeserializeSpan(treeBytes, typeof(FpTreeNode), jitOpts, null, out _));
+                ReflectionFastRead.TryDeserializeSpan(treeBytes, typeof(FpTreeNode), jitOpts, null, out _).ShouldBeTrue();
 
             var treeInfo = jitOpts.GetTypeInfo(typeof(FpTreeNode));
-            var plan = Assert.IsType<ReflectionFastRead.FastReadPlan>(Volatile.Read(ref treeInfo.FastReadPlan));
-            Assert.False(plan.RequiresDeferredMaterialization);
-            Assert.NotNull(plan.CompiledReader);
+            var plan = Volatile.Read(ref treeInfo.FastReadPlan).ShouldBeOfType<ReflectionFastRead.FastReadPlan>();
+            plan.RequiresDeferredMaterialization.ShouldBeFalse();
+            plan.CompiledReader.ShouldNotBeNull();
 
             byte[] groupedBytes = S.SerializeToUtf8Bytes(grouped, jitOpts);
             for (int i = 0; i < 4; i++)
-                Assert.True(ReflectionFastRead.TryDeserializeSpan(groupedBytes, typeof(FpCollectionDictRecord), jitOpts, null, out _));
+                ReflectionFastRead.TryDeserializeSpan(groupedBytes, typeof(FpCollectionDictRecord), jitOpts, null, out _).ShouldBeTrue();
             var groupedInfo = jitOpts.GetTypeInfo(typeof(FpCollectionDictRecord));
-            var groupedPlan = Assert.IsType<ReflectionFastRead.FastReadPlan>(Volatile.Read(ref groupedInfo.FastReadPlan));
-            Assert.False(groupedPlan.RequiresDeferredMaterialization);
-            Assert.NotNull(groupedPlan.CompiledReader);
+            var groupedPlan = Volatile.Read(ref groupedInfo.FastReadPlan).ShouldBeOfType<ReflectionFastRead.FastReadPlan>();
+            groupedPlan.RequiresDeferredMaterialization.ShouldBeFalse();
+            groupedPlan.CompiledReader.ShouldNotBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void Options_scoped_root_collections_and_dictionaries_reuse_single_plan_without_leaking_cache_entries()
     {
         // 1. PreserveInitOnlyPropertyDefaults = true on List<FpInitChild> and Dictionary<string, FpInitChild>
@@ -1226,31 +1220,31 @@ public sealed class FastPathNestedParameterizedCtorTests
         ReflectionFastRead.FastRootReadEntry? firstDictEntry = null;
         for (int i = 0; i < 20; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(listInitXml, typeof(List<FpInitChild>), preserveOpts, null, out object? listObj));
-            var list = Assert.IsType<List<FpInitChild>>(listObj);
-            Assert.Equal(2, list.Count);
-            Assert.Equal([new FpTag("seed")], list[0].SeededTags);
+            ReflectionFastRead.TryDeserializeSpan(listInitXml, typeof(List<FpInitChild>), preserveOpts, null, out object? listObj).ShouldBeTrue();
+            var list = listObj.ShouldBeOfType<List<FpInitChild>>();
+            list.Count.ShouldBe(2);
+            list[0].SeededTags.ShouldBe([new FpTag("seed")]);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(dictInitXml, typeof(Dictionary<string, FpInitChild>), preserveOpts, null, out object? dictObj));
-            var dict = Assert.IsType<Dictionary<string, FpInitChild>>(dictObj);
-            Assert.Equal(10, dict["a"].Id);
-            Assert.Equal([new FpTag("seed")], dict["a"].SeededTags);
+            ReflectionFastRead.TryDeserializeSpan(dictInitXml, typeof(Dictionary<string, FpInitChild>), preserveOpts, null, out object? dictObj).ShouldBeTrue();
+            var dict = dictObj.ShouldBeOfType<Dictionary<string, FpInitChild>>();
+            dict["a"].Id.ShouldBe(10);
+            dict["a"].SeededTags.ShouldBe([new FpTag("seed")]);
 
             var curListEntry = ReflectionFastRead.TryGetCachedOptionsScopedRootEntryForTest(preserveOpts, typeof(List<FpInitChild>));
             var curDictEntry = ReflectionFastRead.TryGetCachedOptionsScopedRootEntryForTest(preserveOpts, typeof(Dictionary<string, FpInitChild>));
-            Assert.NotNull(curListEntry);
-            Assert.NotNull(curDictEntry);
+            curListEntry.ShouldNotBeNull();
+            curDictEntry.ShouldNotBeNull();
             firstListEntry ??= curListEntry;
             firstDictEntry ??= curDictEntry;
-            Assert.Same(firstListEntry, curListEntry);
-            Assert.Same(firstDictEntry, curDictEntry);
-            Assert.Same(firstListEntry.Prop.ChildPlan, curListEntry.Prop.ChildPlan);
-            Assert.Same(firstDictEntry.Prop.ChildPlan, curDictEntry.Prop.ChildPlan);
+            curListEntry.ShouldBeSameAs(firstListEntry);
+            curDictEntry.ShouldBeSameAs(firstDictEntry);
+            curListEntry.Prop.ChildPlan.ShouldBeSameAs(firstListEntry.Prop.ChildPlan);
+            curDictEntry.Prop.ChildPlan.ShouldBeSameAs(firstDictEntry.Prop.ChildPlan);
         }
 
         // Zero ephemeral XmlTypeInfo entries leaked into s_optionsScopedReadPlans; root cache bounded to exactly 2 entries!
-        Assert.Equal(0, ReflectionFastRead.GetOptionsScopedPlanCacheCountForTest(preserveOpts));
-        Assert.Equal(2, ReflectionFastRead.GetOptionsScopedRootCacheCountForTest(preserveOpts));
+        ReflectionFastRead.GetOptionsScopedPlanCacheCountForTest(preserveOpts).ShouldBe(0);
+        ReflectionFastRead.GetOptionsScopedRootCacheCountForTest(preserveOpts).ShouldBe(2);
 
         // 2. UseCollectionPropertyNameAsItemName = true on compiled-eligible Dictionary<string, FpRecordItem> and List<FpRecordItem>
         var propItemOpts = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
@@ -1263,35 +1257,35 @@ public sealed class FastPathNestedParameterizedCtorTests
         ReflectionFastRead.CompiledObjectReader? firstCompiled = null;
         for (int i = 0; i < 20; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(dictRecXml, typeof(Dictionary<string, FpRecordItem>), propItemOpts, null, out object? dObj));
-            Assert.Equal(7, Assert.IsType<Dictionary<string, FpRecordItem>>(dObj)["k1"].Value);
+            ReflectionFastRead.TryDeserializeSpan(dictRecXml, typeof(Dictionary<string, FpRecordItem>), propItemOpts, null, out object? dObj).ShouldBeTrue();
+            dObj.ShouldBeOfType<Dictionary<string, FpRecordItem>>()["k1"].Value.ShouldBe(7);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(listRecXml, typeof(List<FpRecordItem>), propItemOpts, null, out object? lObj));
-            Assert.Equal(8, Assert.IsType<List<FpRecordItem>>(lObj)[0].Value);
+            ReflectionFastRead.TryDeserializeSpan(listRecXml, typeof(List<FpRecordItem>), propItemOpts, null, out object? lObj).ShouldBeTrue();
+            lObj.ShouldBeOfType<List<FpRecordItem>>()[0].Value.ShouldBe(8);
 
             var curEntry = ReflectionFastRead.TryGetCachedOptionsScopedRootEntryForTest(propItemOpts, typeof(Dictionary<string, FpRecordItem>));
-            Assert.NotNull(curEntry);
+            curEntry.ShouldNotBeNull();
             firstRecDictEntry ??= curEntry;
-            Assert.Same(firstRecDictEntry, curEntry);
+            curEntry.ShouldBeSameAs(firstRecDictEntry);
             if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
             {
-                Assert.NotNull(curEntry.Prop.ChildPlan?.CompiledReader);
+                (curEntry.Prop.ChildPlan?.CompiledReader).ShouldNotBeNull();
                 firstCompiled ??= curEntry.Prop.ChildPlan!.CompiledReader;
-                Assert.Same(firstCompiled, curEntry.Prop.ChildPlan!.CompiledReader);
+                curEntry.Prop.ChildPlan!.CompiledReader.ShouldBeSameAs(firstCompiled);
             }
         }
 
-        Assert.Equal(0, ReflectionFastRead.GetOptionsScopedPlanCacheCountForTest(propItemOpts));
-        Assert.Equal(2, ReflectionFastRead.GetOptionsScopedRootCacheCountForTest(propItemOpts));
+        ReflectionFastRead.GetOptionsScopedPlanCacheCountForTest(propItemOpts).ShouldBe(0);
+        ReflectionFastRead.GetOptionsScopedRootCacheCountForTest(propItemOpts).ShouldBe(2);
 
         // 3. Even with a mutable (not ReadOnly) options instance called directly, s_optionsScopedReadPlans stays at 0!
         var mutableOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
         for (int i = 0; i < 5; i++)
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(listInitXml, typeof(List<FpInitChild>), mutableOpts, null, out _));
-        Assert.Equal(0, ReflectionFastRead.GetOptionsScopedPlanCacheCountForTest(mutableOpts));
+            ReflectionFastRead.TryDeserializeSpan(listInitXml, typeof(List<FpInitChild>), mutableOpts, null, out _).ShouldBeTrue();
+        ReflectionFastRead.GetOptionsScopedPlanCacheCountForTest(mutableOpts).ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Deferred_materialization_preserves_exact_XML_encounter_order_for_interleaved_unwrapped_nested_collections()
     {
         var conv = new FpOrderTraceConverter();
@@ -1321,41 +1315,38 @@ public sealed class FastPathNestedParameterizedCtorTests
         FpOrderTraceChild.Trace.Clear();
         var oracleParam = S.Deserialize<FpInterleavedParamHost>(paramXml, oracleOpts)!;
         string[] expectedParamTrace = [.. FpOrderTraceChild.Trace];
-        Assert.Equal(
-            ["ctor:i1", "ctor:m1", "ctor:i2", "conv:7", "ctor:o1", "ctor:i3", "host-ctor:items=3", "set-mid:m1", "set-tok:7", "set-nums:2", "set-others:1"],
-            expectedParamTrace,
-            StringComparer.Ordinal);
-        Assert.Equal(["i1", "i2", "i3"], oracleParam.Items.Select(static x => x.Name), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(expectedParamTrace, Is.EqualTo(["ctor:i1", "ctor:m1", "ctor:i2", "conv:7", "ctor:o1", "ctor:i3", "host-ctor:items=3", "set-mid:m1", "set-tok:7", "set-nums:2", "set-others:1"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(oracleParam.Items.Select(static x => x.Name), Is.EqualTo(["i1", "i2", "i3"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         FpOrderTraceChild.Trace.Clear();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(paramBytes, typeof(FpInterleavedParamHost), fastOpts, null, out object? fastParamObj));
-        var fastParam = Assert.IsType<FpInterleavedParamHost>(fastParamObj);
-        Assert.Equal(expectedParamTrace, FpOrderTraceChild.Trace, StringComparer.Ordinal);
-        Assert.Equal(["i1", "i2", "i3"], fastParam.Items.Select(static x => x.Name), StringComparer.Ordinal);
-        Assert.Equal([10, 20], fastParam.Nums);
-        Assert.Equal(["o1"], fastParam.Others!.Select(static x => x.Name), StringComparer.Ordinal);
+        ReflectionFastRead.TryDeserializeSpan(paramBytes, typeof(FpInterleavedParamHost), fastOpts, null, out object? fastParamObj).ShouldBeTrue();
+        var fastParam = fastParamObj.ShouldBeOfType<FpInterleavedParamHost>();
+        NUnit.Framework.Assert.That(FpOrderTraceChild.Trace, Is.EqualTo(expectedParamTrace).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(fastParam.Items.Select(static x => x.Name), Is.EqualTo(["i1", "i2", "i3"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        fastParam.Nums.ShouldBe([10, 20]);
+        NUnit.Framework.Assert.That(fastParam.Others!.Select(static x => x.Name), Is.EqualTo(["o1"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         FpOrderTraceChild.Trace.Clear();
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(paramBytes, typeof(FpInterleavedParamHost), fastOpts, null, out _));
-        Assert.Equal(expectedParamTrace, FpOrderTraceChild.Trace, StringComparer.Ordinal);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(paramBytes, typeof(FpInterleavedParamHost), fastOpts, null, out _).ShouldBeTrue();
+        NUnit.Framework.Assert.That(FpOrderTraceChild.Trace, Is.EqualTo(expectedParamTrace).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         // Malformed trailing XML: ZERO trace events on fast-path decline!
         byte[] badParamBytes = Encoding.UTF8.GetBytes(paramXml + "<Garbage/>");
         FpOrderTraceChild.Trace.Clear();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badParamBytes, typeof(FpInterleavedParamHost), fastOpts, null, out _));
-        Assert.Empty(FpOrderTraceChild.Trace);
+        ReflectionFastRead.TryDeserializeSpan(badParamBytes, typeof(FpInterleavedParamHost), fastOpts, null, out _).ShouldBeFalse();
+        FpOrderTraceChild.Trace.ShouldBeEmpty();
 
         // Exception-order parity: throw inside <Mid> after <Item>i1</Item> stops before <Item>i2</Item> and <Tok>7</Tok>!
         byte[] boomParamBytes =
             "<FpInterleavedParamHost><Item><Name>i1</Name></Item><Mid><Name>BOOM</Name></Mid><Item><Name>i2</Name></Item><Tok>7</Tok></FpInterleavedParamHost>"u8.ToArray();
         FpOrderTraceChild.Trace.Clear();
-        Assert.Throws<InvalidOperationException>(() => S.Deserialize<FpInterleavedParamHost>(boomParamBytes, oracleOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize<FpInterleavedParamHost>(boomParamBytes, oracleOpts));
         string[] expectedBoomTrace = [.. FpOrderTraceChild.Trace];
-        Assert.Equal(["ctor:i1", "ctor:BOOM"], expectedBoomTrace, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(expectedBoomTrace, Is.EqualTo(["ctor:i1", "ctor:BOOM"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         FpOrderTraceChild.Trace.Clear();
-        Assert.Throws<InvalidOperationException>(() => ReflectionFastRead.TryDeserializeSpan(boomParamBytes, typeof(FpInterleavedParamHost), fastOpts, null, out _));
-        Assert.Equal(expectedBoomTrace, FpOrderTraceChild.Trace, StringComparer.Ordinal);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionFastRead.TryDeserializeSpan(boomParamBytes, typeof(FpInterleavedParamHost), fastOpts, null, out _));
+        NUnit.Framework.Assert.That(FpOrderTraceChild.Trace, Is.EqualTo(expectedBoomTrace).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         // 2. Parameterless host via deferred AOT path: exact trace parity with XmlSerializer.Read.cs!
         const string plainXml =
@@ -1373,18 +1364,15 @@ public sealed class FastPathNestedParameterizedCtorTests
         FpOrderTraceChild.Trace.Clear();
         _ = S.Deserialize<FpInterleavedPlainHost>(plainXml, oracleOpts)!;
         string[] expectedPlainTrace = [.. FpOrderTraceChild.Trace];
-        Assert.Equal(
-            ["plain-ctor", "ctor:i1", "ctor:m1", "plain-set-mid:m1", "ctor:i2", "conv:7", "plain-set-tok:7", "ctor:o1", "ctor:i3", "plain-set-items:3", "plain-set-nums:1", "plain-set-others:1"],
-            expectedPlainTrace,
-            StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(expectedPlainTrace, Is.EqualTo(["plain-ctor", "ctor:i1", "ctor:m1", "plain-set-mid:m1", "ctor:i2", "conv:7", "plain-set-tok:7", "ctor:o1", "ctor:i3", "plain-set-items:3", "plain-set-nums:1", "plain-set-others:1"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         FpOrderTraceChild.Trace.Clear();
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(plainBytes, typeof(FpInterleavedPlainHost), fastOpts, null, out object? plainObj));
-        Assert.IsType<FpInterleavedPlainHost>(plainObj);
-        Assert.Equal(expectedPlainTrace, FpOrderTraceChild.Trace, StringComparer.Ordinal);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(plainBytes, typeof(FpInterleavedPlainHost), fastOpts, null, out object? plainObj).ShouldBeTrue();
+        plainObj.ShouldBeOfType<FpInterleavedPlainHost>();
+        NUnit.Framework.Assert.That(FpOrderTraceChild.Trace, Is.EqualTo(expectedPlainTrace).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
-    [Fact]
+    [Test]
     public void Parameterless_impure_setter_eligibility_is_independent_of_property_declaration_order()
     {
         var opts = new XmlSerializerOptions();
@@ -1395,16 +1383,16 @@ public sealed class FastPathNestedParameterizedCtorTests
 
         bool childFirstEligible = ReflectionFastRead.TryDeserializeSpan(childFirstXml, typeof(FpPlainImpureChildFirst), opts, null, out _);
         bool setterFirstEligible = ReflectionFastRead.TryDeserializeSpan(setterFirstXml, typeof(FpPlainImpureSetterFirst), opts, null, out _);
-        Assert.Equal(setterFirstEligible, childFirstEligible);
+        childFirstEligible.ShouldBe(setterFirstEligible);
         if (System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
-            Assert.False(childFirstEligible);
+            childFirstEligible.ShouldBeFalse();
 
         // Both still deserialize accurately via general engine.
         var a = S.Deserialize<FpPlainImpureChildFirst>(childFirstXml, opts)!;
         var b = S.Deserialize<FpPlainImpureSetterFirst>(setterFirstXml, opts)!;
-        Assert.Equal(10, a.Custom);
-        Assert.Equal("a", a.Child!.Name);
-        Assert.Equal(10, b.Custom);
-        Assert.Equal("a", b.Child!.Name);
+        a.Custom.ShouldBe(10);
+        a.Child!.Name.ShouldBe("a");
+        b.Custom.ShouldBe(10);
+        b.Child!.Name.ShouldBe("a");
     }
 }

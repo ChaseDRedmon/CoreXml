@@ -3,8 +3,10 @@ using System.Reflection;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,15 +15,14 @@ public sealed class TrimWarningTests
     private const string Ruc = "Nested XML contracts may reflect over members removed by trimming.";
     private const string Rdc = "XML collection construction and nested contracts may require runtime code generation.";
 
-    [Fact]
+    [Test]
     public void All_serializer_boundaries_keep_the_existing_warning_pair_and_family_surface()
     {
         var methods = typeof(Serializer).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        Assert.Equal(142, methods.Length);
+        methods.Length.ShouldBe(142);
         var asyncMethods = methods.Where(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)).ToArray();
-        Assert.Equal(40, asyncMethods.Length);
-        Assert.Equal(
-            new[]
+        asyncMethods.Length.ShouldBe(40);
+        NUnit.Framework.Assert.That(asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), Is.EqualTo(new[]
             {
                 "DeserializeAsync", "DeserializeAsync", "DeserializeAsync", "DeserializeAsync",
                 "DeserializeAsync", "DeserializeAsync", "DeserializeAsync", "DeserializeAsync",
@@ -34,20 +35,19 @@ public sealed class TrimWarningTests
                 "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
                 "SerializeAsyncEnumerable", "SerializeAsyncEnumerable", "SerializeAsyncEnumerable",
                 "SerializeAsyncEnumerable", "SerializeAsyncEnumerable", "SerializeAsyncEnumerable"
-            },
-            asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
+            }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var synchronous = methods.Except(asyncMethods).ToArray();
-        Assert.Equal(102, synchronous.Length);
-        Assert.Equal(41, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)));
-        Assert.Equal(41, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)));
-        Assert.Equal(20, synchronous.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)));
-        Assert.All(methods, m =>
+        synchronous.Length.ShouldBe(102);
+        synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)).ShouldBe(41);
+        synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerContext)).ShouldBe(41);
+        synchronous.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)).ShouldBe(20);
+        methods.ShouldAllMatch(m =>
         {
             bool isContextRoute = m.GetParameters().Any(p => p.ParameterType == typeof(XmlSerializerContext));
             if (isContextRoute)
             {
-                Assert.Empty(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>());
-                Assert.Empty(m.GetCustomAttributes<RequiresDynamicCodeAttribute>());
+                m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>().ShouldBeEmpty();
+                m.GetCustomAttributes<RequiresDynamicCodeAttribute>().ShouldBeEmpty();
             }
             else if (m.Name is nameof(Serializer.CanSerialize) or nameof(Serializer.CanDeserialize) or nameof(Serializer.CanDeserializeAsync))
             {
@@ -57,37 +57,35 @@ public sealed class TrimWarningTests
                 string expectedRdc = string.Equals(m.Name, nameof(Serializer.CanDeserializeAsync), StringComparison.Ordinal)
                     ? "Asynchronous XML contract discovery may require runtime code generation."
                     : "XML contract discovery may require runtime code generation.";
-                Assert.Equal(expectedRuc, Assert.Single(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
-                Assert.Equal(expectedRdc, Assert.Single(m.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
+                m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(expectedRuc);
+                m.GetCustomAttributes<RequiresDynamicCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(expectedRdc);
             }
             else
             {
-                Assert.Equal(Ruc, Assert.Single(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
-                Assert.Equal(Rdc, Assert.Single(m.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
+                m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(Ruc);
+                m.GetCustomAttributes<RequiresDynamicCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(Rdc);
             }
         });
     }
 
-    [Fact]
+    [Test]
     public void Manual_property_metadata_preserves_declared_collection_parameterless_constructors()
     {
         const DynamicallyAccessedMemberTypes expected = DynamicallyAccessedMemberTypes.PublicParameterlessConstructor;
         var constructors = typeof(XmlPropertyInfo).GetConstructors();
-        Assert.Equal(6, constructors.Length);
-        Assert.All(constructors, constructor =>
+        constructors.Length.ShouldBe(6);
+        constructors.ShouldAllMatch(constructor =>
         {
-            var parameter = Assert.Single(constructor.GetParameters(), p => string.Equals(p.Name, "propertyType", StringComparison.Ordinal));
-            Assert.Equal(expected, parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes);
+            var parameter = constructor.GetParameters().Where(p => string.Equals(p.Name, "propertyType", StringComparison.Ordinal)).ShouldHaveSingleItem();
+            (parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes).ShouldBe(expected);
         });
         var property = typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.PropertyType))!;
-        Assert.Equal(expected, property.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes);
+        (property.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes).ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData(0)] // Default reflection
-    [InlineData(1)] // Generated context
-    [InlineData(2)] // Explicit root metadata, generated nested contract
-    [InlineData(3)] // Generated context and converter
+    [TestCase(0)] // Default reflection
+    [TestCase(1)] // Generated context
+    [TestCase(2)] // Explicit root metadata, generated nested contract
+    [TestCase(3)] // Generated context and converter
     public void Public_serializer_routes_roundtrip_nested_contracts(int mode)
     {
         var value = new TrimWarningEnvelope
@@ -110,55 +108,55 @@ public sealed class TrimWarningTests
             _ => Serializer.Serialize(model, options)
         };
         var wire = Write(value);
-        Assert.StartsWith(mode == 2 ? "<manual>" : "<wire>", wire);
-        if (mode == 3) Assert.Contains("<Value>111</Value>", wire);
+        wire.ShouldStartWith(mode == 2 ? "<manual>" : "<wire>",Shouldly.Case.Sensitive);
+        if (mode == 3) wire.ShouldContain("<Value>111</Value>",Shouldly.Case.Sensitive);
         var copy = mode switch
         {
             1 => Serializer.Deserialize<TrimWarningEnvelope>(wire, context)!,
             2 => (TrimWarningEnvelope)Serializer.Deserialize(wire, options, Envelope)!,
             _ => Serializer.Deserialize<TrimWarningEnvelope>(wire, options)!
         };
-        Assert.Equal(new[] { 11, 12 }, copy.Items.Select(item => item.Value));
-        Assert.Equal(13, copy.Map["key"].Value);
-        Assert.Equal(14, Assert.Single(copy.Array).Value);
-        Assert.Equal(wire, Write(copy));
+        copy.Items.Select(item => item.Value).ShouldBe(new[] { 11, 12 });
+        copy.Map["key"].Value.ShouldBe(13);
+        copy.Array.ShouldHaveSingleItem().Value.ShouldBe(14);
+        Write(copy).ShouldBe(wire);
     }
 
-    [Fact]
+    [Test]
     public void Reflection_resolver_keeps_public_abi_and_warning_boundaries()
     {
         var type = typeof(ReflectionXmlTypeInfoResolver);
-        var ctor = Assert.Single(type.GetConstructors(BindingFlags.Public | BindingFlags.Instance));
-        Assert.Empty(ctor.GetParameters());
+        var ctor = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance).ShouldHaveSingleItem();
+        ctor.GetParameters().ShouldBeEmpty();
         const string reflectionRuc = "Reflection-based XML contracts may reference members removed by trimming.";
         const string reflectionRdc = "Reflection-based XML contracts may require runtime code generation.";
-        Assert.Equal(reflectionRuc, Assert.Single(ctor.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
-        Assert.Equal(reflectionRdc, Assert.Single(ctor.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
-        Assert.True(type.Attributes.HasFlag(TypeAttributes.BeforeFieldInit));
+        ctor.GetCustomAttributes<RequiresUnreferencedCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(reflectionRuc);
+        ctor.GetCustomAttributes<RequiresDynamicCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(reflectionRdc);
+        type.Attributes.HasFlag(TypeAttributes.BeforeFieldInit).ShouldBeTrue();
 
-        var property = Assert.Single(type.GetProperties(BindingFlags.Public | BindingFlags.Static));
-        Assert.Equal(nameof(ReflectionXmlTypeInfoResolver.Instance), property.Name);
-        Assert.False(property.CanWrite);
-        Assert.Equal(reflectionRuc, Assert.Single(property.GetMethod!.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
-        Assert.Equal(reflectionRdc, Assert.Single(property.GetMethod!.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
-        Assert.Same(ReflectionXmlTypeInfoResolver.Instance, ReflectionXmlTypeInfoResolver.Instance);
-        Assert.NotSame(new ReflectionXmlTypeInfoResolver(), ReflectionXmlTypeInfoResolver.Instance);
-        var nullError = Assert.Throws<ArgumentNullException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(null!));
-        Assert.Equal("type", nullError.ParamName);
+        var property = type.GetProperties(BindingFlags.Public | BindingFlags.Static).ShouldHaveSingleItem();
+        property.Name.ShouldBe(nameof(ReflectionXmlTypeInfoResolver.Instance));
+        property.CanWrite.ShouldBeFalse();
+        property.GetMethod!.GetCustomAttributes<RequiresUnreferencedCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(reflectionRuc);
+        property.GetMethod!.GetCustomAttributes<RequiresDynamicCodeAttribute>().ShouldHaveSingleItem().Message.ShouldBe(reflectionRdc);
+        ReflectionXmlTypeInfoResolver.Instance.ShouldBeSameAs(ReflectionXmlTypeInfoResolver.Instance);
+        ReflectionXmlTypeInfoResolver.Instance.ShouldNotBeSameAs(new ReflectionXmlTypeInfoResolver());
+        var nullError = ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(null!));
+        nullError.ParamName.ShouldBe("type");
 
-        var method = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => string.Equals(m.Name, nameof(IXmlTypeInfoResolver.GetTypeInfo), StringComparison.Ordinal));
-        Assert.Null(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-        Assert.Null(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+        var method = type.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => string.Equals(m.Name, nameof(IXmlTypeInfoResolver.GetTypeInfo), StringComparison.Ordinal)).ShouldHaveSingleItem();
+        method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>().ShouldBeNull();
+        method.GetCustomAttribute<RequiresDynamicCodeAttribute>().ShouldBeNull();
         foreach (var dispatch in new[] { typeof(IXmlTypeInfoResolver), typeof(XmlSerializerContext), typeof(TrimWarningContext) })
         {
             var query = dispatch.GetMethod(nameof(IXmlTypeInfoResolver.GetTypeInfo))!;
-            Assert.Null(query.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-            Assert.Null(query.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+            query.GetCustomAttribute<RequiresUnreferencedCodeAttribute>().ShouldBeNull();
+            query.GetCustomAttribute<RequiresDynamicCodeAttribute>().ShouldBeNull();
         }
-        Assert.All(typeof(XmlTypeInfoResolver).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly), m =>
+        typeof(XmlTypeInfoResolver).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly).ShouldAllMatch(m =>
         {
-            Assert.Null(m.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-            Assert.Null(m.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+            m.GetCustomAttribute<RequiresUnreferencedCodeAttribute>().ShouldBeNull();
+            m.GetCustomAttribute<RequiresDynamicCodeAttribute>().ShouldBeNull();
         });
     }
 

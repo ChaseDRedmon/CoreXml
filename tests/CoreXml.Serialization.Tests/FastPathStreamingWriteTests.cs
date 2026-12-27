@@ -2,8 +2,10 @@ using System.Buffers;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -33,7 +35,7 @@ public class StreamingChild
 [XmlSerializable(typeof(StreamingChild))]
 public partial class StreamingModelContext : XmlSerializerContext;
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class FastPathStreamingWriteTests
 {
     private static StreamingModel MakeModel(int childCount)
@@ -50,14 +52,12 @@ public sealed class FastPathStreamingWriteTests
             model.Children.Add(new StreamingChild { Sku = i, Price = i + 0.5, Code = $"item-{i:D4}&Ω" });
         return model;
     }
-
-    [Theory]
-    [InlineData(0, false, XmlIgnoreCondition.Never)]
-    [InlineData(2, false, XmlIgnoreCondition.Never)]
-    [InlineData(40, false, XmlIgnoreCondition.Never)] // > 512 bytes (forces FastUtf8Buffer.Grow + ArrayPool)
-    [InlineData(40, true, XmlIgnoreCondition.Never)]
-    [InlineData(2, false, XmlIgnoreCondition.WhenWritingNull)]
-    [InlineData(2, true, XmlIgnoreCondition.WhenWritingDefault)]
+    [TestCase(0,false,XmlIgnoreCondition.Never)]
+    [TestCase(2,false,XmlIgnoreCondition.Never)]
+    [TestCase(40,false,XmlIgnoreCondition.Never)] // > 512 bytes (forces FastUtf8Buffer.Grow + ArrayPool)
+    [TestCase(40,true,XmlIgnoreCondition.Never)]
+    [TestCase(2,false,XmlIgnoreCondition.WhenWritingNull)]
+    [TestCase(2,true,XmlIgnoreCondition.WhenWritingDefault)]
     public void BufferWriter_Stream_and_String_overloads_match_byte_and_reflection_oracles(
         int childCount, bool indented, XmlIgnoreCondition ignoreCondition)
     {
@@ -76,45 +76,45 @@ public sealed class FastPathStreamingWriteTests
 
         // 1. IBufferWriter<byte> (standard ArrayBufferWriter)
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(ctx.TrySerialize(typeof(StreamingModel), model, abw));
-        Assert.Equal(expectedBytes, abw.WrittenSpan.ToArray());
+        ctx.TrySerialize(typeof(StreamingModel), model, abw).ShouldBeTrue();
+        abw.WrittenSpan.ToArray().ShouldBe(expectedBytes);
 
         // 2. IBufferWriter<byte> (tiny 7-byte chunks to verify multi-chunk CopyTo loop)
         var chunked = new ChunkedBufferWriter(maxChunk: 7);
-        Assert.True(ctx.TrySerialize(typeof(StreamingModel), model, chunked));
-        Assert.Equal(expectedBytes, chunked.ToArray());
-        Assert.True(chunked.GetSpanCalls > 1);
+        ctx.TrySerialize(typeof(StreamingModel), model, chunked).ShouldBeTrue();
+        chunked.ToArray().ShouldBe(expectedBytes);
+        (chunked.GetSpanCalls > 1).ShouldBeTrue();
 
         // 3. Stream (direct TrySerialize)
         using var directStream = new TrackingStream();
-        Assert.True(ctx.TrySerialize(typeof(StreamingModel), model, directStream));
-        Assert.Equal(expectedBytes, directStream.ToArray());
-        Assert.Equal(1, directStream.Writes);
-        Assert.False(directStream.Closed);
+        ctx.TrySerialize(typeof(StreamingModel), model, directStream).ShouldBeTrue();
+        directStream.ToArray().ShouldBe(expectedBytes);
+        directStream.Writes.ShouldBe(1);
+        directStream.Closed.ShouldBeFalse();
 
         // 4. XmlSerializer.Serialize(Stream, ...) generic and runtime-type overloads (must flush and leave open)
         using var genericStream = new TrackingStream();
         S.Serialize(genericStream, model, ctx);
-        Assert.Equal(expectedBytes, genericStream.ToArray());
-        Assert.Equal(1, genericStream.Writes);
-        Assert.Equal(1, genericStream.Flushes);
-        Assert.False(genericStream.Closed);
+        genericStream.ToArray().ShouldBe(expectedBytes);
+        genericStream.Writes.ShouldBe(1);
+        genericStream.Flushes.ShouldBe(1);
+        genericStream.Closed.ShouldBeFalse();
 
         using var runtimeStream = new TrackingStream();
         S.Serialize(runtimeStream, (object?)model, typeof(StreamingModel), ctx);
-        Assert.Equal(expectedBytes, runtimeStream.ToArray());
-        Assert.Equal(1, runtimeStream.Writes);
-        Assert.Equal(1, runtimeStream.Flushes);
-        Assert.False(runtimeStream.Closed);
+        runtimeStream.ToArray().ShouldBe(expectedBytes);
+        runtimeStream.Writes.ShouldBe(1);
+        runtimeStream.Flushes.ShouldBe(1);
+        runtimeStream.Closed.ShouldBeFalse();
 
         // 5. TrySerializeToString + XmlSerializer.Serialize(..., context)
-        Assert.True(ctx.TrySerializeToString(typeof(StreamingModel), model, out string? directXml));
-        Assert.Equal(expectedString, directXml);
-        Assert.Equal(expectedString, S.Serialize(model, ctx));
-        Assert.Equal(expectedString, S.Serialize((object?)model, typeof(StreamingModel), ctx));
+        ctx.TrySerializeToString(typeof(StreamingModel), model, out string? directXml).ShouldBeTrue();
+        directXml.ShouldBe(expectedString);
+        S.Serialize(model, ctx).ShouldBe(expectedString);
+        S.Serialize((object?)model, typeof(StreamingModel), ctx).ShouldBe(expectedString);
     }
 
-    [Fact]
+    [Test]
     public void Streaming_overloads_allocate_zero_managed_bytes_for_small_and_pooled_large_payloads()
     {
         var ctx = StreamingModelContext.Default;
@@ -131,9 +131,9 @@ public sealed class FastPathStreamingWriteTests
             stream.Position = 0; stream.SetLength(0);
             S.Serialize(stream, large, ctx);
             writer.ResetWrittenCount();
-            Assert.True(ctx.TrySerialize(typeof(StreamingModel), small, writer));
+            (ctx.TrySerialize(typeof(StreamingModel), small, writer)).ShouldBeTrue();
             writer.ResetWrittenCount();
-            Assert.True(ctx.TrySerialize(typeof(StreamingModel), large, writer));
+            (ctx.TrySerialize(typeof(StreamingModel), large, writer)).ShouldBeTrue();
         }
 
         static long MeasureMin<TState>(TState state, Action<TState> action)
@@ -150,50 +150,50 @@ public sealed class FastPathStreamingWriteTests
             return min;
         }
 
-        Assert.Equal(0, MeasureMin((stream, small, ctx), static s => { s.stream.Position = 0; s.stream.SetLength(0); S.Serialize(s.stream, s.small, s.ctx); }));
-        Assert.Equal(0, MeasureMin((stream, large, ctx), static s => { s.stream.Position = 0; s.stream.SetLength(0); S.Serialize(s.stream, s.large, s.ctx); }));
-        Assert.Equal(0, MeasureMin((writer, large, ctx), static s => { s.writer.ResetWrittenCount(); Assert.True(s.ctx.TrySerialize(typeof(StreamingModel), s.large, s.writer)); }));
+        MeasureMin((stream, small, ctx), static s => { s.stream.Position = 0; s.stream.SetLength(0); S.Serialize(s.stream, s.small, s.ctx); }).ShouldBe(0);
+        MeasureMin((stream, large, ctx), static s => { s.stream.Position = 0; s.stream.SetLength(0); S.Serialize(s.stream, s.large, s.ctx); }).ShouldBe(0);
+        MeasureMin((writer, large, ctx), static s => { s.writer.ResetWrittenCount(); (s.ctx.TrySerialize(typeof(StreamingModel), s.large, s.writer)).ShouldBeTrue(); }).ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Null_and_empty_span_guards_and_declines_leave_destinations_untouched()
     {
         var ctx = StreamingModelContext.Default;
         var model = MakeModel(1);
 
-        Assert.Equal("destination", Assert.Throws<ArgumentNullException>(() => ctx.TrySerialize(typeof(StreamingModel), model, (IBufferWriter<byte>)null!)).ParamName);
-        Assert.Equal("destination", Assert.Throws<ArgumentNullException>(() => ctx.TrySerialize(typeof(StreamingModel), model, (Stream)null!)).ParamName);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ctx.TrySerialize(typeof(StreamingModel), model, (IBufferWriter<byte>)null!)).ParamName.ShouldBe("destination");
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ctx.TrySerialize(typeof(StreamingModel), model, (Stream)null!)).ParamName.ShouldBe("destination");
 
-        Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(StreamingModel), model, new EmptySpanBufferWriter()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(StreamingModel), model, new EmptySpanBufferWriter()));
 
         // Declined cases: null value, derived type, unregistered type, custom MaxDepth
         var bw = new ArrayBufferWriter<byte>();
         using var stream = new TrackingStream();
-        Assert.False(ctx.TrySerialize(typeof(StreamingModel), null, bw));
-        Assert.False(ctx.TrySerialize(typeof(StreamingModel), new StreamingDerivedModel(), bw));
-        Assert.False(ctx.TrySerialize(typeof(string), "x", bw));
-        Assert.False(ctx.TrySerialize(typeof(StreamingModel), null, stream));
-        Assert.False(ctx.TrySerialize(typeof(StreamingModel), new StreamingDerivedModel(), stream));
-        Assert.False(ctx.TrySerialize(typeof(string), "x", stream));
-        Assert.False(ctx.TrySerializeToString(typeof(StreamingModel), null, out var xmlNull));
-        Assert.Null(xmlNull);
-        Assert.False(ctx.TrySerializeToString(typeof(StreamingModel), new StreamingDerivedModel(), out var xmlDerived));
-        Assert.Null(xmlDerived);
-        Assert.Equal(0, bw.WrittenCount);
-        Assert.Equal(0, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
+        (ctx.TrySerialize(typeof(StreamingModel), null, bw)).ShouldBeFalse();
+        (ctx.TrySerialize(typeof(StreamingModel), new StreamingDerivedModel(), bw)).ShouldBeFalse();
+        (ctx.TrySerialize(typeof(string), "x", bw)).ShouldBeFalse();
+        (ctx.TrySerialize(typeof(StreamingModel), null, stream)).ShouldBeFalse();
+        (ctx.TrySerialize(typeof(StreamingModel), new StreamingDerivedModel(), stream)).ShouldBeFalse();
+        (ctx.TrySerialize(typeof(string), "x", stream)).ShouldBeFalse();
+        (ctx.TrySerializeToString(typeof(StreamingModel), null, out var xmlNull)).ShouldBeFalse();
+        xmlNull.ShouldBeNull();
+        (ctx.TrySerializeToString(typeof(StreamingModel), new StreamingDerivedModel(), out var xmlDerived)).ShouldBeFalse();
+        xmlDerived.ShouldBeNull();
+        bw.WrittenCount.ShouldBe(0);
+        stream.Writes.ShouldBe(0);
+        stream.Flushes.ShouldBe(0);
 
         // Declined options fall back transparently on public Serialize overloads
         var nonDefaultDepth = new StreamingModelContext(new XmlSerializerOptions { MaxDepth = 16 });
-        Assert.False(nonDefaultDepth.TrySerialize(typeof(StreamingModel), model, bw));
-        Assert.False(nonDefaultDepth.TrySerialize(typeof(StreamingModel), model, stream));
-        Assert.False(nonDefaultDepth.TrySerializeToString(typeof(StreamingModel), model, out _));
-        Assert.Equal(S.Serialize(model), S.Serialize(model, nonDefaultDepth));
+        nonDefaultDepth.TrySerialize(typeof(StreamingModel), model, bw).ShouldBeFalse();
+        nonDefaultDepth.TrySerialize(typeof(StreamingModel), model, stream).ShouldBeFalse();
+        nonDefaultDepth.TrySerializeToString(typeof(StreamingModel), model, out _).ShouldBeFalse();
+        S.Serialize(model, nonDefaultDepth).ShouldBe(S.Serialize(model));
         S.Serialize(stream, model, nonDefaultDepth);
-        Assert.Equal(S.SerializeToUtf8Bytes(model), stream.ToArray());
+        stream.ToArray().ShouldBe(S.SerializeToUtf8Bytes(model));
     }
 
-    [Fact]
+    [Test]
     public void Stream_failures_and_invalid_xml_chars_keep_stream_open()
     {
         var ctx = StreamingModelContext.Default;
@@ -201,32 +201,32 @@ public sealed class FastPathStreamingWriteTests
 
         using (var readOnly = new MemoryStream(new byte[1024], writable: false))
         {
-            Assert.Throws<NotSupportedException>(() => S.Serialize(readOnly, model, ctx));
-            Assert.True(readOnly.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(readOnly, model, ctx));
+            readOnly.CanRead.ShouldBeTrue();
         }
 
         using (var failWrite = new TrackingStream { FailWrite = true })
         {
-            Assert.Equal("write fault", Assert.Throws<IOException>(() => S.Serialize(failWrite, model, ctx)).Message);
-            Assert.Equal(1, failWrite.Writes);
-            Assert.Equal(0, failWrite.Flushes);
-            Assert.False(failWrite.Closed);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => S.Serialize(failWrite, model, ctx)).Message.ShouldBe("write fault");
+            failWrite.Writes.ShouldBe(1);
+            failWrite.Flushes.ShouldBe(0);
+            failWrite.Closed.ShouldBeFalse();
         }
 
         using (var failFlush = new TrackingStream { FailFlush = true })
         {
-            Assert.Equal("flush fault", Assert.Throws<IOException>(() => S.Serialize(failFlush, model, ctx)).Message);
-            Assert.Equal(1, failFlush.Writes);
-            Assert.Equal(1, failFlush.Flushes);
-            Assert.False(failFlush.Closed);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => S.Serialize(failFlush, model, ctx)).Message.ShouldBe("flush fault");
+            failFlush.Writes.ShouldBe(1);
+            failFlush.Flushes.ShouldBe(1);
+            failFlush.Closed.ShouldBeFalse();
         }
 
         using (var badCharStream = new TrackingStream())
         {
             var bad = new StreamingModel { Note = "\ud800" };
-            Assert.Throws<ArgumentException>(() => S.Serialize(badCharStream, bad, ctx));
-            Assert.Equal(0, badCharStream.Writes);
-            Assert.False(badCharStream.Closed);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(badCharStream, bad, ctx));
+            badCharStream.Writes.ShouldBe(0);
+            badCharStream.Closed.ShouldBeFalse();
         }
     }
 

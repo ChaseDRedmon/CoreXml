@@ -16,12 +16,12 @@ using CoreXml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
-public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
+public sealed class W3cCorpusReaderConformanceTests
 {
     private const string ManifestHash = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52";
     private const long MaxInputBytes = 16 * 1024 * 1024;
@@ -47,18 +47,18 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
         Divergence,
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Corpus_catalog_cases_walk_through_injected_readers()
     {
         string repository = CorpusRepository.Root;
         string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
-        Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
+        File.Exists(manifest).ShouldBeTrue($"Missing corpus manifest: {manifest}");
 
         byte[] manifestBytes;
         using (var input = File.OpenRead(manifest))
             manifestBytes = ReadBoundedSnapshot(input, MaxInputBytes) ?? throw new InvalidDataException("Oversized catalog manifest.");
-        Assert.Equal(ManifestHash, Convert.ToHexString(SHA256.HashData(manifestBytes)).ToLowerInvariant());
+        Convert.ToHexString(SHA256.HashData(manifestBytes)).ToLowerInvariant().ShouldBe(ManifestHash);
 
         var settings = new XmlReaderSettings
         {
@@ -110,8 +110,8 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException)
             {
                 divergences.Add($"{id} ({kind}): harness error reading case: {e.GetType().Name}: {e.Message}");
-                if (!AuditMode) throw new Xunit.Sdk.XunitException($"{id}: harness error: {e.Message}", e);
-                output.WriteLine("DIVERGENCE " + $"{id} ({kind}): harness error: {e.Message}");
+                if (!AuditMode) throw new ShouldAssertException($"{id}: harness error: {e.Message}", e);
+                global::NUnit.Framework.TestContext.Out.WriteLine("DIVERGENCE " + $"{id} ({kind}): harness error: {e.Message}");
                 continue;
             }
 
@@ -126,7 +126,7 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
                 };
                 IXmlReader.AdvanceToEnd(injected);
             }
-            catch (Exception e) when (e is not Xunit.Sdk.XunitException)
+            catch (Exception e) when (e is not ShouldAssertException)
             {
                 var (disposition, status) = EvaluateWalkFailure(e, kind, ReaderSelection);
                 switch (disposition)
@@ -140,8 +140,8 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
                             ? $"reader rejected a well-formed/validity-acceptable case ({status})"
                             : $"reader threw unexpected error ({status})";
                         divergences.Add($"{id} ({kind}): {reason}: {e.GetType().Name}: {FirstLine(e.Message)}");
-                        if (!AuditMode) throw new Xunit.Sdk.XunitException(divergences[^1], e);
-                        output.WriteLine("DIVERGENCE " + divergences[^1]);
+                        if (!AuditMode) throw new ShouldAssertException(divergences[^1], e);
+                        global::NUnit.Framework.TestContext.Out.WriteLine("DIVERGENCE " + divergences[^1]);
                         continue;
                 }
                 continue;
@@ -153,34 +153,33 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
                 if (knownGaps.TryGetValue(id, out string? gap))
                 {
                     exercisedGaps.Add(id);
-                    output.WriteLine($"PINNED GAP {id} ({gap}): reader accepted a malformed case; baseline recorded.");
+                    global::NUnit.Framework.TestContext.Out.WriteLine($"PINNED GAP {id} ({gap}): reader accepted a malformed case; baseline recorded.");
                     continue;
                 }
                 divergences.Add($"{id} ({kind}): reader accepted a malformed case");
-                if (!AuditMode) throw new Xunit.Sdk.XunitException(divergences[^1]);
-                output.WriteLine("DIVERGENCE " + divergences[^1]);
+                if (!AuditMode) throw new ShouldAssertException(divergences[^1]);
+                global::NUnit.Framework.TestContext.Out.WriteLine("DIVERGENCE " + divergences[^1]);
                 continue;
             }
             accepted++;
         }
 
         // No stale registry entries: every pinned gap must actually occur in the walk.
-        Assert.True(exercisedGaps.SetEquals(knownGaps.Keys),
-            $"Pinned-gap registry drift: exercised [{string.Join(", ", exercisedGaps)}] vs registry [{string.Join(", ", knownGaps.Keys)}]");
+        exercisedGaps.SetEquals(knownGaps.Keys).ShouldBeTrue(            $"Pinned-gap registry drift: exercised [{string.Join(", ", exercisedGaps)}] vs registry [{string.Join(", ", knownGaps.Keys)}]");
 
-        output.WriteLine($"CORPUS-WALK-RESULT Corpus conformance walk ({ReaderSelection}): {all.Count} catalog cases, {accepted} accepted, {rejected} rejected, {skippedProfile} profile-skipped, " +
+        global::NUnit.Framework.TestContext.Out.WriteLine($"CORPUS-WALK-RESULT Corpus conformance walk ({ReaderSelection}): {all.Count} catalog cases, {accepted} accepted, {rejected} rejected, {skippedProfile} profile-skipped, " +
             $"{policyQuota} policy/quota, {unsupported} unsupported, {unverified} unverified, divergences {divergences.Count}.");
 
         if (AuditMode)
         {
             // Audit mode never fails the suite; it prints the complete divergence list for triage.
-            output.WriteLine($"AUDIT COMPLETE: {divergences.Count} divergences.");
-            foreach (string d in divergences) output.WriteLine("AUDIT " + d);
+            global::NUnit.Framework.TestContext.Out.WriteLine($"AUDIT COMPLETE: {divergences.Count} divergences.");
+            foreach (string d in divergences) global::NUnit.Framework.TestContext.Out.WriteLine("AUDIT " + d);
             return;
         }
 
         // Gate mode: zero divergences outside the pinned registry and non-scoring classifications.
-        Assert.Empty(divergences);
+        divergences.ShouldBeEmpty();
     }
 
     private static CoreXmlReader CreateOptionsReader(byte[] bytes)

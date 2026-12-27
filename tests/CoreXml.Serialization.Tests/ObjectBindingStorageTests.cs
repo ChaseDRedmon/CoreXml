@@ -1,19 +1,20 @@
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class ObjectBindingStorageTests
 {
-    [Theory]
-    [InlineData(1)]
-    [InlineData(63)]
-    [InlineData(64)]
-    [InlineData(65)]
-    [InlineData(129)]
-    [InlineData(130)]
+    [TestCase(1)]
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(65)]
+    [TestCase(129)]
+    [TestCase(130)]
     public void Presence_is_independent_across_mask_boundaries(int count)
     {
         var members = Enumerable.Range(0, count).Select(i => new XmlPropertyInfo(
@@ -24,30 +25,28 @@ public sealed class ObjectBindingStorageTests
         string[] parts = Enumerable.Range(0, count).Select(i => $"<M{i}>{i + 1}</M{i}>").ToArray();
         var wire = "<R>" + string.Concat(parts.Reverse()) + "</R>";
         var item = XmlSerializer.Deserialize<Wide>(wire, options, info)!;
-        Assert.Equal(Enumerable.Range(1, count), item.Values.Take(count));
+        item.Values.Take(count).ShouldBe(Enumerable.Range(1, count));
         foreach (int i in new[] { 0, 63, 64, 127, 128, count - 1 }.Distinct().Where(i => i < count))
         {
             string missing = wire.Replace(parts[i], "", StringComparison.Ordinal);
             string duplicate = wire.Replace("</R>", parts[i] + "</R>", StringComparison.Ordinal);
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<Wide>(missing, options, info));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<Wide>(duplicate, options, info));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<Wide>(missing, options, info));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<Wide>(duplicate, options, info));
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Interleaved_unwrapped_members_finish_in_first_seen_order(bool generated)
     {
         const string wire = "<R><B>1</B><A>2</A><C>3</C><B>4</B><A>5</A><C>6</C><D>7</D></R>";
         var item = generated
             ? XmlSerializer.Deserialize<BindingOrderSample>(wire, BindingStorageContext.Default)!
             : XmlSerializer.Deserialize<BindingOrderSample>(wire)!;
-        Assert.Equal(new[] { 1, 4 }, item.B);
-        Assert.Equal(new[] { 2, 5 }, item.A);
-        Assert.Equal(new[] { 3, 6 }, item.C);
-        Assert.Equal(7, item.D);
-        Assert.Equal("DBAC", item.Assignments);
+        item.B.ShouldBe(new[] { 1, 4 });
+        item.A.ShouldBe(new[] { 2, 5 });
+        item.C.ShouldBe(new[] { 3, 6 });
+        item.D.ShouldBe(7);
+        item.Assignments.ShouldBe("DBAC");
     }
 
     private sealed class Wide

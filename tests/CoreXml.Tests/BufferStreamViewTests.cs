@@ -1,71 +1,73 @@
 using System.Buffers;
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class BufferStreamViewTests
 {
-    [Fact]
+    [Test]
     public async Task XmlPooledBufferWriter_AsWriteStream_AndAsReadStream_WorkAndEnforceMaxBytes()
     {
         using var writer = new XmlPooledBufferWriter(initialCapacity: 16, zeroBuffersOnDispose: true, maxBytes: 10);
         using (Stream ws = writer.AsWriteStream(leaveOpen: true))
         {
-            Assert.True(ws.CanWrite);
-            Assert.False(ws.CanRead);
-            Assert.False(ws.CanSeek);
+            ws.CanWrite.ShouldBeTrue();
+            ws.CanRead.ShouldBeFalse();
+            ws.CanSeek.ShouldBeFalse();
 
             ws.Write("hello"u8);
             ws.WriteByte((byte)' ');
             await ws.WriteAsync("ab"u8.ToArray().AsMemory());
-            Assert.Equal(8, ws.Length);
+            ws.Length.ShouldBe(8);
 
-            XmlProcessingException overflow = Assert.Throws<XmlProcessingException>(() => ws.Write("123"u8));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, overflow.FailureKind);
-            Assert.Equal(8, writer.WrittenCount);
+            XmlProcessingException overflow = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ws.Write("123"u8));
+            overflow.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+            writer.WrittenCount.ShouldBe(8);
 
             ws.Write("cd"u8);
-            Assert.Equal(10, ws.Length);
+            ws.Length.ShouldBe(10);
         }
 
         // leaveOpen: true kept owner alive.
-        Assert.Equal("hello abcd", Encoding.UTF8.GetString(writer.WrittenSpan));
+        Encoding.UTF8.GetString(writer.WrittenSpan).ShouldBe("hello abcd");
 
         using (Stream rs = writer.AsReadStream(leaveOpen: true))
         {
-            Assert.True(rs.CanRead);
-            Assert.True(rs.CanSeek);
-            Assert.False(rs.CanWrite);
-            Assert.Equal(10, rs.Length);
+            rs.CanRead.ShouldBeTrue();
+            rs.CanSeek.ShouldBeTrue();
+            rs.CanWrite.ShouldBeFalse();
+            rs.Length.ShouldBe(10);
 
             byte[] buf = new byte[5];
-            Assert.Equal(5, rs.Read(buf));
-            Assert.Equal("hello", Encoding.UTF8.GetString(buf));
+            rs.Read(buf).ShouldBe(5);
+            Encoding.UTF8.GetString(buf).ShouldBe("hello");
 
-            Assert.Equal(' ', rs.ReadByte());
+            rs.ReadByte().ShouldBe(' ');
             rs.Seek(-1, SeekOrigin.End);
-            Assert.Equal('d', rs.ReadByte());
-            Assert.Equal(-1, rs.ReadByte());
+            rs.ReadByte().ShouldBe('d');
+            rs.ReadByte().ShouldBe(-1);
 
-            Assert.Throws<IOException>(() => rs.Seek(-1, SeekOrigin.Begin));
-            Assert.Throws<IOException>(() => rs.Seek(11, SeekOrigin.Begin));
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => rs.Seek(-1, SeekOrigin.Begin));
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => rs.Seek(11, SeekOrigin.Begin));
 
             rs.Position = 0;
             using var copyDest = new MemoryStream();
             await rs.CopyToAsync(copyDest);
-            Assert.Equal("hello abcd", Encoding.UTF8.GetString(copyDest.ToArray()));
+            Encoding.UTF8.GetString(copyDest.ToArray()).ShouldBe("hello abcd");
         }
 
         // leaveOpen: false disposes owner cleanly.
         Stream owningRead = writer.AsReadStream(leaveOpen: false);
         owningRead.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => _ = writer.WrittenCount);
-        Assert.Throws<ObjectDisposedException>(() => owningRead.ReadByte());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = writer.WrittenCount);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => owningRead.ReadByte());
     }
 
-    [Fact]
+    [Test]
     public void XmlPooledBufferWriter_AsReadStream_FailsWithObjectDisposedWhenOwnerDisposed()
     {
         var writer = new XmlPooledBufferWriter(initialCapacity: 16, zeroBuffersOnDispose: true, maxBytes: 32);
@@ -73,13 +75,13 @@ public sealed class BufferStreamViewTests
         using Stream rs = writer.AsReadStream(leaveOpen: true);
 
         writer.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => rs.Read(new byte[4]));
-        Assert.Throws<ObjectDisposedException>(() => _ = rs.Length);
-        Assert.Throws<ObjectDisposedException>(() => writer.AsWriteStream());
-        Assert.Throws<ObjectDisposedException>(() => writer.AsReadStream());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = rs.Read(new byte[4]));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = rs.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.AsWriteStream());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.AsReadStream());
     }
 
-    [Fact]
+    [Test]
     public async Task XmlPooledBufferWriter_AsWriteStream_HonorsCancellationAndZeroing()
     {
         using var cts = new CancellationTokenSource();
@@ -87,70 +89,70 @@ public sealed class BufferStreamViewTests
 
         var trackingPoolWriter = new XmlPooledBufferWriter(initialCapacity: 16, zeroBuffersOnDispose: true, maxBytes: 32);
         using Stream ws = trackingPoolWriter.AsWriteStream(leaveOpen: false);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await ws.WriteAsync(new byte[4], cts.Token));
 #pragma warning disable CA1835 // Explicitly exercising byte[] overload cancellation behavior
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await ws.WriteAsync(new byte[4], 0, 4, cts.Token));
 #pragma warning restore CA1835
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await ws.FlushAsync(cts.Token));
 
         ws.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => _ = trackingPoolWriter.WrittenCount);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = trackingPoolWriter.WrittenCount);
     }
 
-    [Fact]
+    [Test]
     public async Task XmlStreamBufferWriter_EnforcesMaxBytesIncrementally_AndStreamsAsyncWithoutSyncIo()
     {
         using var backing = new AsyncOnlyWriteStream();
         await using (var writer = new XmlStreamBufferWriter(backing, bufferSize: 8, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: 12))
         {
-            Assert.Equal(12, writer.MaxBytes);
+            writer.MaxBytes.ShouldBe(12);
             using Stream ws = writer.AsWriteStream(leaveOpen: true);
 
             await ws.WriteAsync("123456"u8.ToArray().AsMemory());
             await ws.WriteAsync("7890"u8.ToArray().AsMemory()); // flushes 10 bytes >= bufferSize 8
-            Assert.Equal(10, writer.BytesWritten);
+            writer.BytesWritten.ShouldBe(10);
 
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() => ws.Write("xyz"u8));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
-            Assert.Equal(10, writer.BytesWritten);
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ws.Write("xyz"u8));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+            writer.BytesWritten.ShouldBe(10);
 
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await ws.WriteAsync("xyz"u8.ToArray().AsMemory()));
 
             await ws.WriteAsync("ab"u8.ToArray().AsMemory());
             await ws.FlushAsync();
-            Assert.Equal(12, writer.BytesWritten);
+            writer.BytesWritten.ShouldBe(12);
         }
 
-        Assert.Equal("1234567890ab", Encoding.UTF8.GetString(backing.ToArray()));
+        Encoding.UTF8.GetString(backing.ToArray()).ShouldBe("1234567890ab");
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlStreamBuffer_ReadOnlyMemory_SupportsReadsAdvanceSliceAndDispose()
     {
         byte[] payload = Encoding.UTF8.GetBytes("<root><a/>hello</root>");
         using var buf = new Utf8XmlStreamBuffer(payload);
 
-        Assert.True(buf.IsEndOfStream);
-        Assert.Equal(payload.Length, buf.BufferCapacity);
-        Assert.Equal(payload.Length, buf.BytesRead);
-        Assert.False(buf.TryFill());
-        Assert.False(buf.TryFill(16));
-        Assert.Equal(0, buf.BufferOffset);
+        buf.IsEndOfStream.ShouldBeTrue();
+        buf.BufferCapacity.ShouldBe(payload.Length);
+        buf.BytesRead.ShouldBe(payload.Length);
+        buf.TryFill().ShouldBeFalse();
+        buf.TryFill(16).ShouldBeFalse();
+        buf.BufferOffset.ShouldBe(0);
 
         buf.Advance(6);
-        Assert.Equal(6, buf.BufferOffset);
-        Assert.Equal("<root>", Encoding.UTF8.GetString(buf.GetRetainedSlice(0, 6)));
-        Assert.Equal("<a/>hello</root>", Encoding.UTF8.GetString(buf.Buffer));
+        buf.BufferOffset.ShouldBe(6);
+        Encoding.UTF8.GetString(buf.GetRetainedSlice(0, 6)).ShouldBe("<root>");
+        Encoding.UTF8.GetString(buf.Buffer).ShouldBe("<a/>hello</root>");
 
         buf.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => _ = buf.Buffer.Length);
-        Assert.Throws<ObjectDisposedException>(() => _ = buf.BufferOffset);
-        Assert.Throws<ObjectDisposedException>(() => _ = buf.BufferCapacity);
-        Assert.Throws<ObjectDisposedException>(() => buf.TryFill());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = buf.Buffer.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = buf.BufferOffset);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = buf.BufferCapacity);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => buf.TryFill());
     }
 
     private sealed class AsyncOnlyWriteStream : Stream

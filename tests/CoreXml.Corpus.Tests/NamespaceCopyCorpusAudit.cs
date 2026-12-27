@@ -1,12 +1,13 @@
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
-using Xunit;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using FrameworkReader = global::System.Xml.XmlReader;
 using FrameworkSettings = global::System.Xml.XmlReaderSettings;
 using NodeType = global::System.Xml.XmlNodeType;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -43,14 +44,14 @@ internal static class NamespaceCopyCorpusAudit
 
     internal static void Authenticate(string archive, Func<string, string> resolvePath)
     {
-        byte[] bytes = ReadBounded(archive, 1574648); Assert.Equal(1574648, bytes.Length); Assert.Equal(ArchiveHash, Hash(bytes));
+        byte[] bytes = ReadBounded(archive, 1574648); bytes.Length.ShouldBe(1574648); Hash(bytes).ShouldBe(ArchiveHash);
         using var zip = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
-        Assert.Equal(zip.Entries.Count, zip.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count());
+        zip.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count().ShouldBe(zip.Entries.Count);
         void Original(string file, int length, string sha)
         {
-            string relative = Relative + file; var entry = Assert.Single(zip.Entries, e => string.Equals(e.FullName, "xmlconf/" + relative, StringComparison.Ordinal));
-            Assert.Equal(length, entry.Length); using var stream = entry.Open(); var original = new byte[length]; stream.ReadExactly(original); Assert.Equal(-1, stream.ReadByte());
-            Assert.Equal(sha, Hash(original)); Assert.Equal(original, ReadBounded(resolvePath(relative), length));
+            string relative = Relative + file; var entry = zip.Entries.Where(e => string.Equals(e.FullName, "xmlconf/" + relative, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            entry.Length.ShouldBe(length); using var stream = entry.Open(); var original = new byte[length]; stream.ReadExactly(original); stream.ReadByte().ShouldBe(-1);
+            Hash(original).ShouldBe(sha); ReadBounded(resolvePath(relative), length).ShouldBe(original);
         }
         Original("rmt-ns10.xml", 7383, CatalogHash);
         foreach (var pin in Pins) Original(pin.Number + ".xml", pin.Length, pin.InputHash);
@@ -61,7 +62,7 @@ internal static class NamespaceCopyCorpusAudit
         string? generation = ReaderRoutingAudit.Marked(report, "ReaderBackend", live);
         if (generation is null)
         {
-            Assert.False(report.TryGetProperty("EngineIdentity", out _)); return null;
+            report.TryGetProperty("EngineIdentity", out _).ShouldBeFalse(); return null;
         }
         Expect(report, "ReaderBackend", publicReader ? "owned-core-reader" : "nonshipping-historical-native-reader");
         var identity = report.GetProperty("EngineIdentity");
@@ -79,16 +80,16 @@ internal static class NamespaceCopyCorpusAudit
     internal static void VerifyWithPins(JsonElement report, IReadOnlyList<Pin> pins, bool publicReader, bool streamOutput, bool syncTokenReread, bool live = false)
     {
         _ = CheckRouting(report, publicReader, live);
-        Assert.True(!syncTokenReread || streamOutput);
+        (!syncTokenReread || streamOutput).ShouldBeTrue();
         Expect(report, "Mode", "namespace-copy"); Expect(report, "Schema", publicReader ? "namespace-copy-public-v1" : "namespace-copy-v1"); Expect(report, "CatalogSha256", CatalogHash);
         if (publicReader) CheckPublicShape(report, streamOutput, syncTokenReread);
-        else Assert.False(report.TryGetProperty("Profile", out _));
-        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(pins.Select(p => p.Id), rows.Select(r => Get(r, "Id")), StringComparer.Ordinal);
+        else report.TryGetProperty("Profile", out _).ShouldBeFalse();
+        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); (rows.Select(r => Get(r, "Id"))).ToArray().ShouldBe((pins.Select(p => p.Id)).ToArray());
         for (int i = 0; i < pins.Count; i++)
         {
             var row = rows[i]; var pin = pins[i];
             Expect(row, "InputSha256", pin.InputHash);
-            var routes = row.GetProperty("Routes").EnumerateArray().ToArray(); Assert.Equal(Routes, routes.Select(r => Get(r, "Route")), StringComparer.Ordinal);
+            var routes = row.GetProperty("Routes").EnumerateArray().ToArray(); (routes.Select(r => Get(r, "Route"))).ToArray().ShouldBe((Routes).ToArray());
             foreach (var route in routes)
             {
                 VerifyEvents(route.GetProperty("SourceEvents"), pin);
@@ -96,15 +97,15 @@ internal static class NamespaceCopyCorpusAudit
                 Expect(route, "Matched", true);
                 var wire = DecodeWire(route.GetProperty("OutputBase64"));
                 VerifyEvents(ReadWire(wire), pin);
-                Assert.Equal(streamOutput, route.TryGetProperty("StreamOutput", out var stream));
+                route.TryGetProperty("StreamOutput", out var stream).ShouldBe(streamOutput);
                 if (!streamOutput) continue;
                 Expect(stream, "Matched", true); VerifyEvents(stream.GetProperty("OutputEvents"), pin);
                 byte[] streamed = DecodeWire(stream.GetProperty("OutputBase64"));
                 var events = ReadWire(streamed); VerifyEvents(events, pin);
-                Assert.InRange(streamed.Length, 0, 4096);
+                streamed.Length.ShouldBeInRange(0,4096);
                 foreach (string field in new[] { "BytesWritten", "CompletedWriteBytes", "DestinationLength" }) Expect(stream, field, streamed.Length);
                 VerifyTokens(stream.GetProperty("TokenReread"), events, streamed.Length, publicReader);
-                Assert.Equal(syncTokenReread, stream.TryGetProperty("SyncTokenReread", out var sync));
+                stream.TryGetProperty("SyncTokenReread", out var sync).ShouldBe(syncTokenReread);
                 if (syncTokenReread) VerifyTokens(sync, events, streamed.Length, publicReader);
             }
         }
@@ -136,8 +137,8 @@ internal static class NamespaceCopyCorpusAudit
 
     internal static byte[] DecodeWire(JsonElement encoded, Func<string, byte[]>? decode = null)
     {
-        Assert.Equal(JsonValueKind.String, encoded.ValueKind); string text = encoded.GetString()!; Assert.InRange(text.Length, 0, 1400000);
-        byte[] wire = (decode ?? Convert.FromBase64String)(text); Assert.Equal(text, Convert.ToBase64String(wire)); Assert.InRange(wire.Length, 0, WireLimit); return wire;
+        encoded.ValueKind.ShouldBe(JsonValueKind.String); string text = encoded.GetString()!; text.Length.ShouldBeInRange(0,1400000);
+        byte[] wire = (decode ?? Convert.FromBase64String)(text); Convert.ToBase64String(wire).ShouldBe(text); wire.Length.ShouldBeInRange(0,WireLimit); return wire;
     }
 
     private sealed record Event(string Kind, string Name, string LocalName, string Prefix, string Namespace, string Value,
@@ -145,10 +146,10 @@ internal static class NamespaceCopyCorpusAudit
 
     internal static JsonElement ReadWire(byte[] wire)
     {
-        Assert.InRange(wire.Length, 1, WireLimit);
+        wire.Length.ShouldBeInRange(1,WireLimit);
         string text = new UTF8Encoding(false, true).GetString(wire);
-        Assert.StartsWith("<", text, StringComparison.Ordinal); Assert.EndsWith(">", text, StringComparison.Ordinal);
-        Assert.False(text.StartsWith("<?", StringComparison.Ordinal) || text.StartsWith("<!", StringComparison.Ordinal));
+        text.ShouldStartWith("<",Shouldly.Case.Sensitive); text.ShouldEndWith(">",Shouldly.Case.Sensitive);
+        (text.StartsWith("<?", StringComparison.Ordinal) || text.StartsWith("<!", StringComparison.Ordinal)).ShouldBeFalse();
         using var input = new StringReader(text);
         using var reader = FrameworkReader.Create(input, new FrameworkSettings { DtdProcessing = global::System.Xml.DtdProcessing.Prohibit,
             XmlResolver = null, MaxCharactersInDocument = WireLimit, ConformanceLevel = global::System.Xml.ConformanceLevel.Document });
@@ -166,34 +167,34 @@ internal static class NamespaceCopyCorpusAudit
                     if (reader.MoveToFirstAttribute())
                     {
                         do { events.Add(Named("attribute", reader.Value, defaultBinding, a)); } while (reader.MoveToNextAttribute());
-                        Assert.True(reader.MoveToElement());
+                        reader.MoveToElement().ShouldBeTrue();
                     }
                     if (empty) events.Add(Named("end", "", defaultBinding, a));
                     break;
                 case NodeType.EndElement:
                     events.Add(Named("end", "", defaultBinding, a)); break;
                 case NodeType.Text or NodeType.CDATA or NodeType.Whitespace or NodeType.SignificantWhitespace:
-                    Assert.True(reader.Depth > 0, "Outside-root text/whitespace.");
+                    (reader.Depth > 0).ShouldBeTrue("Outside-root text/whitespace.");
                     if (events.Count != 0 && string.Equals(events[^1].Kind, "text", StringComparison.Ordinal)) events[^1] = events[^1] with { Value = events[^1].Value + reader.Value };
                     else events.Add(new("text", "", "", "", "", reader.Value, reader.Depth, defaultBinding, a, Xml, Xmlns));
                     break;
-                default: Assert.Fail($"Unexpected root-only output node: {reader.NodeType}."); break;
+                default: throw new ShouldAssertException($"Unexpected root-only output node: {reader.NodeType}.");
             }
         }
-        Assert.True(reader.EOF); Assert.Equal(1, roots);
+        reader.EOF.ShouldBeTrue(); roots.ShouldBe(1);
         return JsonSerializer.SerializeToElement(events);
     }
 
     internal static void VerifyEvents(JsonElement events, Pin pin)
     {
-        Assert.Equal(pin.Events, events.GetArrayLength()); Assert.Equal(pin.EventHash, CanonicalHash(events));
+        events.GetArrayLength().ShouldBe(pin.Events); CanonicalHash(events).ShouldBe(pin.EventHash);
     }
 
     internal static void VerifyTokens(JsonElement report, JsonElement expectedEvents, int length, bool publicReader)
     {
         if (publicReader) TokenShape(report);
         Expect(report, "Matched", true); Expect(report, "EOF", true); Expect(report, "HasUtf8Preamble", false);
-        Assert.InRange(length, 0, 4096);
+        length.ShouldBeInRange(0,4096);
         Expect(report, "BytesProcessed", length); Expect(report, "CompletedReadBytes", length);
         var tokens = expectedEvents.EnumerateArray().Select(e => new
         {

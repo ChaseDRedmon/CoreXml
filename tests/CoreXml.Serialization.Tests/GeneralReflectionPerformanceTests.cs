@@ -5,7 +5,9 @@ using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -126,7 +128,7 @@ public sealed class GeneralReflectionPerformanceTests
         public Dictionary<string, char> Codes { get; set; } = new(StringComparer.Ordinal);
     }
 
-    [Fact]
+    [Test]
     public void TypedScalarSlots_GeneralPath_AllExpandedScalarsAndFields_RoundTripAndRespectIgnoreRules()
     {
         var dto = new WildcardForcedGeneralScalarDto
@@ -163,30 +165,30 @@ public sealed class GeneralReflectionPerformanceTests
             byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(dto, options);
             var parsed = XmlSerializer.Deserialize<WildcardForcedGeneralScalarDto>(utf8, options);
 
-            Assert.NotNull(parsed);
-            Assert.Equal(dto.LabelAttr, parsed!.LabelAttr);
-            Assert.Equal(dto.TokenAttr, parsed.TokenAttr);
-            Assert.Equal(dto.CharAttr, parsed.CharAttr);
-            Assert.Equal(dto.ModeAttr, parsed.ModeAttr);
-            Assert.Equal(dto.FieldTitle, parsed.FieldTitle);
-            Assert.Equal(dto.FieldCount, parsed.FieldCount);
-            Assert.Equal(dto.FieldCorrelationId, parsed.FieldCorrelationId);
-            Assert.Equal(dto.Description, parsed.Description);
-            Assert.Equal(dto.Payload, parsed.Payload);
-            Assert.Equal(dto.Grade, parsed.Grade);
-            Assert.Equal(dto.OptionalGrade, parsed.OptionalGrade);
-            Assert.Equal(dto.Ratio, parsed.Ratio);
-            Assert.Equal(dto.BigSigned, parsed.BigSigned);
-            Assert.Equal(dto.BigUnsigned, parsed.BigUnsigned);
-            Assert.Equal(dto.EffectiveDate, parsed.EffectiveDate);
-            Assert.Equal(dto.EffectiveTime, parsed.EffectiveTime);
-            Assert.Equal(dto.Digest.Bytes.ToArray(), parsed.Digest.Bytes.ToArray());
-            Assert.Equal(dto.Mode, parsed.Mode);
-            Assert.Equal(dto.Permissions, parsed.Permissions);
+            parsed.ShouldNotBeNull();
+            parsed!.LabelAttr.ShouldBe(dto.LabelAttr);
+            parsed.TokenAttr.ShouldBe(dto.TokenAttr);
+            parsed.CharAttr.ShouldBe(dto.CharAttr);
+            parsed.ModeAttr.ShouldBe(dto.ModeAttr);
+            parsed.FieldTitle.ShouldBe(dto.FieldTitle);
+            parsed.FieldCount.ShouldBe(dto.FieldCount);
+            parsed.FieldCorrelationId.ShouldBe(dto.FieldCorrelationId);
+            parsed.Description.ShouldBe(dto.Description);
+            parsed.Payload.ShouldBe(dto.Payload);
+            parsed.Grade.ShouldBe(dto.Grade);
+            parsed.OptionalGrade.ShouldBe(dto.OptionalGrade);
+            parsed.Ratio.ShouldBe(dto.Ratio);
+            parsed.BigSigned.ShouldBe(dto.BigSigned);
+            parsed.BigUnsigned.ShouldBe(dto.BigUnsigned);
+            parsed.EffectiveDate.ShouldBe(dto.EffectiveDate);
+            parsed.EffectiveTime.ShouldBe(dto.EffectiveTime);
+            parsed.Digest.Bytes.ToArray().ShouldBe(dto.Digest.Bytes.ToArray());
+            parsed.Mode.ShouldBe(dto.Mode);
+            parsed.Permissions.ShouldBe(dto.Permissions);
         }
     }
 
-    [Fact]
+    [Test]
     public void TypedScalarSlots_CharRejectsLeadingPlus_MatchingUnsignedScalarContract()
     {
         var options = new XmlSerializerOptions
@@ -194,10 +196,10 @@ public sealed class GeneralReflectionPerformanceTests
             TypeInfoResolver = new ReflectionXmlTypeInfoResolver(),
         };
         byte[] invalidXml = "<WildcardForcedGeneralScalarDto><Grade>+65</Grade></WildcardForcedGeneralScalarDto>"u8.ToArray();
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<WildcardForcedGeneralScalarDto>(invalidXml, options));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<WildcardForcedGeneralScalarDto>(invalidXml, options));
     }
 
-    [Fact]
+    [Test]
     public void TypedScalarSlots_XmlEnumWithSpecialCharacters_EscapesExactlyOnceOnElementsAttributesAndDictionaries()
     {
         var dto = new WildcardForcedGeneralScalarDto
@@ -212,51 +214,47 @@ public sealed class GeneralReflectionPerformanceTests
         };
 
         string xml = XmlSerializer.Serialize(dto, options);
-        Assert.Contains("mode=\"a &amp; &quot;b&quot; &lt; c\"", xml, StringComparison.Ordinal);
-        Assert.Contains("<Mode>a &amp; \"b\" &lt; c</Mode>", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("&amp;amp;", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("&amp;quot;", xml, StringComparison.Ordinal);
+        xml.ShouldContain("mode=\"a &amp; &quot;b&quot; &lt; c\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Mode>a &amp; \"b\" &lt; c</Mode>",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("&amp;amp;",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("&amp;quot;",Shouldly.Case.Sensitive);
 
         var parsed = XmlSerializer.Deserialize<WildcardForcedGeneralScalarDto>(Encoding.UTF8.GetBytes(xml), options);
-        Assert.NotNull(parsed);
-        Assert.Equal(GeneralSlotMode.SpecialChars, parsed!.ModeAttr);
-        Assert.Equal(GeneralSlotMode.SpecialChars, parsed.Mode);
+        parsed.ShouldNotBeNull();
+        parsed!.ModeAttr.ShouldBe(GeneralSlotMode.SpecialChars);
+        parsed.Mode.ShouldBe(GeneralSlotMode.SpecialChars);
 
         var dictDto = new StringKeyedDictionariesDto
         {
             Modes = { ["sp"] = GeneralSlotMode.SpecialChars },
         };
         string dictXml = XmlSerializer.Serialize(dictDto);
-        Assert.Contains("<Entry key=\"sp\"><Value>a &amp; \"b\" &lt; c</Value></Entry>", dictXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("&amp;amp;", dictXml, StringComparison.Ordinal);
+        dictXml.ShouldContain("<Entry key=\"sp\"><Value>a &amp; \"b\" &lt; c</Value></Entry>",Shouldly.Case.Sensitive);
+        dictXml.ShouldNotContain("&amp;amp;",Shouldly.Case.Sensitive);
         var parsedDict = XmlSerializer.Deserialize<StringKeyedDictionariesDto>(Encoding.UTF8.GetBytes(dictXml));
-        Assert.Equal(GeneralSlotMode.SpecialChars, parsedDict!.Modes["sp"]);
+        parsedDict!.Modes["sp"].ShouldBe(GeneralSlotMode.SpecialChars);
     }
-
-    [Theory]
-    [InlineData("<WildcardForcedGeneralScalarDto><Description>foo]]>bar</Description></WildcardForcedGeneralScalarDto>")]
-    [InlineData("<WildcardForcedGeneralScalarDto><Description>foo]]>bar &amp; baz</Description></WildcardForcedGeneralScalarDto>")]
-    [InlineData("<WildcardForcedGeneralScalarDto><Description>foo]]>é</Description></WildcardForcedGeneralScalarDto>")]
+    [TestCase("<WildcardForcedGeneralScalarDto><Description>foo]]>bar</Description></WildcardForcedGeneralScalarDto>")]
+    [TestCase("<WildcardForcedGeneralScalarDto><Description>foo]]>bar &amp; baz</Description></WildcardForcedGeneralScalarDto>")]
+    [TestCase("<WildcardForcedGeneralScalarDto><Description>foo]]>é</Description></WildcardForcedGeneralScalarDto>")]
     public void TypedScalarSlots_StringSlotRejectsLiteralCdataCloseSequence(string invalidXml)
     {
         var options = new XmlSerializerOptions
         {
             TypeInfoResolver = new ReflectionXmlTypeInfoResolver(),
         };
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<WildcardForcedGeneralScalarDto>(Encoding.UTF8.GetBytes(invalidXml), options));
     }
-
-    [Theory]
-    [InlineData("<StringKeyedDictionariesDto><Labels><Entry key=\"k\"><Value>foo]]>bar</Value></Entry></Labels></StringKeyedDictionariesDto>")]
-    [InlineData("<StringKeyedDictionariesDto><Labels><Entry key=\"k\"><Value>foo]]>bar &amp; baz</Value></Entry></Labels></StringKeyedDictionariesDto>")]
+    [TestCase("<StringKeyedDictionariesDto><Labels><Entry key=\"k\"><Value>foo]]>bar</Value></Entry></Labels></StringKeyedDictionariesDto>")]
+    [TestCase("<StringKeyedDictionariesDto><Labels><Entry key=\"k\"><Value>foo]]>bar &amp; baz</Value></Entry></Labels></StringKeyedDictionariesDto>")]
     public void StringKeyedDictionaries_RejectLiteralCdataCloseSequenceInElementText(string invalidXml)
     {
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<StringKeyedDictionariesDto>(Encoding.UTF8.GetBytes(invalidXml)));
     }
 
-    [Fact]
+    [Test]
     public void TypedScalarSlots_DataContractGeneralPath_PreservesEnumMemberAndDateTimeOffsetAdapter()
     {
         // ExtensionDataObject forces general WriteObjectBody / ReadObject while DataContract options
@@ -271,18 +269,18 @@ public sealed class GeneralReflectionPerformanceTests
         };
 
         string xml = XmlSerializer.Serialize(dto, options);
-        Assert.Contains("dc-completed", xml, StringComparison.Ordinal);
-        Assert.Contains(">-300</OffsetMinutes>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("dc-completed",Shouldly.Case.Sensitive);
+        xml.ShouldContain(">-300</OffsetMinutes>",Shouldly.Case.Sensitive);
 
         var roundTrip = XmlSerializer.Deserialize<DcGeneralDtoWithOffsetAndEnum>(xml, options);
-        Assert.NotNull(roundTrip);
-        Assert.Equal(dto.Name, roundTrip!.Name);
-        Assert.Equal(GeneralDcStatus.Completed, roundTrip.Status);
-        Assert.Equal(dto.CreatedAt, roundTrip.CreatedAt);
-        Assert.Equal(dto.Quantity, roundTrip.Quantity);
+        roundTrip.ShouldNotBeNull();
+        roundTrip!.Name.ShouldBe(dto.Name);
+        roundTrip.Status.ShouldBe(GeneralDcStatus.Completed);
+        roundTrip.CreatedAt.ShouldBe(dto.CreatedAt);
+        roundTrip.Quantity.ShouldBe(dto.Quantity);
     }
 
-    [Fact]
+    [Test]
     public void TypedCollectionShapes_AllZeroBoxingBuilders_RoundTripExactOrderAndContents()
     {
         var dto = new GeneralCollectionsDto
@@ -308,22 +306,22 @@ public sealed class GeneralReflectionPerformanceTests
         byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(dto);
         var parsed = XmlSerializer.Deserialize<GeneralCollectionsDto>(utf8);
 
-        Assert.NotNull(parsed);
-        Assert.Equal(dto.IntArray, parsed!.IntArray);
-        Assert.Equal(dto.Tags.AsSpan().ToArray(), parsed.Tags.AsSpan().ToArray());
-        Assert.Equal(dto.LongCollection, parsed.LongCollection);
-        Assert.True(parsed.UniqueIds!.SetEquals(dto.UniqueIds));
-        Assert.True(parsed.InterfaceSet!.SetEquals(dto.InterfaceSet));
-        Assert.Equal([50, 70, 90], parsed.SortedScores!.ToArray());
-        Assert.Equal(["first", "second", "third"], parsed.WorkQueue!.ToArray());
-        Assert.Equal(dto.LifoStack.Reverse().ToArray(), parsed.LifoStack!.ToArray());
-        Assert.Equal(["n1", "n2", "n3"], parsed.Chain!.ToArray());
-        Assert.Equal([11, 22, 33], parsed.ConcurrentWork!.ToArray());
-        Assert.Equal(dto.ConcurrentLifo.Reverse().ToArray(), parsed.ConcurrentLifo!.ToArray());
-        Assert.Equal(dto.ExpandedKeyMap, parsed.ExpandedKeyMap);
+        parsed.ShouldNotBeNull();
+        parsed!.IntArray.ShouldBe(dto.IntArray);
+        parsed.Tags.AsSpan().ToArray().ShouldBe(dto.Tags.AsSpan().ToArray());
+        parsed.LongCollection.ShouldBe(dto.LongCollection);
+        parsed.UniqueIds!.SetEquals(dto.UniqueIds).ShouldBeTrue();
+        parsed.InterfaceSet!.SetEquals(dto.InterfaceSet).ShouldBeTrue();
+        parsed.SortedScores!.ToArray().ShouldBe([50, 70, 90]);
+        parsed.WorkQueue!.ToArray().ShouldBe(["first", "second", "third"]);
+        parsed.LifoStack!.ToArray().ShouldBe(dto.LifoStack.Reverse().ToArray());
+        parsed.Chain!.ToArray().ShouldBe(["n1", "n2", "n3"]);
+        parsed.ConcurrentWork!.ToArray().ShouldBe([11, 22, 33]);
+        parsed.ConcurrentLifo!.ToArray().ShouldBe(dto.ConcurrentLifo.Reverse().ToArray());
+        parsed.ExpandedKeyMap.ShouldBe(dto.ExpandedKeyMap);
     }
 
-    [Fact]
+    [Test]
     public void StringKeyedDictionaries_Large4096NilEmptyEscapedAndIndented_MatchGeneralOracleByteForByte()
     {
         var dto = new StringKeyedDictionariesDto();
@@ -355,7 +353,7 @@ public sealed class GeneralReflectionPerformanceTests
         var generalOracleOpts = new XmlSerializerOptions();
         generalOracleOpts.Converters.Add(new DummyUnmatchedConverter());
         byte[] generalOracleUtf8 = XmlSerializer.SerializeToUtf8Bytes(dto, generalOracleOpts);
-        Assert.Equal(Encoding.UTF8.GetString(generalOracleUtf8), Encoding.UTF8.GetString(fastUtf8));
+        Encoding.UTF8.GetString(fastUtf8).ShouldBe(Encoding.UTF8.GetString(generalOracleUtf8));
 
         var sb = new StringBuilder();
         var defaultOpts = XmlSerializer.PrepareOptions(null);
@@ -373,22 +371,22 @@ public sealed class GeneralReflectionPerformanceTests
 
         foreach (var parsed in new[] { fromFast, fromIndented, fromCharReader })
         {
-            Assert.NotNull(parsed);
-            Assert.Equal(dto.Counts, parsed!.Counts);
-            Assert.Equal(dto.NullableCounts, parsed.NullableCounts);
-            Assert.Equal(dto.Labels, parsed.Labels);
-            Assert.Equal(3, parsed.Blobs.Count);
-            Assert.Empty(parsed.Blobs["empty"]!);
-            Assert.Null(parsed.Blobs["nil"]);
-            Assert.Equal(dto.Blobs["data"], parsed.Blobs["data"]);
-            Assert.Equal(dto.Modes, parsed.Modes);
-            Assert.Empty(parsed.Hashes["hEmpty"].Bytes.ToArray());
-            Assert.Equal([0xCA, 0xFE], parsed.Hashes["hVal"].Bytes.ToArray());
-            Assert.Equal(dto.Codes, parsed.Codes);
+            parsed.ShouldNotBeNull();
+            parsed!.Counts.ShouldBe(dto.Counts);
+            parsed.NullableCounts.ShouldBe(dto.NullableCounts);
+            parsed.Labels.ShouldBe(dto.Labels);
+            parsed.Blobs.Count.ShouldBe(3);
+            (parsed.Blobs["empty"]!).ShouldBeEmpty();
+            parsed.Blobs["nil"].ShouldBeNull();
+            parsed.Blobs["data"].ShouldBe(dto.Blobs["data"]);
+            parsed.Modes.ShouldBe(dto.Modes);
+            parsed.Hashes["hEmpty"].Bytes.ToArray().ShouldBeEmpty();
+            parsed.Hashes["hVal"].Bytes.ToArray().ShouldBe([0xCA, 0xFE]);
+            parsed.Codes.ShouldBe(dto.Codes);
         }
     }
 
-    [Fact]
+    [Test]
     public void StringKeyedDictionaries_DuplicateKey_PreservesExactExceptionLineAndPosition()
     {
         const string duplicateXml =
@@ -399,21 +397,21 @@ public sealed class GeneralReflectionPerformanceTests
             "  </Counts>\n" +
             "</StringKeyedDictionariesDto>";
 
-        var utf8Ex = Assert.Throws<XmlProcessingException>(() =>
+        var utf8Ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<StringKeyedDictionariesDto>(Encoding.UTF8.GetBytes(duplicateXml)));
         var defaultOpts = XmlSerializer.PrepareOptions(null);
         using var sr = new StringReader(duplicateXml);
         using var charReader = defaultOpts.CreateReader(sr);
-        var charEx = Assert.Throws<XmlProcessingException>(() =>
+        var charEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<StringKeyedDictionariesDto>(charReader));
 
-        Assert.Contains("Duplicate dictionary key.", utf8Ex.Message, StringComparison.Ordinal);
-        Assert.Equal(charEx.LineNumber, utf8Ex.LineNumber);
-        Assert.Equal(charEx.LinePosition, utf8Ex.LinePosition);
-        Assert.Equal(4, utf8Ex.LineNumber);
+        utf8Ex.Message.ShouldContain("Duplicate dictionary key.",Shouldly.Case.Sensitive);
+        utf8Ex.LineNumber.ShouldBe(charEx.LineNumber);
+        utf8Ex.LinePosition.ShouldBe(charEx.LinePosition);
+        utf8Ex.LineNumber.ShouldBe(4);
     }
 
-    [Fact]
+    [Test]
     public void StringKeyedDictionaries_RespectMaxDepthAndDictionaryKeyPolicy()
     {
         var dto = new StringKeyedDictionariesDto
@@ -424,10 +422,10 @@ public sealed class GeneralReflectionPerformanceTests
         // StringKeyedDictionariesDto (depth 0) -> Counts (depth 1) -> Entry (depth 2) -> Value (depth 3).
         // MaxDepth = 3 must reject depth 3!
         var tightDepthOptions = new XmlSerializerOptions { MaxDepth = 3 };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.SerializeToUtf8Bytes(dto, tightDepthOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.SerializeToUtf8Bytes(dto, tightDepthOptions));
 
         byte[] validUtf8 = XmlSerializer.SerializeToUtf8Bytes(dto);
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<StringKeyedDictionariesDto>(validUtf8, tightDepthOptions));
 
         var camelPolicyOptions = new XmlSerializerOptions
@@ -435,13 +433,13 @@ public sealed class GeneralReflectionPerformanceTests
             DictionaryKeyPolicy = XmlNamingPolicy.CamelCase,
         };
         string camelXml = XmlSerializer.Serialize(dto, camelPolicyOptions);
-        Assert.Contains("<Entry key=\"firstName\"><Value>10</Value></Entry>", camelXml, StringComparison.Ordinal);
+        camelXml.ShouldContain("<Entry key=\"firstName\"><Value>10</Value></Entry>",Shouldly.Case.Sensitive);
 
         // Custom user dictionary implementations implementing non-generic IDictionary must fall back to the
         // non-generic IDictionary enumerator bridge rather than calling IEnumerable<KeyValuePair<string, int>>.
         IReadOnlyDictionary<string, int> bridgeDict = new CustomIDictionaryBridge();
         string bridgeXml = XmlSerializer.Serialize(bridgeDict);
-        Assert.Contains("<Entry key=\"bridged\"><Value>42</Value></Entry>", bridgeXml, StringComparison.Ordinal);
+        bridgeXml.ShouldContain("<Entry key=\"bridged\"><Value>42</Value></Entry>",Shouldly.Case.Sensitive);
     }
 
     private sealed class CustomIDictionaryBridge : IReadOnlyDictionary<string, int>, System.Collections.IDictionary

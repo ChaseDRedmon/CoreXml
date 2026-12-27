@@ -1,8 +1,9 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -151,28 +152,29 @@ public class OrderOuter
 [XmlSerializable(typeof(OrderOuter))]
 public partial class OrderContext : XmlSerializerContext;
 
+[NonParallelizable]
 public sealed class FastPathExactlyOnceTests
 {
     private static readonly XmlSerializerOptions Options = new();
     private static readonly ExactlyOnceContext Context = new();
 
-    [Fact]
+    [Test]
     public void Success_FastPath_ConstructorAndSettersExactlyOnce()
     {
         var model = new ExactlyOnceModel { Value = "v", Count = 7 };
         var xml = S.SerializeToUtf8Bytes(model, Options);
         // Dispatch: the fast path handles this model.
-        Assert.True(Context.TryDeserialize(typeof(ExactlyOnceModel), xml, out _));
+        Context.TryDeserialize(typeof(ExactlyOnceModel), xml, out _).ShouldBeTrue();
         ExactlyOnceTracker.Ctor = 0;
         ExactlyOnceTracker.Set = 0;
         var fast = S.Deserialize<ExactlyOnceModel>(xml, Context)!;
-        Assert.Equal(1, ExactlyOnceTracker.Ctor);
-        Assert.Equal(2, ExactlyOnceTracker.Set); // Value + Count, each once
-        Assert.Equal("v", fast.Value);
-        Assert.Equal(7, fast.Count);
+        ExactlyOnceTracker.Ctor.ShouldBe(1);
+        ExactlyOnceTracker.Set.ShouldBe(2); // Value + Count, each once
+        fast.Value.ShouldBe("v");
+        fast.Count.ShouldBe(7);
     }
 
-    [Fact]
+    [Test]
     public void Fallback_FastPath_DoesNotInvokeConstructorOrSetters()
     {
         // An attribute on a scalar element makes the fast path fall back after staging earlier siblings. Because
@@ -183,12 +185,12 @@ public sealed class FastPathExactlyOnceTests
         ExactlyOnceTracker.Ctor = 0;
         ExactlyOnceTracker.Set = 0;
         bool handled = Context.TryDeserialize(typeof(ExactlyOnceModel), xml, out var _);
-        Assert.False(handled);
-        Assert.Equal(0, ExactlyOnceTracker.Ctor);
-        Assert.Equal(0, ExactlyOnceTracker.Set);
+        handled.ShouldBeFalse();
+        ExactlyOnceTracker.Ctor.ShouldBe(0);
+        ExactlyOnceTracker.Set.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Fallback_FullDeserialize_StillExactlyOnce()
     {
         // Across the full deserialize call (fast path staging + reflection fallback), the constructor and each
@@ -198,13 +200,13 @@ public sealed class FastPathExactlyOnceTests
         ExactlyOnceTracker.Ctor = 0;
         ExactlyOnceTracker.Set = 0;
         var fast = S.Deserialize<ExactlyOnceModel>(xml, Context)!;
-        Assert.Equal(1, ExactlyOnceTracker.Ctor);
-        Assert.Equal(2, ExactlyOnceTracker.Set);
-        Assert.Equal("v", fast.Value);
-        Assert.Equal(7, fast.Count);
+        ExactlyOnceTracker.Ctor.ShouldBe(1);
+        ExactlyOnceTracker.Set.ShouldBe(2);
+        fast.Value.ShouldBe("v");
+        fast.Count.ShouldBe(7);
     }
 
-    [Fact]
+    [Test]
     public void Fallback_Result_MatchesReflection()
     {
         // The fallback result is byte-for-byte equivalent to what reflection produces for the same document.
@@ -212,11 +214,11 @@ public sealed class FastPathExactlyOnceTests
             "<ExactlyOnceModel><Value>v</Value><Count>7</Count><Unknown>u</Unknown></ExactlyOnceModel>");
         var fast = S.Deserialize<ExactlyOnceModel>(xml, Context)!;
         var reflection = S.Deserialize<ExactlyOnceModel>(new System.IO.MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Value, fast.Value);
-        Assert.Equal(reflection.Count, fast.Count);
+        fast.Value.ShouldBe(reflection.Value);
+        fast.Count.ShouldBe(reflection.Count);
     }
 
-    [Fact]
+    [Test]
     public void Fallback_NestedObject_NotConstructedUntilCommit()
     {
         // A nested object that is itself valid must not be constructed by the fast path before the document is
@@ -227,29 +229,29 @@ public sealed class FastPathExactlyOnceTests
         NestedTracker.Ctor = 0;
         NestedTracker.Set = 0;
         var result = S.Deserialize<NestedOuter>(xml, new NestedContext())!;
-        Assert.Equal(1, NestedTracker.Ctor); // reflection only
-        Assert.Equal(1, NestedTracker.Set);  // Inner.Name, reflection only
-        Assert.Equal("hi", result.Inner!.Name);
-        Assert.Equal(5, result.Value);
+        NestedTracker.Ctor.ShouldBe(1); // reflection only
+        NestedTracker.Set.ShouldBe(1);  // Inner.Name, reflection only
+        result.Inner!.Name.ShouldBe("hi");
+        result.Value.ShouldBe(5);
     }
 
-    [Fact]
+    [Test]
     public void Success_NestedObject_ConstructorAndSettersExactlyOnce()
     {
         // On the success path the nested object is constructed and its setter invoked exactly once, matching
         // reflection. The staged pending value is materialized only when the read reaches the closing tag.
         var xml = Encoding.UTF8.GetBytes("<NestedOuter><Inner><Name>hi</Name></Inner><Value>5</Value></NestedOuter>");
-        Assert.True(new NestedContext().TryDeserialize(typeof(NestedOuter), xml, out _));
+        new NestedContext().TryDeserialize(typeof(NestedOuter), xml, out _).ShouldBeTrue();
         NestedTracker.Ctor = 0;
         NestedTracker.Set = 0;
         var result = S.Deserialize<NestedOuter>(xml, new NestedContext())!;
-        Assert.Equal(1, NestedTracker.Ctor);
-        Assert.Equal(1, NestedTracker.Set);
-        Assert.Equal("hi", result.Inner!.Name);
-        Assert.Equal(5, result.Value);
+        NestedTracker.Ctor.ShouldBe(1);
+        NestedTracker.Set.ShouldBe(1);
+        result.Inner!.Name.ShouldBe("hi");
+        result.Value.ShouldBe(5);
     }
 
-    [Fact]
+    [Test]
     public void Fallback_CollectionItems_NotConstructedUntilCommit()
     {
         // Collection items that are individually valid must not be constructed by the fast path before the
@@ -258,91 +260,90 @@ public sealed class FastPathExactlyOnceTests
         var xml = Encoding.UTF8.GetBytes(
             "<CollOuter><Items><Item><Name>hi</Name></Item><Item><Name>yo</Name></Item></Items><Value>5</Value><Bogus/></CollOuter>");
         // Confirm the model is fast-path eligible (a valid document is handled by the fast path).
-        Assert.True(new CollContext().TryDeserialize(typeof(CollOuter),
-            Encoding.UTF8.GetBytes("<CollOuter><Items><Item><Name>hi</Name></Item></Items><Value>5</Value></CollOuter>"), out _));
+        new CollContext().TryDeserialize(typeof(CollOuter),
+            Encoding.UTF8.GetBytes("<CollOuter><Items><Item><Name>hi</Name></Item></Items><Value>5</Value></CollOuter>"), out _).ShouldBeTrue();
         NestedTracker.Ctor = 0;
         NestedTracker.Set = 0;
         var result = S.Deserialize<CollOuter>(xml, new CollContext())!;
-        Assert.Equal(2, NestedTracker.Ctor); // reflection only (two items)
-        Assert.Equal(2, NestedTracker.Set);
-        Assert.Equal(2, result.Items!.Count);
-        Assert.Equal("hi", result.Items![0].Name);
-        Assert.Equal(5, result.Value);
+        NestedTracker.Ctor.ShouldBe(2); // reflection only (two items)
+        NestedTracker.Set.ShouldBe(2);
+        result.Items!.Count.ShouldBe(2);
+        result.Items![0].Name.ShouldBe("hi");
+        result.Value.ShouldBe(5);
     }
 
-    [Fact]
+    [Test]
     public void Materialize_NestedObject_FullyConstructedBeforeAssignment()
     {
         // On the success path the nested object must be fully constructed (constructor and its own setters)
         // before it is assigned to the parent, and each property setter runs exactly once. The whole graph is
         // materialized only after the read reaches the document's closing tag.
         var xml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value>5</Value></OrderOuter>");
-        Assert.True(new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _));
+        new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _).ShouldBeTrue();
         OrderTracker.Reset();
         var result = S.Deserialize<OrderOuter>(xml, new OrderContext())!;
-        Assert.Equal("hi", result.Inner!.Name);
-        Assert.Equal(5, result.Value);
+        result.Inner!.Name.ShouldBe("hi");
+        result.Value.ShouldBe(5);
         // Root constructor is the first operation.
-        Assert.Equal("outer.ctor", OrderTracker.Ops[0]);
+        OrderTracker.Ops[0].ShouldBe("outer.ctor");
         // Nested object fully constructed before it is assigned to the parent.
         int innerCtor = OrderTracker.Ops.IndexOf("inner.ctor");
         int innerName = OrderTracker.Ops.IndexOf("inner.name");
         int outerInner = OrderTracker.Ops.IndexOf("outer.inner");
-        Assert.True(innerCtor >= 0 && innerName >= 0 && outerInner >= 0,
-            "expected nested operations, got: " + string.Join(",", OrderTracker.Ops));
-        Assert.True(innerCtor < innerName, "inner ctor must precede inner name setter: " + string.Join(",", OrderTracker.Ops));
-        Assert.True(outerInner > innerName, "parent assignment must happen after nested object is fully constructed: " + string.Join(",", OrderTracker.Ops));
+        (innerCtor >= 0 && innerName >= 0 && outerInner >= 0).ShouldBeTrue(            "expected nested operations, got: " + string.Join(",", OrderTracker.Ops));
+        (innerCtor < innerName).ShouldBeTrue("inner ctor must precede inner name setter: " + string.Join(",", OrderTracker.Ops));
+        (outerInner > innerName).ShouldBeTrue("parent assignment must happen after nested object is fully constructed: " + string.Join(",", OrderTracker.Ops));
         // Each setter exactly once.
-        Assert.Equal(1, OrderTracker.Count("outer.value"));
-        Assert.Equal(1, OrderTracker.Count("inner.name"));
-        Assert.Equal(1, OrderTracker.Count("outer.inner"));
+        OrderTracker.Count("outer.value").ShouldBe(1);
+        OrderTracker.Count("inner.name").ShouldBe(1);
+        OrderTracker.Count("outer.inner").ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Materialize_CommitOnlyAtDocumentLevel()
     {
         // Document-level commit: a document that is valid everywhere except an attributed trailing scalar element declines
         // and must not construct any object (root or nested) via the fast path; only reflection materializes the result.
         var xml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value xml:lang=\"en\">5</Value></OrderOuter>");
         OrderTracker.Reset();
-        Assert.False(new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _));
-        Assert.Empty(OrderTracker.Ops);
+        new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _).ShouldBeFalse();
+        OrderTracker.Ops.ShouldBeEmpty();
         var result = S.Deserialize<OrderOuter>(xml, new OrderContext())!;
-        Assert.Equal("outer.ctor", OrderTracker.Ops[0]);
-        Assert.Equal(1, OrderTracker.Count("outer.value"));
-        Assert.Equal(1, OrderTracker.Count("inner.name"));
-        Assert.Equal(1, OrderTracker.Count("outer.inner"));
-        Assert.Equal("hi", result.Inner!.Name);
-        Assert.Equal(5, result.Value);
+        OrderTracker.Ops[0].ShouldBe("outer.ctor");
+        OrderTracker.Count("outer.value").ShouldBe(1);
+        OrderTracker.Count("inner.name").ShouldBe(1);
+        OrderTracker.Count("outer.inner").ShouldBe(1);
+        result.Inner!.Name.ShouldBe("hi");
+        result.Value.ShouldBe(5);
 
         // Both unprefixed (#450) and prefixed (#1204) unknown siblings are skipped on the fast path with the same exactly-once commit order.
         foreach (string unknownSibling in new[] { "<Bogus/>", "<p:Bogus xmlns:p=\"urn:u\"/>" })
         {
             var fastXml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value>5</Value>" + unknownSibling + "</OrderOuter>");
             OrderTracker.Reset();
-            Assert.True(new OrderContext().TryDeserialize(typeof(OrderOuter), fastXml, out var fastObj));
-            var fast = Assert.IsType<OrderOuter>(fastObj);
-            Assert.Equal("outer.ctor", OrderTracker.Ops[0]);
-            Assert.Equal(1, OrderTracker.Count("outer.value"));
-            Assert.Equal(1, OrderTracker.Count("inner.name"));
-            Assert.Equal(1, OrderTracker.Count("outer.inner"));
-            Assert.Equal("hi", fast.Inner!.Name);
-            Assert.Equal(5, fast.Value);
+            new OrderContext().TryDeserialize(typeof(OrderOuter), fastXml, out var fastObj).ShouldBeTrue();
+            var fast = fastObj.ShouldBeOfType<OrderOuter>();
+            OrderTracker.Ops[0].ShouldBe("outer.ctor");
+            OrderTracker.Count("outer.value").ShouldBe(1);
+            OrderTracker.Count("inner.name").ShouldBe(1);
+            OrderTracker.Count("outer.inner").ShouldBe(1);
+            fast.Inner!.Name.ShouldBe("hi");
+            fast.Value.ShouldBe(5);
         }
     }
 
-    [Fact]
+    [Test]
     public void CallbackModel_FallsBackAndInvokesCallbackExactlyOnce()
     {
         var xml = Encoding.UTF8.GetBytes("<CallbackModel><Value>v</Value></CallbackModel>");
         // The fast path rejects callback models, so it neither invokes the callback nor constructs the object.
         CallbackTracker.OnDeserialized = 0;
-        Assert.False(new CallbackContext().TryDeserialize(typeof(CallbackModel), xml, out var _));
-        Assert.Equal(0, CallbackTracker.OnDeserialized);
+        new CallbackContext().TryDeserialize(typeof(CallbackModel), xml, out var _).ShouldBeFalse();
+        CallbackTracker.OnDeserialized.ShouldBe(0);
         // The full deserialize call falls back to reflection, which invokes the callback exactly once.
         CallbackTracker.OnDeserialized = 0;
         var fast = S.Deserialize<CallbackModel>(xml, new CallbackContext())!;
-        Assert.Equal(1, CallbackTracker.OnDeserialized);
-        Assert.Equal("v", fast.Value);
+        CallbackTracker.OnDeserialized.ShouldBe(1);
+        fast.Value.ShouldBe("v");
     }
 }

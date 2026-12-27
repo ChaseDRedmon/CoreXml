@@ -1,8 +1,9 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -75,62 +76,62 @@ public sealed class FastPathGoldenTests
         Items = new() { new FastGoldenItem { Sku = 1, Price = 9.99m, Code = "A" } },
     };
 
-    [Fact]
+    [Test]
     public void Serialize_MatchesGoldenOutput()
     {
         byte[] fast = S.SerializeToUtf8Bytes(CreateOrder(), Context);
-        Assert.Equal(Expected, Encoding.UTF8.GetString(fast));
+        Encoding.UTF8.GetString(fast).ShouldBe(Expected);
     }
 
-    [Fact]
+    [Test]
     public void Serialize_IsByteIdenticalToReflection()
     {
         var order = CreateOrder();
         byte[] fast = S.SerializeToUtf8Bytes(order, Context);
         byte[] reflection = S.SerializeToUtf8Bytes(order, Options);
-        Assert.Equal(reflection, fast);
+        fast.ShouldBe(reflection);
     }
 
-    [Fact]
+    [Test]
     public void Deserialize_MatchesReflection()
     {
         var order = CreateOrder();
         byte[] xml = S.SerializeToUtf8Bytes(order, Context);
         var fast = S.Deserialize<FastGoldenOrder>(xml, Context)!;
         var reflection = S.Deserialize<FastGoldenOrder>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Id, fast.Id);
-        Assert.Equal(reflection.Name, fast.Name);
-        Assert.Equal(reflection.Total, fast.Total);
-        Assert.Equal(reflection.NullableInt, fast.NullableInt);
-        Assert.Equal(reflection.NullableStr, fast.NullableStr);
-        Assert.Equal(reflection.NullableDec, fast.NullableDec);
-        Assert.Equal(reflection.NullList == null, fast.NullList == null);
-        Assert.True(reflection.Arr.SequenceEqual(fast.Arr));
-        Assert.True(reflection.EnumStrings.SequenceEqual(fast.EnumStrings, StringComparer.Ordinal));
-        Assert.True(reflection.ListInts.SequenceEqual(fast.ListInts));
-        Assert.Equal(reflection.NullAddress == null, fast.NullAddress == null);
-        Assert.Equal(reflection.Address.City, fast.Address.City);
-        Assert.Equal(reflection.Items.Count, fast.Items.Count);
+        fast.Id.ShouldBe(reflection.Id);
+        fast.Name.ShouldBe(reflection.Name);
+        fast.Total.ShouldBe(reflection.Total);
+        fast.NullableInt.ShouldBe(reflection.NullableInt);
+        fast.NullableStr.ShouldBe(reflection.NullableStr);
+        fast.NullableDec.ShouldBe(reflection.NullableDec);
+        (fast.NullList == null).ShouldBe(reflection.NullList == null);
+        reflection.Arr.SequenceEqual(fast.Arr).ShouldBeTrue();
+        reflection.EnumStrings.SequenceEqual(fast.EnumStrings, StringComparer.Ordinal).ShouldBeTrue();
+        reflection.ListInts.SequenceEqual(fast.ListInts).ShouldBeTrue();
+        (fast.NullAddress == null).ShouldBe(reflection.NullAddress == null);
+        fast.Address.City.ShouldBe(reflection.Address.City);
+        fast.Items.Count.ShouldBe(reflection.Items.Count);
     }
 
-    [Fact]
+    [Test]
     public void RoundTrip_PreservesValues()
     {
         var order = CreateOrder();
         var back = S.Deserialize<FastGoldenOrder>(S.SerializeToUtf8Bytes(order, Context), Context)!;
-        Assert.Equal(order.Id, back.Id);
-        Assert.Equal(order.Name, back.Name);
-        Assert.Equal(order.Total, back.Total);
-        Assert.Equal(order.NullableInt, back.NullableInt);
-        Assert.Equal(order.NullableStr, back.NullableStr);
-        Assert.Equal(order.NullableDec, back.NullableDec);
-        Assert.Null(back.NullList);
-        Assert.True(back.Arr.SequenceEqual(order.Arr));
-        Assert.True(back.EnumStrings.SequenceEqual(order.EnumStrings, StringComparer.Ordinal));
-        Assert.True(back.ListInts.SequenceEqual(order.ListInts));
-        Assert.Null(back.NullAddress);
-        Assert.Equal(order.Address.City, back.Address.City);
-        Assert.Equal(order.Items.Count, back.Items.Count);
-        Assert.Equal(order.Items[0].Price, back.Items[0].Price);
+        back.Id.ShouldBe(order.Id);
+        back.Name.ShouldBe(order.Name);
+        back.Total.ShouldBe(order.Total);
+        back.NullableInt.ShouldBe(order.NullableInt);
+        back.NullableStr.ShouldBe(order.NullableStr);
+        back.NullableDec.ShouldBe(order.NullableDec);
+        back.NullList.ShouldBeNull();
+        back.Arr.SequenceEqual(order.Arr).ShouldBeTrue();
+        back.EnumStrings.SequenceEqual(order.EnumStrings, StringComparer.Ordinal).ShouldBeTrue();
+        back.ListInts.SequenceEqual(order.ListInts).ShouldBeTrue();
+        back.NullAddress.ShouldBeNull();
+        back.Address.City.ShouldBe(order.Address.City);
+        back.Items.Count.ShouldBe(order.Items.Count);
+        back.Items[0].Price.ShouldBe(order.Items[0].Price);
     }
 }

@@ -4,19 +4,21 @@ using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
 using ShippingCandidateXmlReader = CoreXml.Internal.Reader.StandardXmlReader;
 using ShippingParserErrorCode = CoreXml.Internal.Reader.ParserErrorCode;
 using ShippingParserFailure = CoreXml.Internal.Reader.ParserFailure;
 using ShippingUnresolvedEntityReference = CoreXml.Internal.Reader.UnresolvedEntityReference;
 using ShippingEntityReferenceContext = CoreXml.Internal.Reader.EntityReferenceContext;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class UnresolvedValueConsumerTests
 {
-    [Fact]
+    [Test]
     public void Shared_root_rejects_unresolved_values_before_flattening_and_preserves_native_controls()
     {
         foreach (int size in new[] { 1, 7, 64 })
@@ -59,12 +61,12 @@ public sealed class UnresolvedValueConsumerTests
             AssertGuardFailure<ConsumerAttribute>("<!DOCTYPE ConsumerAttribute [<!ENTITY % p ''>%p;]><ConsumerAttribute a='&missing;'/>", factoryOptions, info, size, bytes);
             AssertGuardFailure<ConsumerAttribute>("<!DOCTYPE ConsumerAttribute [<!ENTITY % p ''>%p;<!ATTLIST ConsumerAttribute a CDATA '&missing;'>]><ConsumerAttribute/>", factoryOptions, info, size, bytes);
         }
-        Assert.Equal(0, factories);
-        Assert.Equal(0, after);
+        factories.ShouldBe(0);
+        after.ShouldBe(0);
 
         var generated = new ConsumerGeneratedContext(new XmlSerializerOptions { AllowDtd = true });
-        XmlTypeInfo generatedText = Assert.IsAssignableFrom<XmlTypeInfo>(generated.GetTypeInfo(typeof(ConsumerText)));
-        XmlTypeInfo generatedAttribute = Assert.IsAssignableFrom<XmlTypeInfo>(generated.GetTypeInfo(typeof(ConsumerAttribute)));
+        XmlTypeInfo generatedText = generated.GetTypeInfo(typeof(ConsumerText)).ShouldBeAssignableTo<XmlTypeInfo>()!;
+        XmlTypeInfo generatedAttribute = generated.GetTypeInfo(typeof(ConsumerAttribute)).ShouldBeAssignableTo<XmlTypeInfo>()!;
         foreach (int size in new[] { 1, 7, 64 })
         foreach (bool bytes in new[] { false, true })
         {
@@ -80,18 +82,18 @@ public sealed class UnresolvedValueConsumerTests
         foreach (int size in new[] { 1, 7, 64 })
         foreach (bool bytes in new[] { false, true })
             AssertGuardFailure<ConsumerText>("<!DOCTYPE ConsumerText [<!ENTITY % p ''>%p;]><ConsumerText>left&missing;right</ConsumerText>", new() { AllowDtd = true }, contentInfo, size, bytes);
-        Assert.Equal(new[] { "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before" }, effects, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(effects, Is.EqualTo(new[] { "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         foreach (string name in new[] { "xmlns", "xml:lang", "xml:space" })
         {
             string xml = "<!DOCTYPE r [<!ENTITY % p ''>%p;]><r " + name + "='&missing;'/>";
             using var reader = new StandardXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
-            Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } }).Code.ShouldBe(ParserErrorCode.UnsupportedDtdProfile);
             using var rootReader = new ShippingCandidateXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1);
             var rootOptions = new XmlSerializerOptions { AllowDtd = true };
             rootOptions.MakeReadOnly();
             using var rootGuard = new DepthLimitedXmlReader(rootReader, rootOptions);
-            Assert.Equal(ShippingParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ShippingParserFailure>(() => Serializer.ReadRoot(rootGuard, typeof(ConsumerAttribute), rootOptions)).Code);
+            ShouldlyTestExtensions.ShouldThrowExact<ShippingParserFailure>(() => Serializer.ReadRoot(rootGuard, typeof(ConsumerAttribute), rootOptions)).Code.ShouldBe(ShippingParserErrorCode.UnsupportedDtdProfile);
         }
 
         foreach (string mode in new[] { "consume", "close", "dispose" })
@@ -102,21 +104,21 @@ public sealed class UnresolvedValueConsumerTests
             var converter = new SwallowingConsumerConverter(mode);
             convertedOptions.Converters.Add(converter);
             AssertGuardFailure<int>("<!DOCTYPE Int32 [<!ENTITY % p ''>%p;]><Int32>1&missing;</Int32>", convertedOptions, null, size, bytes);
-            Assert.Equal(1, converter.Calls);
+            converter.Calls.ShouldBe(1);
             var attributeOptions = new XmlSerializerOptions { AllowDtd = true };
             var attributeConverter = new SwallowingConsumerConverter(mode);
             attributeOptions.Converters.Add(attributeConverter);
             AssertGuardFailure<int>("<!DOCTYPE Int32 [<!ENTITY % p ''>%p;]><Int32 a='&missing;'/>", attributeOptions, null, size, bytes);
-            Assert.Equal(0, attributeConverter.Calls);
+            attributeConverter.Calls.ShouldBe(0);
         }
 
         // Existing Admission_quota_failure_precedes_a_possible_unresolved_replacement covers document/entity/depth quotas
         // in DtdUnresolvedReferenceTests; ConverterTerminalFailureTests retains production reader-guard quota checks.
         // Separate parser/profile failure: it is not misreported as the consumer guard.
         var unsupported = new StandardXmlReader(new StringReader("<!DOCTYPE r [<!ENTITY % p SYSTEM 'urn:blocked'>%p;]><r/>"), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
-        var parserError = Assert.Throws<ParserFailure>(() => { while (unsupported.Read()) { } });
-        Assert.Equal(ParserErrorCode.ExternalResource, parserError.Code);
-        Assert.DoesNotContain("Unexpanded XML entity references cannot be consumed as complete values.", parserError.Message);
+        var parserError = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (unsupported.Read()) { } });
+        parserError.Code.ShouldBe(ParserErrorCode.ExternalResource);
+        parserError.Message.ShouldNotContain("Unexpanded XML entity references cannot be consumed as complete values.",Shouldly.Case.Sensitive);
         unsupported.Close();
     }
 
@@ -138,34 +140,34 @@ public sealed class UnresolvedValueConsumerTests
             candidate = new ShippingCandidateXmlReader(text, allowDtd: true, bufferSize: size, baseUri: "urn:consumer");
         }
         var guarded = new DepthLimitedXmlReader(candidate, options);
-        XmlProcessingException error = Assert.Throws<XmlProcessingException>(() => Serializer.ReadRoot(guarded, typeof(T), options));
-        Assert.StartsWith("Unexpanded XML entity references cannot be consumed as complete values.", error.Message);
-        var reference = Assert.IsType<ShippingUnresolvedEntityReference>(candidate.UnresolvedReference);
-        Assert.Equal("missing", reference.Name);
-        Assert.Equal(xml.Contains("<!ATTLIST", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeDefault : typeof(T) == typeof(ConsumerAttribute) || xml.Contains(" key=", StringComparison.Ordinal) || xml.Contains("='&missing;'", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeValue : ShippingEntityReferenceContext.Content, reference.Context);
-        Assert.Equal(0, reference.Location.EntityId);
-        Assert.True(reference.HasParameterEntityReferences);
-        Assert.False(reference.IsInParameterEntity);
-        Assert.False(reference.IsInParameterEntityExpansion);
-        Assert.Equal("urn:consumer", reference.Location.BaseUri);
-        Assert.Equal(reference.Location.Line, error.LineNumber);
-        Assert.Equal(reference.Location.Column, error.LinePosition);
-        Assert.True(error.LineNumber > 0);
-        Assert.Equal(CoreXmlReadState.Error, guarded.ReadState);
+        XmlProcessingException error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.ReadRoot(guarded, typeof(T), options));
+        error.Message.ShouldStartWith("Unexpanded XML entity references cannot be consumed as complete values.",Shouldly.Case.Sensitive);
+        var reference = candidate.UnresolvedReference.ShouldBeOfType<ShippingUnresolvedEntityReference>();
+        reference.Name.ShouldBe("missing");
+        reference.Context.ShouldBe(xml.Contains("<!ATTLIST", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeDefault : typeof(T) == typeof(ConsumerAttribute) || xml.Contains(" key=", StringComparison.Ordinal) || xml.Contains("='&missing;'", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeValue : ShippingEntityReferenceContext.Content);
+        reference.Location.EntityId.ShouldBe(0);
+        reference.HasParameterEntityReferences.ShouldBeTrue();
+        reference.IsInParameterEntity.ShouldBeFalse();
+        reference.IsInParameterEntityExpansion.ShouldBeFalse();
+        reference.Location.BaseUri.ShouldBe("urn:consumer");
+        error.LineNumber.ShouldBe(reference.Location.Line);
+        error.LinePosition.ShouldBe(reference.Location.Column);
+        (error.LineNumber > 0).ShouldBeTrue();
+        guarded.ReadState.ShouldBe(CoreXmlReadState.Error);
         var charged = (candidate.Input.Budget.DocumentCharacters, candidate.Input.Budget.EntityCharacters);
         int reads = bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls;
-        Assert.False(guarded.Read());
-        Assert.Same(error, Assert.Throws<XmlProcessingException>(guarded.ThrowIfFailed));
-        Assert.Equal(reads, bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls);
+        guarded.Read().ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(guarded.ThrowIfFailed).ShouldBeSameAs(error);
+        (bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls).ShouldBe(reads);
         guarded.Close();
-        Assert.Equal(CoreXmlReadState.Closed, guarded.ReadState);
-        Assert.Equal(charged, (candidate.Input.Budget.DocumentCharacters, candidate.Input.Budget.EntityCharacters));
-        Assert.Same(error, Assert.Throws<XmlProcessingException>(guarded.ThrowIfFailed));
-        Assert.False(guarded.Read());
-        Assert.Equal(reads, bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls);
+        guarded.ReadState.ShouldBe(CoreXmlReadState.Closed);
+        ((candidate.Input.Budget.DocumentCharacters, candidate.Input.Budget.EntityCharacters)).ShouldBe(charged);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(guarded.ThrowIfFailed).ShouldBeSameAs(error);
+        guarded.Read().ShouldBeFalse();
+        (bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls).ShouldBe(reads);
         candidate.Close();
-        Assert.Null(candidate.UnresolvedReference);
-        Assert.Equal(0, bytes ? ((ChunkInput)stream!).Disposals : ((ChunkText)text!).Disposals);
+        candidate.UnresolvedReference.ShouldBeNull();
+        (bytes ? ((ChunkInput)stream!).Disposals : ((ChunkText)text!).Disposals).ShouldBe(0);
         if (bytes) stream!.Dispose(); else text!.Dispose();
     }
 
@@ -178,30 +180,30 @@ public sealed class UnresolvedValueConsumerTests
             ? new ShippingCandidateXmlReader(stream!, allowDtd: true, bufferSize: size, baseUri: "urn:consumer")
             : new ShippingCandidateXmlReader(text!, allowDtd: true, bufferSize: size, baseUri: "urn:consumer");
         using var guarded = new DepthLimitedXmlReader(candidate, options);
-        var error = Assert.Throws<XmlProcessingException>(() => Serializer.ReadRoot(guarded, typeof(T), options, info));
-        Assert.StartsWith("Unexpanded XML entity references cannot be consumed as complete values.", error.Message);
-        var reference = Assert.IsType<ShippingUnresolvedEntityReference>(candidate.UnresolvedReference);
-        Assert.Equal("missing", reference.Name);
-        Assert.Equal(xml.Contains("<!ATTLIST", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeDefault : typeof(T) == typeof(ConsumerAttribute) || xml.Contains(" key=", StringComparison.Ordinal) || xml.Contains("='&missing;'", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeValue : ShippingEntityReferenceContext.Content, reference.Context);
-        Assert.Equal(0, reference.Location.EntityId);
-        Assert.False(reference.IsInParameterEntity);
-        Assert.Equal("urn:consumer", reference.Location.BaseUri);
-        Assert.Equal(reference.Location.Line, error.LineNumber);
-        Assert.Equal(reference.Location.Column, error.LinePosition);
-        Assert.False(reference.IsInParameterEntityExpansion);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.ReadRoot(guarded, typeof(T), options, info));
+        error.Message.ShouldStartWith("Unexpanded XML entity references cannot be consumed as complete values.",Shouldly.Case.Sensitive);
+        var reference = candidate.UnresolvedReference.ShouldBeOfType<ShippingUnresolvedEntityReference>();
+        reference.Name.ShouldBe("missing");
+        reference.Context.ShouldBe(xml.Contains("<!ATTLIST", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeDefault : typeof(T) == typeof(ConsumerAttribute) || xml.Contains(" key=", StringComparison.Ordinal) || xml.Contains("='&missing;'", StringComparison.Ordinal) ? ShippingEntityReferenceContext.AttributeValue : ShippingEntityReferenceContext.Content);
+        reference.Location.EntityId.ShouldBe(0);
+        reference.IsInParameterEntity.ShouldBeFalse();
+        reference.Location.BaseUri.ShouldBe("urn:consumer");
+        error.LineNumber.ShouldBe(reference.Location.Line);
+        error.LinePosition.ShouldBe(reference.Location.Column);
+        reference.IsInParameterEntityExpansion.ShouldBeFalse();
         var charged = (candidate.Input.Budget.DocumentCharacters, candidate.Input.Budget.EntityCharacters);
-        Assert.Same(error, Assert.Throws<XmlProcessingException>(guarded.ThrowIfFailed));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(guarded.ThrowIfFailed).ShouldBeSameAs(error);
         int reads = bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls;
-        Assert.False(guarded.Read());
-        Assert.Equal(reads, bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls);
+        guarded.Read().ShouldBeFalse();
+        (bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls).ShouldBe(reads);
         guarded.Close();
-        Assert.Equal(charged, (candidate.Input.Budget.DocumentCharacters, candidate.Input.Budget.EntityCharacters));
-        Assert.Same(error, Assert.Throws<XmlProcessingException>(guarded.ThrowIfFailed));
-        Assert.False(guarded.Read());
-        Assert.Equal(reads, bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls);
+        ((candidate.Input.Budget.DocumentCharacters, candidate.Input.Budget.EntityCharacters)).ShouldBe(charged);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(guarded.ThrowIfFailed).ShouldBeSameAs(error);
+        guarded.Read().ShouldBeFalse();
+        (bytes ? ((ChunkInput)stream!).Calls : ((ChunkText)text!).Calls).ShouldBe(reads);
         candidate.Close();
-        Assert.Null(candidate.UnresolvedReference);
-        Assert.Equal(0, bytes ? ((ChunkInput)stream!).Disposals : ((ChunkText)text!).Disposals);
+        candidate.UnresolvedReference.ShouldBeNull();
+        (bytes ? ((ChunkInput)stream!).Disposals : ((ChunkText)text!).Disposals).ShouldBe(0);
         if (bytes) stream!.Dispose(); else text!.Dispose();
     }
 
@@ -213,11 +215,11 @@ public sealed class UnresolvedValueConsumerTests
         {
             using var stream = new ChunkInput(Encoding.UTF8.GetBytes(xml), size);
             result = Serializer.Deserialize<T>(stream, options);
-            Assert.Equal(0, stream.Disposals);
+            stream.Disposals.ShouldBe(0);
         }
         else result = Serializer.Deserialize<T>(xml, options);
         string actual = Value(result);
-        Assert.Equal(expected, actual);
+        actual.ShouldBe(expected);
         using var input = new ChunkInput(Encoding.UTF8.GetBytes(xml), size);
         using var text = new ChunkText(xml, size);
         using var candidate = bytes
@@ -226,7 +228,7 @@ public sealed class UnresolvedValueConsumerTests
         using var guarded = new DepthLimitedXmlReader(candidate, options);
         var bound = Serializer.ReadRoot(guarded, typeof(T), options);
         string candidateValue = Value(bound);
-        Assert.Equal(expected, candidateValue);
+        candidateValue.ShouldBe(expected);
     }
 
     private static string Value(object? value) => value switch

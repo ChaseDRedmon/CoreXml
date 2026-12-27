@@ -1,7 +1,9 @@
 using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -19,43 +21,43 @@ public sealed class AdditionalEncodingsTests
             string.Equals(name, aliasName, StringComparison.OrdinalIgnoreCase) ? target : null;
     }
 
-    [Fact]
+    [Test]
     public void DetectEncoding_RecognizesUtf32WithAndWithoutBom()
     {
-        Assert.Equal(XmlDetectedEncoding.Utf32LittleEndianWithBom, XmlEncoding.DetectEncoding([0xFF, 0xFE, 0x00, 0x00]));
-        Assert.Equal(XmlDetectedEncoding.Utf32BigEndianWithBom, XmlEncoding.DetectEncoding([0x00, 0x00, 0xFE, 0xFF]));
-        Assert.Equal(XmlDetectedEncoding.Utf32LittleEndian, XmlEncoding.DetectEncoding([0x3C, 0x00, 0x00, 0x00]));
-        Assert.Equal(XmlDetectedEncoding.Utf32BigEndian, XmlEncoding.DetectEncoding([0x00, 0x00, 0x00, 0x3C]));
-        Assert.True(XmlEncoding.IsUtf32(XmlDetectedEncoding.Utf32LittleEndian));
-        Assert.True(XmlEncoding.IsUtf32(XmlDetectedEncoding.Utf32BigEndian));
-        Assert.False(XmlEncoding.IsUtf32(XmlDetectedEncoding.Utf16LittleEndian));
+        XmlEncoding.DetectEncoding([0xFF, 0xFE, 0x00, 0x00]).ShouldBe(XmlDetectedEncoding.Utf32LittleEndianWithBom);
+        XmlEncoding.DetectEncoding([0x00, 0x00, 0xFE, 0xFF]).ShouldBe(XmlDetectedEncoding.Utf32BigEndianWithBom);
+        XmlEncoding.DetectEncoding([0x3C, 0x00, 0x00, 0x00]).ShouldBe(XmlDetectedEncoding.Utf32LittleEndian);
+        XmlEncoding.DetectEncoding([0x00, 0x00, 0x00, 0x3C]).ShouldBe(XmlDetectedEncoding.Utf32BigEndian);
+        XmlEncoding.IsUtf32(XmlDetectedEncoding.Utf32LittleEndian).ShouldBeTrue();
+        XmlEncoding.IsUtf32(XmlDetectedEncoding.Utf32BigEndian).ShouldBeTrue();
+        XmlEncoding.IsUtf32(XmlDetectedEncoding.Utf16LittleEndian).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ResolveXmlEncoding_ResolvesBuiltInsAndExplicitProviderWithStrictFallback()
     {
         Encoding? shiftJis = XmlEncoding.ResolveXmlEncoding("Shift_JIS", CodePagesEncodingProvider.Instance);
-        Assert.NotNull(shiftJis);
-        Assert.IsType<DecoderExceptionFallback>(shiftJis.DecoderFallback);
-        Assert.IsType<EncoderExceptionFallback>(shiftJis.EncoderFallback);
+        shiftJis.ShouldNotBeNull();
+        shiftJis.DecoderFallback.ShouldBeOfType<DecoderExceptionFallback>();
+        shiftJis.EncoderFallback.ShouldBeOfType<EncoderExceptionFallback>();
 
         Encoding? iso88592 = XmlEncoding.ResolveXmlEncoding("ISO-8859-2", CodePagesEncodingProvider.Instance);
-        Assert.NotNull(iso88592);
-        Assert.Equal(28592, iso88592.CodePage);
+        iso88592.ShouldNotBeNull();
+        iso88592.CodePage.ShouldBe(28592);
 
         var customProvider = new AliasEncodingProvider("x-stx-latin1", Encoding.Latin1);
         Encoding? custom = XmlEncoding.ResolveXmlEncoding("x-stx-latin1", customProvider);
-        Assert.NotNull(custom);
-        Assert.Equal(28591, custom.CodePage);
+        custom.ShouldNotBeNull();
+        custom.CodePage.ShouldBe(28591);
 
-        Assert.Null(XmlEncoding.ResolveXmlEncoding("not a valid name!"));
-        Assert.Null(XmlEncoding.ResolveXmlEncoding("nonexistent-encoding-xyz", customProvider));
+        XmlEncoding.ResolveXmlEncoding("not a valid name!").ShouldBeNull();
+        XmlEncoding.ResolveXmlEncoding("nonexistent-encoding-xyz", customProvider).ShouldBeNull();
 
         Encoding? latin1 = XmlEncoding.ResolveXmlEncoding("ISO-8859-1");
-        Assert.NotNull(latin1);
-        Assert.IsType<DecoderExceptionFallback>(latin1.DecoderFallback);
-        Assert.IsType<EncoderExceptionFallback>(latin1.EncoderFallback);
-        Assert.Throws<EncoderFallbackException>(() => latin1.GetBytes("€"));
+        latin1.ShouldNotBeNull();
+        latin1.DecoderFallback.ShouldBeOfType<DecoderExceptionFallback>();
+        latin1.EncoderFallback.ShouldBeOfType<EncoderExceptionFallback>();
+        ShouldlyTestExtensions.ShouldThrowExact<EncoderFallbackException>(() => latin1.GetBytes("€"));
     }
 
     private sealed class ChunkedReadStream(byte[] data, int maxChunk) : Stream
@@ -80,7 +82,7 @@ public sealed class AdditionalEncodingsTests
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    [Fact]
+    [Test]
     public async Task ReviewRegressions_TruncatedMultibyteEof_AsyncUtf32MissingDecl_Utf8Aliases_AndEbcdic()
     {
         var opts = new XmlSerializerOptions
@@ -93,9 +95,9 @@ public sealed class AdditionalEncodingsTests
         byte[] truncatedSjis = [.. Encoding.ASCII.GetBytes("<?xml version=\"1.0\" encoding=\"Shift_JIS\"?><GreetingDoc><Text>"), 0x82];
         using (var chunked = new ChunkedReadStream(truncatedSjis, maxChunk: 7))
         {
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(chunked, opts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(chunked, opts));
         }
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             using var ms = new MemoryStream(truncatedSjis);
             _ = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts);
@@ -105,13 +107,13 @@ public sealed class AdditionalEncodingsTests
         var utf32LeBom = new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true);
         byte[] utf32NoDeclWithBom = [.. utf32LeBom.GetPreamble(), .. utf32LeBom.GetBytes("<GreetingDoc><Text>hi</Text></GreetingDoc>")];
         byte[] utf32NoDeclNoBom = utf32LeBom.GetBytes("<GreetingDoc><Text>hi</Text></GreetingDoc>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(utf32NoDeclWithBom.AsSpan(), opts));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(utf32NoDeclWithBom.AsSpan(), opts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             using var ms = new MemoryStream(utf32NoDeclWithBom);
             _ = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts);
         });
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             using var ms = new MemoryStream(utf32NoDeclNoBom);
             _ = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts);
@@ -121,7 +123,7 @@ public sealed class AdditionalEncodingsTests
         byte[] utf8Alias = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"unicode-1-1-utf-8\"?><GreetingDoc><Text>alias-ok</Text></GreetingDoc>");
         using (var ms = new MemoryStream(utf8Alias))
         {
-            Assert.Equal("alias-ok", (await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts))?.Text);
+            ((await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts))?.Text).ShouldBe("alias-ok");
         }
 
         // 4. EBCDIC IBM037 valid round-trip + invalid PI rejection (sync & async).
@@ -129,27 +131,25 @@ public sealed class AdditionalEncodingsTests
         if (ibm037 is not null)
         {
             byte[] ebcdicValid = ibm037.GetBytes("<?xml version=\"1.0\" encoding=\"IBM037\"?><GreetingDoc><Text>EBCDIC</Text></GreetingDoc>");
-            Assert.Equal("EBCDIC", XmlSerializer.Deserialize<GreetingDoc>(ebcdicValid.AsSpan(), opts)?.Text);
+            (XmlSerializer.Deserialize<GreetingDoc>(ebcdicValid.AsSpan(), opts)?.Text).ShouldBe("EBCDIC");
             using (var ms = new MemoryStream(ebcdicValid))
             {
-                Assert.Equal("EBCDIC", (await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts))?.Text);
+                ((await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts))?.Text).ShouldBe("EBCDIC");
             }
 
             byte[] ebcdicBadPi = ibm037.GetBytes("<?xmfoo encoding=\"IBM037\"?><GreetingDoc/>");
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(ebcdicBadPi.AsSpan(), opts));
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(ebcdicBadPi.AsSpan(), opts));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 using var ms = new MemoryStream(ebcdicBadPi);
                 _ = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, opts);
             });
         }
     }
-
-    [Theory]
-    [InlineData(false, true, "UTF-32")]
-    [InlineData(true, true, "UTF-32")]
-    [InlineData(false, false, "UTF-32LE")]
-    [InlineData(true, false, "UTF-32BE")]
+    [TestCase(false,true,"UTF-32")]
+    [TestCase(true,true,"UTF-32")]
+    [TestCase(false,false,"UTF-32LE")]
+    [TestCase(true,false,"UTF-32BE")]
     public async Task Utf32_SyncAndAsync_RoundTripsWhenOptedIn_RejectedByDefault(bool bigEndian, bool withBom, string declName)
     {
         string xml = $"<?xml version=\"1.0\" encoding=\"{declName}\"?><GreetingDoc><Text>Hello Ω🙂</Text></GreetingDoc>";
@@ -159,8 +159,8 @@ public sealed class AdditionalEncodingsTests
         byte[] bytes = [.. preamble, .. payload];
 
         // Default strict UTF-8/UTF-16 profile MUST reject UTF-32.
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(bytes.AsSpan()));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(bytes.AsSpan()));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             using var ms = new MemoryStream(bytes);
             _ = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms);
@@ -170,44 +170,42 @@ public sealed class AdditionalEncodingsTests
 
         // Sync span & stream & CreateReader
         GreetingDoc? fromSpan = XmlSerializer.Deserialize<GreetingDoc>(bytes.AsSpan(), options);
-        Assert.Equal("Hello Ω🙂", fromSpan?.Text);
+        (fromSpan?.Text).ShouldBe("Hello Ω🙂");
 
         using (var ms = new MemoryStream(bytes))
         {
             GreetingDoc? fromStream = XmlSerializer.Deserialize<GreetingDoc>(ms, options);
-            Assert.Equal("Hello Ω🙂", fromStream?.Text);
+            (fromStream?.Text).ShouldBe("Hello Ω🙂");
         }
 
         // Async Stream & PipeReader
         using (var ms = new MemoryStream(bytes))
         {
             GreetingDoc? fromAsync = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, options);
-            Assert.Equal("Hello Ω🙂", fromAsync?.Text);
+            (fromAsync?.Text).ShouldBe("Hello Ω🙂");
         }
 
         using (var ms = new MemoryStream(bytes))
         {
             PipeReader pipe = PipeReader.Create(ms);
             GreetingDoc? fromPipe = await XmlSerializer.DeserializeAsync<GreetingDoc>(pipe, options);
-            Assert.Equal("Hello Ω🙂", fromPipe?.Text);
+            (fromPipe?.Text).ShouldBe("Hello Ω🙂");
         }
     }
-
-    [Theory]
-    [InlineData("Shift_JIS", "こんにちは世界")]
-    [InlineData("EUC-JP", "日本語テスト")]
-    [InlineData("ISO-2022-JP", "漢字とカナ")]
-    [InlineData("ISO-8859-2", "Zażółć gęślą jaźń")]
-    [InlineData("US-ASCII", "Plain ASCII 123")]
+    [TestCase("Shift_JIS","こんにちは世界")]
+    [TestCase("EUC-JP","日本語テスト")]
+    [TestCase("ISO-2022-JP","漢字とカナ")]
+    [TestCase("ISO-8859-2","Zażółć gęślą jaźń")]
+    [TestCase("US-ASCII","Plain ASCII 123")]
     public async Task RegionalEncodings_ViaExplicitEncodingProvider_SyncAndAsync(string encodingName, string expectedText)
     {
         Encoding? codec = XmlEncoding.ResolveXmlEncoding(encodingName, CodePagesEncodingProvider.Instance);
-        Assert.NotNull(codec);
+        codec.ShouldNotBeNull();
         string xml = $"<?xml version=\"1.0\" encoding=\"{encodingName}\"?><GreetingDoc><Text>{expectedText}</Text></GreetingDoc>";
         byte[] bytes = codec.GetBytes(xml);
 
         // Default options MUST reject regional/non-UTF-8 declarations.
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(bytes.AsSpan()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(bytes.AsSpan()));
 
         var options = new XmlSerializerOptions
         {
@@ -217,28 +215,28 @@ public sealed class AdditionalEncodingsTests
 
         // Sync span
         GreetingDoc? syncResult = XmlSerializer.Deserialize<GreetingDoc>(bytes.AsSpan(), options);
-        Assert.Equal(expectedText, syncResult?.Text);
+        (syncResult?.Text).ShouldBe(expectedText);
 
         // Sync CreateReader(Stream)
         using (var ms = new MemoryStream(bytes))
         using (CoreXmlReader reader = options.CreateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("GreetingDoc", reader.LocalName);
-            Assert.True(reader.Read());
-            Assert.Equal("Text", reader.LocalName);
-            Assert.Equal(expectedText, reader.ReadElementContentAsString());
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.LocalName.ShouldBe("GreetingDoc");
+            reader.Read().ShouldBeTrue();
+            reader.LocalName.ShouldBe("Text");
+            reader.ReadElementContentAsString().ShouldBe(expectedText);
         }
 
         // Async Stream
         using (var ms = new MemoryStream(bytes))
         {
             GreetingDoc? asyncResult = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, options);
-            Assert.Equal(expectedText, asyncResult?.Text);
+            (asyncResult?.Text).ShouldBe(expectedText);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task CustomEncodingProvider_And_InvalidByteSequence_StrictRejection()
     {
         var customProvider = new AliasEncodingProvider("x-custom-cp1252", XmlEncoding.Windows1252);
@@ -246,11 +244,11 @@ public sealed class AdditionalEncodingsTests
 
         byte[] validBytes = XmlEncoding.Windows1252.GetBytes(
             "<?xml version=\"1.0\" encoding=\"x-custom-cp1252\"?><GreetingDoc><Text>€100</Text></GreetingDoc>");
-        Assert.Equal("€100", XmlSerializer.Deserialize<GreetingDoc>(validBytes.AsSpan(), options)?.Text);
+        (XmlSerializer.Deserialize<GreetingDoc>(validBytes.AsSpan(), options)?.Text).ShouldBe("€100");
 
         using (var ms = new MemoryStream(validBytes))
         {
-            Assert.Equal("€100", (await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, options))?.Text);
+            ((await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, options))?.Text).ShouldBe("€100");
         }
 
         // Undefined byte sequence in custom Shift_JIS alias MUST fail closed with DecoderFallback.ExceptionFallback!
@@ -258,8 +256,8 @@ public sealed class AdditionalEncodingsTests
         var customSjisProvider = new AliasEncodingProvider("x-custom-sjis", sjis);
         var sjisCustomOpts = new XmlSerializerOptions { EncodingProvider = customSjisProvider };
         byte[] invalidBytes = [.. Encoding.ASCII.GetBytes("<?xml version=\"1.0\" encoding=\"x-custom-sjis\"?><GreetingDoc><Text>"), 0x82, 0x00, .. Encoding.ASCII.GetBytes("</Text></GreetingDoc>")];
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(invalidBytes.AsSpan(), sjisCustomOpts));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(invalidBytes.AsSpan(), sjisCustomOpts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             using var ms = new MemoryStream(invalidBytes);
             _ = await XmlSerializer.DeserializeAsync<GreetingDoc>(ms, sjisCustomOpts);
@@ -268,10 +266,10 @@ public sealed class AdditionalEncodingsTests
         // BOM / declaration conflict MUST fail closed even with AllowAdditionalEncodings = true.
         byte[] conflictingBom = [0xEF, 0xBB, 0xBF, .. Encoding.ASCII.GetBytes("<?xml version=\"1.0\" encoding=\"Shift_JIS\"?><GreetingDoc/>")];
         var sjisOpts = new XmlSerializerOptions { AllowAdditionalEncodings = true, EncodingProvider = CodePagesEncodingProvider.Instance };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(conflictingBom.AsSpan(), sjisOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<GreetingDoc>(conflictingBom.AsSpan(), sjisOpts));
     }
 
-    [Fact]
+    [Test]
     public void W3cCorpus_JapaneseEncodings_ParseSuccessfullyWithEncodingProvider()
     {
         string? corpusRoot = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT");
@@ -315,30 +313,30 @@ public sealed class AdditionalEncodingsTests
             // Without AllowAdditionalEncodings, line 1 fails on UnsupportedEncoding.
             using (FileStream fsDefault = File.OpenRead(fullPath))
             {
-                XmlProcessingException defaultEx = Assert.Throws<XmlProcessingException>(() =>
+                XmlProcessingException defaultEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 {
                     using CoreXmlReader r = defaultOpts.CreateReader(fsDefault);
                     while (r.Read()) { }
                 });
-                var defaultCause = Assert.IsType<CoreXml.Internal.Reader.ParserFailure>(defaultEx.InnerException);
-                Assert.Equal(CoreXml.Internal.Reader.ParserErrorCode.UnsupportedEncoding, defaultCause.Code);
+                var defaultCause = defaultEx.InnerException.ShouldBeOfType<CoreXml.Internal.Reader.ParserFailure>();
+                defaultCause.Code.ShouldBe(CoreXml.Internal.Reader.ParserErrorCode.UnsupportedEncoding);
             }
 
             // With AllowAdditionalEncodings + CodePagesEncodingProvider, the Japanese declaration and Japanese
             // DOCTYPE name decode cleanly and stop ONLY at the external SYSTEM DTD (ExternalResourceProhibited).
             using (FileStream fs = File.OpenRead(fullPath))
             {
-                XmlProcessingException optInEx = Assert.Throws<XmlProcessingException>(() =>
+                XmlProcessingException optInEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 {
                     using CoreXmlReader reader = options.CreateReader(fs);
                     while (reader.Read()) { }
                 });
-                var optInCause = Assert.IsType<CoreXml.Internal.Reader.ParserFailure>(optInEx.InnerException);
-                Assert.Equal(CoreXml.Internal.Reader.ParserErrorCode.ExternalResource, optInCause.Code);
+                var optInCause = optInEx.InnerException.ShouldBeOfType<CoreXml.Internal.Reader.ParserFailure>();
+                optInCause.Code.ShouldBe(CoreXml.Internal.Reader.ParserErrorCode.ExternalResource);
             }
             verifiedCount++;
         }
 
-        Assert.True(verifiedCount >= 4, "Expected authentic W3C Japanese corpus fixtures to be verified.");
+        (verifiedCount >= 4).ShouldBeTrue("Expected authentic W3C Japanese corpus fixtures to be verified.");
     }
 }

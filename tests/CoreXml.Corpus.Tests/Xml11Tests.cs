@@ -4,7 +4,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.Dom;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -25,29 +27,29 @@ public sealed partial class Xml11GeneratedContext : XmlSerializerContext
 public sealed class Xml11Tests
 {
 
-    [Fact]
+    [Test]
     public void Options_DefaultToXml10_CopyVersion_AndRejectFourthEditionCombination()
     {
         var opts = new XmlSerializerOptions();
-        Assert.Equal(XmlVersion.Xml10, opts.XmlVersion);
-        Assert.Equal(Xml10Edition.Fifth, opts.XmlEdition);
+        opts.XmlVersion.ShouldBe(XmlVersion.Xml10);
+        opts.XmlEdition.ShouldBe(Xml10Edition.Fifth);
 
         opts.XmlVersion = XmlVersion.Xml11;
-        Assert.Equal(XmlVersion.Xml11, opts.XmlVersion);
-        Assert.Throws<InvalidOperationException>(() => opts.XmlEdition = Xml10Edition.Fourth);
+        opts.XmlVersion.ShouldBe(XmlVersion.Xml11);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => opts.XmlEdition = Xml10Edition.Fourth);
 
         var copy = new XmlSerializerOptions(opts);
-        Assert.Equal(XmlVersion.Xml11, copy.XmlVersion);
+        copy.XmlVersion.ShouldBe(XmlVersion.Xml11);
 
         var fourth = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
-        Assert.Throws<InvalidOperationException>(() => fourth.XmlVersion = XmlVersion.Xml11);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => fourth.XmlVersion = XmlVersion.Xml11);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.XmlVersion = (XmlVersion)99);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { Version = (XmlVersion)99 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { XmlVersion = (XmlVersion)99 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlNamespaceResolver(16, (XmlVersion)99));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.XmlVersion = (XmlVersion)99);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { Version = (XmlVersion)99 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlWriterOptions { XmlVersion = (XmlVersion)99 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlNamespaceResolver(16, (XmlVersion)99));
 
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
         {
             var reader = new Utf8XmlReader("<r/>"u8, state: new Utf8XmlReaderState(new Utf8XmlReaderOptions
             {
@@ -57,7 +59,7 @@ public sealed class Xml11Tests
             _ = reader.Read();
         });
 
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
         {
             using var _ = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), new XmlWriterOptions
             {
@@ -67,59 +69,59 @@ public sealed class Xml11Tests
         });
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlReader_EnforcesMandatoryXml11Declaration()
     {
         var xml11 = new XmlSerializerOptions { XmlVersion = XmlVersion.Xml11 };
         xml11.MakeReadOnly();
 
         // Missing XML declaration fails under XML 1.1.
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<root/>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<root/>", xml11));
         // Version 1.0 fails under XML 1.1.
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.0\"?><root/>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.0\"?><root/>", xml11));
         // Leading whitespace before XML declaration fails.
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore(" <?xml version=\"1.1\"?><root/>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore(" <?xml version=\"1.1\"?><root/>", xml11));
         // NEL inside XML declaration fails.
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml\u0085version=\"1.1\"?><root/>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml\u0085version=\"1.1\"?><root/>", xml11));
 
         // Valid XML 1.1 declaration succeeds (both Stream and TextReader).
         using (var sr = new StringReader("<?xml version=\"1.1\"?><root>ok</root>"))
         using (var r = xml11.CreateReader(sr))
         {
-            Assert.Equal(XmlVersion.Xml11, r.Settings!.XmlVersion);
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            Assert.Equal("ok", r.ReadElementContentAsString());
+            r.Settings!.XmlVersion.ShouldBe(XmlVersion.Xml11);
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            r.ReadElementContentAsString().ShouldBe("ok");
         }
 
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><root>ok</root>")))
         using (var r = xml11.CreateReader(ms))
         {
-            Assert.Equal(XmlVersion.Xml11, r.Settings!.XmlVersion);
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            Assert.Equal("ok", r.ReadElementContentAsString());
+            r.Settings!.XmlVersion.ShouldBe(XmlVersion.Xml11);
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            r.ReadElementContentAsString().ShouldBe("ok");
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlReader_Xml11ControlCharRefs_LineEndings_AndNamespaces11()
     {
         var xml11 = new XmlSerializerOptions { XmlVersion = XmlVersion.Xml11 };
         xml11.MakeReadOnly();
 
         // Literal RestrictedChar is rejected; character reference is accepted.
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>\u0001</r>", xml11));
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>\u007F</r>", xml11));
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>\u0084</r>", xml11));
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>&#x0;</r>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>\u0001</r>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>\u007F</r>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>\u0084</r>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r>&#x0;</r>", xml11));
 
         const string doc = "<?xml version=\"1.1\"?><r a=\"&#x1;&#x1F;&#x7F;&#x85;&#x9F;\">&#x1;a\r\u0085b\u0085c\u2028d\r\u2028e</r>";
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(doc)))
         using (var r = xml11.CreateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            Assert.Equal("\u0001\u001F\u007F\u0085\u009F", r.GetAttribute("a"));
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            r.GetAttribute("a").ShouldBe("\u0001\u001F\u007F\u0085\u009F");
             // CR+NEL -> LF, NEL -> LF, LS -> LF, CR+LS -> LF+LF.
-            Assert.Equal("\u0001a\nb\nc\nd\n\ne", r.ReadElementContentAsString());
+            r.ReadElementContentAsString().ShouldBe("\u0001a\nb\nc\nd\n\ne");
         }
 
         // Namespaces 1.1: xmlns:p="" unbinds outer p, and grandchild can rebind p.
@@ -127,28 +129,28 @@ public sealed class Xml11Tests
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(ns11Ok)))
         using (var r = xml11.CreateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            Assert.Equal("urn:one", r.NamespaceURI);
-            Assert.True(r.Read()); // <child>
-            Assert.Equal("child", r.LocalName);
-            Assert.Null(r.LookupNamespace("p"));
-            Assert.True(r.Read()); // <p:grand>
-            Assert.Equal("urn:two", r.NamespaceURI);
-            Assert.True(r.Read()); // </child>
-            Assert.True(r.Read()); // <p:after/>
-            Assert.Equal("urn:one", r.NamespaceURI);
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            r.NamespaceURI.ShouldBe("urn:one");
+            r.Read().ShouldBeTrue(); // <child>
+            r.LocalName.ShouldBe("child");
+            r.LookupNamespace("p").ShouldBeNull();
+            r.Read().ShouldBeTrue(); // <p:grand>
+            r.NamespaceURI.ShouldBe("urn:two");
+            r.Read().ShouldBeTrue(); // </child>
+            r.Read().ShouldBeTrue(); // <p:after/>
+            r.NamespaceURI.ShouldBe("urn:one");
         }
 
         // Using unbound prefix fails under Namespaces 1.1.
         const string ns11UnboundUse = "<?xml version=\"1.1\"?><p:root xmlns:p=\"urn:one\"><child xmlns:p=\"\"><p:bad/></child></p:root>";
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore(ns11UnboundUse, xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore(ns11UnboundUse, xml11));
 
         // Reserved xml/xmlns prefixes still cannot be unbound.
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r xmlns:xml=\"\"/>", xml11));
-        Assert.Throws<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r xmlns:xmlns=\"\"/>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r xmlns:xml=\"\"/>", xml11));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllCore("<?xml version=\"1.1\"?><r xmlns:xmlns=\"\"/>", xml11));
     }
 
-    [Fact]
+    [Test]
     public async Task CoreXmlReader_Xml11WithBoundedDtd_ExpandsControlCharEntity_SyncAndAsync()
     {
         var opts = new XmlSerializerOptions { XmlVersion = XmlVersion.Xml11, AllowDtd = true };
@@ -158,21 +160,21 @@ public sealed class Xml11Tests
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
         using (var r = opts.CreateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            Assert.Equal("\u0001ok", r.ReadElementContentAsString());
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            r.ReadElementContentAsString().ShouldBe("\u0001ok");
         }
 
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
         using (var r = opts.CreateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, await r.MoveToContentAsync());
-            Assert.True(await r.ReadAsync());
-            Assert.Equal(CoreXmlNodeType.Text, r.NodeType);
-            Assert.Equal("\u0001ok", await r.GetValueAsync());
+            (await r.MoveToContentAsync()).ShouldBe(CoreXmlNodeType.Element);
+            (await r.ReadAsync()).ShouldBeTrue();
+            r.NodeType.ShouldBe(CoreXmlNodeType.Text);
+            (await r.GetValueAsync()).ShouldBe("\u0001ok");
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlFragmentRenderer_EscapesXml11RestrictedChars_AndSupportsNs11Unbinding()
     {
         var opts = new XmlSerializerOptions { XmlVersion = XmlVersion.Xml11 };
@@ -180,15 +182,15 @@ public sealed class Xml11Tests
         const string xml = "<?xml version=\"1.1\"?><p:root xmlns:p=\"urn:one\"><c xmlns:p=\"\">&#x1;&#x85;&#x2028;</c></p:root>";
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var r = opts.CreateReader(ms);
-        Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
+        r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
         string outer = r.ReadOuterXml();
-        Assert.Contains("&#x1;", outer, StringComparison.Ordinal);
-        Assert.Contains("&#x85;", outer, StringComparison.Ordinal);
-        Assert.Contains("&#x2028;", outer, StringComparison.Ordinal);
-        Assert.Contains("xmlns:p=\"\"", outer, StringComparison.Ordinal);
+        outer.ShouldContain("&#x1;",Shouldly.Case.Sensitive);
+        outer.ShouldContain("&#x85;",Shouldly.Case.Sensitive);
+        outer.ShouldContain("&#x2028;",Shouldly.Case.Sensitive);
+        outer.ShouldContain("xmlns:p=\"\"",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlReader_Xml11_SpanAndSingleByteMultiSegmentParity()
     {
         string xml = "<?xml version=\"1.1\"?>\u0085<r\u0085a=\"&#x1;&#x7F;&#x85;\" b\u2028=\u0085\"x\r\u0085y\u2028z\">&#x1;t\r\u0085u\u0085v\u2028w\r\u2028q<?pi\u0085data\u0085?></r\u2028>\u2028";
@@ -217,12 +219,12 @@ public sealed class Xml11Tests
         // 1-byte chunked multi-segment read (forces every multi-byte NEL/LS and CR+NEL boundary split!)
         var chunked = ReadTokens(BuildSingleByteSequence(bytes), opts);
 
-        Assert.Equal(single, chunked);
-        Assert.Contains(single, t => t.Type == XmlTokenType.XmlDeclaration);
-        Assert.Contains(single, t => t.Type == XmlTokenType.Attribute && string.Equals(t.Name, "a", StringComparison.Ordinal) && string.Equals(t.Value, "\u0001\u007F\u0085", StringComparison.Ordinal));
-        Assert.Contains(single, t => t.Type == XmlTokenType.Attribute && string.Equals(t.Name, "b", StringComparison.Ordinal) && string.Equals(t.Value, "x y z", StringComparison.Ordinal));
-        Assert.Contains(single, t => t.Type == XmlTokenType.Text && string.Equals(t.Value, "\u0001t\nu\nv\nw\n\nq", StringComparison.Ordinal));
-        Assert.Contains(single, t => t.Type == XmlTokenType.ProcessingInstruction && string.Equals(t.Name, "pi", StringComparison.Ordinal) && string.Equals(t.Value, "data\n", StringComparison.Ordinal));
+        chunked.ShouldBe(single);
+        single.Any(t => t.Type == XmlTokenType.XmlDeclaration).ShouldBeTrue();
+        single.Any(t => t.Type == XmlTokenType.Attribute && string.Equals(t.Name, "a", StringComparison.Ordinal) && string.Equals(t.Value, "\u0001\u007F\u0085", StringComparison.Ordinal)).ShouldBeTrue();
+        single.Any(t => t.Type == XmlTokenType.Attribute && string.Equals(t.Name, "b", StringComparison.Ordinal) && string.Equals(t.Value, "x y z", StringComparison.Ordinal)).ShouldBeTrue();
+        single.Any(t => t.Type == XmlTokenType.Text && string.Equals(t.Value, "\u0001t\nu\nv\nw\n\nq", StringComparison.Ordinal)).ShouldBeTrue();
+        single.Any(t => t.Type == XmlTokenType.ProcessingInstruction && string.Equals(t.Name, "pi", StringComparison.Ordinal) && string.Equals(t.Value, "data\n", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Verify TryCopyValueTo on single-segment XML 1.1 escaped attribute & text tokens.
         var copyReader = new Utf8XmlReader(bytes, state: new Utf8XmlReaderState(opts));
@@ -232,53 +234,53 @@ public sealed class Xml11Tests
         {
             if (copyReader.TokenType == XmlTokenType.Attribute && copyReader.NameSpan.SequenceEqual("a"u8))
             {
-                Assert.True(copyReader.TryCopyValueTo(copyBuf, out int written));
-                Assert.Equal("\u0001\u007F\u0085", Encoding.UTF8.GetString(copyBuf[..written]));
+                copyReader.TryCopyValueTo(copyBuf, out int written).ShouldBeTrue();
+                Encoding.UTF8.GetString(copyBuf[..written]).ShouldBe("\u0001\u007F\u0085");
                 sawAttrA = true;
             }
             else if (copyReader.TokenType == XmlTokenType.Text)
             {
-                Assert.True(copyReader.TryCopyValueTo(copyBuf, out int written));
-                Assert.Equal("\u0001t\nu\nv\nw\n\nq", Encoding.UTF8.GetString(copyBuf[..written]));
+                copyReader.TryCopyValueTo(copyBuf, out int written).ShouldBeTrue();
+                Encoding.UTF8.GetString(copyBuf[..written]).ShouldBe("\u0001t\nu\nv\nw\n\nq");
                 sawText = true;
             }
         }
-        Assert.True(sawAttrA && sawText);
+        (sawAttrA && sawText).ShouldBeTrue();
 
         // Reject literal control / DEL / C1 and missing decl under XML 1.1.
-        Assert.Throws<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>("<r/>"u8.ToArray()), opts));
-        Assert.Throws<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>("<?xml version=\"1.0\"?><r/>"u8.ToArray()), opts));
-        Assert.Throws<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><r>\u0001</r>")), opts));
-        Assert.Throws<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><r>\u007F</r>")), opts));
-        Assert.Throws<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><r>\u009F</r>")), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>("<r/>"u8.ToArray()), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>("<?xml version=\"1.0\"?><r/>"u8.ToArray()), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><r>\u0001</r>")), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><r>\u007F</r>")), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadTokens(new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><r>\u009F</r>")), opts));
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlNamespaceResolver_SupportsNamespaces11PrefixUndeclaration()
     {
         using var ns10 = new Utf8XmlNamespaceResolver(16, XmlVersion.Xml10);
-        Assert.Equal(XmlVersion.Xml10, ns10.XmlVersion);
+        ns10.XmlVersion.ShouldBe(XmlVersion.Xml10);
         ns10.PushScope();
-        Assert.Throws<FormatException>(() => ns10.Declare("p"u8, ""u8));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ns10.Declare("p"u8, ""u8));
 
         using var ns11 = new Utf8XmlNamespaceResolver(16, XmlVersion.Xml11);
-        Assert.Equal(XmlVersion.Xml11, ns11.XmlVersion);
+        ns11.XmlVersion.ShouldBe(XmlVersion.Xml11);
         ns11.PushScope();
         ns11.Declare("p"u8, "urn:outer"u8);
-        Assert.True(ns11.TryLookupNamespace("p"u8, isAttribute: false, out var outerUri));
-        Assert.Equal("urn:outer", Encoding.UTF8.GetString(outerUri));
+        ns11.TryLookupNamespace("p"u8, isAttribute: false, out var outerUri).ShouldBeTrue();
+        Encoding.UTF8.GetString(outerUri).ShouldBe("urn:outer");
 
         ns11.PushScope();
         ns11.Declare("p"u8, ""u8);
-        Assert.False(ns11.TryLookupNamespace("p"u8, isAttribute: false, out _));
-        Assert.Throws<FormatException>(() => ns11.LookupNamespace("p"u8, isAttribute: false));
+        ns11.TryLookupNamespace("p"u8, isAttribute: false, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ns11.LookupNamespace("p"u8, isAttribute: false));
 
         ns11.PopScope();
-        Assert.True(ns11.TryLookupNamespace("p"u8, isAttribute: false, out var restoredUri));
-        Assert.Equal("urn:outer", Encoding.UTF8.GetString(restoredUri));
+        ns11.TryLookupNamespace("p"u8, isAttribute: false, out var restoredUri).ShouldBeTrue();
+        Encoding.UTF8.GetString(restoredUri).ShouldBe("urn:outer");
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_And_CoreXmlWriter_EmitXml11Declaration_EscapeRestrictedAndLineEnds_AndSupportNs11()
     {
         // Utf8XmlWriter
@@ -298,14 +300,14 @@ public sealed class Xml11Tests
         }
 
         string written = Encoding.UTF8.GetString(buffer.WrittenSpan);
-        Assert.StartsWith("<?xml version=\"1.1\" encoding=\"UTF-8\"?>", written, StringComparison.Ordinal);
-        Assert.Contains("xmlns:p=\"\"", written, StringComparison.Ordinal);
-        Assert.Contains("&#x1;", written, StringComparison.Ordinal);
-        Assert.Contains("&#x1F;", written, StringComparison.Ordinal);
-        Assert.Contains("&#x7F;", written, StringComparison.Ordinal);
-        Assert.Contains("&#x85;", written, StringComparison.Ordinal);
-        Assert.Contains("&#x9F;", written, StringComparison.Ordinal);
-        Assert.Contains("&#x2028;", written, StringComparison.Ordinal);
+        written.ShouldStartWith("<?xml version=\"1.1\" encoding=\"UTF-8\"?>",Shouldly.Case.Sensitive);
+        written.ShouldContain("xmlns:p=\"\"",Shouldly.Case.Sensitive);
+        written.ShouldContain("&#x1;",Shouldly.Case.Sensitive);
+        written.ShouldContain("&#x1F;",Shouldly.Case.Sensitive);
+        written.ShouldContain("&#x7F;",Shouldly.Case.Sensitive);
+        written.ShouldContain("&#x85;",Shouldly.Case.Sensitive);
+        written.ShouldContain("&#x9F;",Shouldly.Case.Sensitive);
+        written.ShouldContain("&#x2028;",Shouldly.Case.Sensitive);
 
         // Literal restricted chars in Comment / CDATA / PI are rejected under XML 1.1 (fresh writer per fault).
         var xml11Lexical = new XmlWriterOptions { XmlVersion = XmlVersion.Xml11, LexicalMode = true };
@@ -313,19 +315,19 @@ public sealed class Xml11Tests
         {
             w.XmlDeclaration(includeEncoding: false, standalone: null);
             w.StartElement("r");
-            Assert.Throws<ArgumentException>(() => w.Comment("\u0001"));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.Comment("\u0001"));
         }
         using (var w = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), xml11Lexical))
         {
             w.XmlDeclaration(includeEncoding: false, standalone: null);
             w.StartElement("r");
-            Assert.Throws<ArgumentException>(() => w.CData("\u007F"));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.CData("\u007F"));
         }
         using (var w = new Utf8XmlWriter(new ArrayBufferWriter<byte>(), xml11Lexical))
         {
             w.XmlDeclaration(includeEncoding: false, standalone: null);
             w.StartElement("r");
-            Assert.Throws<ArgumentException>(() => w.ProcessingInstruction("pi", "\u009F"));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.ProcessingInstruction("pi", "\u009F"));
         }
 
         // CoreXmlWriter
@@ -334,34 +336,34 @@ public sealed class Xml11Tests
         using var ms = new MemoryStream();
         using (var coreWriter = coreOpts.CreateCandidateWriter(ms))
         {
-            Assert.Equal(XmlVersion.Xml11, coreWriter.Settings!.XmlVersion);
+            coreWriter.Settings!.XmlVersion.ShouldBe(XmlVersion.Xml11);
             coreWriter.WriteStartDocument();
             coreWriter.WriteStartElement("p", "root", "urn:one");
             coreWriter.WriteStartElement("child");
             coreWriter.WriteAttributeString("xmlns", "p", "http://www.w3.org/2000/xmlns/", "");
-            Assert.Null(coreWriter.LookupPrefix("urn:one"));
+            coreWriter.LookupPrefix("urn:one").ShouldBeNull();
             coreWriter.WriteString("\u0001\u0085\u2028");
             coreWriter.WriteEndElement();
             coreWriter.WriteEndElement();
             coreWriter.WriteEndDocument();
         }
         string coreXml = Encoding.UTF8.GetString(ms.ToArray());
-        Assert.StartsWith("<?xml version=\"1.1\"?>", coreXml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:p=\"\"", coreXml, StringComparison.Ordinal);
-        Assert.Contains("&#x1;&#x85;&#x2028;", coreXml, StringComparison.Ordinal);
+        coreXml.ShouldStartWith("<?xml version=\"1.1\"?>",Shouldly.Case.Sensitive);
+        coreXml.ShouldContain("xmlns:p=\"\"",Shouldly.Case.Sensitive);
+        coreXml.ShouldContain("&#x1;&#x85;&#x2028;",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void XmlDocument_ParsesXml11_UnescapesControls_AndEnforcesNamespaces11()
     {
         var readerOpts = new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 };
         byte[] valid = Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><p:root xmlns:p=\"urn:a\"><c xmlns:p=\"\" a=\"&#x1;&#x85;\">&#x1;x\u0085y\u2028z</c></p:root>");
         using (var doc = XmlDocument.Parse(valid, readerOpts))
         {
-            Assert.Equal("urn:a", doc.RootElement.NamespaceUri);
-            Assert.True(doc.RootElement.TryGetElement("c", out var child, ""));
-            Assert.Equal("\u0001\u0085", child.GetAttribute("a"));
-            Assert.Equal("\u0001x\ny\nz", child.GetInnerText());
+            doc.RootElement.NamespaceUri.ShouldBe("urn:a");
+            doc.RootElement.TryGetElement("c", out var child, "").ShouldBeTrue();
+            child.GetAttribute("a").ShouldBe("\u0001\u0085");
+            child.GetInnerText().ShouldBe("\u0001x\ny\nz");
         }
 
         // XmlElementView deserialization under XML 1.1
@@ -370,15 +372,15 @@ public sealed class Xml11Tests
         using (var doc = XmlDocument.Parse(payloadDoc, readerOpts))
         {
             var deserialized = doc.RootElement.Deserialize<Xml11Payload>(xml11Opts)!;
-            Assert.Equal("\u0001", deserialized.Tag);
-            Assert.Equal("\u007Fhi\n", deserialized.Body);
+            deserialized.Tag.ShouldBe("\u0001");
+            deserialized.Body.ShouldBe("\u007Fhi\n");
         }
 
         byte[] unbound = Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><p:root xmlns:p=\"urn:a\"><c xmlns:p=\"\"><p:bad/></c></p:root>");
-        Assert.Throws<FormatException>(() => XmlDocument.Parse(unbound, readerOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlDocument.Parse(unbound, readerOpts));
     }
 
-    [Fact]
+    [Test]
     public async Task XmlSerializer_SyncAsyncAndSourceGenerated_RoundTripsXml11ControlsAndLineEndings()
     {
         var payload = new Xml11Payload
@@ -390,26 +392,26 @@ public sealed class Xml11Tests
 
         // 1. Sync string + bytes + stream (reflection)
         string xml = XmlSerializer.Serialize(payload, opts);
-        Assert.StartsWith("<?xml version=\"1.1\"", xml, StringComparison.Ordinal);
+        xml.ShouldStartWith("<?xml version=\"1.1\"",Shouldly.Case.Sensitive);
         var fromString = XmlSerializer.Deserialize<Xml11Payload>(xml, opts)!;
-        Assert.Equal(payload.Tag, fromString.Tag);
-        Assert.Equal(payload.Body, fromString.Body);
+        fromString.Tag.ShouldBe(payload.Tag);
+        fromString.Body.ShouldBe(payload.Body);
 
         byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(payload, opts);
         var fromBytes = XmlSerializer.Deserialize<Xml11Payload>(bytes.AsSpan(), opts)!;
-        Assert.Equal(payload.Tag, fromBytes.Tag);
-        Assert.Equal(payload.Body, fromBytes.Body);
+        fromBytes.Tag.ShouldBe(payload.Tag);
+        fromBytes.Body.ShouldBe(payload.Body);
 
         // 2. Async Stream
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, payload, opts);
             ms.Position = 0;
-            Assert.StartsWith("<?xml version=\"1.1\"", Encoding.UTF8.GetString(ms.ToArray()), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldStartWith("<?xml version=\"1.1\"",Shouldly.Case.Sensitive);
             var fromAsyncStream = await XmlSerializer.DeserializeAsync<Xml11Payload>(ms, opts);
-            Assert.NotNull(fromAsyncStream);
-            Assert.Equal(payload.Tag, fromAsyncStream!.Tag);
-            Assert.Equal(payload.Body, fromAsyncStream.Body);
+            fromAsyncStream.ShouldNotBeNull();
+            fromAsyncStream!.Tag.ShouldBe(payload.Tag);
+            fromAsyncStream.Body.ShouldBe(payload.Body);
         }
 
         // 3. Async Pipe
@@ -418,23 +420,23 @@ public sealed class Xml11Tests
         await pipe.Writer.CompleteAsync();
         var fromPipe = await XmlSerializer.DeserializeAsync<Xml11Payload>(pipe.Reader, opts);
         await pipe.Reader.CompleteAsync();
-        Assert.NotNull(fromPipe);
-        Assert.Equal(payload.Tag, fromPipe!.Tag);
-        Assert.Equal(payload.Body, fromPipe.Body);
+        fromPipe.ShouldNotBeNull();
+        fromPipe!.Tag.ShouldBe(payload.Tag);
+        fromPipe.Body.ShouldBe(payload.Body);
 
         // 4. Source-generated context with [XmlSourceGenerationOptions(XmlVersion = XmlVersion.Xml11)]
         var ctx = Xml11GeneratedContext.Default;
-        Assert.Equal(XmlVersion.Xml11, ctx.Options.XmlVersion);
+        ctx.Options.XmlVersion.ShouldBe(XmlVersion.Xml11);
         string sgXml = XmlSerializer.Serialize(payload, ctx);
-        Assert.StartsWith("<?xml version=\"1.1\"", sgXml, StringComparison.Ordinal);
+        sgXml.ShouldStartWith("<?xml version=\"1.1\"",Shouldly.Case.Sensitive);
         var sgRoundTrip = XmlSerializer.Deserialize<Xml11Payload>(sgXml, ctx)!;
-        Assert.Equal(payload.Tag, sgRoundTrip.Tag);
-        Assert.Equal(payload.Body, sgRoundTrip.Body);
+        sgRoundTrip.Tag.ShouldBe(payload.Tag);
+        sgRoundTrip.Body.ShouldBe(payload.Body);
 
         byte[] sgBytes = XmlSerializer.SerializeToUtf8Bytes(payload, ctx);
         var sgFromSpan = XmlSerializer.Deserialize<Xml11Payload>(sgBytes.AsSpan(), ctx)!;
-        Assert.Equal(payload.Tag, sgFromSpan.Tag);
-        Assert.Equal(payload.Body, sgFromSpan.Body);
+        sgFromSpan.Tag.ShouldBe(payload.Tag);
+        sgFromSpan.Body.ShouldBe(payload.Body);
 
         // 5. Async stream deserialization with >2 KiB XML 1.1 text containing literal NEL/LS & CR+NEL at 2048-byte block boundary.
         string boundaryBody = new string('x', 2046) + "\r\u0085" + new string('y', 100) + "\u0085" + "\u2028";
@@ -442,8 +444,8 @@ public sealed class Xml11Tests
         using (var boundaryStream = new MemoryStream(boundaryDoc))
         {
             var parsed = await XmlSerializer.DeserializeAsync<Xml11Payload>(boundaryStream, opts);
-            Assert.NotNull(parsed);
-            Assert.Equal(new string('x', 2046) + "\n" + new string('y', 100) + "\n\n", parsed!.Body);
+            parsed.ShouldNotBeNull();
+            parsed!.Body.ShouldBe(new string('x', 2046) + "\n" + new string('y', 100) + "\n\n");
         }
 
         // 6. Async sequence round-trip (WrappedDocument) under XML 1.1.
@@ -457,19 +459,19 @@ public sealed class Xml11Tests
         {
             await XmlSerializer.SerializeAsyncEnumerable(seqStream, YieldTwo(), XmlAsyncSequenceMode.WrappedDocument, opts);
             seqStream.Position = 0;
-            Assert.StartsWith("<?xml version=\"1.1\"", Encoding.UTF8.GetString(seqStream.ToArray()), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(seqStream.ToArray()).ShouldStartWith("<?xml version=\"1.1\"",Shouldly.Case.Sensitive);
             var items = new List<Xml11Payload?>();
             await foreach (var item in XmlSerializer.DeserializeAsyncEnumerable<Xml11Payload>(seqStream, opts))
                 items.Add(item);
-            Assert.Equal(2, items.Count);
-            Assert.Equal("a\u0001", items[0]!.Tag);
-            Assert.Equal("one\u0085", items[0]!.Body);
-            Assert.Equal("b\u007F", items[1]!.Tag);
-            Assert.Equal("two\u2028", items[1]!.Body);
+            items.Count.ShouldBe(2);
+            items[0]!.Tag.ShouldBe("a\u0001");
+            items[0]!.Body.ShouldBe("one\u0085");
+            items[1]!.Tag.ShouldBe("b\u007F");
+            items[1]!.Body.ShouldBe("two\u2028");
         }
     }
 
-    [Fact]
+    [Test]
     public void W3cCorpus_Xml11AndNamespaces11_SelectedRepresentativeFiles()
     {
         string? corpusRoot = ResolveCorpusRoot();
@@ -509,7 +511,7 @@ public sealed class Xml11Tests
             string full = Path.Combine(corpusRoot, rel);
             if (!File.Exists(full)) continue;
             using var fs = File.OpenRead(full);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using var reader = xml11Opts.CreateReader(fs);
                 while (reader.Read()) { }
@@ -563,7 +565,7 @@ public sealed class Xml11Tests
             string full = Path.Combine(corpusRoot, rel);
             if (!File.Exists(full)) continue;
             using var fs = File.OpenRead(full);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using var reader = xml11Opts.CreateReader(fs);
                 while (reader.Read()) { }

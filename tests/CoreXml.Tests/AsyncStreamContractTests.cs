@@ -3,7 +3,9 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -14,29 +16,24 @@ public sealed class AsyncStreamContractTests
     private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static Task Bounded(Task task) => task.WaitAsync(Limit);
     private static Task<T> Bounded<T>(Task<T> task) => task.WaitAsync(Limit);
-
-    [Theory]
-    [InlineData("<Int32>42</Int32><!--tail-->", 42)]
-    [InlineData("<?xml version='1.0'?><!--head--><Int32> -7 </Int32><?tail ok?>", -7)]
+    [TestCase("<Int32>42</Int32><!--tail-->",42)]
+    [TestCase("<?xml version='1.0'?><!--head--><Int32> -7 </Int32><?tail ok?>",-7)]
     public async Task Scalar_reads_literal_bytes_asynchronously_to_eof(string xml, int expected)
     {
         using var stream = new Transport(xml, chunk: 1);
-        Assert.Equal(expected, await Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
-        Assert.True(stream.Reads > 1);
-        Assert.True(stream.EofObserved);
-        Assert.False(stream.Closed);
+        (await Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask())).ShouldBe(expected);
+        (stream.Reads > 1).ShouldBeTrue();
+        stream.EofObserved.ShouldBeTrue();
+        stream.Closed.ShouldBeFalse();
     }
-
-    // The payload bytes and their expected characters are independent of the decoder under test.
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, "ISO-8859-1", false)]
-    [InlineData(Xml10Edition.Fourth, "LaTiN1", false)]
-    [InlineData(Xml10Edition.Fourth, "Windows-1252", true)]
-    [InlineData(Xml10Edition.Fourth, "CP1252", true)]
-    [InlineData(Xml10Edition.Fifth, "ISO-8859-1", false)]
-    [InlineData(Xml10Edition.Fifth, "LaTiN1", false)]
-    [InlineData(Xml10Edition.Fifth, "Windows-1252", true)]
-    [InlineData(Xml10Edition.Fifth, "CP1252", true)]
+    [TestCase(Xml10Edition.Fourth,"ISO-8859-1",false)]
+    [TestCase(Xml10Edition.Fourth,"LaTiN1",false)]
+    [TestCase(Xml10Edition.Fourth,"Windows-1252",true)]
+    [TestCase(Xml10Edition.Fourth,"CP1252",true)]
+    [TestCase(Xml10Edition.Fifth,"ISO-8859-1",false)]
+    [TestCase(Xml10Edition.Fifth,"LaTiN1",false)]
+    [TestCase(Xml10Edition.Fifth,"Windows-1252",true)]
+    [TestCase(Xml10Edition.Fifth,"CP1252",true)]
     public async Task Optional_document_byte_encodings_deliver_literal_text(Xml10Edition edition, string encoding, bool windows)
     {
         byte[] payload = windows ? [0x93, 0x80, 0x94] : [0xE9, 0x20, 0xF1];
@@ -45,88 +42,86 @@ public sealed class AsyncStreamContractTests
             .. payload, .. "</String>"u8.ToArray()];
         var options = new XmlSerializerOptions { XmlEdition = edition, AllowLatin1AndWindows1252 = true };
         var copy = new XmlSerializerOptions(options);
-        Assert.True(copy.AllowLatin1AndWindows1252);
-        Assert.False(new XmlSerializerOptions().AllowLatin1AndWindows1252);
+        copy.AllowLatin1AndWindows1252.ShouldBeTrue();
+        new XmlSerializerOptions().AllowLatin1AndWindows1252.ShouldBeFalse();
 
         foreach (bool events in new[] { false, true })
         {
             using var input = new BorrowedStream(bytes, 1, seekable: false);
             using var reader = events ? copy.CreateEventReader(input) : copy.CreateReader(input);
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("String", reader.Name);
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal(expected, reader.Value);
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-            Assert.False(reader.Read()); Assert.True(reader.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-            reader.Close(); Assert.Equal(0, input.Disposals);
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element); reader.Name.ShouldBe("String");
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Text); reader.Value.ShouldBe(expected);
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+            reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue(); reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+            reader.Close(); input.Disposals.ShouldBe(0);
         }
-        Assert.True(copy.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => copy.AllowLatin1AndWindows1252 = false);
+        copy.IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => copy.AllowLatin1AndWindows1252 = false);
         using var sync = new BorrowedStream(bytes);
-        Assert.Equal(expected, XmlSerializer.Deserialize<string>(sync, copy));
-        Assert.Equal(0, sync.Disposals);
-        Assert.Equal(expected, XmlSerializer.Deserialize<string>(bytes.AsSpan(), copy));
+        XmlSerializer.Deserialize<string>(sync, copy).ShouldBe(expected);
+        sync.Disposals.ShouldBe(0);
+        XmlSerializer.Deserialize<string>(bytes.AsSpan(), copy).ShouldBe(expected);
         using var asyncInput = new Transport(chunk: 1, sourceBytes: bytes) { BlockRead = true };
         var pending = XmlSerializer.DeserializeAsync<string>(asyncInput, copy).AsTask();
         await Bounded(asyncInput.Entered.Task);
-        Assert.False(pending.IsCompleted);
+        pending.IsCompleted.ShouldBeFalse();
         asyncInput.Release.SetResult();
-        Assert.Equal(expected, await Bounded(pending));
-        Assert.True(asyncInput.EofObserved); Assert.Equal(bytes.Length, asyncInput.Offset);
-        Assert.Equal(0, asyncInput.Active); Assert.False(asyncInput.Closed);
+        (await Bounded(pending)).ShouldBe(expected);
+        asyncInput.EofObserved.ShouldBeTrue(); asyncInput.Offset.ShouldBe(bytes.Length);
+        asyncInput.Active.ShouldBe(0); asyncInput.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Scalar_preserves_text_and_nil_rules()
     {
         using var text = new Transport("<String> a &amp; <![CDATA[<b>]]><!--x--> Ω </String>", chunk: 2);
-        Assert.Equal(" a & <b> Ω ", await Bounded(XmlSerializer.DeserializeAsync<string>(text).AsTask()));
+        (await Bounded(XmlSerializer.DeserializeAsync<string>(text).AsTask())).ShouldBe(" a & <b> Ω ");
         using var nil = new Transport($"<String xmlns:xsi='{Xsi}' xsi:nil='true'/>");
-        Assert.Null(await Bounded(XmlSerializer.DeserializeAsync<string>(nil).AsTask()));
+        (await Bounded(XmlSerializer.DeserializeAsync<string>(nil).AsTask())).ShouldBeNull();
         using var nullable = new Transport($"<Int32 xmlns:xsi='{Xsi}' xsi:nil='true'/>");
-        Assert.Null(await Bounded(XmlSerializer.DeserializeAsync<int?>(nullable).AsTask()));
+        (await Bounded(XmlSerializer.DeserializeAsync<int?>(nullable).AsTask())).ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData("<Int32 xmlns='urn:wrong'>1</Int32>")]
-    [InlineData("<Int32><child/></Int32>")]
-    [InlineData("<!DOCTYPE Int32 [<!ENTITY x '1'>]><Int32>&x;</Int32>")]
-    [InlineData("<Int32>1</Int32><Other/>")]
-    [InlineData("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>")]
-    [InlineData("<String xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'>bad</String>")]
+    [TestCase("<Int32 xmlns='urn:wrong'>1</Int32>")]
+    [TestCase("<Int32><child/></Int32>")]
+    [TestCase("<!DOCTYPE Int32 [<!ENTITY x '1'>]><Int32>&x;</Int32>")]
+    [TestCase("<Int32>1</Int32><Other/>")]
+    [TestCase("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>")]
+    [TestCase("<String xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'>bad</String>")]
     public async Task Malformed_or_forbidden_documents_fail(string xml)
     {
         using var stream = new Transport(xml);
         if (xml.StartsWith("<String", StringComparison.Ordinal))
-            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(stream).AsTask()));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(stream).AsTask()));
         else
-            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
-        Assert.False(stream.Closed);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Depth_and_document_quota_are_enforced()
     {
         const string valid = "<List><Item>ok</Item></List>";
         using var control = new Transport(valid, chunk: 1);
         await using var allowed = XmlSerializer.DeserializeAsyncEnumerable<string>(control,
             new XmlSerializerOptions { MaxDepth = 2 }).GetAsyncEnumerator();
-        Assert.True(await Bounded(allowed.MoveNextAsync().AsTask()));
-        Assert.Equal("ok", allowed.Current);
-        Assert.False(await Bounded(allowed.MoveNextAsync().AsTask()));
+        (await Bounded(allowed.MoveNextAsync().AsTask())).ShouldBeTrue();
+        allowed.Current.ShouldBe("ok");
+        (await Bounded(allowed.MoveNextAsync().AsTask())).ShouldBeFalse();
         using var depth = new Transport(valid, chunk: 1);
         await using var denied = XmlSerializer.DeserializeAsyncEnumerable<string>(depth,
             new XmlSerializerOptions { MaxDepth = 1 }).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(denied.MoveNextAsync().AsTask()));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(denied.MoveNextAsync().AsTask()));
         // Child-element rejection is a separate scalar-shape oracle, not proof of depth enforcement.
         using var child = new Transport("<String><child/></String>");
-        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(child,
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(child,
             new XmlSerializerOptions { MaxDepth = 1 }).AsTask()));
         using var quota = new Transport("<String>" + new string('x', 64) + "</String>", chunk: 1);
-        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(quota,
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(quota,
             new XmlSerializerOptions { MaxCharactersInDocument = 32 }).AsTask()));
     }
 
-    [Fact]
+    [Test]
     public async Task Scalar_conversion_precedes_later_document_failure()
     {
         // The first post-root node is valid; conversion must fail before scanning the malformed tail.
@@ -134,37 +129,35 @@ public sealed class AsyncStreamContractTests
         var pending = XmlSerializer.DeserializeAsync<int>(stream).AsTask();
         await Released(stream, pending, async () =>
         {
-            await Assert.ThrowsAsync<FormatException>(() => Bounded(pending));
-            Assert.False(stream.Entered.Task.IsCompleted);
-            Assert.False(stream.EofObserved);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => Bounded(pending));
+            stream.Entered.Task.IsCompleted.ShouldBeFalse();
+            stream.EofObserved.ShouldBeFalse();
         });
     }
 
-    [Fact]
+    [Test]
     public async Task Unsupported_and_converter_contracts_fail_before_transport_or_getters()
     {
         using var stream = new Transport();
         var missingResolver = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() };
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<Flat>(stream, missingResolver).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<Flat>(stream, missingResolver).AsTask());
         var converted = new XmlSerializerOptions();
         converted.Converters.Add(new IntConverter());
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream, converted).AsTask());
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream, converted));
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream,
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream, converted).AsTask());
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream, converted));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream,
             new XmlSerializerOptions { AllowDtd = true }).AsTask());
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream,
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream,
             new XmlSerializerOptions { AllowDtd = true }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSerializerOptions().MaxCharactersInDocument = 0);
-        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(stream, new Flat(), missingResolver); });
-        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync<object>(stream, new object()); });
-        Assert.Equal(0, stream.Reads);
-        Assert.Equal(0, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlSerializerOptions().MaxCharactersInDocument = 0);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(stream, new Flat(), missingResolver); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync<object>(stream, new object()); });
+        stream.Reads.ShouldBe(0);
+        stream.Writes.ShouldBe(0);
+        stream.Flushes.ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Cancellation_waits_for_noncooperative_read_settlement(bool lateFault)
     {
         using var cts = new CancellationTokenSource();
@@ -173,44 +166,44 @@ public sealed class AsyncStreamContractTests
         await AtGate(stream, pending, () =>
         {
             cts.Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.Equal(1, stream.Active);
-            Assert.True(stream.LastToken.CanBeCanceled);
-            Assert.True(stream.LastToken.IsCancellationRequested);
+            pending.IsCompleted.ShouldBeFalse();
+            stream.Active.ShouldBe(1);
+            stream.LastToken.CanBeCanceled.ShouldBeTrue();
+            stream.LastToken.IsCancellationRequested.ShouldBeTrue();
             if (lateFault) stream.Fault = new IOException("late read");
         });
         if (lateFault)
-            Assert.Same(stream.Fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(pending))).ShouldBeSameAs(stream.Fault);
         else
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+            await Should.ThrowAsync<OperationCanceledException>(() => Bounded(pending));
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Enumeration_is_cold_single_acquire_and_rejects_overlapping_operations()
     {
         using var stream = new Transport("<List><Item>1</Item></List>") { BlockRead = true };
         var sequence = XmlSerializer.DeserializeAsyncEnumerable<int>(stream);
-        Assert.Equal(0, stream.Reads);
+        stream.Reads.ShouldBe(0);
         var iterator = sequence.GetAsyncEnumerator();
-        Assert.Throws<InvalidOperationException>(() => sequence.GetAsyncEnumerator());
-        Assert.Equal(0, stream.Reads);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => sequence.GetAsyncEnumerator());
+        stream.Reads.ShouldBe(0);
         var pending = iterator.MoveNextAsync().AsTask();
         await AtGate(stream, pending, () =>
         {
-            Assert.Throws<InvalidOperationException>(() => iterator.MoveNextAsync());
-            Assert.Throws<InvalidOperationException>(() => iterator.DisposeAsync());
-            Assert.False(pending.IsCompleted);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { ValueTask<bool> _ = iterator.MoveNextAsync(); });
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { ValueTask _ = iterator.DisposeAsync(); });
+            pending.IsCompleted.ShouldBeFalse();
         });
-        Assert.True(await Bounded(pending));
-        Assert.Equal(1, iterator.Current);
+        (await Bounded(pending)).ShouldBeTrue();
+        iterator.Current.ShouldBe(1);
         await Bounded(iterator.DisposeAsync().AsTask());
-        Assert.False(await Bounded(iterator.MoveNextAsync().AsTask()));
-        Assert.False(stream.Closed);
+        (await Bounded(iterator.MoveNextAsync().AsTask())).ShouldBeFalse();
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Enumeration_yields_before_tail_and_early_disposal_does_not_drain()
     {
         const string first = "<List><Item>7</Item>";
@@ -219,32 +212,32 @@ public sealed class AsyncStreamContractTests
         var pending = iterator.MoveNextAsync().AsTask();
         await Released(stream, pending, async () =>
         {
-            Assert.True(await Bounded(pending));
-            Assert.Equal(7, iterator.Current);
+            (await Bounded(pending)).ShouldBeTrue();
+            iterator.Current.ShouldBe(7);
             int reads = stream.Reads;
-            Assert.False(stream.Entered.Task.IsCompleted);
-            Assert.False(stream.EofObserved);
+            stream.Entered.Task.IsCompleted.ShouldBeFalse();
+            stream.EofObserved.ShouldBeFalse();
             await Bounded(iterator.DisposeAsync().AsTask());
-            Assert.Equal(reads, stream.Reads);
-            Assert.False(stream.Closed);
+            stream.Reads.ShouldBe(reads);
+            stream.Closed.ShouldBeFalse();
         });
     }
 
-    [Fact]
+    [Test]
     public async Task Enumeration_keeps_partial_yield_then_reports_bad_item_and_validates_eof()
     {
         using var stream = new Transport("<List><Item>1</Item><Item>bad</Item></List>", chunk: 1);
         await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
-        Assert.True(await Bounded(iterator.MoveNextAsync().AsTask()));
-        Assert.Equal(1, iterator.Current);
-        await Assert.ThrowsAsync<FormatException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
-        Assert.False(await Bounded(iterator.MoveNextAsync().AsTask()));
+        (await Bounded(iterator.MoveNextAsync().AsTask())).ShouldBeTrue();
+        iterator.Current.ShouldBe(1);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+        (await Bounded(iterator.MoveNextAsync().AsTask())).ShouldBeFalse();
         using var trailing = new Transport("<List/><extra/>", chunk: 1);
         await using var empty = XmlSerializer.DeserializeAsyncEnumerable<int>(trailing).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(empty.MoveNextAsync().AsTask()));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(empty.MoveNextAsync().AsTask()));
     }
 
-    [Fact]
+    [Test]
     public async Task Actual_options_and_explicit_metadata_control_attribute_phase_order_and_layout()
     {
         var calls = new List<string>();
@@ -257,16 +250,14 @@ public sealed class AsyncStreamContractTests
         using var stream = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(),
             new XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, NewLine = "\n" }, info));
-        Assert.Equal("<chosen id=\"a&quot;b\">\n\t<first>ok</first>\n\t<later>&lt;&amp;</later>\n</chosen>", stream.Text);
-        Assert.Equal(new[] { "id", "first", "later" }, calls, StringComparer.Ordinal);
-        Assert.True(stream.Flushes > 0);
-        Assert.False(stream.Closed);
+        stream.Text.ShouldBe("<chosen id=\"a&quot;b\">\n\t<first>ok</first>\n\t<later>&lt;&amp;</later>\n</chosen>");
+        NUnit.Framework.Assert.That(calls, Is.EqualTo(new[] { "id", "first", "later" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        (stream.Flushes > 0).ShouldBeTrue();
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(" preserve ", "<root xml:space=\"preserve\"><value>x</value></root>")]
-    [InlineData("default", "<root xml:space=\"default\">\n  <value>x</value>\n</root>")]
-    [InlineData("\t\r\npreserve\t\n", "<root xml:space=\"preserve\"><value>x</value></root>")]
+    [TestCase(" preserve ","<root xml:space=\"preserve\"><value>x</value></root>")]
+    [TestCase("default","<root xml:space=\"default\">\n  <value>x</value>\n</root>")]
+    [TestCase("\t\r\npreserve\t\n","<root xml:space=\"preserve\"><value>x</value></root>")]
     public async Task Xml_space_controls_layout(string space, string expected)
     {
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
@@ -274,10 +265,10 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("value", typeof(string), _ => "x", null) });
         using var stream = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" }, info));
-        Assert.Equal(expected, stream.Text);
+        stream.Text.ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task Long_text_applies_backpressure_before_later_getter_and_preserves_utf8()
     {
         string text = string.Concat(Enumerable.Repeat("Ω<&😀", 10000));
@@ -287,22 +278,20 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("later", typeof(int), _ => { later++; return 2; }, null) });
         using var stream = new Transport() { BlockWrite = true };
         var pending = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info);
-        await AtGate(stream, pending, () => { Assert.False(pending.IsCompleted); Assert.Equal(0, later); Assert.Equal(1, stream.Active); });
+        await AtGate(stream, pending, () => { pending.IsCompleted.ShouldBeFalse(); later.ShouldBe(0); stream.Active.ShouldBe(1); });
         await Bounded(pending);
-        Assert.Equal("<root><text>" + text.Replace("&", "&amp;").Replace("<", "&lt;") + "</text><later>2</later></root>", stream.Text);
-        Assert.Equal(1, later);
-        Assert.Equal(0, stream.Active);
+        stream.Text.ShouldBe("<root><text>" + text.Replace("&", "&amp;").Replace("<", "&lt;") + "</text><later>2</later></root>");
+        later.ShouldBe(1);
+        stream.Active.ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(127)]
-    [InlineData(511)]
-    [InlineData(512)]
-    [InlineData(513)]
-    [InlineData(1023)]
-    [InlineData(4095)]
-    [InlineData(8191)]
+    [TestCase(0)]
+    [TestCase(127)]
+    [TestCase(511)]
+    [TestCase(512)]
+    [TestCase(513)]
+    [TestCase(1023)]
+    [TestCase(4095)]
+    [TestCase(8191)]
     public async Task Extended_writer_preserves_ranges_and_attribute_values(int length)
     {
         string prefix = new('x', length);
@@ -315,13 +304,13 @@ public sealed class AsyncStreamContractTests
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info));
 
         string expected = $"<root a=\"{prefix}😀&quot;&amp;\"><t>{prefix}😀&lt;&amp;</t></root>";
-        Assert.Equal(expected, stream.Text);
-        Assert.InRange(stream.MaxWrite, 1, 4096);
-        Assert.Equal(1, stream.Flushes);
-        Assert.False(stream.Closed);
+        stream.Text.ShouldBe(expected);
+        stream.MaxWrite.ShouldBeInRange(1,4096);
+        stream.Flushes.ShouldBe(1);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Extended_writer_charges_the_whole_attribute_against_the_shared_tag_budget()
     {
         string half = new('a', 512 * 1024);
@@ -329,31 +318,29 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("a", typeof(string), _ => half, null, XmlMemberKind.Attribute),
             new XmlPropertyInfo("b", typeof(string), _ => half, null, XmlMemberKind.Attribute)]);
         using var stream = new Transport();
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() =>
             Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)));
-        Assert.Equal("Attribute staging quota exceeded.", error.Message);
-        Assert.Equal(0, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
-        Assert.False(stream.Closed);
+        error.Message.ShouldBe("Attribute staging quota exceeded.");
+        stream.Writes.ShouldBe(0);
+        stream.Flushes.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Primary_write_fault_has_no_cleanup_tail_or_flush()
     {
         var fault = new IOException("primary");
         using var stream = new Transport() { Fault = fault };
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
             new XmlPropertyInfo("text", typeof(string), _ => new string('x', 50000), null) });
-        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
-        Assert.Equal(1, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
-        Assert.Empty(stream.Text);
-        Assert.False(stream.Closed);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)))).ShouldBeSameAs(fault);
+        stream.Writes.ShouldBe(1);
+        stream.Flushes.ShouldBe(0);
+        stream.Text.ShouldBeEmpty();
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Enumeration_links_method_and_enumerator_cancellation_and_waits_for_read(bool cancelMethod)
     {
         using var method = new CancellationTokenSource();
@@ -365,21 +352,19 @@ public sealed class AsyncStreamContractTests
         await AtGate(stream, pending, () =>
         {
             (cancelMethod ? method : consumer).Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.True(stream.LastToken.IsCancellationRequested);
-            Assert.Throws<InvalidOperationException>(() => iterator.DisposeAsync());
+            pending.IsCompleted.ShouldBeFalse();
+            stream.LastToken.IsCancellationRequested.ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { ValueTask _ = iterator.DisposeAsync(); });
         });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
+        await Should.ThrowAsync<OperationCanceledException>(() => Bounded(pending));
         await Bounded(iterator.DisposeAsync().AsTask());
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public async Task Write_and_flush_cancellation_wait_for_noncooperative_transport(bool flush, bool lateFault)
     {
         using var cts = new CancellationTokenSource();
@@ -391,9 +376,9 @@ public sealed class AsyncStreamContractTests
         await AtGate(stream, pending, () =>
         {
             cts.Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.Equal(1, stream.Active);
-            Assert.True(stream.LastToken.IsCancellationRequested);
+            pending.IsCompleted.ShouldBeFalse();
+            stream.Active.ShouldBe(1);
+            stream.LastToken.IsCancellationRequested.ShouldBeTrue();
             if (lateFault)
             {
                 if (flush) stream.FlushFault = fault;
@@ -401,20 +386,18 @@ public sealed class AsyncStreamContractTests
             }
         });
         if (lateFault)
-            Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(pending))).ShouldBeSameAs(fault);
         else
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
-        if (!flush) { Assert.Equal(1, stream.Writes); Assert.Equal(0, stream.Flushes); }
-        else Assert.Equal(1, stream.Flushes);
+            await Should.ThrowAsync<OperationCanceledException>(() => Bounded(pending));
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
+        if (!flush) { stream.Writes.ShouldBe(1); stream.Flushes.ShouldBe(0); }
+        else stream.Flushes.ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, false)]
-    [InlineData(Xml10Edition.Fourth, true)]
-    [InlineData(Xml10Edition.Fifth, false)]
-    [InlineData(Xml10Edition.Fifth, true)]
+    [TestCase(Xml10Edition.Fourth,false)]
+    [TestCase(Xml10Edition.Fourth,true)]
+    [TestCase(Xml10Edition.Fifth,false)]
+    [TestCase(Xml10Edition.Fifth,true)]
     public async Task Extended_attribute_cancellation_settles_noncooperative_slice_and_preserves_late_fault(Xml10Edition edition, bool lateFault)
     {
         using var cts = new CancellationTokenSource();
@@ -431,56 +414,54 @@ public sealed class AsyncStreamContractTests
         await AtGate(stream, pending, () =>
         {
             cts.Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.Equal(1, stream.Active);
-            Assert.Equal(0, later);
-            Assert.Empty(stream.Text);
-            Assert.True(stream.LastToken.CanBeCanceled);
-            Assert.True(stream.LastToken.IsCancellationRequested);
-            Assert.Equal(4096, stream.MaxWrite);
+            pending.IsCompleted.ShouldBeFalse();
+            stream.Active.ShouldBe(1);
+            later.ShouldBe(0);
+            stream.Text.ShouldBeEmpty();
+            stream.LastToken.CanBeCanceled.ShouldBeTrue();
+            stream.LastToken.IsCancellationRequested.ShouldBeTrue();
+            stream.MaxWrite.ShouldBe(4096);
             if (lateFault) stream.Fault = fault;
         });
         if (lateFault)
-            Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(pending))).ShouldBeSameAs(fault);
         else
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
+            await Should.ThrowAsync<OperationCanceledException>(() => Bounded(pending));
         // A noncooperative successful slice commits before cancellation is observed;
         // no subsequent slice, getter, flush or cleanup is allowed.
-        Assert.Equal(lateFault ? "" : ("<root id=\"" + attribute)[..4096], stream.Text);
-        Assert.Equal(1, stream.Writes); Assert.Equal(0, stream.Flushes);
-        Assert.Equal(0, later); Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed); Assert.True(stream.CanWrite);
-        Assert.True(options.IsReadOnly); Assert.Equal(edition, options.XmlEdition);
+        stream.Text.ShouldBe(lateFault ? "" : ("<root id=\"" + attribute)[..4096]);
+        stream.Writes.ShouldBe(1); stream.Flushes.ShouldBe(0);
+        later.ShouldBe(0); stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse(); stream.CanWrite.ShouldBeTrue();
+        options.IsReadOnly.ShouldBeTrue(); options.XmlEdition.ShouldBe(edition);
     }
 
-    [Fact]
+    [Test]
     public async Task Precanceled_operations_have_no_transport_effects()
     {
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         using var stream = new Transport();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => XmlSerializer.DeserializeAsync<int>(stream, cancellationToken: cts.Token).AsTask());
-        Assert.ThrowsAny<OperationCanceledException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream, cancellationToken: cts.Token));
-        Assert.ThrowsAny<OperationCanceledException>(() => { _ = XmlSerializer.SerializeAsync(stream, new Flat(), cancellationToken: cts.Token); });
-        Assert.Equal(0, stream.Reads);
-        Assert.Equal(0, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
+        await Should.ThrowAsync<OperationCanceledException>(() => XmlSerializer.DeserializeAsync<int>(stream, cancellationToken: cts.Token).AsTask());
+        Should.Throw<OperationCanceledException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream, cancellationToken: cts.Token));
+        Should.Throw<OperationCanceledException>(() => { _ = XmlSerializer.SerializeAsync(stream, new Flat(), cancellationToken: cts.Token); });
+        stream.Reads.ShouldBe(0);
+        stream.Writes.ShouldBe(0);
+        stream.Flushes.ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData("<List xmlns='urn:wrong'><Item>1</Item></List>")]
-    [InlineData("<List><Item xmlns='urn:wrong'>1</Item></List>")]
-    [InlineData("<List xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>")]
-    [InlineData("<!DOCTYPE List><List/>")]
+    [TestCase("<List xmlns='urn:wrong'><Item>1</Item></List>")]
+    [TestCase("<List><Item xmlns='urn:wrong'>1</Item></List>")]
+    [TestCase("<List xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>")]
+    [TestCase("<!DOCTYPE List><List/>")]
     public async Task Enumeration_enforces_namespaces_nil_and_dtd(string xml)
     {
         using var stream = new Transport(xml, chunk: 1);
         await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
-        Assert.False(stream.Closed);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Enumeration_enforces_depth_and_quota_before_yield()
     {
         foreach (var options in new[] {
@@ -489,24 +470,24 @@ public sealed class AsyncStreamContractTests
         {
             using var stream = new Transport("<List><Item>" + new string('x', 64) + "</Item></List>", chunk: 1);
             await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(stream, options).GetAsyncEnumerator();
-            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Null_root_and_nullable_member_have_literal_nil_output()
     {
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
             new XmlPropertyInfo("value", typeof(int?), _ => null, null) });
         using var member = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(member, new Flat(), new(), info));
-        Assert.Equal("<root><value xsi:nil=\"true\" xmlns:xsi=\"" + Xsi + "\" /></root>", member.Text);
+        member.Text.ShouldBe("<root><value xsi:nil=\"true\" xmlns:xsi=\"" + Xsi + "\" /></root>");
         using var root = new Transport();
         await Bounded(XmlSerializer.SerializeAsync<Flat>(root, null!, new(), info));
-        Assert.Equal("<root xsi:nil=\"true\" xmlns:xsi=\"" + Xsi + "\" />", root.Text);
+        root.Text.ShouldBe("<root xsi:nil=\"true\" xmlns:xsi=\"" + Xsi + "\" />");
     }
 
-    [Fact]
+    [Test]
     public async Task Getter_failure_preserves_primary_fault_and_discards_buffered_tail()
     {
         var primary = new InvalidOperationException("getter primary");
@@ -516,17 +497,17 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("bad", typeof(string), _ => throw primary, null),
             new XmlPropertyInfo("later", typeof(string), _ => { later++; return "never"; }, null) });
         using var stream = new Transport();
-        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info))));
-        Assert.Equal(0, later);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info)))).ShouldBeSameAs(primary);
+        later.ShouldBe(0);
         // The unrelated registration no longer selects a buffered framework writer.
-        Assert.Equal(3, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
-        Assert.Equal("<root><first>buffered</first>", stream.Text);
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+        stream.Writes.ShouldBe(3);
+        stream.Flushes.ShouldBe(0);
+        stream.Text.ShouldBe("<root><first>buffered</first>");
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Direct_framework_writer_retains_unflushed_prefix_on_primary_failure()
     {
         var primary = new InvalidOperationException("getter primary");
@@ -542,19 +523,17 @@ public sealed class AsyncStreamContractTests
             await writer.WriteEndElementAsync();
             throw primary;
         }
-        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(WriteThenFail())));
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Bounded(WriteThenFail()))).ShouldBeSameAs(primary);
         // Deliberately do not dispose/flush the healthy writer: that would commit its buffer.
-        Assert.Equal(0, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
-        Assert.Empty(stream.Text);
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+        stream.Writes.ShouldBe(0);
+        stream.Flushes.ShouldBe(0);
+        stream.Text.ShouldBeEmpty();
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("\u00a0preserve\u00a0")]
-    [InlineData("\vdefault\v")]
-    [InlineData("large")]
+    [TestCase("\u00a0preserve\u00a0")]
+    [TestCase("\vdefault\v")]
+    [TestCase("large")]
     public async Task Invalid_xml_space_fails_before_later_getter_or_output(string space)
     {
         if (string.Equals(space, "large", StringComparison.Ordinal)) space = new string(' ', 100000) + "invalid" + new string(' ', 100000);
@@ -563,26 +542,26 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("space", typeof(string), _ => space, null, XmlMemberKind.Attribute, "http://www.w3.org/XML/1998/namespace"),
             new XmlPropertyInfo("later", typeof(string), _ => { later++; return "never"; }, null) });
         using var stream = new Transport();
-        await Assert.ThrowsAsync<ArgumentException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)));
-        Assert.Equal(0, later);
-        Assert.Equal(0, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
-        Assert.False(stream.Closed);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)));
+        later.ShouldBe(0);
+        stream.Writes.ShouldBe(0);
+        stream.Flushes.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Caller_flush_fault_is_preserved_without_retry_or_close()
     {
         var fault = new IOException("caller flush");
         using var stream = new Transport() { FlushFault = fault };
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
             new XmlPropertyInfo("value", typeof(int), _ => 1, null) });
-        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info))));
-        Assert.Equal("<root><value>1</value></root>", stream.Text);
-        Assert.Equal(4, stream.Writes);
-        Assert.Equal(1, stream.Flushes);
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info)))).ShouldBeSameAs(fault);
+        stream.Text.ShouldBe("<root><value>1</value></root>");
+        stream.Writes.ShouldBe(4);
+        stream.Flushes.ShouldBe(1);
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
 
         // The former native one-write flush observation remains an independent control.
         using var native = new Transport { FlushFault = fault };
@@ -591,16 +570,14 @@ public sealed class AsyncStreamContractTests
         await writer.WriteStartElementAsync(null, "root", "");
         await writer.WriteElementStringAsync(null, "value", "", "1");
         await writer.WriteEndElementAsync();
-        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(writer.FlushAsync())));
-        Assert.Equal("<root><value>1</value></root>", native.Text);
-        Assert.Equal(1, native.Writes); Assert.Equal(1, native.Flushes);
-        Assert.Equal(0, native.Active); Assert.False(native.Closed);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(writer.FlushAsync()))).ShouldBeSameAs(fault);
+        native.Text.ShouldBe("<root><value>1</value></root>");
+        native.Writes.ShouldBe(1); native.Flushes.ShouldBe(1);
+        native.Active.ShouldBe(0); native.Closed.ShouldBeFalse();
         // No retry or disposal output after an intentionally failed flush.
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Candidate_int_has_four_submissions_one_flush_and_no_cleanup_retry(bool failFlush)
     {
         var fault = new IOException("candidate flush");
@@ -608,17 +585,17 @@ public sealed class AsyncStreamContractTests
         var info = new XmlTypeInfo<Flat>("root", () => new(), [
             new XmlPropertyInfo("value", typeof(int), _ => 1, null)]);
         var pending = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info);
-        if (failFlush) Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+        if (failFlush) (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(pending))).ShouldBeSameAs(fault);
         else await Bounded(pending);
-        Assert.Equal("<root><value>1</value></root>", stream.Text);
-        Assert.Equal(4, stream.Writes);
-        Assert.Equal(1, stream.Flushes);
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
-        Assert.True(stream.CanWrite);
+        stream.Text.ShouldBe("<root><value>1</value></root>");
+        stream.Writes.ShouldBe(4);
+        stream.Flushes.ShouldBe(1);
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
+        stream.CanWrite.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Candidate_getter_fault_has_three_submissions_and_no_cleanup()
     {
         var primary = new InvalidOperationException("candidate getter");
@@ -628,20 +605,18 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("bad", typeof(string), _ => throw primary, null),
             new XmlPropertyInfo("later", typeof(string), _ => { later++; return "never"; }, null)]);
         using var stream = new Transport();
-        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
-        Assert.Equal("<root><first>buffered</first>", stream.Text);
-        Assert.Equal(3, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
-        Assert.Equal(0, later);
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
-        Assert.True(stream.CanWrite);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)))).ShouldBeSameAs(primary);
+        stream.Text.ShouldBe("<root><first>buffered</first>");
+        stream.Writes.ShouldBe(3);
+        stream.Flushes.ShouldBe(0);
+        later.ShouldBe(0);
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
+        stream.CanWrite.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false, "\n", 0)]
-    [InlineData(true, "\n", 2)]
-    [InlineData(true, "\r\n", 1)]
+    [TestCase(false,"\n",0)]
+    [TestCase(true,"\n",2)]
+    [TestCase(true,"\r\n",1)]
     public async Task Candidate_strings_scalar_attributes_and_layout_match_native_without_value_cap(bool indented, string newline, int width)
     {
         string value = string.Concat(Enumerable.Repeat("é😀<&>\r\n\t", 1200));
@@ -661,10 +636,10 @@ public sealed class AsyncStreamContractTests
             if (native) P3PublicWriterProfileTests.NativeOptions(options);
             using var stream = new Transport();
             await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), options, info));
-            Assert.Equal(expected, stream.Text);
-            Assert.Equal(1, stream.Flushes);
-            Assert.Equal(0, stream.Active);
-            Assert.False(stream.Closed);
+            stream.Text.ShouldBe(expected);
+            stream.Flushes.ShouldBe(1);
+            stream.Active.ShouldBe(0);
+            stream.Closed.ShouldBeFalse();
         }
         using var nativeOutput = new MemoryStream();
         using var writer = XmlWriter.Create(nativeOutput, new XmlWriterSettings {
@@ -683,47 +658,45 @@ public sealed class AsyncStreamContractTests
         if (indented) await writer.WriteRawAsync(newline);
         await writer.WriteEndElementAsync();
         await Bounded(writer.FlushAsync());
-        Assert.Equal(expected, Encoding.UTF8.GetString(nativeOutput.ToArray()));
-        Assert.True(nativeOutput.CanWrite);
+        Encoding.UTF8.GetString(nativeOutput.ToArray()).ShouldBe(expected);
+        nativeOutput.CanWrite.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, false, false)]
-    [InlineData(Xml10Edition.Fourth, false, true)]
-    [InlineData(Xml10Edition.Fourth, true, false)]
-    [InlineData(Xml10Edition.Fourth, true, true)]
-    [InlineData(Xml10Edition.Fifth, false, false)]
-    [InlineData(Xml10Edition.Fifth, false, true)]
-    [InlineData(Xml10Edition.Fifth, true, false)]
-    [InlineData(Xml10Edition.Fifth, true, true)]
+    [TestCase(Xml10Edition.Fourth,false,false)]
+    [TestCase(Xml10Edition.Fourth,false,true)]
+    [TestCase(Xml10Edition.Fourth,true,false)]
+    [TestCase(Xml10Edition.Fourth,true,true)]
+    [TestCase(Xml10Edition.Fifth,false,false)]
+    [TestCase(Xml10Edition.Fifth,false,true)]
+    [TestCase(Xml10Edition.Fifth,true,false)]
+    [TestCase(Xml10Edition.Fifth,true,true)]
     public async Task Every_legal_scalar_is_emitted_through_public_async_staging(Xml10Edition edition, bool metadata, bool element)
     {
         var options = new XmlSerializerOptions { XmlEdition = edition, MaxDepth = 2 };
         var context = metadata ? new LegalCharAsyncMetadataContext(options) : null;
-        if (context is not null) Assert.Same(options, context.Options);
+        if (context is not null) context.Options.ShouldBeSameAs(options);
         Type modelType = element ? typeof(LegalCharElementModel) : typeof(LegalCharTextModel);
         // Actual admitted metadata selects the compact element route or the extended
         // attribute/Text route. Async writing does not invoke a generated direct handler.
         XmlTypeInfo info = context is null ? options.GetTypeInfo(modelType) : context.GetTypeInfo(modelType)!;
-        Assert.Equal(modelType, info.Type);
-        Assert.Equal("scalar", info.RootName.Name);
-        Assert.Equal("", info.RootName.Namespace);
-        Assert.Null(info.SerializeHandler);
-        Assert.All(info.Properties, p => Assert.Equal(typeof(string), p.PropertyType));
+        info.Type.ShouldBe(modelType);
+        info.RootName.Name.ShouldBe("scalar");
+        info.RootName.Namespace.ShouldBe("");
+        info.SerializeHandler.ShouldBeNull();
+        info.Properties.ShouldAllMatch(p => p.PropertyType.ShouldBe(typeof(string)));
         if (element)
         {
-            var property = Assert.Single(info.Properties);
-            Assert.Equal(XmlMemberKind.Element, property.Kind);
-            Assert.Equal("value", property.Name);
-            Assert.Equal("", property.NamespaceUri);
+            var property = info.Properties.ShouldHaveSingleItem();
+            property.Kind.ShouldBe(XmlMemberKind.Element);
+            property.Name.ShouldBe("value");
+            property.NamespaceUri.ShouldBe("");
         }
         else
         {
-            Assert.Equal(2, info.Properties.Count);
-            var attribute = Assert.Single(info.Properties, p => p.Kind == XmlMemberKind.Attribute);
-            Assert.Equal("a", attribute.Name);
-            Assert.Equal("", attribute.NamespaceUri);
-            Assert.Single(info.Properties, p => p.Kind == XmlMemberKind.Text);
+            info.Properties.Count.ShouldBe(2);
+            var attribute = info.Properties.Where(p => p.Kind == XmlMemberKind.Attribute).ShouldHaveSingleItem();
+            attribute.Name.ShouldBe("a");
+            attribute.NamespaceUri.ShouldBe("");
+            info.Properties.Where(p => p.Kind == XmlMemberKind.Text).ShouldHaveSingleItem();
         }
 
         using var cancellation = new CancellationTokenSource();
@@ -734,18 +707,18 @@ public sealed class AsyncStreamContractTests
         {
             int count = 0;
             foreach (Rune rune in value.EnumerateRunes()) count++;
-            Assert.InRange(count, 1, 4096);
+            count.ShouldBeInRange(1,4096);
             scalars += count;
             units += value.Length;
             await Check(value);
             blocks++;
         }
-        Assert.Equal(272, blocks);
-        Assert.Equal(1_112_033, scalars);
-        Assert.Equal(2_160_609, units);
+        blocks.ShouldBe(272);
+        scalars.ShouldBe(1_112_033);
+        units.ShouldBe(2_160_609);
         await Check("\r\n\r\t\n&<>\"'");
-        Assert.True(options.IsReadOnly);
-        Assert.Equal(edition, options.XmlEdition);
+        options.IsReadOnly.ShouldBeTrue();
+        options.XmlEdition.ShouldBe(edition);
 
         async Task Check(string value)
         {
@@ -771,24 +744,24 @@ public sealed class AsyncStreamContractTests
             }
             await AtGate(stream, pending, () =>
             {
-                Assert.False(pending.IsCompleted);
-                Assert.Equal(1, stream.Active);
-                Assert.Equal(1, stream.Writes);
-                Assert.Equal(0, stream.Flushes);
-                Assert.Equal(token, stream.LastToken);
-                Assert.Empty(stream.Bytes);
+                pending.IsCompleted.ShouldBeFalse();
+                stream.Active.ShouldBe(1);
+                stream.Writes.ShouldBe(1);
+                stream.Flushes.ShouldBe(0);
+                stream.LastToken.ShouldBe(token);
+                stream.Bytes.ShouldBeEmpty();
             });
             await Bounded(pending);
-            Assert.True(stream.Writes > 0);
-            Assert.InRange(stream.MaxWrite, 1, 4096);
-            Assert.Equal(1, stream.Flushes);
-            Assert.Equal(0, stream.Active);
-            Assert.Equal(token, stream.LastToken);
-            Assert.False(stream.Closed);
-            Assert.True(stream.CanWrite);
+            (stream.Writes > 0).ShouldBeTrue();
+            stream.MaxWrite.ShouldBeInRange(1,4096);
+            stream.Flushes.ShouldBe(1);
+            stream.Active.ShouldBe(0);
+            stream.LastToken.ShouldBe(token);
+            stream.Closed.ShouldBeFalse();
+            stream.CanWrite.ShouldBeTrue();
             byte[] actual = stream.Bytes;
-            Assert.Equal(utf8.GetBytes(expected), actual);
-            Assert.True(actual.Length <= LegalXmlCharacterEmissionTests.DocumentLimit);
+            actual.ShouldBe(utf8.GetBytes(expected));
+            (actual.Length <= LegalXmlCharacterEmissionTests.DocumentLimit).ShouldBeTrue();
             using var peer = XmlReader.Create(new MemoryStream(actual, writable: false), new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Prohibit,
@@ -799,18 +772,16 @@ public sealed class AsyncStreamContractTests
             LegalXmlCharacterEmissionTests.CheckPeer(peer, value, element);
         }
     }
-
-    [Theory]
-    [InlineData("root", 1024, false)]
-    [InlineData("root", 1025, true)]
-    [InlineData("element", 1024, false)]
-    [InlineData("element", 1025, true)]
-    [InlineData("attribute", 1024, false)]
-    [InlineData("attribute", 1025, true)]
+    [TestCase("root",1024,false)]
+    [TestCase("root",1025,true)]
+    [TestCase("element",1024,false)]
+    [TestCase("element",1025,true)]
+    [TestCase("attribute",1024,false)]
+    [TestCase("attribute",1025,true)]
     public async Task Async_name_bound_selects_candidate_or_native_before_model_effects(string mapping, int bytes, bool native)
     {
         string name = new string('é', bytes / 2) + (bytes % 2 == 0 ? "" : "a");
-        Assert.Equal(bytes, Encoding.UTF8.GetByteCount(name));
+        Encoding.UTF8.GetByteCount(name).ShouldBe(bytes);
         int gets = 0;
         string root = string.Equals(mapping, "root", StringComparison.Ordinal) ? name : "root";
         string member = string.Equals(mapping, "element", StringComparison.Ordinal) ? name : "value";
@@ -820,25 +791,23 @@ public sealed class AsyncStreamContractTests
         var info = new XmlTypeInfo<Flat>(root, () => new(), members);
         using var stream = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info));
-        Assert.Equal("<" + root + (string.Equals(mapping, "attribute", StringComparison.Ordinal) ? " " + name + "=\"4\"" : "") + "><" + member + ">1</" + member + "></" + root + ">", stream.Text);
+        stream.Text.ShouldBe("<" + root + (string.Equals(mapping, "attribute", StringComparison.Ordinal) ? " " + name + "=\"4\"" : "") + "><" + member + ">1</" + member + "></" + root + ">");
         // Historical bool labels identify compact versus extended owned staging.
-        Assert.Equal(bytes > 1024, native);
-        Assert.Equal(4, stream.Writes);
-        Assert.InRange(stream.MaxWrite, 1, 4096);
-        Assert.Equal(1, gets);
-        Assert.Equal(1, stream.Flushes);
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+        native.ShouldBe(bytes > 1024);
+        stream.Writes.ShouldBe(4);
+        stream.MaxWrite.ShouldBeInRange(1,4096);
+        gets.ShouldBe(1);
+        stream.Flushes.ShouldBe(1);
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(27, false)]
-    [InlineData(28, true)]
+    [TestCase(27,false)]
+    [TestCase(28,true)]
     public async Task Ordinary_root_tag_plus_layout_selects_at_the_4096_staging_bound(int width, bool native)
     {
         // Four Int32 attributes: each worst-case contribution is 4 + 1000 + 11 bytes.
         // rootTag = 1 + 4 + 4060 + 3; LF + 27 spaces reaches exactly 4096.
-        Assert.Equal(native ? 4097 : 4096, 1 + 4 + 4 * (4 + 1000 + 11) + 3 + 1 + width);
+        (1 + 4 + 4 * (4 + 1000 + 11) + 3 + 1 + width).ShouldBe(native ? 4097 : 4096);
         var effects = new List<string>();
         var members = new List<XmlPropertyInfo>();
         string attributes = "";
@@ -853,29 +822,27 @@ public sealed class AsyncStreamContractTests
         var options = new XmlSerializerOptions { WriteIndented = true, NewLine = "\n", IndentSize = width };
         using var stream = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), options, info));
-        Assert.Equal("<root" + attributes + ">\n" + new string(' ', width) + "<value>1</value>\n</root>", stream.Text);
-        Assert.Equal(members.Select(p => p.Name), effects, StringComparer.Ordinal);
+        stream.Text.ShouldBe("<root" + attributes + ">\n" + new string(' ', width) + "<value>1</value>\n</root>");
+        NUnit.Framework.Assert.That(effects, Is.EqualTo(members.Select(p => p.Name)).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         // Both owned routes submit layout separately. Actual '<root...>' is two
         // bytes shorter than selection's conservative spaced-close bound, so even
         // the extended row's root plus layout fits one physical <=4096-byte slice.
-        Assert.Equal(5, stream.Writes);
-        Assert.InRange(stream.MaxWrite, 1, 4096);
-        Assert.Equal(1, stream.Flushes); Assert.Equal(0, stream.Active); Assert.False(stream.Closed);
-        Assert.True(options.IsReadOnly);
+        stream.Writes.ShouldBe(5);
+        stream.MaxWrite.ShouldBeInRange(1,4096);
+        stream.Flushes.ShouldBe(1); stream.Active.ShouldBe(0); stream.Closed.ShouldBeFalse();
+        options.IsReadOnly.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("before")]
-    [InlineData("get:id")]
-    [InlineData("predicate:id")]
-    [InlineData("get:first")]
-    [InlineData("predicate:first")]
-    [InlineData("get:skip")]
-    [InlineData("predicate:skip")]
-    [InlineData("get:later")]
-    [InlineData("predicate:later")]
-    [InlineData("after")]
+    [TestCase(null)]
+    [TestCase("before")]
+    [TestCase("get:id")]
+    [TestCase("predicate:id")]
+    [TestCase("get:first")]
+    [TestCase("predicate:first")]
+    [TestCase("get:skip")]
+    [TestCase("predicate:skip")]
+    [TestCase("get:later")]
+    [TestCase("predicate:later")]
+    [TestCase("after")]
     public async Task Callbacks_getters_and_predicates_have_exact_order_and_primary_fault(string? failAt)
     {
         var calls = new List<string>();
@@ -883,7 +850,7 @@ public sealed class AsyncStreamContractTests
         void Step(string name) { calls.Add(name); if (string.Equals(name, failAt, StringComparison.Ordinal)) throw fault; }
         XmlPropertyInfo Member(string name, XmlMemberKind kind, int order, bool include = true) =>
             new(name, typeof(string), _ => { Step("get:" + name); return name; }, null, kind, "", false, order,
-                (_, value) => { Assert.Equal(name, value); Step("predicate:" + name); return include; });
+                (_, value) => { value.ShouldBe(name); Step("predicate:" + name); return include; });
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
             Member("later", XmlMemberKind.Element, 2),
             Member("id", XmlMemberKind.Attribute, 99),
@@ -897,28 +864,28 @@ public sealed class AsyncStreamContractTests
         if (failAt is null)
         {
             await Bounded(pending);
-            Assert.Equal("<root id=\"id\"><first>first</first><later>later</later></root>", stream.Text);
-            Assert.Equal(expected, calls, StringComparer.Ordinal);
+            stream.Text.ShouldBe("<root id=\"id\"><first>first</first><later>later</later></root>");
+            NUnit.Framework.Assert.That(calls, Is.EqualTo(expected).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         }
         else
         {
-            Assert.Same(fault, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(pending)));
-            Assert.Equal(expected.Take(Array.IndexOf(expected, failAt) + 1), calls, StringComparer.Ordinal);
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => Bounded(pending))).ShouldBeSameAs(fault);
+            NUnit.Framework.Assert.That(calls, Is.EqualTo(expected.Take(Array.IndexOf(expected, failAt) + 1)).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
             int failure = Array.IndexOf(expected, failAt);
             string prefix = failure < 5 ? "" : failure < 9
                 ? "<root id=\"id\"><first>first</first>"
                 : "<root id=\"id\"><first>first</first><later>later</later>";
             // The root is already committed when the second child starts; its
             // start operation stages no bytes until its text is written.
-            Assert.Equal(failure < 5 ? 0 : failure < 9 ? 3 : 5, stream.Writes);
-            Assert.Equal(0, stream.Flushes);
-            Assert.Equal(prefix, stream.Text);
+            stream.Writes.ShouldBe(failure < 5 ? 0 : failure < 9 ? 3 : 5);
+            stream.Flushes.ShouldBe(0);
+            stream.Text.ShouldBe(prefix);
         }
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Residual_attribute_transport_failure_precedes_later_model_failure()
     {
         var calls = new List<string>();
@@ -931,7 +898,7 @@ public sealed class AsyncStreamContractTests
                 if (string.Equals(name, "later", StringComparison.Ordinal)) throw primary;
                 return name;
             }, null, kind, "", false, order,
-                (_, value) => { Assert.Equal(name, value); calls.Add("predicate:" + name); return include; });
+                (_, value) => { value.ShouldBe(name); calls.Add("predicate:" + name); return include; });
         var info = new XmlTypeInfo<Flat>("root", null, [
             Member("later", XmlMemberKind.Element, 2),
             Member("id", XmlMemberKind.Attribute, 99),
@@ -939,16 +906,16 @@ public sealed class AsyncStreamContractTests
             Member("first", XmlMemberKind.Element, -1)], "",
             _ => calls.Add("before"), _ => calls.Add("after"), null, null);
         using var stream = new Transport { Fault = transport };
-        Assert.Same(transport, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
-        Assert.Equal(new[] { "before", "get:id", "predicate:id", "get:first", "predicate:first" }, calls, StringComparer.Ordinal);
-        Assert.Equal(1, stream.Writes);
-        Assert.Equal(0, stream.Flushes);
-        Assert.Empty(stream.Text);
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Closed);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info)))).ShouldBeSameAs(transport);
+        NUnit.Framework.Assert.That(calls, Is.EqualTo(new[] { "before", "get:id", "predicate:id", "get:first", "predicate:first" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        stream.Writes.ShouldBe(1);
+        stream.Flushes.ShouldBe(0);
+        stream.Text.ShouldBeEmpty();
+        stream.Active.ShouldBe(0);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Enumeration_completion_waits_for_tail_and_observes_eof()
     {
         using var stream = new Transport("<List><Item>7</Item><!--ready-->", tail: "</List><!--tail-->");
@@ -956,22 +923,22 @@ public sealed class AsyncStreamContractTests
         var first = iterator.MoveNextAsync().AsTask();
         await Released(stream, first, async () =>
         {
-            Assert.True(await Bounded(first));
-            Assert.Equal(7, iterator.Current);
-            Assert.False(stream.Entered.Task.IsCompleted);
-            Assert.False(stream.EofObserved);
+            (await Bounded(first)).ShouldBeTrue();
+            iterator.Current.ShouldBe(7);
+            stream.Entered.Task.IsCompleted.ShouldBeFalse();
+            stream.EofObserved.ShouldBeFalse();
             var next = iterator.MoveNextAsync().AsTask();
             await AtGate(stream, next, () =>
             {
-                Assert.False(next.IsCompleted);
-                Assert.False(stream.EofObserved);
-                Assert.Equal(1, stream.Active);
+                next.IsCompleted.ShouldBeFalse();
+                stream.EofObserved.ShouldBeFalse();
+                stream.Active.ShouldBe(1);
             });
-            Assert.False(await Bounded(next));
+            (await Bounded(next)).ShouldBeFalse();
         });
-        Assert.True(stream.EofObserved);
+        stream.EofObserved.ShouldBeTrue();
         await Bounded(iterator.DisposeAsync().AsTask());
-        Assert.False(stream.Closed);
+        stream.Closed.ShouldBeFalse();
     }
 
     private static Task AtGate(Transport stream, Task pending, Action assertions) =>

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CoreXml.Internal.Platform;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -16,7 +17,7 @@ public sealed partial class PlatformMultiTargetingLayoutTests
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         TimeSpan.FromSeconds(2));
 
-    [Fact]
+    [Test]
     public void PlatformCapabilities_matches_active_target_framework_without_CS0162()
     {
         AssertExpectedPlatformCapabilities();
@@ -33,17 +34,17 @@ public sealed partial class PlatformMultiTargetingLayoutTests
             branchProfile = "net10.0";
         }
 
-        Assert.Equal(PlatformCapabilities.GetTargetFrameworkProfile(), branchProfile);
+        branchProfile.ShouldBe(PlatformCapabilities.GetTargetFrameworkProfile());
     }
 
-    [Fact]
+    [Test]
     public void Source_libraries_contain_no_tfm_preprocessor_directives()
     {
         string? repoRoot = FindRepoRoot();
-        Assert.NotNull(repoRoot);
+        repoRoot.ShouldNotBeNull();
 
         string srcRoot = Path.Combine(repoRoot, "src");
-        Assert.True(Directory.Exists(srcRoot), $"Expected src directory at '{srcRoot}'.");
+        Directory.Exists(srcRoot).ShouldBeTrue($"Expected src directory at '{srcRoot}'.");
 
         int scannedFiles = 0;
         var violations = new List<string>();
@@ -70,10 +71,8 @@ public sealed partial class PlatformMultiTargetingLayoutTests
             }
         }
 
-        Assert.True(scannedFiles > 0, $"Expected at least one source file under '{srcRoot}'.");
-        Assert.True(
-            violations.Count == 0,
-            "Production sources under src/ must use file-suffixed TFM partials (*.net10.cs / *.net11.cs) " +
+        (scannedFiles > 0).ShouldBeTrue($"Expected at least one source file under '{srcRoot}'.");
+        (violations.Count == 0).ShouldBeTrue(            "Production sources under src/ must use file-suffixed TFM partials (*.net10.cs / *.net11.cs) " +
             "instead of #if NET* preprocessor directives. Violations:" + Environment.NewLine +
             string.Join(Environment.NewLine, violations));
     }

@@ -6,8 +6,10 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -15,7 +17,7 @@ public sealed class GenericDictionaryWritingTests
 {
     private static readonly Type[] Declarations = [typeof(IDictionary<string, int>), typeof(IReadOnlyDictionary<string, int>), typeof(IImmutableDictionary<string, int>)];
 
-    [Fact]
+    [Test]
     public void Generic_only_pairs_write_independent_literals_through_declared_interfaces_and_all_metadata_routes()
     {
         foreach (var type in Declarations)
@@ -23,13 +25,13 @@ public sealed class GenericDictionaryWritingTests
             string root = type == typeof(IDictionary<string, int>) ? "IDictionary" : type == typeof(IReadOnlyDictionary<string, int>) ? "IReadOnlyDictionary" : "IImmutableDictionary";
             var map = new GenericWriteMap<int>([new("b", 2), new("a", 1)]);
             string expected = "<" + root + "><Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry></" + root + ">";
-            Wire(expected, S.Serialize(map, type)); Assert.Equal((1, 3, 2, 1), map.Counts);
-            using var output = new MemoryStream(); S.Serialize(output, map, type); Assert.True(output.CanWrite); Wire(expected, Encoding.UTF8.GetString(output.ToArray()));
+            Wire(expected, S.Serialize(map, type)); map.Counts.ShouldBe((1, 3, 2, 1));
+            using var output = new MemoryStream(); S.Serialize(output, map, type); output.CanWrite.ShouldBeTrue(); Wire(expected, Encoding.UTF8.GetString(output.ToArray()));
             Wire(expected, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(map, type)));
-            Assert.Equal((3, 9, 6, 3), map.Counts); Assert.Equal(1, Assert.IsAssignableFrom<IReadOnlyDictionary<string, int>>(S.Deserialize(expected, type))["a"]);
+            map.Counts.ShouldBe((3, 9, 6, 3)); S.Deserialize(expected, type).ShouldBeAssignableTo<IReadOnlyDictionary<string, int>>()!["a"].ShouldBe(1);
             var empty = new GenericWriteMap<int>([]);
-            Assert.Empty(XElement.Parse(S.Serialize(empty, type)).Elements()); Assert.Equal((1, 1, 0, 1), empty.Counts);
-            Assert.Equal("true", (string?)XElement.Parse(S.Serialize((object?)null, type)).Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance")));
+            XElement.Parse(S.Serialize(empty, type)).Elements().ShouldBeEmpty(); empty.Counts.ShouldBe((1, 1, 0, 1));
+            ((string?)XElement.Parse(S.Serialize((object?)null, type)).Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))).ShouldBe("true");
         }
         const string literal = "<host><Readonly xmlns='urn:map'><Entry xmlns='' key='b'><Value>2</Value></Entry><Entry xmlns='' key='a'><Value>1</Value></Entry></Readonly><Mutable><Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry></Mutable><Immutable><Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry></Immutable><Text><Entry key='a&lt;&amp;é'><Value>a&lt;&amp;é</Value></Entry><Entry key='nil'><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Entry><Entry key='empty'><Value/></Entry></Text><Nullable><Entry key='some'><Value>4</Value></Entry><Entry key='nil'><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Entry></Nullable><Leaves><Entry key='leaf'><Value><N>7</N></Value></Entry></Leaves><Nested><Entry key='outer'><Value><Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry></Value></Entry></Nested></host>";
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GenericWriteEnvelope))!;
@@ -38,52 +40,52 @@ public sealed class GenericDictionaryWritingTests
         {
             var value = Model(); var options = new XmlSerializerOptions();
             Wire(literal, S.Serialize(value, options, info)); Wire(literal, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, options, info)));
-            using var output = new MemoryStream(); S.Serialize(output, value, options, info); Assert.True(output.CanWrite); Wire(literal, Encoding.UTF8.GetString(output.ToArray())); Assert.True(options.IsReadOnly);
-            Read(Assert.IsType<GenericWriteEnvelope>(S.Deserialize(literal, options, info)));
+            using var output = new MemoryStream(); S.Serialize(output, value, options, info); output.CanWrite.ShouldBeTrue(); Wire(literal, Encoding.UTF8.GetString(output.ToArray())); options.IsReadOnly.ShouldBeTrue();
+            Read(S.Deserialize(literal, options, info).ShouldBeOfType<GenericWriteEnvelope>());
         }
         foreach (XmlSerializerContext context in new XmlSerializerContext[] { GenericWriteDefaultContext.Default, GenericWriteMetadataContext.Default })
         {
             var value = Model(); Wire(literal, S.Serialize(value, context)); Wire(literal, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, context)));
-            using var output = new MemoryStream(); S.Serialize(output, value, context); Assert.True(output.CanWrite); Wire(literal, Encoding.UTF8.GetString(output.ToArray()));
-            Read(S.Deserialize<GenericWriteEnvelope>(literal, context)!); Assert.True(context.Options.IsReadOnly); Assert.NotNull(context.GetTypeInfo(typeof(GenericWriteLeaf)));
+            using var output = new MemoryStream(); S.Serialize(output, value, context); output.CanWrite.ShouldBeTrue(); Wire(literal, Encoding.UTF8.GetString(output.ToArray()));
+            Read(S.Deserialize<GenericWriteEnvelope>(literal, context)!); context.Options.IsReadOnly.ShouldBeTrue(); context.GetTypeInfo(typeof(GenericWriteLeaf)).ShouldNotBeNull();
         }
         var resolver = new RejectResolver(); var builtins = new XmlSerializerOptions { TypeInfoResolver = resolver };
-        Assert.Contains("<Value>1</Value>", S.Serialize<IReadOnlyDictionary<string, int>>(new GenericWriteMap<int>([new("k", 1)]), builtins)); Assert.Equal(0, resolver.Calls);
+        S.Serialize<IReadOnlyDictionary<string, int>>(new GenericWriteMap<int>([new("k", 1)]), builtins).ShouldContain("<Value>1</Value>",Shouldly.Case.Sensitive); resolver.Calls.ShouldBe(0);
         var opaque = new OpaqueConverter(); var opaqueOptions = new XmlSerializerOptions(); opaqueOptions.Converters.Add(opaque); var never = new GenericWriteMap<int>([new("k", 1)]);
-        Wire("<IReadOnlyDictionary>opaque</IReadOnlyDictionary>", S.Serialize<IReadOnlyDictionary<string, int>>(never, opaqueOptions)); Assert.Equal(0, never.Acquires); Assert.Equal(1, opaque.Writes);
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new GenericWriteMap<int>([])));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(new Dictionary<int, int> { [1] = 2 }, typeof(IDictionary<int, int>)));
+        Wire("<IReadOnlyDictionary>opaque</IReadOnlyDictionary>", S.Serialize<IReadOnlyDictionary<string, int>>(never, opaqueOptions)); never.Acquires.ShouldBe(0); opaque.Writes.ShouldBe(1);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(new GenericWriteMap<int>([])));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(new Dictionary<int, int> { [1] = 2 }, typeof(IDictionary<int, int>)));
     }
 
-    [Fact]
+    [Test]
     public void Generic_key_policy_trace_validation_collisions_and_duplicate_protocol_are_explicit()
     {
         var map = new GenericWriteMap<int>([new("b", 2), new("a", 1)]); var trace = map.Trace; var child = new IntWriter(trace);
         var policy = new Policy(s => { trace.Add("policy:" + s); return "p-" + s; }); var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy }; options.Converters.Add(child);
         Wire("<IReadOnlyDictionary><Entry key='p-b'><Value>2</Value></Entry><Entry key='p-a'><Value>1</Value></Entry></IReadOnlyDictionary>", S.Serialize<IReadOnlyDictionary<string, int>>(map, options));
-        Assert.Equal(new[] { "acquire", "move", "current", "policy:b", "value:2", "move", "current", "policy:a", "value:1", "move", "dispose" }, trace, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "acquire", "move", "current", "policy:b", "value:2", "move", "current", "policy:a", "value:1", "move", "dispose" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         foreach (bool usePolicy in new[] { false, true })
         {
             var invalid = new GenericWriteMap<int>([new(null!, 1)]); var calls = new List<string>(); var p = new Policy(s => { calls.Add(s); return s; }); var o = new XmlSerializerOptions { DictionaryKeyPolicy = usePolicy ? p : null }; var writer = new IntWriter(calls); o.Converters.Add(writer);
-            using var sink = new MemoryStream(); Assert.Equal("key", Assert.Throws<ArgumentNullException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(sink, invalid, o)).ParamName);
-            Assert.Empty(calls); Assert.Equal((1, 1, 1, 1), invalid.Counts); Assert.DoesNotContain("<Entry", Encoding.UTF8.GetString(sink.ToArray())); Assert.True(sink.CanWrite);
+            using var sink = new MemoryStream(); ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(sink, invalid, o)).ParamName.ShouldBe("key");
+            calls.ShouldBeEmpty(); invalid.Counts.ShouldBe((1, 1, 1, 1)); Encoding.UTF8.GetString(sink.ToArray()).ShouldNotContain("<Entry",Shouldly.Case.Sensitive); sink.CanWrite.ShouldBeTrue();
         }
         const string special = "<IReadOnlyDictionary><Entry key=''><Value>1</Value></Entry><Entry key='a&lt;&amp;&quot;é'><Value>2</Value></Entry></IReadOnlyDictionary>";
         Wire(special, S.Serialize<IReadOnlyDictionary<string, int>>(new GenericWriteMap<int>([new("", 1), new("a<&\"é", 2)])));
         foreach (string mode in new[] { "throw", "null", "collision" })
         {
             var failed = new GenericWriteMap<int>([new("A", 1), new("a", 2)]); var failure = new ApplicationException("policy"); var writes = new IntWriter([]); var o = new XmlSerializerOptions { DictionaryKeyPolicy = new Policy(s => string.Equals(s, "a", StringComparison.Ordinal) ? string.Equals(mode, "throw", StringComparison.Ordinal) ? throw failure : string.Equals(mode, "null", StringComparison.Ordinal) ? null! : "same" : "same") }; o.Converters.Add(writes);
-            if (string.Equals(mode, "throw", StringComparison.Ordinal)) Assert.Same(failure, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o)));
-            else if (string.Equals(mode, "null", StringComparison.Ordinal)) Assert.Throws<InvalidOperationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
-            else Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
-            Assert.Equal(1, writes.Writes); Assert.Equal((1, 2, 2, 1), failed.Counts);
+            if (string.Equals(mode, "throw", StringComparison.Ordinal)) ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o)).ShouldBeSameAs(failure);
+            else if (string.Equals(mode, "null", StringComparison.Ordinal)) ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
+            else ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
+            writes.Writes.ShouldBe(1); failed.Counts.ShouldBe((1, 2, 2, 1));
         }
         var duplicates = new GenericWriteMap<int>([new("a", 1), new("a", 2)]); string duplicateWire = S.Serialize<IReadOnlyDictionary<string, int>>(duplicates);
-        Assert.Equal(new[] { 1, 2 }, XElement.Parse(duplicateWire).Elements().Select(e => (int)e.Element("Value")!));
-        Assert.Contains("Duplicate dictionary key", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(duplicateWire)).Message);
+        XElement.Parse(duplicateWire).Elements().Select(e => (int)e.Element("Value")!).ShouldBe(new[] { 1, 2 });
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(duplicateWire)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Generic_enumeration_faults_cleanup_ownership_depth_cycles_and_live_values_remain_bounded()
     {
         foreach (var type in Declarations)
@@ -91,30 +93,30 @@ public sealed class GenericDictionaryWritingTests
         {
             var source = new GenericWriteMap<int>([new("a", 1), new("b", 2)]) { FailAcquire = string.Equals(mode, "acquire", StringComparison.Ordinal), FailMoveAt = string.Equals(mode, "move", StringComparison.Ordinal) ? 2 : 0, FailCurrentAt = mode is "current" or "mask" ? 2 : 0, FailDispose = mode is "dispose" or "mask" };
             var child = new IntWriter([]) { Failure = string.Equals(mode, "child", StringComparison.Ordinal) ? source.Primary : null }; var options = new XmlSerializerOptions(); options.Converters.Add(child); using var sink = new MemoryStream();
-            if (mode is "dispose" or "mask") Assert.Same(source.Cleanup, Assert.Throws<IOException>(() => S.Serialize(sink, source, type, options)));
-            else Assert.Same(source.Primary, Assert.Throws<ApplicationException>(() => S.Serialize(sink, source, type, options)));
-            Assert.Equal(1, source.Acquires); Assert.Equal(string.Equals(mode, "acquire", StringComparison.Ordinal) ? 0 : 1, source.Disposes); Assert.True(sink.CanWrite); Assert.True(options.IsReadOnly);
+            if (mode is "dispose" or "mask") ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => S.Serialize(sink, source, type, options)).ShouldBeSameAs(source.Cleanup);
+            else ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(sink, source, type, options)).ShouldBeSameAs(source.Primary);
+            source.Acquires.ShouldBe(1); source.Disposes.ShouldBe(string.Equals(mode, "acquire", StringComparison.Ordinal) ? 0 : 1); sink.CanWrite.ShouldBeTrue(); options.IsReadOnly.ShouldBeTrue();
         }
-        var depth = new GenericWriteMap<int>([new("a", 1)]); Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(depth, new XmlSerializerOptions { MaxDepth = 1 })); Assert.Equal((1, 1, 1, 1), depth.Counts);
-        var cycle = new GenericWriteMap<object>([]); cycle.Pairs = [new("self", cycle)]; Assert.Contains("cycle", Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, object>>(cycle)).Message); Assert.Equal(1, cycle.Disposes);
+        var depth = new GenericWriteMap<int>([new("a", 1)]); ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(depth, new XmlSerializerOptions { MaxDepth = 1 })); depth.Counts.ShouldBe((1, 1, 1, 1));
+        var cycle = new GenericWriteMap<object>([]); cycle.Pairs = [new("self", cycle)]; ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, object>>(cycle)).Message.ShouldContain("cycle",Shouldly.Case.Sensitive); cycle.Disposes.ShouldBe(1);
         var sourceFault = new ApplicationException("child"); var cleanup = new IOException("sink flush"); using var destination = new FlushFailureStream(cleanup);
         var input = new GenericWriteMap<int>([new("a", 1)]); var opts = new XmlSerializerOptions(); opts.Converters.Add(new IntWriter([]) { Failure = sourceFault });
-        Assert.Same(sourceFault, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(destination, input, opts)));
-        Assert.Equal(1, input.Disposes); Assert.True(destination.CanWrite); Assert.True(destination.Flushes > 0);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(destination, input, opts)).ShouldBeSameAs(sourceFault);
+        input.Disposes.ShouldBe(1); destination.CanWrite.ShouldBeTrue(); (destination.Flushes > 0).ShouldBeTrue();
         var live = new GenericWriteMap<int>([new("before", 1), new("old", 2)]); var liveOptions = new XmlSerializerOptions(); liveOptions.Converters.Add(new IntWriter([]) { OnFirst = () => live.Pairs[1] = new("after", 9) });
         Wire("<IReadOnlyDictionary><Entry key='before'><Value>1</Value></Entry><Entry key='after'><Value>9</Value></Entry></IReadOnlyDictionary>", S.Serialize<IReadOnlyDictionary<string, int>>(live, liveOptions));
         var shared = new XmlSerializerOptions(); shared.MakeReadOnly();
-        Parallel.For(0, 16, i => { var own = new GenericWriteMap<int>([new("k", i)]); Assert.Equal(i, (int)XElement.Parse(S.Serialize<IReadOnlyDictionary<string, int>>(own, shared)).Element("Entry")!.Element("Value")!); Assert.Equal((1, 2, 1, 1), own.Counts); });
+        Parallel.For(0, 16, i => { var own = new GenericWriteMap<int>([new("k", i)]); ((int)XElement.Parse(S.Serialize<IReadOnlyDictionary<string, int>>(own, shared)).Element("Entry")!.Element("Value")!).ShouldBe(i); own.Counts.ShouldBe((1, 2, 1, 1)); });
     }
 
-    [Fact]
+    [Test]
     public void Multiple_generic_enumerables_select_the_declared_pair_contract_without_wrapping_source_failure()
     {
         var source = new MixedSource();
-        Assert.Same(source.Primary, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(source)));
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(source)).ShouldBeSameAs(source.Primary);
         using var sink = new MemoryStream();
-        Assert.Same(source.Primary, Assert.Throws<ApplicationException>(() => S.Serialize(sink, source, typeof(IReadOnlyDictionary<string, int>))));
-        Assert.Equal(2, source.Acquires); Assert.True(sink.CanWrite);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(sink, source, typeof(IReadOnlyDictionary<string, int>))).ShouldBeSameAs(source.Primary);
+        source.Acquires.ShouldBe(2); sink.CanWrite.ShouldBeTrue();
     }
 
     private sealed class MixedSource : IReadOnlyDictionary<string, int>, IEnumerable<string>, IEnumerable<KeyValuePair<string, string>>
@@ -137,16 +139,16 @@ public sealed class GenericDictionaryWritingTests
     };
     private static void Read(GenericWriteEnvelope value)
     {
-        Assert.Equal(1, value.Readonly["a"]); Assert.Equal(2, value.Mutable["b"]); Assert.IsType<ImmutableDictionary<string, int>>(value.Immutable);
-        Assert.Equal("a<&é", value.Text["a<&é"]); Assert.Null(value.Text["nil"]); Assert.Equal("", value.Text["empty"]); Assert.Equal(4, value.Nullable["some"]); Assert.Null(value.Nullable["nil"]);
-        Assert.Equal(7, value.Leaves["leaf"].N); Assert.Equal(1, value.Nested["outer"]["a"]);
+        value.Readonly["a"].ShouldBe(1); value.Mutable["b"].ShouldBe(2); value.Immutable.ShouldBeOfType<ImmutableDictionary<string, int>>();
+        value.Text["a<&é"].ShouldBe("a<&é"); value.Text["nil"].ShouldBeNull(); value.Text["empty"].ShouldBe(""); value.Nullable["some"].ShouldBe(4); value.Nullable["nil"].ShouldBeNull();
+        value.Leaves["leaf"].N.ShouldBe(7); value.Nested["outer"]["a"].ShouldBe(1);
     }
     private static void Wire(string expected, string actual) => Element(XElement.Parse(expected), XElement.Parse(actual));
     private static void Element(XElement expected, XElement actual)
     {
-        Assert.Equal(expected.Name, actual.Name); Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal), actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal));
-        var children = expected.Elements().ToArray(); var other = actual.Elements().ToArray(); Assert.Equal(children.Length, other.Length);
-        if (children.Length == 0) Assert.Equal(expected.Value, actual.Value);
+        actual.Name.ShouldBe(expected.Name); actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).ShouldBe(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal));
+        var children = expected.Elements().ToArray(); var other = actual.Elements().ToArray(); other.Length.ShouldBe(children.Length);
+        if (children.Length == 0) actual.Value.ShouldBe(expected.Value);
         for (int i = 0; i < children.Length; i++) Element(children[i], other[i]);
     }
     private sealed class Policy(Func<string, string> convert) : XmlNamingPolicy { public override string ConvertName(string name) => convert(name); }

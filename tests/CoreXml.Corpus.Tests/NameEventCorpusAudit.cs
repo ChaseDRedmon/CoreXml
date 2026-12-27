@@ -2,10 +2,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Xunit;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -43,30 +44,30 @@ internal static class NameEventCorpusAudit
     internal static JsonElement[] Authenticate(string repository, string archive, string pinsPath)
     {
         byte[] pins = ReadBounded(pinsPath, FileLimit), oracle = ReadBounded(Path.Combine(repository, "tools/XmlConformance/rules/original-name-events.json"), FileLimit);
-        Assert.Equal(PinsHash, Hash(pins)); Assert.Equal(OracleHash, Hash(oracle));
+        Hash(pins).ShouldBe(PinsHash); Hash(oracle).ShouldBe(OracleHash);
         using var pinsDocument = JsonDocument.Parse(pins); using var oracleDocument = JsonDocument.Parse(oracle);
         var header = oracleDocument.RootElement;
         Expect(header, "Schema", "stx-original-name-event-projection-v1"); Expect(header, "ArchiveSha256", ArchiveHash); Expect(header, "PinsSha256", PinsHash);
         Expect(header, "OracleSha256", "a4600bafaffe7de45b32fb5eccbcffe03c24892a13d7056b93f422997dd83093"); Expect(header, "CaseCount", 313);
         Expect(header, "Cohorts", new Dictionary<string, int>(StringComparer.Ordinal) { ["dtd-element"] = 1, ["element"] = 3, ["entity-element"] = 2, ["prolog-pi-element"] = 7, ["subset-pi"] = 300 });
         var rows = header.GetProperty("Cases").EnumerateArray().Select(r => r.Clone()).ToArray(); var pinRows = pinsDocument.RootElement.GetProperty("Cases").EnumerateArray().ToArray();
-        Assert.Equal(313, rows.Length); Assert.Equal(313, pinRows.Length);
-        Assert.Equal(rows.Select(r => Get(r, "Id")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), rows.Select(r => Get(r, "Id")), StringComparer.Ordinal);
-        Assert.Equal(313, rows.Select(r => Get(r, "Path")).Distinct(StringComparer.Ordinal).Count());
+        rows.Length.ShouldBe(313); pinRows.Length.ShouldBe(313);
+        (rows.Select(r => Get(r, "Id"))).ToArray().ShouldBe((rows.Select(r => Get(r, "Id")).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)).ToArray());
+        rows.Select(r => Get(r, "Path")).Distinct(StringComparer.Ordinal).Count().ShouldBe(313);
         Expect(header, "DuplicateByteIds", new[] { new[] { "ibm-valid-P85-ibm85n14.xml", "ibm-valid-P85-ibm85n15.xml" } });
         Equal(header.GetProperty("DuplicateByteIds"), JsonSerializer.SerializeToElement(rows.GroupBy(r => Get(r, "Sha256"), StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Select(r => Get(r, "Id")).ToArray()).ToArray()));
         Equal(header.GetProperty("Cohorts"), JsonSerializer.SerializeToElement(rows.GroupBy(r => Get(r, "Cohort"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal)));
-        Assert.Equal(407, rows.Sum(r => r.GetProperty("ExpectedNameEvents").GetArrayLength())); Assert.Equal(1070, rows.Sum(r => r.GetProperty("Events").GetArrayLength()));
-        Assert.Equal(351, rows.Sum(r => r.GetProperty("ObservedLocations").GetArrayLength())); Assert.Equal(23186, rows.Sum(r => r.GetProperty("WireLength").GetInt32()));
-        Assert.Equal(23175, rows.Sum(r => r.GetProperty("ShippingWireLength").GetInt32()));
-        Assert.Equal(new[] { "invalid-sa-140", "invalid-sa-141" }, rows.Where(r => !string.Equals(Get(r, "WireSha256"), Get(r, "ShippingWireSha256"), StringComparison.Ordinal)).Select(r => Get(r, "Id")), StringComparer.Ordinal);
+        rows.Sum(r => r.GetProperty("ExpectedNameEvents").GetArrayLength()).ShouldBe(407); rows.Sum(r => r.GetProperty("Events").GetArrayLength()).ShouldBe(1070);
+        rows.Sum(r => r.GetProperty("ObservedLocations").GetArrayLength()).ShouldBe(351); rows.Sum(r => r.GetProperty("WireLength").GetInt32()).ShouldBe(23186);
+        rows.Sum(r => r.GetProperty("ShippingWireLength").GetInt32()).ShouldBe(23175);
+        (rows.Where(r => !string.Equals(Get(r, "WireSha256"), Get(r, "ShippingWireSha256"), StringComparison.Ordinal)).Select(r => Get(r, "Id"))).ToArray().ShouldBe((new[] { "invalid-sa-140", "invalid-sa-141" }).ToArray());
         using var snapshot = new MatrixArchiveVerification(archive, ArchiveHash);
         foreach (var (row, pin) in rows.Zip(pinRows))
         {
             foreach (string field in new[] { "Id", "Path", "Sha256" }) Equal(pin.GetProperty(field), row.GetProperty(field));
-            var entry = snapshot.GetFile("xmlconf/" + Get(row, "Path")); Assert.InRange(entry.Length, 0, FileLimit); Expect(row, "Length", entry.Length);
-            using var stream = entry.Open(); byte[] raw = new byte[checked((int)entry.Length)]; stream.ReadExactly(raw); Assert.Equal(-1, stream.ReadByte());
-            Assert.Equal(Get(row, "Sha256"), Hash(raw)); Assert.False(raw.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }));
+            var entry = snapshot.GetFile("xmlconf/" + Get(row, "Path")); entry.Length.ShouldBeInRange(0,FileLimit); Expect(row, "Length", entry.Length);
+            using var stream = entry.Open(); byte[] raw = new byte[checked((int)entry.Length)]; stream.ReadExactly(raw); stream.ReadByte().ShouldBe(-1);
+            Hash(raw).ShouldBe(Get(row, "Sha256")); raw.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }).ShouldBeFalse();
             var projected = ProjectFiniteWire(Utf8.GetString(raw)); Expect(row, "Cohort", projected.Cohort); Expect(row, "WireLength", projected.Wire.Length); Expect(row, "WireSha256", Hash(projected.Wire));
         }
         return rows;
@@ -87,20 +88,20 @@ internal static class NameEventCorpusAudit
         match = Full("<!DOCTYPE doc \\[\\r\\n<!ENTITY e \"<([^<>]+)></\\1>\">\\r\\n\\]>\\r\\n<doc>&e;</doc>\\r\\n");
         if (match.Success)
         {
-            string target = match.Groups[1].Value switch { "&#x309a;" => "\u309a", "X&#xe5c;" => "X\u0e5c", _ => throw new Xunit.Sdk.XunitException("Unknown finite replacement text") };
+            string target = match.Groups[1].Value switch { "&#x309a;" => "\u309a", "X&#xe5c;" => "X\u0e5c", _ => throw new ShouldAssertException("Unknown finite replacement text") };
             return Result("entity-element", "<doc><" + target + "></" + target + "></doc>");
         }
         match = Full(@"<!--[^<>]*-->\n<([^\s<>/]+)/>\n\n?");
         if (match.Success) return Result("element", "<" + match.Groups[1].Value + "/>");
         match = Full(@"<!DOCTYPE LegalNameChar \[\n(.*?)\]>\n<!--[^<>]*-->\n<LegalNameChar>\t\n(.*?)</LegalNameChar>", RegexOptions.Singleline);
-        Assert.True(match.Success, "Unrecognized finite source template");
-        string declarations = match.Groups[1].Value; Assert.EndsWith("\n", declarations, StringComparison.Ordinal); string[] lines = declarations[..^1].Split('\n');
-        Assert.Equal("<!ELEMENT LegalNameChar ANY>", lines[0]); var names = new List<string>();
+        match.Success.ShouldBeTrue("Unrecognized finite source template");
+        string declarations = match.Groups[1].Value; declarations.ShouldEndWith("\n",Shouldly.Case.Sensitive); string[] lines = declarations[..^1].Split('\n');
+        lines[0].ShouldBe("<!ELEMENT LegalNameChar ANY>"); var names = new List<string>();
         foreach (string line in lines.Skip(1))
         {
-            var declaration = Regex.Match(line, @"\A<!ELEMENT (?<name>LegalNameChar[^\s<>]*) ANY>\z", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)); Assert.True(declaration.Success); names.Add(declaration.Groups["name"].Value);
+            var declaration = Regex.Match(line, @"\A<!ELEMENT (?<name>LegalNameChar[^\s<>]*) ANY>\z", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)); declaration.Success.ShouldBeTrue(); names.Add(declaration.Groups["name"].Value);
         }
-        Assert.Equal(string.Concat(names.Select(n => "\t<" + n + "/>\n")), match.Groups[2].Value);
+        match.Groups[2].Value.ShouldBe(string.Concat(names.Select(n => "\t<" + n + "/>\n")));
         return Result("dtd-element", "<LegalNameChar>\t\n" + match.Groups[2].Value + "</LegalNameChar>");
     }
 
@@ -126,15 +127,15 @@ internal static class NameEventCorpusAudit
     private static (bool Owned, string? Routing) CheckHeader(JsonElement report, bool live)
     {
         var provenance = CheckProvenance(report, live);
-        string schema = Get(report, "Schema"); Assert.True(string.Equals(schema, PublicSchema, StringComparison.Ordinal) || LegacyProfiles.Any(p => string.Equals(p.Schema, schema, StringComparison.Ordinal)));
+        string schema = Get(report, "Schema"); (string.Equals(schema, PublicSchema, StringComparison.Ordinal) || LegacyProfiles.Any(p => string.Equals(p.Schema, schema, StringComparison.Ordinal))).ShouldBeTrue();
         Expect(report, "ArchiveSha256", ArchiveHash); Expect(report, "PinsSha256", PinsHash);
-        Assert.Equal(JsonValueKind.Array, report.GetProperty("Results").ValueKind); Assert.Equal(313, report.GetProperty("Results").GetArrayLength());
+        report.GetProperty("Results").ValueKind.ShouldBe(JsonValueKind.Array); report.GetProperty("Results").GetArrayLength().ShouldBe(313);
         return provenance;
     }
 
     private static void CheckRows(JsonElement report, JsonElement[] oracle, string schema, bool owned, string? routing)
     {
-        var results = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(oracle.Length, results.Length);
+        var results = report.GetProperty("Results").EnumerateArray().ToArray(); results.Length.ShouldBe(oracle.Length);
         foreach (var (row, expected) in results.Zip(oracle)) VerifyRow(row, expected, schema, owned, routing);
     }
 
@@ -144,11 +145,11 @@ internal static class NameEventCorpusAudit
         if (owned) Expect(report, "OwnedExceptionType", "CoreXml.XmlProcessingException");
         string? routing = ReaderRoutingAudit.Marked(report, "HistoricalReaderProvenance", live);
         if (routing is null) return (owned, null);
-        Assert.True(owned);
+        owned.ShouldBeTrue();
         var historical = report.GetProperty("HistoricalReaderProvenance"); Fields(historical, "ReaderBackend", "Identity", "LegacyLogicalKeys");
         Expect(historical, "ReaderBackend", "nonshipping-historical-native-reader");
         Expect(historical, "LegacyLogicalKeys", "When present: ProductionReader/ProductionTextReader and Dom/LinqViaProductionReader in non-public schemas, ProductionOutputReread/ProductionOutputTextReader in non-public schemas; Utf8WriterRoundtrip.ProductionOutputReread in every schema; NativeControls and NativeOutputReread in public schema. These are historical nonshipping controls, not shipping factories. ViaCandidateReader stays experimental in every schema.");
-        var identity = historical.GetProperty("Identity"); string runtime = live ? RuntimeInformation.FrameworkDescription : Get(identity.GetProperty("Runtime"), "Framework"); Assert.False(string.IsNullOrEmpty(runtime));
+        var identity = historical.GetProperty("Identity"); string runtime = live ? RuntimeInformation.FrameworkDescription : Get(identity.GetProperty("Runtime"), "Framework"); string.IsNullOrEmpty(runtime).ShouldBeFalse();
         CheckIdentity(identity, "production", runtime, "historical", live);
         return (owned, routing);
     }
@@ -158,22 +159,22 @@ internal static class NameEventCorpusAudit
     internal static void VerifyRow(JsonElement actual, JsonElement oracle, string schema, bool owned = true, string? routing = CurrentRouting)
     {
         bool current = string.Equals(schema, PublicSchema, StringComparison.Ordinal);
-        string[] fields = current ? PublicFields : Assert.Single(LegacyProfiles, p => string.Equals(p.Schema, schema, StringComparison.Ordinal)).Fields;
+        string[] fields = current ? PublicFields : LegacyProfiles.Where(p => string.Equals(p.Schema, schema, StringComparison.Ordinal)).ShouldHaveSingleItem().Fields;
         Fields(actual, ["Id", "Path", "InputSha256", "Status", "Detail", "ObservedLocations", "SourceEvents", "OutputEvents", "OutputSha256", "OutputBase64", .. fields]);
         Expect(actual, "Id", Get(oracle, "Id")); Expect(actual, "Path", Get(oracle, "Path")); Expect(actual, "InputSha256", Get(oracle, "Sha256"));
-        Expect(actual, "Status", "pass"); Assert.NotEmpty(oracle.GetProperty("ObservedLocations").EnumerateArray());
+        Expect(actual, "Status", "pass"); oracle.GetProperty("ObservedLocations").EnumerateArray().ShouldNotBeEmpty();
         Equal(oracle.GetProperty("ObservedLocations"), actual.GetProperty("ObservedLocations"));
         var events = oracle.GetProperty("Events"); Equal(events, actual.GetProperty("SourceEvents")); Equal(events, actual.GetProperty("OutputEvents"));
         VerifyWire(actual, Get(oracle, "WireSha256"), oracle.GetProperty("WireLength").GetInt32());
-        var root = Assert.Single(events.EnumerateArray(), e => string.Equals(Get(e, "Kind"), "element", StringComparison.Ordinal) && e.GetProperty("Depth").GetInt32() == 0);
+        var root = events.EnumerateArray().Where(e => string.Equals(Get(e, "Kind"), "element", StringComparison.Ordinal) && e.GetProperty("Depth").GetInt32() == 0).ShouldHaveSingleItem();
         if (fields.Contains("DependencyPaths")) Dependencies(actual.GetProperty("DependencyPaths"), root, schema, owned, routing);
         var members = events.EnumerateArray().Where(e => string.Equals(Get(e, "Kind"), "element", StringComparison.Ordinal)).Select(e => (Kind: Get(e, "Kind"), LocalName: Get(e, "LocalName"), Namespace: Get(e, "Namespace"))).Distinct().ToArray();
         foreach (string field in new[] { "MetadataPaths", "MemberRoundtrip" })
         {
             if (!fields.Contains(field)) continue;
-            Assert.Equal(JsonValueKind.Array, actual.GetProperty(field).ValueKind);
+            actual.GetProperty(field).ValueKind.ShouldBe(JsonValueKind.Array);
             var observations = actual.GetProperty(field).EnumerateArray().ToArray();
-            Assert.Equal(members, observations.Select(o => (Get(o, "Kind"), Get(o, "LocalName"), Get(o, "NamespaceUri"))));
+            observations.Select(o => (Get(o, "Kind"), Get(o, "LocalName"), Get(o, "NamespaceUri"))).ShouldBe(members);
             foreach (var observation in observations)
             {
                 if (string.Equals(field, "MetadataPaths", StringComparison.Ordinal)) Metadata(observation, requireAccepted: current, owned);
@@ -195,42 +196,42 @@ internal static class NameEventCorpusAudit
         if (fields.Contains("Utf8WriterRoundtrip")) Shipping(actual, oracle, fields.Contains("StreamWriterRoundtrip"));
         if (!current) return;
         var names = events.EnumerateArray().Where(e => Get(e, "Kind") is "PI" or "element" or "attribute").Select(e => (Get(e, "Kind"), Get(e, "Name"))).Distinct();
-        var controls = actual.GetProperty("NativeNameControls").EnumerateArray().ToArray(); Assert.Equal(names, controls.Select(c => (Get(c, "Kind"), Get(c, "Name"))));
+        var controls = actual.GetProperty("NativeNameControls").EnumerateArray().ToArray(); controls.Select(c => (Get(c, "Kind"), Get(c, "Name"))).ShouldBe(names);
         var rejected = oracle.GetProperty("ObservedLocations").EnumerateArray().Select(w => Get(w, "Name")).ToHashSet(StringComparer.Ordinal);
         foreach (var control in controls)
         {
             string target = Get(control, "Name"); bool nativeRejected = rejected.Contains(target);
             Expect(control, "XmlConvertRejected", nativeRejected); var writer = control.GetProperty("Writer");
             Expect(writer, "Kind", Get(control, "Kind")); Expect(writer, "LocalName", target); Expect(writer, "NamespaceUri", "");
-            Metadata(writer, requireAccepted: !nativeRejected, owned: false); Assert.Equal(!nativeRejected, string.Equals(Get(writer, "Classification"), "accepted", StringComparison.Ordinal));
+            Metadata(writer, requireAccepted: !nativeRejected, owned: false); string.Equals(Get(writer, "Classification"), "accepted", StringComparison.Ordinal).ShouldBe(!nativeRejected);
         }
     }
 
     internal static void VerifyWire(JsonElement actual, string digest, int length)
     {
         Expect(actual, "OutputSha256", digest); byte[] wire = Decode(actual.GetProperty("OutputBase64"), WireLimit);
-        Assert.Equal(length, wire.Length); Assert.Equal(digest, Hash(wire));
+        wire.Length.ShouldBe(length); Hash(wire).ShouldBe(digest);
     }
 
     internal static byte[] Decode(JsonElement value, int limit)
     {
-        Assert.Equal(JsonValueKind.String, value.ValueKind); string encoded = value.GetString()!; Assert.InRange(encoded.Length, 0, 4 * ((limit + 2) / 3));
-        byte[] bytes = Convert.FromBase64String(encoded); Assert.Equal(encoded, Convert.ToBase64String(bytes)); Assert.InRange(bytes.Length, 0, limit); _ = Utf8.GetCharCount(bytes); return bytes;
+        value.ValueKind.ShouldBe(JsonValueKind.String); string encoded = value.GetString()!; encoded.Length.ShouldBeInRange(0,4 * ((limit + 2) / 3));
+        byte[] bytes = Convert.FromBase64String(encoded); Convert.ToBase64String(bytes).ShouldBe(encoded); bytes.Length.ShouldBeInRange(0,limit); _ = Utf8.GetCharCount(bytes); return bytes;
     }
 
     internal static void Metadata(JsonElement value, bool requireAccepted, bool owned)
     {
         string classification = Get(value, "Classification");
-        if (requireAccepted) Assert.Equal("accepted", classification);
+        if (requireAccepted) classification.ShouldBe("accepted");
         if (string.Equals(classification, "accepted", StringComparison.Ordinal)) Null(value, "ExceptionType", "Detail");
         else Rejection(value, owned);
     }
 
     internal static void Rejection(JsonElement value, bool owned)
     {
-        string classification = Get(value, "Classification"); Assert.Contains(classification, new[] { "xml-exception-rejection", "argument-exception-rejection" }, StringComparer.Ordinal);
+        string classification = Get(value, "Classification"); (new[] { "xml-exception-rejection", "argument-exception-rejection" }).Contains(classification, StringComparer.Ordinal).ShouldBeTrue();
         Expect(value, "ExceptionType", string.Equals(classification, "argument-exception-rejection", StringComparison.Ordinal) ? "System.ArgumentException" : owned ? "CoreXml.XmlProcessingException" : "System.Xml.XmlException");
-        Assert.InRange(Get(value, "Detail").Length, 1, 512);
+        Get(value, "Detail").Length.ShouldBeInRange(1,512);
     }
 
     internal static void Scalar(JsonElement actual, string name, string ns, bool member, bool current, bool owned = true)
@@ -243,30 +244,30 @@ internal static class NameEventCorpusAudit
         }
         Expect(actual, "Stage", "complete"); Expect(actual, "WireReachedEof", true); Expect(actual, "ValueMatched", true);
         Expect(actual, "WireClassification", "matched"); Expect(actual, "DeserializeClassification", "matched"); Null(actual, "ExceptionType", "Detail");
-        Assert.Empty(ns);
+        ns.ShouldBeEmpty();
         // Independent finite output-only literal sentinel used by the old audit.
         string text = "<" + name + ">scalar &lt;&amp;&gt; \"quoted\" 'apostrophe' — Ω</" + name + ">";
         byte[] expected = Utf8.GetBytes(member ? "<probe>" + text + "</probe>" : text);
-        Assert.InRange(expected.Length, 1, 65536); Expect(actual, "WireLength", expected.Length); Expect(actual, "WireSha256", Hash(expected));
-        if (current) Assert.Equal(expected, Decode(actual.GetProperty("WireBase64"), 65536));
+        expected.Length.ShouldBeInRange(1,65536); Expect(actual, "WireLength", expected.Length); Expect(actual, "WireSha256", Hash(expected));
+        if (current) Decode(actual.GetProperty("WireBase64"), 65536).ShouldBe(expected);
     }
 
     internal static void Production(JsonElement actual, JsonElement oracle, bool requireMatched, bool shipping = false)
     {
         Expect(actual, "OutputSha256", Get(oracle, shipping ? "ShippingWireSha256" : "WireSha256")); var expected = oracle.GetProperty("Events").EnumerateArray().ToArray();
-        var observed = actual.GetProperty("ObservedEvents").EnumerateArray().ToArray(); Assert.InRange(observed.Length, 0, expected.Length);
+        var observed = actual.GetProperty("ObservedEvents").EnumerateArray().ToArray(); observed.Length.ShouldBeInRange(0,expected.Length);
         Expect(actual, "ObservedEventCount", observed.Length); Equal(JsonSerializer.SerializeToElement(expected.Take(observed.Length).ToArray()), actual.GetProperty("ObservedEvents"));
-        var boundaries = oracle.GetProperty(shipping ? "ShippingCaptureBoundaries" : "CaptureBoundaries").EnumerateArray().Select(b => b.GetInt32()).ToArray(); int captures = Array.IndexOf(boundaries, observed.Length); Assert.True(captures >= 0);
-        int reads = actual.GetProperty("SuccessfulReads").GetInt32(); Assert.InRange(reads, 0, WireLimit);
-        string classification = Get(actual, "Classification"); if (requireMatched) Assert.Equal("matched", classification);
+        var boundaries = oracle.GetProperty(shipping ? "ShippingCaptureBoundaries" : "CaptureBoundaries").EnumerateArray().Select(b => b.GetInt32()).ToArray(); int captures = Array.IndexOf(boundaries, observed.Length); (captures >= 0).ShouldBeTrue();
+        int reads = actual.GetProperty("SuccessfulReads").GetInt32(); reads.ShouldBeInRange(0,WireLimit);
+        string classification = Get(actual, "Classification"); if (requireMatched) classification.ShouldBe("matched");
         if (string.Equals(classification, "matched", StringComparison.Ordinal))
         {
-            Assert.Equal(boundaries.Length - 1, reads); Expect(actual, "ReachedEof", true); Assert.Equal(expected.Length, observed.Length); Expect(actual, "Stage", "compare"); Null(actual, "ExceptionType", "Detail");
+            reads.ShouldBe(boundaries.Length - 1); Expect(actual, "ReachedEof", true); observed.Length.ShouldBe(expected.Length); Expect(actual, "Stage", "compare"); Null(actual, "ExceptionType", "Detail");
         }
         else
         {
-            Assert.Equal("xml-exception-rejection", classification); Expect(actual, "ReachedEof", false); Expect(actual, "ExceptionType", "System.Xml.XmlException"); Assert.InRange(Get(actual, "Detail").Length, 1, 512);
-            string stage = Get(actual, "Stage"); Assert.True(stage switch { "create-reader" => reads == 0 && captures == 0, "read" => reads == captures, "capture" => reads == captures + 1 && reads < boundaries.Length, _ => false });
+            classification.ShouldBe("xml-exception-rejection"); Expect(actual, "ReachedEof", false); Expect(actual, "ExceptionType", "System.Xml.XmlException"); Get(actual, "Detail").Length.ShouldBeInRange(1,512);
+            string stage = Get(actual, "Stage"); (stage switch { "create-reader" => reads == 0 && captures == 0, "read" => reads == captures, "capture" => reads == captures + 1 && reads < boundaries.Length, _ => false }).ShouldBeTrue();
         }
     }
 
@@ -300,7 +301,7 @@ internal static class NameEventCorpusAudit
         {
             var value = actual.GetProperty(route); string classification = Get(value, "Classification"); var observed = value.GetProperty("Root"); bool linq = route.StartsWith("Linq", StringComparison.Ordinal);
             bool direct = route is "ProductionReader" or "ProductionTextReader";
-            if (current && direct) Assert.Equal("accepted", classification);
+            if (current && direct) classification.ShouldBe("accepted");
             if (observed.ValueKind != JsonValueKind.Null)
             {
                 Fields(observed, "Name", "LocalName", "Prefix", "NamespaceUri"); Expect(observed, "Name", linq ? null : Get(root, "Name")); Expect(observed, "Prefix", linq ? null : Get(root, "Prefix"));
@@ -308,22 +309,22 @@ internal static class NameEventCorpusAudit
             }
             if (string.Equals(classification, "accepted", StringComparison.Ordinal))
             {
-                Expect(value, "ReaderEOF", true); Assert.Equal(JsonValueKind.Object, observed.ValueKind); Expect(value, "Stage", direct ? "read-production-reader" : "read-after-root-subtree"); Null(value, "Exception", "PolicyReason");
+                Expect(value, "ReaderEOF", true); observed.ValueKind.ShouldBe(JsonValueKind.Object); Expect(value, "Stage", direct ? "read-production-reader" : "read-after-root-subtree"); Null(value, "Exception", "PolicyReason");
             }
             else
             {
-                Assert.Contains(classification, new[] { "rejected", "policy-excluded" }, StringComparer.Ordinal);
-                Assert.Contains(value.GetProperty("ReaderEOF").ValueKind, new[] { JsonValueKind.Null, JsonValueKind.True, JsonValueKind.False });
-                var error = value.GetProperty("Exception"); Nonempty(error, "Type"); Assert.InRange(Get(error, "Message").Length, 1, 1024);
-                Assert.Contains(Get(value, "Stage"), new[] { "create-reader", "read-to-document-element", "load-root-subtree-dom-pipeline", "load-root-subtree-linq-pipeline", "read-after-root-subtree", "read-production-reader" }, StringComparer.Ordinal);
+                (new[] { "rejected", "policy-excluded" }).Contains(classification, StringComparer.Ordinal).ShouldBeTrue();
+                (new[] { JsonValueKind.Null, JsonValueKind.True, JsonValueKind.False }).ShouldContain(value.GetProperty("ReaderEOF").ValueKind);
+                var error = value.GetProperty("Exception"); Nonempty(error, "Type"); Get(error, "Message").Length.ShouldBeInRange(1,1024);
+                (new[] { "create-reader", "read-to-document-element", "load-root-subtree-dom-pipeline", "load-root-subtree-linq-pipeline", "read-after-root-subtree", "read-production-reader" }).Contains(Get(value, "Stage"), StringComparer.Ordinal).ShouldBeTrue();
                 if (string.Equals(classification, "rejected", StringComparison.Ordinal))
                 {
                     string raw = string.Equals(routing, CurrentRouting, StringComparison.Ordinal) ? "CoreXml.Internal.Reader.ParserFailure" : "CoreXml.Experimental.Reader.ParserFailure";
                     string[] types = current && owned && direct ? ["CoreXml.XmlProcessingException"] : current && owned && route.Contains("ViaProductionReader", StringComparison.Ordinal) ? ["CoreXml.XmlProcessingException", "System.Xml.XmlException"] : ["System.Xml.XmlException", raw];
-                    Assert.Contains(Get(error, "Type"), types, StringComparer.Ordinal); Null(value, "PolicyReason");
+                    types.Contains(Get(error, "Type"), StringComparer.Ordinal).ShouldBeTrue(); Null(value, "PolicyReason");
                 }
-                else Assert.Contains(Get(value, "PolicyReason"), new[] { "external-resource-policy", "resource-limit-policy", "unsupported-profile-policy" }, StringComparer.Ordinal);
-                foreach (string coordinate in new[] { "Line", "Column" }) if (error.GetProperty(coordinate).ValueKind != JsonValueKind.Null) Assert.True(error.GetProperty(coordinate).GetInt32() > 0);
+                else (new[] { "external-resource-policy", "resource-limit-policy", "unsupported-profile-policy" }).Contains(Get(value, "PolicyReason"), StringComparer.Ordinal).ShouldBeTrue();
+                foreach (string coordinate in new[] { "Line", "Column" }) if (error.GetProperty(coordinate).ValueKind != JsonValueKind.Null) (error.GetProperty(coordinate).GetInt32() > 0).ShouldBeTrue();
             }
         }
         if (!routes.Contains("ProductionTextReader")) return;

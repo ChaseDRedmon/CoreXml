@@ -3,12 +3,14 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using System.Xml.Linq;
-using Xunit;
 using BclXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;
 using BclXmlElement = System.Xml.Serialization.XmlElementAttribute;
 using BclXmlRoot = System.Xml.Serialization.XmlRootAttribute;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -130,11 +132,9 @@ public sealed class FastPathBase64AndCompiledAttrTests
             ],
         };
     }
-
-    [Theory]
-    [InlineData(12_345)] // % 3 == 0
-    [InlineData(12_346)] // % 3 == 1 (trailing "==")
-    [InlineData(12_347)] // % 3 == 2 (trailing "=")
+    [TestCase(12_345)] // % 3 == 0
+    [TestCase(12_346)] // % 3 == 1 (trailing "==")
+    [TestCase(12_347)] // % 3 == 2 (trailing "=")
     public async Task Base64_and_compiled_attr_children_match_BCL_across_all_tiers_and_warm_JIT(int payloadBytes)
     {
         var sample = CreateSample(payloadBytes); // > 3072 to trigger chunked Base64 streaming
@@ -148,13 +148,13 @@ public sealed class FastPathBase64AndCompiledAttrTests
             reflXml = StxSerializer.Serialize(sample, options);
 
         byte[] reflBytes = StxSerializer.SerializeToUtf8Bytes(sample, options);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(reflBytes));
+        Encoding.UTF8.GetString(reflBytes).ShouldBe(reflXml);
 
         // SourceGen Default & Metadata
         string sgXml = StxSerializer.Serialize(sample, defaultCtx);
         string metaXml = StxSerializer.Serialize(sample, metaCtx);
-        Assert.Equal(reflXml, sgXml);
-        Assert.Equal(reflXml, metaXml);
+        sgXml.ShouldBe(reflXml);
+        metaXml.ShouldBe(reflXml);
 
         // Native BCL equivalence
         var bcl = new BclSerializer(typeof(FastBase64Bundle));
@@ -165,7 +165,7 @@ public sealed class FastPathBase64AndCompiledAttrTests
             (string.Equals(a.Value, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal) ||
              string.Equals(a.Value, "http://www.w3.org/2001/XMLSchema", StringComparison.Ordinal))).ToArray())
             attr.Remove();
-        Assert.True(XNode.DeepEquals(bclDoc.Root, XDocument.Parse(reflXml).Root), $"XML mismatch:\n{reflXml}");
+        XNode.DeepEquals(bclDoc.Root, XDocument.Parse(reflXml).Root).ShouldBeTrue($"XML mismatch:\n{reflXml}");
 
         // Chunked PipeWriter streaming (exercises WriteLargeBase64ElementAsync)
         var pipe = new Pipe();
@@ -173,18 +173,18 @@ public sealed class FastPathBase64AndCompiledAttrTests
         await pipe.Writer.CompleteAsync();
         using var pipeOut = new MemoryStream();
         await pipe.Reader.CopyToAsync(pipeOut);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(pipeOut.ToArray()));
+        Encoding.UTF8.GetString(pipeOut.ToArray()).ShouldBe(reflXml);
 
         // Direct fast-path verification (Reflection & SourceGen)
-        Assert.True(CoreXml.Internal.ReflectionFastWrite.TrySerializeToBytes(sample, typeof(FastBase64Bundle), options, null, out byte[]? fastWriteBytes));
-        Assert.Equal(reflBytes, fastWriteBytes);
-        Assert.True(CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(reflBytes, typeof(FastBase64Bundle), new XmlSerializerOptions(), null, out object? fastReadObj));
-        AssertBundleEqual(sample, Assert.IsType<FastBase64Bundle>(fastReadObj));
+        CoreXml.Internal.ReflectionFastWrite.TrySerializeToBytes(sample, typeof(FastBase64Bundle), options, null, out byte[]? fastWriteBytes).ShouldBeTrue();
+        fastWriteBytes.ShouldBe(reflBytes);
+        CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(reflBytes, typeof(FastBase64Bundle), new XmlSerializerOptions(), null, out object? fastReadObj).ShouldBeTrue();
+        AssertBundleEqual(sample, fastReadObj.ShouldBeOfType<FastBase64Bundle>());
 
-        Assert.True(defaultCtx.TrySerialize(typeof(FastBase64Bundle), sample, out byte[]? sgFastBytes));
-        Assert.Equal(reflBytes, sgFastBytes);
-        Assert.True(defaultCtx.TryDeserialize(typeof(FastBase64Bundle), reflBytes, out object? sgFastObj));
-        AssertBundleEqual(sample, Assert.IsType<FastBase64Bundle>(sgFastObj));
+        defaultCtx.TrySerialize(typeof(FastBase64Bundle), sample, out byte[]? sgFastBytes).ShouldBeTrue();
+        sgFastBytes.ShouldBe(reflBytes);
+        defaultCtx.TryDeserialize(typeof(FastBase64Bundle), reflBytes, out object? sgFastObj).ShouldBeTrue();
+        AssertBundleEqual(sample, sgFastObj.ShouldBeOfType<FastBase64Bundle>());
 
         // Repeated deserialization across string/span/stream
         for (int i = 0; i < 4; i++)
@@ -194,7 +194,7 @@ public sealed class FastPathBase64AndCompiledAttrTests
         AssertBundleEqual(sample, StxSerializer.Deserialize<FastBase64Bundle>(metaXml, metaCtx));
     }
 
-    [Fact]
+    [Test]
     public void Base64_fast_read_handles_mime_line_wrapping_empty_nil_cdata_and_invalid_fallback()
     {
         byte[] expected = Encoding.UTF8.GetBytes("Synthetic C-CDA ClinicalDocument payload for MIME Base64 wrapping verification 0123456789!");
@@ -204,51 +204,51 @@ public sealed class FastPathBase64AndCompiledAttrTests
         string wrappedXml = $"<DocumentBundle id=\"wrap\" xmlns=\"urn:stx:test:doc\"><Document>{wrappedB64}</Document><Thumbnail /></DocumentBundle>";
         byte[] wrappedUtf8 = Encoding.UTF8.GetBytes(wrappedXml);
 
-        Assert.True(CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(wrappedUtf8, typeof(FastBase64Bundle), new XmlSerializerOptions(), null, out object? reflObj));
-        var refl = Assert.IsType<FastBase64Bundle>(reflObj);
-        Assert.Equal(expected, refl.Document);
-        Assert.NotNull(refl.Thumbnail);
-        Assert.Empty(refl.Thumbnail);
+        CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(wrappedUtf8, typeof(FastBase64Bundle), new XmlSerializerOptions(), null, out object? reflObj).ShouldBeTrue();
+        var refl = reflObj.ShouldBeOfType<FastBase64Bundle>();
+        refl.Document.ShouldBe(expected);
+        refl.Thumbnail.ShouldNotBeNull();
+        refl.Thumbnail.ShouldBeEmpty();
 
-        Assert.True(FastBase64DefaultContext.Default.TryDeserialize(typeof(FastBase64Bundle), wrappedUtf8, out object? sgObj));
-        var sg = Assert.IsType<FastBase64Bundle>(sgObj);
-        Assert.Equal(expected, sg.Document);
-        Assert.NotNull(sg.Thumbnail);
-        Assert.Empty(sg.Thumbnail);
+        (FastBase64DefaultContext.Default.TryDeserialize(typeof(FastBase64Bundle), wrappedUtf8, out object? sgObj)).ShouldBeTrue();
+        var sg = sgObj.ShouldBeOfType<FastBase64Bundle>();
+        sg.Document.ShouldBe(expected);
+        sg.Thumbnail.ShouldNotBeNull();
+        sg.Thumbnail.ShouldBeEmpty();
 
         // CDATA + whitespace-only empty + xsi:nil
         string cdataXml = $"<DocumentBundle id=\"cd\" xmlns=\"urn:stx:test:doc\"><Document><![CDATA[{b64}]]></Document><Thumbnail>   </Thumbnail></DocumentBundle>";
         var fromCdataRefl = StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(cdataXml).AsSpan());
         var fromCdataSg = StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(cdataXml).AsSpan(), FastBase64DefaultContext.Default);
-        Assert.Equal(expected, fromCdataRefl!.Document);
-        Assert.Empty(fromCdataRefl.Thumbnail!);
-        Assert.Equal(expected, fromCdataSg!.Document);
-        Assert.Empty(fromCdataSg.Thumbnail!);
+        fromCdataRefl!.Document.ShouldBe(expected);
+        (fromCdataRefl.Thumbnail!).ShouldBeEmpty();
+        fromCdataSg!.Document.ShouldBe(expected);
+        (fromCdataSg.Thumbnail!).ShouldBeEmpty();
 
         string nilXml = "<DocumentBundle id=\"nil\" xmlns=\"urn:stx:test:doc\"><Document xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></DocumentBundle>";
-        Assert.Null(StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(nilXml).AsSpan())!.Document);
-        Assert.Null(StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(nilXml).AsSpan(), FastBase64DefaultContext.Default)!.Document);
+        StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(nilXml).AsSpan())!.Document.ShouldBeNull();
+        StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(nilXml).AsSpan(), FastBase64DefaultContext.Default)!.Document.ShouldBeNull();
 
         // Invalid Base64 & malformed padding edge cases cleanly decline fast path and surface FormatException
         foreach (string bad in new[] { "!!!NOT-BASE64!!!", "==", "====", "A===", "AQ==AQ==" })
         {
             string invalidXml = $"<DocumentBundle id=\"bad\" xmlns=\"urn:stx:test:doc\"><Document>{bad}</Document></DocumentBundle>";
-            Assert.Throws<FormatException>(() => StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(invalidXml).AsSpan()));
-            Assert.Throws<FormatException>(() => StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(invalidXml).AsSpan(), FastBase64DefaultContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(invalidXml).AsSpan()));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => StxSerializer.Deserialize<FastBase64Bundle>(Encoding.UTF8.GetBytes(invalidXml).AsSpan(), FastBase64DefaultContext.Default));
         }
 
         // DefaultIgnoreCondition = Never emits xsi:nil for null byte[], and WhenWritingDefault omits null byte[]
         var nullDoc = new FastBase64Bundle { Id = "nil-write", Document = null, Thumbnail = null };
         string neverXml = StxSerializer.Serialize(nullDoc, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.Never });
         string neverSgXml = StxSerializer.Serialize(nullDoc, FastBase64DefaultContext.Default);
-        Assert.Equal(neverXml, neverSgXml);
-        Assert.Contains("xsi:nil=\"true\"", neverXml, StringComparison.Ordinal);
+        neverSgXml.ShouldBe(neverXml);
+        neverXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
         var defaultIgnoreOpts = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
         string omitXml = StxSerializer.Serialize(nullDoc, defaultIgnoreOpts);
-        Assert.DoesNotContain("<Document ", omitXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Document>", omitXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Thumbnail", omitXml, StringComparison.Ordinal);
+        omitXml.ShouldNotContain("<Document ",Shouldly.Case.Sensitive);
+        omitXml.ShouldNotContain("<Document>",Shouldly.Case.Sensitive);
+        omitXml.ShouldNotContain("<Thumbnail",Shouldly.Case.Sensitive);
 
         // Reflection fast path supports [XmlAttribute] byte[] and List<byte[]>
         var extra = new FastBase64AttrAndListModel
@@ -256,19 +256,19 @@ public sealed class FastPathBase64AndCompiledAttrTests
             Hash = [0xDE, 0xAD, 0xBE, 0xEF],
             Chunks = [[1, 2], [], null, [3, 4, 5]],
         };
-        Assert.True(CoreXml.Internal.ReflectionFastWrite.TrySerializeToBytes(extra, typeof(FastBase64AttrAndListModel), new XmlSerializerOptions(), null, out byte[]? extraBytes));
-        Assert.NotNull(extraBytes);
-        Assert.True(CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(extraBytes, typeof(FastBase64AttrAndListModel), new XmlSerializerOptions(), null, out object? extraObj));
-        var parsedExtra = Assert.IsType<FastBase64AttrAndListModel>(extraObj);
-        Assert.Equal(extra.Hash, parsedExtra.Hash);
-        Assert.Equal(4, parsedExtra.Chunks.Count);
-        Assert.Equal(new byte[] { 1, 2 }, parsedExtra.Chunks[0]);
-        Assert.Empty(parsedExtra.Chunks[1]!);
-        Assert.Null(parsedExtra.Chunks[2]);
-        Assert.Equal(new byte[] { 3, 4, 5 }, parsedExtra.Chunks[3]);
+        CoreXml.Internal.ReflectionFastWrite.TrySerializeToBytes(extra, typeof(FastBase64AttrAndListModel), new XmlSerializerOptions(), null, out byte[]? extraBytes).ShouldBeTrue();
+        extraBytes.ShouldNotBeNull();
+        CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(extraBytes, typeof(FastBase64AttrAndListModel), new XmlSerializerOptions(), null, out object? extraObj).ShouldBeTrue();
+        var parsedExtra = extraObj.ShouldBeOfType<FastBase64AttrAndListModel>();
+        parsedExtra.Hash.ShouldBe(extra.Hash);
+        parsedExtra.Chunks.Count.ShouldBe(4);
+        parsedExtra.Chunks[0].ShouldBe(new byte[] { 1, 2 });
+        (parsedExtra.Chunks[1]!).ShouldBeEmpty();
+        parsedExtra.Chunks[2].ShouldBeNull();
+        parsedExtra.Chunks[3].ShouldBe(new byte[] { 3, 4, 5 });
     }
 
-    [Fact]
+    [Test]
     public void Compiled_attr_child_preserves_polymorphism_rejection()
     {
         var valid = CreateSample(payloadBytes: 32);
@@ -278,27 +278,27 @@ public sealed class FastPathBase64AndCompiledAttrTests
 
         var derived = CreateSample(payloadBytes: 32);
         derived.Status = new DerivedAttrOnlyCode { Value = "active", Extra = "nope" };
-        Assert.Throws<NotSupportedException>(() => StxSerializer.Serialize(derived, options));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => StxSerializer.Serialize(derived, options));
 
         var derivedInArray = CreateSample(payloadBytes: 32);
         derivedInArray.Markers = [new DerivedAttrOnlyCode { Value = "m1", Extra = "nope" }];
-        Assert.Throws<NotSupportedException>(() => StxSerializer.Serialize(derivedInArray, options));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => StxSerializer.Serialize(derivedInArray, options));
     }
 
     private static void AssertBundleEqual(FastBase64Bundle expected, FastBase64Bundle? actual)
     {
-        Assert.NotNull(actual);
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.MimeType, actual.MimeType);
-        Assert.Equal(expected.Document, actual.Document);
-        Assert.Equal(expected.Thumbnail, actual.Thumbnail);
-        Assert.Equal(expected.Status!.Value, actual.Status!.Value);
-        Assert.Equal(expected.Tags, actual.Tags, StringComparer.Ordinal);
-        Assert.Equal(expected.Extensions!.Count, actual.Extensions!.Count);
-        Assert.Equal(expected.Extensions[0].Url, actual.Extensions[0].Url);
-        Assert.Equal(expected.Extensions[0].ValueString!.Value, actual.Extensions[0].ValueString!.Value);
-        Assert.Equal(expected.Extensions[1].Url, actual.Extensions[1].Url);
-        Assert.Null(actual.Extensions[1].ValueString);
-        Assert.Equal(expected.Markers!.Select(m => m.Value).ToArray(), actual.Markers!.Select(m => m.Value).ToArray(), StringComparer.Ordinal);
+        actual.ShouldNotBeNull();
+        actual.Id.ShouldBe(expected.Id);
+        actual.MimeType.ShouldBe(expected.MimeType);
+        actual.Document.ShouldBe(expected.Document);
+        actual.Thumbnail.ShouldBe(expected.Thumbnail);
+        actual.Status!.Value.ShouldBe(expected.Status!.Value);
+        NUnit.Framework.Assert.That(actual.Tags, Is.EqualTo(expected.Tags).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        actual.Extensions!.Count.ShouldBe(expected.Extensions!.Count);
+        actual.Extensions[0].Url.ShouldBe(expected.Extensions[0].Url);
+        actual.Extensions[0].ValueString!.Value.ShouldBe(expected.Extensions[0].ValueString!.Value);
+        actual.Extensions[1].Url.ShouldBe(expected.Extensions[1].Url);
+        actual.Extensions[1].ValueString.ShouldBeNull();
+        NUnit.Framework.Assert.That(actual.Markers!.Select(m => m.Value).ToArray(), Is.EqualTo(expected.Markers!.Select(m => m.Value).ToArray()).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 }

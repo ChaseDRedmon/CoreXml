@@ -3,7 +3,9 @@ using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -184,10 +186,8 @@ public sealed class GeneralPathOptimizationTests
         OptGuid = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff"),
         Note = "polymorphic-general-path"
     };
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void PolymorphicAll16ScalarsAndAttributes_RoundTripViaUtf8AndString(bool indented)
     {
         var opts = new XmlSerializerOptions { WriteIndented = indented };
@@ -195,7 +195,7 @@ public sealed class GeneralPathOptimizationTests
 
         byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(sample, opts);
         string xml = XmlSerializer.Serialize(sample, opts);
-        Assert.Equal(xml, Encoding.UTF8.GetString(utf8));
+        Encoding.UTF8.GetString(utf8).ShouldBe(xml);
 
         // Round-trip via XmlByteReader (UTF-8 lookup + UTF-8 scalar peek) and StandardXmlReader (string)
         RichScalarBase? fromBytes = XmlSerializer.Deserialize<RichScalarBase>(utf8.AsSpan(), opts);
@@ -203,39 +203,39 @@ public sealed class GeneralPathOptimizationTests
 
         foreach (RichScalarBase? actual in new[] { fromBytes, fromText })
         {
-            var d = Assert.IsType<RichScalarDerived>(actual);
+            var d = actual.ShouldBeOfType<RichScalarDerived>();
             var expected = (RichScalarDerived)sample;
-            Assert.Equal(expected.AttrInt, d.AttrInt);
-            Assert.Equal(expected.AttrBool, d.AttrBool);
-            Assert.Equal(expected.AttrDouble, d.AttrDouble);
-            Assert.Equal(expected.AttrOptInt, d.AttrOptInt);
-            Assert.Equal(expected.AttrGuid, d.AttrGuid);
-            Assert.Equal(expected.B, d.B);
-            Assert.Equal(expected.U8, d.U8);
-            Assert.Equal(expected.I8, d.I8);
-            Assert.Equal(expected.I16, d.I16);
-            Assert.Equal(expected.U16, d.U16);
-            Assert.Equal(expected.I32, d.I32);
-            Assert.Equal(expected.U32, d.U32);
-            Assert.Equal(expected.I64, d.I64);
-            Assert.Equal(expected.U64, d.U64);
-            Assert.Equal(expected.F32, d.F32);
-            Assert.Equal(expected.F64, d.F64);
-            Assert.Equal(expected.Dec, d.Dec);
-            Assert.Equal(expected.Id, d.Id);
-            Assert.Equal(expected.When, d.When);
-            Assert.Equal(expected.Offset, d.Offset);
-            Assert.Equal(expected.Span, d.Span);
-            Assert.Equal(expected.OptI32, d.OptI32);
-            Assert.Equal(expected.OptBool, d.OptBool);
-            Assert.Equal(expected.OptDec, d.OptDec);
-            Assert.Equal(expected.OptWhen, d.OptWhen);
-            Assert.Equal(expected.OptGuid, d.OptGuid);
-            Assert.Equal(expected.Note, d.Note);
+            d.AttrInt.ShouldBe(expected.AttrInt);
+            d.AttrBool.ShouldBe(expected.AttrBool);
+            d.AttrDouble.ShouldBe(expected.AttrDouble);
+            d.AttrOptInt.ShouldBe(expected.AttrOptInt);
+            d.AttrGuid.ShouldBe(expected.AttrGuid);
+            d.B.ShouldBe(expected.B);
+            d.U8.ShouldBe(expected.U8);
+            d.I8.ShouldBe(expected.I8);
+            d.I16.ShouldBe(expected.I16);
+            d.U16.ShouldBe(expected.U16);
+            d.I32.ShouldBe(expected.I32);
+            d.U32.ShouldBe(expected.U32);
+            d.I64.ShouldBe(expected.I64);
+            d.U64.ShouldBe(expected.U64);
+            d.F32.ShouldBe(expected.F32);
+            d.F64.ShouldBe(expected.F64);
+            d.Dec.ShouldBe(expected.Dec);
+            d.Id.ShouldBe(expected.Id);
+            d.When.ShouldBe(expected.When);
+            d.Offset.ShouldBe(expected.Offset);
+            d.Span.ShouldBe(expected.Span);
+            d.OptI32.ShouldBe(expected.OptI32);
+            d.OptBool.ShouldBe(expected.OptBool);
+            d.OptDec.ShouldBe(expected.OptDec);
+            d.OptWhen.ShouldBe(expected.OptWhen);
+            d.OptGuid.ShouldBe(expected.OptGuid);
+            d.Note.ShouldBe(expected.Note);
         }
     }
 
-    [Fact]
+    [Test]
     public void DataContractIsReferenceExtensibleAndDateTimeOffsetConverter_PreservesWireFormatAndGraph()
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -272,30 +272,30 @@ public sealed class GeneralPathOptimizationTests
         string xml = Encoding.UTF8.GetString(utf8);
 
         // DateTimeOffset MUST use DataContractDateTimeOffsetConverter (composite <DateTime>/<OffsetMinutes>), not ISO-8601 scalar!
-        Assert.Contains("OffsetMinutes", xml, StringComparison.Ordinal);
+        xml.ShouldContain("OffsetMinutes",Shouldly.Case.Sensitive);
 
         RefNode? rt = XmlSerializer.Deserialize<RefNode>(utf8.AsSpan(), opts);
-        var ext = Assert.IsType<ExtendedRefNode>(rt);
-        Assert.Equal(101, ext.Id);
-        Assert.Equal(9001L, ext.Sequence);
-        Assert.Equal(49.95m, ext.Amount);
-        Assert.True(ext.Active);
-        Assert.Equal(0.75, ext.Ratio);
-        Assert.Equal(root.CreatedUtc, ext.CreatedUtc);
-        Assert.Equal(root.RecordedAt, ext.RecordedAt);
-        Assert.Equal(root.Duration, ext.Duration);
-        Assert.Equal(7, ext.OptionalCode);
-        Assert.Equal(root.CorrelationId, ext.CorrelationId);
-        Assert.Equal((ushort)512, ext.Flags);
+        var ext = rt.ShouldBeOfType<ExtendedRefNode>();
+        ext.Id.ShouldBe(101);
+        ext.Sequence.ShouldBe(9001L);
+        ext.Amount.ShouldBe(49.95m);
+        ext.Active.ShouldBeTrue();
+        ext.Ratio.ShouldBe(0.75);
+        ext.CreatedUtc.ShouldBe(root.CreatedUtc);
+        ext.RecordedAt.ShouldBe(root.RecordedAt);
+        ext.Duration.ShouldBe(root.Duration);
+        ext.OptionalCode.ShouldBe(7);
+        ext.CorrelationId.ShouldBe(root.CorrelationId);
+        ext.Flags.ShouldBe((ushort)512);
 
-        Assert.NotNull(ext.Peer);
-        Assert.Equal(202, ext.Peer!.Id);
-        Assert.Null(ext.Peer.OptionalCode);
-        Assert.Equal(peer.RecordedAt, ext.Peer.RecordedAt);
-        Assert.Same(ext, ext.Peer.Peer);
+        ext.Peer.ShouldNotBeNull();
+        ext.Peer!.Id.ShouldBe(202);
+        ext.Peer.OptionalCode.ShouldBeNull();
+        ext.Peer.RecordedAt.ShouldBe(peer.RecordedAt);
+        ext.Peer.Peer.ShouldBeSameAs(ext);
     }
 
-    [Fact]
+    [Test]
     public void CallbacksShouldSerializeExplicitDefaultAndXmlChoice_PreserveExactSemantics()
     {
         var resolver = new ReflectionXmlTypeInfoResolver();
@@ -327,37 +327,37 @@ public sealed class GeneralPathOptimizationTests
 
         byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(model, opts);
         string xml = Encoding.UTF8.GetString(utf8);
-        Assert.Equal(1, model.SerializingCalls);
-        Assert.DoesNotContain("ExplicitDefault", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("PlainDefault", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Suppressed", xml, StringComparison.Ordinal);
-        Assert.Contains("<NullableVal>0</NullableVal>", xml, StringComparison.Ordinal);
-        Assert.Contains("AttrCount=\"5\"", xml, StringComparison.Ordinal);
-        Assert.Contains("<Code>123</Code>", xml, StringComparison.Ordinal);
+        model.SerializingCalls.ShouldBe(1);
+        xml.ShouldNotContain("ExplicitDefault",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("PlainDefault",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("Suppressed",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<NullableVal>0</NullableVal>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("AttrCount=\"5\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Code>123</Code>",Shouldly.Case.Sensitive);
 
         CallbackAndDefaultModel? rt = XmlSerializer.Deserialize<CallbackAndDefaultModel>(utf8.AsSpan(), opts);
-        Assert.NotNull(rt);
-        Assert.Equal(1, rt!.DeserializedCalls);
-        Assert.Equal(0, rt.NullableVal);
-        Assert.Equal(5, rt.AttrCount);
-        Assert.Equal(123, rt.Choice);
+        rt.ShouldNotBeNull();
+        rt!.DeserializedCalls.ShouldBe(1);
+        rt.NullableVal.ShouldBe(0);
+        rt.AttrCount.ShouldBe(5);
+        rt.Choice.ShouldBe(123);
     }
 
-    [Fact]
+    [Test]
     public void CaseInsensitiveAsciiAndUnicodeUtf8Lookup_MatchesGeneralPath()
     {
         var opts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
         byte[] xml = Encoding.UTF8.GetBytes("<UnicodeMemberModel ärger=\"19\"><café>77</café><pLaIn>88</pLaIn></UnicodeMemberModel>");
 
         UnicodeMemberModel? result = XmlSerializer.Deserialize<UnicodeMemberModel>(xml.AsSpan(), opts);
-        Assert.NotNull(result);
-        Assert.True(result!.Touched);
-        Assert.Equal(77, result.Cafe);
-        Assert.Equal(19, result.Aerger);
-        Assert.Equal(88, result.Plain);
+        result.ShouldNotBeNull();
+        result!.Touched.ShouldBeTrue();
+        result.Cafe.ShouldBe(77);
+        result.Aerger.ShouldBe(19);
+        result.Plain.ShouldBe(88);
     }
 
-    [Fact]
+    [Test]
     public void DefaultElementNamespaceOverride_MatchesUnqualifiedMembersAndRejectsEmptyNs()
     {
         var opts = new XmlSerializerOptions();
@@ -366,27 +366,27 @@ public sealed class GeneralPathOptimizationTests
         byte[] validXml = Encoding.UTF8.GetBytes(validXmlStr);
 
         UnicodeMemberModel? okStr = XmlSerializer.Deserialize<UnicodeMemberModel>(validXmlStr, rootOverride, opts);
-        Assert.NotNull(okStr);
-        Assert.Equal(55, okStr!.Plain);
+        okStr.ShouldNotBeNull();
+        okStr!.Plain.ShouldBe(55);
 
         using (var byteReader = new Internal.Reader.XmlByteReader(validXml, validXml.Length, opts, normalizeParserFailures: true, validatedUtf8: true))
         {
             UnicodeMemberModel? okBytes = XmlSerializer.Deserialize<UnicodeMemberModel>(byteReader, rootOverride, opts);
-            Assert.NotNull(okBytes);
-            Assert.Equal(55, okBytes!.Plain);
+            okBytes.ShouldNotBeNull();
+            okBytes!.Plain.ShouldBe(55);
         }
 
         var strictOpts = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         const string emptyNsChildStr = "<UnicodeMemberModel xmlns=\"urn:override-ns\"><Plain xmlns=\"\">55</Plain></UnicodeMemberModel>";
         byte[] emptyNsChild = Encoding.UTF8.GetBytes(emptyNsChildStr);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<UnicodeMemberModel>(emptyNsChildStr, rootOverride, strictOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<UnicodeMemberModel>(emptyNsChildStr, rootOverride, strictOpts));
         using (var byteReader = new Internal.Reader.XmlByteReader(emptyNsChild, emptyNsChild.Length, strictOpts, normalizeParserFailures: true, validatedUtf8: true))
         {
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<UnicodeMemberModel>(byteReader, rootOverride, strictOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<UnicodeMemberModel>(byteReader, rootOverride, strictOpts));
         }
     }
 
-    [Fact]
+    [Test]
     public void Utf8ScalarPeekFallbacks_EntitiesCommentsCdataWhitespaceAndNil()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -411,22 +411,22 @@ public sealed class GeneralPathOptimizationTests
             """);
 
         RichScalarBase? result = XmlSerializer.Deserialize<RichScalarBase>(xml.AsSpan(), opts);
-        var d = Assert.IsType<RichScalarDerived>(result);
-        Assert.Equal(-12, d.AttrInt);
-        Assert.True(d.AttrBool);
-        Assert.Equal(34, d.AttrOptInt);
-        Assert.Equal(Guid.Parse("12345678-9abc-def0-1234-56789abcdef0"), d.AttrGuid);
-        Assert.Equal(42, d.I32);
-        Assert.Equal(999L, d.I64);
-        Assert.Equal((ushort)123, d.U16);
-        Assert.Equal(7, d.OptI32);
-        Assert.Null(d.OptBool);
-        Assert.Null(d.OptDec);
-        Assert.Equal(Guid.Parse("12345678-9abc-def0-1234-56789abcdef0"), d.Id);
-        Assert.True(double.IsNegative(d.F64) && d.F64 == 0d);
+        var d = result.ShouldBeOfType<RichScalarDerived>();
+        d.AttrInt.ShouldBe(-12);
+        d.AttrBool.ShouldBeTrue();
+        d.AttrOptInt.ShouldBe(34);
+        d.AttrGuid.ShouldBe(Guid.Parse("12345678-9abc-def0-1234-56789abcdef0"));
+        d.I32.ShouldBe(42);
+        d.I64.ShouldBe(999L);
+        d.U16.ShouldBe((ushort)123);
+        d.OptI32.ShouldBe(7);
+        d.OptBool.ShouldBeNull();
+        d.OptDec.ShouldBeNull();
+        d.Id.ShouldBe(Guid.Parse("12345678-9abc-def0-1234-56789abcdef0"));
+        (double.IsNegative(d.F64) && d.F64 == 0d).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ErrorSemantics_InvalidFormatNilOnNonNullableEmptyNullableUnmappedAndDuplicates()
     {
         var opts = new XmlSerializerOptions
@@ -438,30 +438,30 @@ public sealed class GeneralPathOptimizationTests
         // Unsigned leading '+' rejects
         byte[] plusUint = Encoding.UTF8.GetBytes(
             "<RichScalarBase xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"RichScalarDerived\"><U32>+5</U32></RichScalarBase>");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<RichScalarBase>(plusUint.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<RichScalarBase>(plusUint.AsSpan(), opts));
 
         // Empty non-nil nullable throws FormatException
         byte[] emptyNullable = Encoding.UTF8.GetBytes(
             "<RichScalarBase xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"RichScalarDerived\"><OptI32 /></RichScalarBase>");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<RichScalarBase>(emptyNullable.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<RichScalarBase>(emptyNullable.AsSpan(), opts));
 
         // xsi:nil="true" on non-nullable value type throws XmlProcessingException
         byte[] nilOnInt = Encoding.UTF8.GetBytes(
             "<RichScalarBase xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"RichScalarDerived\"><I32 xsi:nil=\"true\" /></RichScalarBase>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RichScalarBase>(nilOnInt.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RichScalarBase>(nilOnInt.AsSpan(), opts));
 
         // Unmapped attribute on scalar element throws XmlProcessingException under Disallow
         byte[] extraAttrOnScalar = Encoding.UTF8.GetBytes(
             "<RichScalarBase xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"RichScalarDerived\"><I32 extra=\"1\">10</I32></RichScalarBase>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RichScalarBase>(extraAttrOnScalar.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RichScalarBase>(extraAttrOnScalar.AsSpan(), opts));
 
         // Duplicate element throws XmlProcessingException
         byte[] duplicateElem = Encoding.UTF8.GetBytes(
             "<RichScalarBase xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:type=\"RichScalarDerived\"><I32>1</I32><I32>2</I32></RichScalarBase>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RichScalarBase>(duplicateElem.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RichScalarBase>(duplicateElem.AsSpan(), opts));
     }
 
-    [Fact]
+    [Test]
     public void IgnoreConditionsAndRequiredNullableValidation_MatchGeneralPath()
     {
         var opts = new XmlSerializerOptions();
@@ -476,30 +476,30 @@ public sealed class GeneralPathOptimizationTests
         };
 
         string xml = XmlSerializer.Serialize(model, opts);
-        Assert.DoesNotContain("WriteIgnored", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("ZeroIgnored", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("NullIgnored", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("AttrZeroIgnored", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("AttrNullIgnored", xml, StringComparison.Ordinal);
-        Assert.Contains("<ReadIgnored>22</ReadIgnored>", xml, StringComparison.Ordinal);
+        xml.ShouldNotContain("WriteIgnored",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("ZeroIgnored",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("NullIgnored",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("AttrZeroIgnored",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("AttrNullIgnored",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<ReadIgnored>22</ReadIgnored>",Shouldly.Case.Sensitive);
 
         // Read ignores ReadIgnored even when present
         byte[] input = Encoding.UTF8.GetBytes("<IgnorePolicyModel AttrZeroIgnored=\"9\"><ReadIgnored>99</ReadIgnored><WriteIgnored>5</WriteIgnored></IgnorePolicyModel>");
         IgnorePolicyModel? rt = XmlSerializer.Deserialize<IgnorePolicyModel>(input.AsSpan(), opts);
-        Assert.NotNull(rt);
-        Assert.Equal(0, rt!.ReadIgnored);
-        Assert.Equal(5, rt.WriteIgnored);
-        Assert.Equal(9, rt.AttrZeroIgnored);
+        rt.ShouldNotBeNull();
+        rt!.ReadIgnored.ShouldBe(0);
+        rt.WriteIgnored.ShouldBe(5);
+        rt.AttrZeroIgnored.ShouldBe(9);
 
         // Required null attribute throws on write; required nullable element writes xsi:nil="true"
         var badAttr = new NonNullSlotModel { RequiredVal = 1, RequiredNullable = null, RequiredNullableAttr = null };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(badAttr, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(badAttr, opts));
 
         var okReq = new NonNullSlotModel { RequiredVal = 1, RequiredNullable = null, RequiredNullableAttr = 3 };
         string reqXml = XmlSerializer.Serialize(okReq, opts);
-        Assert.Contains("RequiredNullableAttr=\"3\"", reqXml, StringComparison.Ordinal);
-        Assert.Contains("RequiredNullable", reqXml, StringComparison.Ordinal);
-        Assert.Contains("xsi:nil=\"true\"", reqXml, StringComparison.Ordinal);
+        reqXml.ShouldContain("RequiredNullableAttr=\"3\"",Shouldly.Case.Sensitive);
+        reqXml.ShouldContain("RequiredNullable",Shouldly.Case.Sensitive);
+        reqXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
     }
 
     [DataContract(Namespace = "urn:vauto")]
@@ -569,7 +569,7 @@ public sealed class GeneralPathOptimizationTests
         [XmlElement("P13", Namespace = "urn:ns:a")] public int P13 { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void VirtualAutoPropertyOverrides_WithNamespaceSpaceClone_AndPrefixedHashBuckets_PreserveContracts()
     {
         // 1. Overridden virtual auto-property on DataContract hierarchy preserves TargetInvocationException
@@ -579,20 +579,20 @@ public sealed class GeneralPathOptimizationTests
         dcOpts.Namespaces.Add("v", "urn:vauto");
         var derived = new VirtualAutoDerived { Score = 5 };
         string xml = XmlSerializer.Serialize(derived, dcOpts);
-        Assert.Equal(1, derived.GetterCalls);
-        Assert.Contains("Score", xml, StringComparison.Ordinal);
+        derived.GetterCalls.ShouldBe(1);
+        xml.ShouldContain("Score",Shouldly.Case.Sensitive);
 
         derived.ThrowOnGet = true;
-        var getEx = Assert.Throws<System.Reflection.TargetInvocationException>(() => XmlSerializer.Serialize(derived, dcOpts));
-        Assert.IsType<InvalidOperationException>(getEx.InnerException);
+        var getEx = ShouldlyTestExtensions.ShouldThrowExact<System.Reflection.TargetInvocationException>(() => XmlSerializer.Serialize(derived, dcOpts));
+        getEx.InnerException.ShouldBeOfType<InvalidOperationException>();
 
         // 2. XmlPropertyInfo.WithNamespace("http://www.w3.org/XML/1998/namespace") on a cached "space" attribute
         //    must NOT inherit a pre-cached TypedScalarSlot from the empty-namespace source property.
         var spaceTypeInfo = CoreXml.Serialization.Metadata.ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(SpaceAttrModel))!;
         var srcInfo = spaceTypeInfo.Properties.Single(p => string.Equals(p.Name, "space", StringComparison.Ordinal));
-        Assert.NotNull(srcInfo.GetOrCreateTypedScalarSlot());
+        srcInfo.GetOrCreateTypedScalarSlot().ShouldNotBeNull();
         var xmlSpaceClone = srcInfo.WithNamespace("http://www.w3.org/XML/1998/namespace");
-        Assert.Null(xmlSpaceClone.GetOrCreateTypedScalarSlot());
+        xmlSpaceClone.GetOrCreateTypedScalarSlot().ShouldBeNull();
 
         // 3. Prefixed scalar elements, close-tag whitespace, mismatched close prefix, and >12-element
         //    same-local-name different-namespace hash-bucket probing.
@@ -603,14 +603,14 @@ public sealed class GeneralPathOptimizationTests
             "<a:P13>130</a:P13>" +
             "</WideNamespaceHashModel>");
         var wide = XmlSerializer.Deserialize<WideNamespaceHashModel>(prefixedBucketXml.AsSpan(), new XmlSerializerOptions());
-        Assert.NotNull(wide);
-        Assert.True(wide!.Touched);
-        Assert.Equal(11, wide.DupA);
-        Assert.Equal(22, wide.DupB);
-        Assert.Equal(130, wide.P13);
+        wide.ShouldNotBeNull();
+        wide!.Touched.ShouldBeTrue();
+        wide.DupA.ShouldBe(11);
+        wide.DupB.ShouldBe(22);
+        wide.P13.ShouldBe(130);
 
         byte[] mismatchedPrefixClose = Encoding.UTF8.GetBytes(
             "<WideNamespaceHashModel xmlns:a=\"urn:ns:a\" xmlns:b=\"urn:ns:b\"><a:Dup>11</b:Dup></WideNamespaceHashModel>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<WideNamespaceHashModel>(mismatchedPrefixClose.AsSpan(), new XmlSerializerOptions()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<WideNamespaceHashModel>(mismatchedPrefixClose.AsSpan(), new XmlSerializerOptions()));
     }
 }

@@ -2,21 +2,21 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.NamespaceCopyCorpusAudit;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
+public sealed class NamespaceCopyAuditContractTests
 {
     private const string CatalogHash = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e";
     private const string Relative = "eduni/namespaces/1.0/";
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Legacy_namespace_root_slices_and_report_mutations_keep_independent_expectations()
     {
         Authenticate(CorpusRepository.ArchivePath, CorpusRepository.CorpusRoot);
@@ -27,7 +27,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         foreach (var pin in Pins)
         {
             string source = Encoding.Latin1.GetString(ReadBounded(Path.Combine(CorpusRepository.CorpusRoot, Relative + pin.Number + ".xml"), pin.Length));
-            var start = Regex.Match(source, @"<(?:foo|a:foo|xml:foo|x)(?=[\s/>])", RegexOptions.None, TimeSpan.FromSeconds(1)); Assert.True(start.Success, pin.Id);
+            var start = Regex.Match(source, @"<(?:foo|a:foo|xml:foo|x)(?=[\s/>])", RegexOptions.None, TimeSpan.FromSeconds(1)); start.Success.ShouldBeTrue(pin.Id);
             string root = source[start.Index..].TrimEnd('\r', '\n'); wires.Add(root);
             byte[] wire = Encoding.Latin1.GetBytes(root); var events = ReadWire(wire); VerifyEvents(events, pin);
             rows.Add(Node(new { pin.Id, InputSha256 = pin.InputHash, Routes = Routes.Select(route => new { Route = route, OutputBase64 = Convert.ToBase64String(wire), Matched = true, SourceEvents = events, OutputEvents = events }) }));
@@ -50,12 +50,12 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         for (int i = 0; i < 3; i++)
         foreach (var change in changes)
         {
-            int route = i; string changed = change(wires[0]); Assert.NotEqual(wires[0], changed, StringComparer.Ordinal);
+            int route = i; string changed = change(wires[0]); string.Equals(wires[0], changed, StringComparison.Ordinal).ShouldBeFalse();
             Bad(r => Route(r, 0, route)["OutputBase64"] = Convert.ToBase64String(Encoding.Latin1.GetBytes(changed)));
         }
         foreach (int ordinal in new[] { 1, 2, 3 })
         {
-            string raw = wires[ordinal]; int end = raw.IndexOf("</", StringComparison.Ordinal); Assert.True(end >= 0);
+            string raw = wires[ordinal]; int end = raw.IndexOf("</", StringComparison.Ordinal); (end >= 0).ShouldBeTrue();
             foreach (string changed in new[] { raw.Replace("\n ", "\n", StringComparison.Ordinal), raw.Insert(end + 2, "wrong"),
                 raw.Replace("xmlns=\"\"", "xmlns=\"urn:wrong\"", StringComparison.Ordinal).Replace("other-namespace", "wrong", StringComparison.Ordinal) })
             {
@@ -65,7 +65,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         }
         Reject(() => Verify(Element(legacy), false, true, false, live: false));
         Bad(r => Route(r)["StreamOutput"] = null); Bad(r => Route(r)["SourceEvents"] = new JsonArray());
-        Assert.Equal(new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }, Routes);
+        Routes.ShouldBe(new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" });
         foreach (string name in new[] { "synthetic-one", "STREAM", "text-reader" }) Bad(r => Route(r)["Route"] = name);
         Bad(r => r["Mode"] = "wrong"); Bad(r => r["Results"]!.AsArray().RemoveAt(9)); Bad(r => r["Results"]![0]!["InputSha256"] = new string('0', 64));
 
@@ -90,7 +90,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         Reject(() => Verify(Element(streaming), false, true, false, live: false));
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Synthetic_public_namespace_shapes_and_optional_fields_are_exact()
     {
         // Prior one-root metadata control only. This is not an authenticated
@@ -164,7 +164,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         }
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Namespace_original_drift_is_refused_without_mutating_corpus()
     {
         string archive = CorpusRepository.ArchivePath, source = CorpusRepository.CorpusRoot;
@@ -179,23 +179,23 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
             File.WriteAllBytes(drift, File.ReadAllBytes(Path.Combine(source, target)));
             Authenticate(archive, Resolve);
             using (var stream = new FileStream(drift, FileMode.Append)) stream.WriteByte((byte)' ');
-            Assert.ThrowsAny<XunitException>(() => Authenticate(archive, Resolve));
+            Should.Throw<ShouldAssertException>(() => Authenticate(archive, Resolve));
         }
         finally { File.Delete(drift); }
         Authenticate(archive, source); // original remains exact
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Namespace_report_boundaries_and_producer_option_refusals_precede_input()
     {
         int decodes = 0;
         byte[] Decode(string text) { decodes++; return Convert.FromBase64String(text); }
-        Assert.ThrowsAny<XunitException>(() => DecodeWire(JsonSerializer.SerializeToElement(new string('A', 1400001)), Decode)); Assert.Equal(0, decodes);
-        byte[] marker = "ordinary report bytes"u8.ToArray(); Assert.Equal(marker, DecodeWire(JsonSerializer.SerializeToElement(Convert.ToBase64String(marker)), Decode)); Assert.Equal(1, decodes);
+        Should.Throw<ShouldAssertException>(() => DecodeWire(JsonSerializer.SerializeToElement(new string('A', 1400001)), Decode)); decodes.ShouldBe(0);
+        byte[] marker = "ordinary report bytes"u8.ToArray(); DecodeWire(JsonSerializer.SerializeToElement(Convert.ToBase64String(marker)), Decode).ShouldBe(marker); decodes.ShouldBe(1);
         string directory = Path.Combine(CorpusRepository.ReportRoot, $"namespace-boundary-{Guid.NewGuid():N}"); Directory.CreateDirectory(directory);
         string report = Path.Combine(directory, "report.json"), root = Path.Combine(directory, "missing-corpus");
         File.WriteAllBytes(report, new byte[33]);
-        Assert.ThrowsAny<XunitException>(() => { using var _ = ReadReport(report, 32); });
+        Should.Throw<ShouldAssertException>(() => { using var _ = ReadReport(report, 32); });
         File.WriteAllText(report, "{\"Mode\":\"namespace-copy\"}"); using (var parsed = ReadReport(report, 32)) Expect(parsed.RootElement, "Mode", "namespace-copy");
         File.WriteAllText(report, "{\"Mode\":1,\"Mode\":2}"); Reject(() => { using var _ = ReadReport(report, 32); });
         string refused = Path.Combine(directory, "refused.json");
@@ -212,10 +212,10 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
             using var error = new StringWriter();
             int exit = NamespaceCopy.Run(arguments, error);
             string message = error.ToString(); receipts.Add(new { Arguments = arguments, ExitCode = exit, Message = message });
-            Assert.Equal(2, exit); Assert.StartsWith("Usage: XmlConformance --namespace-copy", message, StringComparison.Ordinal);
-            Assert.False(File.Exists(refused)); Assert.False(Directory.Exists(root));
+            exit.ShouldBe(2); message.ShouldStartWith("Usage: XmlConformance --namespace-copy",Shouldly.Case.Sensitive);
+            File.Exists(refused).ShouldBeFalse(); Directory.Exists(root).ShouldBeFalse();
         }
-        File.WriteAllText(Path.Combine(directory, "refusals.json"), JsonSerializer.Serialize(receipts)); output.WriteLine($"Namespace boundary evidence: {directory}");
+        File.WriteAllText(Path.Combine(directory, "refusals.json"), JsonSerializer.Serialize(receipts)); global::NUnit.Framework.TestContext.Out.WriteLine($"Namespace boundary evidence: {directory}");
     }
 
     private static JsonNode Stream(string wire, JsonNode events, int length, bool sync)
@@ -232,8 +232,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
     private static JsonElement Element(JsonNode node) => JsonSerializer.SerializeToElement(node);
     private static void Reject(Action action)
     {
-        var failure = Xunit.Record.Exception(action);
-        Assert.True(failure is XunitException or KeyNotFoundException or InvalidOperationException or JsonException or FormatException or ArgumentException or global::System.Xml.XmlException,
-            $"Expected namespace report refusal; observed {failure}.");
+        var failure = TestRecord.Exception(action);
+        (failure is ShouldAssertException or KeyNotFoundException or InvalidOperationException or JsonException or FormatException or ArgumentException or global::System.Xml.XmlException).ShouldBeTrue(            $"Expected namespace report refusal; observed {failure}.");
     }
 }

@@ -1,12 +1,13 @@
 using System.Text;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlBase64MarkerTests
 {
-    [Fact]
+    [Test]
     public void EveryByteAtBlockBoundariesMatchesAnUnsignedScan()
     {
         byte[] buffer = new byte[320];
@@ -21,13 +22,13 @@ public sealed class XmlBase64MarkerTests
             {
                 data[position] = (byte)code;
                 int end = XmlBase64Whitespace.FindMarkup(data, out int special);
-                Assert.Equal(code == '<' ? position : 268, end);
-                Assert.Equal(code <= '&' ? position : -1, special);
+                end.ShouldBe(code == '<' ? position : 268);
+                special.ShouldBe(code <= '&' ? position : -1);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void SearchDoesNotIncludeBytesBeyondTheSpan()
     {
         byte[] buffer = new byte[320];
@@ -37,19 +38,19 @@ public sealed class XmlBase64MarkerTests
             Span<byte> data = buffer.AsSpan(offset, length);
             data.Fill((byte)'A');
             buffer[offset + length] = (byte)'<';
-            Assert.Equal(-1, XmlBase64Whitespace.FindMarkup(data, out int special));
-            Assert.Equal(-1, special);
+            XmlBase64Whitespace.FindMarkup(data, out int special).ShouldBe(-1);
+            special.ShouldBe(-1);
             if (data.IsEmpty) continue;
             data[^1] = (byte)'\t';
-            Assert.Equal(-1, XmlBase64Whitespace.FindMarkup(data, out special));
-            Assert.Equal(-1, special);
+            XmlBase64Whitespace.FindMarkup(data, out special).ShouldBe(-1);
+            special.ShouldBe(-1);
             data[^1] = (byte)'<';
-            Assert.Equal(length - 1, XmlBase64Whitespace.FindMarkup(data, out special));
-            Assert.Equal(-1, special);
+            XmlBase64Whitespace.FindMarkup(data, out special).ShouldBe(length - 1);
+            special.ShouldBe(-1);
         }
     }
 
-    [Fact]
+    [Test]
     public void EarlierBlockWinsEvenWhenTheNextHitHasALowerLaneNumber()
     {
         byte[] data = new byte[273];
@@ -59,20 +60,20 @@ public sealed class XmlBase64MarkerTests
             Array.Fill(data, (byte)'A');
             data[first] = (byte)'<';
             data[first + 1] = (byte)'&';
-            Assert.Equal(first, XmlBase64Whitespace.FindMarkup(data, out int special));
-            Assert.Equal(-1, special);
+            XmlBase64Whitespace.FindMarkup(data, out int special).ShouldBe(first);
+            special.ShouldBe(-1);
             data[first] = (byte)' ';
             data[first + 1] = (byte)'<';
-            Assert.Equal(first + 1, XmlBase64Whitespace.FindMarkup(data, out special));
-            Assert.Equal(first, special);
+            XmlBase64Whitespace.FindMarkup(data, out special).ShouldBe(first + 1);
+            special.ShouldBe(first);
             data[first + 1] = (byte)'&';
             data[^1] = (byte)'<';
-            Assert.Equal(data.Length - 1, XmlBase64Whitespace.FindMarkup(data, out special));
-            Assert.Equal(first, special);
+            XmlBase64Whitespace.FindMarkup(data, out special).ShouldBe(data.Length - 1);
+            special.ShouldBe(first);
         }
     }
 
-    [Fact]
+    [Test]
     public void WhitespaceBeforeAReferenceOrMarkupPreservesTheFollowingScalars()
     {
         foreach (int length in new[] { 0, 28, 60, 124, 128, 252, 4096 })
@@ -82,36 +83,36 @@ public sealed class XmlBase64MarkerTests
             byte[] data = Encoding.UTF8.GetBytes("<r><b>" + prefix + " \t" + tail +
                 "</b><i>7&#51;</i><ok>true</ok></r>");
             var reader = new FastXmlReader(data);
-            Assert.True(reader.SkipRootOpenTag().SequenceEqual("r"u8));
-            Assert.True(reader.NextTag(out var name) && name.SequenceEqual("b"u8));
-            Assert.True(reader.TryReadBase64(out byte[] decoded));
-            Assert.Equal(Convert.FromBase64String(prefix + "TWFu"), decoded);
-            Assert.True(reader.NextTag(out name) && name.SequenceEqual("i"u8));
-            Assert.True(reader.TryReadInt32(out int number));
-            Assert.Equal(73, number);
-            Assert.True(reader.NextTag(out name) && name.SequenceEqual("ok"u8));
-            Assert.True(reader.TryReadBoolean(out bool flag) && flag);
-            Assert.False(reader.NextTag(out _));
-            Assert.True(reader.AtDocumentEnd());
-            Assert.False(reader.StructuralError);
+            reader.SkipRootOpenTag().SequenceEqual("r"u8).ShouldBeTrue();
+            (reader.NextTag(out var name) && name.SequenceEqual("b"u8)).ShouldBeTrue();
+            reader.TryReadBase64(out byte[] decoded).ShouldBeTrue();
+            decoded.ShouldBe(Convert.FromBase64String(prefix + "TWFu"));
+            (reader.NextTag(out name) && name.SequenceEqual("i"u8)).ShouldBeTrue();
+            reader.TryReadInt32(out int number).ShouldBeTrue();
+            number.ShouldBe(73);
+            (reader.NextTag(out name) && name.SequenceEqual("ok"u8)).ShouldBeTrue();
+            (reader.TryReadBoolean(out bool flag) && flag).ShouldBeTrue();
+            reader.NextTag(out _).ShouldBeFalse();
+            reader.AtDocumentEnd().ShouldBeTrue();
+            reader.StructuralError.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void InvalidOrMissingEndTagsLatchStructuralError()
     {
         foreach (string suffix in new[] { "", "<", "</b", "</other>", "<child/>", " </other>", " \t", " &#65;</other>" })
         {
             var reader = new FastXmlReader(Encoding.UTF8.GetBytes("<r><b>" + new string('A', 256) + suffix));
             _ = reader.SkipRootOpenTag();
-            Assert.True(reader.NextTag(out _));
-            Assert.False(reader.TryReadBase64(out byte[] result));
-            Assert.Empty(result);
-            Assert.True(reader.StructuralError);
+            reader.NextTag(out _).ShouldBeTrue();
+            reader.TryReadBase64(out byte[] result).ShouldBeFalse();
+            result.ShouldBeEmpty();
+            reader.StructuralError.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public void AnInvalidByteIsNeverRemovedAsXmlWhitespace()
     {
         foreach (int code in new[] { 0, 1, 11, 12, 31, 33, 37, 39, 127, 128, 255 })
@@ -120,10 +121,10 @@ public sealed class XmlBase64MarkerTests
             data[6 + 127] = (byte)code;
             var reader = new FastXmlReader(data);
             _ = reader.SkipRootOpenTag();
-            Assert.True(reader.NextTag(out _));
-            Assert.False(reader.TryReadBase64(out byte[] result));
-            Assert.Empty(result);
-            Assert.True(reader.StructuralError);
+            reader.NextTag(out _).ShouldBeTrue();
+            reader.TryReadBase64(out byte[] result).ShouldBeFalse();
+            result.ShouldBeEmpty();
+            reader.StructuralError.ShouldBeTrue();
         }
     }
 }

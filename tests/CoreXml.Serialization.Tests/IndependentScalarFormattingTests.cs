@@ -2,14 +2,15 @@ using System.Globalization;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class IndependentScalarFormattingTests
 {
-    [Fact]
+    [Test]
     public void Fixed_width_integer_extrema_use_literal_XML_across_scalar_routes_under_unusual_culture()
     {
         UnderUnusualCulture(() =>
@@ -33,7 +34,7 @@ public sealed class IndependentScalarFormattingTests
         });
     }
 
-    [Fact]
+    [Test]
     public void Boolean_values_use_lowercase_literal_XML_across_scalar_routes_under_unusual_culture()
     {
         UnderUnusualCulture(() =>
@@ -62,23 +63,21 @@ public sealed class IndependentScalarFormattingTests
     private static void CheckOutputs<T>(T value, string expected, XmlSerializerOptions? options = null)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(expected);
-        Assert.Equal(expected, Serializer.Serialize(value, options));
-        Assert.Equal(expected, Serializer.Serialize(value, typeof(T), options));
-        Assert.Equal(bytes, Serializer.SerializeToUtf8Bytes(value, options));
-        Assert.Equal(bytes, Serializer.SerializeToUtf8Bytes(value, typeof(T), options));
+        Serializer.Serialize(value, options).ShouldBe(expected);
+        Serializer.Serialize(value, typeof(T), options).ShouldBe(expected);
+        Serializer.SerializeToUtf8Bytes(value, options).ShouldBe(bytes);
+        Serializer.SerializeToUtf8Bytes(value, typeof(T), options).ShouldBe(bytes);
         using var genericStream = new MemoryStream();
         Serializer.Serialize(genericStream, value, options);
-        Assert.True(genericStream.CanWrite);
-        Assert.Equal(bytes, genericStream.ToArray());
+        genericStream.CanWrite.ShouldBeTrue();
+        genericStream.ToArray().ShouldBe(bytes);
         using var runtimeStream = new MemoryStream();
         Serializer.Serialize(runtimeStream, value, typeof(T), options);
-        Assert.True(runtimeStream.CanWrite);
-        Assert.Equal(bytes, runtimeStream.ToArray());
+        runtimeStream.CanWrite.ShouldBeTrue();
+        runtimeStream.ToArray().ShouldBe(bytes);
     }
-
-    [Theory]
-    [InlineData(int.MinValue, false, "<formatted><Number>-2147483648</Number><Flag>false</Flag><Label>plain</Label></formatted>")]
-    [InlineData(int.MaxValue, true, "<formatted><Number>2147483647</Number><Flag>true</Flag><Label>plain</Label></formatted>")]
+    [TestCase(int.MinValue,false,"<formatted><Number>-2147483648</Number><Flag>false</Flag><Label>plain</Label></formatted>")]
+    [TestCase(int.MaxValue,true,"<formatted><Number>2147483647</Number><Flag>true</Flag><Label>plain</Label></formatted>")]
     public void Generated_Default_direct_UTF8_and_Metadata_match_ordinary_literal_XML(int number, bool flag, string expected)
     {
         UnderUnusualCulture(() =>
@@ -86,24 +85,24 @@ public sealed class IndependentScalarFormattingTests
             var value = new IndependentFormattingModel { Number = number, Flag = flag, Label = "plain" };
             var direct = IndependentFormattingDefaultContext.Default;
             var metadata = IndependentFormattingMetadataContext.Default;
-            Assert.NotNull(direct.IndependentFormattingModel.SerializeHandler);
-            Assert.Null(metadata.IndependentFormattingModel.SerializeHandler);
+            direct.IndependentFormattingModel.SerializeHandler.ShouldNotBeNull();
+            metadata.IndependentFormattingModel.SerializeHandler.ShouldBeNull();
             CheckOutputs(value, expected);
             foreach (var context in new XmlSerializerContext[] { direct, metadata })
             {
                 CheckOutputs(value, expected, context.Options);
                 var info = (CoreXml.Serialization.Metadata.XmlTypeInfo<IndependentFormattingModel>)context.GetTypeInfo(typeof(IndependentFormattingModel))!;
-                Assert.Equal(expected, Serializer.Serialize(value, context.Options, info));
-                Assert.Equal(Encoding.UTF8.GetBytes(expected), Serializer.SerializeToUtf8Bytes(value, context.Options, info));
+                Serializer.Serialize(value, context.Options, info).ShouldBe(expected);
+                Serializer.SerializeToUtf8Bytes(value, context.Options, info).ShouldBe(Encoding.UTF8.GetBytes(expected));
                 using var stream = new MemoryStream();
                 Serializer.Serialize(stream, value, context.Options, info);
-                Assert.Equal(Encoding.UTF8.GetBytes(expected), stream.ToArray());
+                stream.ToArray().ShouldBe(Encoding.UTF8.GetBytes(expected));
                 CoreXml.Serialization.Metadata.XmlTypeInfo untyped = info;
-                Assert.Equal(expected, Serializer.Serialize((object)value, context.Options, untyped));
-                Assert.Equal(Encoding.UTF8.GetBytes(expected), Serializer.SerializeToUtf8Bytes((object)value, context.Options, untyped));
+                Serializer.Serialize((object)value, context.Options, untyped).ShouldBe(expected);
+                Serializer.SerializeToUtf8Bytes((object)value, context.Options, untyped).ShouldBe(Encoding.UTF8.GetBytes(expected));
                 using var untypedStream = new MemoryStream();
                 Serializer.Serialize(untypedStream, (object)value, context.Options, untyped);
-                Assert.Equal(Encoding.UTF8.GetBytes(expected), untypedStream.ToArray());
+                untypedStream.ToArray().ShouldBe(Encoding.UTF8.GetBytes(expected));
             }
         });
     }

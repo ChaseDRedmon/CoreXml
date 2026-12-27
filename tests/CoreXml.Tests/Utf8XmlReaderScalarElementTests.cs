@@ -3,7 +3,8 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -18,7 +19,7 @@ public sealed class Utf8XmlReaderScalarElementTests
     private static readonly XmlScalarElement EDt = new("dt");
     private static readonly XmlScalarElement EDto = new("dto");
 
-    [Fact]
+    [Test]
     public void Typed_TryReadElement_methods_read_values_entities_and_whitespace()
     {
         var guid = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
@@ -36,89 +37,87 @@ public sealed class Utf8XmlReaderScalarElementTests
         byte[] data = Encoding.UTF8.GetBytes(xml);
         var reader = new Utf8XmlReader(data);
 
-        Assert.True(reader.Read());
-        Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
+        reader.Read().ShouldBeTrue();
+        reader.TokenType.ShouldBe(XmlTokenType.StartElement);
 
-        Assert.True(reader.TryReadInt32Element(EInt, out int iv));
-        Assert.Equal(42, iv);
+        reader.TryReadInt32Element(EInt, out int iv).ShouldBeTrue();
+        iv.ShouldBe(42);
 
-        Assert.True(reader.TryReadInt64Element(ELong, out long lv));
-        Assert.Equal(long.MinValue, lv);
+        reader.TryReadInt64Element(ELong, out long lv).ShouldBeTrue();
+        lv.ShouldBe(long.MinValue);
 
-        Assert.True(reader.TryReadBooleanElement(EBool, out bool bv1));
-        Assert.True(bv1);
-        Assert.True(reader.TryReadBooleanElement(EBool, out bool bv2));
-        Assert.False(bv2);
+        reader.TryReadBooleanElement(EBool, out bool bv1).ShouldBeTrue();
+        bv1.ShouldBeTrue();
+        reader.TryReadBooleanElement(EBool, out bool bv2).ShouldBeTrue();
+        bv2.ShouldBeFalse();
 
-        Assert.True(reader.TryReadDecimalElement(EDec, out decimal mv));
-        Assert.Equal(123.4500m, mv);
+        reader.TryReadDecimalElement(EDec, out decimal mv).ShouldBeTrue();
+        mv.ShouldBe(123.4500m);
 
-        Assert.True(reader.TryReadDoubleElement(EDbl, out double d1));
-        Assert.True(double.IsPositiveInfinity(d1));
-        Assert.True(reader.TryReadDoubleElement(EDbl, out double d2));
-        Assert.True(double.IsNegativeInfinity(d2));
-        Assert.True(reader.TryReadDoubleElement(EDbl, out double d3));
-        Assert.True(d3 == 0 && double.IsNegative(d3));
-        Assert.True(reader.TryReadDoubleElement(EDbl, out double d4));
-        Assert.Equal(2.5, d4);
+        reader.TryReadDoubleElement(EDbl, out double d1).ShouldBeTrue();
+        double.IsPositiveInfinity(d1).ShouldBeTrue();
+        reader.TryReadDoubleElement(EDbl, out double d2).ShouldBeTrue();
+        double.IsNegativeInfinity(d2).ShouldBeTrue();
+        reader.TryReadDoubleElement(EDbl, out double d3).ShouldBeTrue();
+        (d3 == 0 && double.IsNegative(d3)).ShouldBeTrue();
+        reader.TryReadDoubleElement(EDbl, out double d4).ShouldBeTrue();
+        d4.ShouldBe(2.5);
 
-        Assert.True(reader.TryReadGuidElement(EGuid, out Guid gv));
-        Assert.Equal(guid, gv);
+        reader.TryReadGuidElement(EGuid, out Guid gv).ShouldBeTrue();
+        gv.ShouldBe(guid);
 
-        Assert.True(reader.TryReadDateTimeElement(EDt, out DateTime dtv));
-        Assert.Equal(new DateTime(2026, 12, 21, 18, 30, 45, DateTimeKind.Utc), dtv.ToUniversalTime());
+        reader.TryReadDateTimeElement(EDt, out DateTime dtv).ShouldBeTrue();
+        dtv.ToUniversalTime().ShouldBe(new DateTime(2026, 12, 21, 18, 30, 45, DateTimeKind.Utc));
 
-        Assert.True(reader.TryReadDateTimeOffsetElement(EDto, out DateTimeOffset dtov));
-        Assert.Equal(new DateTimeOffset(2026, 12, 21, 18, 30, 45, TimeSpan.FromHours(-5)), dtov);
+        reader.TryReadDateTimeOffsetElement(EDto, out DateTimeOffset dtov).ShouldBeTrue();
+        dtov.ShouldBe(new DateTimeOffset(2026, 12, 21, 18, 30, 45, TimeSpan.FromHours(-5)));
 
-        Assert.True(reader.Read());
-        Assert.Equal(XmlTokenType.EndElement, reader.TokenType);
-        Assert.Equal("r", Encoding.UTF8.GetString(reader.NameSpan));
+        reader.Read().ShouldBeTrue();
+        reader.TokenType.ShouldBe(XmlTokenType.EndElement);
+        Encoding.UTF8.GetString(reader.NameSpan).ShouldBe("r");
     }
-
-    [Theory]
-    [InlineData("<r><other>42</other></r>", "other")]
-    [InlineData("<r><i>notanint</i></r>", "i")]
-    [InlineData("<r><i>999999999999999999</i></r>", "i")]
-    [InlineData("<r><i a=\"1\">42</i></r>", "i")]
-    [InlineData("<r><i><child>42</child></i></r>", "i")]
+    [TestCase("<r><other>42</other></r>","other")]
+    [TestCase("<r><i>notanint</i></r>","i")]
+    [TestCase("<r><i>999999999999999999</i></r>","i")]
+    [TestCase("<r><i a=\"1\">42</i></r>","i")]
+    [TestCase("<r><i><child>42</child></i></r>","i")]
     public void Typed_TryReadElement_rolls_back_cleanly_on_mismatch_or_parse_failure(string xml, string expectedTag)
     {
         byte[] data = Encoding.UTF8.GetBytes(xml);
         var reader = new Utf8XmlReader(data);
-        Assert.True(reader.Read());
+        reader.Read().ShouldBeTrue();
         long consumedBefore = reader.BytesConsumed;
 
-        Assert.False(reader.TryReadInt32Element(EInt, out int iv));
-        Assert.Equal(0, iv);
-        Assert.Equal(consumedBefore, reader.BytesConsumed);
+        reader.TryReadInt32Element(EInt, out int iv).ShouldBeFalse();
+        iv.ShouldBe(0);
+        reader.BytesConsumed.ShouldBe(consumedBefore);
 
-        Assert.True(reader.Read());
-        Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
-        Assert.Equal(expectedTag, Encoding.UTF8.GetString(reader.NameSpan));
+        reader.Read().ShouldBeTrue();
+        reader.TokenType.ShouldBe(XmlTokenType.StartElement);
+        Encoding.UTF8.GetString(reader.NameSpan).ShouldBe(expectedTag);
     }
 
-    [Fact]
+    [Test]
     public void Typed_TryReadElement_respects_max_depth_xml11_and_fourth_edition()
     {
         byte[] data = "<r><i>7</i></r>"u8.ToArray();
 
         var rDepth = new Utf8XmlReader(data, true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { MaxDepth = 1 }));
-        Assert.True(rDepth.Read());
-        Assert.False(rDepth.TryReadInt32Element(EInt, out _));
+        rDepth.Read().ShouldBeTrue();
+        rDepth.TryReadInt32Element(EInt, out _).ShouldBeFalse();
 
         var r4 = new Utf8XmlReader(data, true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
-        Assert.True(r4.Read());
-        Assert.False(r4.TryReadInt32Element(EInt, out _));
+        r4.Read().ShouldBeTrue();
+        r4.TryReadInt32Element(EInt, out _).ShouldBeFalse();
 
         byte[] data11 = "<?xml version=\"1.1\"?><r><i>7</i></r>"u8.ToArray();
         var r11 = new Utf8XmlReader(data11, true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 }));
-        Assert.True(r11.Read()); // XmlDeclaration
-        Assert.True(r11.Read()); // <r>
-        Assert.False(r11.TryReadInt32Element(EInt, out _));
+        r11.Read().ShouldBeTrue(); // XmlDeclaration
+        r11.Read().ShouldBeTrue(); // <r>
+        r11.TryReadInt32Element(EInt, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Zero_copy_element_stack_handles_overflow_self_closing_sibling_skip_and_state_capture()
     {
         // Depth 35 crosses the 32-entry inline offset limit into overflow and back.
@@ -138,9 +137,9 @@ public sealed class Utf8XmlReaderScalarElementTests
 
         for (int i = 0; i < 35; i++)
         {
-            Assert.True(reader.Read());
-            Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
-            Assert.Equal(string.Create(CultureInfo.InvariantCulture, $"e{i}"), Encoding.UTF8.GetString(reader.NameSpan));
+            reader.Read().ShouldBeTrue();
+            reader.TokenType.ShouldBe(XmlTokenType.StartElement);
+            Encoding.UTF8.GetString(reader.NameSpan).ShouldBe(string.Create(CultureInfo.InvariantCulture, $"e{i}"));
         }
 
         // Capture CurrentState at depth 35 (>32 overflow) and resume on a fresh slice.
@@ -148,52 +147,52 @@ public sealed class Utf8XmlReaderScalarElementTests
         int resumeAt = (int)reader.BytesConsumed;
         var resumed = new Utf8XmlReader(data.AsSpan(resumeAt), isFinalBlock: true, state: overflowState);
 
-        Assert.True(resumed.Read()); // <leaf
-        Assert.True(resumed.Read()); // />
-        Assert.True(resumed.IsEmptyElement);
-        Assert.Equal("leaf", Encoding.UTF8.GetString(resumed.NameSpan));
+        resumed.Read().ShouldBeTrue(); // <leaf
+        resumed.Read().ShouldBeTrue(); // />
+        resumed.IsEmptyElement.ShouldBeTrue();
+        Encoding.UTF8.GetString(resumed.NameSpan).ShouldBe("leaf");
 
-        Assert.True(resumed.Read()); // <longName
-        Assert.True(resumed.Read()); // />
-        Assert.True(resumed.IsEmptyElement);
-        Assert.Equal(longName, Encoding.UTF8.GetString(resumed.NameSpan));
+        resumed.Read().ShouldBeTrue(); // <longName
+        resumed.Read().ShouldBeTrue(); // />
+        resumed.IsEmptyElement.ShouldBeTrue();
+        Encoding.UTF8.GetString(resumed.NameSpan).ShouldBe(longName);
 
-        Assert.True(resumed.Read()); // <i>
-        Assert.True(resumed.Read()); // 1
-        Assert.True(resumed.TryMoveToSibling(EInt));
-        Assert.True(resumed.Read()); // 2
-        Assert.True(resumed.Read()); // </i>
+        resumed.Read().ShouldBeTrue(); // <i>
+        resumed.Read().ShouldBeTrue(); // 1
+        resumed.TryMoveToSibling(EInt).ShouldBeTrue();
+        resumed.Read().ShouldBeTrue(); // 2
+        resumed.Read().ShouldBeTrue(); // </i>
 
-        Assert.True(resumed.Read()); // <skip>
-        Assert.True(resumed.TrySkip());
-        Assert.Equal(XmlTokenType.EndElement, resumed.TokenType);
-        Assert.Equal("skip", Encoding.UTF8.GetString(resumed.NameSpan));
+        resumed.Read().ShouldBeTrue(); // <skip>
+        resumed.TrySkip().ShouldBeTrue();
+        resumed.TokenType.ShouldBe(XmlTokenType.EndElement);
+        Encoding.UTF8.GetString(resumed.NameSpan).ShouldBe("skip");
 
         for (int i = 34; i >= 0; i--)
         {
-            Assert.True(resumed.Read());
-            Assert.Equal(XmlTokenType.EndElement, resumed.TokenType);
-            Assert.Equal(string.Create(CultureInfo.InvariantCulture, $"e{i}"), Encoding.UTF8.GetString(resumed.NameSpan));
+            resumed.Read().ShouldBeTrue();
+            resumed.TokenType.ShouldBe(XmlTokenType.EndElement);
+            Encoding.UTF8.GetString(resumed.NameSpan).ShouldBe(string.Create(CultureInfo.InvariantCulture, $"e{i}"));
         }
-        Assert.False(resumed.Read());
+        resumed.Read().ShouldBeFalse();
 
         // Also test CurrentState capture at depth 10 (<=32 inline offset mode).
         var rInline = new Utf8XmlReader(data);
         for (int i = 0; i < 10; i++)
-            Assert.True(rInline.Read());
+            rInline.Read().ShouldBeTrue();
         Utf8XmlReaderState inlineState = rInline.CurrentState;
         var r2 = new Utf8XmlReader(data.AsSpan((int)rInline.BytesConsumed), isFinalBlock: true, state: inlineState);
-        Assert.True(r2.Read());
-        Assert.Equal("e10", Encoding.UTF8.GetString(r2.NameSpan));
-        Assert.Equal(11, r2.CurrentDepth);
+        r2.Read().ShouldBeTrue();
+        Encoding.UTF8.GetString(r2.NameSpan).ShouldBe("e10");
+        r2.CurrentDepth.ShouldBe(11);
 
         // Long inline self-closing name at depth 1 (>256 bytes, inline offset slot).
         byte[] longSelfClosing = Encoding.UTF8.GetBytes($"<{longName}/>");
         var rLong = new Utf8XmlReader(longSelfClosing);
-        Assert.True(rLong.Read());
-        Assert.True(rLong.Read());
-        Assert.True(rLong.IsEmptyElement);
-        Assert.Equal(longName, Encoding.UTF8.GetString(rLong.NameSpan));
-        Assert.False(rLong.Read());
+        rLong.Read().ShouldBeTrue();
+        rLong.Read().ShouldBeTrue();
+        rLong.IsEmptyElement.ShouldBeTrue();
+        Encoding.UTF8.GetString(rLong.NameSpan).ShouldBe(longName);
+        rLong.Read().ShouldBeFalse();
     }
 }

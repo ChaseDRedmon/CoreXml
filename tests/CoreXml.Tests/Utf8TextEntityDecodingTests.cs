@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -25,15 +27,13 @@ public sealed class Utf8TextEntityDecodingTests
     }
 
     public sealed class PolymorphicDerived : PolyRoot;
-
-    [Theory]
-    [InlineData("plain ascii text", "plain attr")]
-    [InlineData("multi\nline\ttext [with] brackets ] and ]]not-cdata", "brackets ] and ]]ok")]
-    [InlineData("&amp;&lt;&gt;&quot;&apos;", "&amp;&lt;&gt;&quot;&apos;")]
-    [InlineData("a&amp;&lt;za&amp;&lt;za&amp;&lt;z", "x&quot;&apos;yx&quot;&apos;y")]
-    [InlineData("Ω😀x Ω😀x &amp; &#x1F600; &#937; &lt;end&gt;", "Ω😀 &amp; &#x1F600; &#937;")]
-    [InlineData("", "")]
-    [InlineData("\u007Fvalid-del\u007F", "\u007Fdel-attr\u007F")]
+    [TestCase("plain ascii text","plain attr")]
+    [TestCase("multi\nline\ttext [with] brackets ] and ]]not-cdata","brackets ] and ]]ok")]
+    [TestCase("&amp;&lt;&gt;&quot;&apos;","&amp;&lt;&gt;&quot;&apos;")]
+    [TestCase("a&amp;&lt;za&amp;&lt;za&amp;&lt;z","x&quot;&apos;yx&quot;&apos;y")]
+    [TestCase("Ω😀x Ω😀x &amp; &#x1F600; &#937; &lt;end&gt;","Ω😀 &amp; &#x1F600; &#937;")]
+    [TestCase("","")]
+    [TestCase("\u007Fvalid-del\u007F","\u007Fdel-attr\u007F")]
     public void FastAndGeneralReaders_RoundTripDenseEntitiesAndUnicode(string body, string attr)
     {
         var fastInput = new TextDoc { Attr = attr, Body = body };
@@ -42,22 +42,22 @@ public sealed class Utf8TextEntityDecodingTests
         // ReflectionFastRead path (verify direct fast-path success with no fallback + compiled after 2 hits)
         for (int i = 0; i < 3; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastObj));
-            TextDoc parsed = Assert.IsType<TextDoc>(fastObj);
-            Assert.Equal(body, parsed.Body);
-            Assert.Equal(attr, parsed.Attr);
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastObj).ShouldBeTrue();
+            TextDoc parsed = fastObj.ShouldBeOfType<TextDoc>();
+            parsed.Body.ShouldBe(body);
+            parsed.Attr.ShouldBe(attr);
         }
 
         // General XmlByteReader path (forced via polymorphism)
         PolyRoot polyInput = new PolymorphicDerived { Attr = attr, Body = body };
         byte[] polyUtf8 = XmlSerializer.SerializeToUtf8Bytes(polyInput);
         PolyRoot? polyParsed = XmlSerializer.Deserialize<PolyRoot>(polyUtf8.AsSpan());
-        Assert.NotNull(polyParsed);
-        Assert.Equal(body, polyParsed.Body);
-        Assert.Equal(attr, polyParsed.Attr);
+        polyParsed.ShouldNotBeNull();
+        polyParsed.Body.ShouldBe(body);
+        polyParsed.Attr.ShouldBe(attr);
     }
 
-    [Fact]
+    [Test]
     public void LongMixedAsciiAndEntities_CrossesBulkSimdThresholdCorrectly()
     {
         // > 64-byte safe ASCII segments interspersed with predefined & numeric entities and Unicode
@@ -71,21 +71,21 @@ public sealed class Utf8TextEntityDecodingTests
 
         for (int i = 0; i < 3; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastObj));
-            TextDoc doc = Assert.IsType<TextDoc>(fastObj);
-            Assert.Equal(expectedAttr, doc.Attr);
-            Assert.Equal(expectedBody, doc.Body);
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastObj).ShouldBeTrue();
+            TextDoc doc = fastObj.ShouldBeOfType<TextDoc>();
+            doc.Attr.ShouldBe(expectedAttr);
+            doc.Body.ShouldBe(expectedBody);
         }
 
         // Force general XmlByteReader via CaseInsensitive option
         var generalOpts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
         TextDoc? generalDoc = XmlSerializer.Deserialize<TextDoc>(utf8.AsSpan(), generalOpts);
-        Assert.NotNull(generalDoc);
-        Assert.Equal(expectedAttr, generalDoc.Attr);
-        Assert.Equal(expectedBody, generalDoc.Body);
+        generalDoc.ShouldNotBeNull();
+        generalDoc.Attr.ShouldBe(expectedAttr);
+        generalDoc.Body.ShouldBe(expectedBody);
     }
 
-    [Fact]
+    [Test]
     public void MediumSafeAsciiRunsAfterEntity_16To64Bytes_RoundTripAcrossAllLengths()
     {
         var generalOpts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -96,40 +96,40 @@ public sealed class Utf8TextEntityDecodingTests
             var input = new TextDoc { Attr = val, Body = val };
             byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(input);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastObj));
-            TextDoc fast = Assert.IsType<TextDoc>(fastObj);
-            Assert.Equal(val, fast.Body);
-            Assert.Equal(val, fast.Attr);
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastObj).ShouldBeTrue();
+            TextDoc fast = fastObj.ShouldBeOfType<TextDoc>();
+            fast.Body.ShouldBe(val);
+            fast.Attr.ShouldBe(val);
 
             TextDoc? general = XmlSerializer.Deserialize<TextDoc>(utf8.AsSpan(), generalOpts);
-            Assert.Equal(val, general?.Body);
-            Assert.Equal(val, general?.Attr);
+            (general?.Body).ShouldBe(val);
+            (general?.Attr).ShouldBe(val);
         }
     }
 
-    [Fact]
+    [Test]
     public void LargePureUnicodeWithoutEntities_AndNumericWhitespaceCharacterReferences_PreserveExactValues()
     {
         // > 512-byte pure Unicode without entities, CR, or ']' exercises ArrayPool<char> rent in TryTranscodeUtf8WithAsciiPrefix
         string largeUnicode = new string('A', 64) + string.Concat(Enumerable.Repeat("Ω😀日本語", 120));
         byte[] largeUtf8 = Encoding.UTF8.GetBytes($"<TextDoc attr=\"{largeUnicode}\"><Body>{largeUnicode}</Body></TextDoc>");
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(largeUtf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastUnicodeObj));
-        TextDoc fastUnicode = Assert.IsType<TextDoc>(fastUnicodeObj);
-        Assert.Equal(largeUnicode, fastUnicode.Body);
-        Assert.Equal(largeUnicode, fastUnicode.Attr);
+        ReflectionFastRead.TryDeserializeSpan(largeUtf8, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastUnicodeObj).ShouldBeTrue();
+        TextDoc fastUnicode = fastUnicodeObj.ShouldBeOfType<TextDoc>();
+        fastUnicode.Body.ShouldBe(largeUnicode);
+        fastUnicode.Attr.ShouldBe(largeUnicode);
 
         // Numeric character references &#xD; / &#13; / &#x9; / &#xA; must NOT be normalized to '\n' or ' '
         byte[] numRefsXml = "<TextDoc attr=\"a&#xD;b&#13;c&#x9;d&#xA;e\"><Body>x&#xD;y&#13;z&#x9;w&#xA;q</Body></TextDoc>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(numRefsXml, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastRefObj));
-        TextDoc fastRefs = Assert.IsType<TextDoc>(fastRefObj);
-        Assert.Equal("a\rb\rc\td\ne", fastRefs.Attr);
-        Assert.Equal("x\ry\rz\tw\nq", fastRefs.Body);
+        ReflectionFastRead.TryDeserializeSpan(numRefsXml, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? fastRefObj).ShouldBeTrue();
+        TextDoc fastRefs = fastRefObj.ShouldBeOfType<TextDoc>();
+        fastRefs.Attr.ShouldBe("a\rb\rc\td\ne");
+        fastRefs.Body.ShouldBe("x\ry\rz\tw\nq");
 
         var generalOpts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
         TextDoc? generalRefs = XmlSerializer.Deserialize<TextDoc>(numRefsXml.AsSpan(), generalOpts);
-        Assert.Equal("a\rb\rc\td\ne", generalRefs?.Attr);
-        Assert.Equal("x\ry\rz\tw\nq", generalRefs?.Body);
+        (generalRefs?.Attr).ShouldBe("a\rb\rc\td\ne");
+        (generalRefs?.Body).ShouldBe("x\ry\rz\tw\nq");
 
         // Large MaxCharactersInDocument values (long.MaxValue / 2, long.MaxValue) must not overflow * 3L in ByteReaderEligibleCore
         foreach (long maxChars in new[] { long.MaxValue / 2, 6_148_914_691_236_517_206L, long.MaxValue })
@@ -139,40 +139,40 @@ public sealed class Utf8TextEntityDecodingTests
                 MaxCharactersInDocument = maxChars,
                 PropertyNameCaseInsensitive = true,
             };
-            Assert.True(XmlSerializer.IsByteReaderEligible(largeUtf8, hugeQuotaOpts));
+            XmlSerializer.IsByteReaderEligible(largeUtf8, hugeQuotaOpts).ShouldBeTrue();
             TextDoc? hugeDoc = XmlSerializer.Deserialize<TextDoc>(largeUtf8.AsSpan(), hugeQuotaOpts);
-            Assert.Equal(largeUnicode, hugeDoc?.Body);
+            (hugeDoc?.Body).ShouldBe(largeUnicode);
         }
     }
 
-    [Fact]
+    [Test]
     public void RejectsCdataTerminatorAndForbiddenXmlBytesAndInvalidUtf8()
     {
         // Literal ']]>' in element text must be rejected (while allowed in attributes)
         byte[] cdataInBody = "<TextDoc><Body>abc]]>def</Body></TextDoc>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(cdataInBody.AsSpan()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(cdataInBody.AsSpan()));
 
         byte[] cdataInAttr = "<TextDoc attr=\"abc]]>def\"><Body>ok</Body></TextDoc>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(cdataInAttr, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? attrObj));
-        Assert.Equal("abc]]>def", Assert.IsType<TextDoc>(attrObj).Attr);
+        ReflectionFastRead.TryDeserializeSpan(cdataInAttr, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? attrObj).ShouldBeTrue();
+        attrObj.ShouldBeOfType<TextDoc>().Attr.ShouldBe("abc]]>def");
 
         // Literal C0 control 0x01 (note: avoid "\x01def" which C# parses greedily as U+01DE + 'f')
         byte[] controlByte = [.."<TextDoc><Body>abc"u8, 0x01, .."def</Body></TextDoc>"u8];
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(controlByte.AsSpan()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(controlByte.AsSpan()));
 
         // Literal U+FFFE (EF BF BE) with and without entities
         byte[] fffePlain = [.."<TextDoc><Body>abc"u8, 0xEF, 0xBF, 0xBE, .."def</Body></TextDoc>"u8];
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(fffePlain.AsSpan()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(fffePlain.AsSpan()));
 
         byte[] fffeEntity = [.."<TextDoc><Body>&amp;"u8, 0xEF, 0xBF, 0xBF, .."</Body></TextDoc>"u8];
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(fffeEntity.AsSpan()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(fffeEntity.AsSpan()));
 
         // Malformed UTF-8 (lone continuation byte 0x80)
         byte[] badUtf8 = [.."<TextDoc><Body>abc"u8, 0x80, .."def</Body></TextDoc>"u8];
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(badUtf8.AsSpan()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(badUtf8.AsSpan()));
 
         byte[] badUtf8WithEntity = [.."<TextDoc><Body>&amp;"u8, 0x80, .."def</Body></TextDoc>"u8];
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(badUtf8WithEntity.AsSpan()));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(badUtf8WithEntity.AsSpan()));
 
         // Exact-boundary trailing valid entities (&lt;, &gt;, &amp;, &quot;, &apos;)
         foreach ((string entityXml, string expected) in new[]
@@ -185,20 +185,20 @@ public sealed class Utf8TextEntityDecodingTests
         })
         {
             byte[] validTail = Encoding.UTF8.GetBytes($"<TextDoc attr=\"{entityXml}\"><Body>{entityXml}</Body></TextDoc>");
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(validTail, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? tailObj));
-            TextDoc tailDoc = Assert.IsType<TextDoc>(tailObj);
-            Assert.Equal(expected, tailDoc.Body);
-            Assert.Equal(expected, tailDoc.Attr);
+            ReflectionFastRead.TryDeserializeSpan(validTail, typeof(TextDoc), XmlSerializer.DefaultOptions, rootInfo: null, out object? tailObj).ShouldBeTrue();
+            TextDoc tailDoc = tailObj.ShouldBeOfType<TextDoc>();
+            tailDoc.Body.ShouldBe(expected);
+            tailDoc.Attr.ShouldBe(expected);
         }
 
         // Truncated trailing entities (&, &lt, &amp, &quot) at end of element/attribute span
         foreach (string broken in new[] { "&", "&lt", "&amp", "&quot", "&#", "&#x" })
         {
             byte[] brokenBody = Encoding.UTF8.GetBytes($"<TextDoc><Body>{broken}</Body></TextDoc>");
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(brokenBody.AsSpan()));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(brokenBody.AsSpan()));
 
             byte[] brokenAttr = Encoding.UTF8.GetBytes($"<TextDoc attr=\"{broken}\"><Body>ok</Body></TextDoc>");
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(brokenAttr.AsSpan()));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<TextDoc>(brokenAttr.AsSpan()));
         }
     }
 }

@@ -1,6 +1,8 @@
 using System.Text;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -107,32 +109,32 @@ public sealed class FastReadDispatchTests
 
     private static void AssertWideEqual(WideDispatchDto expected, WideDispatchDto actual)
     {
-        Assert.Equal(expected.A, actual.A);
-        Assert.Equal(expected.B, actual.B);
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.AltId, actual.AltId);
-        Assert.Equal(expected.Name, actual.Name);
-        Assert.Equal(expected.Flag, actual.Flag);
-        Assert.Equal(expected.Code, actual.Code);
-        Assert.Equal(expected.Rate, actual.Rate);
-        Assert.Equal(expected.Price, actual.Price);
-        Assert.Equal(expected.Ratio, actual.Ratio);
-        Assert.Equal(expected.Level, actual.Level);
-        Assert.Equal(expected.Delta, actual.Delta);
-        Assert.Equal(expected.Count, actual.Count);
-        Assert.Equal(expected.Ports, actual.Ports);
-        Assert.Equal(expected.Mask, actual.Mask);
-        Assert.Equal(expected.SequenceNumber, actual.SequenceNumber);
-        Assert.Equal(expected.CorrelationId, actual.CorrelationId);
-        Assert.Equal(expected.CreatedUtc, actual.CreatedUtc);
-        Assert.Equal(expected.ElapsedDuration, actual.ElapsedDuration);
-        Assert.Equal(expected.Priority, actual.Priority);
-        Assert.Equal(expected.OptionalScore, actual.OptionalScore);
-        Assert.Equal(expected.Tags, actual.Tags);
-        Assert.Equal(expected.VeryLongOverflowField, actual.VeryLongOverflowField);
+        actual.A.ShouldBe(expected.A);
+        actual.B.ShouldBe(expected.B);
+        actual.Id.ShouldBe(expected.Id);
+        actual.AltId.ShouldBe(expected.AltId);
+        actual.Name.ShouldBe(expected.Name);
+        actual.Flag.ShouldBe(expected.Flag);
+        actual.Code.ShouldBe(expected.Code);
+        actual.Rate.ShouldBe(expected.Rate);
+        actual.Price.ShouldBe(expected.Price);
+        actual.Ratio.ShouldBe(expected.Ratio);
+        actual.Level.ShouldBe(expected.Level);
+        actual.Delta.ShouldBe(expected.Delta);
+        actual.Count.ShouldBe(expected.Count);
+        actual.Ports.ShouldBe(expected.Ports);
+        actual.Mask.ShouldBe(expected.Mask);
+        actual.SequenceNumber.ShouldBe(expected.SequenceNumber);
+        actual.CorrelationId.ShouldBe(expected.CorrelationId);
+        actual.CreatedUtc.ShouldBe(expected.CreatedUtc);
+        actual.ElapsedDuration.ShouldBe(expected.ElapsedDuration);
+        actual.Priority.ShouldBe(expected.Priority);
+        actual.OptionalScore.ShouldBe(expected.OptionalScore);
+        actual.Tags.ShouldBe(expected.Tags);
+        actual.VeryLongOverflowField.ShouldBe(expected.VeryLongOverflowField);
     }
 
-    [Fact]
+    [Test]
     public void WideDto_InOrderReversedSparseAndUnknownInterleaved_HitsCompiledReaderWithExactParity()
     {
         var opts = new XmlSerializerOptions();
@@ -143,13 +145,13 @@ public sealed class FastReadDispatchTests
         for (int iter = 0; iter < 5; iter++)
         {
             WideDispatchDto? rt = XmlSerializer.Deserialize<WideDispatchDto>(inOrder.AsSpan(), opts);
-            Assert.NotNull(rt);
+            rt.ShouldNotBeNull();
             AssertWideEqual(sample, rt!);
         }
 
         // Verify CompiledReader is actually active
-        var plan = Assert.IsType<Internal.ReflectionFastRead.FastReadPlan>(opts.GetTypeInfoCore(typeof(WideDispatchDto)).FastReadPlan);
-        Assert.NotNull(plan.CompiledReader);
+        var plan = opts.GetTypeInfoCore(typeof(WideDispatchDto)).FastReadPlan.ShouldBeOfType<Internal.ReflectionFastRead.FastReadPlan>();
+        plan.CompiledReader.ShouldNotBeNull();
 
         // Reversed + unknown elements interleaved + repeating unwrapped elements + overflow-length element
         byte[] reversedAndUnknown = Encoding.UTF8.GetBytes(
@@ -187,21 +189,21 @@ public sealed class FastReadDispatchTests
             """);
 
         WideDispatchDto? rev = XmlSerializer.Deserialize<WideDispatchDto>(reversedAndUnknown.AsSpan(), opts);
-        Assert.NotNull(rev);
+        rev.ShouldNotBeNull();
         AssertWideEqual(sample, rev!);
 
         // Sparse subset (only 3 elements present, out of order)
         byte[] sparse = Encoding.UTF8.GetBytes("<WideDispatchDto><Price>12.50</Price><Id xmlns=\"urn:alt\">9</Id><A>3</A></WideDispatchDto>");
         WideDispatchDto? sp = XmlSerializer.Deserialize<WideDispatchDto>(sparse.AsSpan(), opts);
-        Assert.NotNull(sp);
-        Assert.Equal(3, sp!.A);
-        Assert.Equal(0, sp.Id);
-        Assert.Equal(9, sp.AltId);
-        Assert.Equal(12.50m, sp.Price);
-        Assert.Null(sp.Tags);
+        sp.ShouldNotBeNull();
+        sp!.A.ShouldBe(3);
+        sp.Id.ShouldBe(0);
+        sp.AltId.ShouldBe(9);
+        sp.Price.ShouldBe(12.50m);
+        sp.Tags.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void WideDto_DuplicateElement_ThrowsXmlProcessingException()
     {
         var opts = new XmlSerializerOptions();
@@ -210,10 +212,10 @@ public sealed class FastReadDispatchTests
             _ = XmlSerializer.Deserialize<WideDispatchDto>(warm.AsSpan(), opts);
 
         byte[] dup = Encoding.UTF8.GetBytes("<WideDispatchDto><A>1</A><B>2</B><A>3</A></WideDispatchDto>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<WideDispatchDto>(dup.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<WideDispatchDto>(dup.AsSpan(), opts));
     }
 
-    [Fact]
+    [Test]
     public void AttributeDenseDto_InOrderReversedSparseUnknownEntitiesAndWhitespace_ExactParity()
     {
         var opts = new XmlSerializerOptions();
@@ -240,12 +242,12 @@ public sealed class FastReadDispatchTests
         for (int iter = 0; iter < 5; iter++)
         {
             AttributeDenseDto? rt = XmlSerializer.Deserialize<AttributeDenseDto>(inOrder.AsSpan(), opts);
-            Assert.NotNull(rt);
+            rt.ShouldNotBeNull();
             AssertAttrDenseEqual(sample, rt!);
         }
 
-        var plan = Assert.IsType<Internal.ReflectionFastRead.FastReadPlan>(opts.GetTypeInfoCore(typeof(AttributeDenseDto)).FastReadPlan);
-        Assert.NotNull(plan.CompiledReader);
+        var plan = opts.GetTypeInfoCore(typeof(AttributeDenseDto)).FastReadPlan.ShouldBeOfType<Internal.ReflectionFastRead.FastReadPlan>();
+        plan.CompiledReader.ShouldNotBeNull();
 
         // Reversed order + unknown attrs + entity-escaped numeric & string attrs + whitespace-padded attrs + braced Guid + xmlns decls
         byte[] reversedAndEscaped = Encoding.UTF8.GetBytes(
@@ -269,21 +271,21 @@ public sealed class FastReadDispatchTests
             """);
 
         AttributeDenseDto? rev = XmlSerializer.Deserialize<AttributeDenseDto>(reversedAndEscaped.AsSpan(), opts);
-        Assert.NotNull(rev);
+        rev.ShouldNotBeNull();
         AssertAttrDenseEqual(sample, rev!);
 
         // Invalid attribute value (whitespace-padded enum or unsigned leading '+') declines cleanly to general path and throws
         byte[] paddedEnum = Encoding.UTF8.GetBytes("<AttributeDenseDto prio=\" High \" />");
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<AttributeDenseDto>(paddedEnum.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<AttributeDenseDto>(paddedEnum.AsSpan(), opts));
 
         byte[] plusUshort = Encoding.UTF8.GetBytes("<AttributeDenseDto flags=\"+5\" />");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<AttributeDenseDto>(plusUshort.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<AttributeDenseDto>(plusUshort.AsSpan(), opts));
 
         byte[] emptyOpt = Encoding.UTF8.GetBytes("<AttributeDenseDto opt=\"\" />");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<AttributeDenseDto>(emptyOpt.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<AttributeDenseDto>(emptyOpt.AsSpan(), opts));
     }
 
-    [Fact]
+    [Test]
     public void RequiredAttributeAndElement_EnforcedAfterCompilation()
     {
         var opts = new XmlSerializerOptions();
@@ -291,35 +293,35 @@ public sealed class FastReadDispatchTests
         for (int i = 0; i < 5; i++)
         {
             RequiredDispatchDto? ok = XmlSerializer.Deserialize<RequiredDispatchDto>(valid.AsSpan(), opts);
-            Assert.NotNull(ok);
-            Assert.Equal(10, ok!.Key);
-            Assert.Equal("ok", ok.Name);
-            Assert.Equal(5, ok.Extra);
+            ok.ShouldNotBeNull();
+            ok!.Key.ShouldBe(10);
+            ok.Name.ShouldBe("ok");
+            ok.Extra.ShouldBe(5);
         }
 
         byte[] missingAttr = Encoding.UTF8.GetBytes("<RequiredDispatchDto><Name>ok</Name></RequiredDispatchDto>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredDispatchDto>(missingAttr.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredDispatchDto>(missingAttr.AsSpan(), opts));
 
         byte[] missingElem = Encoding.UTF8.GetBytes("<RequiredDispatchDto key=\"10\"><Extra>5</Extra></RequiredDispatchDto>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredDispatchDto>(missingElem.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredDispatchDto>(missingElem.AsSpan(), opts));
     }
 
     private static void AssertAttrDenseEqual(AttributeDenseDto expected, AttributeDenseDto actual)
     {
-        Assert.Equal(expected.A, actual.A);
-        Assert.Equal(expected.B, actual.B);
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.Tag, actual.Tag);
-        Assert.Equal(expected.Rate, actual.Rate);
-        Assert.Equal(expected.Price, actual.Price);
-        Assert.Equal(expected.Ratio, actual.Ratio);
-        Assert.Equal(expected.Flags, actual.Flags);
-        Assert.Equal(expected.CorrelationId, actual.CorrelationId);
-        Assert.Equal(expected.When, actual.When);
-        Assert.Equal(expected.Span, actual.Span);
-        Assert.Equal(expected.Prio, actual.Prio);
-        Assert.Equal(expected.Opt, actual.Opt);
-        Assert.Equal(expected.Raw, actual.Raw);
-        Assert.Equal(expected.Body, actual.Body);
+        actual.A.ShouldBe(expected.A);
+        actual.B.ShouldBe(expected.B);
+        actual.Id.ShouldBe(expected.Id);
+        actual.Tag.ShouldBe(expected.Tag);
+        actual.Rate.ShouldBe(expected.Rate);
+        actual.Price.ShouldBe(expected.Price);
+        actual.Ratio.ShouldBe(expected.Ratio);
+        actual.Flags.ShouldBe(expected.Flags);
+        actual.CorrelationId.ShouldBe(expected.CorrelationId);
+        actual.When.ShouldBe(expected.When);
+        actual.Span.ShouldBe(expected.Span);
+        actual.Prio.ShouldBe(expected.Prio);
+        actual.Opt.ShouldBe(expected.Opt);
+        actual.Raw.ShouldBe(expected.Raw);
+        actual.Body.ShouldBe(expected.Body);
     }
 }

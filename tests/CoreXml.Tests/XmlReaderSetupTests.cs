@@ -1,16 +1,17 @@
 using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlReaderSetupTests
 {
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public void ClearingNestedScopesKeepsOnlyImplicitBindings(bool fault, bool xml11)
     {
         using var reader = new StandardXmlReader(new StringReader(
@@ -18,16 +19,16 @@ public sealed class XmlReaderSetupTests
             "<r xmlns='urn:outer' xmlns:p='urn:one'><n xmlns:p='urn:two'></wrong>"), xml11: xml11);
         var table = reader.NameTable;
         var xml = table.Get("xml");
-        Assert.NotNull(xml);
-        if (xml11) Assert.True(reader.Read());
-        Assert.True(reader.Read());
-        Assert.True(reader.Read());
-        Assert.Equal("urn:two", reader.LookupNamespace("p"));
+        xml.ShouldNotBeNull();
+        if (xml11) reader.Read().ShouldBeTrue();
+        reader.Read().ShouldBeTrue();
+        reader.Read().ShouldBeTrue();
+        reader.LookupNamespace("p").ShouldBe("urn:two");
         var prior = reader.GetNamespacesInScope(CoreXmlNamespaceScope.All);
         if (fault)
         {
-            Assert.Throws<ParserFailure>(() => reader.Read());
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
             CheckBindings();
         }
         reader.Close();
@@ -37,22 +38,20 @@ public sealed class XmlReaderSetupTests
 
         void CheckBindings()
         {
-            Assert.Same(table, reader.NameTable);
-            Assert.Same(xml, reader.LookupPrefix("http://www.w3.org/XML/1998/namespace"));
-            Assert.Equal("", reader.LookupNamespace(""));
-            Assert.Null(reader.LookupNamespace("p"));
-            Assert.Null(reader.LookupPrefix("urn:outer"));
-            Assert.Empty(reader.GetNamespacesInScope(CoreXmlNamespaceScope.Local));
-            Assert.Empty(reader.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml));
-            Assert.Equal("urn:two", prior["p"]);
+            reader.NameTable.ShouldBeSameAs(table);
+            reader.LookupPrefix("http://www.w3.org/XML/1998/namespace").ShouldBeSameAs(xml);
+            reader.LookupNamespace("").ShouldBe("");
+            reader.LookupNamespace("p").ShouldBeNull();
+            reader.LookupPrefix("urn:outer").ShouldBeNull();
+            reader.GetNamespacesInScope(CoreXmlNamespaceScope.Local).ShouldBeEmpty();
+            reader.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml).ShouldBeEmpty();
+            prior["p"].ShouldBe("urn:two");
         }
     }
-
-    [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 1)]
-    [InlineData(false, 4096)]
-    [InlineData(true, 4096)]
+    [TestCase(false,1)]
+    [TestCase(true,1)]
+    [TestCase(false,4096)]
+    [TestCase(true,4096)]
     public async Task RepeatedMarkupAndNestedEntityExpansionRemainReaderLocal(bool asynchronous, int cap)
     {
         const string xml = "<!DOCTYPE r [<!ENTITY a 'A'><!ENTITY b '&a;B'>]>" +
@@ -64,14 +63,12 @@ public sealed class XmlReaderSetupTests
             if (reader.NodeType is CoreXmlNodeType.Comment or CoreXmlNodeType.Text or CoreXmlNodeType.ProcessingInstruction)
                 values.Add(reader.Name + "/" + reader.Value);
         }
-        Assert.Equal(new[] { "/first", "p/alpha", "/ABA", "/last", "q/beta" }, values, StringComparer.Ordinal);
-        Assert.Equal(0, reader.Input.EntityDepth);
-        Assert.False(reader.Input.InParameterEntityExpansion);
+        NUnit.Framework.Assert.That(values, Is.EqualTo(new[] { "/first", "p/alpha", "/ABA", "/last", "q/beta" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        reader.Input.EntityDepth.ShouldBe(0);
+        reader.Input.InParameterEntityExpansion.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task DeclarationMapsAndFirstBindingAreIsolated(bool asynchronous)
     {
         using var input = new ParserInput(new StringReader(
@@ -82,31 +79,31 @@ public sealed class XmlReaderSetupTests
         var second = new InternalSubsetReader(empty);
         var model = asynchronous ? await first.ReadModelAsync() : first.ReadModel();
         var other = asynchronous ? await second.ReadModelAsync() : second.ReadModel();
-        Assert.Equal("first", model.Entities[("e", false)].Text);
-        Assert.Contains("r", model.Elements.Keys, StringComparer.Ordinal);
-        Assert.Contains(("r", "id"), model.Attributes.Keys);
-        Assert.Contains("n", model.Notations.Keys, StringComparer.Ordinal);
-        Assert.Empty(other.Entities);
-        Assert.Empty(other.Elements);
-        Assert.Empty(other.Attributes);
-        Assert.Empty(other.Notations);
+        model.Entities[("e", false)].Text.ShouldBe("first");
+        model.Elements.Keys.Contains("r", StringComparer.Ordinal).ShouldBeTrue();
+        model.Attributes.Keys.ShouldContain(("r", "id"));
+        model.Notations.Keys.Contains("n", StringComparer.Ordinal).ShouldBeTrue();
+        other.Entities.ShouldBeEmpty();
+        other.Elements.ShouldBeEmpty();
+        other.Attributes.ShouldBeEmpty();
+        other.Notations.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void RecursiveParameterEntityFailureReleasesBothStacks()
     {
         using var input = new ParserInput(new StringReader("doc"));
-        Assert.Equal(0, input.EntityDepth);
-        Assert.False(input.InParameterEntityExpansion);
+        input.EntityDepth.ShouldBe(0);
+        input.InParameterEntityExpansion.ShouldBeFalse();
         var entity = new EntityDefinition("e", true, "x");
         input.PushEntity(entity);
         input.PushEntity(new EntityDefinition("e", false, "y"));
-        Assert.Equal(2, input.EntityDepth);
-        Assert.True(input.InParameterEntityExpansion);
-        var error = Assert.Throws<ParserFailure>(() => input.PushEntity(entity));
-        Assert.Equal(ParserErrorCode.RecursiveEntity, error.Code);
-        Assert.Equal(0, input.EntityDepth);
-        Assert.False(input.InParameterEntityExpansion);
-        Assert.Equal(ParserInputState.Error, input.State);
+        input.EntityDepth.ShouldBe(2);
+        input.InParameterEntityExpansion.ShouldBeTrue();
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => input.PushEntity(entity));
+        error.Code.ShouldBe(ParserErrorCode.RecursiveEntity);
+        input.EntityDepth.ShouldBe(0);
+        input.InParameterEntityExpansion.ShouldBeFalse();
+        input.State.ShouldBe(ParserInputState.Error);
     }
 }

@@ -7,8 +7,10 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -20,12 +22,10 @@ public sealed class ImmutableQueueStackCollectionTests
     private static int[] Expected(bool stack) => stack ? [3, 2, 1] : [1, 2, 3];
     private static void Sequence<T>(bool stack, object value, params T[] expected)
     {
-        Assert.IsType(Definition(stack).MakeGenericType(typeof(T)), value);
-        Assert.Equal(expected, ((IEnumerable<T>)value).ToArray());
+        value.ShouldBeOfType(Definition(stack).MakeGenericType(typeof(T)));
+        ((IEnumerable<T>)value).ToArray().ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Native_order_and_persistence_are_explicit_across_metadata_and_transports(bool stack)
     {
         string root = Root(stack), member = stack ? "Stack" : "Queue";
@@ -37,25 +37,25 @@ public sealed class ImmutableQueueStackCollectionTests
         {
             // Finite .NET10 native representation check: first enumeration initializes lazy reversal.
             var field = type.GetField("_backwardsReversed", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            Assert.Null(field.GetValue(first));
+            field.GetValue(first).ShouldBeNull();
             var enumerator = ((IEnumerable<int>)first).GetEnumerator();
-            using (enumerator) { Assert.True(enumerator.MoveNext()); Assert.NotNull(field.GetValue(first)); }
+            using (enumerator) { enumerator.MoveNext().ShouldBeTrue(); field.GetValue(first).ShouldNotBeNull(); }
         }
         Sequence(stack, first, Expected(stack));
         if (stack)
         {
-            var original = Assert.IsType<ImmutableStack<int>>(first);
-            Assert.Equal(3, original.Peek()); Sequence(true, original.Pop(), 2, 1);
+            var original = first.ShouldBeOfType<ImmutableStack<int>>();
+            original.Peek().ShouldBe(3); Sequence(true, original.Pop(), 2, 1);
             Sequence(true, original.Push(9), 9, 3, 2, 1); Sequence(true, original, 3, 2, 1);
         }
         else
         {
-            var original = Assert.IsType<ImmutableQueue<int>>(first);
-            Assert.Equal(1, original.Peek()); Sequence(false, original.Dequeue(), 2, 3);
+            var original = first.ShouldBeOfType<ImmutableQueue<int>>();
+            original.Peek().ShouldBe(1); Sequence(false, original.Dequeue(), 2, 3);
             Sequence(false, original.Enqueue(9), 1, 2, 3, 9); Sequence(false, original, 1, 2, 3);
         }
         var serialized = S.Serialize(first, type);
-        Assert.Equal(Expected(stack), XElement.Parse(serialized).Elements("Item").Select(e => (int)e));
+        XElement.Parse(serialized).Elements("Item").Select(e => (int)e).ShouldBe(Expected(stack));
         Sequence(stack, S.Deserialize(serialized, type)!, 1, 2, 3); // Stack reverses again, not an order-preserving roundtrip.
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(ImmutableQueueStackEnvelope))!;
         var manual = new XmlTypeInfo<ImmutableQueueStackEnvelope>("Envelope", static () => new(), reflection.Properties);
@@ -64,14 +64,14 @@ public sealed class ImmutableQueueStackCollectionTests
         {
             var options = new XmlSerializerOptions();
             object Get(ImmutableQueueStackEnvelope value) => stack ? value.Stack! : value.Queue!;
-            var a = Assert.IsType<ImmutableQueueStackEnvelope>(S.Deserialize(wrapper, options, info));
-            var b = Assert.IsType<ImmutableQueueStackEnvelope>(S.Deserialize(wrapper.AsSpan(), options, info));
-            Sequence(stack, Get(a), Expected(stack)); Sequence(stack, Get(b), Expected(stack)); Assert.NotSame(Get(a), Get(b));
-            Sequence(stack, Get(Assert.IsType<ImmutableQueueStackEnvelope>(S.Deserialize(Encoding.UTF8.GetBytes(wrapper).AsSpan(), options, info))), Expected(stack));
+            var a = S.Deserialize(wrapper, options, info).ShouldBeOfType<ImmutableQueueStackEnvelope>();
+            var b = S.Deserialize(wrapper.AsSpan(), options, info).ShouldBeOfType<ImmutableQueueStackEnvelope>();
+            Sequence(stack, Get(a), Expected(stack)); Sequence(stack, Get(b), Expected(stack)); Get(b).ShouldNotBeSameAs(Get(a));
+            Sequence(stack, Get(S.Deserialize(Encoding.UTF8.GetBytes(wrapper).AsSpan(), options, info).ShouldBeOfType<ImmutableQueueStackEnvelope>()), Expected(stack));
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(wrapper));
-            Sequence(stack, Get(Assert.IsType<ImmutableQueueStackEnvelope>(S.Deserialize(input, options, info))), Expected(stack)); Assert.True(input.CanRead);
-            using var output = new MemoryStream(); S.Serialize(output, a, options, info); Assert.True(output.CanWrite);
-            Assert.Equal(Expected(stack), XElement.Parse(Encoding.UTF8.GetString(output.ToArray())).Element(member)!.Elements("Item").Select(e => (int)e));
+            Sequence(stack, Get(S.Deserialize(input, options, info).ShouldBeOfType<ImmutableQueueStackEnvelope>()), Expected(stack)); input.CanRead.ShouldBeTrue();
+            using var output = new MemoryStream(); S.Serialize(output, a, options, info); output.CanWrite.ShouldBeTrue();
+            XElement.Parse(Encoding.UTF8.GetString(output.ToArray())).Element(member)!.Elements("Item").Select(e => (int)e).ShouldBe(Expected(stack));
         }
         foreach (XmlSerializerContext context in new XmlSerializerContext[] { ImmutableQueueStackDefaultContext.Default, ImmutableQueueStackMetadataContext.Default })
         {
@@ -80,15 +80,15 @@ public sealed class ImmutableQueueStackCollectionTests
             Sequence(false, value.Queue!, 1, 2, 3); Sequence(true, value.Stack!, 3, 2, 1);
             Sequence<string?>(false, value.QueueText!, "a", null, "", "a"); Sequence<string?>(true, value.StackText!, "z", "", null, "a");
             Sequence<int?>(false, value.QueueNullable!, 4, null, 4); Sequence<int?>(true, value.StackNullable!, 5, null, 4);
-            Assert.Equal(7, Assert.Single(value.QueueLeaves!).N); Assert.Equal(8, Assert.Single(value.StackLeaves!).N);
-            Sequence(false, Assert.Single(value.QueueNested!), 6, 7); Sequence(true, Assert.Single(value.StackNested!), 7, 6);
-            Assert.NotNull(context.GetTypeInfo(typeof(ImmutableQueueStackLeaf)));
+            (value.QueueLeaves!).ShouldHaveSingleItem().N.ShouldBe(7); (value.StackLeaves!).ShouldHaveSingleItem().N.ShouldBe(8);
+            Sequence(false, (value.QueueNested!).ShouldHaveSingleItem(), 6, 7); Sequence(true, (value.StackNested!).ShouldHaveSingleItem(), 7, 6);
+            context.GetTypeInfo(typeof(ImmutableQueueStackLeaf)).ShouldNotBeNull();
             var copy = S.Deserialize<ImmutableQueueStackEnvelope>(S.SerializeToUtf8Bytes(value, context).AsSpan(), context)!;
             Sequence(false, copy.Queue!, 1, 2, 3); Sequence(true, copy.Stack!, 1, 2, 3);
         }
         foreach (string empty in new[] { $"<{root}/>", $"<{root}></{root}>" }) Sequence<int>(stack, S.Deserialize(empty, type)!);
-        Assert.Null(S.Deserialize($"<{root} xmlns:i='{Xsi}' i:nil='true'/>", type));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<{root} xmlns:i='{Xsi}'><Item i:nil='true'/></{root}>", type));
+        S.Deserialize($"<{root} xmlns:i='{Xsi}' i:nil='true'/>", type).ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize($"<{root} xmlns:i='{Xsi}'><Item i:nil='true'/></{root}>", type));
         var absent = S.Deserialize<ImmutableQueueStackEnvelope>("<Envelope/>")!;
         Sequence(false, absent.Queue!, 42); Sequence(true, absent.Stack!, 42);
         foreach (string empty in new[] { $"<{member}/>", $"<{member}></{member}>" })
@@ -102,17 +102,15 @@ public sealed class ImmutableQueueStackCollectionTests
             var shape = inspect.Invoke(null, [Definition(stack).MakeGenericType(item)])!;
             var create = (Func<object>)shape.GetType().GetProperty("Create", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
             var complete = (Func<object, object>)shape.GetType().GetProperty("Complete", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
-            object a = create(); Assert.IsType(typeof(List<>).MakeGenericType(item), a); Assert.NotSame(a, create());
-            Assert.IsType(Definition(stack).MakeGenericType(item), complete(a));
+            object a = create(); a.ShouldBeOfType(typeof(List<>).MakeGenericType(item)); create().ShouldNotBeSameAs(a);
+            complete(a).ShouldBeOfType(Definition(stack).MakeGenericType(item));
         }
         var shared = new XmlSerializerOptions(); shared.MakeReadOnly(); var results = new object[12];
         Parallel.For(0, results.Length, i => results[i] = S.Deserialize($"<{root}><Item>{i}</Item></{root}>", type, shared)!);
         for (int i = 0; i < results.Length; i++) Sequence(stack, results[i], i);
-        Assert.Equal(results.Length, results.Distinct(ReferenceEqualityComparer.Instance).Count());
+        results.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(results.Length);
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Staging_failures_effects_security_and_borrowed_ownership_remain_shared(bool stack)
     {
         string root = Root(stack), member = stack ? "Stack" : "Queue";
@@ -121,51 +119,51 @@ public sealed class ImmutableQueueStackCollectionTests
         var assigned = new List<object>();
         var info = new XmlTypeInfo<ImmutableQueueStackEnvelope>("Envelope", static () => new(), [new XmlPropertyInfo(member, type,
             o => stack ? ((ImmutableQueueStackEnvelope)o).Stack : ((ImmutableQueueStackEnvelope)o).Queue,
-            (o, v) => { Assert.Equal(3, converter.Reads); assigned.Add(v!); })]);
+            (o, v) => { converter.Reads.ShouldBe(3); assigned.Add(v!); })]);
         string prefix = $"<Envelope><{member}><Item>1</Item><Item>2</Item><Item>3</Item>";
-        S.Deserialize(prefix + $"</{member}></Envelope>", options, info); Sequence(stack, Assert.Single(assigned), Expected(stack));
+        S.Deserialize(prefix + $"</{member}></Envelope>", options, info); Sequence(stack, assigned.ShouldHaveSingleItem(), Expected(stack));
         assigned.Clear(); converter.Reads = 0; converter.FailAt = 2;
-        Assert.Same(converter.Failure, Assert.Throws<InvalidOperationException>(() => S.Deserialize(prefix + $"</{member}></Envelope>", options, info)));
-        Assert.Equal(2, converter.Reads); Assert.Empty(assigned);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Deserialize(prefix + $"</{member}></Envelope>", options, info)).ShouldBeSameAs(converter.Failure);
+        converter.Reads.ShouldBe(2); assigned.ShouldBeEmpty();
         converter.FailAt = 0; converter.Reads = 0;
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix, options, info)); Assert.Empty(assigned);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(prefix, options, info)); assigned.ShouldBeEmpty();
         converter.Reads = 0;
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + $"</{member}></Envelope><extra/>", options, info));
-        Sequence(stack, Assert.Single(assigned), Expected(stack));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(prefix + $"</{member}></Envelope><extra/>", options, info));
+        Sequence(stack, assigned.ShouldHaveSingleItem(), Expected(stack));
         var getter = new ImmutableQueueStackEnvelope();
         var getterInfo = new XmlTypeInfo<ImmutableQueueStackEnvelope>("Envelope", () => getter, [new XmlPropertyInfo(member, type,
             o => stack ? ((ImmutableQueueStackEnvelope)o).Stack : ((ImmutableQueueStackEnvelope)o).Queue, null)]);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize(prefix + $"</{member}></Envelope>", new XmlSerializerOptions(), getterInfo));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize(prefix + $"</{member}></Envelope>", new XmlSerializerOptions(), getterInfo));
         Sequence(stack, stack ? getter.Stack! : getter.Queue!, 42);
         XmlConverter opaque = stack ? new WholeConverter<ImmutableStack<int>>(ImmutableStack.Create(99)) : new WholeConverter<ImmutableQueue<int>>(ImmutableQueue.Create(99));
         var opaqueOptions = new XmlSerializerOptions(); opaqueOptions.Converters.Add(opaque);
         Sequence(stack, S.Deserialize($"<{root}>opaque</{root}>", type, opaqueOptions)!, 99);
-        Assert.Equal($"<{root}>opaque</{root}>", S.Serialize(S.Deserialize($"<{root}>opaque</{root}>", type, opaqueOptions), type, opaqueOptions));
-        Assert.Null(S.Deserialize($"<{root} xmlns:i='{Xsi}' i:nil='true'/>", type, opaqueOptions));
+        S.Serialize(S.Deserialize($"<{root}>opaque</{root}>", type, opaqueOptions), type, opaqueOptions).ShouldBe($"<{root}>opaque</{root}>");
+        S.Deserialize($"<{root} xmlns:i='{Xsi}' i:nil='true'/>", type, opaqueOptions).ShouldBeNull();
         string wire = $"<{root}><Item>1</Item><Item>2</Item><Item>3</Item></{root}>";
         object source = S.Deserialize(wire, type)!; object original = source;
         var changing = new IntConverter { OnWrite = () => source = stack ? ImmutableStack.Create(99) : ImmutableQueue.Create(99) };
         var changingOptions = new XmlSerializerOptions(); changingOptions.Converters.Add(changing);
-        Assert.Equal(Expected(stack), XElement.Parse(S.Serialize(source, type, changingOptions)).Elements("Item").Select(e => (int)e));
+        XElement.Parse(S.Serialize(source, type, changingOptions)).Elements("Item").Select(e => (int)e).ShouldBe(Expected(stack));
         Sequence(stack, original, Expected(stack)); Sequence(stack, source, 99);
         var leaves = new[] { new ImmutableQueueStackLeaf { N = 1 }, new ImmutableQueueStackLeaf { N = 2 }, new ImmutableQueueStackLeaf { N = 3 } };
         object leafSource = stack ? ImmutableStack.CreateRange(leaves) : ImmutableQueue.CreateRange(leaves);
         var leafConverter = new LeafConverter(() => leaves[stack ? 0 : 2].N = 9);
         var leafOptions = new XmlSerializerOptions(); leafOptions.Converters.Add(leafConverter);
-        Assert.Equal(stack ? new[] { 3, 2, 9 } : new[] { 1, 2, 9 }, XElement.Parse(S.Serialize(leafSource, Definition(stack).MakeGenericType(typeof(ImmutableQueueStackLeaf)), leafOptions)).Elements("Item").Select(e => (int)e.Element("N")!));
+        XElement.Parse(S.Serialize(leafSource, Definition(stack).MakeGenericType(typeof(ImmutableQueueStackLeaf)), leafOptions)).Elements("Item").Select(e => (int)e.Element("N")!).ShouldBe(stack ? new[] { 3, 2, 9 } : new[] { 1, 2, 9 });
         Sequence(stack, S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!, Expected(stack));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<{root}><Item><Item>1</Item></Item></{root}>", Definition(stack).MakeGenericType(type), new XmlSerializerOptions { MaxDepth = 2 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize($"<{root}><Item><Item>1</Item></Item></{root}>", Definition(stack).MakeGenericType(type), new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { $"<{root} xmlns='urn:wrong'/>", $"<{root} bad='1'/>", $"<{root}><x:Item xmlns:x='urn:wrong'>1</x:Item></{root}>", $"<{root}><Item>&#0;</Item></{root}>", wire + "<extra/>", $"<{root}><Item>1</Item>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, type, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(input, type, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); input.CanRead.ShouldBeTrue();
         }
         string dtd = $"<!DOCTYPE {root} [<!ENTITY e '3'>]><{root}><Item>&e;</Item></{root}>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize(dtd, type)); Sequence(stack, S.Deserialize(dtd, type, new XmlSerializerOptions { AllowDtd = true })!, 3);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(dtd, type)); Sequence(stack, S.Deserialize(dtd, type, new XmlSerializerOptions { AllowDtd = true })!, 3);
         foreach (string external in new[] { $"<!DOCTYPE {root} SYSTEM 'urn:blocked'><{root}/>", $"<!DOCTYPE {root} [<!ENTITY e SYSTEM 'urn:blocked'>]><{root}><Item>&e;</Item></{root}>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(external, type, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<!DOCTYPE {root} [<!ENTITY e 'abc'>]><{root}><Item>&e;</Item></{root}>", Definition(stack).MakeGenericType(typeof(string)), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(external, type, new XmlSerializerOptions { AllowDtd = true })).ToString().ShouldContain("External XML entities and DTDs are not permitted.",Shouldly.Case.Sensitive);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize($"<!DOCTYPE {root} [<!ENTITY e 'abc'>]><{root}><Item>&e;</Item></{root}>", Definition(stack).MakeGenericType(typeof(string)), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     private sealed class IntConverter : XmlConverter<int>
@@ -176,7 +174,7 @@ public sealed class ImmutableQueueStackCollectionTests
     }
     private sealed class WholeConverter<T>(T result) : XmlConverter<T>
     {
-        public override T Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return result; }
+        public override T Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString().ShouldBe("opaque"); return result; }
         public override void Write(global::CoreXml.CoreXmlWriter writer, T value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableQueueStackLeaf>

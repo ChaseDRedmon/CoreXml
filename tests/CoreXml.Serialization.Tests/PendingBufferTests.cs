@@ -2,7 +2,8 @@ using System.Runtime.CompilerServices;
 using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -10,7 +11,7 @@ public sealed class PendingBufferTests
 {
     private readonly record struct Entry(int Id, object? Value);
 
-    [Fact]
+    [Test]
     public void Growing_and_returning_one_list_does_not_change_other_live_lists()
     {
         var buffers = new PendingBuffer<Entry>[192];
@@ -25,20 +26,20 @@ public sealed class PendingBufferTests
             {
                 for (int j = 2; j < 70; j++)
                     buffers[i].AddSlot() = new(j, "grown");
-                Assert.Equal(new Entry(i, "one"), buffers[i].Span[0]);
-                Assert.Equal(new Entry(-i, "two"), buffers[i].Span[1]);
-                Assert.Equal(new Entry(69, "grown"), buffers[i].Span[^1]);
+                buffers[i].Span[0].ShouldBe(new Entry(i, "one"));
+                buffers[i].Span[1].ShouldBe(new Entry(-i, "two"));
+                buffers[i].Span[^1].ShouldBe(new Entry(69, "grown"));
                 buffers[i].Dispose();
-                Assert.True(buffers[i].MutableSpan.IsEmpty);
+                buffers[i].MutableSpan.IsEmpty.ShouldBeTrue();
             }
 
             for (int i = 0; i < buffers.Length; i += 2)
             {
-                Assert.Equal(2, buffers[i].Count);
-                Assert.Equal(new Entry(i, "one"), buffers[i].Span[0]);
-                Assert.Equal(new Entry(-i, "two"), buffers[i].Span[1]);
+                buffers[i].Count.ShouldBe(2);
+                buffers[i].Span[0].ShouldBe(new Entry(i, "one"));
+                buffers[i].Span[1].ShouldBe(new Entry(-i, "two"));
                 buffers[i].MutableSpan[0] = new(123, "changed");
-                Assert.Equal(new Entry(123, "changed"), buffers[i].Span[0]);
+                buffers[i].Span[0].ShouldBe(new Entry(123, "changed"));
             }
         }
         finally
@@ -47,7 +48,7 @@ public sealed class PendingBufferTests
         }
     }
 
-    [Fact]
+    [Test]
     public void A_detached_list_keeps_its_rental_when_the_next_list_starts()
     {
         var first = new PendingBuffer<Entry>();
@@ -60,8 +61,8 @@ public sealed class PendingBufferTests
                 try
                 {
                     for (int i = 0; i < 32; i++) next.AddSlot() = new(i, "next");
-                    Assert.Equal(new Entry(7, "next"), next.Span[7]);
-                    Assert.Equal(new Entry(7, "first"), first.Span[7]);
+                    next.Span[7].ShouldBe(new Entry(7, "next"));
+                    first.Span[7].ShouldBe(new Entry(7, "first"));
                 }
                 finally { next.Dispose(); }
             }
@@ -69,7 +70,7 @@ public sealed class PendingBufferTests
         finally { first.Dispose(); }
     }
 
-    [Fact]
+    [Test]
     public void A_disposed_slice_releases_references_even_while_a_sibling_remains_active()
     {
         var weak = ReleaseNeighbor(out var keeper);
@@ -78,8 +79,8 @@ public sealed class PendingBufferTests
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
-            Assert.False(weak.IsAlive);
-            Assert.Equal(new Entry(42, "kept"), keeper.Span[0]);
+            weak.IsAlive.ShouldBeFalse();
+            keeper.Span[0].ShouldBe(new Entry(42, "kept"));
         }
         finally { keeper.Dispose(); }
     }
@@ -96,7 +97,7 @@ public sealed class PendingBufferTests
         return new WeakReference(value);
     }
 
-    [Fact]
+    [Test]
     public async Task Distinct_leases_can_be_returned_on_other_threads()
     {
         var slots = new PendingBuffer<Entry>[4096];
@@ -105,19 +106,19 @@ public sealed class PendingBufferTests
         {
             for (int i = lane; i < slots.Length; i += 4)
             {
-                Assert.Equal(new Entry(i, "value"), slots[i].Span[0]);
+                slots[i].Span[0].ShouldBe(new Entry(i, "value"));
                 slots[i].Dispose();
                 slots[i].AddSlot() = new(~i, "reused");
             }
         })));
         for (int i = 0; i < slots.Length; i++)
         {
-            Assert.Equal(new Entry(~i, "reused"), slots[i].Span[0]);
+            slots[i].Span[0].ShouldBe(new Entry(~i, "reused"));
             slots[i].Dispose();
         }
     }
 
-    [Fact]
+    [Test]
     public void Generated_read_validates_before_construction_and_is_reentrant()
     {
         var ctx = PendingGraphContext.Default;
@@ -135,31 +136,31 @@ public sealed class PendingBufferTests
         {
             calls++;
             PendingGraph.Created = null;
-            Assert.True(ctx.TryDeserialize(typeof(PendingGraph), wire, out var inner));
-            Verify(Assert.IsType<PendingGraph>(inner));
+            (ctx.TryDeserialize(typeof(PendingGraph), wire, out var inner)).ShouldBeTrue();
+            Verify(inner.ShouldBeOfType<PendingGraph>());
         };
         try
         {
-            Assert.False(ctx.TryDeserialize(typeof(PendingGraph), wire.AsSpan(0, wire.Length - 1), out _));
-            Assert.Equal(0, calls);
-            Assert.True(ctx.TryDeserialize(typeof(PendingGraph), wire, out var outer));
-            Assert.Equal(1, calls);
-            Verify(Assert.IsType<PendingGraph>(outer));
+            (ctx.TryDeserialize(typeof(PendingGraph), wire.AsSpan(0, wire.Length - 1), out _)).ShouldBeFalse();
+            calls.ShouldBe(0);
+            (ctx.TryDeserialize(typeof(PendingGraph), wire, out var outer)).ShouldBeTrue();
+            calls.ShouldBe(1);
+            Verify(outer.ShouldBeOfType<PendingGraph>());
         }
         finally { PendingGraph.Created = null; }
 
         static void Verify(PendingGraph read)
         {
-            Assert.Equal(100, read.Orders.Count);
+            read.Orders.Count.ShouldBe(100);
             for (int i = 0; i < read.Orders.Count; i++)
             {
-                Assert.Equal(i, read.Orders[i].Id);
+                read.Orders[i].Id.ShouldBe(i);
                 var items = read.Orders[i].Items;
-                Assert.Equal((i % 5) + 1, items.Count);
+                items.Count.ShouldBe((i % 5) + 1);
                 for (int j = 0; j < items.Count; j++)
                 {
-                    Assert.Equal(i * 10 + j, items[j].Sku);
-                    Assert.Equal("item", items[j].Name);
+                    items[j].Sku.ShouldBe(i * 10 + j);
+                    items[j].Name.ShouldBe("item");
                 }
             }
         }

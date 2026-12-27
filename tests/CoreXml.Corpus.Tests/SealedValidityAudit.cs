@@ -1,7 +1,9 @@
 using System.Text.Json;
-using Xunit;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -43,7 +45,7 @@ internal static class SealedValidityAudit
 
     internal static JsonDocument Pinned(byte[] bytes, string hash)
     {
-        Assert.True(string.Equals(hash, Hash(bytes), StringComparison.Ordinal), "Unexpected digest; expected " + hash); // authenticate before JSON decoding
+        string.Equals(hash, Hash(bytes), StringComparison.Ordinal).ShouldBeTrue("Unexpected digest; expected " + hash); // authenticate before JSON decoding
         return JsonDocument.Parse(bytes);
     }
 
@@ -55,7 +57,7 @@ internal static class SealedValidityAudit
             Expect(source, "completeNormativeMatches", 952); Expect(source, "nonNormativeMatches", 32);
         }
         Expect(report, "schema", "stx-finite-dual-edition-internal-dtd-v1"); Expect(report, "mismatches", 0); Expect(report, "contractMatched", true);
-        var observations = report.GetProperty("observations").EnumerateArray().ToArray(); Assert.Equal(984, observations.Length);
+        var observations = report.GetProperty("observations").EnumerateArray().ToArray(); observations.Length.ShouldBe(984);
         var axes = new HashSet<(string Edition, string Transport, int? Cap)>(from profile in Profiles from transport in new[] { "TextReader", "UTF8Stream" } from cap in new int?[] { null, 1 } select (profile.Edition, transport, cap));
         var coverage = new Dictionary<string, HashSet<(string, string, int?)>>(StringComparer.Ordinal);
         var rows = new List<JsonElement>();
@@ -63,12 +65,12 @@ internal static class SealedValidityAudit
         {
             var row = observations[index]; string fixture = Get(row, "fixtureId"), edition = Get(row, "edition"), transport = Get(row, "transport");
             var readCap = row.GetProperty("readCap"); int? cap = readCap.ValueKind == JsonValueKind.Null ? null : readCap.GetInt32();
-            var axis = (edition, transport, cap); Assert.Contains(axis, axes);
+            var axis = (edition, transport, cap); axes.ShouldContain(axis);
             if (!coverage.TryGetValue(fixture, out var seen)) coverage.Add(fixture, seen = []);
-            Assert.True(seen.Add(axis), "Duplicate fixture axis");
+            seen.Add(axis).ShouldBeTrue("Duplicate fixture axis");
             var expected = row.GetProperty("expected"); var actual = row.GetProperty("actual"); var exception = row.GetProperty("exception");
             string outcome = Get(expected, "Outcome"); bool complete = outcome is "Valid" or "Invalid";
-            Expect(row, "matched", true); Assert.Empty(row.GetProperty("differences").EnumerateArray());
+            Expect(row, "matched", true); row.GetProperty("differences").EnumerateArray().ShouldBeEmpty();
             Expect(row, "classification", complete ? "FiniteCompleteLiteralMatch" : "ContractOnly_NotNormativePass");
             object observed;
             if (string.Equals(outcome, "XmlProcessingException", StringComparison.Ordinal))
@@ -78,14 +80,14 @@ internal static class SealedValidityAudit
             }
             else
             {
-                Assert.Contains(outcome, Totals.Keys, StringComparer.Ordinal); Null(row, "exception"); Expect(actual, "Validity", outcome); Expect(actual, "ReachedEndOfFile", true); Expect(actual, "IsComplete", complete);
+                Totals.Keys.Contains(outcome, StringComparer.Ordinal).ShouldBeTrue(); Null(row, "exception"); Expect(actual, "Validity", outcome); Expect(actual, "ReachedEndOfFile", true); Expect(actual, "IsComplete", complete);
                 foreach (string key in new[] { "ReachedEndOfFile", "IsComplete", "DocumentTypeName", "Standalone", "Rule" }) Equal(expected.GetProperty(key), actual.GetProperty(key));
                 foreach (var (key, field) in new[] { ("Line", "LineNumber"), ("Column", "LinePosition") })
                     if (expected.GetProperty(key).ValueKind != JsonValueKind.Null) Equal(expected.GetProperty(key), actual.GetProperty(field));
                 if (string.Equals(outcome, "Invalid", StringComparison.Ordinal))
                 {
-                    Assert.Equal(JsonValueKind.String, actual.GetProperty("Rule").ValueKind);
-                    Assert.True(actual.GetProperty("LineNumber").GetInt32() > 0 && actual.GetProperty("LinePosition").GetInt32() > 0);
+                    actual.GetProperty("Rule").ValueKind.ShouldBe(JsonValueKind.String);
+                    (actual.GetProperty("LineNumber").GetInt32() > 0 && actual.GetProperty("LinePosition").GetInt32() > 0).ShouldBeTrue();
                 }
                 else Null(actual, "Rule");
                 observed = new { Outcome = Get(actual, "Validity"), ReachedEndOfFile = actual.GetProperty("ReachedEndOfFile"), IsComplete = actual.GetProperty("IsComplete"),
@@ -95,17 +97,17 @@ internal static class SealedValidityAudit
                 Expected = new[] { "Outcome", "ReachedEndOfFile", "IsComplete", "Rule", "Line", "Column" }.ToDictionary(k => k, expected.GetProperty, StringComparer.Ordinal),
                 Actual = observed, Classification = Get(row, "classification"), Citations = row.GetProperty("citations") }));
         }
-        Assert.Equal(123, coverage.Count); Assert.All(coverage.Values, a => Assert.True(a.SetEquals(axes)));
+        coverage.Count.ShouldBe(123); coverage.Values.ShouldAllMatch(a => a.SetEquals(axes).ShouldBeTrue());
         var profiles = new List<object>();
         foreach (var (edition, id, hash) in Profiles)
         {
-            var profile = Assert.Single(registry.GetProperty("Profiles").EnumerateArray(), p => string.Equals(Get(p, "Id"), id, StringComparison.Ordinal));
-            Assert.Equal(hash, CanonicalHash(profile));
+            var profile = registry.GetProperty("Profiles").EnumerateArray().Where(p => string.Equals(Get(p, "Id"), id, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            CanonicalHash(profile).ShouldBe(hash);
             var subset = rows.Where(r => string.Equals(Get(r, "Edition"), edition, StringComparison.Ordinal)).ToArray(); var actual = subset.Select(r => r.GetProperty("Actual")).ToArray();
             Equal(JsonSerializer.SerializeToElement(Totals), JsonSerializer.SerializeToElement(actual.GroupBy(r => Get(r, "Outcome"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal)));
             string uri = Get(profile, "RecommendationUri").TrimEnd('/');
             IEnumerable<string> Citations(JsonElement r) => r.GetProperty("Citations").EnumerateArray().Select(c => c.GetString()!);
-            Assert.All(subset.SelectMany(Citations), c => Assert.Equal(uri, c.Split('#')[0].TrimEnd('/')));
+            subset.SelectMany(Citations).ShouldAllMatch(c => c.Split('#')[0].TrimEnd('/').ShouldBe(uri));
             string FirstRule(JsonElement r) => Get(r.GetProperty("Actual"), "Rule");
             var invalid = subset.Where(r => string.Equals(Get(r.GetProperty("Actual"), "Outcome"), "Invalid", StringComparison.Ordinal)).ToArray();
             var counts = Direct.Values.ToDictionary(p => p.Rule, p => p.Count, StringComparer.Ordinal); counts.Add("DeterministicContentModel", 4);
@@ -119,19 +121,19 @@ internal static class SealedValidityAudit
                 {
                     if (string.Equals(key, "vc-PEinMarkupDecl", StringComparison.Ordinal))
                     {
-                        selected = subset.Where(r => string.Equals(Get(r, "Fixture"), "pe.one-level.no", StringComparison.Ordinal) && string.Equals(Get(r.GetProperty("Actual"), "Outcome"), "Valid", StringComparison.Ordinal)).ToArray(); Assert.Equal(4, selected.Length);
+                        selected = subset.Where(r => string.Equals(Get(r, "Fixture"), "pe.one-level.no", StringComparison.Ordinal) && string.Equals(Get(r.GetProperty("Actual"), "Outcome"), "Valid", StringComparison.Ordinal)).ToArray(); selected.Length.ShouldBe(4);
                     }
                 }
                 else
                 {
-                    disposition = "representative-complete-invalid"; Assert.Equal((direct ? first.Count : 0) + 4 * shared.Length, selected.Length);
+                    disposition = "representative-complete-invalid"; selected.Length.ShouldBe((direct ? first.Count : 0) + 4 * shared.Length);
                 }
-                Assert.All(selected, r => Assert.Contains(Citations(r), c => c.EndsWith("#" + key, StringComparison.Ordinal)));
+                selected.ShouldAllMatch(r => Citations(r).Any(c => c.EndsWith("#" + key, StringComparison.Ordinal)).ShouldBeTrue());
                 var metadata = rule.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal);
                 metadata.Add("Disposition", disposition); metadata.Add("Rows", selected.Select(r => r.GetProperty("Row").GetInt32()).ToArray()); rules.Add(metadata);
             }
-            Assert.Equal(26, rules.Count);
-            Assert.Equal(Direct.Keys.Concat(Shared.Keys).Concat(Other.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), rules.Select(r => ((JsonElement)r["Key"]!).GetString()).Order(StringComparer.Ordinal));
+            rules.Count.ShouldBe(26);
+            rules.Select(r => ((JsonElement)r["Key"]!).GetString()).Order(StringComparer.Ordinal).ShouldBe(Direct.Keys.Concat(Shared.Keys).Concat(Other.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
             profiles.Add(new { Id = id, RecommendationUri = Get(profile, "RecommendationUri"), SourceSha256 = Get(profile, "SourceSha256"), Counts = Totals, Rules = rules,
                 Determinism = new { Anchor = "sec-element-content", Rows = invalid.Where(r => string.Equals(FirstRule(r), "DeterministicContentModel", StringComparison.Ordinal)).Select(r => r.GetProperty("Row").GetInt32()).ToArray() } });
         }

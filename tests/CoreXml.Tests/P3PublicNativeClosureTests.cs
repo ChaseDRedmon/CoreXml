@@ -2,9 +2,11 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,15 +15,13 @@ public sealed class P3PublicNativeClosureTests
 {
     private const string Nil = " xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'";
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
-
-    [Theory]
-    [InlineData("", true)]
-    [InlineData(" \t\r\n", true)]
-    [InlineData("&#32;&#9;&#13;&#10;", true)]
-    [InlineData("\u00a0", false)]
-    [InlineData("\u0085", false)]
-    [InlineData("\u2003", false)]
-    [InlineData("&#160;", false)]
+    [TestCase("",true)]
+    [TestCase(" \t\r\n",true)]
+    [TestCase("&#32;&#9;&#13;&#10;",true)]
+    [TestCase("\u00a0",false)]
+    [TestCase("\u0085",false)]
+    [TestCase("\u2003",false)]
+    [TestCase("&#160;",false)]
     public async Task Nil_and_structural_content_use_XML_S_not_Unicode_whitespace(string content, bool accepted)
     {
         // Text, cached CDATA and reference text all reach the real serializer readers.
@@ -35,66 +35,64 @@ public sealed class P3PublicNativeClosureTests
             foreach (bool bytes in new[] { false, true })
             {
                 using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-                if (nilAccepted) Assert.Null(bytes ? S.Deserialize<string>(input) : S.Deserialize<string>(xml));
-                else Assert.Throws<XmlProcessingException>(() => { if (bytes) S.Deserialize<string>(input); else S.Deserialize<string>(xml); });
-                Assert.True(input.CanRead);
+                if (nilAccepted) (bytes ? S.Deserialize<string>(input) : S.Deserialize<string>(xml)).ShouldBeNull();
+                else ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { if (bytes) S.Deserialize<string>(input); else S.Deserialize<string>(xml); });
+                input.CanRead.ShouldBeTrue();
             }
             using var asyncInput = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            if (nilAccepted) Assert.Null(await S.DeserializeAsync<string>(asyncInput));
-            else await Assert.ThrowsAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(asyncInput); });
-            Assert.True(asyncInput.CanRead);
+            if (nilAccepted) (await S.DeserializeAsync<string>(asyncInput)).ShouldBeNull();
+            else await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(asyncInput); });
+            asyncInput.CanRead.ShouldBeTrue();
 
             string ordinary = "<Child>" + body + "<Name>ok</Name></Child>";
             foreach (bool generated in new[] { false, true })
             {
                 if (structuralWhitespace)
-                    Assert.Equal("ok", (generated ? S.Deserialize<Child>(ordinary, TestContext.Default) : S.Deserialize<Child>(ordinary))!.Name);
-                else Assert.Throws<XmlProcessingException>(() => { if (generated) S.Deserialize<Child>(ordinary, TestContext.Default); else S.Deserialize<Child>(ordinary); });
+                    (generated ? S.Deserialize<Child>(ordinary, TestContext.Default) : S.Deserialize<Child>(ordinary))!.Name.ShouldBe("ok");
+                else ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { if (generated) S.Deserialize<Child>(ordinary, TestContext.Default); else S.Deserialize<Child>(ordinary); });
             }
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Multi_chunk_nil_and_mapped_text_preserve_node_and_item_boundaries()
     {
         string spaces = new(' ', 2300);
         string body = spaces + "&#9;\r\n <!--note--><?probe ok?>";
         string xml = "<String" + Nil + ">" + body + "</String>";
-        Assert.Null(S.Deserialize<string>(xml));
+        S.Deserialize<string>(xml).ShouldBeNull();
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        Assert.Null(await S.DeserializeAsync<string>(input));
-        Assert.True(input.CanRead);
+        (await S.DeserializeAsync<string>(input)).ShouldBeNull();
+        input.CanRead.ShouldBeTrue();
         string list = "<List><Item" + Nil + ">" + body + "</Item><Item>next</Item></List>";
-        Assert.Equal(new string?[] { null, "next" }, S.Deserialize<List<string?>>(list), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(S.Deserialize<List<string?>>(list), Is.EqualTo(new string?[] { null, "next" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
         using var listInput = new MemoryStream(Encoding.UTF8.GetBytes(list));
         var items = new List<string?>();
         await foreach (var item in S.DeserializeAsyncEnumerable<string>(listInput)) items.Add(item);
-        Assert.Equal(new string?[] { null, "next" }, items, StringComparer.Ordinal);
-        Assert.True(listInput.CanRead);
+        NUnit.Framework.Assert.That(items, Is.EqualTo(new string?[] { null, "next" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+        listInput.CanRead.ShouldBeTrue();
 
         // Multi-chunk nil containing a CDATA section is rejected across sync/async/enumerable (#1327).
         string cdataBody = spaces + "&#9;<![CDATA[\r\n ]]><!--note--><?probe ok?>";
         string cdataXml = "<String" + Nil + ">" + cdataBody + "</String>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(cdataXml));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(cdataXml));
         using var cdataInput = new MemoryStream(Encoding.UTF8.GetBytes(cdataXml));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(cdataInput); });
-        Assert.True(cdataInput.CanRead);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(cdataInput); });
+        cdataInput.CanRead.ShouldBeTrue();
 
         string text = new('x', 2300);
         string mapped = "<TextRecord>" + text + "&#x10000;<![CDATA[\u00a0\u0085\u2003]]></TextRecord>";
         string expected = text + "\U00010000\u00a0\u0085\u2003";
-        Assert.Equal(expected, S.Deserialize<TextRecord>(mapped)!.Value);
-        Assert.Equal(expected, S.Deserialize<TextRecord>(mapped, TestContext.Default)!.Value);
+        S.Deserialize<TextRecord>(mapped)!.Value.ShouldBe(expected);
+        S.Deserialize<TextRecord>(mapped, TestContext.Default)!.Value.ShouldBe(expected);
         using var mappedInput = new MemoryStream(Encoding.UTF8.GetBytes(mapped));
-        Assert.Equal(expected, S.Deserialize<TextRecord>(mappedInput)!.Value);
-        Assert.True(mappedInput.CanRead);
-        Assert.Equal("\u00a0\u0085\u2003", S.Deserialize<string>("<String>\u00a0\u0085\u2003</String>"));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>("<String" + Nil + "><child/></String>"));
+        S.Deserialize<TextRecord>(mappedInput)!.Value.ShouldBe(expected);
+        mappedInput.CanRead.ShouldBeTrue();
+        S.Deserialize<string>("<String>\u00a0\u0085\u2003</String>").ShouldBe("\u00a0\u0085\u2003");
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>("<String" + Nil + "><child/></String>"));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Public_reader_chunks_indexed_attributes_and_namespace_scopes_are_ordinary_native_behavior(bool cached)
     {
         string value = new string('x', 5000) + "\U00010000end";
@@ -107,60 +105,58 @@ public sealed class P3PublicNativeClosureTests
             var options = new XmlSerializerOptions();
             using (var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options))
             {
-                Assert.True(reader.CanReadValueChunk);
-                Assert.True(reader.Read());
-                Assert.Equal("urn:root", reader.NamespaceURI);
-                Assert.Equal("urn:outer", reader.LookupNamespace("p"));
-                var resolver = Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(reader);
-                Assert.Equal("p", resolver.LookupPrefix("urn:outer"));
-                Assert.Equal("urn:root", resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All)[""]);
+                reader.CanReadValueChunk.ShouldBeTrue();
+                reader.Read().ShouldBeTrue();
+                reader.NamespaceURI.ShouldBe("urn:root");
+                reader.LookupNamespace("p").ShouldBe("urn:outer");
+                var resolver = reader.ShouldBeAssignableTo<ICoreXmlNamespaceResolver>();
+                resolver.LookupPrefix("urn:outer").ShouldBe("p");
+                resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All)[""].ShouldBe("urn:root");
                 foreach (var (index, name, attributeValue) in new[] { (2, "first", "a"), (3, "p:middle", "b"), (4, "last", "c") })
                 {
                     reader.MoveToAttribute(index);
-                    Assert.Equal(name, reader.Name);
-                    Assert.Equal(attributeValue, reader.Value);
-                    Assert.Throws<ArgumentOutOfRangeException>(() => reader.MoveToAttribute(reader.AttributeCount));
-                    Assert.Equal(name, reader.Name);
-                    Assert.True(reader.ReadAttributeValue());
-                    Assert.Equal(attributeValue, reader.Value);
+                    reader.Name.ShouldBe(name);
+                    reader.Value.ShouldBe(attributeValue);
+                    ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => reader.MoveToAttribute(reader.AttributeCount));
+                    reader.Name.ShouldBe(name);
+                    reader.ReadAttributeValue().ShouldBeTrue();
+                    reader.Value.ShouldBe(attributeValue);
                     char[] attributeBuffer = new char[2];
-                    Assert.Equal(1, reader.ReadValueChunk(attributeBuffer, 0, 2));
-                    Assert.Equal(attributeValue, new string(attributeBuffer, 0, 1));
-                    Assert.Equal(0, reader.ReadValueChunk(attributeBuffer, 0, 2));
-                    Assert.True(reader.MoveToElement());
+                    reader.ReadValueChunk(attributeBuffer, 0, 2).ShouldBe(1);
+                    new string(attributeBuffer, 0, 1).ShouldBe(attributeValue);
+                    reader.ReadValueChunk(attributeBuffer, 0, 2).ShouldBe(0);
+                    reader.MoveToElement().ShouldBeTrue();
                 }
-                Assert.True(reader.Read());
-                Assert.Equal("urn:child", reader.LookupNamespace("p"));
-                Assert.True(reader.Read());
-                Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
-                if (cached) Assert.Equal(value, reader.Value);
+                reader.Read().ShouldBeTrue();
+                reader.LookupNamespace("p").ShouldBe("urn:child");
+                reader.Read().ShouldBeTrue();
+                reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
+                if (cached) reader.Value.ShouldBe(value);
                 char[] buffer = new char[7];
-                Assert.Throws<ArgumentOutOfRangeException>(() => reader.ReadValueChunk(buffer, 0, -1));
-                Assert.Equal(0, reader.ReadValueChunk(buffer, 0, 0));
+                ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => reader.ReadValueChunk(buffer, 0, -1));
+                reader.ReadValueChunk(buffer, 0, 0).ShouldBe(0);
                 var actual = new StringBuilder();
                 int count;
                 while ((count = reader.ReadValueChunk(buffer, 1, 5)) != 0) actual.Append(buffer, 1, count);
-                Assert.Equal(value, actual.ToString());
-                Assert.True(reader.Read());
-                Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-                Assert.True(reader.Read());
-                Assert.Equal("after", reader.LocalName);
-                Assert.Equal("urn:outer", reader.LookupNamespace("p"));
-                Assert.Equal("urn:root", reader.NamespaceURI);
+                actual.ToString().ShouldBe(value);
+                reader.Read().ShouldBeTrue();
+                reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+                reader.Read().ShouldBeTrue();
+                reader.LocalName.ShouldBe("after");
+                reader.LookupNamespace("p").ShouldBe("urn:outer");
+                reader.NamespaceURI.ShouldBe("urn:root");
                 while (reader.Read()) { }
             }
-            Assert.True(stream.CanRead);
-            if (!bytes) Assert.Equal(-1, text.Peek());
+            stream.CanRead.ShouldBeTrue();
+            if (!bytes) text.Peek().ShouldBe(-1);
         }
     }
-
-    [Theory]
-    [InlineData(false, "cancel")]
-    [InlineData(true, "cancel")]
-    [InlineData(false, "fault")]
-    [InlineData(true, "fault")]
-    [InlineData(false, "cancel-fault")]
-    [InlineData(true, "cancel-fault")]
+    [TestCase(false,"cancel")]
+    [TestCase(true,"cancel")]
+    [TestCase(false,"fault")]
+    [TestCase(true,"fault")]
+    [TestCase(false,"cancel-fault")]
+    [TestCase(true,"cancel-fault")]
     public async Task Ordinary_nil_chunks_observe_cancellation_and_settled_transport_errors(bool cdata, string outcome)
     {
         string prefix = "<String" + Nil + ">" + (cdata ? "<![CDATA[" : "&#32;") + new string(' ', 12000);
@@ -171,15 +167,15 @@ public sealed class P3PublicNativeClosureTests
         try
         {
             await input.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal((long)Encoding.UTF8.GetByteCount(prefix), input.Position);
-            Assert.Equal(1, input.Active);
-            Assert.False(pending.IsCompleted);
-            Assert.True(input.LastToken.CanBeCanceled);
+            input.Position.ShouldBe((long)Encoding.UTF8.GetByteCount(prefix));
+            input.Active.ShouldBe(1);
+            pending.IsCompleted.ShouldBeFalse();
+            input.LastToken.CanBeCanceled.ShouldBeTrue();
             if (!string.Equals(outcome, "fault", StringComparison.Ordinal))
             {
                 cancellation.Cancel();
-                Assert.True(input.LastToken.IsCancellationRequested);
-                Assert.False(pending.IsCompleted);
+                input.LastToken.IsCancellationRequested.ShouldBeTrue();
+                pending.IsCompleted.ShouldBeFalse();
             }
             if (!string.Equals(outcome, "cancel", StringComparison.Ordinal)) input.Fault = new IOException("ordinary nil chunk transport");
         }
@@ -192,21 +188,19 @@ public sealed class P3PublicNativeClosureTests
             catch when (pending.IsCompleted) { }
         }
         if (string.Equals(outcome, "cancel", StringComparison.Ordinal))
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+            await Should.ThrowAsync<OperationCanceledException>(() => pending);
         else
-            Assert.Same(input.Fault, await Assert.ThrowsAsync<IOException>(() => pending));
-        Assert.Equal(0, input.Active);
-        Assert.True(input.CanRead);
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => pending)).ShouldBeSameAs(input.Fault);
+        input.Active.ShouldBe(0);
+        input.CanRead.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("<!ENTITY lt '&#38;#60;'>")]
-    [InlineData("<!ENTITY lt '&#38;#x3c;'>")]
-    [InlineData("<!ENTITY amp '&#38;#38;'>")]
-    [InlineData("<!ENTITY gt '&#62;'>")]
-    [InlineData("<!ENTITY gt '&#38;#x3E;'>")]
-    [InlineData("<!ENTITY apos '&#39;'>")]
-    [InlineData("<!ENTITY quot '&#34;'>")]
+    [TestCase("<!ENTITY lt '&#38;#60;'>")]
+    [TestCase("<!ENTITY lt '&#38;#x3c;'>")]
+    [TestCase("<!ENTITY amp '&#38;#38;'>")]
+    [TestCase("<!ENTITY gt '&#62;'>")]
+    [TestCase("<!ENTITY gt '&#38;#x3E;'>")]
+    [TestCase("<!ENTITY apos '&#39;'>")]
+    [TestCase("<!ENTITY quot '&#34;'>")]
     public void Trusted_internal_predefined_declarations_preserve_builtin_output_and_literal_normalization(string declaration)
     {
         const string body = "<r a=\" A\tB\r\nC\rD &#9;&#10;&#13; &amp;&lt;&gt;&apos;&quot; \">"
@@ -227,57 +221,56 @@ public sealed class P3PublicNativeClosureTests
             using (var native = bytes ? XmlReader.Create(nativeStream, settings) : XmlReader.Create(nativeText, settings))
             using (var builtin = bytes ? XmlReader.Create(builtinStream, settings) : XmlReader.Create(builtinText, settings))
             {
-                Assert.Equal(expected, ReadLiteral(builtin));
-                Assert.Equal(expected, ReadLiteral(native));
-                Assert.Equal(expected, ReadCoreLiteral(reader));
+                ReadLiteral(builtin).ShouldBe(expected);
+                ReadLiteral(native).ShouldBe(expected);
+                ReadCoreLiteral(reader).ShouldBe(expected);
             }
-            Assert.True(stream.CanRead);
-            if (!bytes) Assert.Equal(-1, text.Peek());
+            stream.CanRead.ShouldBeTrue();
+            if (!bytes) text.Peek().ShouldBe(-1);
         }
 
         static (string? Attribute, string Text) ReadCoreLiteral(CoreXmlReader reader)
         {
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("r", reader.Name);
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.Name.ShouldBe("r");
             string? attribute = reader.GetAttribute("a");
             string text = reader.ReadElementContentAsString();
-            Assert.False(reader.Read());
+            reader.Read().ShouldBeFalse();
             return (attribute, text);
         }
 
         static (string? Attribute, string Text) ReadLiteral(XmlReader reader)
         {
-            Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("r", reader.Name);
+            reader.MoveToContent().ShouldBe(XmlNodeType.Element);
+            reader.Name.ShouldBe("r");
             string? attribute = reader.GetAttribute("a");
             string text = reader.ReadElementContentAsString();
-            Assert.False(reader.Read());
+            reader.Read().ShouldBeFalse();
             return (attribute, text);
         }
     }
 
-    [Fact]
+    [Test]
     public void Injected_native_reader_delegates_ordinary_namespace_resolver_queries_without_moving()
     {
         const string xml = "<r xmlns='urn:root' xmlns:p='urn:outer'><p:c xmlns:p='urn:child'/><p:after/></r>";
         using var source = new StringReader(xml);
         using var native = XmlReader.Create(source, new XmlReaderSettings { XmlResolver = null });
         using var reader = new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(native, 8));
-        var resolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
-        var direct = Assert.IsAssignableFrom<IXmlNamespaceResolver>(native);
+        var resolver = reader.ShouldBeAssignableTo<IXmlNamespaceResolver>();
+        var direct = native.ShouldBeAssignableTo<IXmlNamespaceResolver>();
         while (reader.Read())
         {
             var position = (reader.NodeType, reader.Name, reader.Depth, reader.ReadState);
             foreach (var scope in Enum.GetValues<XmlNamespaceScope>())
-                Assert.Equal(direct.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal),
-                    resolver.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal));
+                resolver.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal).ShouldBe(direct.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal));
             string expected = string.Equals(reader.LocalName, "c", StringComparison.Ordinal) ? "urn:child" : "urn:outer";
-            Assert.Equal(expected, resolver.LookupNamespace("p"));
-            Assert.Equal("p", resolver.LookupPrefix(expected));
-            Assert.Equal("urn:root", resolver.LookupNamespace(""));
-            Assert.Null(resolver.LookupNamespace("missing"));
-            Assert.Null(resolver.LookupPrefix("urn:missing"));
-            Assert.Equal(position, (reader.NodeType, reader.Name, reader.Depth, reader.ReadState));
+            resolver.LookupNamespace("p").ShouldBe(expected);
+            resolver.LookupPrefix(expected).ShouldBe("p");
+            resolver.LookupNamespace("").ShouldBe("urn:root");
+            resolver.LookupNamespace("missing").ShouldBeNull();
+            resolver.LookupPrefix("urn:missing").ShouldBeNull();
+            ((reader.NodeType, reader.Name, reader.Depth, reader.ReadState)).ShouldBe(position);
         }
     }
 
@@ -322,7 +315,7 @@ public sealed class P3PublicNativeClosureTests
     private static XmlTypeInfo<AsyncStreamContractTests.Flat> Info(params XmlPropertyInfo[] properties) =>
         new("root", () => new AsyncStreamContractTests.Flat(), properties);
 
-    [Fact]
+    [Test]
     public async Task Declared_text_scalars_check_assignability_in_both_write_engines()
     {
         foreach (var (type, value, expected) in new (Type, object?, string)[]
@@ -336,20 +329,20 @@ public sealed class P3PublicNativeClosureTests
             string wire = S.Serialize(new AsyncStreamContractTests.Flat(), options, info);
             using var output = new MemoryStream();
             await S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info);
-            Assert.Equal(wire, Encoding.UTF8.GetString(output.ToArray()));
+            Encoding.UTF8.GetString(output.ToArray()).ShouldBe(wire);
             using var reader = options.CreateReader(new StringReader(wire));
             reader.MoveToContent();
-            Assert.Equal(expected, reader.ReadElementContentAsString());
-            Assert.True(output.CanWrite);
+            reader.ReadElementContentAsString().ShouldBe(expected);
+            output.CanWrite.ShouldBeTrue();
         }
         var wrong = Info(new XmlPropertyInfo("text", typeof(int), _ => "12", null, XmlMemberKind.Text));
-        Assert.Throws<ArgumentException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), wrong));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), wrong));
         using var failedOutput = new MemoryStream();
-        await Assert.ThrowsAsync<ArgumentException>(() => S.SerializeAsync(failedOutput, new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), wrong));
-        Assert.True(failedOutput.CanWrite);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => S.SerializeAsync(failedOutput, new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), wrong));
+        failedOutput.CanWrite.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Suppressed_declared_text_does_not_format_and_getters_run_once()
     {
         foreach (bool required in new[] { false, true })
@@ -362,23 +355,23 @@ public sealed class P3PublicNativeClosureTests
             using var output = new MemoryStream();
             if (required)
             {
-                if (asynchronous) await Assert.ThrowsAsync<XmlProcessingException>(() => S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info));
-                else Assert.Throws<XmlProcessingException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
+                if (asynchronous) await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info));
+                else ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
             }
             else if (asynchronous) await S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info);
-            else Assert.Equal("<root />", S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
-            Assert.Equal(1, gets);
-            Assert.Equal(1, predicates);
-            Assert.True(output.CanWrite);
+            else S.Serialize(new AsyncStreamContractTests.Flat(), options, info).ShouldBe("<root />");
+            gets.ShouldBe(1);
+            predicates.ShouldBe(1);
+            output.CanWrite.ShouldBeTrue();
         }
         // Memory text is a synchronous contract only; the bounded async writer excludes it.
         var emptyMemory = Info(new XmlPropertyInfo("text", typeof(Memory<byte>?), _ => (Memory<byte>?)Memory<byte>.Empty, null, XmlMemberKind.Text));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), emptyMemory));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), emptyMemory));
         var nullMemory = Info(new XmlPropertyInfo("text", typeof(Memory<byte>?), _ => null, null, XmlMemberKind.Text));
-        Assert.Equal("<root />", S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), nullMemory));
+        S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), nullMemory).ShouldBe("<root />");
     }
 
-    [Fact]
+    [Test]
     public async Task Ordinary_space_and_xml_lang_are_not_xml_space_tokens()
     {
         var info = Info(new XmlPropertyInfo("space", typeof(string), _ => " ordinary ", null, XmlMemberKind.Attribute),
@@ -387,15 +380,15 @@ public sealed class P3PublicNativeClosureTests
         string wire = S.Serialize(new AsyncStreamContractTests.Flat(), options, info);
         using var output = new MemoryStream();
         await S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info);
-        Assert.Equal(wire, Encoding.UTF8.GetString(output.ToArray()));
+        Encoding.UTF8.GetString(output.ToArray()).ShouldBe(wire);
         using var reader = options.CreateReader(new StringReader(wire));
-        Assert.True(reader.Read());
-        Assert.Equal(" ordinary ", reader.GetAttribute("space"));
-        Assert.Equal("en-US", reader.XmlLang);
-        Assert.Equal(CoreXmlSpace.None, reader.XmlSpace);
+        reader.Read().ShouldBeTrue();
+        reader.GetAttribute("space").ShouldBe(" ordinary ");
+        reader.XmlLang.ShouldBe("en-US");
+        reader.XmlSpace.ShouldBe(CoreXmlSpace.None);
     }
 
-    [Fact]
+    [Test]
     public async Task Flat_layout_has_literal_wire_for_both_engines_and_xml_space_tokens()
     {
         foreach (string newline in new[] { "\n", "\r\n" })
@@ -409,45 +402,41 @@ public sealed class P3PublicNativeClosureTests
             string expected = "<root xml:space=\"" + space + "\">"
                 + (string.Equals(space, "default", StringComparison.Ordinal) ? newline + new string(indent, width) : "") + "<value>12</value>"
                 + (string.Equals(space, "default", StringComparison.Ordinal) ? newline : "") + "</root>";
-            Assert.Equal(expected, S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
+            S.Serialize(new AsyncStreamContractTests.Flat(), options, info).ShouldBe(expected);
             using var output = new MemoryStream();
             await S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info);
-            Assert.Equal(expected, Encoding.UTF8.GetString(output.ToArray()));
-            Assert.True(output.CanWrite);
+            Encoding.UTF8.GetString(output.ToArray()).ShouldBe(expected);
+            output.CanWrite.ShouldBeTrue();
             using var reader = options.CreateReader(new StringReader(expected));
-            Assert.True(reader.Read());
-            Assert.Equal(string.Equals(space, "default", StringComparison.Ordinal) ? CoreXmlSpace.Default : CoreXmlSpace.Preserve, reader.XmlSpace);
+            reader.Read().ShouldBeTrue();
+            reader.XmlSpace.ShouldBe(string.Equals(space, "default", StringComparison.Ordinal) ? CoreXmlSpace.Default : CoreXmlSpace.Preserve);
         }
     }
-
-    [Theory]
-    [InlineData("\u00a0preserve")]
-    [InlineData("DEFAULT")]
+    [TestCase("\u00a0preserve")]
+    [TestCase("DEFAULT")]
     public async Task Invalid_xml_space_has_a_fixed_non_value_bearing_error(string space)
     {
         var info = Info(new XmlPropertyInfo("space", typeof(string), _ => space, null, XmlMemberKind.Attribute, XmlNamespace));
         const string expected = "xml:space must be 'default' or 'preserve'.";
-        Assert.Equal(expected, Assert.Throws<ArgumentException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), info)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), info)).Message.ShouldBe(expected);
         using var output = new MemoryStream();
-        var failure = await Assert.ThrowsAsync<ArgumentException>(() => S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), info));
-        Assert.Equal(expected, failure.Message);
-        Assert.True(output.CanWrite);
+        var failure = await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), info));
+        failure.Message.ShouldBe(expected);
+        output.CanWrite.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("root")]
-    [InlineData("é")]
-    [InlineData("item_2")]
+    [TestCase("root")]
+    [TestCase("é")]
+    [TestCase("item_2")]
     public void Ordinary_names_round_trip_through_public_metadata_writer_and_reader(string name)
     {
         var info = new XmlTypeInfo<AsyncStreamContractTests.Flat>(name, () => new(), []);
         var options = new XmlSerializerOptions();
         string wire = S.Serialize(new AsyncStreamContractTests.Flat(), options, info);
         using var reader = options.CreateReader(new StringReader(wire));
-        Assert.True(reader.Read());
-        Assert.Equal(name, reader.Name);
-        Assert.Equal("", reader.NamespaceURI);
-        Assert.False(reader.Read());
-        Assert.NotNull(S.Deserialize(wire, options, info));
+        reader.Read().ShouldBeTrue();
+        reader.Name.ShouldBe(name);
+        reader.NamespaceURI.ShouldBe("");
+        reader.Read().ShouldBeFalse();
+        S.Deserialize(wire, options, info).ShouldNotBeNull();
     }
 }

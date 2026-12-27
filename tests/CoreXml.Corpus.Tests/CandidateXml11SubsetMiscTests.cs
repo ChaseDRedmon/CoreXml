@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal.Reader;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -10,7 +12,7 @@ public sealed class CandidateXml11SubsetMiscTests
 {
     private static string Document(string subset) => "<?xml version='1.1'?><!DOCTYPE r [" + subset + "]><r/>";
 
-    [Fact]
+    [Test]
     public void Misc_between_declarations_is_not_published_as_reader_nodes()
     {
         foreach (bool bytes in new[] { false, true })
@@ -29,60 +31,56 @@ public sealed class CandidateXml11SubsetMiscTests
             if (capture) reader.InternalSubsetProcessingInstruction = (target, value) => pis.Add((target, value));
             var nodes = new List<CoreXmlNodeType>();
             while (reader.Read()) nodes.Add(reader.NodeType);
-            Assert.Equal(new[] { CoreXmlNodeType.XmlDeclaration, CoreXmlNodeType.DocumentType, CoreXmlNodeType.Element }, nodes);
-            Assert.NotNull(reader.Dtd);
-            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-            if (capture) Assert.Equal(new[] { ("empty", ""), ("p", "a\nb\nc\nd\ne") }, pis);
-            else Assert.Empty(pis);
+            nodes.ShouldBe(new[] { CoreXmlNodeType.XmlDeclaration, CoreXmlNodeType.DocumentType, CoreXmlNodeType.Element });
+            reader.Dtd.ShouldNotBeNull();
+            reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+            if (capture) pis.ShouldBe(new[] { ("empty", ""), ("p", "a\nb\nc\nd\ne") });
+            else pis.ShouldBeEmpty();
         }
     }
-
-    [Theory]
-    [InlineData(" \t\r\n\u0085\u2028")]
-    [InlineData("<!--only--><?p?>")]
+    [TestCase(" \t\r\n\u0085\u2028")]
+    [TestCase("<!--only--><?p?>")]
     public void Whitespace_and_misc_need_no_declaration(string subset)
     {
         foreach (bool bytes in new[] { false, true })
         using (var reader = Open(Document(subset), bytes))
         {
             while (reader.Read()) { }
-            Assert.NotNull(reader.Dtd);
-            Assert.Empty(reader.Dtd!.Elements);
+            reader.Dtd.ShouldNotBeNull();
+            reader.Dtd!.Elements.ShouldBeEmpty();
         }
     }
-
-    [Theory]
-    [InlineData("text", "MalformedSubset")]
-    [InlineData("&#32;", "MalformedSubset")]
-    [InlineData("<!--a--b-->", "MalformedSubset")]
-    [InlineData("<!--a--->", "MalformedSubset")]
-    [InlineData("<!--\0-->", "MalformedSubset")]
-    [InlineData("<!--\u0001-->", "MalformedSubset")]
-    [InlineData("<?p \u007f?>", "MalformedSubset")]
-    [InlineData("<?p \u009f?>", "MalformedSubset")]
-    [InlineData("<?p \0?>", "MalformedSubset")]
-    [InlineData("<?XmL?>", "MalformedSubset")]
-    [InlineData("<?1bad?>", "MalformedSubset")]
-    [InlineData("<![IGNORE[x]]>", "UnsupportedDtdProfile")]
-    [InlineData("%p;", "UnsupportedDtdProfile")]
-    [InlineData("<!ENTITY % p 'x'>", "UnsupportedDtdProfile")]
-    [InlineData("<!ENTITY e SYSTEM 'urn:never'>", "UnsupportedDtdProfile")]
+    [TestCase("text","MalformedSubset")]
+    [TestCase("&#32;","MalformedSubset")]
+    [TestCase("<!--a--b-->","MalformedSubset")]
+    [TestCase("<!--a--->","MalformedSubset")]
+    [TestCase("<!--\0-->","MalformedSubset")]
+    [TestCase("<!--\u0001-->","MalformedSubset")]
+    [TestCase("<?p \u007f?>","MalformedSubset")]
+    [TestCase("<?p \u009f?>","MalformedSubset")]
+    [TestCase("<?p \0?>","MalformedSubset")]
+    [TestCase("<?XmL?>","MalformedSubset")]
+    [TestCase("<?1bad?>","MalformedSubset")]
+    [TestCase("<![IGNORE[x]]>","UnsupportedDtdProfile")]
+    [TestCase("%p;","UnsupportedDtdProfile")]
+    [TestCase("<!ENTITY % p 'x'>","UnsupportedDtdProfile")]
+    [TestCase("<!ENTITY e SYSTEM 'urn:never'>","UnsupportedDtdProfile")]
     public void Rejection_is_atomic_before_document_type(string misc, string error)
     {
         foreach (bool bytes in new[] { false, true })
         foreach (int buffer in new[] { 1, 7 })
         {
             using var reader = Open(Document("<!ELEMENT r EMPTY><!--ok--><?ok?>" + misc), bytes, buffer, entities: true);
-            Assert.Equal(Enum.Parse<ParserErrorCode>(error), Assert.Throws<ParserFailure>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
-            }).Code);
-            Assert.Null(reader.Dtd);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+                while (reader.Read()) reader.NodeType.ShouldNotBe(CoreXmlNodeType.DocumentType);
+            }).Code.ShouldBe(Enum.Parse<ParserErrorCode>(error));
+            reader.Dtd.ShouldBeNull();
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
     }
 
-    [Fact]
+    [Test]
     public void Comment_and_pi_callbacks_receive_normalized_eols()
     {
         using var input = new ParserInput(new StringReader("<!--a\r\nb\r\u0085c\u0085d\u2028e--><?p a\r\nb\r\u0085c\u0085d\u2028e?>"), xml11: true, bufferSize: 1);
@@ -93,11 +91,11 @@ public sealed class CandidateXml11SubsetMiscTests
         var subset = new InternalSubsetReader(input, (value, _) => comments.Add(value),
             (_, value, _) => pis.Add(value), xml11ElementDeclarations: true);
         subset.ReadModel();
-        Assert.Equal(new[] { "a\nb\nc\nd\ne" }, comments, StringComparer.Ordinal);
-        Assert.Equal(comments, pis);
+        (comments).ToArray().ShouldBe((new[] { "a\nb\nc\nd\ne" }).ToArray());
+        pis.ShouldBe(comments);
     }
 
-    [Fact]
+    [Test]
     public void Misc_counts_toward_document_quota_but_not_entity_expansion()
     {
         string xml = Document("<!--" + new string('x', 100) + "--><?p data?><!ELEMENT r EMPTY>");
@@ -109,20 +107,20 @@ public sealed class CandidateXml11SubsetMiscTests
             if (limit == xml.Length)
             {
                 while (reader.Read()) { }
-                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
             }
             else
             {
-                Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() =>
+                ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
                 {
-                    while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
-                }).Code);
-                Assert.Null(reader.Dtd);
+                    while (reader.Read()) reader.NodeType.ShouldNotBe(CoreXmlNodeType.DocumentType);
+                }).Code.ShouldBe(ParserErrorCode.DocumentLimit);
+                reader.Dtd.ShouldBeNull();
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Default_xml11_profile_still_prohibits_doctype()
     {
         foreach (bool bytes in new[] { false, true })
@@ -131,33 +129,32 @@ public sealed class CandidateXml11SubsetMiscTests
             using var reader = bytes
                 ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true, historicalExperimentalSemantics: true)
                 : new StandardXmlReader(new StringReader(xml), xml11: true, historicalExperimentalSemantics: true);
-            Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
-            }).Code);
-            Assert.Null(reader.Dtd);
+                while (reader.Read()) reader.NodeType.ShouldNotBe(CoreXmlNodeType.DocumentType);
+            }).Code.ShouldBe(ParserErrorCode.DtdProhibited);
+            reader.Dtd.ShouldBeNull();
         }
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Pinned_IBM_unused_entity_is_admitted_not_included()
     {
         string root = CorpusRepository.CorpusRoot;
-        Assert.True(Path.IsPathFullyQualified(root));
+        Path.IsPathFullyQualified(root).ShouldBeTrue();
         byte[] original = File.ReadAllBytes(Path.Combine(root, "ibm", "xml-1.1", "valid", "P02", "ibm02v03.xml"));
-        Assert.Equal(656, original.Length);
-        Assert.Equal("d6fc7082792a3b2e7f89c3bf07397ebe0d2618616e2b58e233c93f2454e90590",
-            Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant());
-        Assert.DoesNotContain("&data;", Encoding.UTF8.GetString(original));
+        original.Length.ShouldBe(656);
+        Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant().ShouldBe("d6fc7082792a3b2e7f89c3bf07397ebe0d2618616e2b58e233c93f2454e90590");
+        Encoding.UTF8.GetString(original).ShouldNotContain("&data;",Shouldly.Case.Sensitive);
         foreach (int buffer in new[] { 1, 7 })
         using (var reader = new StandardXmlReader(new MemoryStream(original), xml11: true,
             xml11ElementDeclarations: true, xml11TextEntities: true, bufferSize: buffer, entityLimit: 1, historicalExperimentalSemantics: true))
         {
             while (reader.Read())
-                Assert.DoesNotContain(reader.NodeType, new[] { CoreXmlNodeType.Text, CoreXmlNodeType.EntityReference, CoreXmlNodeType.Comment, CoreXmlNodeType.ProcessingInstruction });
-            Assert.NotNull(reader.Dtd);
-            Assert.True(reader.Dtd!.Entities.ContainsKey(("data", false)));
-            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                (new[] { CoreXmlNodeType.Text, CoreXmlNodeType.EntityReference, CoreXmlNodeType.Comment, CoreXmlNodeType.ProcessingInstruction }).ShouldNotContain(reader.NodeType);
+            reader.Dtd.ShouldNotBeNull();
+            reader.Dtd!.Entities.ContainsKey(("data", false)).ShouldBeTrue();
+            reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
         }
     }
 

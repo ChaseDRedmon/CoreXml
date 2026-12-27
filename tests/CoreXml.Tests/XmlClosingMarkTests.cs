@@ -1,12 +1,14 @@
 using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlClosingMarkTests
 {
-    [Fact]
+    [Test]
     public void RunsStopBeforeControlsReferencesAndUnvalidatedScalars()
     {
         Span<char> run = stackalloc char[73];
@@ -17,12 +19,12 @@ public sealed class XmlClosingMarkTests
             int at = 1 + code % (run.Length - 2);
             run[at] = (char)code;
             int expected = code is >= ' ' and <= 0xD7FF and not ('<' or '&') ? run.Length : at;
-            Assert.Equal(expected, XmlBufferedScan.CountTextWithClosingMarks(run));
+            XmlBufferedScan.CountTextWithClosingMarks(run).ShouldBe(expected);
             run[at] = 'x';
         }
     }
 
-    [Fact]
+    [Test]
     public void RunsLeaveTheClosingDelimiterOrItsPossiblePrefixForTheLexer()
     {
         Span<char> run = stackalloc char[520];
@@ -30,48 +32,48 @@ public sealed class XmlClosingMarkTests
         for (int i = 0; i <= run.Length - 3; i++)
         {
             run[i] = run[i + 1] = ']';
-            Assert.Equal(Math.Min(i, 512), XmlBufferedScan.CountTextWithClosingMarks(run));
+            XmlBufferedScan.CountTextWithClosingMarks(run).ShouldBe(Math.Min(i, 512));
             if (i >= 4 && i <= 510)
             {
-                Assert.Equal(i, XmlBufferedScan.CountTextWithClosingMarks(run[..(i + 1)]));
-                Assert.Equal(i, XmlBufferedScan.CountTextWithClosingMarks(run[..(i + 2)]));
+                XmlBufferedScan.CountTextWithClosingMarks(run[..(i + 1)]).ShouldBe(i);
+                XmlBufferedScan.CountTextWithClosingMarks(run[..(i + 2)]).ShouldBe(i);
             }
             run[i] = run[i + 1] = '>';
         }
-        Assert.Equal(6, XmlBufferedScan.CountTextWithClosingMarks("]>]]x>"));
-        Assert.Equal(3, XmlBufferedScan.CountTextWithClosingMarks("]]]]]>"));
+        XmlBufferedScan.CountTextWithClosingMarks("]>]]x>").ShouldBe(6);
+        XmlBufferedScan.CountTextWithClosingMarks("]]]]]>").ShouldBe(3);
     }
 
-    [Fact]
+    [Test]
     public void APreviousBracketOrCapturedInputPreventsSkippingClosingMarks()
     {
         const string raw = ">]plain<x/>";
         using var input = new ParserInput(new StringReader(raw));
-        Assert.Equal((int)'>', input.Peek());
+        input.Peek().ShouldBe((int)'>');
         var start = input.Location;
-        Assert.False(input.TryReadBufferedPrintableText(false, out _, out _));
+        input.TryReadBufferedPrintableText(false, out _, out _).ShouldBeFalse();
         input.BeginCapture();
-        Assert.False(input.TryReadBufferedPrintableText(true, out _, out _));
-        Assert.Empty(input.EndCapture());
-        Assert.Equal(start, input.Location);
-        Assert.True(input.TryReadBufferedPrintableText(true, out var text, out bool beforeMarkup));
-        Assert.Equal(">]plain", text.ToString());
-        Assert.True(beforeMarkup);
-        Assert.Equal(start.Column + text.Length, input.Location.Column);
-        Assert.Equal((int)'<', input.Peek());
+        input.TryReadBufferedPrintableText(true, out _, out _).ShouldBeFalse();
+        input.EndCapture().ShouldBeEmpty();
+        input.Location.ShouldBe(start);
+        input.TryReadBufferedPrintableText(true, out var text, out bool beforeMarkup).ShouldBeTrue();
+        text.ToString().ShouldBe(">]plain");
+        beforeMarkup.ShouldBeTrue();
+        input.Location.Column.ShouldBe(start.Column + text.Length);
+        input.Peek().ShouldBe((int)'<');
 
         foreach (string isolated in new[] { "]\txyz", "]<n/>", "]&amp;", ">\nxyz", "><n/>", ">&amp;", ">😀x", ">]x" })
         {
             using var single = new ParserInput(new StringReader(isolated));
-            Assert.Equal((int)isolated[0], single.Peek());
+            single.Peek().ShouldBe((int)isolated[0]);
             var origin = single.Location;
-            Assert.False(single.TryReadBufferedPrintableText(true, out _, out _));
-            Assert.Equal(origin, single.Location);
-            Assert.Equal((int)isolated[0], single.Peek());
+            single.TryReadBufferedPrintableText(true, out _, out _).ShouldBeFalse();
+            single.Location.ShouldBe(origin);
+            single.Peek().ShouldBe((int)isolated[0]);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ReadsLiteralAndReferencedClosingMarksAcrossRefills()
     {
         string value = string.Concat(Enumerable.Repeat(">]x]]a>]", 170));
@@ -88,22 +90,21 @@ public sealed class XmlClosingMarkTests
             while (true)
             {
                 bool more = source.Read();
-                Assert.Equal(more, await reader.ReadAsync());
+                (await reader.ReadAsync()).ShouldBe(more);
                 if (!more) break;
-                Assert.Equal((source.NodeType, source.Name, source.Value, source.LineNumber, source.LinePosition),
-                    (reader.NodeType, reader.Name, reader.Value, reader.LineNumber, reader.LinePosition));
+                ((reader.NodeType, reader.Name, reader.Value, reader.LineNumber, reader.LinePosition)).ShouldBe((source.NodeType, source.Name, source.Value, source.LineNumber, source.LinePosition));
                 if (reader.NodeType == CoreXmlNodeType.Text)
                 {
-                    Assert.Equal(expected, reader.Value);
+                    reader.Value.ShouldBe(expected);
                     nodes++;
                 }
             }
-            Assert.Equal(1, nodes);
-            Assert.Equal(xml.Length, reader.Input.Budget.DocumentCharacters);
+            nodes.ShouldBe(1);
+            reader.Input.Budget.DocumentCharacters.ShouldBe(xml.Length);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task AForbiddenDelimiterSplitAtEitherBracketKeepsItsErrorLocation()
     {
         foreach (int n in new[] { 1, 4, 13, 31, 127, 509, 510, 511, 512, 513, 1023 })
@@ -112,15 +113,15 @@ public sealed class XmlClosingMarkTests
             string prefix = "<r>line\r\n" + new string('>', n);
             string xml = prefix + suffix + "]>more text</r>";
             using var source = new StandardXmlReader(new StringReader(xml), bufferSize: 1);
-            Assert.True(source.Read());
-            var expected = Assert.Throws<ParserFailure>(() => source.Read());
+            source.Read().ShouldBeTrue();
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => source.Read());
             foreach (int cap in new[] { prefix.Length, prefix.Length + 1, prefix.Length + 2, xml.Length })
             {
                 using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: cap);
-                Assert.True(await reader.ReadAsync());
-                var actual = await Assert.ThrowsAsync<ParserFailure>(async () => { await reader.ReadAsync(); });
-                Assert.Equal((expected.Code, expected.Location, expected.Message), (actual.Code, actual.Location, actual.Message));
-                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+                (await reader.ReadAsync()).ShouldBeTrue();
+                var actual = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () => { await reader.ReadAsync(); });
+                ((actual.Code, actual.Location, actual.Message)).ShouldBe((expected.Code, expected.Location, expected.Message));
+                reader.ReadState.ShouldBe(CoreXmlReadState.Error);
             }
         }
     }

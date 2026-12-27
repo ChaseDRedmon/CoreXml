@@ -3,8 +3,10 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -21,100 +23,93 @@ public sealed class FastPathNullWriteTests
 
     private static byte[] Fast<T>(XmlSerializerContext context, T value)
     {
-        Assert.True(context.TrySerialize(typeof(T), value, out var bytes), "fast path must engage");
+        context.TrySerialize(typeof(T), value, out var bytes).ShouldBeTrue("fast path must engage");
         return bytes!;
     }
 
-    [Fact]
+    [Test]
     public void RuntimeNullScalarElementWritesNil()
     {
         var instance = new NullWriteModel { S = null! };
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), Fast(new NullWriteCtx(), instance));
-        Assert.Equal("<NullWriteModel><A" + Nil + " /><B" + Nil + " /></NullWriteModel>",
-            Encoding.UTF8.GetString(Fast(new NullWriteCtx(), instance)));
+        Fast(new NullWriteCtx(), instance).ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(Fast(new NullWriteCtx(), instance)).ShouldBe("<NullWriteModel><A" + Nil + " /><B" + Nil + " /></NullWriteModel>");
 
         // Control: a non-null value still writes content; the nullable member is unchanged.
         var filled = new NullWriteModel { S = "v", N = null };
-        Assert.Equal(S.SerializeToUtf8Bytes(filled), Fast(new NullWriteCtx(), filled));
-        Assert.Equal("<NullWriteModel><A>v</A><B" + Nil + " /></NullWriteModel>",
-            Encoding.UTF8.GetString(Fast(new NullWriteCtx(), filled)));
+        Fast(new NullWriteCtx(), filled).ShouldBe(S.SerializeToUtf8Bytes(filled));
+        Encoding.UTF8.GetString(Fast(new NullWriteCtx(), filled)).ShouldBe("<NullWriteModel><A>v</A><B" + Nil + " /></NullWriteModel>");
     }
 
-    [Fact]
+    [Test]
     public void RuntimeNullNestedMemberWritesNil()
     {
         // An element-bearing nested class (the shape reflection writes a nil element for).
         var instance = new NullNestedModel { N = null! };
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), Fast(new NullNestedCtx(), instance));
-        Assert.Equal("<NullNestedModel><Inner" + Nil + " /></NullNestedModel>",
-            Encoding.UTF8.GetString(Fast(new NullNestedCtx(), instance)));
+        Fast(new NullNestedCtx(), instance).ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(Fast(new NullNestedCtx(), instance)).ShouldBe("<NullNestedModel><Inner" + Nil + " /></NullNestedModel>");
 
         // Control: a present child still writes its content.
         var present = new NullNestedModel { N = new NullElemLeaf { V = 5 } };
-        Assert.Equal(S.SerializeToUtf8Bytes(present), Fast(new NullNestedCtx(), present));
+        Fast(new NullNestedCtx(), present).ShouldBe(S.SerializeToUtf8Bytes(present));
     }
 
-    [Fact]
+    [Test]
     public void RuntimeNullTextOnlyChildWritesNil()
     {
         var instance = new NullTextChildModel { Child = null! };
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), Fast(new NullTextChildCtx(), instance));
-        Assert.Equal("<NullTextChildModel><Inner" + Nil + " /></NullTextChildModel>",
-            Encoding.UTF8.GetString(Fast(new NullTextChildCtx(), instance)));
+        Fast(new NullTextChildCtx(), instance).ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(Fast(new NullTextChildCtx(), instance)).ShouldBe("<NullTextChildModel><Inner" + Nil + " /></NullTextChildModel>");
 
         // Control: a present child with text writes content. (A present child whose text is null rejects
         // on both paths regardless of annotation - pinned by RuntimeNullTextRejects.)
         var present = new NullTextChildModel { Child = new NullWriteLeaf { T = "x" } };
-        Assert.Equal(S.SerializeToUtf8Bytes(present), Fast(new NullTextChildCtx(), present));
-        Assert.Equal("<NullTextChildModel><Inner>x</Inner></NullTextChildModel>",
-            Encoding.UTF8.GetString(Fast(new NullTextChildCtx(), present)));
+        Fast(new NullTextChildCtx(), present).ShouldBe(S.SerializeToUtf8Bytes(present));
+        Encoding.UTF8.GetString(Fast(new NullTextChildCtx(), present)).ShouldBe("<NullTextChildModel><Inner>x</Inner></NullTextChildModel>");
     }
 
-    [Fact]
+    [Test]
     public void RuntimeNullValueTextChildWritesNil()
     {
         // Nullable value-type text child: null member -> nil element on both paths; a present child with
         // null text writes no content and self-closes on both paths.
         var instance = new NullValueTextParent { Child = null! };
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), Fast(new NullValueTextCtx(), instance));
-        Assert.Equal("<NullValueTextParent><Inner" + Nil + " /></NullValueTextParent>",
-            Encoding.UTF8.GetString(Fast(new NullValueTextCtx(), instance)));
+        Fast(new NullValueTextCtx(), instance).ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(Fast(new NullValueTextCtx(), instance)).ShouldBe("<NullValueTextParent><Inner" + Nil + " /></NullValueTextParent>");
 
         var blank = new NullValueTextParent { Child = new NullValTextLeaf() };
-        Assert.Equal(S.SerializeToUtf8Bytes(blank), Fast(new NullValueTextCtx(), blank));
+        Fast(new NullValueTextCtx(), blank).ShouldBe(S.SerializeToUtf8Bytes(blank));
 
         var filled = new NullValueTextParent { Child = new NullValTextLeaf { T = 3 } };
-        Assert.Equal(S.SerializeToUtf8Bytes(filled), Fast(new NullValueTextCtx(), filled));
+        Fast(new NullValueTextCtx(), filled).ShouldBe(S.SerializeToUtf8Bytes(filled));
     }
 
-    [Fact]
+    [Test]
     public void RuntimeNullCollectionMemberWritesNil()
     {
         var instance = new NullCollModel { L = null! };
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), Fast(new NullCollCtx(), instance));
-        Assert.Equal("<NullCollModel><Items" + Nil + " /></NullCollModel>",
-            Encoding.UTF8.GetString(Fast(new NullCollCtx(), instance)));
+        Fast(new NullCollCtx(), instance).ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(Fast(new NullCollCtx(), instance)).ShouldBe("<NullCollModel><Items" + Nil + " /></NullCollModel>");
 
         // Controls: an empty collection self-closes and a populated one writes items (existing behavior).
         var empty = new NullCollModel { L = new() };
-        Assert.Equal(S.SerializeToUtf8Bytes(empty), Fast(new NullCollCtx(), empty));
+        Fast(new NullCollCtx(), empty).ShouldBe(S.SerializeToUtf8Bytes(empty));
         var filled = new NullCollModel { L = new List<int> { 1, 2 } };
-        Assert.Equal(S.SerializeToUtf8Bytes(filled), Fast(new NullCollCtx(), filled));
+        Fast(new NullCollCtx(), filled).ShouldBe(S.SerializeToUtf8Bytes(filled));
     }
 
-    [Fact]
+    [Test]
     public void RuntimeNullAttributeIsOmitted()
     {
         var instance = new NullAttrModel { K = null! };
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), Fast(new NullAttrCtx(), instance));
-        Assert.Equal("<NullAttrModel />", Encoding.UTF8.GetString(Fast(new NullAttrCtx(), instance)));
+        Fast(new NullAttrCtx(), instance).ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(Fast(new NullAttrCtx(), instance)).ShouldBe("<NullAttrModel />");
 
         // Control: a present value still writes the attribute.
         var present = new NullAttrModel { K = "q" };
-        Assert.Equal(S.SerializeToUtf8Bytes(present), Fast(new NullAttrCtx(), present));
+        Fast(new NullAttrCtx(), present).ShouldBe(S.SerializeToUtf8Bytes(present));
     }
 
-    [Fact]
+    [Test]
     public void GuardedShapesReadTheMemberGetterExactlyOnce()
     {
         // Issue #362 review: widening the guard must not change getter discipline. Reflection captures a
@@ -123,15 +118,15 @@ public sealed class FastPathNullWriteTests
         // Separate instances: the reflection pass has its own getter discipline; the count assertion is
         // about the FAST path only.
         var coll = new CountingCollModel();
-        Assert.Equal(S.SerializeToUtf8Bytes(new CountingCollModel()), Fast(new CountingCollCtx(), coll));
-        Assert.Equal(1, coll.Gets);
+        Fast(new CountingCollCtx(), coll).ShouldBe(S.SerializeToUtf8Bytes(new CountingCollModel()));
+        coll.Gets.ShouldBe(1);
 
         var vt = new CountingValueTextParent();
-        Assert.Equal(S.SerializeToUtf8Bytes(new CountingValueTextParent()), Fast(new CountingValueTextCtx(), vt));
-        Assert.Equal(1, vt.Gets);
+        Fast(new CountingValueTextCtx(), vt).ShouldBe(S.SerializeToUtf8Bytes(new CountingValueTextParent()));
+        vt.Gets.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void RuntimeNullTextRejectsRegardlessOfAnnotation()
     {
         // A runtime-null text member has no unambiguous XML representation; the fast path rejects it for
@@ -141,26 +136,25 @@ public sealed class FastPathNullWriteTests
         // processing-failure type observe one contract regardless of which writer engaged.
         const string message = "Null text 'T' has no unambiguous XML representation; use an element member.";
 
-        var fastNonNullable = Assert.Throws<XmlProcessingException>(() => Fast(new NullTextCtx(), new NullTextModel { T = null! }));
-        Assert.Equal(message, fastNonNullable.Message);
-        var fastNullable = Assert.Throws<XmlProcessingException>(() => Fast(new NullOptTextCtx(), new NullOptTextModel { T = null }));
-        Assert.Equal(message, fastNullable.Message);
+        var fastNonNullable = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Fast(new NullTextCtx(), new NullTextModel { T = null! }));
+        fastNonNullable.Message.ShouldBe(message);
+        var fastNullable = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Fast(new NullOptTextCtx(), new NullOptTextModel { T = null }));
+        fastNullable.Message.ShouldBe(message);
 
         // Oracle: reflection rejects the same shapes with its own exception type and this message.
-        var reflectionNonNullable = Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(new NullTextModel { T = null! }));
-        Assert.Equal(message, reflectionNonNullable.Message);
-        var reflectionNullable = Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(new NullOptTextModel { T = null }));
-        Assert.Equal(message, reflectionNullable.Message);
+        var reflectionNonNullable = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.SerializeToUtf8Bytes(new NullTextModel { T = null! }));
+        reflectionNonNullable.Message.ShouldBe(message);
+        var reflectionNullable = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.SerializeToUtf8Bytes(new NullOptTextModel { T = null }));
+        reflectionNullable.Message.ShouldBe(message);
     }
 
-    [Fact]
+    [Test]
     public void ValueMembersAreUnchanged()
     {
         // Control: value-type members never take the guarded shape; Nullable<T> keeps its existing nil.
         var instance = new NullValueModel { I = 5, D = null };
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), Fast(new NullValueCtx(), instance));
-        Assert.Equal("<NullValueModel><I>5</I><D" + Nil + " /></NullValueModel>",
-            Encoding.UTF8.GetString(Fast(new NullValueCtx(), instance)));
+        Fast(new NullValueCtx(), instance).ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(Fast(new NullValueCtx(), instance)).ShouldBe("<NullValueModel><I>5</I><D" + Nil + " /></NullValueModel>");
     }
 }
 

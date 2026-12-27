@@ -4,9 +4,11 @@ using CoreXml.Serialization;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using BclXmlNamespaceDeclarationsAttribute = System.Xml.Serialization.XmlNamespaceDeclarationsAttribute;
 using BclXmlSerializerNamespaces = System.Xml.Serialization.XmlSerializerNamespaces;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -157,45 +159,45 @@ public sealed class P18NamespaceAndQNameTests
     private const string RimNs = "urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0";
     private const string XsiNs = "http://www.w3.org/2001/XMLSchema-instance";
 
-    [Fact]
+    [Test]
     public void XmlSerializerNamespaces_ValidatesPrefixesAndReservedBindings()
     {
         var ns = new XmlSerializerNamespaces();
         ns.Add("hl7", Hl7Ns);
         ns.Add("", "urn:default");
         ns.Add("hl7", RimNs); // overwrite preserves count & updates mapping
-        Assert.Equal(2, ns.Count);
-        Assert.True(ns.TryGetNamespace("hl7", out string? uri));
-        Assert.Equal(RimNs, uri);
-        Assert.True(ns.TryGetPrefix(RimNs, out string? prefix));
-        Assert.Equal("hl7", prefix);
+        ns.Count.ShouldBe(2);
+        ns.TryGetNamespace("hl7", out string? uri).ShouldBeTrue();
+        uri.ShouldBe(RimNs);
+        ns.TryGetPrefix(RimNs, out string? prefix).ShouldBeTrue();
+        prefix.ShouldBe("hl7");
 
-        Assert.Throws<ArgumentNullException>(() => ns.Add(null!, Hl7Ns));
-        Assert.Throws<ArgumentNullException>(() => ns.Add("a", null!));
-        Assert.Throws<ArgumentException>(() => ns.Add("xml", "http://www.w3.org/XML/1998/namespace"));
-        Assert.Throws<ArgumentException>(() => ns.Add("xml", "urn:custom"));
-        Assert.Throws<ArgumentException>(() => ns.Add("xmlns", "http://www.w3.org/2000/xmlns/"));
-        Assert.Throws<ArgumentException>(() => ns.Add("xmlns", "urn:custom"));
-        Assert.Throws<ArgumentException>(() => ns.Add("p", "http://www.w3.org/XML/1998/namespace"));
-        Assert.Throws<ArgumentException>(() => ns.Add("p", "http://www.w3.org/2000/xmlns/"));
-        Assert.Throws<ArgumentException>(() => ns.Add("p", ""));
-        Assert.Throws<ArgumentException>(() => ns.Add("1bad", Hl7Ns));
-        Assert.Throws<ArgumentException>(() => ns.Add("a:b", Hl7Ns));
-        Assert.Throws<ArgumentException>(() => ns.Add("bad", "urn:\u0001invalid"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ns.Add(null!, Hl7Ns));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ns.Add("a", null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("xml", "http://www.w3.org/XML/1998/namespace"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("xml", "urn:custom"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("xmlns", "http://www.w3.org/2000/xmlns/"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("xmlns", "urn:custom"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("p", "http://www.w3.org/XML/1998/namespace"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("p", "http://www.w3.org/2000/xmlns/"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("p", ""));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("1bad", Hl7Ns));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("a:b", Hl7Ns));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ns.Add("bad", "urn:\u0001invalid"));
 
         // BCL conversion round-trips
         BclXmlSerializerNamespaces bcl = ns.ToBclNamespaces();
         var fromBcl = new XmlSerializerNamespaces(bcl);
-        Assert.Equal(2, fromBcl.Count);
-        Assert.Equal(2, fromBcl.ToArray().Length);
+        fromBcl.Count.ShouldBe(2);
+        fromBcl.ToArray().Length.ShouldBe(2);
 
-        Assert.True(ns.Remove("hl7"));
-        Assert.False(ns.Remove("missing"));
+        ns.Remove("hl7").ShouldBeTrue();
+        ns.Remove("missing").ShouldBeFalse();
         ns.Clear();
-        Assert.Empty(ns);
+        ns.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void XmlSerializerOptions_Namespaces_FreezesAndIsolatesCopies_AndValidatesFourthEdition()
     {
         var callerNs = new XmlSerializerNamespaces { { "hl7", Hl7Ns } };
@@ -203,19 +205,19 @@ public sealed class P18NamespaceAndQNameTests
         options.MakeReadOnly();
 
         // Options' own Namespaces reference is read-only after freeze.
-        Assert.True(options.Namespaces!.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => options.Namespaces!.Add("rim", RimNs));
+        options.Namespaces!.IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.Namespaces!.Add("rim", RimNs));
 
         // Mutating caller's original instance does not affect frozen options.
         callerNs.Add("rim", RimNs);
-        Assert.Single(options.Namespaces!);
+        (options.Namespaces!).ShouldHaveSingleItem();
 
         // Copy constructor clones into a fresh mutable collection.
         var copy = new XmlSerializerOptions(options);
-        Assert.False(copy.Namespaces!.IsReadOnly);
+        copy.Namespaces!.IsReadOnly.ShouldBeFalse();
         copy.Namespaces!.Add("rim", RimNs);
-        Assert.Equal(2, copy.Namespaces!.Count);
-        Assert.Single(options.Namespaces!);
+        copy.Namespaces!.Count.ShouldBe(2);
+        (options.Namespaces!).ShouldHaveSingleItem();
 
         // Fourth Edition rejects Fifth-Edition-only NCName prefix (\u037F).
         var fourthOptions = new XmlSerializerOptions
@@ -223,10 +225,10 @@ public sealed class P18NamespaceAndQNameTests
             XmlEdition = Xml10Edition.Fourth,
             Namespaces = new XmlSerializerNamespaces { { "\u037Fp", Hl7Ns } }
         };
-        Assert.Throws<ArgumentException>(() => fourthOptions.MakeReadOnly());
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => fourthOptions.MakeReadOnly());
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_And_CoreXmlWriter_HoistNonRedundantNamespaceDeclarations()
     {
         var ns = new XmlSerializerNamespaces
@@ -252,17 +254,17 @@ public sealed class P18NamespaceAndQNameTests
             writer.Complete();
         }
         string utf8Xml = Encoding.UTF8.GetString(utf8Buf.WrittenSpan);
-        Assert.Contains("xmlns:hl7=\"urn:hl7-org:v3\"", utf8Xml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:rim=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"", utf8Xml, StringComparison.Ordinal);
-        Assert.Equal(1, CountOccurrences(utf8Xml, "xmlns:hl7="));
-        Assert.Equal(1, CountOccurrences(utf8Xml, "xmlns:rim="));
+        utf8Xml.ShouldContain("xmlns:hl7=\"urn:hl7-org:v3\"",Shouldly.Case.Sensitive);
+        utf8Xml.ShouldContain("xmlns:rim=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"",Shouldly.Case.Sensitive);
+        CountOccurrences(utf8Xml, "xmlns:hl7=").ShouldBe(1);
+        CountOccurrences(utf8Xml, "xmlns:rim=").ShouldBe(1);
 
         // Direct Utf8XmlWriter without namespace mode rejects WriteNamespaceDeclarations.
         var nonNsBuf = new ArrayBufferWriter<byte>();
         using (var nonNsWriter = new Utf8XmlWriter(nonNsBuf, new XmlWriterOptions { NamespaceMode = false }))
         {
             nonNsWriter.StartElement("Root");
-            Assert.Throws<InvalidOperationException>(() => nonNsWriter.WriteNamespaceDeclarations(ns));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => nonNsWriter.WriteNamespaceDeclarations(ns));
         }
 
         // CoreXmlWriter.WriteNamespaceDeclarations
@@ -278,15 +280,13 @@ public sealed class P18NamespaceAndQNameTests
             coreWriter.WriteEndElement();
         }
         string coreXml = Encoding.UTF8.GetString(coreBuf.WrittenSpan);
-        Assert.Contains("<hl7:Root", coreXml, StringComparison.Ordinal);
-        Assert.Contains("<rim:Child>ok</rim:Child>", coreXml, StringComparison.Ordinal);
-        Assert.Equal(1, CountOccurrences(coreXml, "xmlns:hl7="));
-        Assert.Equal(1, CountOccurrences(coreXml, "xmlns:rim="));
+        coreXml.ShouldContain("<hl7:Root",Shouldly.Case.Sensitive);
+        coreXml.ShouldContain("<rim:Child>ok</rim:Child>",Shouldly.Case.Sensitive);
+        CountOccurrences(coreXml, "xmlns:hl7=").ShouldBe(1);
+        CountOccurrences(coreXml, "xmlns:rim=").ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task OptionsNamespaces_HoistsPrefixesAcrossSyncAsyncAndContext_WithoutRedundantChildXmlns(bool useContext)
     {
         var options = new XmlSerializerOptions
@@ -321,24 +321,22 @@ public sealed class P18NamespaceAndQNameTests
 
         foreach (string xml in new[] { syncXml, Encoding.UTF8.GetString(bytesXml), streamAsyncXml, pipeAsyncXml })
         {
-            Assert.StartsWith("<hl7:HoistedSimple ", xml, StringComparison.Ordinal);
-            Assert.Contains("<hl7:title>Summary</hl7:title>", xml, StringComparison.Ordinal);
-            Assert.Contains("<rim:rimId>R-42</rim:rimId>", xml, StringComparison.Ordinal);
-            Assert.Equal(1, CountOccurrences(xml, "xmlns:hl7="));
-            Assert.Equal(1, CountOccurrences(xml, "xmlns:rim="));
+            xml.ShouldStartWith("<hl7:HoistedSimple ",Shouldly.Case.Sensitive);
+            xml.ShouldContain("<hl7:title>Summary</hl7:title>",Shouldly.Case.Sensitive);
+            xml.ShouldContain("<rim:rimId>R-42</rim:rimId>",Shouldly.Case.Sensitive);
+            CountOccurrences(xml, "xmlns:hl7=").ShouldBe(1);
+            CountOccurrences(xml, "xmlns:rim=").ShouldBe(1);
 
             P18HoistedSimple? roundTripped = useContext
                 ? XmlSerializer.Deserialize<P18HoistedSimple>(xml, context)
                 : XmlSerializer.Deserialize<P18HoistedSimple>(xml, options);
-            Assert.NotNull(roundTripped);
-            Assert.Equal("Summary", roundTripped.Title);
-            Assert.Equal("R-42", roundTripped.RimId);
+            roundTripped.ShouldNotBeNull();
+            roundTripped.Title.ShouldBe("Summary");
+            roundTripped.RimId.ShouldBe("R-42");
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void XmlRootOverride_Namespaces_OverridesOptionsAndSupportsOmitRootElement(bool useContext)
     {
         var options = new XmlSerializerOptions
@@ -363,10 +361,10 @@ public sealed class P18NamespaceAndQNameTests
             ? XmlSerializer.Serialize(model, rootOverride, new P18TestXmlContext(options))
             : XmlSerializer.Serialize(model, rootOverride, options);
 
-        Assert.StartsWith("<hl7:Envelope ", xml, StringComparison.Ordinal);
-        Assert.Contains($"xmlns:rim=\"{RimNs}\"", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("urn:overridden", xml, StringComparison.Ordinal);
-        Assert.Contains("<rim:rimId>R-99</rim:rimId>", xml, StringComparison.Ordinal);
+        xml.ShouldStartWith("<hl7:Envelope ",Shouldly.Case.Sensitive);
+        xml.ShouldContain($"xmlns:rim=\"{RimNs}\"",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("urn:overridden",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<rim:rimId>R-99</rim:rimId>",Shouldly.Case.Sensitive);
 
         // OmitRootElement writes hoisted declarations into the caller's open wrapper element.
         var omitOverride = new XmlRootOverride(omitRootElement: true, namespaces: new XmlSerializerNamespaces { { "hl7", Hl7Ns }, { "rim", RimNs } });
@@ -379,15 +377,13 @@ public sealed class P18NamespaceAndQNameTests
             writer.WriteEndElement();
         }
         string wrapped = Encoding.UTF8.GetString(buf.WrittenSpan);
-        Assert.Contains("xmlns:hl7=\"urn:hl7-org:v3\"", wrapped, StringComparison.Ordinal);
-        Assert.Contains("xmlns:rim=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"", wrapped, StringComparison.Ordinal);
-        Assert.Contains("<hl7:title>Overridden</hl7:title>", wrapped, StringComparison.Ordinal);
-        Assert.Contains("<rim:rimId>R-99</rim:rimId>", wrapped, StringComparison.Ordinal);
+        wrapped.ShouldContain("xmlns:hl7=\"urn:hl7-org:v3\"",Shouldly.Case.Sensitive);
+        wrapped.ShouldContain("xmlns:rim=\"urn:oasis:names:tc:ebxml-regrep:xsd:rim:3.0\"",Shouldly.Case.Sensitive);
+        wrapped.ShouldContain("<hl7:title>Overridden</hl7:title>",Shouldly.Case.Sensitive);
+        wrapped.ShouldContain("<rim:rimId>R-99</rim:rimId>",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task NamespaceDeclarations_And_XmlQualifiedName_FullRoundTrip_SyncAndAsync(bool useContext)
     {
         var doc = new P18Hl7Document
@@ -420,15 +416,15 @@ public sealed class P18NamespaceAndQNameTests
             ? XmlSerializer.Serialize(doc, P18TestXmlContext.Default)
             : XmlSerializer.Serialize(doc);
 
-        Assert.StartsWith("<hl7:ClinicalDocument ", xml, StringComparison.Ordinal);
-        Assert.Contains("typeCode=\"hl7:CD\"", xml, StringComparison.Ordinal);
-        Assert.Contains("hl7:classCode=\"DOCCLIN\"", xml, StringComparison.Ordinal);
-        Assert.Contains("<hl7:code>hl7:LoincCode</hl7:code>", xml, StringComparison.Ordinal);
-        Assert.Contains("<hl7:expanded>rim:RimObject</hl7:expanded>", xml, StringComparison.Ordinal);
-        Assert.Contains("<rim:entry>", xml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:q1=\"urn:unhoisted:qname\">q1:ST</hl7:valueType>", xml, StringComparison.Ordinal);
-        Assert.Equal(1, CountOccurrences(xml, "xmlns:hl7="));
-        Assert.Equal(1, CountOccurrences(xml, "xmlns:rim="));
+        xml.ShouldStartWith("<hl7:ClinicalDocument ",Shouldly.Case.Sensitive);
+        xml.ShouldContain("typeCode=\"hl7:CD\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("hl7:classCode=\"DOCCLIN\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<hl7:code>hl7:LoincCode</hl7:code>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<hl7:expanded>rim:RimObject</hl7:expanded>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<rim:entry>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("xmlns:q1=\"urn:unhoisted:qname\">q1:ST</hl7:valueType>",Shouldly.Case.Sensitive);
+        CountOccurrences(xml, "xmlns:hl7=").ShouldBe(1);
+        CountOccurrences(xml, "xmlns:rim=").ShouldBe(1);
 
         // Sync deserialize
         P18Hl7Document? syncParsed = useContext
@@ -457,31 +453,29 @@ public sealed class P18NamespaceAndQNameTests
 
         static void AssertDocument(P18Hl7Document? actual)
         {
-            Assert.NotNull(actual);
-            Assert.NotNull(actual.Namespaces);
-            Assert.True(actual.Namespaces.TryGetNamespace("hl7", out string? h));
-            Assert.Equal(Hl7Ns, h);
-            Assert.True(actual.Namespaces.TryGetNamespace("rim", out string? r));
-            Assert.Equal(RimNs, r);
-            Assert.Equal(new XmlQualifiedName("CD", Hl7Ns), actual.TypeCode);
-            Assert.Equal("DOCCLIN", actual.ClassCode);
-            Assert.Equal(new XmlQualifiedName("LoincCode", Hl7Ns), actual.Code);
-            Assert.Equal(new XmlExpandedName("RimObject", RimNs), actual.Expanded);
-            Assert.NotNull(actual.Entry);
-            Assert.Equal("E-1", actual.Entry.Id);
-            Assert.Equal(new XmlQualifiedName("ST", "urn:unhoisted:qname"), actual.Entry.ValueType);
-            Assert.NotNull(actual.Entry.Tags);
-            Assert.Equal(4, actual.Entry.Tags.Count);
-            Assert.Equal(new XmlQualifiedName("First", RimNs), actual.Entry.Tags[0]);
-            Assert.Equal(new XmlQualifiedName("LocalOnly", ""), actual.Entry.Tags[1]);
-            Assert.Equal(XmlQualifiedName.Empty, actual.Entry.Tags[2]);
-            Assert.Null(actual.Entry.Tags[3]);
+            actual.ShouldNotBeNull();
+            actual.Namespaces.ShouldNotBeNull();
+            actual.Namespaces.TryGetNamespace("hl7", out string? h).ShouldBeTrue();
+            h.ShouldBe(Hl7Ns);
+            actual.Namespaces.TryGetNamespace("rim", out string? r).ShouldBeTrue();
+            r.ShouldBe(RimNs);
+            actual.TypeCode.ShouldBe(new XmlQualifiedName("CD", Hl7Ns));
+            actual.ClassCode.ShouldBe("DOCCLIN");
+            actual.Code.ShouldBe(new XmlQualifiedName("LoincCode", Hl7Ns));
+            actual.Expanded.ShouldBe(new XmlExpandedName("RimObject", RimNs));
+            actual.Entry.ShouldNotBeNull();
+            actual.Entry.Id.ShouldBe("E-1");
+            actual.Entry.ValueType.ShouldBe(new XmlQualifiedName("ST", "urn:unhoisted:qname"));
+            actual.Entry.Tags.ShouldNotBeNull();
+            actual.Entry.Tags.Count.ShouldBe(4);
+            actual.Entry.Tags[0].ShouldBe(new XmlQualifiedName("First", RimNs));
+            actual.Entry.Tags[1].ShouldBe(new XmlQualifiedName("LocalOnly", ""));
+            actual.Entry.Tags[2].ShouldBe(XmlQualifiedName.Empty);
+            actual.Entry.Tags[3].ShouldBeNull();
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void NamespaceDeclarations_SupportsBclType_Dictionary_PrivateField_AndNestedNonRedundant(bool useContext)
     {
         // BCL XmlSerializerNamespaces + BCL attribute
@@ -492,13 +486,13 @@ public sealed class P18NamespaceAndQNameTests
         string bclXml = useContext
             ? XmlSerializer.Serialize(bclDto, P18TestXmlContext.Default)
             : XmlSerializer.Serialize(bclDto);
-        Assert.Contains("<b:BclDto ", bclXml, StringComparison.Ordinal);
-        Assert.Contains("<bi:Item>hello</bi:Item>", bclXml, StringComparison.Ordinal);
+        bclXml.ShouldContain("<b:BclDto ",Shouldly.Case.Sensitive);
+        bclXml.ShouldContain("<bi:Item>hello</bi:Item>",Shouldly.Case.Sensitive);
         P18BclNamespaceDto? bclBack = useContext
             ? XmlSerializer.Deserialize<P18BclNamespaceDto>(bclXml, P18TestXmlContext.Default)
             : XmlSerializer.Deserialize<P18BclNamespaceDto>(bclXml);
-        Assert.NotNull(bclBack?.Xmlns);
-        Assert.Contains(bclBack.Xmlns.ToArray(), q => string.Equals(q.Name, "bi", StringComparison.Ordinal) && string.Equals(q.Namespace, "urn:bcl:item", StringComparison.Ordinal));
+        (bclBack?.Xmlns).ShouldNotBeNull();
+        bclBack.Xmlns.ToArray().Any(q => string.Equals(q.Name, "bi", StringComparison.Ordinal) && string.Equals(q.Namespace, "urn:bcl:item", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Dictionary<string, string>
         var dictDto = new P18DictNamespaceDto
@@ -509,12 +503,12 @@ public sealed class P18NamespaceAndQNameTests
         string dictXml = useContext
             ? XmlSerializer.Serialize(dictDto, P18TestXmlContext.Default)
             : XmlSerializer.Serialize(dictDto);
-        Assert.Contains("<dc:Child>world</dc:Child>", dictXml, StringComparison.Ordinal);
+        dictXml.ShouldContain("<dc:Child>world</dc:Child>",Shouldly.Case.Sensitive);
         P18DictNamespaceDto? dictBack = useContext
             ? XmlSerializer.Deserialize<P18DictNamespaceDto>(dictXml, P18TestXmlContext.Default)
             : XmlSerializer.Deserialize<P18DictNamespaceDto>(dictXml);
-        Assert.NotNull(dictBack?.Prefixes);
-        Assert.Equal("urn:dict:child", dictBack.Prefixes["dc"]);
+        (dictBack?.Prefixes).ShouldNotBeNull();
+        dictBack.Prefixes["dc"].ShouldBe("urn:dict:child");
 
         // Private field via reflection and source-gen UnsafeAccessor
         var privDto = new P18PrivateNsDto { Name = "secret" };
@@ -522,13 +516,13 @@ public sealed class P18NamespaceAndQNameTests
         string privXml = useContext
             ? XmlSerializer.Serialize(privDto, P18TestXmlContext.Default)
             : XmlSerializer.Serialize(privDto);
-        Assert.Contains("<pr:Name>secret</pr:Name>", privXml, StringComparison.Ordinal);
+        privXml.ShouldContain("<pr:Name>secret</pr:Name>",Shouldly.Case.Sensitive);
         P18PrivateNsDto? privBack = useContext
             ? XmlSerializer.Deserialize<P18PrivateNsDto>(privXml, P18TestXmlContext.Default)
             : XmlSerializer.Deserialize<P18PrivateNsDto>(privXml);
-        Assert.NotNull(privBack?.GetNamespaces());
-        Assert.True(privBack.GetNamespaces()!.TryGetNamespace("pr", out string? privUri));
-        Assert.Equal("urn:priv", privUri);
+        (privBack?.GetNamespaces()).ShouldNotBeNull();
+        privBack.GetNamespaces()!.TryGetNamespace("pr", out string? privUri).ShouldBeTrue();
+        privUri.ShouldBe("urn:priv");
 
         // Nested [XmlNamespaceDeclarations] does not redeclare ancestor-hoisted bindings
         var nested = new P18NestedInstanceNsOuter
@@ -543,13 +537,11 @@ public sealed class P18NamespaceAndQNameTests
         string nestedXml = useContext
             ? XmlSerializer.Serialize(nested, P18TestXmlContext.Default)
             : XmlSerializer.Serialize(nested);
-        Assert.Equal(1, CountOccurrences(nestedXml, "xmlns:inn="));
-        Assert.Equal(1, CountOccurrences(nestedXml, "xmlns:lf="));
+        CountOccurrences(nestedXml, "xmlns:inn=").ShouldBe(1);
+        CountOccurrences(nestedXml, "xmlns:lf=").ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task XmlQualifiedName_Text_DictionaryKey_RootScalar_AndAsyncEnumerable_RoundTrip(bool useContext)
     {
         // [XmlText] XmlQualifiedName with local xmlns declaration on the element
@@ -557,9 +549,9 @@ public sealed class P18NamespaceAndQNameTests
         P18QNameTextHolder? textParsed = useContext
             ? XmlSerializer.Deserialize<P18QNameTextHolder>(localTextXml, P18TestXmlContext.Default)
             : XmlSerializer.Deserialize<P18QNameTextHolder>(localTextXml);
-        Assert.NotNull(textParsed);
-        Assert.Equal("k1", textParsed.Label);
-        Assert.Equal(new XmlQualifiedName("Payload", "urn:local:text"), textParsed.Value);
+        textParsed.ShouldNotBeNull();
+        textParsed.Label.ShouldBe("k1");
+        textParsed.Value.ShouldBe(new XmlQualifiedName("Payload", "urn:local:text"));
 
         string textWritten = useContext
             ? XmlSerializer.Serialize(textParsed, P18TestXmlContext.Default)
@@ -567,7 +559,7 @@ public sealed class P18NamespaceAndQNameTests
         P18QNameTextHolder? textRoundTrip = useContext
             ? XmlSerializer.Deserialize<P18QNameTextHolder>(textWritten, P18TestXmlContext.Default)
             : XmlSerializer.Deserialize<P18QNameTextHolder>(textWritten);
-        Assert.Equal(textParsed.Value, textRoundTrip?.Value);
+        (textRoundTrip?.Value).ShouldBe(textParsed.Value);
 
         // Dictionary<XmlQualifiedName, string>
         var dictHolder = new P18QNameDictionaryHolder
@@ -583,21 +575,21 @@ public sealed class P18NamespaceAndQNameTests
         string dictXml = useContext
             ? XmlSerializer.Serialize(dictHolder, hoistedCtx!)
             : XmlSerializer.Serialize(dictHolder, hoistedOpts);
-        Assert.Contains("key=\"hl7:CodeA\"", dictXml, StringComparison.Ordinal);
+        dictXml.ShouldContain("key=\"hl7:CodeA\"",Shouldly.Case.Sensitive);
         P18QNameDictionaryHolder? dictParsed = useContext
             ? XmlSerializer.Deserialize<P18QNameDictionaryHolder>(dictXml, hoistedCtx!)
             : XmlSerializer.Deserialize<P18QNameDictionaryHolder>(dictXml, hoistedOpts);
-        Assert.NotNull(dictParsed?.Map);
-        Assert.Equal("Alpha", dictParsed.Map[new XmlQualifiedName("CodeA", Hl7Ns)]);
-        Assert.Equal("Beta", dictParsed.Map[new XmlQualifiedName("Bare", "")]);
+        (dictParsed?.Map).ShouldNotBeNull();
+        dictParsed.Map[new XmlQualifiedName("CodeA", Hl7Ns)].ShouldBe("Alpha");
+        dictParsed.Map[new XmlQualifiedName("Bare", "")].ShouldBe("Beta");
 
         // Root scalar XmlQualifiedName across sync & async Stream
         var rootQName = new XmlQualifiedName("RootCode", Hl7Ns);
         string rootXml = XmlSerializer.Serialize(rootQName, hoistedOpts);
-        Assert.Equal(rootQName, XmlSerializer.Deserialize<XmlQualifiedName>(rootXml));
+        XmlSerializer.Deserialize<XmlQualifiedName>(rootXml).ShouldBe(rootQName);
         using var rootStream = new MemoryStream(Encoding.UTF8.GetBytes("<XmlQualifiedName xmlns:loc=\"urn:root:loc\">loc:Item</XmlQualifiedName>"));
         XmlQualifiedName? asyncRoot = await XmlSerializer.DeserializeAsync<XmlQualifiedName>(rootStream);
-        Assert.Equal(new XmlQualifiedName("Item", "urn:root:loc"), asyncRoot);
+        asyncRoot.ShouldBe(new XmlQualifiedName("Item", "urn:root:loc"));
 
         // DeserializeAsyncEnumerable<XmlQualifiedName> with both root-hoisted and item-local bindings
         const string listXml = "<List xmlns:hl7=\"urn:hl7-org:v3\"><Item>hl7:CD</Item><Item xmlns:loc=\"urn:item\">loc:ST</Item><Item xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" /></List>";
@@ -607,60 +599,60 @@ public sealed class P18NamespaceAndQNameTests
         {
             pulled.Add(q);
         }
-        Assert.Equal(3, pulled.Count);
-        Assert.Equal(new XmlQualifiedName("CD", Hl7Ns), pulled[0]);
-        Assert.Equal(new XmlQualifiedName("ST", "urn:item"), pulled[1]);
-        Assert.Null(pulled[2]);
+        pulled.Count.ShouldBe(3);
+        pulled[0].ShouldBe(new XmlQualifiedName("CD", Hl7Ns));
+        pulled[1].ShouldBe(new XmlQualifiedName("ST", "urn:item"));
+        pulled[2].ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void XmlQualifiedName_DefaultNamespace_Vs_UnprefixedAttribute_And_FailureCases()
     {
         // Under default xmlns="urn:hl7-org:v3", unprefixed attribute NAME is in "" (matches [XmlAttribute("typeCode")]),
         // while unprefixed QName VALUE resolves against active default namespace per xs:QName.
         const string defaultNsXml = "<ClinicalDocument xmlns=\"urn:hl7-org:v3\" typeCode=\"CD\"><code>Loinc</code></ClinicalDocument>";
         P18Hl7Document? parsed = XmlSerializer.Deserialize<P18Hl7Document>(defaultNsXml);
-        Assert.NotNull(parsed);
-        Assert.Equal(new XmlQualifiedName("CD", Hl7Ns), parsed.TypeCode);
-        Assert.Equal(new XmlQualifiedName("Loinc", Hl7Ns), parsed.Code);
+        parsed.ShouldNotBeNull();
+        parsed.TypeCode.ShouldBe(new XmlQualifiedName("CD", Hl7Ns));
+        parsed.Code.ShouldBe(new XmlQualifiedName("Loinc", Hl7Ns));
 
         // Undeclared QName prefix fails cleanly with XmlProcessingException across element, attribute, and text.
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<P18Hl7Document>("<ClinicalDocument xmlns=\"urn:hl7-org:v3\" typeCode=\"missing:CD\" />"));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<P18Hl7Document>("<ClinicalDocument xmlns=\"urn:hl7-org:v3\"><code>missing:Loinc</code></ClinicalDocument>"));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<P18QNameTextHolder>("<P18QNameTextHolder>missing:Val</P18QNameTextHolder>"));
 
         // Invalid lexical QNames (multiple colons, leading digit, reserved xmlns prefix) fail with XmlProcessingException.
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<XmlQualifiedName>("<XmlQualifiedName xmlns:a=\"urn:a\">a:b:c</XmlQualifiedName>"));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<XmlQualifiedName>("<XmlQualifiedName>1invalid</XmlQualifiedName>"));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<XmlQualifiedName>("<XmlQualifiedName>xmlns:foo</XmlQualifiedName>"));
 
         // Invalid QName values on write fail with ArgumentException.
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(new XmlQualifiedName("", Hl7Ns)));
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(new XmlQualifiedName("bad:name", Hl7Ns)));
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(new XmlQualifiedName("local", "http://www.w3.org/2000/xmlns/")));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(new XmlQualifiedName("", Hl7Ns)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(new XmlQualifiedName("bad:name", Hl7Ns)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(new XmlQualifiedName("local", "http://www.w3.org/2000/xmlns/")));
 
         // Conflicting default namespace on unprefixed root fails with ArgumentException.
         var conflicting = new XmlSerializerOptions { Namespaces = new XmlSerializerNamespaces { { "", "urn:other" } } };
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(new P18DictNamespaceDto { Child = "x" }, conflicting));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(new P18DictNamespaceDto { Child = "x" }, conflicting));
 
         // Invalid [XmlNamespaceDeclarations] contract shapes fail cleanly.
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new P18InvalidDuplicateNsDto()));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new P18InvalidConflictingNsDto()));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(new P18InvalidTypeNsDto()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new P18InvalidDuplicateNsDto()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new P18InvalidConflictingNsDto()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(new P18InvalidTypeNsDto()));
 
         // Explicit legal xmlns:xml declaration is ignored rather than crashing [XmlNamespaceDeclarations] capture.
         const string explicitXmlBinding = "<hl7:ClinicalDocument xmlns:xml=\"http://www.w3.org/XML/1998/namespace\" xmlns:hl7=\"urn:hl7-org:v3\"><hl7:code>hl7:CD</hl7:code></hl7:ClinicalDocument>";
         P18Hl7Document? withXmlBinding = XmlSerializer.Deserialize<P18Hl7Document>(explicitXmlBinding);
-        Assert.NotNull(withXmlBinding?.Namespaces);
-        Assert.False(withXmlBinding.Namespaces.TryGetNamespace("xml", out _));
-        Assert.True(withXmlBinding.Namespaces.TryGetNamespace("hl7", out string? capturedHl7));
-        Assert.Equal(Hl7Ns, capturedHl7);
+        (withXmlBinding?.Namespaces).ShouldNotBeNull();
+        withXmlBinding.Namespaces.TryGetNamespace("xml", out _).ShouldBeFalse();
+        withXmlBinding.Namespaces.TryGetNamespace("hl7", out string? capturedHl7).ShouldBeTrue();
+        capturedHl7.ShouldBe(Hl7Ns);
 
         // Invalid prefix inside BCL XmlSerializerNamespaces / Dictionary fails on write.
         var badDict = new P18DictNamespaceDto
@@ -668,7 +660,7 @@ public sealed class P18NamespaceAndQNameTests
             Prefixes = new Dictionary<string, string>(StringComparer.Ordinal) { ["xml"] = "urn:bad" },
             Child = "x"
         };
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(badDict));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(badDict));
     }
 
     private static int CountOccurrences(string haystack, string needle)

@@ -1,13 +1,14 @@
 using CoreXml;
 using XmlConformance;
-using Xunit;
 using static CoreXml.Tests.P3InternalDtdValidationTests;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class PositiveOriginalMarkupTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_internal_processing_instruction_delivers_exact_metadata_not_document_event()
     {
         byte[] original = ReadOriginal(new DtdCasePin("ibm-valid-P02-ibm02v01.xml", "valid", "XML 1.0 §§2.2, 2.6, 2.11",
@@ -23,7 +24,7 @@ public sealed class PositiveOriginalMarkupTests
             [(CoreXmlNodeType.Element, "book", "")]);
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_cdata_preserves_comment_order_text_and_whitespace_boundaries()
     {
         byte[] original = ReadOriginal(new DtdCasePin("ibm-valid-P18-ibm18v01.xml", "valid", "XML 1.0 §§2.4, 2.5, 2.7, 2.10",
@@ -54,13 +55,13 @@ public sealed class PositiveOriginalMarkupTests
             var options = new XmlSerializerOptions { XmlEdition = edition, AllowDtd = true };
             using (var reader = eventReader ? options.CreateEventReader(stream) : options.CreateReader(stream))
             {
-                Assert.True(options.IsReadOnly);
-                var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
-                Assert.Equal(edition, settings.XmlEdition);
-                Assert.Equal(eventReader, settings.EventObservation);
-                Assert.True(settings.AllowDtd);
-                Assert.False(settings.CloseInput);
-                Assert.Null(reader.DtdMetadata);
+                options.IsReadOnly.ShouldBeTrue();
+                var settings = reader.Settings.ShouldBeOfType<CoreXmlReaderSettings>();
+                settings.XmlEdition.ShouldBe(edition);
+                settings.EventObservation.ShouldBe(eventReader);
+                settings.AllowDtd.ShouldBeTrue();
+                settings.CloseInput.ShouldBeFalse();
+                reader.DtdMetadata.ShouldBeNull();
                 XmlDtdMetadata? metadata = null;
                 var events = new List<(CoreXmlNodeType, string, string)>();
                 var outsideWhitespace = new List<string>();
@@ -71,43 +72,43 @@ public sealed class PositiveOriginalMarkupTests
                         case CoreXmlNodeType.XmlDeclaration:
                             continue;
                         case CoreXmlNodeType.DocumentType:
-                            Assert.Null(metadata);
-                            Assert.Equal(root, reader.Name);
+                            metadata.ShouldBeNull();
+                            reader.Name.ShouldBe(root);
                             int reads = stream.Reads;
-                            metadata = Assert.IsType<XmlDtdMetadata>(reader.DtdMetadata);
-                            Assert.Equal(expectedInstructions, metadata.ProcessingInstructions);
-                            Assert.Same(metadata, reader.DtdMetadata);
-                            Assert.Equal(reads, stream.Reads);
+                            metadata = reader.DtdMetadata.ShouldBeOfType<XmlDtdMetadata>();
+                            metadata.ProcessingInstructions.ShouldBe(expectedInstructions);
+                            reader.DtdMetadata.ShouldBeSameAs(metadata);
+                            stream.Reads.ShouldBe(reads);
                             continue;
                         case CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace when reader.Depth == 0:
                             outsideWhitespace.Add(reader.Value);
                             continue;
                         case CoreXmlNodeType.Element:
-                            Assert.Equal(root, reader.Name);
-                            Assert.Equal(0, reader.Depth);
-                            Assert.Equal(0, reader.AttributeCount);
-                            Assert.Equal(empty, reader.IsEmptyElement);
+                            reader.Name.ShouldBe(root);
+                            reader.Depth.ShouldBe(0);
+                            reader.AttributeCount.ShouldBe(0);
+                            reader.IsEmptyElement.ShouldBe(empty);
                             break;
                     }
                     events.Add((reader.NodeType, reader.Name, reader.Value));
                 }
-                Assert.Equal(expectedEvents, events);
-                Assert.Equal(expectedOutsideWhitespace, outsideWhitespace, StringComparer.Ordinal);
-                Assert.NotNull(metadata);
-                Assert.Same(metadata, reader.DtdMetadata);
-                Assert.True(reader.EOF);
-                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-                Assert.False(reader.Read());
-                Assert.False(reader.Read());
+                events.ShouldBe(expectedEvents);
+                (outsideWhitespace).ToArray().ShouldBe((expectedOutsideWhitespace).ToArray());
+                metadata.ShouldNotBeNull();
+                reader.DtdMetadata.ShouldBeSameAs(metadata);
+                reader.EOF.ShouldBeTrue();
+                reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+                reader.Read().ShouldBeFalse();
+                reader.Read().ShouldBeFalse();
                 reader.Close();
-                Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
-                Assert.Equal(expectedInstructions, metadata.ProcessingInstructions);
+                reader.ReadState.ShouldBe(CoreXmlReadState.Closed);
+                metadata.ProcessingInstructions.ShouldBe(expectedInstructions);
             }
-            Assert.Equal(0, stream.Disposals);
-            Assert.True(stream.CanRead);
-            Assert.True(stream.Reads > 0);
-            if (cap == 1) Assert.True(stream.Reads > 1);
-            Assert.Equal(-1, stream.ReadByte());
+            stream.Disposals.ShouldBe(0);
+            stream.CanRead.ShouldBeTrue();
+            (stream.Reads > 0).ShouldBeTrue();
+            if (cap == 1) (stream.Reads > 1).ShouldBeTrue();
+            stream.ReadByte().ShouldBe(-1);
         }
     }
 }

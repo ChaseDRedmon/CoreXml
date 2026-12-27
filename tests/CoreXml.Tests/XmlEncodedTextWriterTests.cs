@@ -3,7 +3,9 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -11,61 +13,61 @@ public sealed class XmlEncodedTextWriterTests
 {
     private static readonly UTF8Encoding s_utf8 = new(false, true);
 
-    [Fact]
+    [Test]
     public void XmlEncodedText_validates_editions_names_qnames_and_content()
     {
         var fifthName = XmlEncodedText.EncodeName("item");
-        Assert.Equal("item", fifthName.Value);
-        Assert.Equal("item", fifthName.ToString());
-        Assert.Equal("item"u8.ToArray(), fifthName.EncodedUtf8Bytes.ToArray());
-        Assert.Equal(fifthName, XmlEncodedText.EncodeName("item".AsSpan()));
-        Assert.Equal(fifthName, XmlEncodedText.EncodeName("item"u8));
-        Assert.True(fifthName == XmlEncodedText.EncodeName("item"u8));
-        Assert.False(fifthName != XmlEncodedText.EncodeName("item"u8));
-        Assert.Equal(fifthName.GetHashCode(), XmlEncodedText.EncodeName("item"u8).GetHashCode());
+        fifthName.Value.ShouldBe("item");
+        fifthName.ToString().ShouldBe("item");
+        fifthName.EncodedUtf8Bytes.ToArray().ShouldBe("item"u8.ToArray());
+        XmlEncodedText.EncodeName("item".AsSpan()).ShouldBe(fifthName);
+        XmlEncodedText.EncodeName("item"u8).ShouldBe(fifthName);
+        (fifthName == XmlEncodedText.EncodeName("item"u8)).ShouldBeTrue();
+        (fifthName != XmlEncodedText.EncodeName("item"u8)).ShouldBeFalse();
+        XmlEncodedText.EncodeName("item"u8).GetHashCode().ShouldBe(fifthName.GetHashCode());
 
         // U+037F is valid in XML 1.0 Fifth Edition NCName but invalid in Fourth Edition.
         var fifthOnly = XmlEncodedText.EncodeName("\u037F", Xml10Edition.Fifth);
-        Assert.Equal("\u037F", fifthOnly.Value);
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeName("\u037F", Xml10Edition.Fourth));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeName(s_utf8.GetBytes("\u037F"), Xml10Edition.Fourth));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeName("p:item"));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeName(""));
-        Assert.Throws<ArgumentNullException>(() => XmlEncodedText.EncodeName((string)null!));
+        fifthOnly.Value.ShouldBe("\u037F");
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeName("\u037F", Xml10Edition.Fourth));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeName(s_utf8.GetBytes("\u037F"), Xml10Edition.Fourth));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeName("p:item"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeName(""));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlEncodedText.EncodeName((string)null!));
 
         var qname = XmlEncodedText.EncodeQName("p:item");
-        Assert.Equal("p:item", qname.Value);
-        Assert.Equal(qname, XmlEncodedText.EncodeQName("p:item".AsSpan()));
-        Assert.Equal(qname, XmlEncodedText.EncodeQName("p:item"u8));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeQName("a:b:c"));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeQName(":local"));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeQName("prefix:"));
+        qname.Value.ShouldBe("p:item");
+        XmlEncodedText.EncodeQName("p:item".AsSpan()).ShouldBe(qname);
+        XmlEncodedText.EncodeQName("p:item"u8).ShouldBe(qname);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeQName("a:b:c"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeQName(":local"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeQName("prefix:"));
 
         var text = XmlEncodedText.EncodeText("ASCII Ω😀 &<\r\n");
-        Assert.Equal("ASCII Ω😀 &amp;&lt;&#xD;\n"u8.ToArray(), text.EncodedUtf8Bytes.ToArray());
-        Assert.Equal(text, XmlEncodedText.EncodeText("ASCII Ω😀 &<\r\n".AsSpan()));
-        Assert.Equal(text, XmlEncodedText.EncodeText(s_utf8.GetBytes("ASCII Ω😀 &<\r\n")));
+        text.EncodedUtf8Bytes.ToArray().ShouldBe("ASCII Ω😀 &amp;&lt;&#xD;\n"u8.ToArray());
+        XmlEncodedText.EncodeText("ASCII Ω😀 &<\r\n".AsSpan()).ShouldBe(text);
+        XmlEncodedText.EncodeText(s_utf8.GetBytes("ASCII Ω😀 &<\r\n")).ShouldBe(text);
 
         var attr = XmlEncodedText.EncodeAttributeValue("Ω😀 &<\"\r\n\t");
-        Assert.Equal("Ω😀 &amp;&lt;&quot;&#xD;&#xA;&#x9;"u8.ToArray(), attr.EncodedUtf8Bytes.ToArray());
-        Assert.Equal(attr, XmlEncodedText.EncodeAttributeValue("Ω😀 &<\"\r\n\t".AsSpan()));
-        Assert.Equal(attr, XmlEncodedText.EncodeAttributeValue(s_utf8.GetBytes("Ω😀 &<\"\r\n\t")));
+        attr.EncodedUtf8Bytes.ToArray().ShouldBe("Ω😀 &amp;&lt;&quot;&#xD;&#xA;&#x9;"u8.ToArray());
+        XmlEncodedText.EncodeAttributeValue("Ω😀 &<\"\r\n\t".AsSpan()).ShouldBe(attr);
+        XmlEncodedText.EncodeAttributeValue(s_utf8.GetBytes("Ω😀 &<\"\r\n\t")).ShouldBe(attr);
 
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeText("\u0001"));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeAttributeValue("\uFFFF"));
-        Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeText(new byte[] { 0xFF }));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeText("\u0001"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeAttributeValue("\uFFFF"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeText(new byte[] { 0xFF }));
     }
 
-    [Fact]
+    [Test]
     public void Dense_encoded_text_preserves_surrogate_pair_at_escape_chunk_boundary()
     {
         string value = "<" + new string('&', 511) + "😀\r\"\n";
         string prefix = "&lt;" + string.Concat(Enumerable.Repeat("&amp;", 511)) + "😀&#xD;";
-        Assert.Equal(s_utf8.GetBytes(prefix + "\"\n"), XmlEncodedText.EncodeText(value.AsSpan()).EncodedUtf8Bytes.ToArray());
-        Assert.Equal(s_utf8.GetBytes(prefix + "&quot;&#xA;"), XmlEncodedText.EncodeAttributeValue(value.AsSpan()).EncodedUtf8Bytes.ToArray());
+        XmlEncodedText.EncodeText(value.AsSpan()).EncodedUtf8Bytes.ToArray().ShouldBe(s_utf8.GetBytes(prefix + "\"\n"));
+        XmlEncodedText.EncodeAttributeValue(value.AsSpan()).EncodedUtf8Bytes.ToArray().ShouldBe(s_utf8.GetBytes(prefix + "&quot;&#xA;"));
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_encoded_and_utf8_overloads_match_string_wire_output()
     {
         var pRoot = XmlEncodedText.EncodeQName("p:root");
@@ -111,7 +113,7 @@ public sealed class XmlEncodedTextWriterTests
         }
         encWriter.EndElement();
         encWriter.Complete();
-        Assert.Equal(strSink.WrittenSpan.ToArray(), encSink.WrittenSpan.ToArray());
+        encSink.WrittenSpan.ToArray().ShouldBe(strSink.WrittenSpan.ToArray());
 
         var utf8Sink = new ArrayBufferWriter<byte>();
         var utf8Writer = new Utf8XmlWriter(utf8Sink, 64, 1024, 256, 65536, namespaceMode: true);
@@ -131,10 +133,10 @@ public sealed class XmlEncodedTextWriterTests
         }
         utf8Writer.EndElement();
         utf8Writer.Complete();
-        Assert.Equal(strSink.WrittenSpan.ToArray(), utf8Sink.WrittenSpan.ToArray());
+        utf8Sink.WrittenSpan.ToArray().ShouldBe(strSink.WrittenSpan.ToArray());
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_enforces_edition_kind_and_quota_rules_for_encoded_text()
     {
         var fifthOnly = XmlEncodedText.EncodeName("\u037F", Xml10Edition.Fifth);
@@ -143,24 +145,24 @@ public sealed class XmlEncodedTextWriterTests
 
         var fourthSink = new ArrayBufferWriter<byte>();
         var fourthWriter = new Utf8XmlWriter(fourthSink, Xml10Edition.Fourth, 16, 64, 16, 4096);
-        Assert.Throws<ArgumentException>(() => fourthWriter.StartElement(fifthOnly));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => fourthWriter.StartElement(fifthOnly));
 
         var nonNsSink = new ArrayBufferWriter<byte>();
         var nonNsWriter = new Utf8XmlWriter(nonNsSink, 16, 64, 16, 4096, namespaceMode: false);
-        Assert.Throws<ArgumentException>(() => nonNsWriter.StartElement(qname));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => nonNsWriter.StartElement(qname));
 
         var attrKindSink = new ArrayBufferWriter<byte>();
         var attrKindWriter = new Utf8XmlWriter(attrKindSink, 16, 64, 16, 4096);
         attrKindWriter.StartElement(XmlEncodedText.EncodeName("r"));
-        Assert.Throws<ArgumentException>(() => attrKindWriter.Attribute(XmlEncodedText.EncodeName("a"), textOnly));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => attrKindWriter.Attribute(XmlEncodedText.EncodeName("a"), textOnly));
 
         var textKindSink = new ArrayBufferWriter<byte>();
         var textKindWriter = new Utf8XmlWriter(textKindSink, 16, 64, 16, 4096);
         textKindWriter.StartElement(XmlEncodedText.EncodeName("r"));
-        Assert.Throws<ArgumentException>(() => textKindWriter.Text(XmlEncodedText.EncodeName("r")));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => textKindWriter.Text(XmlEncodedText.EncodeName("r")));
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_TextValue_formats_scalars_accurately_with_zero_alloc_on_warm_loop()
     {
         var sink = new ArrayBufferWriter<byte>(4096);
@@ -193,15 +195,15 @@ public sealed class XmlEncodedTextWriterTests
         writer.Complete();
 
         string xml = s_utf8.GetString(sink.WrittenSpan);
-        Assert.Contains("<i>-42</i>", xml, StringComparison.Ordinal);
-        Assert.Contains("<l>9876543210123</l>", xml, StringComparison.Ordinal);
-        Assert.Contains("<b>true</b>", xml, StringComparison.Ordinal);
-        Assert.Contains("<d>3.5</d>", xml, StringComparison.Ordinal);
-        Assert.Contains("<d>INF</d>", xml, StringComparison.Ordinal);
-        Assert.Contains("<m>123.45</m>", xml, StringComparison.Ordinal);
-        Assert.Contains("<g>01234567-89ab-cdef-0123-456789abcdef</g>", xml, StringComparison.Ordinal);
-        Assert.Contains("<dt>2026-04-05T12:30:45Z</dt>", xml, StringComparison.Ordinal);
-        Assert.Contains("<dto>2026-04-05T12:30:45-05:00</dto>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<i>-42</i>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<l>9876543210123</l>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<b>true</b>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<d>3.5</d>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<d>INF</d>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<m>123.45</m>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<g>01234567-89ab-cdef-0123-456789abcdef</g>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<dt>2026-04-05T12:30:45Z</dt>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<dto>2026-04-05T12:30:45-05:00</dto>",Shouldly.Case.Sensitive);
 
         // Zero managed allocations per item on warm XmlEncodedText + TextValue writes.
         var warmSink = new ArrayBufferWriter<byte>(16384);
@@ -234,10 +236,10 @@ public sealed class XmlEncodedTextWriterTests
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         warmWriter.EndElement();
         warmWriter.Complete();
-        Assert.Equal(0L, allocated);
+        allocated.ShouldBe(0L);
     }
 
-    [Fact]
+    [Test]
     public async Task Utf8XmlStreamWriter_encoded_overloads_match_string_output()
     {
         var pRoot = XmlEncodedText.EncodeQName("p:root");
@@ -261,51 +263,51 @@ public sealed class XmlEncodedTextWriterTests
         await writer.FlushAsync();
 
         string expected = "<p:root xmlns:p=\"urn:token\"><p:item p:a=\"Ω😀 &amp;&lt;&quot;&#xD;&#xA;&#x9;\">ASCII Ω😀 &amp;&lt;&#xD;\n</p:item></p:root>";
-        Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+        s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task Utf8XmlWriter_and_stream_writer_reject_null_default_and_precanceled_cleanly()
     {
         // Null name on fresh writer (uninitialized name cache) must throw ArgumentNullException, never match null cache slots.
         var sink1 = new ArrayBufferWriter<byte>();
         var w1 = new Utf8XmlWriter(sink1, 16, 64, 16, 4096);
-        Assert.Throws<ArgumentNullException>(() => w1.StartElement((string)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => w1.StartElement((string)null!));
 
         var sink2 = new ArrayBufferWriter<byte>();
         var w2 = new Utf8XmlWriter(sink2, 16, 64, 16, 4096);
         w2.StartElement("r");
-        Assert.Throws<ArgumentNullException>(() => w2.Attribute((string)null!, "v"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => w2.Attribute((string)null!, "v"));
 
         // Invalid UTF-8 bytes in StartElementUtf8 / AttributeUtf8 throw ArgumentException with parameter name.
         var sink3 = new ArrayBufferWriter<byte>();
         var w3 = new Utf8XmlWriter(sink3, 16, 64, 16, 4096);
-        Assert.Throws<ArgumentException>("utf8Name", () => w3.StartElementUtf8(new byte[] { 0xFF }));
+        ShouldlyTestExtensions.ShouldThrowExactParam<ArgumentException>("utf8Name",() => w3.StartElementUtf8(new byte[] { 0xFF }));
 
         var sink4 = new ArrayBufferWriter<byte>();
         var w4 = new Utf8XmlWriter(sink4, 16, 64, 16, 4096);
         w4.StartElement("r");
-        Assert.Throws<ArgumentException>("utf8Name", () => w4.AttributeUtf8(new byte[] { 0xFF }, "v"u8));
+        ShouldlyTestExtensions.ShouldThrowExactParam<ArgumentException>("utf8Name",() => w4.AttributeUtf8(new byte[] { 0xFF }, "v"u8));
 
         // default(XmlEncodedText) rejected cleanly on every overload without NullReferenceException.
         var sink5 = new ArrayBufferWriter<byte>();
         var w5 = new Utf8XmlWriter(sink5, 16, 64, 16, 4096);
-        Assert.Throws<ArgumentException>(() => w5.StartElement(default(XmlEncodedText)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w5.StartElement(default(XmlEncodedText)));
 
         var sink6 = new ArrayBufferWriter<byte>();
         var w6 = new Utf8XmlWriter(sink6, 16, 64, 16, 4096);
         w6.StartElement("r");
-        Assert.Throws<ArgumentException>(() => w6.Attribute(default(XmlEncodedText), "v"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w6.Attribute(default(XmlEncodedText), "v"));
 
         var sink7 = new ArrayBufferWriter<byte>();
         var w7 = new Utf8XmlWriter(sink7, 16, 64, 16, 4096);
         w7.StartElement("r");
-        Assert.Throws<ArgumentException>(() => w7.Attribute(XmlEncodedText.EncodeName("a"), default(XmlEncodedText)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w7.Attribute(XmlEncodedText.EncodeName("a"), default(XmlEncodedText)));
 
         var sink8 = new ArrayBufferWriter<byte>();
         var w8 = new Utf8XmlWriter(sink8, 16, 64, 16, 4096);
         w8.StartElement("r");
-        Assert.Throws<ArgumentException>(() => w8.Text(default(XmlEncodedText)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w8.Text(default(XmlEncodedText)));
 
         // Pre-canceled token on Utf8XmlStreamWriter must produce a Canceled ValueTask (IsCanceled == true, IsFaulted == false).
         using var cts = new CancellationTokenSource();
@@ -313,8 +315,8 @@ public sealed class XmlEncodedTextWriterTests
         using var ms = new MemoryStream();
         var sw = new Utf8XmlStreamWriter(ms, 16, 64, 16, 4096, 256);
         ValueTask vt = sw.StartElementAsync("r", cts.Token);
-        Assert.True(vt.IsCanceled);
-        Assert.False(vt.IsFaulted);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => vt.AsTask());
+        vt.IsCanceled.ShouldBeTrue();
+        vt.IsFaulted.ShouldBeFalse();
+        await Should.ThrowAsync<OperationCanceledException>(() => vt.AsTask());
     }
 }

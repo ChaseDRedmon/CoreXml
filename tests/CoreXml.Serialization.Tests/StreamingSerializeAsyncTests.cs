@@ -4,7 +4,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -99,10 +101,8 @@ public sealed class StreamingSerializeAsyncTests
         await readerTask;
         return s_utf8.GetString(output.ToArray());
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task All_stream_and_pipewriter_overloads_match_sync_for_nested_graphs_and_context(bool indented)
     {
         StreamingOrder order = CreateSampleOrder();
@@ -113,15 +113,15 @@ public sealed class StreamingSerializeAsyncTests
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, order, options);
-            Assert.True(ms.CanWrite);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            ms.CanWrite.ShouldBeTrue();
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
 
         // 2. Stream non-generic Type + XmlSerializerOptions
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, order, typeof(StreamingOrder), options);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
 
         // 3. Stream XmlTypeInfo<T> (generated) and XmlTypeInfo (reflection)
@@ -131,33 +131,33 @@ public sealed class StreamingSerializeAsyncTests
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, order, ctx.Options, typedInfo);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, (object)order, options, reflectionInfo);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
 
         // 4. PipeWriter generic, non-generic Type, XmlTypeInfo<T>, XmlTypeInfo
-        Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, options)));
-        Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, typeof(StreamingOrder), options)));
-        Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, ctx.Options, typedInfo)));
-        Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, (object)order, options, reflectionInfo)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, options))).ShouldBe(expected);
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, typeof(StreamingOrder), options))).ShouldBe(expected);
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, ctx.Options, typedInfo))).ShouldBe(expected);
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, (object)order, options, reflectionInfo))).ShouldBe(expected);
 
         // 5. Source-generated XmlSerializerContext (Stream & PipeWriter, generic & non-generic)
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, order, ctx);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, order, typeof(StreamingOrder), ctx);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
-        Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, ctx)));
-        Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, typeof(StreamingOrder), ctx)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, ctx))).ShouldBe(expected);
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, typeof(StreamingOrder), ctx))).ShouldBe(expected);
 
         // 6. Top-level scalars & collections over Stream and PipeWriter
         List<int> nums = [1, -2, 3, 42];
@@ -165,16 +165,16 @@ public sealed class StreamingSerializeAsyncTests
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, nums, options);
-            Assert.Equal(expectedList, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expectedList);
         }
-        Assert.Equal(expectedList, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, nums, options)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, nums, options))).ShouldBe(expectedList);
 
         decimal dec = 12345.6789m;
         string expectedDec = XmlSerializer.Serialize(dec, options);
-        Assert.Equal(expectedDec, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, dec, options)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, dec, options))).ShouldBe(expectedDec);
     }
 
-    [Fact]
+    [Test]
     public async Task Multi_megabyte_collection_and_long_string_flush_incrementally_with_bounded_buffers()
     {
         const int itemCount = 30_000;
@@ -194,10 +194,10 @@ public sealed class StreamingSerializeAsyncTests
         // Stream incremental flush check
         using var countingStream = new CountingWriteStream();
         await XmlSerializer.SerializeAsync(countingStream, lines, options);
-        Assert.True(countingStream.TotalBytes > 2 * 1024 * 1024, $"Expected >2 MiB payload, got {countingStream.TotalBytes}");
-        Assert.True(countingStream.WriteCalls >= 100, $"Expected >=100 incremental writes, got {countingStream.WriteCalls}");
-        Assert.True(countingStream.MaxWriteBytes <= 32 * 1024, $"Expected bounded write slices <=32 KiB, got {countingStream.MaxWriteBytes}");
-        Assert.Equal(1, countingStream.FlushCalls);
+        (countingStream.TotalBytes > 2 * 1024 * 1024).ShouldBeTrue($"Expected >2 MiB payload, got {countingStream.TotalBytes}");
+        (countingStream.WriteCalls >= 100).ShouldBeTrue($"Expected >=100 incremental writes, got {countingStream.WriteCalls}");
+        (countingStream.MaxWriteBytes <= 32 * 1024).ShouldBeTrue($"Expected bounded write slices <=32 KiB, got {countingStream.MaxWriteBytes}");
+        countingStream.FlushCalls.ShouldBe(1);
 
         // PipeWriter incremental flush & exact byte parity
         var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 64 * 1024, resumeWriterThreshold: 32 * 1024));
@@ -218,19 +218,19 @@ public sealed class StreamingSerializeAsyncTests
         await XmlSerializer.SerializeAsync(pipe.Writer, lines, options);
         await pipe.Writer.CompleteAsync();
         await drain;
-        Assert.Equal(countingStream.TotalBytes, pipeBytes);
-        Assert.True(pipeReads >= 10, $"Expected incremental pipe reads, got {pipeReads}");
+        pipeBytes.ShouldBe(countingStream.TotalBytes);
+        (pipeReads >= 10).ShouldBeTrue($"Expected incremental pipe reads, got {pipeReads}");
 
         // Multi-megabyte single string streams in bounded chunks
         string bigString = string.Concat(Enumerable.Repeat("Hello <world> & Ω😀 ", 100_000));
         using var stringStream = new CountingWriteStream();
         await XmlSerializer.SerializeAsync(stringStream, bigString, options);
-        Assert.True(stringStream.TotalBytes > 2 * 1024 * 1024);
-        Assert.True(stringStream.WriteCalls >= 100);
-        Assert.True(stringStream.MaxWriteBytes <= 32 * 1024);
+        (stringStream.TotalBytes > 2 * 1024 * 1024).ShouldBeTrue();
+        (stringStream.WriteCalls >= 100).ShouldBeTrue();
+        (stringStream.MaxWriteBytes <= 32 * 1024).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task PipeWriter_backpressure_suspends_lazy_enumeration_until_reader_consumes()
     {
         int yielded = 0;
@@ -251,9 +251,9 @@ public sealed class StreamingSerializeAsyncTests
 
         // Wait briefly for writer to hit backpressure without draining the pipe.
         await Task.Delay(50);
-        Assert.False(writeTask.IsCompleted);
+        writeTask.IsCompleted.ShouldBeFalse();
         int pausedYielded = yielded;
-        Assert.InRange(pausedYielded, 1, 10_000);
+        pausedYielded.ShouldBeInRange(1,10_000);
 
         // Now drain the pipe and verify serialization finishes cleanly.
         long totalBytes = 0;
@@ -272,53 +272,53 @@ public sealed class StreamingSerializeAsyncTests
         await writeTask.WaitAsync(TimeSpan.FromSeconds(10));
         await pipe.Writer.CompleteAsync();
         await readTask.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(100_000, yielded);
-        Assert.True(totalBytes > 1_000_000);
+        yielded.ShouldBe(100_000);
+        (totalBytes > 1_000_000).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Options_DefaultBufferSize_cancellation_and_fault_contracts()
     {
         var opts = new XmlSerializerOptions();
-        Assert.Equal(16 * 1024, opts.DefaultBufferSize);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.DefaultBufferSize = 0);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.DefaultBufferSize = -1);
+        opts.DefaultBufferSize.ShouldBe(16 * 1024);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.DefaultBufferSize = 0);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.DefaultBufferSize = -1);
         opts.DefaultBufferSize = 8192;
         var copy = new XmlSerializerOptions(opts);
-        Assert.Equal(8192, copy.DefaultBufferSize);
+        copy.DefaultBufferSize.ShouldBe(8192);
         opts.MakeReadOnly();
-        Assert.Throws<InvalidOperationException>(() => opts.DefaultBufferSize = 4096);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => opts.DefaultBufferSize = 4096);
 
         // Pre-canceled token rejects synchronously before transport
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         var pipe = new Pipe();
-        Assert.ThrowsAny<OperationCanceledException>(() => { _ = XmlSerializer.SerializeAsync(pipe.Writer, CreateSampleOrder(), cancellationToken: cts.Token); });
-        Assert.ThrowsAny<OperationCanceledException>(() => { _ = XmlSerializer.SerializeAsync(Stream.Null, CreateSampleOrder(), typeof(StreamingOrder), cancellationToken: cts.Token); });
+        Should.Throw<OperationCanceledException>(() => { _ = XmlSerializer.SerializeAsync(pipe.Writer, CreateSampleOrder(), cancellationToken: cts.Token); });
+        Should.Throw<OperationCanceledException>(() => { _ = XmlSerializer.SerializeAsync(Stream.Null, CreateSampleOrder(), typeof(StreamingOrder), cancellationToken: cts.Token); });
 
         // Primary stream fault propagates without flush or close
         var fault = new IOException("simulated failure");
         using var failingStream = new CountingWriteStream { Fault = fault };
         var bigList = Enumerable.Range(0, 5000).ToList();
-        IOException thrown = await Assert.ThrowsAsync<IOException>(() =>
+        IOException thrown = await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() =>
             XmlSerializer.SerializeAsync(failingStream, bigList, new XmlSerializerOptions { DefaultBufferSize = 1024 }));
-        Assert.Same(fault, thrown);
-        Assert.Equal(0, failingStream.FlushCalls);
-        Assert.True(failingStream.CanWrite);
+        thrown.ShouldBeSameAs(fault);
+        failingStream.FlushCalls.ShouldBe(0);
+        failingStream.CanWrite.ShouldBeTrue();
 
         // Missing resolver fails synchronously before touching PipeWriter
         var closedOptions = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() };
-        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(pipe.Writer, CreateSampleOrder(), closedOptions); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(pipe.Writer, CreateSampleOrder(), closedOptions); });
 
         // Null inputType throws ArgumentNullException (not NullReferenceException) on all 4 Type overloads
         var ctx = new StreamingOrderContext();
-        Assert.Throws<ArgumentNullException>("inputType", () => { _ = XmlSerializer.SerializeAsync(pipe.Writer, new object(), (Type)null!); });
-        Assert.Throws<ArgumentNullException>("inputType", () => { _ = XmlSerializer.SerializeAsync(pipe.Writer, new object(), (Type)null!, ctx); });
-        Assert.Throws<ArgumentNullException>("inputType", () => { _ = XmlSerializer.SerializeAsync(Stream.Null, new object(), (Type)null!); });
-        Assert.Throws<ArgumentNullException>("inputType", () => { _ = XmlSerializer.SerializeAsync(Stream.Null, new object(), (Type)null!, ctx); });
+        ShouldlyTestExtensions.ShouldThrowExactParam<ArgumentNullException>("inputType",() => { _ = XmlSerializer.SerializeAsync(pipe.Writer, new object(), (Type)null!); });
+        ShouldlyTestExtensions.ShouldThrowExactParam<ArgumentNullException>("inputType",() => { _ = XmlSerializer.SerializeAsync(pipe.Writer, new object(), (Type)null!, ctx); });
+        ShouldlyTestExtensions.ShouldThrowExactParam<ArgumentNullException>("inputType",() => { _ = XmlSerializer.SerializeAsync(Stream.Null, new object(), (Type)null!); });
+        ShouldlyTestExtensions.ShouldThrowExactParam<ArgumentNullException>("inputType",() => { _ = XmlSerializer.SerializeAsync(Stream.Null, new object(), (Type)null!, ctx); });
     }
 
-    [Fact]
+    [Test]
     public async Task PipeWriter_early_reader_completion_stops_lazy_enumeration_and_cancel_pending_flush_throws()
     {
         // 1. FlushResult.IsCompleted stops enumeration cleanly without enumerating the full sequence
@@ -335,21 +335,21 @@ public sealed class StreamingSerializeAsyncTests
         var completedPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 16 * 1024, resumeWriterThreshold: 8 * 1024));
         await completedPipe.Reader.CompleteAsync();
         await XmlSerializer.SerializeAsync(completedPipe.Writer, LazyItems(), new XmlSerializerOptions { DefaultBufferSize = 2048 });
-        Assert.InRange(yielded, 1, 5_000);
+        yielded.ShouldBeInRange(1,5_000);
 
         // 2. FlushResult.IsCanceled (via CancelPendingFlush) throws OperationCanceledException
         var canceledPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 16 * 1024, resumeWriterThreshold: 8 * 1024));
         Task pending = XmlSerializer.SerializeAsync(canceledPipe.Writer, Enumerable.Range(0, 50_000).ToList(),
             new XmlSerializerOptions { DefaultBufferSize = 4096 });
         await Task.Delay(50);
-        Assert.False(pending.IsCompleted);
+        pending.IsCompleted.ShouldBeFalse();
         canceledPipe.Writer.CancelPendingFlush();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
         await canceledPipe.Reader.CompleteAsync();
         await canceledPipe.Writer.CompleteAsync();
     }
 
-    [Fact]
+    [Test]
     public async Task Surrogate_pair_at_chunk_boundary_matches_sync_output_exactly()
     {
         // Place a 2-char UTF-16 surrogate pair ("😀") right across the 4096-char chunk boundary (indices 4095..4096)
@@ -359,24 +359,24 @@ public sealed class StreamingSerializeAsyncTests
 
         using var ms = new MemoryStream();
         await XmlSerializer.SerializeAsync(ms, text, options);
-        Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+        s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
 
         string fromPipe = await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, text, options), pauseThreshold: 4096);
-        Assert.Equal(expected, fromPipe);
+        fromPipe.ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task Sync_parity_for_converters_polymorphism_nulls_cycles_xmltext_namespaces_depth_and_fourth_edition()
     {
         // 1. Custom converter
         var convOpts = new XmlSerializerOptions();
         convOpts.Converters.Add(new CustomStreamingIntConverter());
         string expectedConv = XmlSerializer.Serialize(42, convOpts);
-        Assert.Equal(expectedConv, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, 42, convOpts)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, 42, convOpts))).ShouldBe(expectedConv);
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, 42, convOpts);
-            Assert.Equal(expectedConv, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expectedConv);
         }
 
         // 2. Root & nested polymorphism (UseXsiTypeDiscriminator = true & false)
@@ -390,10 +390,10 @@ public sealed class StreamingSerializeAsyncTests
         {
             var polyOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = useXsi };
             string expectedPoly = XmlSerializer.Serialize(shape, polyOpts, polyBase);
-            Assert.Equal(expectedPoly, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, shape, polyOpts, polyBase)));
+            (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, shape, polyOpts, polyBase))).ShouldBe(expectedPoly);
             using var ms = new MemoryStream();
             await XmlSerializer.SerializeAsync(ms, shape, polyOpts, polyBase);
-            Assert.Equal(expectedPoly, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expectedPoly);
         }
 
         // 3. IgnoreNullValues & DefaultIgnoreCondition
@@ -405,7 +405,7 @@ public sealed class StreamingSerializeAsyncTests
         })
         {
             string expected = XmlSerializer.Serialize(nullableSample, opts);
-            Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, nullableSample, opts)));
+            (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, nullableSample, opts))).ShouldBe(expected);
         }
 
         // 4. IgnoreReferenceCycles (true emits xsi:nil, false throws XmlProcessingException)
@@ -413,30 +413,28 @@ public sealed class StreamingSerializeAsyncTests
         cyclic.Next = cyclic;
         var cycleAllow = new XmlSerializerOptions { IgnoreReferenceCycles = true };
         string expectedCycle = XmlSerializer.Serialize(cyclic, cycleAllow);
-        Assert.Equal(expectedCycle, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, cyclic, cycleAllow)));
-        await Assert.ThrowsAsync<XmlProcessingException>(() => ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, cyclic)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, cyclic, cycleAllow))).ShouldBe(expectedCycle);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, cyclic)));
 
         // 5. [XmlText] + namespaces + xml:space="preserve"
         var nsModel = new NamespacedTextModel { Space = "preserve", Text = "  kept  " };
         var nsOpts = new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" };
         string expectedNs = XmlSerializer.Serialize(nsModel, nsOpts);
-        Assert.Equal(expectedNs, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, nsModel, nsOpts)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, nsModel, nsOpts))).ShouldBe(expectedNs);
 
         // 6. MaxDepth enforcement
         var deep = new CyclicNode { Label = "a", Next = new CyclicNode { Label = "b" } };
-        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, deep, new XmlSerializerOptions { MaxDepth = 1 })));
 
         // 7. XML 1.0 Fourth Edition name enforcement
         var fifthOnlyInfo = new XmlTypeInfo<StreamingCustomer>("elem\u037F", () => new StreamingCustomer(), []);
         var fourthOpts = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
-        Assert.Throws<XmlProcessingException>(() => { _ = XmlSerializer.SerializeAsync(new Pipe().Writer, new StreamingCustomer(), fourthOpts, fifthOnlyInfo); });
-        Assert.Equal("<elem\u037F />", await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, new StreamingCustomer(), new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth }, fifthOnlyInfo)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = XmlSerializer.SerializeAsync(new Pipe().Writer, new StreamingCustomer(), fourthOpts, fifthOnlyInfo); });
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, new StreamingCustomer(), new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth }, fifthOnlyInfo))).ShouldBe("<elem\u037F />");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Large_poco_order_streams_incrementally_with_exact_sync_parity_on_pipe_and_stream(bool indented)
     {
         const int lineCount = 8_000;
@@ -467,29 +465,29 @@ public sealed class StreamingSerializeAsyncTests
             DefaultBufferSize = 16 * 1024
         };
         byte[] expected = XmlSerializer.SerializeToUtf8Bytes(order, options);
-        Assert.True(expected.Length > 500_000);
+        (expected.Length > 500_000).ShouldBeTrue();
 
         // Stream incremental flush check
         using var countingStream = new CountingWriteStream();
         await XmlSerializer.SerializeAsync(countingStream, order, options);
-        Assert.Equal(expected.Length, countingStream.TotalBytes);
-        Assert.True(countingStream.WriteCalls >= 25, $"Expected >=25 chunked writes, got {countingStream.WriteCalls}");
-        Assert.True(countingStream.MaxWriteBytes <= 32 * 1024, $"Expected bounded write slices <=32 KiB, got {countingStream.MaxWriteBytes}");
-        Assert.Equal(1, countingStream.FlushCalls);
+        countingStream.TotalBytes.ShouldBe(expected.Length);
+        (countingStream.WriteCalls >= 25).ShouldBeTrue($"Expected >=25 chunked writes, got {countingStream.WriteCalls}");
+        (countingStream.MaxWriteBytes <= 32 * 1024).ShouldBeTrue($"Expected bounded write slices <=32 KiB, got {countingStream.MaxWriteBytes}");
+        countingStream.FlushCalls.ShouldBe(1);
 
         // Stream byte-for-byte parity
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, order, options);
-            Assert.Equal(expected, ms.ToArray());
+            ms.ToArray().ShouldBe(expected);
         }
 
         // PipeWriter byte-for-byte parity
         string pipeText = await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, options));
-        Assert.Equal(s_utf8.GetString(expected), pipeText);
+        pipeText.ShouldBe(s_utf8.GetString(expected));
     }
 
-    [Fact]
+    [Test]
     public async Task Fast_streaming_poco_handles_empty_root_nested_collections_large_strings_and_errors()
     {
         // 1. Empty root & empty nested elements with IgnoreNullValues / WhenWritingDefault
@@ -502,10 +500,10 @@ public sealed class StreamingSerializeAsyncTests
         })
         {
             string expected = XmlSerializer.Serialize(emptyOrder, opts);
-            Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, emptyOrder, opts)));
+            (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, emptyOrder, opts))).ShouldBe(expected);
             using var ms = new MemoryStream();
             await XmlSerializer.SerializeAsync(ms, emptyOrder, opts);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
 
         // 2. Nested wrapper containing a large inner collection + large string with surrogate pair across 4096-char boundary
@@ -535,10 +533,10 @@ public sealed class StreamingSerializeAsyncTests
                 DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault
             };
             string expected = XmlSerializer.Serialize(wrapper, opts);
-            Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, wrapper, opts), pauseThreshold: 8192));
+            (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, wrapper, opts), pauseThreshold: 8192)).ShouldBe(expected);
             using var ms = new MemoryStream();
             await XmlSerializer.SerializeAsync(ms, wrapper, opts);
-            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+            s_utf8.GetString(ms.ToArray()).ShouldBe(expected);
         }
 
         // 3. Early PipeReader completion stops cleanly without throwing
@@ -549,8 +547,8 @@ public sealed class StreamingSerializeAsyncTests
         // 4. Invalid XML char in large POCO string throws ArgumentException cleanly
         var badWrapper = new StreamingFastWrapper { BigNote = new string('z', 5000) + "\ud800" };
         using var badStream = new CountingWriteStream();
-        await Assert.ThrowsAsync<ArgumentException>(() => XmlSerializer.SerializeAsync(badStream, badWrapper, new XmlSerializerOptions { DefaultBufferSize = 2048 }));
-        Assert.Equal(0, badStream.FlushCalls);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => XmlSerializer.SerializeAsync(badStream, badWrapper, new XmlSerializerOptions { DefaultBufferSize = 2048 }));
+        badStream.FlushCalls.ShouldBe(0);
 
         // 5. Multi-megabyte string inside a flat nested POCO property & inside List<FlatPoco> streams in bounded chunks
         string bigSurrogateBody = new string('m', 4095) + "😀" + string.Concat(Enumerable.Repeat("chunk<&>Ω ", 60_000));
@@ -569,30 +567,30 @@ public sealed class StreamingSerializeAsyncTests
 
         using var leafCountingStream = new CountingWriteStream();
         await XmlSerializer.SerializeAsync(leafCountingStream, flatLeafWrapper, boundedOpts);
-        Assert.Equal(expectedFlat.Length, leafCountingStream.TotalBytes);
-        Assert.True(leafCountingStream.WriteCalls >= 50, $"Expected >=50 chunked writes for flat leaf strings, got {leafCountingStream.WriteCalls}");
-        Assert.True(leafCountingStream.MaxWriteBytes <= 32 * 1024, $"Expected bounded writes <=32 KiB for flat leaf strings, got {leafCountingStream.MaxWriteBytes}");
-        Assert.Equal(1, leafCountingStream.FlushCalls);
+        leafCountingStream.TotalBytes.ShouldBe(expectedFlat.Length);
+        (leafCountingStream.WriteCalls >= 50).ShouldBeTrue($"Expected >=50 chunked writes for flat leaf strings, got {leafCountingStream.WriteCalls}");
+        (leafCountingStream.MaxWriteBytes <= 32 * 1024).ShouldBeTrue($"Expected bounded writes <=32 KiB for flat leaf strings, got {leafCountingStream.MaxWriteBytes}");
+        leafCountingStream.FlushCalls.ShouldBe(1);
 
         using (var leafMs = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(leafMs, flatLeafWrapper, boundedOpts);
-            Assert.Equal(expectedFlat, leafMs.ToArray());
+            leafMs.ToArray().ShouldBe(expectedFlat);
         }
-        Assert.Equal(s_utf8.GetString(expectedFlat), await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, flatLeafWrapper, boundedOpts)));
+        (await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, flatLeafWrapper, boundedOpts))).ShouldBe(s_utf8.GetString(expectedFlat));
 
         // Top-level List<FlatPoco> with large string also stays bounded
         using var topListStream = new CountingWriteStream();
         await XmlSerializer.SerializeAsync(topListStream, flatLeafWrapper.Leaves, boundedOpts);
-        Assert.True(topListStream.WriteCalls >= 25);
-        Assert.True(topListStream.MaxWriteBytes <= 32 * 1024);
+        (topListStream.WriteCalls >= 25).ShouldBeTrue();
+        (topListStream.MaxWriteBytes <= 32 * 1024).ShouldBeTrue();
 
         // 6. Non-SZ 1D array with non-zero lower bound rejects with NotSupportedException (matching sync Serialize)
         Array nonZeroBound = Array.CreateInstance(typeof(int), [3], [1]);
         nonZeroBound.SetValue(10, 1);
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(nonZeroBound, nonZeroBound.GetType()));
-        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(Stream.Null, nonZeroBound, nonZeroBound.GetType()); });
-        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(new Pipe().Writer, nonZeroBound, nonZeroBound.GetType()); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(nonZeroBound, nonZeroBound.GetType()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(Stream.Null, nonZeroBound, nonZeroBound.GetType()); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(new Pipe().Writer, nonZeroBound, nonZeroBound.GetType()); });
     }
 
     public sealed class StreamingFlatLeaf

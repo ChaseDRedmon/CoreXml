@@ -4,26 +4,26 @@ using System.IO;
 using CoreXml;
 using System.Threading;
 using System.Threading.Tasks;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class Utf8TokenTransportTests
 {
-    [Fact]
+    [Test]
     public async Task Precancel_touches_neither_transport_and_is_terminal()
     {
         using var stream = new AsyncOnlyStream();
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
         var writer = Writer(stream);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.StartElementAsync("r", canceled.Token).AsTask());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask());
-        Assert.Equal(0, stream.ReadCalls); Assert.Equal(0, stream.WriteCalls);
+        await Should.ThrowAsync<OperationCanceledException>(() => writer.StartElementAsync("r", canceled.Token).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask());
+        stream.ReadCalls.ShouldBe(0); stream.WriteCalls.ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Write_retains_stage_until_settlement_and_rejects_overlap(bool fault)
     {
         using var stream = new AsyncOnlyStream { GateWrite = true };
@@ -34,18 +34,18 @@ public sealed class Utf8TokenTransportTests
         {
             await stream.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             cancel.Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.Equal("<r"u8.ToArray(),stream.Pending.ToArray());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.TextAsync("overwrite").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.Equal("<r"u8.ToArray(),stream.Pending.ToArray());
+            pending.IsCompleted.ShouldBeFalse();
+            stream.Pending.ToArray().ShouldBe("<r"u8.ToArray());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.TextAsync("overwrite").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            stream.Pending.ToArray().ShouldBe("<r"u8.ToArray());
             var error = new IOException("late write");
             if (fault) stream.Release.SetException(error); else stream.Release.SetResult(true);
-            if (fault) Assert.Same(error,await Assert.ThrowsAsync<IOException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10))));
-            else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.Equal(0,stream.Active);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.False(stream.Disposed);
+            if (fault) (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)))).ShouldBeSameAs(error);
+            else await Should.ThrowAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+            stream.Active.ShouldBe(0);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            stream.Disposed.ShouldBeFalse();
         }
         finally
         {
@@ -56,39 +56,37 @@ public sealed class Utf8TokenTransportTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Writer_literal_bytes_explicit_flush_and_failed_operation_budget()
     {
         using var stream = new AsyncOnlyStream();
         var writer = Writer(stream,8);
         await writer.StartElementAsync("r"); await writer.TextAsync("&"); await writer.EndElementAsync(); await writer.CompleteAsync();
-        Assert.Equal("<r>&amp;</r>"u8.ToArray(),stream.Output.ToArray());
-        Assert.Equal(0,stream.FlushCalls);
-        await writer.FlushAsync(); Assert.Equal(1,stream.FlushCalls); Assert.False(stream.Disposed);
+        stream.Output.ToArray().ShouldBe("<r>&amp;</r>"u8.ToArray());
+        stream.FlushCalls.ShouldBe(0);
+        await writer.FlushAsync(); stream.FlushCalls.ShouldBe(1); stream.Disposed.ShouldBeFalse();
         using var small = new AsyncOnlyStream();
         writer = Writer(small,4);
         await writer.StartElementAsync("r");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.TextAsync("&").AsTask());
-        Assert.Equal("<r"u8.ToArray(),small.Output.ToArray());
-        Assert.Equal(1,small.WriteCalls);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.TextAsync("&").AsTask());
+        small.Output.ToArray().ShouldBe("<r"u8.ToArray());
+        small.WriteCalls.ShouldBe(1);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.EndElementAsync().AsTask());
     }
 
-    [Fact]
+    [Test]
     public async Task Namespace_pending_tag_is_bounded_before_any_transport_write()
     {
         using var stream = new AsyncOnlyStream();
         var writer = new Utf8XmlStreamWriter(stream,8,64,8,4096,8,namespaceMode:true);
         await writer.StartElementAsync("r");
-        await Assert.ThrowsAsync<XmlProcessingException>(() => writer.AttributeAsync("a","&").AsTask());
-        Assert.Equal(0,stream.WriteCalls); Assert.Empty(stream.Output.ToArray());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => writer.AttributeAsync("a","&").AsTask());
+        stream.WriteCalls.ShouldBe(0); stream.Output.ToArray().ShouldBeEmpty();
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task Flush_waits_for_settlement_and_preserves_fault_precedence(bool cancel, bool fault)
     {
         using var stream = new AsyncOnlyStream { GateFlush = true };
@@ -99,31 +97,31 @@ public sealed class Utf8TokenTransportTests
         {
             await stream.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             if (cancel) cancellation.Cancel();
-            Assert.False(pending.IsCompleted);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.Equal(1, stream.Active);
-            Assert.Equal(1, stream.FlushCalls);
-            Assert.Equal(0, stream.WriteCalls);
-            Assert.False(stream.Disposed);
+            pending.IsCompleted.ShouldBeFalse();
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            stream.Active.ShouldBe(1);
+            stream.FlushCalls.ShouldBe(1);
+            stream.WriteCalls.ShouldBe(0);
+            stream.Disposed.ShouldBeFalse();
             var error = new IOException("late flush");
             if (fault) stream.Release.SetException(error); else stream.Release.SetResult(true);
-            if (fault) Assert.Same(error, await Assert.ThrowsAsync<IOException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10))));
-            else if (cancel) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
+            if (fault) (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)))).ShouldBeSameAs(error);
+            else if (cancel) await Should.ThrowAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
             else await pending.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(0, stream.Active);
+            stream.Active.ShouldBe(0);
             if (fault || cancel)
             {
-                await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-                await Assert.ThrowsAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
             }
             else
             {
                 await writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-                Assert.Equal("<r"u8.ToArray(), stream.Output.ToArray());
+                stream.Output.ToArray().ShouldBe("<r"u8.ToArray());
             }
-            Assert.Equal(1, stream.FlushCalls);
-            Assert.False(stream.Disposed);
+            stream.FlushCalls.ShouldBe(1);
+            stream.Disposed.ShouldBeFalse();
         }
         finally
         {
@@ -133,21 +131,21 @@ public sealed class Utf8TokenTransportTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Precancelled_flush_never_calls_transport_and_is_terminal()
     {
         using var stream = new AsyncOnlyStream();
         var writer = Writer(stream);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.FlushAsync(cancellation.Token).AsTask());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask());
-        Assert.Equal(0, stream.FlushCalls);
-        Assert.Equal(0, stream.WriteCalls);
-        Assert.False(stream.Disposed);
+        await Should.ThrowAsync<OperationCanceledException>(() => writer.FlushAsync(cancellation.Token).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.FlushAsync().AsTask());
+        stream.FlushCalls.ShouldBe(0);
+        stream.WriteCalls.ShouldBe(0);
+        stream.Disposed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Synchronous_transport_callbacks_reject_reentry_without_poisoning_owner()
     {
         using var stream = new AsyncOnlyStream();
@@ -157,31 +155,29 @@ public sealed class Utf8TokenTransportTests
         {
             writes++;
             var rejected = writer.TextAsync("overwrite").AsTask();
-            Assert.True(rejected.IsCompleted);
-            Assert.Throws<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
+            rejected.IsCompleted.ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
         };
         stream.OnFlush = () =>
         {
             flushes++;
             var rejected = writer.FlushAsync().AsTask();
-            Assert.True(rejected.IsCompleted);
-            Assert.Throws<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
+            rejected.IsCompleted.ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
         };
         await writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await writer.EndElementAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await writer.CompleteAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(0, flushes);
+        flushes.ShouldBe(0);
         await writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(2, writes);
-        Assert.Equal(1, flushes);
-        Assert.Equal("<r/>"u8.ToArray(), stream.Output.ToArray());
-        Assert.Equal(0, stream.Active);
-        Assert.False(stream.Disposed);
+        writes.ShouldBe(2);
+        flushes.ShouldBe(1);
+        stream.Output.ToArray().ShouldBe("<r/>"u8.ToArray());
+        stream.Active.ShouldBe(0);
+        stream.Disposed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Stream_writer_matches_direct_writer_for_same_operations(bool namespaceMode)
     {
         using var stream = new AsyncOnlyStream();
@@ -203,10 +199,10 @@ public sealed class Utf8TokenTransportTests
         direct.EndElement(); await writer.EndElementAsync();
         direct.EndElement(); await writer.EndElementAsync();
         direct.Complete(); await writer.CompleteAsync();
-        Assert.Equal(bytes.WrittenMemory.ToArray(), stream.Output.ToArray());
-        Assert.Equal(direct.BytesWritten, writer.BytesWritten);
-        Assert.Equal(0, stream.FlushCalls);
-        Assert.False(stream.Disposed);
+        stream.Output.ToArray().ShouldBe(bytes.WrittenMemory.ToArray());
+        writer.BytesWritten.ShouldBe(direct.BytesWritten);
+        stream.FlushCalls.ShouldBe(0);
+        stream.Disposed.ShouldBeFalse();
     }
 
     private static Utf8XmlStreamWriter Writer(Stream stream,int budget = 32) => new(stream,8,64,8,4096,budget);

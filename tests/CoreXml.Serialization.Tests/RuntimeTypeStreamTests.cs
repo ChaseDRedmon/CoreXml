@@ -7,45 +7,42 @@ using CoreXml.Serialization.Metadata;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class RuntimeTypeStreamTests
 {
-    [Fact]
+    [Test]
     public void Public_signature_and_warnings_are_exact()
     {
         var method = typeof(S).GetMethod(nameof(S.Serialize), BindingFlags.Public | BindingFlags.Static,
             binder: null, [typeof(Stream), typeof(object), typeof(Type), typeof(XmlSerializerOptions)], modifiers: null)!;
-        Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(void), method.ReturnType);
+        method.ShouldNotBeNull(); method.IsGenericMethod.ShouldBeFalse(); method.ReturnType.ShouldBe(typeof(void));
         var args = method.GetParameters();
-        Assert.Equal(new[] { "utf8Xml", "value", "inputType", "options" }, args.Select(p => p.Name), StringComparer.Ordinal);
-        Assert.All(args.Take(3), p => Assert.False(p.IsOptional)); Assert.True(args[3].IsOptional); Assert.Null(args[3].DefaultValue);
+        NUnit.Framework.Assert.That(args.Select(p => p.Name), Is.EqualTo(new[] { "utf8Xml", "value", "inputType", "options" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+        args.Take(3).ShouldAllMatch(p => p.IsOptional.ShouldBeFalse()); args[3].IsOptional.ShouldBeTrue(); args[3].DefaultValue.ShouldBeNull();
         var nullable = new NullabilityInfoContext();
-        Assert.Equal(new[] { NullabilityState.NotNull, NullabilityState.Nullable, NullabilityState.NotNull, NullabilityState.Nullable },
-            args.Select(p => nullable.Create(p).ReadState));
-        Assert.Equal("Nested XML contracts may reflect over members removed by trimming.", method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message);
-        Assert.Equal("XML collection construction and nested contracts may require runtime code generation.", method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message);
+        args.Select(p => nullable.Create(p).ReadState).ShouldBe(new[] { NullabilityState.NotNull, NullabilityState.Nullable, NullabilityState.NotNull, NullabilityState.Nullable });
+        method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message.ShouldBe("Nested XML contracts may reflect over members removed by trimming.");
+        method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message.ShouldBe("XML collection construction and nested contracts may require runtime code generation.");
     }
-
-    [Theory]
-    [InlineData(true, "utf8Xml")] [InlineData(false, "inputType")]
+    [TestCase(true,"utf8Xml")] [TestCase(false,"inputType")]
     public void Null_guards_precede_freezing_stream_access_and_collaborators(bool missingStream, string parameter)
     {
         int calls = 0;
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { calls++; throw new Exception("lookup"); }) };
         using var stream = new Output();
-        Assert.Equal(parameter, Assert.Throws<ArgumentNullException>(() =>
-            S.Serialize(missingStream ? null! : stream, null, (Type)null!, options)).ParamName);
-        Assert.False(options.IsReadOnly); Assert.Equal(0, calls);
-        Assert.Equal(0, stream.Accesses + stream.Reads + stream.Seeks + stream.Writes + stream.Flushes); Assert.False(stream.Closed);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() =>
+            S.Serialize(missingStream ? null! : stream, null, (Type)null!, options)).ParamName.ShouldBe(parameter);
+        options.IsReadOnly.ShouldBeFalse(); calls.ShouldBe(0);
+        (stream.Accesses + stream.Reads + stream.Seeks + stream.Writes + stream.Flushes).ShouldBe(0); stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("void")] [InlineData("open")] [InlineData("generic parameter")] [InlineData("byref")]
-    [InlineData("pointer")] [InlineData("byreflike")] [InlineData("function-pointer")]
+    [TestCase("void")] [TestCase("open")] [TestCase("generic parameter")] [TestCase("byref")]
+    [TestCase("pointer")] [TestCase("byreflike")] [TestCase("function-pointer")]
     public void Every_invalid_root_precedes_preparation_and_stream_access(string kind)
     {
         Type type = kind switch {
@@ -56,13 +53,12 @@ public sealed class RuntimeTypeStreamTests
         int calls = 0;
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { calls++; throw new Exception("lookup"); }) };
         using var output = new Output();
-        Assert.Equal($"'{type}' cannot be used as an XML metadata root.",
-            Assert.Throws<NotSupportedException>(() => S.Serialize(output, null, type, options)).Message);
-        Assert.False(options.IsReadOnly); Assert.Equal(0, calls);
-        Assert.Equal(0, output.Accesses + output.Reads + output.Seeks + output.Writes + output.Flushes); Assert.False(output.Closed);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(output, null, type, options)).Message.ShouldBe($"'{type}' cannot be used as an XML metadata root.");
+        options.IsReadOnly.ShouldBeFalse(); calls.ShouldBe(0);
+        (output.Accesses + output.Reads + output.Seeks + output.Writes + output.Flushes).ShouldBe(0); output.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Real_generated_options_write_exact_unicode_and_entitized_newlines_to_borrowed_output()
     {
         var value = new Record { Id = 11, Label = "Ω😀<&\r\n", Numbers = [17] };
@@ -70,19 +66,17 @@ public sealed class RuntimeTypeStreamTests
         using var output = new Output();
         S.Serialize(output, (object?)value, typeof(Record), options);
         var expected = S.SerializeToUtf8Bytes(value, typeof(Record), options);
-        Assert.Equal(expected, output.Bytes); Assert.Equal((byte)'<', output.Bytes[0]);
+        output.Bytes.ShouldBe(expected); output.Bytes[0].ShouldBe((byte)'<');
         var wire = new UTF8Encoding(false, true).GetString(output.Bytes);
-        Assert.Contains("Ω😀&lt;&amp;&#xD;\n", wire);
+        wire.ShouldContain("Ω😀&lt;&amp;&#xD;\n",Shouldly.Case.Sensitive);
         using var input = new MemoryStream(output.Bytes);
         var copy = S.Deserialize<Record>(input, options)!;
-        Assert.Equal(11, copy.Id); Assert.Equal(value.Label, copy.Label); Assert.Equal([17], copy.Numbers);
-        Assert.True(input.CanRead); Assert.False(output.Closed); Assert.True(output.Writes > 0);
-        Assert.Equal(0, output.Reads + output.Seeks); Assert.Same(options, TestContext.Default.Options);
+        copy.Id.ShouldBe(11); copy.Label.ShouldBe(value.Label); copy.Numbers.ShouldBe([17]);
+        input.CanRead.ShouldBeTrue(); output.Closed.ShouldBeFalse(); (output.Writes > 0).ShouldBeTrue();
+        (output.Reads + output.Seeks).ShouldBe(0); TestContext.Default.Options.ShouldBeSameAs(options);
     }
-
-    [Theory]
-    [InlineData("scalar")] [InlineData("nullable")] [InlineData("nil")]
-    [InlineData("array")] [InlineData("list")] [InlineData("dictionary")]
+    [TestCase("scalar")] [TestCase("nullable")] [TestCase("nil")]
+    [TestCase("array")] [TestCase("list")] [TestCase("dictionary")]
     public void Declared_scalar_and_container_shapes_equal_the_existing_byte_route(string kind)
     {
         (object? value, Type type) profile = kind switch {
@@ -93,23 +87,22 @@ public sealed class RuntimeTypeStreamTests
         var (value, type) = profile;
         using var output = new Output();
         S.Serialize(output, value, type, new XmlSerializerOptions());
-        Assert.Equal(S.SerializeToUtf8Bytes(value, type, new XmlSerializerOptions()), output.Bytes);
-        Assert.False(output.Closed); Assert.Equal(0, output.Reads + output.Seeks);
+        output.Bytes.ShouldBe(S.SerializeToUtf8Bytes(value, type, new XmlSerializerOptions()));
+        output.Closed.ShouldBeFalse(); (output.Reads + output.Seeks).ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Omitted_and_null_options_select_shared_defaults_without_changing_null_rules()
     {
         using var omitted = new Output(); using var explicitNull = new Output();
         S.Serialize(omitted, 17, typeof(int)); S.Serialize(explicitNull, 17, typeof(int), (XmlSerializerOptions?)null);
-        Assert.Equal("<Int32>17</Int32>", Encoding.UTF8.GetString(omitted.Bytes)); Assert.Equal(omitted.Bytes, explicitNull.Bytes);
+        Encoding.UTF8.GetString(omitted.Bytes).ShouldBe("<Int32>17</Int32>"); explicitNull.Bytes.ShouldBe(omitted.Bytes);
         using var invalid = new Output();
-        Assert.Equal("Null cannot represent 'System.Int32'.",
-            Assert.Throws<InvalidOperationException>(() => S.Serialize(invalid, null, typeof(int))).Message);
-        Assert.False(invalid.Closed);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(invalid, null, typeof(int))).Message.ShouldBe("Null cannot represent 'System.Int32'.");
+        invalid.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Untyped_metadata_cache_identity_declared_type_and_callback_order_are_preserved()
     {
         int resolutions = 0, factories = 0, gets = 0, predicates = 0;
@@ -119,23 +112,22 @@ public sealed class RuntimeTypeStreamTests
                 (_, _) => throw new Exception("must not set"), XmlMemberKind.Element, "", false, 0,
                 (_, v) => { predicates++; trace.Add("predicate"); return (int)v! == 17; })
         ], "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
-        var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(t => { resolutions++; Assert.Equal(typeof(Base), t); return info; }) };
+        var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(t => { resolutions++; t.ShouldBe(typeof(Base)); return info; }) };
         using var output = new Output();
         S.Serialize(output, new Base { Value = 17 }, typeof(Base), options);
-        Assert.Equal("<selected><b>17</b></selected>", Encoding.UTF8.GetString(output.Bytes));
-        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal);
-        Assert.Equal(1, gets); Assert.Equal(1, predicates); Assert.Equal(0, factories);
-        Assert.Same(info, options.GetTypeInfo(typeof(Base))); Assert.Equal(1, resolutions);
+        Encoding.UTF8.GetString(output.Bytes).ShouldBe("<selected><b>17</b></selected>");
+        NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "before", "get", "predicate", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        gets.ShouldBe(1); predicates.ShouldBe(1); factories.ShouldBe(0);
+        options.GetTypeInfo(typeof(Base)).ShouldBeSameAs(info); resolutions.ShouldBe(1);
         trace.Clear();
         using var derived = new Output(); using var wrong = new Output();
-        Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).",
-            Assert.Throws<NotSupportedException>(() => S.Serialize(derived, new Derived(), typeof(Base), options)).Message);
-        Assert.Throws<ArgumentException>(() => S.Serialize(wrong, "wrong", typeof(Base), options));
-        Assert.Empty(trace); Assert.Equal(1, resolutions); Assert.Equal(1, gets); Assert.Equal(1, predicates);
-        Assert.True(options.IsReadOnly); Assert.False(derived.Closed); Assert.False(wrong.Closed);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(derived, new Derived(), typeof(Base), options)).Message.ShouldBe("Polymorphism requires an explicit converter (not implicit type truncation).");
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(wrong, "wrong", typeof(Base), options));
+        trace.ShouldBeEmpty(); resolutions.ShouldBe(1); gets.ShouldBe(1); predicates.ShouldBe(1);
+        options.IsReadOnly.ShouldBeTrue(); derived.Closed.ShouldBeFalse(); wrong.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Declared_base_converter_accepts_derived_and_receives_actual_options()
     {
         var converter = new BaseConverter();
@@ -143,26 +135,24 @@ public sealed class RuntimeTypeStreamTests
         options.Converters.Add(converter);
         using var output = new Output();
         S.Serialize(output, new Derived { Value = 17 }, typeof(Base), options);
-        Assert.Equal("<Base>17</Base>", Encoding.UTF8.GetString(output.Bytes));
-        Assert.Equal(1, converter.Writes); Assert.Same(options, converter.Options);
+        Encoding.UTF8.GetString(output.Bytes).ShouldBe("<Base>17</Base>");
+        converter.Writes.ShouldBe(1); converter.Options.ShouldBeSameAs(options);
         using var nil = new Output(); using var wrong = new Output();
         S.Serialize(nil, null, typeof(Base), options);
-        Assert.Contains("xsi:nil=\"true\"", Encoding.UTF8.GetString(nil.Bytes));
-        Assert.Throws<ArgumentException>(() => S.Serialize(wrong, "wrong", typeof(Base), options));
-        Assert.Equal(1, converter.Writes); Assert.False(output.Closed); Assert.False(nil.Closed); Assert.False(wrong.Closed);
+        Encoding.UTF8.GetString(nil.Bytes).ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(wrong, "wrong", typeof(Base), options));
+        converter.Writes.ShouldBe(1); output.Closed.ShouldBeFalse(); nil.Closed.ShouldBeFalse(); wrong.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Current_output_offset_is_not_reset_and_caller_can_continue_writing()
     {
         using var output = new MemoryStream();
         output.Write("prefix:"u8); S.Serialize(output, 17, typeof(int)); output.WriteByte((byte)'!');
-        Assert.Equal("prefix:<Int32>17</Int32>!", Encoding.UTF8.GetString(output.ToArray()));
-        Assert.True(output.CanWrite);
+        Encoding.UTF8.GetString(output.ToArray()).ShouldBe("prefix:<Int32>17</Int32>!");
+        output.CanWrite.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Model_and_converter_faults_leave_observable_partial_output_but_do_not_close_destination(bool useConverter)
     {
         var fault = new ApplicationException("model");
@@ -172,30 +162,28 @@ public sealed class RuntimeTypeStreamTests
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         if (useConverter) options.Converters.Add(new FailingConverter());
         using var output = new Output();
-        Assert.Throws<ApplicationException>(() => S.Serialize(output, new Base(), typeof(Base), options));
-        Assert.NotEmpty(output.Bytes); Assert.False(output.Closed); Assert.True(options.IsReadOnly);
-        Assert.Contains(new string('x', 64), Encoding.UTF8.GetString(output.Bytes));
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(output, new Base(), typeof(Base), options));
+        output.Bytes.ShouldNotBeEmpty(); output.Closed.ShouldBeFalse(); options.IsReadOnly.ShouldBeTrue();
+        Encoding.UTF8.GetString(output.Bytes).ShouldContain(new string('x', 64),Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Native_readonly_and_transport_write_failures_do_not_close_caller_stream(bool readOnly)
     {
         if (readOnly)
         {
             using var output = new MemoryStream(new byte[128], writable: false);
-            Assert.Throws<NotSupportedException>(() => S.Serialize(output, 17, typeof(int)));
-            Assert.True(output.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(output, 17, typeof(int)));
+            output.CanRead.ShouldBeTrue();
         }
         else
         {
             using var output = new Output { FailWrite = true };
-            Assert.Throws<IOException>(() => S.Serialize(output, 17, typeof(int)));
-            Assert.True(output.Writes > 0); Assert.False(output.Closed);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => S.Serialize(output, 17, typeof(int)));
+            (output.Writes > 0).ShouldBeTrue(); output.Closed.ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void Hooks_are_not_delivery_confirmation_when_final_flush_fails()
     {
         var trace = new List<string>();
@@ -203,23 +191,23 @@ public sealed class RuntimeTypeStreamTests
             _ => trace.Add("before"), _ => trace.Add("after"), null, null);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         using var output = new Output { FailFlush = true };
-        Assert.Throws<IOException>(() => S.Serialize(output, new Base(), typeof(Base), options));
-        Assert.Equal(new[] { "before", "after" }, trace, StringComparer.Ordinal);
-        Assert.True(output.Writes > 0); Assert.True(output.Flushes > 0); Assert.False(output.Closed);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => S.Serialize(output, new Base(), typeof(Base), options));
+        NUnit.Framework.Assert.That(trace, Is.EqualTo(new[] { "before", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        (output.Writes > 0).ShouldBeTrue(); (output.Flushes > 0).ShouldBeTrue(); output.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Native_depth_and_character_errors_keep_the_destination_open_and_options_frozen()
     {
         var options = new XmlSerializerOptions { MaxDepth = 1 };
         using var depth = new Output(); using var character = new Output();
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(depth, new Record { Id = 11 }, typeof(Record), options));
-        Assert.True(options.IsReadOnly); Assert.False(depth.Closed);
-        Assert.Throws<ArgumentException>(() => S.Serialize(character, "\ud800", typeof(string)));
-        Assert.False(character.Closed);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(depth, new Record { Id = 11 }, typeof(Record), options));
+        options.IsReadOnly.ShouldBeTrue(); depth.Closed.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(character, "\ud800", typeof(string)));
+        character.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Actual_writer_indentation_is_used_without_changing_scalar_text_newlines()
     {
         var value = new Record { Id = 11, Label = "Ω😀<&\r\n", Numbers = [17] };
@@ -227,21 +215,21 @@ public sealed class RuntimeTypeStreamTests
         S.Serialize(compact, value, typeof(Record));
         var options = new XmlSerializerOptions { WriteIndented = true };
         S.Serialize(indented, value, typeof(Record), options);
-        Assert.NotEqual(compact.Bytes, indented.Bytes);
+        indented.Bytes.ShouldNotBe(compact.Bytes);
         var wire = Encoding.UTF8.GetString(indented.Bytes);
-        Assert.Contains(Environment.NewLine + "  <", wire); Assert.Contains("&#xD;\n", wire);
-        Assert.True(options.IsReadOnly); Assert.False(indented.Closed);
+        wire.ShouldContain(Environment.NewLine + "  <",Shouldly.Case.Sensitive); wire.ShouldContain("&#xD;\n",Shouldly.Case.Sensitive);
+        options.IsReadOnly.ShouldBeTrue(); indented.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Resolver_fault_remains_frozen_and_cached_with_existing_lookup()
     {
         int calls = 0; var fault = new InvalidOperationException("selected fault");
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { calls++; throw fault; }) };
         using var output = new Output();
-        Assert.Same(fault, Assert.Throws<InvalidOperationException>(() => S.Serialize(output, new Base(), typeof(Base), options)));
-        Assert.Same(fault, Assert.Throws<InvalidOperationException>(() => options.GetTypeInfo(typeof(Base))));
-        Assert.Equal(1, calls); Assert.True(options.IsReadOnly); Assert.False(output.Closed);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(output, new Base(), typeof(Base), options)).ShouldBeSameAs(fault);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.GetTypeInfo(typeof(Base))).ShouldBeSameAs(fault);
+        calls.ShouldBe(1); options.IsReadOnly.ShouldBeTrue(); output.Closed.ShouldBeFalse();
     }
 
     private static Type FunctionPointer()
@@ -251,9 +239,9 @@ public sealed class RuntimeTypeStreamTests
             [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
         using var image = new MemoryStream(); var emitted = compilation.Emit(image);
-        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+        emitted.Success.ShouldBeTrue(string.Join("\n", emitted.Diagnostics));
         var type = Assembly.Load(image.ToArray()).GetType("FunctionPointerHolder")!.GetField("Value")!.FieldType;
-        Assert.True(type.IsFunctionPointer); return type;
+        type.IsFunctionPointer.ShouldBeTrue(); return type;
     }
 
     private class Base { public int Value { get; set; } }

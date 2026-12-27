@@ -4,7 +4,9 @@ using System.Text;
 using System.Text.Json;
 using CoreXml;
 using XmlConformance;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -15,7 +17,7 @@ namespace CoreXml.Tests;
 // These are not replacements for P29's original OUTPUT (which must remain unchanged).
 public sealed class CanonicalSubsetPiTests
 {
-    [Fact]
+    [Test]
     public void Ordinary_reader_does_not_expose_subset_PIs_as_document_nodes()
     {
         using var input = new StringReader("<?before?><!DOCTYPE r [<?hidden?>]><r><?inside?></r><?after?>");
@@ -23,20 +25,20 @@ public sealed class CanonicalSubsetPiTests
         var names = new List<string>();
         while (reader.Read())
             if (reader.NodeType == CoreXml.CoreXmlNodeType.ProcessingInstruction) names.Add(reader.Name);
-        Assert.Equal(new[] { "before", "inside", "after" }, names, StringComparer.Ordinal);
+        (names).ToArray().ShouldBe((new[] { "before", "inside", "after" }).ToArray());
     }
 
-    public static TheoryData<string, string> SecondFormCases => new()
-    {
-        {
+    public static IEnumerable<TestCaseData> SecondFormCases =>
+    [
+        new(
             "<?xml version='1.0'?><?before one?><?beforeEmpty?>"
                 + "<!DOCTYPE r [<?subsetFirst α?><!ELEMENT r ANY><?subsetEmpty?>"
                 + "<!-- <?comment fake?> --><!ENTITY unused '<?literal fake?>'>"
                 + "<?subsetLast omega?>]><?after two?><r><?inside three?><x/><?insideEmpty?></r><?tail four?><?tailEmpty?>",
             "<?before one?><?beforeEmpty ?><?subsetFirst α?><?subsetEmpty ?><?subsetLast omega?>"
                 + "<?after two?><r><?inside three?><x></x><?insideEmpty ?></r><?tail four?><?tailEmpty ?>"
-        },
-        {
+        ),
+        new(
             "<?xml version='1.0'?><?before one?><?beforeEmpty?>"
                 + "<!DOCTYPE r [<?subsetFirst α?><!NOTATION z PUBLIC 'zeta'><?subsetEmpty?>"
                 + "<!-- <?comment fake?> --><!ENTITY unused '<?literal fake?>'>"
@@ -45,54 +47,48 @@ public sealed class CanonicalSubsetPiTests
             "<!DOCTYPE r [\n<!NOTATION a PUBLIC 'alpha'>\n<!NOTATION z PUBLIC 'zeta'>\n]>\n"
                 + "<?before one?><?beforeEmpty ?><?subsetFirst α?><?subsetEmpty ?><?subsetLast omega?>"
                 + "<?after two?><r><?inside three?><x></x><?insideEmpty ?></r><?tail four?><?tailEmpty ?>"
-        }
-    };
-
-    [Theory]
-    [MemberData(nameof(SecondFormCases))]
+        )
+    ];
+    [TestCaseSource(nameof(SecondFormCases))]
     public void Literal_second_form_preserves_every_pi_in_order(string input, string expected)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(expected);
-        Assert.Equal(bytes, Render(input, bytes.Length));
+        Render(input, bytes.Length).ShouldBe(bytes);
         JsonElement row = RunCli(input, bytes, 0);
-        Assert.Equal("pass", row.GetProperty("Status").GetString());
+        row.GetProperty("Status").GetString().ShouldBe("pass");
         AssertIdentity(row.GetProperty("Actual"), bytes);
-        Assert.Equal(JsonValueKind.Null, row.GetProperty("FirstDifferingByte").ValueKind);
+        row.GetProperty("FirstDifferingByte").ValueKind.ShouldBe(JsonValueKind.Null);
     }
-
-    [Theory]
-    [MemberData(nameof(SecondFormCases))]
+    [TestCaseSource(nameof(SecondFormCases))]
     public void One_byte_short_budget_never_returns_partial_output(string input, string expected)
     {
         // α ensures this measures UTF-8 bytes, not UTF-16 characters.
         byte[]? actual = null;
-        var error = Assert.Throws<TargetInvocationException>(() =>
+        var error = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() =>
             actual = Render(input, Encoding.UTF8.GetByteCount(expected) - 1));
-        Assert.Null(actual);
-        Assert.IsAssignableFrom<IOException>(error.InnerException);
-        Assert.Equal("XmlConformance.CanonicalResourceLimitException", error.InnerException!.GetType().FullName);
-        Assert.Equal("Canonical output byte limit.", error.InnerException.Message);
+        actual.ShouldBeNull();
+        error.InnerException.ShouldBeAssignableTo<IOException>();
+        error.InnerException!.GetType().FullName.ShouldBe("XmlConformance.CanonicalResourceLimitException");
+        error.InnerException.Message.ShouldBe("Canonical output byte limit.");
     }
-
-    [Theory]
-    [InlineData("<?before ok?><!DOCTYPE r [<?subset ok?>")]
-    [InlineData("<?before ok?><!DOCTYPE r [<?subset ok?><!NOTATION n PUBLIC 'n'>")]
-    [InlineData("<?before ok?><!DOCTYPE r [<?subset ok?><?unfinished")]
-    [InlineData("<?before ok?><!DOCTYPE r [<?subset ok?><!-- unfinished")]
-    [InlineData("<?before ok?><!DOCTYPE r [<?subset ok?><!ENTITY e 'unfinished")]
-    [InlineData("<?before ok?><!DOCTYPE r [<?subset ok?><!ELEMENT >]><r/>")]
-    [InlineData("<?before ok?><!DOCTYPE r [<?subset ok?><?xml forbidden?>]><r/>")]
+    [TestCase("<?before ok?><!DOCTYPE r [<?subset ok?>")]
+    [TestCase("<?before ok?><!DOCTYPE r [<?subset ok?><!NOTATION n PUBLIC 'n'>")]
+    [TestCase("<?before ok?><!DOCTYPE r [<?subset ok?><?unfinished")]
+    [TestCase("<?before ok?><!DOCTYPE r [<?subset ok?><!-- unfinished")]
+    [TestCase("<?before ok?><!DOCTYPE r [<?subset ok?><!ENTITY e 'unfinished")]
+    [TestCase("<?before ok?><!DOCTYPE r [<?subset ok?><!ELEMENT >]><r/>")]
+    [TestCase("<?before ok?><!DOCTYPE r [<?subset ok?><?xml forbidden?>]><r/>")]
     public void Malformed_or_truncated_subset_exposes_no_canonical_output(string input)
     {
         byte[]? actual = null;
-        var error = Assert.Throws<TargetInvocationException>(() => actual = Render(input, 4096));
-        Assert.IsType<CoreXml.Internal.Reader.ParserFailure>(error.InnerException);
-        Assert.Null(actual);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => actual = Render(input, 4096));
+        error.InnerException.ShouldBeOfType<CoreXml.Internal.Reader.ParserFailure>();
+        actual.ShouldBeNull();
         JsonElement row = RunCli(input, "unused"u8.ToArray(), 1);
-        Assert.Equal("parse-error", row.GetProperty("Status").GetString());
-        Assert.Equal(JsonValueKind.Null, row.GetProperty("Actual").ValueKind);
-        Assert.Equal(JsonValueKind.Null, row.GetProperty("FirstDifferingByte").ValueKind);
-        Assert.False(string.IsNullOrWhiteSpace(row.GetProperty("Detail").GetString()));
+        row.GetProperty("Status").GetString().ShouldBe("parse-error");
+        row.GetProperty("Actual").ValueKind.ShouldBe(JsonValueKind.Null);
+        row.GetProperty("FirstDifferingByte").ValueKind.ShouldBe(JsonValueKind.Null);
+        string.IsNullOrWhiteSpace(row.GetProperty("Detail").GetString()).ShouldBeFalse();
     }
 
     private static byte[] Render(string input, int budget)
@@ -118,14 +114,14 @@ public sealed class CanonicalSubsetPiTests
             File.WriteAllText(manifest,
                 "<TESTSUITE><TEST ID='subset-pi' TYPE='valid' URI='input.xml' OUTPUT='expected.bin'/></TESTSUITE>");
             string[] args = ["--canonical-dtd", manifest, report, "--case", "subset-pi", "OUTPUT"];
-            Assert.Equal(exit, (int)typeof(Catalog).Assembly.EntryPoint!.Invoke(null, [args])!);
+            ((int)typeof(Catalog).Assembly.EntryPoint!.Invoke(null, [args])!).ShouldBe(exit);
             using var document = JsonDocument.Parse(File.ReadAllBytes(report));
             AssertIdentity(document.RootElement.GetProperty("ManifestIdentity"), File.ReadAllBytes(manifest));
             var rows = document.RootElement.GetProperty("Results");
-            Assert.Equal(1, rows.GetArrayLength());
+            rows.GetArrayLength().ShouldBe(1);
             JsonElement row = rows[0];
-            Assert.Equal("subset-pi", row.GetProperty("Id").GetString());
-            Assert.Equal("OUTPUT", row.GetProperty("Attribute").GetString());
+            row.GetProperty("Id").GetString().ShouldBe("subset-pi");
+            row.GetProperty("Attribute").GetString().ShouldBe("OUTPUT");
             AssertIdentity(row.GetProperty("Input"), Encoding.UTF8.GetBytes(input));
             AssertIdentity(row.GetProperty("Expected"), expected);
             return row.Clone();
@@ -140,8 +136,7 @@ public sealed class CanonicalSubsetPiTests
 
     private static void AssertIdentity(JsonElement identity, byte[] bytes)
     {
-        Assert.Equal(bytes.Length, identity.GetProperty("Length").GetInt32());
-        Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
-            identity.GetProperty("Sha256").GetString());
+        identity.GetProperty("Length").GetInt32().ShouldBe(bytes.Length);
+        identity.GetProperty("Sha256").GetString().ShouldBe(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
     }
 }

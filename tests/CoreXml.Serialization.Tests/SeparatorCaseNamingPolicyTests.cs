@@ -3,8 +3,10 @@ using System.Reflection;
 using System.Text.Json;
 using CoreXml;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -12,46 +14,41 @@ public sealed class SeparatorCaseNamingPolicyTests
 {
     private static readonly XmlNamingPolicy[] Policies = [XmlNamingPolicy.KebabCaseLower, XmlNamingPolicy.KebabCaseUpper,
         XmlNamingPolicy.SnakeCaseLower, XmlNamingPolicy.SnakeCaseUpper];
-
-    [Theory]
-    [InlineData(127)]
-    [InlineData(128)]
-    [InlineData(129)]
-    [InlineData(4096)]
+    [TestCase(127)]
+    [TestCase(128)]
+    [TestCase(129)]
+    [TestCase(4096)]
     public void ExpandedNamesAndWhitespaceAcrossBufferBoundary(int length)
     {
         string name = new string('a', length - 8) + "XMLValue";
-        Assert.Equal(new string('a', length - 8) + "_xml_value", XmlNamingPolicy.SnakeCaseLower.ConvertName(name));
-        Assert.Equal("A" + new string('a', length - 9) + "XmlValue", XmlNamingPolicy.PascalCase.ConvertName(name));
-        Assert.Equal(string.Empty, XmlNamingPolicy.KebabCaseUpper.ConvertName(new string(' ', length)));
+        XmlNamingPolicy.SnakeCaseLower.ConvertName(name).ShouldBe(new string('a', length - 8) + "_xml_value");
+        XmlNamingPolicy.PascalCase.ConvertName(name).ShouldBe("A" + new string('a', length - 9) + "XmlValue");
+        XmlNamingPolicy.KebabCaseUpper.ConvertName(new string(' ', length)).ShouldBe(string.Empty);
     }
 
-    [Fact]
+    [Test]
     public void Public_API_is_exactly_five_immutable_singletons()
     {
         var properties = typeof(XmlNamingPolicy).GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        Assert.Equal(new[] { "CamelCase", "KebabCaseLower", "KebabCaseUpper", "PascalCase", "SnakeCaseLower", "SnakeCaseUpper" },
-            properties.Select(p => p.Name).Order(StringComparer.Ordinal).ToArray());
+        properties.Select(p => p.Name).Order(StringComparer.Ordinal).ToArray().ShouldBe(new[] { "CamelCase", "KebabCaseLower", "KebabCaseUpper", "PascalCase", "SnakeCaseLower", "SnakeCaseUpper" });
         foreach (var policy in Policies)
         {
             var property = typeof(XmlNamingPolicy).GetProperty(policy == XmlNamingPolicy.KebabCaseLower ? "KebabCaseLower" :
                 policy == XmlNamingPolicy.KebabCaseUpper ? "KebabCaseUpper" : policy == XmlNamingPolicy.SnakeCaseLower ? "SnakeCaseLower" : "SnakeCaseUpper")!;
-            Assert.Null(property.SetMethod);
-            Assert.Equal(NullabilityState.NotNull, new NullabilityInfoContext().Create(property).ReadState);
-            Assert.Same(policy, property.GetValue(null));
-            Assert.Same(policy, property.GetValue(null));
+            property.SetMethod.ShouldBeNull();
+            new NullabilityInfoContext().Create(property).ReadState.ShouldBe(NullabilityState.NotNull);
+            property.GetValue(null).ShouldBeSameAs(policy);
+            property.GetValue(null).ShouldBeSameAs(policy);
             var implementation = policy.GetType();
-            Assert.True(implementation.IsSealed && implementation.IsNestedPrivate);
-            Assert.Equal(typeof(XmlNamingPolicy), implementation.BaseType);
-            Assert.All(implementation.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly),
-                field => Assert.True(field.IsInitOnly));
+            (implementation.IsSealed && implementation.IsNestedPrivate).ShouldBeTrue();
+            implementation.BaseType.ShouldBe(typeof(XmlNamingPolicy));
+            implementation.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).ShouldAllMatch(                field => field.IsInitOnly.ShouldBeTrue());
         }
-        Parallel.For(0, 32, i => Assert.Same(Policies[i % Policies.Length],
-            (i % Policies.Length) switch { 0 => XmlNamingPolicy.KebabCaseLower, 1 => XmlNamingPolicy.KebabCaseUpper,
-                2 => XmlNamingPolicy.SnakeCaseLower, _ => XmlNamingPolicy.SnakeCaseUpper }));
+        Parallel.For(0, 32, i => ((i % Policies.Length) switch { 0 => XmlNamingPolicy.KebabCaseLower, 1 => XmlNamingPolicy.KebabCaseUpper,
+                2 => XmlNamingPolicy.SnakeCaseLower, _ => XmlNamingPolicy.SnakeCaseUpper }).ShouldBeSameAs(Policies[i % Policies.Length]));
     }
 
-    [Fact]
+    [Test]
     public void Known_vectors_cover_boundaries_and_each_policy_mode()
     {
         (string Input, string Lower, string Upper)[] vectors = [
@@ -65,30 +62,30 @@ public sealed class SeparatorCaseNamingPolicyTests
             ("AB\U00010400cD", "ab\U00010400c-d", "AB\U00010400C-D")];
         foreach (var (input, lower, upper) in vectors)
         {
-            Assert.Equal(lower, XmlNamingPolicy.KebabCaseLower.ConvertName(input));
-            Assert.Equal(upper, XmlNamingPolicy.KebabCaseUpper.ConvertName(input));
-            Assert.Equal(lower.Replace('-', '_'), XmlNamingPolicy.SnakeCaseLower.ConvertName(input));
-            Assert.Equal(upper.Replace('-', '_'), XmlNamingPolicy.SnakeCaseUpper.ConvertName(input));
+            XmlNamingPolicy.KebabCaseLower.ConvertName(input).ShouldBe(lower);
+            XmlNamingPolicy.KebabCaseUpper.ConvertName(input).ShouldBe(upper);
+            XmlNamingPolicy.SnakeCaseLower.ConvertName(input).ShouldBe(lower.Replace('-', '_'));
+            XmlNamingPolicy.SnakeCaseUpper.ConvertName(input).ShouldBe(upper.Replace('-', '_'));
         }
     }
 
-    [Fact]
+    [Test]
     public void Bounded_BMP_differential_matches_available_BCL_policies()
     {
         var bcl = new[] { JsonNamingPolicy.KebabCaseLower, JsonNamingPolicy.KebabCaseUpper,
             JsonNamingPolicy.SnakeCaseLower, JsonNamingPolicy.SnakeCaseUpper };
         foreach (string input in new[] { "already-split", "already_split", "A-Value", "A_Value", "a中 B", "a\u2028B", "A\u0301Value", "\udc00Value" })
             for (int i = 0; i < Policies.Length; i++)
-                Assert.Equal(bcl[i].ConvertName(input), Policies[i].ConvertName(input));
+                Policies[i].ConvertName(input).ShouldBe(bcl[i].ConvertName(input));
         for (int value = 0; value <= char.MaxValue; value += 17)
         {
             string input = "a" + (char)value + "B7  C";
             for (int i = 0; i < Policies.Length; i++)
-                Assert.Equal(bcl[i].ConvertName(input), Policies[i].ConvertName(input));
+                Policies[i].ConvertName(input).ShouldBe(bcl[i].ConvertName(input));
         }
     }
 
-    [Fact]
+    [Test]
     public void Culture_is_invariant_and_long_expansion_is_supported()
     {
         var previous = CultureInfo.CurrentCulture;
@@ -99,28 +96,28 @@ public sealed class SeparatorCaseNamingPolicyTests
             {
                 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
                 for (int i = 0; i < Policies.Length; i++) results[i] = Policies[i].ConvertName("IValue Ωmega");
-                Assert.Equal("i-value-ωmega", results[0]); Assert.Equal("I-VALUE-ΩMEGA", results[1]);
-                Assert.Equal("i_value_ωmega", results[2]); Assert.Equal("I_VALUE_ΩMEGA", results[3]);
+                results[0].ShouldBe("i-value-ωmega"); results[1].ShouldBe("I-VALUE-ΩMEGA");
+                results[2].ShouldBe("i_value_ωmega"); results[3].ShouldBe("I_VALUE_ΩMEGA");
             }
         }
         finally { CultureInfo.CurrentCulture = previous; }
-        Assert.Equal(98304, XmlNamingPolicy.KebabCaseUpper.ConvertName(string.Concat(Enumerable.Repeat("aA", 32768))).Length);
+        XmlNamingPolicy.KebabCaseUpper.ConvertName(string.Concat(Enumerable.Repeat("aA", 32768))).Length.ShouldBe(98304);
     }
 
-    [Fact]
+    [Test]
     public void Null_rejection_is_uniform_around_freeze_and_inputs_stay_unchanged()
     {
         foreach (var policy in Policies)
         {
-            Assert.Equal("name", Assert.Throws<ArgumentNullException>(() => policy.ConvertName(null!)).ParamName);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => policy.ConvertName(null!)).ParamName.ShouldBe("name");
             var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy }; options.MakeReadOnly();
-            Assert.Equal("name", Assert.Throws<ArgumentNullException>(() => policy.ConvertName(null!)).ParamName);
-            Assert.Same(policy, options.DictionaryKeyPolicy);
-            string source = "URLValue"; _ = policy.ConvertName(source); Assert.Equal("URLValue", source);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => policy.ConvertName(null!)).ParamName.ShouldBe("name");
+            options.DictionaryKeyPolicy.ShouldBeSameAs(policy);
+            string source = "URLValue"; _ = policy.ConvertName(source); source.ShouldBe("URLValue");
         }
     }
 
-    [Fact]
+    [Test]
     public void Dictionary_values_escape_and_read_literally_without_renaming_members()
     {
         foreach (var policy in Policies)
@@ -128,36 +125,36 @@ public sealed class SeparatorCaseNamingPolicyTests
             var value = new Record { Count = 7, Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["URLValue&\""] = new() { Name = "child" } } };
             string xml = Serializer.Serialize(value, new XmlSerializerOptions { DictionaryKeyPolicy = policy });
             string expected = policy.ConvertName("URLValue&\"");
-            Assert.Contains("key=\"" + System.Security.SecurityElement.Escape(expected) + "\"", xml);
-            Assert.Equal("7", Assert.Single(System.Xml.Linq.XDocument.Parse(xml).Descendants("Count")).Value);
-            Assert.DoesNotContain("<count>", xml);
-            Assert.Equal("URLValue&\"", Assert.Single(value.Map).Key);
-            Assert.Equal(expected, Assert.Single(Serializer.Deserialize<Record>(xml,
-                new XmlSerializerOptions { DictionaryKeyPolicy = policy })!.Map).Key);
+            xml.ShouldContain("key=\"" + System.Security.SecurityElement.Escape(expected) + "\"",Shouldly.Case.Sensitive);
+            System.Xml.Linq.XDocument.Parse(xml).Descendants("Count").ShouldHaveSingleItem().Value.ShouldBe("7");
+            xml.ShouldNotContain("<count>",Shouldly.Case.Sensitive);
+            value.Map.ShouldHaveSingleItem().Key.ShouldBe("URLValue&\"");
+            Serializer.Deserialize<Record>(xml,
+                new XmlSerializerOptions { DictionaryKeyPolicy = policy })!.Map.ShouldHaveSingleItem().Key.ShouldBe(expected);
         }
     }
 
-    [Fact]
+    [Test]
     public void Collisions_and_XML_writer_rejection_preserve_source_dictionary()
     {
         foreach (var policy in Policies)
         {
             var map = new Dictionary<string, int>(StringComparer.Ordinal) { ["A B"] = 1, ["A  B"] = 2 };
-            Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(map, new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
-            Assert.Equal(new[] { "A B", "A  B" }, map.Keys, StringComparer.Ordinal);
-            Assert.Equal("", policy.ConvertName("   "));
-            Assert.Contains("key=\"\"", Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["   "] = 1 },
-                new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(map, new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
+            NUnit.Framework.Assert.That(map.Keys, Is.EqualTo(new[] { "A B", "A  B" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            policy.ConvertName("   ").ShouldBe("");
+            Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["   "] = 1 },
+                new XmlSerializerOptions { DictionaryKeyPolicy = policy }).ShouldContain("key=\"\"",Shouldly.Case.Sensitive);
             foreach (string invalid in new[] { "bad\u0001name", "\ud800name" })
             {
-                Assert.Contains(invalid[0] == '\ud800' ? '\ud800' : '\u0001', policy.ConvertName(invalid));
-                Assert.Throws<ArgumentException>(() => Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { [invalid] = 1 },
+                policy.ConvertName(invalid).ShouldContain(invalid[0] == '\ud800' ? '\ud800' : '\u0001');
+                ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { [invalid] = 1 },
                     new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Generated_and_explicit_metadata_use_actual_options_without_owning_policy()
     {
         foreach (var policy in Policies)
@@ -166,24 +163,24 @@ public sealed class SeparatorCaseNamingPolicyTests
             var value = new Record { Count = 3, Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["URLValue"] = new() { Name = "child" } } };
             var actual = new XmlSerializerOptions { TypeInfoResolver = context, DictionaryKeyPolicy = policy };
             string reflected = Serializer.Serialize(value, new XmlSerializerOptions { DictionaryKeyPolicy = policy });
-            Assert.Equal(reflected, Serializer.Serialize(value, actual, context.Record));
-            Assert.Equal(reflected, Serializer.Serialize((object)value, actual, (XmlTypeInfo)context.Record));
-            Assert.Equal(reflected, Serializer.Serialize(value, context));
-            Assert.Contains("<record", reflected); Assert.DoesNotContain("<Record", reflected);
+            Serializer.Serialize(value, actual, context.Record).ShouldBe(reflected);
+            Serializer.Serialize((object)value, actual, (XmlTypeInfo)context.Record).ShouldBe(reflected);
+            Serializer.Serialize(value, context).ShouldBe(reflected);
+            reflected.ShouldContain("<record",Shouldly.Case.Sensitive); reflected.ShouldNotContain("<Record",Shouldly.Case.Sensitive);
             var map = new Dictionary<string, int>(StringComparer.Ordinal) { ["URLValue"] = 1 };
             var info = new XmlTypeInfo<Dictionary<string, int>>("map", () => new(StringComparer.Ordinal), []);
             string expected = "<map><Entry key=\"" + policy.ConvertName("URLValue") + "\"><Value>1</Value></Entry></map>";
-            Assert.Equal(expected, Serializer.Serialize(map, actual, info));
-            Assert.Equal(expected, Serializer.Serialize((object)map, actual, (XmlTypeInfo)info));
-            Assert.Contains("key=\"URLValue\"", Serializer.Serialize(map, new XmlSerializerOptions(), info));
-            Assert.Equal(policy.ConvertName("URLValue"), Assert.Single(Serializer.Deserialize(expected.AsSpan(), actual, info)!).Key);
-            Assert.Equal("map", info.RootName.Name); Assert.Empty(info.Properties);
+            Serializer.Serialize(map, actual, info).ShouldBe(expected);
+            Serializer.Serialize((object)map, actual, (XmlTypeInfo)info).ShouldBe(expected);
+            Serializer.Serialize(map, new XmlSerializerOptions(), info).ShouldContain("key=\"URLValue\"",Shouldly.Case.Sensitive);
+            (Serializer.Deserialize(expected.AsSpan(), actual, info)!).ShouldHaveSingleItem().Key.ShouldBe(policy.ConvertName("URLValue"));
+            info.RootName.Name.ShouldBe("map"); info.Properties.ShouldBeEmpty();
             actual.MakeReadOnly();
-            Parallel.For(0, 32, _ => Assert.Equal(expected, Serializer.Serialize(map, actual, info)));
+            Parallel.For(0, 32, _ => Serializer.Serialize(map, actual, info).ShouldBe(expected));
             var copy = new XmlSerializerOptions(actual);
-            Assert.Same(policy, copy.DictionaryKeyPolicy); Assert.False(copy.IsReadOnly);
-            Assert.Null(new XmlSerializerOptions().DictionaryKeyPolicy);
-            Assert.Null(XmlSerializerOptions.Default.DictionaryKeyPolicy);
+            copy.DictionaryKeyPolicy.ShouldBeSameAs(policy); copy.IsReadOnly.ShouldBeFalse();
+            new XmlSerializerOptions().DictionaryKeyPolicy.ShouldBeNull();
+            XmlSerializerOptions.Default.DictionaryKeyPolicy.ShouldBeNull();
         }
     }
 }

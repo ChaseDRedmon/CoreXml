@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -57,7 +59,7 @@ public sealed class ExternalDtdTests
         return !string.IsNullOrEmpty(corpusRoot) && Directory.Exists(corpusRoot) ? corpusRoot : null;
     }
 
-    [Fact]
+    [Test]
     public void ExternalDtd_FailClosedByDefault_AndWhenAllowDtdIsFalse()
     {
         const string xml = "<!DOCTYPE doc SYSTEM 'ext.dtd'><doc/>";
@@ -67,45 +69,45 @@ public sealed class ExternalDtdTests
         });
 
         // Default (AllowDtd=false, ExternalDtdResolver=null): DtdProhibited
-        var defaultEx = Assert.Throws<XmlProcessingException>(() =>
+        var defaultEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = new XmlSerializerOptions().CreateReader(new StringReader(xml));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.DtdProhibited, Assert.IsType<ParserFailure>(defaultEx.InnerException).Code);
+        defaultEx.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.DtdProhibited);
 
         // AllowDtd=false WITH ExternalDtdResolver set: STILL DtdProhibited and resolver is NEVER called!
         var optsNoDtd = new XmlSerializerOptions { AllowDtd = false, ExternalDtdResolver = resolver };
-        var noDtdEx = Assert.Throws<XmlProcessingException>(() =>
+        var noDtdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsNoDtd.CreateReader(new StringReader(xml));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.DtdProhibited, Assert.IsType<ParserFailure>(noDtdEx.InnerException).Code);
-        Assert.Equal(0, resolver.Calls);
+        noDtdEx.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.DtdProhibited);
+        resolver.Calls.ShouldBe(0);
 
         // AllowDtd=true WITHOUT ExternalDtdResolver: ExternalResource
         var optsNoResolver = new XmlSerializerOptions { AllowDtd = true };
-        var noResEx = Assert.Throws<XmlProcessingException>(() =>
+        var noResEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsNoResolver.CreateReader(new StringReader(xml));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.ExternalResource, Assert.IsType<ParserFailure>(noResEx.InnerException).Code);
+        noResEx.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.ExternalResource);
 
         // AllowDtd=true WITH resolver returning null: ExternalResource
         var denyingResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal));
         var optsDeny = new XmlSerializerOptions { AllowDtd = true, ExternalDtdResolver = denyingResolver };
-        var denyEx = Assert.Throws<XmlProcessingException>(() =>
+        var denyEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsDeny.CreateReader(new StringReader(xml));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.ExternalResource, Assert.IsType<ParserFailure>(denyEx.InnerException).Code);
-        Assert.Equal(1, denyingResolver.Calls);
+        denyEx.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.ExternalResource);
+        denyingResolver.Calls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public async Task ExternalDtd_SubsetAndEntities_SyncAndAsync_InternalTakesPrecedence()
     {
         const string xml = """
@@ -138,19 +140,19 @@ public sealed class ExternalDtdTests
 
         // Copy constructor preserves all external DTD settings
         var copied = new XmlSerializerOptions(options);
-        Assert.Same(resolver, copied.ExternalDtdResolver);
-        Assert.Same(options.ExternalDtdLimits, copied.ExternalDtdLimits);
-        Assert.Equal("mem://doc.xml", copied.BaseUri);
+        copied.ExternalDtdResolver.ShouldBeSameAs(resolver);
+        copied.ExternalDtdLimits.ShouldBeSameAs(options.ExternalDtdLimits);
+        copied.BaseUri.ShouldBe("mem://doc.xml");
 
         // Sync Stream
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
         using (var reader = options.CreateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("from-internal", reader.GetAttribute("attr"));
-            Assert.Equal("ext-default", reader.GetAttribute("extAttr"));
-            Assert.Equal("INTERNAL-EXTERNAL-EXT_GE", reader.ReadElementContentAsString());
-            Assert.False(reader.Read());
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.GetAttribute("attr").ShouldBe("from-internal");
+            reader.GetAttribute("extAttr").ShouldBe("ext-default");
+            reader.ReadElementContentAsString().ShouldBe("INTERNAL-EXTERNAL-EXT_GE");
+            reader.Read().ShouldBeFalse();
         }
 
         // Async Stream (uses ResolveAsync)
@@ -172,17 +174,17 @@ public sealed class ExternalDtdTests
                     text = reader.Value;
                 }
             }
-            Assert.Equal("from-internal", attr);
-            Assert.Equal("ext-default", extAttr);
-            Assert.Equal("INTERNAL-EXTERNAL-EXT_GE", text);
+            attr.ShouldBe("from-internal");
+            extAttr.ShouldBe("ext-default");
+            text.ShouldBe("INTERNAL-EXTERNAL-EXT_GE");
         }
 
         // Verify request kinds and base URIs
-        Assert.Contains(resolver.Requests, r => r.Kind == XmlExternalResourceKind.ExternalDtdSubset && string.Equals(r.SystemId, "main.dtd", StringComparison.Ordinal) && string.Equals(r.BaseUri, "mem://doc.xml", StringComparison.Ordinal));
-        Assert.Contains(resolver.Requests, r => r.Kind == XmlExternalResourceKind.ExternalGeneralEntity && string.Equals(r.EntityName, "extGe", StringComparison.Ordinal) && string.Equals(r.SystemId, "ge.ent", StringComparison.Ordinal) && string.Equals(r.BaseUri, "mem://main.dtd", StringComparison.Ordinal));
+        resolver.Requests.Any(r => r.Kind == XmlExternalResourceKind.ExternalDtdSubset && string.Equals(r.SystemId, "main.dtd", StringComparison.Ordinal) && string.Equals(r.BaseUri, "mem://doc.xml", StringComparison.Ordinal)).ShouldBeTrue();
+        resolver.Requests.Any(r => r.Kind == XmlExternalResourceKind.ExternalGeneralEntity && string.Equals(r.EntityName, "extGe", StringComparison.Ordinal) && string.Equals(r.SystemId, "ge.ent", StringComparison.Ordinal) && string.Equals(r.BaseUri, "mem://main.dtd", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ExternalDtd_ConditionalSections_IncludeIgnoreAndParameterEntityKeywords()
     {
         const string xml = "<!DOCTYPE doc SYSTEM 'cond.dtd'><doc>&active;</doc>";
@@ -210,21 +212,21 @@ public sealed class ExternalDtdTests
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var reader = options.CreateReader(ms);
-        Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-        Assert.Equal("YES", reader.ReadElementContentAsString());
-        Assert.False(reader.Read());
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+        reader.ReadElementContentAsString().ShouldBe("YES");
+        reader.Read().ShouldBeFalse();
 
         // Conditional sections in internal subset MUST still be rejected even with resolver configured!
         const string badInternal = "<!DOCTYPE doc [ <![INCLUDE[ <!ELEMENT doc EMPTY> ]]> ]><doc/>";
-        var ex = Assert.Throws<XmlProcessingException>(() =>
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = options.CreateReader(new StringReader(badInternal));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.MalformedSubset, Assert.IsType<ParserFailure>(ex.InnerException).Code);
+        ex.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedSubset);
     }
 
-    [Fact]
+    [Test]
     public void ExternalDtd_ParameterEntityInEntityValue_AndTextDeclValidation()
     {
         // Parameter entity inside EntityValue is allowed in external subset (XML 1.0 §4.4.5, no space padding)
@@ -243,8 +245,8 @@ public sealed class ExternalDtdTests
         var options = new XmlSerializerOptions { AllowDtd = true, ExternalDtdResolver = resolver };
         using (var reader = options.CreateReader(new StringReader(xml)))
         {
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("Hello,World!", reader.ReadElementContentAsString());
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.ReadElementContentAsString().ShouldBe("Hello,World!");
         }
 
         // TextDecl missing required encoding MUST fail (XML 1.0 §4.3.1 [77])
@@ -252,40 +254,40 @@ public sealed class ExternalDtdTests
         {
             ["pe.dtd"] = () => XmlExternalResource.FromBytes(Encoding.UTF8.GetBytes("<?xml version='1.0'?><!ELEMENT doc EMPTY>")),
         });
-        var ex1 = Assert.Throws<XmlProcessingException>(() =>
+        var ex1 = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = new XmlSerializerOptions { AllowDtd = true, ExternalDtdResolver = badTextDeclNoEnc }.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'pe.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.MalformedDocument, Assert.IsType<ParserFailure>(ex1.InnerException).Code);
+        ex1.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedDocument);
 
         // TextDecl with forbidden standalone MUST fail
         var badTextDeclStandalone = new DictionaryExternalResolver(new(StringComparer.Ordinal)
         {
             ["pe.dtd"] = () => XmlExternalResource.FromBytes(Encoding.UTF8.GetBytes("<?xml version='1.0' encoding='UTF-8' standalone='yes'?><!ELEMENT doc EMPTY>")),
         });
-        var ex2 = Assert.Throws<XmlProcessingException>(() =>
+        var ex2 = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = new XmlSerializerOptions { AllowDtd = true, ExternalDtdResolver = badTextDeclStandalone }.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'pe.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.MalformedDocument, Assert.IsType<ParserFailure>(ex2.InnerException).Code);
+        ex2.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedDocument);
 
         // External parsed general entity in attribute value MUST still be rejected (XML 1.0 §3.1 WFC: No External Entity References)
         var attrExtResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal)
         {
             ["ext.ent"] = () => XmlExternalResource.FromString("val"),
         });
-        var ex3 = Assert.Throws<XmlProcessingException>(() =>
+        var ex3 = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = new XmlSerializerOptions { AllowDtd = true, ExternalDtdResolver = attrExtResolver }
                 .CreateReader(new StringReader("<!DOCTYPE doc [<!ENTITY e SYSTEM 'ext.ent'>]><doc a='&e;'/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.ExternalParsedEntityInAttributeValue, Assert.IsType<ParserFailure>(ex3.InnerException).Code);
+        ex3.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.ExternalParsedEntityInAttributeValue);
     }
 
-    [Fact]
+    [Test]
     public void ExternalDtd_EnforcesAllSafetyLimits_AndCircularEntityRejection()
     {
         // 1. MaxExternalResources
@@ -300,12 +302,12 @@ public sealed class ExternalDtdTests
             ExternalDtdResolver = multiResolver,
             ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalResources = 1 },
         };
-        var exCount = Assert.Throws<XmlProcessingException>(() =>
+        var exCount = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsCount.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.ExternalResource, Assert.IsType<ParserFailure>(exCount.InnerException).Code);
+        exCount.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.ExternalResource);
 
         // 2. MaxExternalBytesPerResource (with stream overflow probe)
         var largeResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal)
@@ -318,12 +320,12 @@ public sealed class ExternalDtdTests
             ExternalDtdResolver = largeResolver,
             ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalBytesPerResource = 64 },
         };
-        var exPerByte = Assert.Throws<XmlProcessingException>(() =>
+        var exPerByte = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsPerByte.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'big.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.DocumentLimit, Assert.IsType<ParserFailure>(exPerByte.InnerException).Code);
+        exPerByte.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.DocumentLimit);
 
         // 3. MaxTotalExternalBytes across multiple resources
         var twoSmallResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal)
@@ -337,12 +339,12 @@ public sealed class ExternalDtdTests
             ExternalDtdResolver = twoSmallResolver,
             ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalBytesPerResource = 40, MaxTotalExternalBytes = 40 },
         };
-        var exTotal = Assert.Throws<XmlProcessingException>(() =>
+        var exTotal = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsTotalByte.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.DocumentLimit, Assert.IsType<ParserFailure>(exTotal.InnerException).Code);
+        exTotal.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.DocumentLimit);
 
         // 4. MaxConditionalSectionDepth
         var deepCondResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal)
@@ -355,12 +357,12 @@ public sealed class ExternalDtdTests
             ExternalDtdResolver = deepCondResolver,
             ExternalDtdLimits = new XmlExternalDtdLimits { MaxConditionalSectionDepth = 2 },
         };
-        var exCond = Assert.Throws<XmlProcessingException>(() =>
+        var exCond = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsCond.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'cond.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.MalformedSubset, Assert.IsType<ParserFailure>(exCond.InnerException).Code);
+        exCond.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedSubset);
 
         // 5. Circular external entity reference
         var cycleResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal)
@@ -369,15 +371,15 @@ public sealed class ExternalDtdTests
             ["b.ent"] = () => XmlExternalResource.FromString("&a;"),
         });
         var optsCycle = new XmlSerializerOptions { AllowDtd = true, ExternalDtdResolver = cycleResolver };
-        var exCycle = Assert.Throws<XmlProcessingException>(() =>
+        var exCycle = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsCycle.CreateReader(new StringReader("<!DOCTYPE doc [<!ENTITY a SYSTEM 'a.ent'><!ENTITY b SYSTEM 'b.ent'>]><doc>&a;</doc>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.RecursiveEntity, Assert.IsType<ParserFailure>(exCycle.InnerException).Code);
+        exCycle.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.RecursiveEntity);
     }
 
-    [Fact]
+    [Test]
     public void W3cCorpus_AllSevenExternalDtdOriginals_MatchNormativeValidity()
     {
         string? corpusRoot = FindCorpusRoot();
@@ -413,18 +415,18 @@ public sealed class ExternalDtdTests
 
             using FileStream fs = File.OpenRead(fullPath);
             XmlDtdValidationResult result = options.ValidateInternalDtd(fs);
-            Assert.True(result.ReachedEndOfFile, $"{relativePath} did not reach EOF.");
-            Assert.Equal(expectedValidity, result.Validity);
+            result.ReachedEndOfFile.ShouldBeTrue($"{relativePath} did not reach EOF.");
+            result.Validity.ShouldBe(expectedValidity);
             if (expectedRule is not null)
-                Assert.Contains(expectedRule, result.Rule ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+                (result.Rule ?? string.Empty).ShouldContain(expectedRule,Shouldly.Case.Insensitive);
 
             verified++;
         }
 
-        Assert.Equal(cases.Length, verified);
+        verified.ShouldBe(cases.Length);
     }
 
-    [Fact]
+    [Test]
     public void W3cCorpus_JapaneseFiles_ParseEndToEndWithExternalDtdAndEncodingProvider()
     {
         string? corpusRoot = FindCorpusRoot();
@@ -467,11 +469,11 @@ public sealed class ExternalDtdTests
                 if (reader.NodeType == CoreXmlNodeType.Element)
                     elements++;
             }
-            Assert.True(elements > 0, $"{fileName} produced no elements.");
+            (elements > 0).ShouldBeTrue($"{fileName} produced no elements.");
             verified++;
         }
 
-        Assert.Equal(files.Length, verified);
+        verified.ShouldBe(files.Length);
     }
 
     private sealed class TrackingStream(byte[] data) : MemoryStream(data)
@@ -500,7 +502,7 @@ public sealed class ExternalDtdTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ExternalDtd_DepthLimit_StreamDisposal_EncodingRules_Reentrancy_AndSectionNesting()
     {
         // 1. MaxExternalEntityDepth
@@ -515,12 +517,12 @@ public sealed class ExternalDtdTests
             ExternalDtdResolver = depthResolver,
             ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalEntityDepth = 1 },
         };
-        var exDepth = Assert.Throws<XmlProcessingException>(() =>
+        var exDepth = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = optsDepth.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'd1.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.EntityNestingLimit, Assert.IsType<ParserFailure>(exDepth.InnerException).Code);
+        exDepth.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.EntityNestingLimit);
 
         // 2. Stream disposal (leaveOpen: false disposes on both success and failure; leaveOpen: true leaves open)
         var ownedSuccess = new TrackingStream(Encoding.UTF8.GetBytes("<!ELEMENT doc EMPTY>"));
@@ -537,7 +539,7 @@ public sealed class ExternalDtdTests
         };
         using (var r = dispOpts1.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>")))
             while (r.Read()) { }
-        Assert.True(ownedSuccess.WasDisposed);
+        ownedSuccess.WasDisposed.ShouldBeTrue();
 
         var dispOpts2 = new XmlSerializerOptions
         {
@@ -549,7 +551,7 @@ public sealed class ExternalDtdTests
         };
         using (var r = dispOpts2.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>")))
             while (r.Read()) { }
-        Assert.False(leftOpen.WasDisposed);
+        leftOpen.WasDisposed.ShouldBeFalse();
         leftOpen.Dispose();
 
         var dispOpts3 = new XmlSerializerOptions
@@ -561,12 +563,12 @@ public sealed class ExternalDtdTests
             }),
             ExternalDtdLimits = new XmlExternalDtdLimits { MaxExternalBytesPerResource = 32 },
         };
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = dispOpts3.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.True(ownedFailure.WasDisposed);
+        ownedFailure.WasDisposed.ShouldBeTrue();
 
         // 3. 0-byte resource at exact MaxTotalExternalBytes boundary succeeds
         byte[] dtdA = Encoding.UTF8.GetBytes("<!ENTITY % b SYSTEM 'b.dtd'>%b;<!ELEMENT doc EMPTY>");
@@ -586,7 +588,7 @@ public sealed class ExternalDtdTests
         // 4. UTF-16 & UTF-32 BOM/TextDecl strictness
         // UTF-16LE without BOM and without TextDecl MUST fail
         byte[] utf16NoBomNoDecl = Encoding.Unicode.GetBytes("<!ELEMENT doc EMPTY>");
-        var ex16NoDecl = Assert.Throws<XmlProcessingException>(() =>
+        var ex16NoDecl = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = new XmlSerializerOptions
             {
@@ -598,11 +600,11 @@ public sealed class ExternalDtdTests
             }.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'u16.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.InvalidEncoding, Assert.IsType<ParserFailure>(ex16NoDecl.InnerException).Code);
+        ex16NoDecl.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.InvalidEncoding);
 
         // UTF-16LE without BOM with generic encoding='UTF-16' MUST fail
         byte[] utf16NoBomGeneric = Encoding.Unicode.GetBytes("<?xml encoding='UTF-16'?><!ELEMENT doc EMPTY>");
-        var ex16Generic = Assert.Throws<XmlProcessingException>(() =>
+        var ex16Generic = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = new XmlSerializerOptions
             {
@@ -614,7 +616,7 @@ public sealed class ExternalDtdTests
             }.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'u16.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.InvalidEncoding, Assert.IsType<ParserFailure>(ex16Generic.InnerException).Code);
+        ex16Generic.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.InvalidEncoding);
 
         // UTF-16LE WITH BOM and encoding='UTF-16' succeeds
         byte[] utf16WithBom = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("<?xml encoding='UTF-16'?><!ELEMENT doc EMPTY>")];
@@ -630,7 +632,7 @@ public sealed class ExternalDtdTests
 
         // UTF-32LE with BOM but without TextDecl MUST fail
         byte[] utf32NoDecl = [0xFF, 0xFE, 0x00, 0x00, .. Encoding.UTF32.GetBytes("<!ELEMENT doc EMPTY>")];
-        var ex32NoDecl = Assert.Throws<XmlProcessingException>(() =>
+        var ex32NoDecl = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = new XmlSerializerOptions
             {
@@ -643,7 +645,7 @@ public sealed class ExternalDtdTests
             }.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'u32.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.InvalidEncoding, Assert.IsType<ParserFailure>(ex32NoDecl.InnerException).Code);
+        ex32NoDecl.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.InvalidEncoding);
 
         // 5. Conditional section '[' split across PE boundary MUST fail (XML 1.0 §3.4)
         var splitCondOpts = new XmlSerializerOptions
@@ -654,12 +656,12 @@ public sealed class ExternalDtdTests
                 ["split.dtd"] = () => XmlExternalResource.FromString("<!ENTITY % pe 'INCLUDE ['><![ %pe; <!ELEMENT doc EMPTY> ]]>"),
             }),
         };
-        var exSplit = Assert.Throws<XmlProcessingException>(() =>
+        var exSplit = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var r = splitCondOpts.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'split.dtd'><doc/>"));
             while (r.Read()) { }
         });
-        Assert.Equal(ParserErrorCode.MalformedSubset, Assert.IsType<ParserFailure>(exSplit.InnerException).Code);
+        exSplit.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedSubset);
 
         // 6. Async reentrant callback MUST fail closed even if callback swallows the exception
         //    a) Public DepthLimitedXmlReader facade latches InvalidOperationException
@@ -669,7 +671,7 @@ public sealed class ExternalDtdTests
         using (var reader = reentrantOpts.CreateReader(ms))
         {
             reentrantResolver.ActiveReader = reader;
-            await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () =>
             {
                 while (await reader.ReadAsync()) { }
             });
@@ -681,11 +683,11 @@ public sealed class ExternalDtdTests
         using (var rawReader = new StandardXmlReader(ms, allowDtd: true, externalDtdResolver: rawReentrantResolver))
         {
             rawReentrantResolver.ActiveReader = rawReader;
-            var exReent = await Assert.ThrowsAsync<ParserFailure>(async () =>
+            var exReent = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () =>
             {
                 while (await rawReader.ReadAsync()) { }
             });
-            Assert.Equal(ParserErrorCode.ReentrantOperation, exReent.Code);
+            exReent.Code.ShouldBe(ParserErrorCode.ReentrantOperation);
         }
     }
 }

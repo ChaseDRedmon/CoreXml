@@ -2,142 +2,140 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Xml.Linq;
 using XmlConformance;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class CatalogOverlayTests
 {
-    [Fact]
+    [Test]
     public void Overlay_changes_only_in_memory_base_and_records_affected_cases()
     {
         using var files = new CatalogFiles();
         var catalog = files.Load();
         var originalBytes = File.ReadAllBytes(files.Manifest);
         var originalTests = catalog.Descendants("TEST").Select(e => e.ToString()).ToArray();
-        Assert.Equal("bad/", Base(catalog)); // No overlay is implicit in catalog validation.
+        Base(catalog).ShouldBe("bad/"); // No overlay is implicit in catalog validation.
         Catalog.Validate(catalog);
         var applied = CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay);
-        Assert.Equal("good/", Base(catalog));
-        Assert.Equal(["one"], applied.CaseIds);
-        Assert.Equal("test correction", applied.Correction.Reason);
-        Assert.Equal(originalTests, catalog.Descendants("TEST").Select(e => e.ToString()).ToArray());
-        Assert.Equal(originalBytes, File.ReadAllBytes(files.Manifest));
-        Assert.Equal("bad/", Base(files.Load())); // Original disk bytes were never changed.
+        Base(catalog).ShouldBe("good/");
+        applied.CaseIds.ShouldBe(["one"]);
+        applied.Correction.Reason.ShouldBe("test correction");
+        catalog.Descendants("TEST").Select(e => e.ToString()).ToArray().ShouldBe(originalTests);
+        File.ReadAllBytes(files.Manifest).ShouldBe(originalBytes);
+        Base(files.Load()).ShouldBe("bad/"); // Original disk bytes were never changed.
     }
-
-    [Theory]
-    [InlineData("../outside/")]
-    [InlineData("/outside/")]
-    [InlineData("file:///outside/")]
-    [InlineData("https://example.invalid/")]
-    [InlineData("good/../../")]
-    [InlineData("good\\path/")]
-    [InlineData("%2e%2e/")]
-    [InlineData("good/?x/")]
-    [InlineData("good/#x/")]
-    [InlineData("good")]
-    [InlineData("")]
-    [InlineData(null)]
+    [TestCase("../outside/")]
+    [TestCase("/outside/")]
+    [TestCase("file:///outside/")]
+    [TestCase("https://example.invalid/")]
+    [TestCase("good/../../")]
+    [TestCase("good\\path/")]
+    [TestCase("%2e%2e/")]
+    [TestCase("good/?x/")]
+    [TestCase("good/#x/")]
+    [TestCase("good")]
+    [TestCase("")]
+    [TestCase(null)]
     public void Unsafe_or_missing_replacement_fails_without_mutating_catalog(string? replacement)
     {
         using var files = new CatalogFiles();
         files.WriteOverlay(to: replacement!);
         var catalog = files.Load();
-        Assert.Throws<InvalidDataException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
-        Assert.Equal("bad/", Base(catalog));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        Base(catalog).ShouldBe("bad/");
     }
 
-    [Fact]
+    [Test]
     public void Hash_mismatch_and_same_path_are_rejected_before_mutation()
     {
         using var files = new CatalogFiles();
         files.WriteOverlay(hash: new string('0', 64));
         var catalog = files.Load();
-        Assert.Throws<InvalidDataException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
         files.WriteOverlay(to: "bad/");
-        Assert.Throws<InvalidDataException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
-        Assert.Equal("bad/", Base(catalog));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        Base(catalog).ShouldBe("bad/");
     }
-
-    [Theory]
-    [InlineData("{}")]
-    [InlineData("null")]
-    [InlineData("{\"Reason\":")]
+    [TestCase("{}")]
+    [TestCase("null")]
+    [TestCase("{\"Reason\":")]
     public void Missing_null_or_malformed_overlay_is_not_applied(string json)
     {
         using var files = new CatalogFiles();
         File.WriteAllText(files.Overlay, json);
         var catalog = files.Load();
-        Assert.ThrowsAny<Exception>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
-        Assert.Equal("bad/", Base(catalog));
+        Should.Throw<Exception>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        Base(catalog).ShouldBe("bad/");
     }
 
-    [Fact]
+    [Test]
     public void Unknown_and_duplicate_json_properties_are_rejected()
     {
         using var files = new CatalogFiles();
         string json = File.ReadAllText(files.Overlay);
         var catalog = files.Load();
         File.WriteAllText(files.Overlay, json.Replace("\"Reason\":", "\"Extra\":1,\"Reason\":", StringComparison.Ordinal));
-        Assert.Throws<JsonException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        ShouldlyTestExtensions.ShouldThrowExact<JsonException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
         File.WriteAllText(files.Overlay, json.Replace("\"Reason\":", "\"Reason\":\"duplicate\",\"Reason\":", StringComparison.Ordinal));
-        Assert.Throws<JsonException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
-        Assert.Equal("bad/", Base(catalog));
+        ShouldlyTestExtensions.ShouldThrowExact<JsonException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        Base(catalog).ShouldBe("bad/");
     }
 
-    [Fact]
+    [Test]
     public void Zero_multiple_or_empty_targets_fail_before_any_mutation()
     {
         using var files = new CatalogFiles();
         var missing = files.Load();
         missing.Descendants("TESTCASES").Single().SetAttributeValue(XNamespace.Xml + "base", "other/");
-        Assert.Throws<InvalidDataException>(() => CatalogOverlay.Apply(missing, files.Manifest, files.Overlay));
-        Assert.Equal("other/", Base(missing));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => CatalogOverlay.Apply(missing, files.Manifest, files.Overlay));
+        Base(missing).ShouldBe("other/");
 
         var duplicate = files.Load();
         duplicate.Root!.Add(new XElement(duplicate.Descendants("TESTCASES").Single()));
-        Assert.Throws<InvalidDataException>(() => CatalogOverlay.Apply(duplicate, files.Manifest, files.Overlay));
-        Assert.All(duplicate.Descendants("TESTCASES"), e => Assert.Equal("bad/", (string?)e.Attribute(XNamespace.Xml + "base")));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => CatalogOverlay.Apply(duplicate, files.Manifest, files.Overlay));
+        duplicate.Descendants("TESTCASES").ShouldAllMatch(e => ((string?)e.Attribute(XNamespace.Xml + "base")).ShouldBe("bad/"));
 
         var empty = files.Load();
         empty.Descendants("TEST").Remove();
-        Assert.Throws<InvalidDataException>(() => CatalogOverlay.Apply(empty, files.Manifest, files.Overlay));
-        Assert.Equal("bad/", Base(empty));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => CatalogOverlay.Apply(empty, files.Manifest, files.Overlay));
+        Base(empty).ShouldBe("bad/");
     }
 
-    [Fact]
+    [Test]
     public void Overlay_resolves_against_ancestor_base_and_rejects_links()
     {
         using var files = new CatalogFiles();
         var catalog = files.Load();
         catalog.Root!.SetAttributeValue(XNamespace.Xml + "base", "outer/");
         CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay);
-        Assert.Equal("good/", Base(catalog));
+        Base(catalog).ShouldBe("good/");
 
         if (!OperatingSystem.IsWindows())
         {
             Directory.CreateSymbolicLink(files.Link, Path.Combine(files.Root, "good"));
             files.WriteOverlay(to: "link/");
             var linked = files.Load();
-            Assert.Throws<IOException>(() => CatalogOverlay.Apply(linked, files.Manifest, files.Overlay));
-            Assert.Equal("bad/", Base(linked));
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => CatalogOverlay.Apply(linked, files.Manifest, files.Overlay));
+            Base(linked).ShouldBe("bad/");
         }
     }
 
-    [Fact]
+    [Test]
     public void Missing_destination_and_escaping_ancestor_base_fail_closed()
     {
         using var files = new CatalogFiles();
         files.WriteOverlay(to: "missing/");
         var catalog = files.Load();
-        Assert.ThrowsAny<IOException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
-        Assert.Equal("bad/", Base(catalog));
+        Should.Throw<IOException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        Base(catalog).ShouldBe("bad/");
 
         files.WriteOverlay();
         catalog.Root!.SetAttributeValue(XNamespace.Xml + "base", "../");
-        Assert.Throws<IOException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
-        Assert.Equal("bad/", Base(catalog));
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => CatalogOverlay.Apply(catalog, files.Manifest, files.Overlay));
+        Base(catalog).ShouldBe("bad/");
     }
 
     private static string? Base(XDocument catalog) => (string?)catalog.Descendants("TESTCASES").First().Attribute(XNamespace.Xml + "base");

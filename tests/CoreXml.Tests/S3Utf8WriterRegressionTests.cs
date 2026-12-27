@@ -7,20 +7,19 @@ using System.Text;
 using CoreXml;
 using CoreXml.Internal.Writer;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class S3Utf8WriterRegressionTests
 {
-    // #424: CoreXmlWriter.WriteNode and WriteProcessingInstruction("xml", ...)
-
-    [Theory]
-    [InlineData(false, "<?xml version=\"1.0\"?><root a=\"1\">text</root>")]
-    [InlineData(true, "<?xml version=\"1.0\"?><root a=\"1\">text</root>")]
-    [InlineData(false, "<?xml version='1.0' encoding='UTF-8' standalone='yes'?><root/>")]
-    [InlineData(true, "<?xml version='1.0' encoding='iso-8859-1' standalone='no'?><root/>")]
-    [InlineData(false, "<?xml version='1.2'?><root/>")]
+    [TestCase(false,"<?xml version=\"1.0\"?><root a=\"1\">text</root>")]
+    [TestCase(true,"<?xml version=\"1.0\"?><root a=\"1\">text</root>")]
+    [TestCase(false,"<?xml version='1.0' encoding='UTF-8' standalone='yes'?><root/>")]
+    [TestCase(true,"<?xml version='1.0' encoding='iso-8859-1' standalone='no'?><root/>")]
+    [TestCase(false,"<?xml version='1.2'?><root/>")]
     public void Issue424_WriteNode_accepts_xml_declaration_across_stream_and_text_writers(bool textWriter, string xml)
     {
         var options = new XmlSerializerOptions();
@@ -33,29 +32,29 @@ public sealed class S3Utf8WriterRegressionTests
         writer.Flush();
 
         string written = textWriter ? sw.ToString() : Encoding.UTF8.GetString(ms.ToArray());
-        Assert.Equal("<root" + (xml.Contains("a=\"1\"") ? " a=\"1\">text</root>" : " />"), written);
-        Assert.True(reader.EOF);
+        written.ShouldBe("<root" + (xml.Contains("a=\"1\"") ? " a=\"1\">text</root>" : " />"));
+        reader.EOF.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Issue424_WriteProcessingInstruction_xml_validates_syntax_state_and_case()
     {
         var options = new XmlSerializerOptions();
         using var ms = new MemoryStream();
         using var writer = options.CreateCandidateWriter(ms);
-        Assert.Equal(CoreXmlWriteState.Start, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Start);
         writer.WriteProcessingInstruction("xml", "version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"");
-        Assert.Equal(CoreXmlWriteState.Prolog, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Prolog);
         // Subsequent WriteStartDocument fails because Start state was already consumed.
-        Assert.Throws<InvalidOperationException>(() => writer.WriteStartDocument());
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteStartDocument());
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
 
         // Fourth Edition requires exactly version 1.0 even when OmitXmlDeclaration is true.
         var fourth = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         using var ms4 = new MemoryStream();
         using var w4 = fourth.CreateCandidateWriter(ms4);
-        Assert.Throws<ArgumentException>(() => w4.WriteProcessingInstruction("xml", "version='1.2'"));
-        Assert.Equal(CoreXmlWriteState.Error, w4.WriteState);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w4.WriteProcessingInstruction("xml", "version='1.2'"));
+        w4.WriteState.ShouldBe(CoreXmlWriteState.Error);
 
         // Invalid syntax fails even when OmitXmlDeclaration is true.
         foreach (string? bad in new[]
@@ -67,8 +66,8 @@ public sealed class S3Utf8WriterRegressionTests
         {
             using var s = new MemoryStream();
             using var w = options.CreateCandidateWriter(s);
-            Assert.Throws<ArgumentException>(() => w.WriteProcessingInstruction("xml", bad));
-            Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.WriteProcessingInstruction("xml", bad));
+            w.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
 
         // Exact lowercase "xml" only: "XML" and "xMl" must still throw ArgumentException.
@@ -76,8 +75,8 @@ public sealed class S3Utf8WriterRegressionTests
         {
             using var s = new MemoryStream();
             using var w = options.CreateCandidateWriter(s);
-            Assert.Throws<ArgumentException>(() => w.WriteProcessingInstruction(cased, "version='1.0'"));
-            Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.WriteProcessingInstruction(cased, "version='1.0'"));
+            w.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
 
         // Calling WriteProcessingInstruction("xml", ...) after Start state must fail and fault.
@@ -93,25 +92,21 @@ public sealed class S3Utf8WriterRegressionTests
             using var s = new MemoryStream();
             using var w = options.CreateCandidateWriter(s);
             advance(w);
-            Assert.Throws<ArgumentException>(() => w.WriteProcessingInstruction("xml", "version='1.0'"));
-            Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.WriteProcessingInstruction("xml", "version='1.0'"));
+            w.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
 
         // Direct Utf8XmlWriter and settings-null CoreUtf8XmlWriter stay strict.
         var directSink = new ArrayBufferWriter<byte>();
         var direct = new Utf8XmlWriter(directSink, 8, 64, 8, 4096, lexicalMode: true);
-        Assert.Throws<ArgumentException>(() => direct.ProcessingInstruction("xml", "version='1.0'"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => direct.ProcessingInstruction("xml", "version='1.0'"));
 
         var expSink = new ArrayBufferWriter<byte>();
         using var exp = new CoreUtf8XmlWriter(expSink, documentOperations: true);
-        Assert.Throws<ArgumentException>(() => exp.WriteProcessingInstruction("xml", "version='1.0'"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => exp.WriteProcessingInstruction("xml", "version='1.0'"));
     }
-
-    // #425: CoreUtf8XmlWriter.StartAttributeCore unbound prefix when ns is null
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue425_unbound_attribute_prefix_with_null_namespace_throws_ArgumentException(bool textWriter)
     {
         var options = new XmlSerializerOptions();
@@ -120,13 +115,13 @@ public sealed class S3Utf8WriterRegressionTests
         using var writer = textWriter ? options.CreateCandidateWriter(sw) : options.CreateCandidateWriter(ms);
 
         writer.WriteStartElement("root");
-        Assert.Throws<ArgumentException>(() => writer.WriteAttributeString("unbound", "attr", null, "1"));
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
-        Assert.Equal(0, ms.Length);
-        Assert.Equal("", sw.ToString());
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.WriteAttributeString("unbound", "attr", null, "1"));
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
+        ms.Length.ShouldBe(0);
+        sw.ToString().ShouldBe("");
     }
 
-    [Fact]
+    [Test]
     public void Issue425_bound_or_explicit_empty_or_special_attribute_namespaces_work()
     {
         var options = new XmlSerializerOptions();
@@ -141,14 +136,10 @@ public sealed class S3Utf8WriterRegressionTests
             writer.WriteEndElement();
         }
         string actual = Encoding.UTF8.GetString(ms.ToArray());
-        Assert.Equal("<p:root p:bound=\"1\" explicitEmpty=\"2\" xml:lang=\"en\" xmlns:q=\"urn:q\" xmlns:p=\"urn:p\" />", actual);
+        actual.ShouldBe("<p:root p:bound=\"1\" explicitEmpty=\"2\" xml:lang=\"en\" xmlns:q=\"urn:q\" xmlns:p=\"urn:p\" />");
     }
-
-    // #426: Legal XML 1.0 \r/\r\n in comments, CDATA, PIs and leading whitespace in PIs
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue426_factory_writer_permits_CR_CRLF_in_lexical_nodes_and_leading_PI_whitespace(bool textWriter)
     {
         var options = new XmlSerializerOptions();
@@ -183,41 +174,37 @@ public sealed class S3Utf8WriterRegressionTests
             native.WriteProcessingInstruction("pi2", "\tindented");
             native.WriteEndElement();
         }
-        Assert.Equal(nativeSw.ToString(), actual);
+        actual.ShouldBe(nativeSw.ToString());
     }
 
-    [Fact]
+    [Test]
     public void Issue426_direct_Utf8XmlWriter_and_settings_null_FifthEditionXmlWriter_remain_strict()
     {
         var sink = new ArrayBufferWriter<byte>();
         var direct = new Utf8XmlWriter(sink, 8, 64, 8, 4096, lexicalMode: true);
         direct.StartElement("r");
         direct.Text("");
-        Assert.Throws<ArgumentException>(() => direct.Comment("a\rb"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => direct.Comment("a\rb"));
 
         var sink2 = new ArrayBufferWriter<byte>();
         var direct2 = new Utf8XmlWriter(sink2, 8, 64, 8, 4096, lexicalMode: true);
         direct2.StartElement("r");
         direct2.Text("");
-        Assert.Throws<ArgumentException>(() => direct2.CData("a\r\nb"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => direct2.CData("a\r\nb"));
 
         var sink3 = new ArrayBufferWriter<byte>();
         var direct3 = new Utf8XmlWriter(sink3, 8, 64, 8, 4096, lexicalMode: true);
         direct3.StartElement("r");
         direct3.Text("");
-        Assert.Throws<ArgumentException>(() => direct3.ProcessingInstruction("p", " data"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => direct3.ProcessingInstruction("p", " data"));
 
         var expSink = new ArrayBufferWriter<byte>();
         using var exp = new CoreUtf8XmlWriter(expSink, splitCDataSections: true);
         exp.WriteStartElement("r");
-        Assert.Throws<ArgumentException>(() => exp.WriteCData("a\r\nb"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => exp.WriteCData("a\r\nb"));
     }
-
-    // #428: Utf8XmlWriter.TextUtf8 & AttributeUtf8 single-pass UTF-8
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue428_TextUtf8_enforces_maxDocumentBytes_upfront_before_closing_pending_start_tag(bool namespaceMode)
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -226,31 +213,29 @@ public sealed class S3Utf8WriterRegressionTests
         writer.StartElement("r");
         byte[] before = sink.WrittenSpan.ToArray();
 
-        Assert.Throws<XmlProcessingException>(() => writer.TextUtf8("abc"u8));
-        Assert.Equal(before, sink.WrittenSpan.ToArray());
-        Assert.DoesNotContain((byte)'>', sink.WrittenSpan.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.TextUtf8("abc"u8));
+        sink.WrittenSpan.ToArray().ShouldBe(before);
+        sink.WrittenSpan.ToArray().ShouldNotContain((byte)'>');
     }
 
-    [Fact]
+    [Test]
     public void Issue428_TextUtf8_updates_bracketSuffix_so_split_cdata_end_before_Raw_is_rejected()
     {
         var sink = new ArrayBufferWriter<byte>();
         var writer = new Utf8XmlWriter(sink, 8, 64, 8, 4096, namespaceMode: true, lexicalMode: true);
         writer.StartElement("r");
         writer.TextUtf8("a]]"u8);
-        Assert.ThrowsAny<XmlProcessingException>(() => writer.ElementContentFragment(">b"));
+        Should.Throw<XmlProcessingException>(() => writer.ElementContentFragment(">b"));
 
         var sink2 = new ArrayBufferWriter<byte>();
         var writer2 = new Utf8XmlWriter(sink2, 8, 64, 8, 4096, namespaceMode: true, lexicalMode: true);
         writer2.StartElement("r");
         writer2.TextUtf8("a]"u8);
         writer2.TextUtf8("]"u8);
-        Assert.ThrowsAny<XmlProcessingException>(() => writer2.ElementContentFragment(">b"));
+        Should.Throw<XmlProcessingException>(() => writer2.ElementContentFragment(">b"));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue428_TextUtf8_and_AttributeUtf8_handle_scalar_boundaries_DEL_and_invalid_utf8(bool namespaceMode)
     {
         foreach (int prefixLen in new[] { 1020, 1021, 1022, 1023, 1024, 1025 })
@@ -274,7 +259,7 @@ public sealed class S3Utf8WriterRegressionTests
             actualWriter.EndElement();
             actualWriter.Complete();
 
-            Assert.Equal(expectedSink.WrittenSpan.ToArray(), actualSink.WrittenSpan.ToArray());
+            actualSink.WrittenSpan.ToArray().ShouldBe(expectedSink.WrittenSpan.ToArray());
         }
 
         // Reject literal U+FFFE, U+FFFF, C0 controls, and surrogate UTF-8 in both TextUtf8 and AttributeUtf8.
@@ -291,18 +276,18 @@ public sealed class S3Utf8WriterRegressionTests
             var s1 = new ArrayBufferWriter<byte>();
             var w1 = new Utf8XmlWriter(s1, 8, 64, 8, 4096, namespaceMode: namespaceMode);
             w1.StartElement("r");
-            Assert.Throws<ArgumentException>(() => w1.TextUtf8(bad));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w1.TextUtf8(bad));
 
             var s2 = new ArrayBufferWriter<byte>();
             var w2 = new Utf8XmlWriter(s2, 8, 64, 8, 4096, namespaceMode: namespaceMode);
             w2.StartElement("r");
-            Assert.Throws<ArgumentException>(() => w2.AttributeUtf8("a", bad));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w2.AttributeUtf8("a", bad));
         }
     }
 
     // #429: CoreUtf8XmlWriter TextWriter/attribute staging/WriteChars & Utf8XmlNamespaceScope
 
-    [Fact]
+    [Test]
     public void Issue429_FifthEditionXmlWriter_attribute_staging_WriteChars_and_TextWriter_sinks_match()
     {
         var options = new XmlSerializerOptions();
@@ -341,12 +326,12 @@ public sealed class S3Utf8WriterRegressionTests
         using (var w3 = options.CreateCandidateWriter(ms)) Drive(w3);
 
         string expected = $"<r empty=\"\" single=\"one\" multi=\"a&amp;b&lt;cd\" big=\"{new string('z', 5000)}\" afterBig=\"ok\">é&amp;😀</r>";
-        Assert.Equal(expected, sw.ToString());
-        Assert.Equal(expected, customTw.ToString());
-        Assert.Equal(expected, Encoding.UTF8.GetString(ms.ToArray()));
+        sw.ToString().ShouldBe(expected);
+        customTw.ToString().ShouldBe(expected);
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void Issue429_Utf8XmlNamespaceScope_handles_varied_attribute_counts_and_undo_rollback()
     {
         // Test <= 8 and > 8 lexical/prefixed attributes and nested namespace scopes + rollback.
@@ -375,9 +360,9 @@ public sealed class S3Utf8WriterRegressionTests
             writer.Complete();
 
             byte[] utf8 = sink.WrittenSpan.ToArray();
-            Assert.Equal(sb.ToString(), Encoding.UTF8.GetString(utf8));
+            Encoding.UTF8.GetString(utf8).ShouldBe(sb.ToString());
             var tokens = PullTokenTestHelper.ReadAll(utf8);
-            Assert.Equal(count + 2 + 2 + 1, tokens.Count(t => t.Kind is PullTokenKind.Attribute or PullTokenKind.NamespaceDeclaration));
+            tokens.Count(t => t.Kind is PullTokenKind.Attribute or PullTokenKind.NamespaceDeclaration).ShouldBe(count + 2 + 2 + 1);
 
             // Duplicate expanded attribute across distinct prefixes must fail cleanly at any count.
             var dupSink = new ArrayBufferWriter<byte>();
@@ -388,7 +373,7 @@ public sealed class S3Utf8WriterRegressionTests
             for (int i = 0; i < count; i++)
                 dupWriter.Attribute($"p:a{i}", i.ToString(CultureInfo.InvariantCulture));
             dupWriter.Attribute("q:a0", "dup");
-            Assert.Throws<FormatException>(() => dupWriter.EndElement());
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => dupWriter.EndElement());
         }
     }
 
@@ -449,12 +434,8 @@ public sealed class S3Utf8WriterRegressionTests
         public Memory<byte> GetMemory(int sizeHint = 0) => _scratch;
         public Span<byte> GetSpan(int sizeHint = 0) => _scratch;
     }
-
-    // Adversarial Gate 2 Challenge Tests (#424-#429)
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue424_WriteNode_matches_native_XmlWriter_with_OmitXmlDeclaration_and_prolog_nodes(bool textWriter)
     {
         const string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><!--pre--><?pi before?><root a=\"1\"><child /></root><!--post-->";
@@ -479,10 +460,10 @@ public sealed class S3Utf8WriterRegressionTests
         {
             nativeWriter.WriteNode(nativeReader, defattr: false);
         }
-        Assert.Equal(nativeSw.ToString(), actual);
+        actual.ShouldBe(nativeSw.ToString());
     }
 
-    [Fact]
+    [Test]
     public void Issue424_WriteProcessingInstruction_xml_rejects_duplicates_order_control_chars_and_double_decl()
     {
         var options = new XmlSerializerOptions();
@@ -501,32 +482,30 @@ public sealed class S3Utf8WriterRegressionTests
         {
             using var ms = new MemoryStream();
             using var w = options.CreateCandidateWriter(ms);
-            Assert.Throws<ArgumentException>(() => w.WriteProcessingInstruction("xml", bad));
-            Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
-            Assert.Equal(0, ms.Length);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w.WriteProcessingInstruction("xml", bad));
+            w.WriteState.ShouldBe(CoreXmlWriteState.Error);
+            ms.Length.ShouldBe(0);
         }
 
         // Calling WriteProcessingInstruction("xml", ...) twice must reject the second one.
         using var ms2 = new MemoryStream();
         using var w2 = options.CreateCandidateWriter(ms2);
         w2.WriteProcessingInstruction("xml", "  version = '1.0' \t encoding = 'UTF-8'  standalone = 'no'  ");
-        Assert.Equal(CoreXmlWriteState.Prolog, w2.WriteState);
-        Assert.Throws<ArgumentException>(() => w2.WriteProcessingInstruction("xml", "version='1.0'"));
-        Assert.Equal(CoreXmlWriteState.Error, w2.WriteState);
-        Assert.Equal(0, ms2.Length);
+        w2.WriteState.ShouldBe(CoreXmlWriteState.Prolog);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w2.WriteProcessingInstruction("xml", "version='1.0'"));
+        w2.WriteState.ShouldBe(CoreXmlWriteState.Error);
+        ms2.Length.ShouldBe(0);
 
         // WriteNode starting on an XmlDeclaration after a comment must fault.
         using var r = options.CreateReader(new StringReader("<?xml version='1.0'?><r/>"));
         using var ms3 = new MemoryStream();
         using var w3 = options.CreateCandidateWriter(ms3);
         w3.WriteComment("prior");
-        Assert.Throws<ArgumentException>(() => w3.WriteNode(r, defattr: false));
-        Assert.Equal(CoreXmlWriteState.Error, w3.WriteState);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => w3.WriteNode(r, defattr: false));
+        w3.WriteState.ShouldBe(CoreXmlWriteState.Error);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue425_WriteStartAttribute_unbound_and_explicit_empty_match_XmlWellFormedWriter(bool textWriter)
     {
         var options = new XmlSerializerOptions();
@@ -537,11 +516,11 @@ public sealed class S3Utf8WriterRegressionTests
         using (var wErr = textWriter ? options.CreateCandidateWriter(swErr) : options.CreateCandidateWriter(msErr))
         {
             wErr.WriteStartElement("root");
-            Assert.Throws<ArgumentException>(() => wErr.WriteStartAttribute("unbound", "a", null));
-            Assert.Equal(CoreXmlWriteState.Error, wErr.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => wErr.WriteStartAttribute("unbound", "a", null));
+            wErr.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
-        Assert.Equal(0, msErr.Length);
-        Assert.Equal("", swErr.ToString());
+        msErr.Length.ShouldBe(0);
+        swErr.ToString().ShouldBe("");
 
         // Invalid prefix with explicit ns = "" must still throw ArgumentException.
         foreach (string badPrefix in new[] { "1bad", "a:b" })
@@ -549,8 +528,8 @@ public sealed class S3Utf8WriterRegressionTests
             using var msBad = new MemoryStream();
             using var wBad = options.CreateCandidateWriter(msBad);
             wBad.WriteStartElement("root");
-            Assert.Throws<ArgumentException>(() => wBad.WriteAttributeString(badPrefix, "a", "", "v"));
-            Assert.Equal(CoreXmlWriteState.Error, wBad.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => wBad.WriteAttributeString(badPrefix, "a", "", "v"));
+            wBad.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
 
         // xml prefix with empty ns must still throw ArgumentException.
@@ -558,8 +537,8 @@ public sealed class S3Utf8WriterRegressionTests
         using (var wXml = options.CreateCandidateWriter(msXml))
         {
             wXml.WriteStartElement("root");
-            Assert.Throws<ArgumentException>(() => wXml.WriteAttributeString("xml", "lang", "", "en"));
-            Assert.Equal(CoreXmlWriteState.Error, wXml.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => wXml.WriteAttributeString("xml", "lang", "", "en"));
+            wXml.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
 
         // Explicit ns = "" drops both bound and unbound prefixes, matching XmlWriter.
@@ -573,7 +552,7 @@ public sealed class S3Utf8WriterRegressionTests
             wOk.WriteEndAttribute();
             wOk.WriteAttributeString("unbound", "droppedUnbound", "", "2");
             wOk.WriteAttributeString("xml", "space", null, "preserve");
-            Assert.Equal(CoreXmlSpace.Preserve, wOk.XmlSpace);
+            wOk.XmlSpace.ShouldBe(CoreXmlSpace.Preserve);
             wOk.WriteAttributeString("xmlns", "q", "", "urn:q");
             wOk.WriteEndElement();
         }
@@ -591,16 +570,16 @@ public sealed class S3Utf8WriterRegressionTests
             native.WriteAttributeString("xmlns", "q", "", "urn:q");
             native.WriteEndElement();
         }
-        Assert.Equal(nativeSw.ToString(), actual);
+        actual.ShouldBe(nativeSw.ToString());
 
         // Settings-null direct CoreUtf8XmlWriter remains strict on ns = "".
         var directSink = new ArrayBufferWriter<byte>();
         using var direct = new CoreUtf8XmlWriter(directSink, namespaceAware: true);
         direct.WriteStartElement("p", "root", "urn:p");
-        Assert.Throws<ArgumentException>(() => direct.WriteAttributeString("p", "a", "", "v"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => direct.WriteAttributeString("p", "a", "", "v"));
     }
 
-    [Fact]
+    [Test]
     public void Issue426_literal_CR_never_entitized_and_validation_enforced()
     {
         var options = new XmlSerializerOptions();
@@ -618,7 +597,7 @@ public sealed class S3Utf8WriterRegressionTests
             writer.WriteEndElement();
         }
         string actual = Encoding.UTF8.GetString(ms.ToArray());
-        Assert.DoesNotContain("&#xD;", actual, StringComparison.Ordinal);
+        actual.ShouldNotContain("&#xD;",Shouldly.Case.Sensitive);
 
         using var nativeSw = new StringWriter(CultureInfo.InvariantCulture);
         using (var native = XmlWriter.Create(nativeSw, new XmlWriterSettings
@@ -638,35 +617,33 @@ public sealed class S3Utf8WriterRegressionTests
             native.WriteProcessingInstruction("p5", null);
             native.WriteEndElement();
         }
-        Assert.Equal(nativeSw.ToString(), actual);
+        actual.ShouldBe(nativeSw.ToString());
 
         // -- in comment and ?> in PI still reject on factory writer.
         using (var msBadC = new MemoryStream())
         using (var wBadC = options.CreateCandidateWriter(msBadC))
         {
             wBadC.WriteStartElement("r");
-            Assert.Throws<ArgumentException>(() => wBadC.WriteComment("a--b"));
-            Assert.Equal(CoreXmlWriteState.Error, wBadC.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => wBadC.WriteComment("a--b"));
+            wBadC.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
         using (var msBadP = new MemoryStream())
         using (var wBadP = options.CreateCandidateWriter(msBadP))
         {
             wBadP.WriteStartElement("r");
-            Assert.Throws<ArgumentException>(() => wBadP.WriteProcessingInstruction("pi", "a?>b"));
-            Assert.Equal(CoreXmlWriteState.Error, wBadP.WriteState);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => wBadP.WriteProcessingInstruction("pi", "a?>b"));
+            wBadP.WriteState.ShouldBe(CoreXmlWriteState.Error);
         }
         // ]]> in non-splitting direct Utf8XmlWriter.CData still rejects.
         var directSink = new ArrayBufferWriter<byte>();
         var direct = new Utf8XmlWriter(directSink, 8, 64, 8, 4096, lexicalMode: true);
         direct.StartElement("r");
-        Assert.Throws<ArgumentException>(() => direct.CData("a]]>b"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => direct.CData("a]]>b"));
     }
-
-    [Theory]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
+    [TestCase(false,true)]
+    [TestCase(false,false)]
+    [TestCase(true,true)]
+    [TestCase(true,false)]
     public void Issue428_TextUtf8_and_AttributeUtf8_exact_maxDocumentBytes_and_escape_expansion(bool namespaceMode, bool startOpen)
     {
         if (startOpen)
@@ -675,15 +652,15 @@ public sealed class S3Utf8WriterRegressionTests
             var fit = new Utf8XmlWriter(fitSink, 8, 64, 8, maxDocumentBytes: 6, namespaceMode: namespaceMode);
             fit.StartElement("r");
             fit.TextUtf8("abc"u8);
-            Assert.Equal("<r>abc"u8.ToArray(), fitSink.WrittenSpan.ToArray());
+            fitSink.WrittenSpan.ToArray().ShouldBe("<r>abc"u8.ToArray());
 
             var overSink = new ArrayBufferWriter<byte>();
             var over = new Utf8XmlWriter(overSink, 8, 64, 8, maxDocumentBytes: 5, namespaceMode: namespaceMode);
             over.StartElement("r");
             byte[] before = overSink.WrittenSpan.ToArray();
-            Assert.Throws<XmlProcessingException>(() => over.TextUtf8("abc"u8));
-            Assert.Equal(before, overSink.WrittenSpan.ToArray());
-            Assert.DoesNotContain((byte)'>', overSink.WrittenSpan.ToArray());
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => over.TextUtf8("abc"u8));
+            overSink.WrittenSpan.ToArray().ShouldBe(before);
+            overSink.WrittenSpan.ToArray().ShouldNotContain((byte)'>');
         }
         else
         {
@@ -692,22 +669,22 @@ public sealed class S3Utf8WriterRegressionTests
             fit.StartElement("r");
             fit.Text("");
             fit.TextUtf8("abc"u8);
-            Assert.Equal("<r>abc"u8.ToArray(), fitSink.WrittenSpan.ToArray());
+            fitSink.WrittenSpan.ToArray().ShouldBe("<r>abc"u8.ToArray());
 
             var overSink = new ArrayBufferWriter<byte>();
             var over = new Utf8XmlWriter(overSink, 8, 64, 8, maxDocumentBytes: 5, namespaceMode: namespaceMode);
             over.StartElement("r");
             over.Text("");
             byte[] before = overSink.WrittenSpan.ToArray();
-            Assert.Throws<XmlProcessingException>(() => over.TextUtf8("abc"u8));
-            Assert.Equal(before, overSink.WrittenSpan.ToArray());
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => over.TextUtf8("abc"u8));
+            overSink.WrittenSpan.ToArray().ShouldBe(before);
         }
 
         // Escape expansion exceeding remaining quota ("&" -> "&amp;" = 5 bytes, remaining = 4).
         var escTextSink = new ArrayBufferWriter<byte>();
         var escTextWriter = new Utf8XmlWriter(escTextSink, 8, 64, 8, maxDocumentBytes: 7, namespaceMode: namespaceMode);
         escTextWriter.StartElement("r");
-        Assert.Throws<XmlProcessingException>(() => escTextWriter.TextUtf8("&"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => escTextWriter.TextUtf8("&"u8));
 
         // AttributeUtf8 exact quota: "<r a=\"xy\"/>" = 11 bytes.
         var attrFitSink = new ArrayBufferWriter<byte>();
@@ -716,12 +693,12 @@ public sealed class S3Utf8WriterRegressionTests
         attrFit.AttributeUtf8("a", "xy"u8);
         attrFit.EndElement();
         attrFit.Complete();
-        Assert.Equal("<r a=\"xy\"/>"u8.ToArray(), attrFitSink.WrittenSpan.ToArray());
+        attrFitSink.WrittenSpan.ToArray().ShouldBe("<r a=\"xy\"/>"u8.ToArray());
 
         var attrOverSink = new ArrayBufferWriter<byte>();
         var attrOver = new Utf8XmlWriter(attrOverSink, 8, 64, 8, maxDocumentBytes: 10, namespaceMode: namespaceMode);
         attrOver.StartElement("r");
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             attrOver.AttributeUtf8("a", "xy"u8);
             attrOver.EndElement();
@@ -731,11 +708,11 @@ public sealed class S3Utf8WriterRegressionTests
         var attrEscSink = new ArrayBufferWriter<byte>();
         var attrEsc = new Utf8XmlWriter(attrEscSink, 8, 64, 8, maxDocumentBytes: 11, namespaceMode: namespaceMode);
         attrEsc.StartElement("r");
-        Assert.Throws<XmlProcessingException>(() => attrEsc.AttributeUtf8("a", "&"u8));
-        if (namespaceMode) Assert.Empty(attrEscSink.WrittenSpan.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => attrEsc.AttributeUtf8("a", "&"u8));
+        if (namespaceMode) attrEscSink.WrittenSpan.ToArray().ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void Issue428_TextUtf8_chunk_boundaries_bracketSuffix_and_small_span_sinks()
     {
         // Split "]]>" across TextUtf8("a]") + TextUtf8("]>") escapes '>' cleanly.
@@ -747,14 +724,14 @@ public sealed class S3Utf8WriterRegressionTests
         okWriter.ElementContentFragment(">");
         okWriter.EndElement();
         okWriter.Complete();
-        Assert.Equal("<r>a]]&gt;></r>"u8.ToArray(), okSink.WrittenSpan.ToArray());
+        okSink.WrittenSpan.ToArray().ShouldBe("<r>a]]&gt;></r>"u8.ToArray());
 
         // Split "]]>" straddling 1024-byte stackalloc boundary before ElementContentFragment(">").
         var straddleSink = new ArrayBufferWriter<byte>();
         var straddleWriter = new Utf8XmlWriter(straddleSink, 8, 64, 8, 4096, namespaceMode: true, lexicalMode: true);
         straddleWriter.StartElement("r");
         straddleWriter.TextUtf8(Encoding.UTF8.GetBytes(new string('a', 1023) + "]]"));
-        Assert.ThrowsAny<XmlProcessingException>(() => straddleWriter.ElementContentFragment(">"));
+        Should.Throw<XmlProcessingException>(() => straddleWriter.ElementContentFragment(">"));
 
         // Non-']' after "]]" resets _bracketSuffix so ElementContentFragment(">") succeeds.
         var resetSink = new ArrayBufferWriter<byte>();
@@ -765,7 +742,7 @@ public sealed class S3Utf8WriterRegressionTests
         resetWriter.ElementContentFragment(">");
         resetWriter.EndElement();
         resetWriter.Complete();
-        Assert.Equal(Encoding.UTF8.GetBytes("<r>" + new string('a', 1022) + "]]b></r>"), resetSink.WrittenSpan.ToArray());
+        resetSink.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes("<r>" + new string('a', 1022) + "]]b></r>"));
 
         // Multi-byte UTF-8 (Omega, CJK, emoji) + escapes straddling 1024-byte chunks with ExactSizeHintSink (including 1-3 byte spans).
         foreach (int prefixLen in new[] { 1020, 1021, 1022, 1023, 1024, 1025 })
@@ -789,8 +766,8 @@ public sealed class S3Utf8WriterRegressionTests
             actualWriter.EndElement();
             actualWriter.Complete();
 
-            Assert.Equal(expectedSink.WrittenSpan.ToArray(), exactSink.ToArray());
-            Assert.Contains(1, exactSink.RequestedSizes);
+            exactSink.ToArray().ShouldBe(expectedSink.WrittenSpan.ToArray());
+            exactSink.RequestedSizes.ShouldContain(1);
         }
 
         // Undersized sink returning 2 bytes when >2 bytes are written rejects cleanly and faults.
@@ -798,11 +775,11 @@ public sealed class S3Utf8WriterRegressionTests
         var badWriter = new Utf8XmlWriter(badSink, 8, 64, 8, 4096);
         badWriter.StartElement("r");
         badWriter.Text("a");
-        Assert.Throws<InvalidOperationException>(() => badWriter.TextUtf8("abcd"u8));
-        Assert.Throws<InvalidOperationException>(() => badWriter.EndElement());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => badWriter.TextUtf8("abcd"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => badWriter.EndElement());
     }
 
-    [Fact]
+    [Test]
     public void Issue429_BorrowedSink_large_chunks_SubclassedStringWriter_and_attribute_staging_resets()
     {
         var options = new XmlSerializerOptions();
@@ -838,15 +815,13 @@ public sealed class S3Utf8WriterRegressionTests
         using (var w1 = options.CreateCandidateWriter(subSw)) Drive(w1);
         using (var w2 = options.CreateCandidateWriter(plainTw)) Drive(w2);
 
-        Assert.True(subSw.StringWrites > 0);
+        (subSw.StringWrites > 0).ShouldBeTrue();
         string expected = $"<r multi=\"s0x&amp;&lt;😀Ω&quot; &#x9;\" singleAfterMulti=\"plain\" bigMulti=\"head{bigAscii}\" singleAfterBig=\"clean\">{bigCjk}{bigAscii}</r>";
-        Assert.Equal(expected, subSw.ToString());
-        Assert.Equal(expected, plainTw.ToString());
+        subSw.ToString().ShouldBe(expected);
+        plainTw.ToString().ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData(XmlVersion.Xml10)]
-    [InlineData(XmlVersion.Xml11)]
+    [TestCase(XmlVersion.Xml10)]
+    [TestCase(XmlVersion.Xml11)]
     public void WriteCharEntity_InOpenAttribute_ValidatesAndWritesSpanWithoutStringAlloc(XmlVersion version)
     {
         var options = new XmlSerializerOptions { XmlVersion = version };
@@ -861,7 +836,7 @@ public sealed class S3Utf8WriterRegressionTests
             w.WriteEndElement();
             w.Flush();
         }
-        Assert.Contains("a=\"Ω😀\"", sw.ToString(), StringComparison.Ordinal);
+        sw.ToString().ShouldContain("a=\"Ω😀\"",Shouldly.Case.Sensitive);
 
         // Illegal NUL and lone surrogate reject cleanly on both XML 1.0 and 1.1.
         foreach (char bad in new[] { '\0', '\uD800' })
@@ -870,11 +845,11 @@ public sealed class S3Utf8WriterRegressionTests
             using CoreXmlWriter badWriter = options.CreateCandidateWriter(badSw);
             badWriter.WriteStartElement("r");
             badWriter.WriteStartAttribute("a");
-            Assert.ThrowsAny<ArgumentException>(() => badWriter.WriteCharEntity(bad));
+            Should.Throw<ArgumentException>(() => badWriter.WriteCharEntity(bad));
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue429_Utf8XmlNamespaceScope_nesting_large_counts_rollback_and_invalid_QNames()
     {
         var scope = new Utf8XmlNamespaceScope();
@@ -888,8 +863,8 @@ public sealed class S3Utf8WriterRegressionTests
         for (int i = 0; i < 66; i++)
             wideAttrs.Add(new($"p:a{i}", $"{i}"));
         scope.Push("p:r", wideAttrs);
-        Assert.Equal("urn:p1", scope.ElementNamespace);
-        Assert.Equal("urn:p1", scope.AttributeNamespaceValidated("p:a0"));
+        scope.ElementNamespace.ShouldBe("urn:p1");
+        scope.AttributeNamespaceValidated("p:a0").ShouldBe("urn:p1");
 
         // Depth 2: shadow p and default "", verify isolation.
         scope.Push("c", new KeyValuePair<string, string>[]
@@ -899,22 +874,22 @@ public sealed class S3Utf8WriterRegressionTests
             new("p:x", "1"),
             new("q:y", "2"),
         });
-        Assert.Equal("urn:def", scope.ElementNamespace);
-        Assert.Equal("urn:p2", scope.AttributeNamespace("p:x"));
-        Assert.Equal("urn:q1", scope.AttributeNamespace("q:y"));
+        scope.ElementNamespace.ShouldBe("urn:def");
+        scope.AttributeNamespace("p:x").ShouldBe("urn:p2");
+        scope.AttributeNamespace("q:y").ShouldBe("urn:q1");
 
         // Failed Push mid-way after declaring xmlns:temp and rebinding p must roll back completely!
         int countBeforeFailure = scope.RawBindingCount;
-        Assert.Throws<FormatException>(() => scope.Push("p:bad", new KeyValuePair<string, string>[]
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => scope.Push("p:bad", new KeyValuePair<string, string>[]
         {
             new("xmlns:p", "urn:p3"),
             new("xmlns:temp", "urn:temp"),
             new("unbound:z", "3"),
         }));
-        Assert.Equal(countBeforeFailure, scope.RawBindingCount);
-        Assert.Equal("urn:def", scope.ElementNamespace);
-        Assert.Equal("urn:p2", scope.AttributeNamespace("p:x"));
-        Assert.Throws<FormatException>(() => scope.AttributeNamespace("temp:x"));
+        scope.RawBindingCount.ShouldBe(countBeforeFailure);
+        scope.ElementNamespace.ShouldBe("urn:def");
+        scope.AttributeNamespace("p:x").ShouldBe("urn:p2");
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => scope.AttributeNamespace("temp:x"));
 
         // Duplicate expanded attribute at count = 9 (> 8 prefixed threshold) also rolls back cleanly.
         var dupExpanded = new List<KeyValuePair<string, string>>
@@ -924,22 +899,22 @@ public sealed class S3Utf8WriterRegressionTests
         };
         for (int i = 0; i < 8; i++) dupExpanded.Add(new($"p:k{i}", $"{i}"));
         dupExpanded.Add(new("q:k0", "dup"));
-        Assert.Throws<FormatException>(() => scope.Push("d", dupExpanded));
-        Assert.Equal("urn:p2", scope.AttributeNamespace("p:x"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => scope.Push("d", dupExpanded));
+        scope.AttributeNamespace("p:x").ShouldBe("urn:p2");
 
         // Pop depth 2 -> depth 1 bindings restored.
         scope.Pop();
-        Assert.Equal("urn:p1", scope.ElementNamespace);
-        Assert.Equal("urn:p1", scope.AttributeNamespace("p:x"));
+        scope.ElementNamespace.ShouldBe("urn:p1");
+        scope.AttributeNamespace("p:x").ShouldBe("urn:p1");
 
         // Pop depth 1 -> root empty scope restored.
         scope.Pop();
-        Assert.Equal(2, scope.RawBindingCount); // "" and "xml"
+        scope.RawBindingCount.ShouldBe(2); // "" and "xml"
 
         // Invalid QNames and reserved element prefix rejected cleanly.
         foreach (string badName in new[] { "", ":a", "a:", "a:b:c", "1a:b", "a:1b", "xmlns:a" })
-            Assert.Throws<FormatException>(() => scope.Push(badName, Array.Empty<KeyValuePair<string, string>>()));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => scope.Push(badName, Array.Empty<KeyValuePair<string, string>>()));
         foreach (string badAttr in new[] { "", ":a", "a:", "a:b:c", "1a:b", "a:1b" })
-            Assert.Throws<FormatException>(() => scope.Push("r", [new(badAttr, "v")]));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => scope.Push("r", [new(badAttr, "v")]));
     }
 }

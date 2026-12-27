@@ -1,8 +1,10 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -21,45 +23,42 @@ public sealed class FastPathCompletionTests
     private static readonly XmlSerializerOptions Options = new();
     private static readonly CompletionContext Context = new();
 
-    [Fact]
+    [Test]
     public void NormalDocument_FastPathHandles()
     {
         var xml = Encoding.UTF8.GetBytes("<CompletionModel><A>1</A></CompletionModel>");
         object? value;
-        Assert.True(Context.TryDeserialize(typeof(CompletionModel), xml, out value),
-            "a well-formed document must be handled by the one-pass fast path");
-        Assert.Equal("1", ((CompletionModel)value!).A);
+        Context.TryDeserialize(typeof(CompletionModel), xml, out value).ShouldBeTrue(            "a well-formed document must be handled by the one-pass fast path");
+        ((CompletionModel)value!).A.ShouldBe("1");
     }
 
-    [Fact]
+    [Test]
     public void WhitespaceBetweenElements_FastPathHandles()
     {
         var xml = Encoding.UTF8.GetBytes("<CompletionModel><A>1</A>   </CompletionModel>");
         object? value;
-        Assert.True(Context.TryDeserialize(typeof(CompletionModel), xml, out value),
-            "whitespace between elements must be handled by the one-pass fast path");
-        Assert.Equal("1", ((CompletionModel)value!).A);
+        Context.TryDeserialize(typeof(CompletionModel), xml, out value).ShouldBeTrue(            "whitespace between elements must be handled by the one-pass fast path");
+        ((CompletionModel)value!).A.ShouldBe("1");
     }
 
-    [Fact]
+    [Test]
     public void InterElementText_FastPathFallsBack()
     {
         // Reflection throws "Unexpected text in an object element"; the fast path must not accept it.
         var xml = Encoding.UTF8.GetBytes("<CompletionModel><A>1</A>text</CompletionModel>");
         object? value;
-        Assert.False(Context.TryDeserialize(typeof(CompletionModel), xml, out value),
-            "inter-element text must fall back to reflection, not be accepted by the fast path");
+        Context.TryDeserialize(typeof(CompletionModel), xml, out value).ShouldBeFalse(            "inter-element text must fall back to reflection, not be accepted by the fast path");
     }
 
-    [Fact]
+    [Test]
     public void InterElementText_FullDeserialize_MatchesReflection()
     {
         var xml = Encoding.UTF8.GetBytes("<CompletionModel><A>1</A>text</CompletionModel>");
         // Both routes throw the library's own exception type (verified against main's reflection path,
         // which throws XmlProcessingException from Error(reader, ...) for this input).
-        var reflection = Assert.Throws<XmlProcessingException>(() => S.Deserialize<CompletionModel>(new MemoryStream(xml), Options));
-        Assert.Contains("Unexpected text in an object element", reflection.Message);
-        var fast = Assert.Throws<XmlProcessingException>(() => S.Deserialize<CompletionModel>(xml, Context));
-        Assert.Contains("Unexpected text in an object element", fast.Message);
+        var reflection = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<CompletionModel>(new MemoryStream(xml), Options));
+        reflection.Message.ShouldContain("Unexpected text in an object element",Shouldly.Case.Sensitive);
+        var fast = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<CompletionModel>(xml, Context));
+        fast.Message.ShouldContain("Unexpected text in an object element",Shouldly.Case.Sensitive);
     }
 }

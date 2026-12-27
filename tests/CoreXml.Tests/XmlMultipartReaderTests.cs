@@ -1,6 +1,8 @@
 using System.Text;
 using CoreXml.Mtom;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -38,12 +40,10 @@ public sealed class XmlMultipartReaderTests
             return ValueTask.FromResult(n);
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(7)]
-    [InlineData(4096)]
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(4096)]
     public async Task ReadNextSection_SyncAndAsync_HandlesPreambleFoldedHeadersEmptyAndTrailingCrlf(int chunkSize)
     {
         const string boundary = "stx-b-1234";
@@ -72,46 +72,46 @@ public sealed class XmlMultipartReaderTests
         using (var reader = new XmlMultipartReader(new TrickleStream(raw, chunkSize), boundary, new XmlMultipartReaderOptions { ZeroBuffersOnDispose = true }))
         {
             XmlMultipartSection? s1 = reader.ReadNextSection();
-            Assert.NotNull(s1);
-            Assert.Equal("application/soap+xml; charset=utf-8", s1!.ContentType);
-            Assert.Equal("<root@stx>", s1.ContentId);
-            Assert.Equal("8bit", s1.ContentTransferEncoding);
-            Assert.Equal("<Envelope/>\r\n", ReadAllSync(s1.Body, smallBufSize: 2));
+            s1.ShouldNotBeNull();
+            s1!.ContentType.ShouldBe("application/soap+xml; charset=utf-8");
+            s1.ContentId.ShouldBe("<root@stx>");
+            s1.ContentTransferEncoding.ShouldBe("8bit");
+            ReadAllSync(s1.Body, smallBufSize: 2).ShouldBe("<Envelope/>\r\n");
 
             XmlMultipartSection? s2 = reader.ReadNextSection();
-            Assert.NotNull(s2);
-            Assert.Equal("<empty@stx>", s2!.ContentId);
-            Assert.Equal(string.Empty, ReadAllSync(s2.Body, smallBufSize: 2));
+            s2.ShouldNotBeNull();
+            s2!.ContentId.ShouldBe("<empty@stx>");
+            ReadAllSync(s2.Body, smallBufSize: 2).ShouldBe(string.Empty);
 
             XmlMultipartSection? s3 = reader.ReadNextSection();
-            Assert.NotNull(s3);
-            Assert.Equal("<bin@stx>", s3!.ContentId);
-            Assert.Equal("LINE1\r\nLINE2", ReadAllSync(s3.Body, smallBufSize: 3));
+            s3.ShouldNotBeNull();
+            s3!.ContentId.ShouldBe("<bin@stx>");
+            ReadAllSync(s3.Body, smallBufSize: 3).ShouldBe("LINE1\r\nLINE2");
 
-            Assert.Null(reader.ReadNextSection());
-            Assert.Null(reader.ReadNextSection());
+            reader.ReadNextSection().ShouldBeNull();
+            reader.ReadNextSection().ShouldBeNull();
         }
 
         // Async path
         await using (var reader = new XmlMultipartReader(new TrickleStream(raw, chunkSize), boundary, new XmlMultipartReaderOptions { ZeroBuffersOnDispose = true }))
         {
             XmlMultipartSection? s1 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s1);
-            Assert.Equal("<Envelope/>\r\n", await ReadAllAsync(s1!.Body, smallBufSize: 2));
+            s1.ShouldNotBeNull();
+            (await ReadAllAsync(s1!.Body, smallBufSize: 2)).ShouldBe("<Envelope/>\r\n");
 
             XmlMultipartSection? s2 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s2);
-            Assert.Equal(string.Empty, await ReadAllAsync(s2!.Body, smallBufSize: 2));
+            s2.ShouldNotBeNull();
+            (await ReadAllAsync(s2!.Body, smallBufSize: 2)).ShouldBe(string.Empty);
 
             XmlMultipartSection? s3 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s3);
-            Assert.Equal("LINE1\r\nLINE2", await ReadAllAsync(s3!.Body, smallBufSize: 3));
+            s3.ShouldNotBeNull();
+            (await ReadAllAsync(s3!.Body, smallBufSize: 3)).ShouldBe("LINE1\r\nLINE2");
 
-            Assert.Null(await reader.ReadNextSectionAsync());
+            (await reader.ReadNextSectionAsync()).ShouldBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ReadNextSection_AutoDrainsUnreadBodyForBothSyncAndAsync()
     {
         const string boundary = "b";
@@ -121,26 +121,26 @@ public sealed class XmlMultipartReaderTests
         using (var reader = new XmlMultipartReader(new MemoryStream(raw), boundary))
         {
             XmlMultipartSection? s1 = reader.ReadNextSection();
-            Assert.Equal("<1>", s1!.ContentId);
+            s1!.ContentId.ShouldBe("<1>");
             // Do not read s1.Body at all — advancing must drain it cleanly
             XmlMultipartSection? s2 = reader.ReadNextSection();
-            Assert.Equal("<2>", s2!.ContentId);
-            Assert.Equal("KEEP", ReadAllSync(s2.Body, 16));
-            Assert.Null(reader.ReadNextSection());
+            s2!.ContentId.ShouldBe("<2>");
+            ReadAllSync(s2.Body, 16).ShouldBe("KEEP");
+            reader.ReadNextSection().ShouldBeNull();
         }
 
         await using (var reader = new XmlMultipartReader(new MemoryStream(raw), boundary))
         {
             XmlMultipartSection? s1 = await reader.ReadNextSectionAsync();
-            Assert.Equal("<1>", s1!.ContentId);
+            s1!.ContentId.ShouldBe("<1>");
             XmlMultipartSection? s2 = await reader.ReadNextSectionAsync();
-            Assert.Equal("<2>", s2!.ContentId);
-            Assert.Equal("KEEP", await ReadAllAsync(s2.Body, 16));
-            Assert.Null(await reader.ReadNextSectionAsync());
+            s2!.ContentId.ShouldBe("<2>");
+            (await ReadAllAsync(s2.Body, 16)).ShouldBe("KEEP");
+            (await reader.ReadNextSectionAsync()).ShouldBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task QuotasAndMalformedInputs_ThrowTypedXmlProcessingException()
     {
         const string boundary = "b";
@@ -149,24 +149,24 @@ public sealed class XmlMultipartReaderTests
         byte[] twoParts = Encoding.ASCII.GetBytes("--b\r\nA: 1\r\n\r\nx\r\n--b\r\nA: 2\r\n\r\ny\r\n--b--\r\n");
         using (var reader = new XmlMultipartReader(new MemoryStream(twoParts), boundary, new XmlMultipartReaderOptions { MaxParts = 1 }))
         {
-            Assert.NotNull(reader.ReadNextSection());
-            var ex = Assert.Throws<XmlProcessingException>(() => reader.ReadNextSection());
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            reader.ReadNextSection().ShouldNotBeNull();
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadNextSection());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // 2. MaxHeadersPerPart exceeded
         byte[] threeHeaders = Encoding.ASCII.GetBytes("--b\r\nH1: 1\r\nH2: 2\r\nH3: 3\r\n\r\nx\r\n--b--\r\n");
         await using (var reader = new XmlMultipartReader(new MemoryStream(threeHeaders), boundary, new XmlMultipartReaderOptions { MaxHeadersPerPart = 2 }))
         {
-            var ex = await Assert.ThrowsAsync<XmlProcessingException>(() => reader.ReadNextSectionAsync().AsTask());
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            var ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => reader.ReadNextSectionAsync().AsTask());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // 3. MaxHeaderBytes exceeded
         using (var reader = new XmlMultipartReader(new MemoryStream(threeHeaders), boundary, new XmlMultipartReaderOptions { MaxHeaderBytes = 8 }))
         {
-            var ex = Assert.Throws<XmlProcessingException>(() => reader.ReadNextSection());
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadNextSection());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // 4. MaxPartBodyBytes exceeded
@@ -174,30 +174,30 @@ public sealed class XmlMultipartReaderTests
         await using (var reader = new XmlMultipartReader(new MemoryStream(bigBody), boundary, new XmlMultipartReaderOptions { MaxPartBodyBytes = 5 }))
         {
             XmlMultipartSection? s = await reader.ReadNextSectionAsync();
-            var ex = await Assert.ThrowsAsync<XmlProcessingException>(() => ReadAllAsync(s!.Body, 16));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            var ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => ReadAllAsync(s!.Body, 16));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // 5. MaxPreambleBytes exceeded
         byte[] bigPreamble = Encoding.ASCII.GetBytes("0123456789\r\n--b--\r\n");
         using (var reader = new XmlMultipartReader(new MemoryStream(bigPreamble), boundary, new XmlMultipartReaderOptions { MaxPreambleBytes = 4 }))
         {
-            var ex = Assert.Throws<XmlProcessingException>(() => reader.ReadNextSection());
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadNextSection());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // 6. Duplicate header rejected by default, allowed when RejectDuplicateHeaders = false
         byte[] dupHdr = Encoding.ASCII.GetBytes("--b\r\nX-Test: a\r\nx-test: b\r\n\r\nok\r\n--b--\r\n");
         using (var reader = new XmlMultipartReader(new MemoryStream(dupHdr), boundary))
         {
-            var ex = Assert.Throws<XmlProcessingException>(() => reader.ReadNextSection());
-            Assert.Equal(XmlProcessingFailureKind.Unspecified, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadNextSection());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.Unspecified);
         }
 
         using (var reader = new XmlMultipartReader(new MemoryStream(dupHdr), boundary, new XmlMultipartReaderOptions { RejectDuplicateHeaders = false }))
         {
             XmlMultipartSection? s = reader.ReadNextSection();
-            Assert.Equal("b", s!.Headers["X-Test"]);
+            s!.Headers["X-Test"].ShouldBe("b");
         }
 
         // 7. Truncated stream before closing boundary -> Unspecified
@@ -205,15 +205,13 @@ public sealed class XmlMultipartReaderTests
         using (var reader = new XmlMultipartReader(new MemoryStream(truncated), boundary))
         {
             XmlMultipartSection? s = reader.ReadNextSection();
-            var ex = Assert.Throws<XmlProcessingException>(() => ReadAllSync(s!.Body, 16));
-            Assert.Equal(XmlProcessingFailureKind.Unspecified, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllSync(s!.Body, 16));
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.Unspecified);
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(5)]
-    [InlineData(4096)]
+    [TestCase(1)]
+    [TestCase(5)]
+    [TestCase(4096)]
     public async Task Rfc2046BoundaryFraming_IgnoresMidLineCommentsNestedPrefixesAndPreambleSubstrings(int chunkSize)
     {
         const string boundary = "part";
@@ -235,44 +233,44 @@ public sealed class XmlMultipartReaderTests
         using (var reader = new XmlMultipartReader(new TrickleStream(raw, chunkSize), boundary))
         {
             XmlMultipartSection? s1 = reader.ReadNextSection();
-            Assert.NotNull(s1);
-            Assert.Equal(xmlBody, ReadAllSync(s1!.Body, 4));
+            s1.ShouldNotBeNull();
+            ReadAllSync(s1!.Body, 4).ShouldBe(xmlBody);
 
             XmlMultipartSection? s2 = reader.ReadNextSection();
-            Assert.NotNull(s2);
-            Assert.Equal("after-xml-comment", ReadAllSync(s2!.Body, 4));
+            s2.ShouldNotBeNull();
+            ReadAllSync(s2!.Body, 4).ShouldBe("after-xml-comment");
 
-            Assert.Null(reader.ReadNextSection());
+            reader.ReadNextSection().ShouldBeNull();
         }
 
         await using (var reader = new XmlMultipartReader(new TrickleStream(raw, chunkSize), boundary))
         {
             XmlMultipartSection? s1 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s1);
-            Assert.Equal(xmlBody, await ReadAllAsync(s1!.Body, 4));
+            s1.ShouldNotBeNull();
+            (await ReadAllAsync(s1!.Body, 4)).ShouldBe(xmlBody);
 
             XmlMultipartSection? s2 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s2);
-            Assert.Equal("after-xml-comment", await ReadAllAsync(s2!.Body, 4));
+            s2.ShouldNotBeNull();
+            (await ReadAllAsync(s2!.Body, 4)).ShouldBe("after-xml-comment");
 
-            Assert.Null(await reader.ReadNextSectionAsync());
+            (await reader.ReadNextSectionAsync()).ShouldBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void InvalidBoundaryCharacters_RejectedAsXmlProcessingExceptionInMtomAndArgumentExceptionInReader()
     {
-        Assert.Throws<ArgumentException>(() => new XmlMultipartReader(new MemoryStream(), "bad\tboundary"));
-        Assert.Throws<ArgumentException>(() => new XmlMultipartReader(new MemoryStream(), "bad\u0080boundary"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlMultipartReader(new MemoryStream(), "bad\tboundary"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlMultipartReader(new MemoryStream(), "bad\u0080boundary"));
 
         // XmlMtomPackageReader must translate control/non-ASCII boundaries to XmlProcessingException (not ArgumentException)
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlMtomPackageReader.Read(new MemoryStream(), "multipart/related; type=\"application/xop+xml\"; boundary=\"bad\tboundary\""));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlMtomPackageReader.Read(new MemoryStream(), "multipart/related; type=\"application/xop+xml\"; boundary=\"bad\u0080boundary\""));
     }
 
-    [Fact]
+    [Test]
     public void ManyContinuationLines_UnfoldCleanlyInLinearTime()
     {
         const string boundary = "b";
@@ -284,15 +282,15 @@ public sealed class XmlMultipartReaderTests
 
         using var reader = new XmlMultipartReader(new MemoryStream(Encoding.ASCII.GetBytes(sb.ToString())), boundary);
         XmlMultipartSection? s = reader.ReadNextSection();
-        Assert.NotNull(s);
+        s.ShouldNotBeNull();
         string val = s!.Headers["X-Folded"];
-        Assert.StartsWith("start seg0 seg1", val, StringComparison.Ordinal);
-        Assert.EndsWith("seg199", val, StringComparison.Ordinal);
-        Assert.Equal("ok", ReadAllSync(s.Body, 16));
-        Assert.Null(reader.ReadNextSection());
+        val.ShouldStartWith("start seg0 seg1",Shouldly.Case.Sensitive);
+        val.ShouldEndWith("seg199",Shouldly.Case.Sensitive);
+        ReadAllSync(s.Body, 16).ShouldBe("ok");
+        reader.ReadNextSection().ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void L08_FoldedHeaders_WithZeroBuffersOnDispose_ReadCleanlyAndZeroFoldScratch()
     {
         var sb = new StringBuilder();
@@ -304,11 +302,11 @@ public sealed class XmlMultipartReaderTests
         var opts = new XmlMultipartReaderOptions { ZeroBuffersOnDispose = true };
         using var reader = new XmlMultipartReader(new MemoryStream(Encoding.ASCII.GetBytes(sb.ToString())), "b", opts);
         XmlMultipartSection? s = reader.ReadNextSection();
-        Assert.NotNull(s);
-        Assert.StartsWith("sensitive-secret part0", s!.Headers["X-Folded"], StringComparison.Ordinal);
-        Assert.EndsWith("part63", s.Headers["X-Folded"], StringComparison.Ordinal);
-        Assert.Equal("ok", ReadAllSync(s.Body, 16));
-        Assert.Null(reader.ReadNextSection());
+        s.ShouldNotBeNull();
+        s!.Headers["X-Folded"].ShouldStartWith("sensitive-secret part0",Shouldly.Case.Sensitive);
+        s.Headers["X-Folded"].ShouldEndWith("part63",Shouldly.Case.Sensitive);
+        ReadAllSync(s.Body, 16).ShouldBe("ok");
+        reader.ReadNextSection().ShouldBeNull();
     }
 
     private static string ReadAllSync(Stream body, int smallBufSize)

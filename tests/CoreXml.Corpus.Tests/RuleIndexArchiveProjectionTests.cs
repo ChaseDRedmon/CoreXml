@@ -1,16 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
-public sealed class RuleIndexArchiveProjectionTests(ITestOutputHelper output)
+public sealed class RuleIndexArchiveProjectionTests
 {
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Archived_rule_index_preserves_legacy_assertions_and_actual_retained_reports()
     {
         // Mandatory metadata-only legacy admission controls. No provenance
@@ -23,16 +22,16 @@ public sealed class RuleIndexArchiveProjectionTests(ITestOutputHelper output)
             Baseline = new { IdentityVerified = true, HistoricalIdentity = new { IdentityVerified = true, OrderedIdsVerified = true, EffectiveTestAttributesVerified = true } },
             EngineIdentity = new { Engine = "production", Tool = new { Sha256 = new string('a', 64), HashStatus = "observed-on-disk-file-not-verified-loaded-image" }, Components = Array.Empty<object>() }
         })!;
-        string before = header.ToJsonString(); RuleIndexMetadataAudit.CheckLegacyAdmission(JsonSerializer.SerializeToElement(header)); Assert.Equal(before, header.ToJsonString());
-        void Refuse(Action<JsonNode> change) { var altered = header.DeepClone(); change(altered); Assert.ThrowsAny<XunitException>(() => RuleIndexMetadataAudit.CheckLegacyAdmission(JsonSerializer.SerializeToElement(altered))); }
+        string before = header.ToJsonString(); RuleIndexMetadataAudit.CheckLegacyAdmission(JsonSerializer.SerializeToElement(header)); header.ToJsonString().ShouldBe(before);
+        void Refuse(Action<JsonNode> change) { var altered = header.DeepClone(); change(altered); Should.Throw<ShouldAssertException>(() => RuleIndexMetadataAudit.CheckLegacyAdmission(JsonSerializer.SerializeToElement(altered))); }
         Refuse(h => h["Baseline"]!["IdentityVerified"] = false);
         foreach (string field in new[] { "IdentityVerified", "OrderedIdsVerified", "EffectiveTestAttributesVerified" }) Refuse(h => h["Baseline"]!["HistoricalIdentity"]![field] = false);
         Refuse(h => h["Provenance"]!["SelectedSnapshotVerified"] = false); Refuse(h => h["Provenance"]!["MatchesPinnedArchive"] = false); Refuse(h => h["Provenance"]!["SelectedSnapshot"]!["Verified"] = false);
         Refuse(h => h["Transport"] = "other"); Refuse(h => h["Engine"] = "native"); Refuse(h => h["ProcessingAxes"]!["Validation"] = "validating"); Refuse(h => h["EngineLabelSemantics"] = "other");
         Refuse(h => h["EngineIdentity"]!["Tool"]!["Sha256"] = new string('A', 64));
         string? reportPath = Environment.GetEnvironmentVariable("STX_XML_TEST_RULE_INDEX_REPORT");
-        if (reportPath is null) { output.WriteLine("Archived rule-index report not supplied; legacy header controls only, no historical execution authentication."); return; }
-        Assert.True(Path.IsPathFullyQualified(reportPath));
+        if (reportPath is null) { global::NUnit.Framework.TestContext.Out.WriteLine("Archived rule-index report not supplied; legacy header controls only, no historical execution authentication."); return; }
+        Path.IsPathFullyQualified(reportPath).ShouldBeTrue();
         byte[] bytes = ReadBounded(reportPath, CanonicalCorpusAudit.ReportLimit); using var document = ReadReportBytes(bytes);
         string root = CorpusRepository.CorpusRoot, repository = CorpusRepository.Root;
         using var archive = new MatrixArchiveVerification(CorpusRepository.ArchivePath, CanonicalCorpusAudit.ArchiveHash);
@@ -40,6 +39,6 @@ public sealed class RuleIndexArchiveProjectionTests(ITestOutputHelper output)
         var overlay = CanonicalCorpusAudit.Overlay(Path.Combine(repository, "tools/XmlConformance/overlays/w3c-20130923-paths.json"));
         string directory = Path.Combine(CorpusRepository.ReportRoot, "rule-index-archived-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         RuleIndexMetadataAudit.CheckActual(document.RootElement, Hash(bytes), originals, catalog, overlay, archive, directory, live: false);
-        output.WriteLine($"Complete retained rule-index projection, raw matrix SHA {Hash(bytes)}, no historical execution authentication: {directory}");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"Complete retained rule-index projection, raw matrix SHA {Hash(bytes)}, no historical execution authentication: {directory}");
     }
 }

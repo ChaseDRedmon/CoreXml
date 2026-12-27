@@ -2,60 +2,57 @@ using System.Runtime.InteropServices;
 using System.Text;
 using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlReaderScratchTests
 {
-    [Theory]
-    [InlineData(5)]
-    [InlineData(257)]
-    [InlineData(513)]
-    [InlineData(4095)]
-    [InlineData(4096)]
+    [TestCase(5)]
+    [TestCase(257)]
+    [TestCase(513)]
+    [TestCase(4095)]
+    [TestCase(4096)]
     public void BucketCapacityDoesNotIncreaseThePhysicalRead(int size)
     {
         string data = new('x', 2 * size + 4);
         using var text = new StringReader(data);
         using var reader = new StandardXmlReader(text, bufferSize: size);
         reader.PrimeDecodedInput();
-        Assert.Equal(size, reader.Input.BufferedCharacters);
-        Assert.Equal(size, reader.Input.Budget.DocumentCharacters);
+        reader.Input.BufferedCharacters.ShouldBe(size);
+        reader.Input.Budget.DocumentCharacters.ShouldBe(size);
         reader.Close();
-        Assert.Equal(data.Length - size, text.ReadToEnd().Length);
+        text.ReadToEnd().Length.ShouldBe(data.Length - size);
 
         using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(data));
         using var bridge = new XmlStreamTextReader(bytes, byteBufferSize: size);
         using var input = new ParserInput(bridge);
         bridge.Attach(input);
-        Assert.Equal('x', input.Read());
-        Assert.Equal(4, bytes.Position);
+        input.Read().ShouldBe('x');
+        bytes.Position.ShouldBe(4);
         bridge.CompleteEncoding(null);
-        for (int i = 1; i < 4; i++) Assert.Equal('x', input.Read());
-        Assert.Equal('x', input.Peek());
-        Assert.Equal(4 + size, bytes.Position);
+        for (int i = 1; i < 4; i++) input.Read().ShouldBe('x');
+        input.Peek().ShouldBe('x');
+        bytes.Position.ShouldBe(4 + size);
     }
-
-    [Theory]
-    [InlineData(257)]
-    [InlineData(513)]
-    [InlineData(4095)]
+    [TestCase(257)]
+    [TestCase(513)]
+    [TestCase(4095)]
     public void QuotaProbeConsumesOnlyOneExcessCharacter(int size)
     {
         using var source = new StringReader("<r>" + new string('a', size - 2) + "suffix");
         using var reader = new StandardXmlReader(source, documentLimit: size, bufferSize: size);
         reader.PrimeDecodedInput();
-        Assert.Equal(size, reader.Input.BufferedCharacters);
-        Assert.True(reader.Read());
-        Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => reader.Read()).Code);
-        Assert.Equal("suffix", source.ReadToEnd());
-        Assert.False(reader.Read());
+        reader.Input.BufferedCharacters.ShouldBe(size);
+        reader.Read().ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
+        source.ReadToEnd().ShouldBe("suffix");
+        reader.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task CallerOverridesKeepPrivateExactDestinations(bool asynchronous)
     {
         const int Size = 257;
@@ -66,24 +63,22 @@ public sealed class XmlReaderScratchTests
         using var b = new StandardXmlReader(bytes, bufferSize: Size, byteBufferSize: Size);
         foreach (var reader in new[] { a, b })
         {
-            Assert.True(asynchronous ? await reader.ReadAsync() : reader.Read());
-            Assert.True(asynchronous ? await reader.ReadAsync() : reader.Read());
-            Assert.Equal("payload", reader.Value);
+            (asynchronous ? await reader.ReadAsync() : reader.Read()).ShouldBeTrue();
+            (asynchronous ? await reader.ReadAsync() : reader.Read()).ShouldBeTrue();
+            reader.Value.ShouldBe("payload");
             reader.Close();
             reader.Close();
         }
-        Assert.NotNull(text.Destination);
-        Assert.NotNull(bytes.Destination);
-        Assert.Equal(Size, text.Destination.Length);
-        Assert.Equal(Size, bytes.Destination.Length);
-        Assert.Equal('r', text.Destination[1]);
-        Assert.True(bytes.CanRead);
-        Assert.False(bytes.Destination.AsSpan().ContainsAnyExcept((byte)0));
+        text.Destination.ShouldNotBeNull();
+        bytes.Destination.ShouldNotBeNull();
+        text.Destination.Length.ShouldBe(Size);
+        bytes.Destination.Length.ShouldBe(Size);
+        text.Destination[1].ShouldBe('r');
+        bytes.CanRead.ShouldBeTrue();
+        bytes.Destination.AsSpan().ContainsAnyExcept((byte)0).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task RejectedCloseKeepsAnOutstandingRefillAlive(bool lateFailure)
     {
         var gates = new P3RefillGates();
@@ -94,13 +89,13 @@ public sealed class XmlReaderScratchTests
         var failure = new IOException("late");
         try
         {
-            Assert.Equal(ParserErrorCode.ReentrantOperation, Assert.Throws<ParserFailure>(reader.Close).Code);
-            Assert.False(pending.IsCompleted);
-            Assert.Equal(1, gates.Active);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(reader.Close).Code.ShouldBe(ParserErrorCode.ReentrantOperation);
+            pending.IsCompleted.ShouldBeFalse();
+            gates.Active.ShouldBe(1);
             using var other = new StandardXmlReader(new StringReader("<other/>"));
-            Assert.True(other.Read());
-            Assert.Equal("other", other.Name);
-            Assert.False(other.Read());
+            other.Read().ShouldBeTrue();
+            other.Name.ShouldBe("other");
+            other.Read().ShouldBeFalse();
         }
         finally
         {
@@ -108,18 +103,17 @@ public sealed class XmlReaderScratchTests
             else gate.TrySetResult();
         }
         if (lateFailure)
-            Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => pending.WaitAsync(P3RefillGates.Limit)));
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => pending.WaitAsync(P3RefillGates.Limit))).ShouldBeSameAs(failure);
         else
-            Assert.Equal(ParserErrorCode.ReentrantOperation,
-                (await Assert.ThrowsAsync<ParserFailure>(() => pending.WaitAsync(P3RefillGates.Limit))).Code);
-        Assert.Equal(0, gates.Active);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(() => pending.WaitAsync(P3RefillGates.Limit))).Code.ShouldBe(ParserErrorCode.ReentrantOperation);
+        gates.Active.ShouldBe(0);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         reader.Close();
         reader.Close();
-        Assert.False(stream.Closed);
+        stream.Closed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task RejectedPublicClosePreservesTheFirstFailureThroughDisposal()
     {
         var gates = new P3RefillGates();
@@ -130,23 +124,21 @@ public sealed class XmlReaderScratchTests
         InvalidOperationException error;
         try
         {
-            error = Assert.Throws<InvalidOperationException>(reader.Close);
-            Assert.False(pending.IsCompleted);
+            error = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(reader.Close);
+            pending.IsCompleted.ShouldBeFalse();
         }
         finally { gate.TrySetResult(); }
-        Assert.Same(error, await Assert.ThrowsAsync<InvalidOperationException>(() => gates.Drive(pending)));
-        Assert.Equal(0, gates.Active);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(reader.Read());
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => gates.Drive(pending))).ShouldBeSameAs(error);
+        gates.Active.ShouldBe(0);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.Read().ShouldBeFalse();
         reader.Close();
         reader.Close();
-        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
-        Assert.False(stream.Closed);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Closed);
+        stream.Closed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task LiveEntitiesKeepTheParentFrameAcrossAnotherReader(bool asynchronous)
     {
         const string Xml = "<!DOCTYPE r [<!ENTITY e '<n/>'>]><r>&e;tail</r>";
@@ -160,20 +152,20 @@ public sealed class XmlReaderScratchTests
                 nested = true;
                 using var other = new StandardXmlReader(new MemoryStream("<other/>"u8.ToArray()),
                     bufferSize: 257, byteBufferSize: 257);
-                Assert.True(other.Read());
-                Assert.False(other.Read());
+                other.Read().ShouldBeTrue();
+                other.Read().ShouldBeFalse();
             }
             if (reader.NodeType == CoreXmlNodeType.Text)
             {
-                Assert.Equal("tail", reader.Value);
+                reader.Value.ShouldBe("tail");
                 tail = true;
             }
         }
-        Assert.True(nested);
-        Assert.True(tail);
-        Assert.False(reader.Read());
+        nested.ShouldBeTrue();
+        tail.ShouldBeTrue();
+        reader.Read().ShouldBeFalse();
         reader.Close();
-        Assert.True(source.CanRead);
+        source.CanRead.ShouldBeTrue();
     }
 
     private sealed class InspectText(string data) : StringReader(data)
@@ -188,7 +180,7 @@ public sealed class XmlReaderScratchTests
 
         public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)
         {
-            Assert.True(MemoryMarshal.TryGetArray<char>(buffer, out var segment));
+            MemoryMarshal.TryGetArray<char>(buffer, out var segment).ShouldBeTrue();
             return ValueTask.FromResult(Read(segment.Array!, segment.Offset, segment.Count));
         }
     }
@@ -205,7 +197,7 @@ public sealed class XmlReaderScratchTests
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            Assert.True(MemoryMarshal.TryGetArray<byte>(buffer, out var segment));
+            MemoryMarshal.TryGetArray<byte>(buffer, out var segment).ShouldBeTrue();
             return ValueTask.FromResult(Read(segment.Array!, segment.Offset, segment.Count));
         }
     }

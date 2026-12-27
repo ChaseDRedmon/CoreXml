@@ -2,7 +2,9 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using CoreXml.Serialization;
 using System.Text;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -29,86 +31,86 @@ public sealed class XmlCapabilitiesAndEncodingTests
         public override void Write(CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    [Fact]
+    [Test]
     public void XmlSerializer_CanSerializeAndCanDeserialize_ProbeScalarsCollectionsModelsConvertersAndOptions()
     {
-        Assert.True(XmlSerializer.CanSerialize(typeof(int)));
-        Assert.True(XmlSerializer.CanSerialize(typeof(string)));
-        Assert.True(XmlSerializer.CanSerialize(typeof(SimpleDto)));
-        Assert.True(XmlSerializer.CanSerialize(typeof(List<int>)));
-        Assert.True(XmlSerializer.CanSerialize(typeof(ImmutableArray<string>)));
-        Assert.True(XmlSerializer.CanSerialize(typeof(Dictionary<string, int>)));
-        Assert.True(XmlSerializer.CanDeserialize(typeof(SimpleDto)));
-        Assert.True(XmlSerializer.CanDeserializeAsync(typeof(SimpleDto)));
+        XmlSerializer.CanSerialize(typeof(int)).ShouldBeTrue();
+        XmlSerializer.CanSerialize(typeof(string)).ShouldBeTrue();
+        XmlSerializer.CanSerialize(typeof(SimpleDto)).ShouldBeTrue();
+        XmlSerializer.CanSerialize(typeof(List<int>)).ShouldBeTrue();
+        XmlSerializer.CanSerialize(typeof(ImmutableArray<string>)).ShouldBeTrue();
+        XmlSerializer.CanSerialize(typeof(Dictionary<string, int>)).ShouldBeTrue();
+        XmlSerializer.CanDeserialize(typeof(SimpleDto)).ShouldBeTrue();
+        XmlSerializer.CanDeserializeAsync(typeof(SimpleDto)).ShouldBeTrue();
 
         // Unsupported types
-        Assert.False(XmlSerializer.CanSerialize((Type?)null));
-        Assert.False(XmlSerializer.CanSerialize(typeof(void)));
-        Assert.False(XmlSerializer.CanSerialize(typeof(int[,])));
-        Assert.False(XmlSerializer.CanSerialize(typeof(Dictionary<int, string>)));
-        Assert.False(XmlSerializer.CanSerialize(typeof(ObjectMemberDto)));
-        Assert.False(XmlSerializer.CanDeserialize(typeof(AbstractDto)));
-        Assert.False(XmlSerializer.CanDeserializeAsync(typeof(AbstractDto)));
+        XmlSerializer.CanSerialize((Type?)null).ShouldBeFalse();
+        XmlSerializer.CanSerialize(typeof(void)).ShouldBeFalse();
+        XmlSerializer.CanSerialize(typeof(int[,])).ShouldBeFalse();
+        XmlSerializer.CanSerialize(typeof(Dictionary<int, string>)).ShouldBeFalse();
+        XmlSerializer.CanSerialize(typeof(ObjectMemberDto)).ShouldBeFalse();
+        XmlSerializer.CanDeserialize(typeof(AbstractDto)).ShouldBeFalse();
+        XmlSerializer.CanDeserializeAsync(typeof(AbstractDto)).ShouldBeFalse();
 
         // Runtime type mismatch
-        Assert.True(XmlSerializer.CanSerialize(typeof(int?), typeof(int)));
-        Assert.True(XmlSerializer.CanSerialize(typeof(IList<int>), typeof(List<int>)));
-        Assert.False(XmlSerializer.CanSerialize(typeof(ConcurrentQueue<int>), typeof(List<int>)));
-        Assert.False(XmlSerializer.CanSerialize(typeof(SimpleDto), typeof(string)));
+        XmlSerializer.CanSerialize(typeof(int?), typeof(int)).ShouldBeTrue();
+        XmlSerializer.CanSerialize(typeof(IList<int>), typeof(List<int>)).ShouldBeTrue();
+        XmlSerializer.CanSerialize(typeof(ConcurrentQueue<int>), typeof(List<int>)).ShouldBeFalse();
+        XmlSerializer.CanSerialize(typeof(SimpleDto), typeof(string)).ShouldBeFalse();
 
         // Converter & AllowDtd distinction between sync CanDeserialize and streaming CanDeserializeAsync
         var convOpts = new XmlSerializerOptions();
         convOpts.Converters.Add(new IntConverter());
-        Assert.True(XmlSerializer.CanSerialize(typeof(int), convOpts));
-        Assert.True(XmlSerializer.CanDeserialize(typeof(int), convOpts));
-        Assert.False(XmlSerializer.CanDeserializeAsync(typeof(int), convOpts));
+        XmlSerializer.CanSerialize(typeof(int), convOpts).ShouldBeTrue();
+        XmlSerializer.CanDeserialize(typeof(int), convOpts).ShouldBeTrue();
+        XmlSerializer.CanDeserializeAsync(typeof(int), convOpts).ShouldBeFalse();
 
         var dtdOpts = new XmlSerializerOptions { AllowDtd = true };
-        Assert.True(XmlSerializer.CanDeserialize(typeof(SimpleDto), dtdOpts));
-        Assert.False(XmlSerializer.CanDeserializeAsync(typeof(SimpleDto), dtdOpts));
+        XmlSerializer.CanDeserialize(typeof(SimpleDto), dtdOpts).ShouldBeTrue();
+        XmlSerializer.CanDeserializeAsync(typeof(SimpleDto), dtdOpts).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void XmlName_IsValidNCName_DistinguishesFourthAndFifthEditions()
     {
-        Assert.True(XmlName.IsValidNCName("Order"));
-        Assert.True(XmlName.IsValidNCName("_item.1-2"));
-        Assert.False(XmlName.IsValidNCName((string?)null));
-        Assert.False(XmlName.IsValidNCName(string.Empty));
-        Assert.False(XmlName.IsValidNCName("a:b"));
-        Assert.False(XmlName.IsValidNCName("1invalid"));
+        XmlName.IsValidNCName("Order").ShouldBeTrue();
+        XmlName.IsValidNCName("_item.1-2").ShouldBeTrue();
+        XmlName.IsValidNCName((string?)null).ShouldBeFalse();
+        XmlName.IsValidNCName(string.Empty).ShouldBeFalse();
+        XmlName.IsValidNCName("a:b").ShouldBeFalse();
+        XmlName.IsValidNCName("1invalid").ShouldBeFalse();
 
         // U+037F is valid in XML 1.0 Fifth Edition but disallowed in Fourth Edition.
-        Assert.True(XmlName.IsValidNCName("\u037F", Xml10Edition.Fifth));
-        Assert.False(XmlName.IsValidNCName("\u037F", Xml10Edition.Fourth));
+        XmlName.IsValidNCName("\u037F", Xml10Edition.Fifth).ShouldBeTrue();
+        XmlName.IsValidNCName("\u037F", Xml10Edition.Fourth).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void XmlEncoding_DetectAndStrictCodecs_HandleUtf8Utf16Utf32AndWindows1252()
     {
-        Assert.Equal(XmlDetectedEncoding.Utf8, XmlEncoding.DetectEncoding("<a/>"u8));
-        Assert.Equal(XmlDetectedEncoding.Utf8WithBom, XmlEncoding.DetectEncoding([0xEF, 0xBB, 0xBF, (byte)'<']));
-        Assert.Equal(XmlDetectedEncoding.Utf16LittleEndianWithBom, XmlEncoding.DetectEncoding([0xFF, 0xFE, 0x3C, 0x00]));
-        Assert.Equal(XmlDetectedEncoding.Utf16BigEndianWithBom, XmlEncoding.DetectEncoding([0xFE, 0xFF, 0x00, 0x3C]));
-        Assert.Equal(XmlDetectedEncoding.Utf16LittleEndian, XmlEncoding.DetectEncoding([0x3C, 0x00, 0x61, 0x00]));
-        Assert.Equal(XmlDetectedEncoding.Utf16BigEndian, XmlEncoding.DetectEncoding([0x00, 0x3C, 0x00, 0x61]));
-        Assert.Equal(XmlDetectedEncoding.Utf32LittleEndianWithBom, XmlEncoding.DetectEncoding([0xFF, 0xFE, 0x00, 0x00]));
-        Assert.Equal(XmlDetectedEncoding.Utf32BigEndianWithBom, XmlEncoding.DetectEncoding([0x00, 0x00, 0xFE, 0xFF]));
+        XmlEncoding.DetectEncoding("<a/>"u8).ShouldBe(XmlDetectedEncoding.Utf8);
+        XmlEncoding.DetectEncoding([0xEF, 0xBB, 0xBF, (byte)'<']).ShouldBe(XmlDetectedEncoding.Utf8WithBom);
+        XmlEncoding.DetectEncoding([0xFF, 0xFE, 0x3C, 0x00]).ShouldBe(XmlDetectedEncoding.Utf16LittleEndianWithBom);
+        XmlEncoding.DetectEncoding([0xFE, 0xFF, 0x00, 0x3C]).ShouldBe(XmlDetectedEncoding.Utf16BigEndianWithBom);
+        XmlEncoding.DetectEncoding([0x3C, 0x00, 0x61, 0x00]).ShouldBe(XmlDetectedEncoding.Utf16LittleEndian);
+        XmlEncoding.DetectEncoding([0x00, 0x3C, 0x00, 0x61]).ShouldBe(XmlDetectedEncoding.Utf16BigEndian);
+        XmlEncoding.DetectEncoding([0xFF, 0xFE, 0x00, 0x00]).ShouldBe(XmlDetectedEncoding.Utf32LittleEndianWithBom);
+        XmlEncoding.DetectEncoding([0x00, 0x00, 0xFE, 0xFF]).ShouldBe(XmlDetectedEncoding.Utf32BigEndianWithBom);
 
-        Assert.True(XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf16LittleEndian));
-        Assert.True(XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf16BigEndianWithBom));
-        Assert.False(XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf8));
-        Assert.False(XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf32LittleEndianWithBom));
+        XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf16LittleEndian).ShouldBeTrue();
+        XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf16BigEndianWithBom).ShouldBeTrue();
+        XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf8).ShouldBeFalse();
+        XmlEncoding.IsUtf16(XmlDetectedEncoding.Utf32LittleEndianWithBom).ShouldBeFalse();
 
-        Assert.Equal(1252, XmlEncoding.Windows1252.CodePage);
-        Assert.Equal(65001, XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).CodePage);
-        Assert.Equal(1200, XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16LittleEndian).CodePage);
-        Assert.Equal(1201, XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16BigEndian).CodePage);
-        Assert.Throws<NotSupportedException>(() => XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf32LittleEndianWithBom));
-        Assert.Throws<NotSupportedException>(() => XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf32BigEndianWithBom));
+        XmlEncoding.Windows1252.CodePage.ShouldBe(1252);
+        XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).CodePage.ShouldBe(65001);
+        XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16LittleEndian).CodePage.ShouldBe(1200);
+        XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf16BigEndian).CodePage.ShouldBe(1201);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf32LittleEndianWithBom));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf32BigEndianWithBom));
     }
 
-    [Fact]
+    [Test]
     public async Task XmlEncoding_TranscodingStreams_RoundTripSyncAndAsync()
     {
         var dto = new SimpleDto { Name = "Café €" };
@@ -123,25 +125,25 @@ public sealed class XmlCapabilitiesAndEncodingTests
         wire.Position = 0;
         using Stream reader = XmlEncoding.CreateTranscodingReadStream(wire, XmlEncoding.Windows1252, isTransportEncoding: true);
         SimpleDto? roundTripped = await XmlSerializer.DeserializeAsync<SimpleDto>(reader);
-        Assert.NotNull(roundTripped);
-        Assert.Equal("Café €", roundTripped.Name);
+        roundTripped.ShouldNotBeNull();
+        roundTripped.Name.ShouldBe("Café €");
     }
 
-    [Fact]
+    [Test]
     public void XmlScalarElement_ReaderAndWriterFastPaths_RoundTripAndValidate()
     {
-        Assert.Throws<ArgumentNullException>(() => new XmlScalarElement(null!));
-        Assert.Throws<ArgumentException>(() => new XmlScalarElement("bad:name"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new XmlScalarElement(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlScalarElement("bad:name"));
 
         var item = new XmlScalarElement("Item");
         var code = new XmlScalarElement("Code");
-        Assert.Equal("<Item>"u8.ToArray(), item.StartTagUtf8.ToArray());
-        Assert.Equal("</Item>"u8.ToArray(), item.EndTagUtf8.ToArray());
+        item.StartTagUtf8.ToArray().ShouldBe("<Item>"u8.ToArray());
+        item.EndTagUtf8.ToArray().ShouldBe("</Item>"u8.ToArray());
 
         var buffer = new System.Buffers.ArrayBufferWriter<byte>();
         using (var writer = new Utf8XmlWriter(buffer))
         {
-            Assert.Throws<ArgumentNullException>(() => writer.WriteScalarElement(null!, "x"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => writer.WriteScalarElement(null!, "x"u8));
             writer.StartElement("Root");
             writer.StartElement("Item");
             writer.WriteScalarElement(code, "A&1"u8);
@@ -153,26 +155,25 @@ public sealed class XmlCapabilitiesAndEncodingTests
             writer.Complete();
         }
 
-        Assert.Equal("<Root><Item><Code>A&amp;1</Code></Item><Item><Code>B2</Code></Item></Root>",
-            Encoding.UTF8.GetString(buffer.WrittenSpan));
+        Encoding.UTF8.GetString(buffer.WrittenSpan).ShouldBe("<Root><Item><Code>A&amp;1</Code></Item><Item><Code>B2</Code></Item></Root>");
 
         var reader = new Utf8XmlReader(buffer.WrittenSpan);
-        Assert.True(reader.Read()); // <Root>
-        Assert.True(reader.InElementContent);
-        Assert.True(reader.Read()); // <Item>
-        Assert.True(reader.InElementContent);
-        Assert.True(reader.TryReadScalarElement(code, out ReadOnlySpan<byte> first, out bool firstEscaped));
-        Assert.True(firstEscaped);
-        Assert.Equal("A&amp;1", Encoding.UTF8.GetString(first));
-        Assert.True(reader.TryMoveToSibling(item));
-        Assert.True(reader.TryReadScalarElement(code, out ReadOnlySpan<byte> second, out bool secondEscaped));
-        Assert.False(secondEscaped);
-        Assert.Equal("B2", Encoding.UTF8.GetString(second));
-        Assert.False(reader.TryMoveToSibling(item));
-        Assert.True(reader.Read()); // </Item>
-        Assert.True(reader.Read()); // </Root>
-        Assert.False(reader.InElementContent);
-        Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue(); // <Root>
+        reader.InElementContent.ShouldBeTrue();
+        reader.Read().ShouldBeTrue(); // <Item>
+        reader.InElementContent.ShouldBeTrue();
+        reader.TryReadScalarElement(code, out ReadOnlySpan<byte> first, out bool firstEscaped).ShouldBeTrue();
+        firstEscaped.ShouldBeTrue();
+        Encoding.UTF8.GetString(first).ShouldBe("A&amp;1");
+        reader.TryMoveToSibling(item).ShouldBeTrue();
+        reader.TryReadScalarElement(code, out ReadOnlySpan<byte> second, out bool secondEscaped).ShouldBeTrue();
+        secondEscaped.ShouldBeFalse();
+        Encoding.UTF8.GetString(second).ShouldBe("B2");
+        reader.TryMoveToSibling(item).ShouldBeFalse();
+        reader.Read().ShouldBeTrue(); // </Item>
+        reader.Read().ShouldBeTrue(); // </Root>
+        reader.InElementContent.ShouldBeFalse();
+        reader.Read().ShouldBeFalse();
 
         var attrBuffer = new System.Buffers.ArrayBufferWriter<byte>();
         XmlEncodedText urlAttr = XmlEncodedText.EncodeName("url");
@@ -187,11 +188,10 @@ public sealed class XmlCapabilitiesAndEncodingTests
             writer.Complete();
         }
 
-        Assert.Equal("<ext url=\"http://example.org\"><status value=\"a&amp;b\"/></ext>",
-            Encoding.UTF8.GetString(attrBuffer.WrittenSpan));
+        Encoding.UTF8.GetString(attrBuffer.WrittenSpan).ShouldBe("<ext url=\"http://example.org\"><status value=\"a&amp;b\"/></ext>");
     }
 
-    [Fact]
+    [Test]
     public void XmlEncoding_RemoveXmlWhitespace_CompactsAllLengthsAndEnforcesOverlapContracts()
     {
         var rng = new Random(2202);
@@ -222,30 +222,30 @@ public sealed class XmlCapabilitiesAndEncodingTests
             // Separate buffer
             byte[] dst = new byte[len];
             int written = XmlEncoding.RemoveXmlWhitespace(src, dst);
-            Assert.Equal(expected.Count, written);
-            Assert.Equal(expected.ToArray(), dst[..written]);
+            written.ShouldBe(expected.Count);
+            dst[..written].ShouldBe(expected.ToArray());
 
             // In-place compaction (destination == source)
             byte[] inPlace = (byte[])src.Clone();
             int inPlaceWritten = XmlEncoding.RemoveXmlWhitespace(inPlace, inPlace);
-            Assert.Equal(expected.Count, inPlaceWritten);
-            Assert.Equal(expected.ToArray(), inPlace[..inPlaceWritten]);
+            inPlaceWritten.ShouldBe(expected.Count);
+            inPlace[..inPlaceWritten].ShouldBe(expected.ToArray());
 
             // Left-shifted overlap (destination starts before source)
             byte[] leftBuf = new byte[len + 7];
             src.CopyTo(leftBuf, 7);
             int leftWritten = XmlEncoding.RemoveXmlWhitespace(leftBuf.AsSpan(7, len), leftBuf.AsSpan(0, len + 7));
-            Assert.Equal(expected.Count, leftWritten);
-            Assert.Equal(expected.ToArray(), leftBuf[..leftWritten]);
+            leftWritten.ShouldBe(expected.Count);
+            leftBuf[..leftWritten].ShouldBe(expected.ToArray());
         }
 
         // Undersized destination must fail closed.
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             XmlEncoding.RemoveXmlWhitespace("ABCD"u8, new byte[3]));
 
         // Right-shifted overlap (destination starts after source) must fail closed.
         byte[] overlap = new byte[32];
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             XmlEncoding.RemoveXmlWhitespace(overlap.AsSpan(0, 16), overlap.AsSpan(1, 16)));
     }
 }

@@ -2,11 +2,12 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Xunit;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.NativeDtdCorpusAuditTests;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -51,57 +52,57 @@ internal static class NativeDtdDerivedAudit
         // original XML. The archive and every member have already been pinned.
         string Read(string member)
         {
-            var entry = Assert.Single(archive.Entries, e => string.Equals(e.FullName, member, StringComparison.Ordinal));
-            Assert.InRange(entry.Length, 0, 4194304);
-            using var stream = entry.Open(); var bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); Assert.Equal(-1, stream.ReadByte());
+            var entry = archive.Entries.Where(e => string.Equals(e.FullName, member, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            entry.Length.ShouldBeInRange(0,4194304);
+            using var stream = entry.Open(); var bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); stream.ReadByte().ShouldBe(-1);
             return Encoding.Latin1.GetString(bytes);
         }
         foreach (var (ordinal, repair) in Repairs)
         {
-            string member = ordinal == 16 ? Assert.Single(pins[ordinal].Dependencies).Path : pins[ordinal].Input.Path;
+            string member = ordinal == 16 ? (pins[ordinal].Dependencies).ShouldHaveSingleItem().Path : pins[ordinal].Input.Path;
             string original = Read(member); string repaired = ReplaceOnce(original, repair.Target, repair.Replacement);
-            Assert.Equal(repair.Hash, Hash(Encoding.Latin1.GetBytes(repaired)));
+            Hash(Encoding.Latin1.GetBytes(repaired)).ShouldBe(repair.Hash);
             // Independently retained byte/length and unchanged-source assertions
             // from the former standalone metadata selftests.
-            if (ordinal is 13 or 14 or 15) Assert.Contains(ordinal == 15 ? "standalone='yes'" : "standalone=\"yes\"", repaired, StringComparison.Ordinal);
+            if (ordinal is 13 or 14 or 15) repaired.ShouldContain(ordinal == 15 ? "standalone='yes'" : "standalone=\"yes\"",Shouldly.Case.Sensitive);
             if (ordinal == 15)
             {
-                Assert.Contains("<a>This is a \r\n\r\nyellow tiger</a>", repaired, StringComparison.Ordinal);
-                Assert.Contains("xml:space (default|preserve) 'preserve'", repaired, StringComparison.Ordinal);
+                repaired.ShouldContain("<a>This is a \r\n\r\nyellow tiger</a>",Shouldly.Case.Sensitive);
+                repaired.ShouldContain("xml:space (default|preserve) 'preserve'",Shouldly.Case.Sensitive);
             }
-            if (ordinal == 16) Assert.Contains("<!ELEMENT child1 %choice1;%choice2; >", repaired, StringComparison.Ordinal);
+            if (ordinal == 16) repaired.ShouldContain("<!ELEMENT child1 %choice1;%choice2; >",Shouldly.Case.Sensitive);
             if (ordinal == 17)
             {
-                Assert.Equal(178, repaired.Length); Assert.Contains("<!ELEMENT root ANY>", repaired, StringComparison.Ordinal);
-                Assert.Contains("id2\tID\t#IMPLIED", repaired, StringComparison.Ordinal); Assert.EndsWith("<root/>\n\n\n", repaired, StringComparison.Ordinal);
+                repaired.Length.ShouldBe(178); repaired.ShouldContain("<!ELEMENT root ANY>",Shouldly.Case.Sensitive);
+                repaired.ShouldContain("id2\tID\t#IMPLIED",Shouldly.Case.Sensitive); repaired.ShouldEndWith("<root/>\n\n\n",Shouldly.Case.Sensitive);
             }
             if (ordinal == 19)
             {
-                Assert.Equal(446, repaired.Length);
+                repaired.Length.ShouldBe(446);
                 string omitted = ReplaceOnce(original, repair.Target, "<one>"); CheckPin(omitted, Omitted);
                 foreach (var (variant, replacement) in new[] { (repaired, repair.Replacement), (omitted, "<one>") })
                 {
-                    Assert.Contains("<!ATTLIST one chapter CDATA #FIXED \"Introduction\">", variant, StringComparison.Ordinal);
-                    Assert.Equal(original, ReplaceOnce(variant, replacement, repair.Target));
+                    variant.ShouldContain("<!ATTLIST one chapter CDATA #FIXED \"Introduction\">",Shouldly.Case.Sensitive);
+                    ReplaceOnce(variant, replacement, repair.Target).ShouldBe(original);
                 }
             }
             int? derivedLength = ordinal switch { 20 => 563, 21 => 613, 24 => 80, 25 => 133, 28 => 66, 29 => 96, 31 => 193, _ => null };
-            if (derivedLength is int length) Assert.Equal(length, repaired.Length);
+            if (derivedLength is int length) repaired.Length.ShouldBe(length);
             if (ordinal == 21)
             {
-                Assert.Contains("<blob content-encoding = \"raw\">", repaired, StringComparison.Ordinal);
-                Assert.Contains("(base64|uuencode|raw|ascii)", repaired, StringComparison.Ordinal);
+                repaired.ShouldContain("<blob content-encoding = \"raw\">",Shouldly.Case.Sensitive);
+                repaired.ShouldContain("(base64|uuencode|raw|ascii)",Shouldly.Case.Sensitive);
             }
             if (ordinal is 29 or 31)
             {
                 string other = Read(pins[ordinal == 29 ? 27 : 30].Input.Path);
-                Assert.NotEqual(original, other, StringComparer.Ordinal); Assert.Equal(other, repaired);
+                string.Equals(original, other, StringComparison.Ordinal).ShouldBeFalse(); repaired.ShouldBe(other);
             }
         }
         // Independent digest of the ten transcribed original byte literals from
         // the old selftest (not derived from the producer's observed results).
         var transcribed = pins.Skip(22).Select(p => { byte[] bytes = Encoding.Latin1.GetBytes(Read(p.Input.Path)); return new { p.Id, Length = bytes.Length, Sha256 = Hash(bytes) }; });
-        Assert.Equal("5fdfe026e47e7bc4e22c4cd2a85c715cbea9d13a550018b1e49e21dacf88430c", CanonicalHash(JsonSerializer.SerializeToElement(transcribed)));
+        CanonicalHash(JsonSerializer.SerializeToElement(transcribed)).ShouldBe("5fdfe026e47e7bc4e22c4cd2a85c715cbea9d13a550018b1e49e21dacf88430c");
         // Real authenticated historical OUTPUT is not Third Form. These raw
         // bytes are report metadata only, never passed to an XML parser here.
         foreach (var (ordinal, member) in new[] { (8, "xmlconf/sun/valid/out/sa01.xml"), (9, "xmlconf/xmltest/valid/sa/out/091.xml"), (10, "xmlconf/ibm/valid/P54/out/ibm54v01.xml") })
@@ -111,7 +112,7 @@ internal static class NativeDtdDerivedAudit
             NativeDtdAuditContractTests.Reject(() => CheckThirdForm(form, ordinal));
         }
         string compound = Read(pins[18].Input.Path);
-        Assert.DoesNotContain("<!ELEMENT root", compound, StringComparison.Ordinal);
+        compound.ShouldNotContain("<!ELEMENT root",Shouldly.Case.Sensitive);
         string rootOnly = ReplaceOnce(compound, "<!DOCTYPE root [\n", "<!DOCTYPE root [\n    <!ELEMENT root ANY>\n");
         CheckPin(compound, Compound["Syntax"]);
         CheckPin(ReplaceOnce(compound, "\"x23\"", "#IMPLIED"), Compound["DefaultOnly"]);
@@ -129,8 +130,8 @@ internal static class NativeDtdDerivedAudit
         foreach (string id in new[] { "id08", "id09", "id05", "id04" })
             Unique(sunInvalid, $"<TEST URI=\"invalid/{id}.xml\" ID=\"{id}\" SECTIONS=\"3.3.1\" TYPE=\"invalid\">");
         string defaults = Read("xmlconf/testcases.dtd");
-        Assert.Contains("ENTITIES    \t(both|none|parameter|general)   \"none\"", defaults, StringComparison.Ordinal);
-        Assert.Contains("\"XML1.0\"", defaults, StringComparison.Ordinal);
+        defaults.ShouldContain("ENTITIES    \t(both|none|parameter|general)   \"none\"",Shouldly.Case.Sensitive);
+        defaults.ShouldContain("\"XML1.0\"",Shouldly.Case.Sensitive);
         Unique(Read("xmlconf/sun/sun-valid.xml"), "<TEST URI=\"valid/sa01.xml\" ID=\"sa01\" TYPE=\"valid\" SECTIONS=\"2.9 [32]\"\n\tOUTPUT=\"valid/out/sa01.xml\">");
         string ibmValid = Read("xmlconf/ibm/ibm_oasis_valid.xml"), ibmInvalid = Read("xmlconf/ibm/ibm_oasis_invalid.xml");
         foreach (int ordinal in new[] { 5, 6, 7 })
@@ -155,17 +156,17 @@ internal static class NativeDtdDerivedAudit
 
     private static void Unique(string source, string value)
     {
-        int first = source.IndexOf(value, StringComparison.Ordinal); Assert.True(first >= 0, value);
-        Assert.Equal(first, source.LastIndexOf(value, StringComparison.Ordinal));
+        int first = source.IndexOf(value, StringComparison.Ordinal); (first >= 0).ShouldBeTrue(value);
+        source.LastIndexOf(value, StringComparison.Ordinal).ShouldBe(first);
     }
     private static string ReplaceOnce(string source, string target, string replacement)
     { Unique(source, target); return source.Replace(target, replacement, StringComparison.Ordinal); }
     private static void CheckPin(string value, (int Bytes, string Hash) pin)
-    { byte[] bytes = Encoding.Latin1.GetBytes(value); Assert.Equal(pin.Bytes, bytes.Length); Assert.Equal(pin.Hash, Hash(bytes)); }
+    { byte[] bytes = Encoding.Latin1.GetBytes(value); bytes.Length.ShouldBe(pin.Bytes); Hash(bytes).ShouldBe(pin.Hash); }
 
     internal static void CheckControls(JsonElement report, DtdCasePin[] pins)
     {
-        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(32, rows.Length);
+        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); rows.Length.ShouldBe(32);
         foreach (var (i, repair) in Repairs)
         {
             var row = rows[i]; var controls = row.GetProperty("Controls");
@@ -177,7 +178,7 @@ internal static class NativeDtdDerivedAudit
             CheckWitness(repaired, row, "valid", 0, "schema-validity", i >= 17);
             if (i == 16)
             {
-                var dep = Assert.Single(pins[i].Dependencies); Expect(controls, "RepairedMember", dep.Path);
+                var dep = (pins[i].Dependencies).ShouldHaveSingleItem(); Expect(controls, "RepairedMember", dep.Path);
                 Equal(row.GetProperty("Requests"), syntax.GetProperty("Requests"));
                 Expect(repaired, "Requests", new[] { new { Uri = $"https://dtd-fixture-16.invalid/{dep.Path}", Status = "served-derived-repair-bytes", Bytes = 241, Sha256 = repair.Hash } });
             }
@@ -204,12 +205,12 @@ internal static class NativeDtdDerivedAudit
             var observation = proof.GetProperty("Observation"); CheckWitness(observation, id04, errors == 0 ? "valid" : "invalid", errors, string.Equals(name, "Syntax", StringComparison.Ordinal) ? "nonvalidating-syntax" : "schema-validity", true);
             Expect(observation, "Requests", Array.Empty<object>()); CheckAttribute(observation, null);
         }
-        var idError = Assert.Single(compound.GetProperty("RootOnly").GetProperty("Observation").GetProperty("Diagnostics").EnumerateArray());
-        var rootError = Assert.Single(compound.GetProperty("DefaultOnly").GetProperty("Observation").GetProperty("Diagnostics").EnumerateArray());
-        Expect(idError, "Line", 4); Expect(rootError, "Line", 11); Assert.NotEqual(Get(idError, "Message"), Get(rootError, "Message"), StringComparer.Ordinal);
+        var idError = compound.GetProperty("RootOnly").GetProperty("Observation").GetProperty("Diagnostics").EnumerateArray().ShouldHaveSingleItem();
+        var rootError = compound.GetProperty("DefaultOnly").GetProperty("Observation").GetProperty("Diagnostics").EnumerateArray().ShouldHaveSingleItem();
+        Expect(idError, "Line", 4); Expect(rootError, "Line", 11); string.Equals(Get(idError, "Message"), Get(rootError, "Message"), StringComparison.Ordinal).ShouldBeFalse();
         var shifted = idError.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal); shifted["Line"] = JsonSerializer.SerializeToElement(3);
         var diagnostics = id04.GetProperty("Diagnostics").EnumerateArray().ToArray();
-        Assert.Contains(diagnostics, d => Equivalent(d, rootError)); Assert.Contains(diagnostics, d => Equivalent(d, JsonSerializer.SerializeToElement(shifted)));
+        diagnostics.Any(d => Equivalent(d, rootError)).ShouldBeTrue(); diagnostics.Any(d => Equivalent(d, JsonSerializer.SerializeToElement(shifted))).ShouldBeTrue();
 
         var fixedRow = rows[19]; var omitted = fixedRow.GetProperty("OmittedControl"); CheckProof(omitted, Omitted);
         var witness = omitted.GetProperty("Observation"); CheckWitness(witness, fixedRow, "valid", 0, "schema-validity", true);
@@ -227,5 +228,5 @@ internal static class NativeDtdDerivedAudit
     private static void CheckAttribute(JsonElement witness, object? attribute)
     { if (attribute is null) OptionalNull(witness, "DefaultAttribute"); else Expect(witness, "DefaultAttribute", attribute); }
     private static void OptionalNull(JsonElement witness, string field)
-    { if (witness.TryGetProperty(field, out var value)) Assert.Equal(JsonValueKind.Null, value.ValueKind); }
+    { if (witness.TryGetProperty(field, out var value)) value.ValueKind.ShouldBe(JsonValueKind.Null); }
 }

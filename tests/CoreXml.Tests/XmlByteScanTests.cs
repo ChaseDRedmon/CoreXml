@@ -2,7 +2,9 @@ using System.Runtime.Intrinsics;
 using System.Text;
 using CoreXml;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -16,12 +18,10 @@ public sealed class XmlByteScanTests
         64 => XmlByteScan.IsValidBlock(Vector512.Create(bytes)),
         _ => throw new ArgumentOutOfRangeException(nameof(bytes))
     };
-
-    [Theory]
-    [InlineData(8)]
-    [InlineData(16)]
-    [InlineData(32)]
-    [InlineData(64)]
+    [TestCase(8)]
+    [TestCase(16)]
+    [TestCase(32)]
+    [TestCase(64)]
     public void Blocks_CheckEveryByteInEveryLane(int width)
     {
         byte[] block = new byte[width];
@@ -31,7 +31,7 @@ public sealed class XmlByteScanTests
             for (int b = 0; b <= byte.MaxValue; b++)
             {
                 block[i] = (byte)b;
-                Assert.Equal(b is 9 or 10 or 13 or >= 32, CheckBlock(block));
+                CheckBlock(block).ShouldBe(b is 9 or 10 or 13 or >= 32);
             }
             block[i] = (byte)'x';
         }
@@ -43,12 +43,12 @@ public sealed class XmlByteScanTests
             for (int b = 0x80; b <= 0xBF; b++)
             {
                 block[i + 2] = (byte)b;
-                Assert.Equal(b < 0xBE, CheckBlock(block));
+                CheckBlock(block).ShouldBe(b < 0xBE);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Spans_CheckEveryBoundaryAndTruncatedPrefix()
     {
         byte[] buffer = new byte[192];
@@ -56,42 +56,40 @@ public sealed class XmlByteScanTests
         {
             var bytes = buffer.AsSpan(1 + n % 31, n);
             bytes.Fill((byte)'\t');
-            Assert.True(Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes));
+            Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes).ShouldBeTrue();
             for (int i = 0; i < n; i++)
             {
                 bytes[i] = 0;
-                Assert.False(Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes));
+                Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes).ShouldBeFalse();
                 bytes[i] = 0xEF;
                 if (i + 1 < n) bytes[i + 1] = 0xBF;
                 if (i + 2 < n)
                 {
                     bytes[i + 2] = 0xBD;
-                    Assert.True(Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes));
+                    Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes).ShouldBeTrue();
                     bytes[i + 2] = 0xBE;
-                    Assert.False(Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes));
+                    Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes).ShouldBeFalse();
                     bytes[i + 2] = 0xBF;
-                    Assert.False(Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes));
+                    Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes).ShouldBeFalse();
                     bytes[i + 2] = (byte)'x';
                 }
                 else
                 {
                     // A partial prefix fails UTF-8 validation, independently of XML legality.
-                    Assert.True(Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes));
-                    Assert.False(Utf8XmlPrimitives.IsValidXmlUtf8(bytes));
+                    Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes).ShouldBeTrue();
+                    Utf8XmlPrimitives.IsValidXmlUtf8(bytes).ShouldBeFalse();
                 }
                 bytes[i] = (byte)'\r';
                 if (i + 1 < n) bytes[i + 1] = (byte)'\n';
             }
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(31)]
-    [InlineData(62)]
-    [InlineData(63)]
-    [InlineData(64)]
-    [InlineData(128)]
+    [TestCase(0)]
+    [TestCase(31)]
+    [TestCase(62)]
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(128)]
     public void Writer_PreservesFirstUtf8AndXmlDiagnostics(int pad)
     {
         byte[] prefix = Encoding.UTF8.GetBytes(new string('a', pad));
@@ -99,27 +97,27 @@ public sealed class XmlByteScanTests
         foreach (byte[] illegal in new byte[][] { [1], [0xEF, 0xBF, 0xBE], [0xEF, 0xBF, 0xBF] })
         {
             byte[] badXml = [.. prefix, .. illegal, .. suffix, 0xC0];
-            var first = Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateUtf8XmlCharacters(badXml));
-            Assert.Equal("value", first.ParamName);
-            Assert.StartsWith("An invalid XML character was supplied.", first.Message, StringComparison.Ordinal);
+            var first = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateUtf8XmlCharacters(badXml));
+            first.ParamName.ShouldBe("value");
+            first.Message.ShouldStartWith("An invalid XML character was supplied.",Shouldly.Case.Sensitive);
             byte[] badUtf8 = [.. prefix, 0xC0, .. suffix, .. illegal];
-            var second = Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateUtf8XmlCharacters(badUtf8));
-            Assert.Equal("value", second.ParamName);
-            Assert.StartsWith("Invalid or incomplete UTF-8 was supplied.", second.Message, StringComparison.Ordinal);
-            Assert.False(Utf8XmlPrimitives.IsValidXmlUtf8(badXml));
-            Assert.False(Utf8XmlPrimitives.IsValidXmlUtf8(badUtf8));
+            var second = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateUtf8XmlCharacters(badUtf8));
+            second.ParamName.ShouldBe("value");
+            second.Message.ShouldStartWith("Invalid or incomplete UTF-8 was supplied.",Shouldly.Case.Sensitive);
+            Utf8XmlPrimitives.IsValidXmlUtf8(badXml).ShouldBeFalse();
+            Utf8XmlPrimitives.IsValidXmlUtf8(badUtf8).ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void NameEndScansPreserveDelimiterSetsAndSliceBounds()
     {
         byte[] data = new byte[139];
         data.AsSpan().Fill((byte)'>');
         Span<byte> value = data.AsSpan(1, 137);
         value.Fill((byte)'z');
-        Assert.Equal(-1, XmlByteScan.IndexOfOpenNameEnd(value));
-        Assert.Equal(-1, XmlByteScan.IndexOfTokenNameEnd(value));
+        XmlByteScan.IndexOfOpenNameEnd(value).ShouldBe(-1);
+        XmlByteScan.IndexOfTokenNameEnd(value).ShouldBe(-1);
         for (int offset = 0; offset < value.Length; offset++)
         {
             for (int n = 0; n <= 255; n++)
@@ -127,37 +125,35 @@ public sealed class XmlByteScanTests
                 value[offset] = (byte)n;
                 bool open = n is 9 or 10 or 13 or 32 or '/' or '>';
                 bool token = open || n is '=' or '?';
-                Assert.Equal(open ? offset : -1, XmlByteScan.IndexOfOpenNameEnd(value));
-                Assert.Equal(token ? offset : -1, XmlByteScan.IndexOfTokenNameEnd(value));
+                XmlByteScan.IndexOfOpenNameEnd(value).ShouldBe(open ? offset : -1);
+                XmlByteScan.IndexOfTokenNameEnd(value).ShouldBe(token ? offset : -1);
             }
             value[offset] = (byte)'z';
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(7)]
-    [InlineData(32)]
-    [InlineData(63)]
-    [InlineData(64)]
-    [InlineData(128)]
+    [TestCase(0)]
+    [TestCase(7)]
+    [TestCase(32)]
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(128)]
     public void FastNameComparisonAndOpeningTagUseExactNames(int length)
     {
         string prefix = new('A', length);
-        Assert.True(FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix), prefix));
-        Assert.False(FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix + "a"), prefix + "A"));
-        Assert.True(FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix + "Ω\U00010000"), prefix + "Ω\U00010000"));
-        Assert.False(FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix + "é"), prefix + "aa"));
-        Assert.False(FastXmlReader.IsName(new byte[] { 0xFF }, "ÿ"));
-        Assert.False(FastXmlReader.IsName("é"u8, "\uD800"));
+        FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix), prefix).ShouldBeTrue();
+        FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix + "a"), prefix + "A").ShouldBeFalse();
+        FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix + "Ω\U00010000"), prefix + "Ω\U00010000").ShouldBeTrue();
+        FastXmlReader.IsName(Encoding.UTF8.GetBytes(prefix + "é"), prefix + "aa").ShouldBeFalse();
+        FastXmlReader.IsName(new byte[] { 0xFF }, "ÿ").ShouldBeFalse();
+        FastXmlReader.IsName("é"u8, "\uD800").ShouldBeFalse();
 
         string name = prefix + "n:item";
         var reader = new FastXmlReader(Encoding.UTF8.GetBytes(
             "<" + name + "\tx='a>b' xmlns:" + prefix + "n='urn:sample'/>"));
-        Assert.True(FastXmlReader.IsName(reader.SkipRootOpenTag(), name));
-        Assert.True(reader.HasNamespacePrefix);
-        Assert.True(reader.IsSelfClosing);
-        Assert.False(reader.StructuralError);
-        Assert.Equal("a>b", reader.ReadAttribute("x"));
+        FastXmlReader.IsName(reader.SkipRootOpenTag(), name).ShouldBeTrue();
+        reader.HasNamespacePrefix.ShouldBeTrue();
+        reader.IsSelfClosing.ShouldBeTrue();
+        reader.StructuralError.ShouldBeFalse();
+        reader.ReadAttribute("x").ShouldBe("a>b");
     }
 }

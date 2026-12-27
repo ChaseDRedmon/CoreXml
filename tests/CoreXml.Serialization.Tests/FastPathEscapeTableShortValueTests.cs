@@ -1,18 +1,18 @@
 using System.Text;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class FastPathEscapeTableShortValueTests
 {
-    [Theory]
-    [InlineData(false, 15)]
-    [InlineData(false, 16)]
-    [InlineData(false, 17)]
-    [InlineData(true, 15)]
-    [InlineData(true, 16)]
-    [InlineData(true, 17)]
+    [TestCase(false,15)]
+    [TestCase(false,16)]
+    [TestCase(false,17)]
+    [TestCase(true,15)]
+    [TestCase(true,16)]
+    [TestCase(true,17)]
     public void EscapedTail_RespectsAvailableSpaceAndAdjacentBytes(bool attribute, int length)
     {
         string mixed = "😀\r<\n漢&\t\"Ω>";
@@ -45,13 +45,13 @@ public sealed class FastPathEscapeTableShortValueTests
                     if (attribute) FastXmlEscape.WriteAttribute(ref buffer, value);
                     else FastXmlEscape.WriteText(ref buffer, value);
 
-                    Assert.True(expected.AsSpan().SequenceEqual(buffer.WrittenSpan));
+                    expected.AsSpan().SequenceEqual(buffer.WrittenSpan).ShouldBeTrue();
                     // A row of '<' fits in four bytes per character, even when the
                     // worst-case estimate for the entire value would require a rental.
                     if (available >= bound || (value[0] == '<' && available >= expected.Length - 1))
-                        Assert.True(buffer.WrittenSpan.Overlaps(storage.AsSpan()));
-                    Assert.Equal((byte)0xA5, storage[0]);
-                    Assert.Equal((byte)0x5A, storage[^1]);
+                        buffer.WrittenSpan.Overlaps(storage.AsSpan()).ShouldBeTrue();
+                    storage[0].ShouldBe((byte)0xA5);
+                    storage[^1].ShouldBe((byte)0x5A);
                 }
                 finally { buffer.Dispose(); }
             }

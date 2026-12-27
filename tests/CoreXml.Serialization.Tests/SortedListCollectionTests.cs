@@ -7,8 +7,10 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,7 +20,7 @@ public sealed class SortedListCollectionTests
     private const string Entries = "<Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry>";
     private const string Sorted = "<Entry key=\"a\"><Value>1</Value></Entry><Entry key=\"b\"><Value>2</Value></Entry>";
 
-    [Fact]
+    [Test]
     public void Existing_runtime_and_generated_ordinary_contracts_preserve_exact_native_sorted_targets()
     {
         const string root = "<SortedList>" + Entries + "</SortedList>";
@@ -39,12 +41,12 @@ public sealed class SortedListCollectionTests
         XmlSerializerContext[] contexts = [SortedListDefaultContext.Default, SortedListMetadataContext.Default];
         foreach (var context in contexts)
         {
-            Assert.NotNull(context.GetTypeInfo(typeof(SortedListLeaf)));
-            var generated = Assert.IsType<XmlTypeInfo<SortedListEnvelope>>(context.GetTypeInfo(typeof(SortedListEnvelope)));
-            Assert.Equal(typeof(SortedList<string, int>), Assert.Single(generated.Properties, p => string.Equals(p.Name, "Values", StringComparison.Ordinal)).PropertyType);
+            context.GetTypeInfo(typeof(SortedListLeaf)).ShouldNotBeNull();
+            var generated = context.GetTypeInfo(typeof(SortedListEnvelope)).ShouldBeOfType<XmlTypeInfo<SortedListEnvelope>>();
+            generated.Properties.Where(p => string.Equals(p.Name, "Values", StringComparison.Ordinal)).ShouldHaveSingleItem().PropertyType.ShouldBe(typeof(SortedList<string, int>));
             foreach (var info in new XmlTypeInfo[] { reflection, manual, generated })
             {
-                var copy = Assert.IsType<SortedListEnvelope>(S.Deserialize(input, new XmlSerializerOptions(), info));
+                var copy = S.Deserialize(input, new XmlSerializerOptions(), info).ShouldBeOfType<SortedListEnvelope>();
                 VerifyEnvelope(copy);
                 EqualXml(expected, S.Serialize(copy, new XmlSerializerOptions(), info));
             }
@@ -55,22 +57,22 @@ public sealed class SortedListCollectionTests
             using (var typedStream = new MemoryStream(Encoding.UTF8.GetBytes(input)))
             {
                 var copy = S.Deserialize(typedStream, new XmlSerializerOptions(), generated)!;
-                VerifyEnvelope(copy); Assert.True(typedStream.CanRead);
+                VerifyEnvelope(copy); typedStream.CanRead.ShouldBeTrue();
                 EqualXml(expected, S.Serialize(copy, new XmlSerializerOptions(), generated));
                 EqualXml(expected, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(copy, new XmlSerializerOptions(), generated)));
                 using var output = new MemoryStream();
-                S.Serialize(output, copy, new XmlSerializerOptions(), generated); Assert.True(output.CanWrite);
+                S.Serialize(output, copy, new XmlSerializerOptions(), generated); output.CanWrite.ShouldBeTrue();
                 EqualXml(expected, Encoding.UTF8.GetString(output.ToArray()));
             }
             var fresh = S.Deserialize<SortedListEnvelope>(input, context)!;
             var another = S.Deserialize<SortedListEnvelope>(input, context)!;
             VerifyEnvelope(fresh); VerifyEnvelope(another);
-            Assert.NotSame(fresh.Values, another.Values);
-            Assert.NotSame(fresh.Nested["outer"], another.Nested["outer"]);
+            another.Values.ShouldNotBeSameAs(fresh.Values);
+            another.Nested["outer"].ShouldNotBeSameAs(fresh.Nested["outer"]);
             VerifyEnvelope(S.Deserialize<SortedListEnvelope>(input.AsSpan(), context)!);
             VerifyEnvelope(S.Deserialize<SortedListEnvelope>(Encoding.UTF8.GetBytes(input).AsSpan(), context)!);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(input));
-            VerifyEnvelope(S.Deserialize<SortedListEnvelope>(stream, context)!); Assert.True(stream.CanRead);
+            VerifyEnvelope(S.Deserialize<SortedListEnvelope>(stream, context)!); stream.CanRead.ShouldBeTrue();
             EqualXml(expected, S.Serialize(S.Deserialize<SortedListEnvelope>(input, context), context));
         }
         var options = new XmlSerializerOptions();
@@ -78,86 +80,86 @@ public sealed class SortedListCollectionTests
         VerifyEnvelope(S.Deserialize(Encoding.UTF8.GetBytes(input).AsSpan(), options, manual)!);
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(input)))
         {
-            VerifyEnvelope(S.Deserialize(stream, options, manual)!); Assert.True(stream.CanRead);
+            VerifyEnvelope(S.Deserialize(stream, options, manual)!); stream.CanRead.ShouldBeTrue();
         }
         var rootInfo = new XmlTypeInfo<SortedList<string, int>>("SortedList", static () => new(), []);
         SortedList<string, int>[] roots = [
             S.Deserialize<SortedList<string, int>>(root)!,
-            Assert.IsType<SortedList<string, int>>(S.Deserialize(root, typeof(SortedList<string, int>))),
+            S.Deserialize(root, typeof(SortedList<string, int>)).ShouldBeOfType<SortedList<string, int>>(),
             S.Deserialize<SortedList<string, int>>(root.AsSpan())!,
             S.Deserialize<SortedList<string, int>>(Encoding.UTF8.GetBytes(root).AsSpan())!,
             S.Deserialize(root, new XmlSerializerOptions(), rootInfo)!,
             S.Deserialize(root.AsSpan(), new XmlSerializerOptions(), rootInfo)!,
             S.Deserialize(Encoding.UTF8.GetBytes(root).AsSpan(), new XmlSerializerOptions(), rootInfo)!
         ];
-        foreach (var value in roots) { VerifyNumbers(value); Assert.Equal(expectedRoot, S.Serialize(value)); }
+        foreach (var value in roots) { VerifyNumbers(value); S.Serialize(value).ShouldBe(expectedRoot); }
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root)))
         {
-            VerifyNumbers(S.Deserialize<SortedList<string, int>>(stream)!); Assert.True(stream.CanRead);
+            VerifyNumbers(S.Deserialize<SortedList<string, int>>(stream)!); stream.CanRead.ShouldBeTrue();
         }
         var reverse = new SortedList<string, int>(Comparer<string>.Create((a, b) => StringComparer.Ordinal.Compare(b, a))) { ["a"] = 1, ["b"] = 2 };
         const string reverseWire = "<SortedList><Entry key=\"b\"><Value>2</Value></Entry><Entry key=\"a\"><Value>1</Value></Entry></SortedList>";
-        Assert.Equal(reverseWire, S.Serialize(reverse));
-        Assert.Equal(reverseWire, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(reverse)));
+        S.Serialize(reverse).ShouldBe(reverseWire);
+        Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(reverse)).ShouldBe(reverseWire);
         using (var stream = new MemoryStream())
         {
-            S.Serialize(stream, reverse); Assert.True(stream.CanWrite);
-            Assert.Equal(reverseWire, Encoding.UTF8.GetString(stream.ToArray()));
+            S.Serialize(stream, reverse); stream.CanWrite.ShouldBeTrue();
+            Encoding.UTF8.GetString(stream.ToArray()).ShouldBe(reverseWire);
         }
         var rebuilt = S.Deserialize<SortedList<string, int>>(reverseWire)!;
-        VerifyNumbers(rebuilt); Assert.NotSame(reverse.Comparer, rebuilt.Comparer);
-        Assert.Equal(new[] { "b", "a" }, reverse.Keys); Assert.Equal(new[] { 2, 1 }, reverse.Values);
+        VerifyNumbers(rebuilt); rebuilt.Comparer.ShouldNotBeSameAs(reverse.Comparer);
+        reverse.Keys.ShouldBe(new[] { "b", "a" }); reverse.Values.ShouldBe(new[] { 2, 1 });
         var selected = new XmlTypeInfo<SortedList<string, int>>("map", static () => new(), [], "urn:map");
         VerifyNumbers(S.Deserialize("<p:map xmlns:p='urn:map'>" + Entries + "</p:map>", new XmlSerializerOptions(), selected)!);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
         foreach (var context in contexts)
         {
-            Assert.Equal(9, S.Deserialize<SortedListEnvelope>("<Envelope xmlns='urn:envelope'/>", context)!.Values!["default"]);
-            Assert.Null(S.Deserialize<SortedListEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values' xmlns:xsi='" + Xsi + "' xsi:nil='true'/></Envelope>", context)!.Values);
-            Assert.Empty(S.Deserialize<SortedListEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values'/></Envelope>", context)!.Values!);
+            S.Deserialize<SortedListEnvelope>("<Envelope xmlns='urn:envelope'/>", context)!.Values!["default"].ShouldBe(9);
+            S.Deserialize<SortedListEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values' xmlns:xsi='" + Xsi + "' xsi:nil='true'/></Envelope>", context)!.Values.ShouldBeNull();
+            (S.Deserialize<SortedListEnvelope>("<Envelope xmlns='urn:envelope'><Values xmlns='urn:values'/></Envelope>", context)!.Values!).ShouldBeEmpty();
         }
-        Assert.Null(S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "' xsi:nil='true'/>"));
-        Assert.Empty(Assert.IsType<SortedList<string, int>>(S.Deserialize<SortedList<string, int>>("<SortedList/>")));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></SortedList>"));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<SortedList<int, int>>("<SortedList/>"));
+        S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "' xsi:nil='true'/>").ShouldBeNull();
+        S.Deserialize<SortedList<string, int>>("<SortedList/>").ShouldBeOfType<SortedList<string, int>>().ShouldBeEmpty();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></SortedList>"));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize<SortedList<int, int>>("<SortedList/>"));
 
         static void VerifyNumbers(SortedList<string, int> value)
         {
-            Assert.IsType<SortedList<string, int>>(value);
-            Assert.Equal(2, value.Count); Assert.Same(Comparer<string>.Default, value.Comparer);
-            Assert.Equal(new[] { "a", "b" }, value.Keys); Assert.Equal(new[] { 1, 2 }, value.Values);
+            value.ShouldBeOfType<SortedList<string, int>>();
+            value.Count.ShouldBe(2); value.Comparer.ShouldBeSameAs(Comparer<string>.Default);
+            value.Keys.ShouldBe(new[] { "a", "b" }); value.Values.ShouldBe(new[] { 1, 2 });
         }
         static void VerifyEnvelope(SortedListEnvelope copy)
         {
             VerifyNumbers(copy.Values!);
-            Assert.IsType<SortedList<string, string?>>(copy.Text); Assert.Equal("", copy.Text["a&\"<"]); Assert.Null(copy.Text["nil"]);
-            Assert.IsType<SortedList<string, int?>>(copy.Nullable); Assert.Null(copy.Nullable["nil"]); Assert.Equal(3, copy.Nullable["n"]);
-            Assert.IsType<SortedList<string, SortedListLeaf>>(copy.Leaves); Assert.Equal(7, copy.Leaves["leaf"].N);
-            Assert.IsType<SortedList<string, SortedList<string, int>>>(copy.Nested); VerifyNumbers(copy.Nested["outer"]);
+            copy.Text.ShouldBeOfType<SortedList<string, string?>>(); copy.Text["a&\"<"].ShouldBe(""); copy.Text["nil"].ShouldBeNull();
+            copy.Nullable.ShouldBeOfType<SortedList<string, int?>>(); copy.Nullable["nil"].ShouldBeNull(); copy.Nullable["n"].ShouldBe(3);
+            copy.Leaves.ShouldBeOfType<SortedList<string, SortedListLeaf>>(); copy.Leaves["leaf"].N.ShouldBe(7);
+            copy.Nested.ShouldBeOfType<SortedList<string, SortedList<string, int>>>(); VerifyNumbers(copy.Nested["outer"]);
         }
     }
 
-    [Fact]
+    [Test]
     public void Native_comparison_duplicates_precede_value_effects_and_shared_parser_policies_remain()
     {
         var prior = CultureInfo.CurrentCulture;
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
-            Assert.False(StringComparer.Ordinal.Equals("é", "e\u0301"));
-            Assert.Equal(0, Comparer<string>.Default.Compare("é", "e\u0301"));
+            StringComparer.Ordinal.Equals("é", "e\u0301").ShouldBeFalse();
+            Comparer<string>.Default.Compare("é", "e\u0301").ShouldBe(0);
             IDictionary native = new SortedList<string, int>();
-            Assert.False(native.Contains("é"));
-            native.Add("é", 1); Assert.True(native.Contains("e\u0301"));
-            Assert.IsType<ArgumentException>(Xunit.Record.Exception(() => native.Add("e\u0301", 2)));
-            Assert.Single(native); Assert.Equal(1, native["é"]);
+            native.Contains("é").ShouldBeFalse();
+            native.Add("é", 1); native.Contains("e\u0301").ShouldBeTrue();
+            TestRecord.Exception(() => native.Add("e\u0301", 2)).ShouldBeOfType<ArgumentException>();
+            native.Count.ShouldBe(1); native["é"].ShouldBe(1);
             foreach (var (first, second) in new[] { ("a", "a"), ("é", "e\u0301") })
             {
                 var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
                 string duplicate = "<SortedList><Entry key='" + first + "'><Value>1</Value></Entry><Entry key='" + second + "'><Value>intentionally-bad-not-read</Value></Entry></SortedList>";
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(duplicate));
-                Assert.Contains("Duplicate dictionary key.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream, options)).Message);
-                Assert.Equal(1, converter.Reads); Assert.True(stream.CanRead);
+                ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream, options)).Message.ShouldContain("Duplicate dictionary key.",Shouldly.Case.Sensitive);
+                converter.Reads.ShouldBe(1); stream.CanRead.ShouldBeTrue();
             }
         }
         finally { CultureInfo.CurrentCulture = prior; }
@@ -170,43 +172,43 @@ public sealed class SortedListCollectionTests
         })
         {
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<SortedList>" + entry + "</SortedList>", options));
-            Assert.Equal(reads, converter.Reads);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<SortedList>" + entry + "</SortedList>", options));
+            converter.Reads.ShouldBe(reads);
         }
         // Native Add is after value conversion; a conversion failure is not duplicate handling.
         var bad = new CountingIntConverter(); var badOptions = new XmlSerializerOptions(); badOptions.Converters.Add(bad);
-        Assert.IsType<FormatException>(Assert.IsType<XmlProcessingException>(Xunit.Record.Exception(() => S.Deserialize<SortedList<string, int>>(
-            "<SortedList><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedList>", badOptions))).InnerException);
-        Assert.Equal(2, bad.Reads);
+        TestRecord.Exception(() => S.Deserialize<SortedList<string, int>>(
+            "<SortedList><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedList>", badOptions)).ShouldBeOfType<XmlProcessingException>().InnerException.ShouldBeOfType<FormatException>();
+        bad.Reads.ShouldBe(2);
         const string root = "<SortedList>" + Entries + "</SortedList>";
         const string dtd = "<!DOCTYPE SortedList [<!ENTITY n '2'>]><SortedList><Entry key='a'><Value>&n;</Value></Entry></SortedList>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(dtd));
-        Assert.Equal(2, S.Deserialize<SortedList<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"]);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<!DOCTYPE SortedList SYSTEM 'urn:blocked'><SortedList/>", new XmlSerializerOptions { AllowDtd = true }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Equal(2, S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length })!.Count);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(dtd));
+        S.Deserialize<SortedList<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"].ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<!DOCTYPE SortedList SYSTEM 'urn:blocked'><SortedList/>", new XmlSerializerOptions { AllowDtd = true }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
+        S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length })!.Count.ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root + "<extra/>")))
         {
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream)); Assert.True(stream.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream)); stream.CanRead.ShouldBeTrue();
         }
         foreach (string xml in new[] {
             "<SortedList xmlns='urn:wrong'/>",
             "<SortedList><Entry xmlns='urn:wrong' key='a'><Value>1</Value></Entry></SortedList>",
             "<SortedList><Entry key='a'><Value xmlns='urn:wrong'>1</Value></Entry></SortedList>"
-        }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        }) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
 
         var host = new GetterOnly();
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var manual = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => host, reflection.Properties);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize("<GetterOnly><Values>" + Entries + "</Values></GetterOnly>", new XmlSerializerOptions(), manual));
-        Assert.Equal(9, Assert.Single(host.Values).Value);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<GetterOnly><Values>" + Entries + "</Values></GetterOnly>", new XmlSerializerOptions(), manual));
+        host.Values.ShouldHaveSingleItem().Value.ShouldBe(9);
         var opaque = new WholeConverter(); var opaqueOptions = new XmlSerializerOptions(); opaqueOptions.Converters.Add(opaque);
-        Assert.Equal(99, S.Deserialize<SortedList<string, int>>("<SortedList>opaque</SortedList>", opaqueOptions)!["opaque"]);
-        Assert.Equal("<SortedList>opaque</SortedList>", S.Serialize(new SortedList<string, int>(), opaqueOptions));
-        Assert.Null(S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "' xsi:nil='true'/>", opaqueOptions));
-        Assert.Equal("true", XElement.Parse(S.Serialize<SortedList<string, int>?>(null, opaqueOptions)).Attribute(XName.Get("nil", Xsi))!.Value);
-        Assert.Equal(1, opaque.Reads); Assert.Equal(1, opaque.Writes);
+        S.Deserialize<SortedList<string, int>>("<SortedList>opaque</SortedList>", opaqueOptions)!["opaque"].ShouldBe(99);
+        S.Serialize(new SortedList<string, int>(), opaqueOptions).ShouldBe("<SortedList>opaque</SortedList>");
+        S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "' xsi:nil='true'/>", opaqueOptions).ShouldBeNull();
+        XElement.Parse(S.Serialize<SortedList<string, int>?>(null, opaqueOptions)).Attribute(XName.Get("nil", Xsi))!.Value.ShouldBe("true");
+        opaque.Reads.ShouldBe(1); opaque.Writes.ShouldBe(1);
     }
 
     private static void EqualXml(string expected, string actual)
@@ -215,11 +217,10 @@ public sealed class SortedListCollectionTests
         static void Compare(XElement wanted, XElement found)
         {
             // XML expanded names/content matter; namespace prefixes and empty-tag spelling do not.
-            Assert.Equal(wanted.Name, found.Name);
-            Assert.Equal(wanted.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()),
-                found.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()));
-            Assert.Equal(wanted.Elements().Count(), found.Elements().Count());
-            if (!wanted.HasElements) Assert.Equal(wanted.Value, found.Value);
+            found.Name.ShouldBe(wanted.Name);
+            found.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()).ShouldBe(wanted.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()));
+            found.Elements().Count().ShouldBe(wanted.Elements().Count());
+            if (!wanted.HasElements) found.Value.ShouldBe(wanted.Value);
             foreach (var pair in wanted.Elements().Zip(found.Elements())) Compare(pair.First, pair.Second);
         }
     }
@@ -234,7 +235,7 @@ public sealed class SortedListCollectionTests
     {
         internal int Reads, Writes;
         public override SortedList<string, int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options)
-        { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new() { ["opaque"] = 99 }; }
+        { Reads++; reader.ReadElementContentAsString().ShouldBe("opaque"); return new() { ["opaque"] = 99 }; }
         public override void Write(global::CoreXml.CoreXmlWriter writer, SortedList<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

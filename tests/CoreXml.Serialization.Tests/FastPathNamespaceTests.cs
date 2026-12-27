@@ -1,8 +1,9 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -89,21 +90,21 @@ public sealed class FastPathNamespaceTests
     private static readonly XmlSerializerOptions Options = new();
     private static readonly NsContext Context = new();
 
-    [Fact]
+    [Test]
     public void Scalar_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsScalarModel { Value = "hello & <tag>", Other = "world", Plain = "plain" };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void Nested_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsNestedModel { Name = "n", Address = new NsAddress { Street = "s" } };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void Collection_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsCollectionModel
@@ -111,40 +112,40 @@ public sealed class FastPathNamespaceTests
             Items = new[] { "a", "b" },
             Models = new[] { new NsAddress { Street = "x" }, new NsAddress { Street = "y" } },
         };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void Attributes_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsAttrModel { RootAttr = "r", Inner = new NsAttrInner { A = "a", B = "b" } };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void Scalar_Deserialize_MatchesReflection()
     {
         var m = new NsScalarModel { Value = "v1", Other = "o1", Plain = "p1" };
         var xml = S.SerializeToUtf8Bytes(m, Context);
         var fast = S.Deserialize<NsScalarModel>(xml, Context)!;
         var reflection = S.Deserialize<NsScalarModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Value, fast.Value);
-        Assert.Equal(reflection.Other, fast.Other);
-        Assert.Equal(reflection.Plain, fast.Plain);
+        fast.Value.ShouldBe(reflection.Value);
+        fast.Other.ShouldBe(reflection.Other);
+        fast.Plain.ShouldBe(reflection.Plain);
     }
 
-    [Fact]
+    [Test]
     public void Nested_Deserialize_MatchesReflection()
     {
         var m = new NsNestedModel { Name = "n", Address = new NsAddress { Street = "s" } };
         var xml = S.SerializeToUtf8Bytes(m, Context);
         var fast = S.Deserialize<NsNestedModel>(xml, Context)!;
         var reflection = S.Deserialize<NsNestedModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Name, fast.Name);
-        Assert.Equal(reflection.Address?.Street, fast.Address?.Street);
+        fast.Name.ShouldBe(reflection.Name);
+        (fast.Address?.Street).ShouldBe(reflection.Address?.Street);
     }
 
-    [Fact]
+    [Test]
     public void Collection_Deserialize_MatchesReflection()
     {
         var m = new NsCollectionModel
@@ -155,25 +156,25 @@ public sealed class FastPathNamespaceTests
         var xml = S.SerializeToUtf8Bytes(m, Context);
         var fast = S.Deserialize<NsCollectionModel>(xml, Context)!;
         var reflection = S.Deserialize<NsCollectionModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Items, fast.Items);
-        Assert.Equal(reflection.Models.Length, fast.Models.Length);
+        fast.Items.ShouldBe(reflection.Items);
+        fast.Models.Length.ShouldBe(reflection.Models.Length);
         for (int i = 0; i < reflection.Models.Length; i++)
-            Assert.Equal(reflection.Models[i].Street, fast.Models[i].Street);
+            fast.Models[i].Street.ShouldBe(reflection.Models[i].Street);
     }
 
-    [Fact]
+    [Test]
     public void Attributes_Deserialize_MatchesReflection()
     {
         var m = new NsAttrModel { RootAttr = "r", Inner = new NsAttrInner { A = "a", B = "b" } };
         var xml = S.SerializeToUtf8Bytes(m, Context);
         var fast = S.Deserialize<NsAttrModel>(xml, Context)!;
         var reflection = S.Deserialize<NsAttrModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.RootAttr, fast.RootAttr);
-        Assert.Equal(reflection.Inner?.A, fast.Inner?.A);
-        Assert.Equal(reflection.Inner?.B, fast.Inner?.B);
+        fast.RootAttr.ShouldBe(reflection.RootAttr);
+        (fast.Inner?.A).ShouldBe(reflection.Inner?.A);
+        (fast.Inner?.B).ShouldBe(reflection.Inner?.B);
     }
 
-    [Fact]
+    [Test]
     public void RoundTrip_PreservesValues()
     {
         var m = new NsCollectionModel
@@ -182,76 +183,76 @@ public sealed class FastPathNamespaceTests
             Models = new[] { new NsAddress { Street = "x" }, new NsAddress { Street = "y" } },
         };
         var back = S.Deserialize<NsCollectionModel>(S.SerializeToUtf8Bytes(m, Context), Context)!;
-        Assert.Equal(m.Items, back.Items);
-        Assert.Equal(m.Models[0].Street, back.Models[0].Street);
-        Assert.Equal(m.Models[1].Street, back.Models[1].Street);
+        back.Items.ShouldBe(m.Items);
+        back.Models[0].Street.ShouldBe(m.Models[0].Street);
+        back.Models[1].Street.ShouldBe(m.Models[1].Street);
     }
 
-    [Fact]
+    [Test]
     public void NullNamespacedNested_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsNestedModel { Name = "n", Address = null };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void NullNamespacedScalar_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsNullScalarModel { Value = null };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void NullNamespacedScalar_Deserialize_MatchesReflection()
     {
         var m = new NsNullScalarModel { Value = null };
         var xml = S.SerializeToUtf8Bytes(m, Options);
         var fast = S.Deserialize<NsNullScalarModel>(xml, Context)!;
         var reflection = S.Deserialize<NsNullScalarModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Value, fast.Value);
-        Assert.True(Context.TryDeserialize(typeof(NsNullScalarModel), xml, out _));
+        fast.Value.ShouldBe(reflection.Value);
+        Context.TryDeserialize(typeof(NsNullScalarModel), xml, out _).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void NullNamespacedNested_Deserialize_MatchesReflection()
     {
         var m = new NsNestedModel { Name = "n", Address = null };
         var xml = S.SerializeToUtf8Bytes(m, Options);
         var fast = S.Deserialize<NsNestedModel>(xml, Context)!;
         var reflection = S.Deserialize<NsNestedModel>(new MemoryStream(xml), Options)!;
-        Assert.Equal(reflection.Name, fast.Name);
-        Assert.Equal(reflection.Address is null, fast.Address is null);
-        Assert.True(Context.TryDeserialize(typeof(NsNestedModel), xml, out _));
+        fast.Name.ShouldBe(reflection.Name);
+        (fast.Address is null).ShouldBe(reflection.Address is null);
+        Context.TryDeserialize(typeof(NsNestedModel), xml, out _).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void NamespaceReset_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsResetModel { Child = new NsResetChild { Plain = "p" } };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void NamespaceInheritance_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsDeepModel { Mid = new NsDeepChild { Leaf = null } };
-        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+        S.SerializeToUtf8Bytes(m, Context).ShouldBe(S.SerializeToUtf8Bytes(m, Options));
     }
 
-    [Fact]
+    [Test]
     public void DispatchAssertions_NamespacedModelsUseFastPath()
     {
-        Assert.True(Context.TrySerialize(typeof(NsScalarModel), new NsScalarModel(), out var sb));
-        Assert.True(Context.TryDeserialize(typeof(NsScalarModel), sb!, out _));
-        Assert.True(Context.TrySerialize(typeof(NsNestedModel), new NsNestedModel(), out var nb));
-        Assert.True(Context.TryDeserialize(typeof(NsNestedModel), nb!, out _));
+        Context.TrySerialize(typeof(NsScalarModel), new NsScalarModel(), out var sb).ShouldBeTrue();
+        Context.TryDeserialize(typeof(NsScalarModel), sb!, out _).ShouldBeTrue();
+        Context.TrySerialize(typeof(NsNestedModel), new NsNestedModel(), out var nb).ShouldBeTrue();
+        Context.TryDeserialize(typeof(NsNestedModel), nb!, out _).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void DispatchAssertions_NullableValueTypeModelsUseFastPath()
     {
         // #293: nullable value-type members are handled by the fast path (a null value self-closes).
-        Assert.True(Context.TrySerialize(typeof(NsNullableValueTypeModel), new NsNullableValueTypeModel { Count = 7 }, out var sb));
-        Assert.True(Context.TryDeserialize(typeof(NsNullableValueTypeModel), S.SerializeToUtf8Bytes(new NsNullableValueTypeModel { Count = 7 }, Options), out _));
+        Context.TrySerialize(typeof(NsNullableValueTypeModel), new NsNullableValueTypeModel { Count = 7 }, out var sb).ShouldBeTrue();
+        Context.TryDeserialize(typeof(NsNullableValueTypeModel), S.SerializeToUtf8Bytes(new NsNullableValueTypeModel { Count = 7 }, Options), out _).ShouldBeTrue();
     }
 }

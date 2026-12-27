@@ -1,26 +1,26 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.Xml11MatrixAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 // Archived metadata and exact old self-test controls. No historical parser
 // invocation or synthetic XML is delivered to a parser by these checks.
-public sealed class Xml11AuditContractTests(ITestOutputHelper output)
+public sealed class Xml11AuditContractTests
 {
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Xml11_historical_identity_and_declaration_controls_preserve_generation_boundaries()
     {
         foreach (bool owned in new[] { false, true })
         {
-            var original = Prefix(owned, null); Assert.False(CheckIdentityPrefix(Element(original), live: false));
-            Assert.Throws<KeyNotFoundException>(() => CheckPolicy(Element(original), false, false, false, live: false));
+            var original = Prefix(owned, null); CheckIdentityPrefix(Element(original), live: false).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<KeyNotFoundException>(() => CheckPolicy(Element(original), false, false, false, live: false));
             foreach (string? marker in new string?[] { null, "", "OtherReader" })
                 Refuse(original, r => r["DecodedPolicy"]!["ReaderContract"] = marker, Check);
             foreach (string target in new[] { "component", "tool" })
@@ -36,8 +36,8 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
         Refuse(withBase, r => r["EngineIdentity"]!["Components"]![1]!["Name"] = "Other", Check);
         foreach (string generation in new[] { "historical-native-reader-source-v1", "consolidated-core-reader-source-v2" })
         {
-            var marked = Prefix(true, generation); Assert.Equal(generation.EndsWith("v2", StringComparison.Ordinal), CheckIdentityPrefix(Element(marked), live: false));
-            Assert.Throws<KeyNotFoundException>(() => CheckPolicy(Element(marked), false, false, false, live: false));
+            var marked = Prefix(true, generation); CheckIdentityPrefix(Element(marked), live: false).ShouldBe(generation.EndsWith("v2", StringComparison.Ordinal));
+            ShouldlyTestExtensions.ShouldThrowExact<KeyNotFoundException>(() => CheckPolicy(Element(marked), false, false, false, live: false));
             Refuse(marked, r => r["DecodedPolicy"]!.AsObject().Remove("ReaderContract"), Check);
             Refuse(marked, r => r["EngineIdentity"]!["Components"]!.AsArray().RemoveAt(1), Check);
             Refuse(marked, r => r["EngineIdentity"]!["Components"]![1]!["Role"] = "historical-owned-reader-base", Check);
@@ -47,8 +47,8 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
             if (generation.EndsWith("v2", StringComparison.Ordinal)) Refuse(marked, r => r["EngineIdentity"]!["Components"]![0]!["Sha256"] = new string('b', 64), Check);
         }
         // Exact old declaration self-test samples, lexical check only.
-        byte[] sample = "<?xml version=\"1.1\"?><r/>"u8.ToArray(); Assert.True(Declaration(sample));
-        foreach (byte[] data in new[] { "<r/>"u8.ToArray(), "<?xml version=\"1.0\"?><r/>"u8.ToArray(), "<?xml version=\"1.1\""u8.ToArray() }) Assert.False(Declaration(data));
+        byte[] sample = "<?xml version=\"1.1\"?><r/>"u8.ToArray(); Declaration(sample).ShouldBeTrue();
+        foreach (byte[] data in new[] { "<r/>"u8.ToArray(), "<?xml version=\"1.0\"?><r/>"u8.ToArray(), "<?xml version=\"1.1\""u8.ToArray() }) Declaration(data).ShouldBeFalse();
         const string reasonPrefix = "StandardXmlReader; original bytes; encoding=utf-8; ";
         var source = new Source(sample, Hash(sample));
         var negative = Node(new { Status = "pass", CoverageStatus = "applicable", InputSha256 = source.Sha256, Attributes = new { RECOMMENDATION = "XML1.1", VERSION = "1.1", EDITION = "2", TYPE = "not-wf" }, Reason = reasonPrefix + "UnsupportedDtdProfile: rejected" });
@@ -64,8 +64,8 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
         { negative["Reason"] = reasonPrefix + code + ": observed"; Reject(() => Execution(Element(negative), "XML11-ed2", source)); }
 
         string? archived = Environment.GetEnvironmentVariable("STX_XML_TEST_XML11_REPORT_ROOT");
-        if (archived is null) { output.WriteLine("XML11 archived reports not supplied; metadata-only controls, no historical execution authentication."); return; }
-        Assert.True(Path.IsPathFullyQualified(archived), "STX_XML_TEST_XML11_REPORT_ROOT must be absolute");
+        if (archived is null) { global::NUnit.Framework.TestContext.Out.WriteLine("XML11 archived reports not supplied; metadata-only controls, no historical execution authentication."); return; }
+        Path.IsPathFullyQualified(archived).ShouldBeTrue("STX_XML_TEST_XML11_REPORT_ROOT must be absolute");
         string root = CorpusRepository.CorpusRoot, repository = CorpusRepository.Root;
         using var archive = new MatrixArchiveVerification(CorpusRepository.ArchivePath, CanonicalCorpusAudit.ArchiveHash);
         var context = Authenticate(root, Path.Combine(repository, "tools/XmlConformance/overlays/w3c-20130923-paths.json"), archive);
@@ -78,7 +78,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
         }
         string directory = Path.Combine(CorpusRepository.ReportRoot, "xml11-archived-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         using (var file = new FileStream(Path.Combine(directory, "xml11-archived-summary.json"), FileMode.CreateNew)) JsonSerializer.Serialize(file, new { PinsSha256 = PinsHash, Reports = reports });
-        output.WriteLine($"Eight archived XML11 reports verified against original bytes and generation metadata; no historical execution authentication: {directory}");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"Eight archived XML11 reports verified against original bytes and generation metadata; no historical execution authentication: {directory}");
         static void Check(JsonElement value) => CheckIdentityPrefix(value, live: false);
     }
 
@@ -128,7 +128,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
             string status = Get(actual, "Status"); Refuse(row, r => r["Status"] = string.Equals(status, "pass", StringComparison.Ordinal) ? "policy-excluded" : "pass", Check);
             Refuse(row, r => r["InputSha256"] = null, Check); Refuse(row, r => r["InputSha256"] = "wrong", Check);
             if (string.Equals(group, "text", StringComparison.Ordinal)) Refuse(row, r => r["Attributes"]!["TYPE"] = "not-wf", Check);
-            if (string.Equals(group, "subset-misc", StringComparison.Ordinal)) Assert.Equal(id.EndsWith("01.xml", StringComparison.Ordinal) || entities && (id.EndsWith("03.xml", StringComparison.Ordinal) || models), string.Equals(status, "pass", StringComparison.Ordinal));
+            if (string.Equals(group, "subset-misc", StringComparison.Ordinal)) string.Equals(status, "pass", StringComparison.Ordinal).ShouldBe(id.EndsWith("01.xml", StringComparison.Ordinal) || entities && (id.EndsWith("03.xml", StringComparison.Ordinal) || models));
             if (!string.Equals(group, "always", StringComparison.Ordinal)) continue;
             string other = target.Replace("ed2", "ed1", StringComparison.Ordinal); CheckPin(matrix[other][id], other, pin, mask, null);
             Refuse(row, r => { r["Status"] = "not-evaluated"; r["InputSha256"] = null; }, Check);
@@ -139,7 +139,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
     private static void Refuse(JsonNode original, Action<JsonNode> mutate, Action<JsonElement> check)
     { var changed = original.DeepClone(); mutate(changed); Reject(() => check(Element(changed))); }
     private static void Reject(Action action)
-    { var error = Xunit.Record.Exception(action); Assert.True(error is XunitException or KeyNotFoundException or InvalidOperationException, error?.ToString() ?? "Unexpected acceptance"); }
+    { var error = TestRecord.Exception(action); (error is ShouldAssertException or KeyNotFoundException or InvalidOperationException).ShouldBeTrue(error?.ToString() ?? "Unexpected acceptance"); }
     private static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;
     private static JsonElement Element(JsonNode value) => JsonSerializer.SerializeToElement(value);
 }

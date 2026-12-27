@@ -3,8 +3,10 @@ using System.Text;
 using System.Xml;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -40,16 +42,14 @@ public partial class FidelityAttrsContext : XmlSerializerContext;
 public sealed class FastPathReadFidelityTests
 {
     private static byte[] Utf(string s) => Encoding.UTF8.GetBytes(s);
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(15)]
-    [InlineData(16)]
-    [InlineData(31)]
-    [InlineData(32)]
-    [InlineData(63)]
-    [InlineData(64)]
-    [InlineData(4095)]
+    [TestCase(0)]
+    [TestCase(15)]
+    [TestCase(16)]
+    [TestCase(31)]
+    [TestCase(32)]
+    [TestCase(63)]
+    [TestCase(64)]
+    [TestCase(4095)]
     public void LiteralText_MatchesXmlReaderAcrossScanBoundaries(int prefixLength)
     {
         string prefix = new('x', prefixLength);
@@ -65,22 +65,20 @@ public sealed class FastPathReadFidelityTests
             reference.MoveToContent();
             string expected = reference.ReadElementContentAsString();
             byte[] bytes = Utf(xml);
-            Assert.True(ctx.TryDeserialize(typeof(FidelityTxt), bytes, out var fast));
-            Assert.Equal(expected, Assert.IsType<FidelityTxt>(fast).T);
-            Assert.Equal(expected, S.Deserialize<FidelityTxt>(bytes)!.T);
+            ctx.TryDeserialize(typeof(FidelityTxt), bytes, out var fast).ShouldBeTrue();
+            fast.ShouldBeOfType<FidelityTxt>().T.ShouldBe(expected);
+            S.Deserialize<FidelityTxt>(bytes)!.T.ShouldBe(expected);
         }
     }
-
-    [Theory]
-    [InlineData("5D5D3E")] // ]]>
-    [InlineData("26616D703B5D5D3E")]
-    [InlineData("0D5D5D3E")]
-    [InlineData("01")]
-    [InlineData("80")]
-    [InlineData("C3")]
-    [InlineData("C0AF")]
-    [InlineData("EDA080")]
-    [InlineData("EFBFBE")]
+    [TestCase("5D5D3E")] // ]]>
+    [TestCase("26616D703B5D5D3E")]
+    [TestCase("0D5D5D3E")]
+    [TestCase("01")]
+    [TestCase("80")]
+    [TestCase("C3")]
+    [TestCase("C0AF")]
+    [TestCase("EDA080")]
+    [TestCase("EFBFBE")]
     public void LiteralText_RejectsForbiddenSequencesAfterAscii(string hex)
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
@@ -88,38 +86,38 @@ public sealed class FastPathReadFidelityTests
         {
             byte[] bytes = [.. Utf("<FidelityTxt>"), .. Utf(new string('x', length)),
                 .. Convert.FromHexString(hex), .. Utf("</FidelityTxt>")];
-            Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), bytes, out _));
+            ctx.TryDeserialize(typeof(FidelityTxt), bytes, out _).ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void NoSpaceSelfClosingItem_ReadsLike_TheSpacedForm()
     {
         var tight = new FidelityItemsContext(new XmlSerializerOptions());
         var spaced = new FidelityItemsContext(new XmlSerializerOptions());
-        Assert.True(tight.TryDeserialize(typeof(FidelityItems), Utf("<FidelityItems><Items><Item/></Items></FidelityItems>"), out object? tightValue));
-        Assert.True(spaced.TryDeserialize(typeof(FidelityItems), Utf("<FidelityItems><Items><Item /></Items></FidelityItems>"), out object? spacedValue));
-        var tightModel = Assert.IsType<FidelityItems>(tightValue);
-        var spacedModel = Assert.IsType<FidelityItems>(spacedValue);
-        Assert.Equal(spacedModel.Items, tightModel.Items);
-        Assert.Equal(new[] { "" }, tightModel.Items);
+        tight.TryDeserialize(typeof(FidelityItems), Utf("<FidelityItems><Items><Item/></Items></FidelityItems>"), out object? tightValue).ShouldBeTrue();
+        spaced.TryDeserialize(typeof(FidelityItems), Utf("<FidelityItems><Items><Item /></Items></FidelityItems>"), out object? spacedValue).ShouldBeTrue();
+        var tightModel = tightValue.ShouldBeOfType<FidelityItems>();
+        var spacedModel = spacedValue.ShouldBeOfType<FidelityItems>();
+        tightModel.Items.ShouldBe(spacedModel.Items);
+        tightModel.Items.ShouldBe(new[] { "" });
     }
 
-    [Fact]
+    [Test]
     public void AstralCharacterReference_FormsASurrogatePair_NotAFillerRun()
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
-        Assert.True(ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x10000;</FidelityTxt>"), out object? first));
-        Assert.True(ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x1F600;</FidelityTxt>"), out object? second));
-        var text = Assert.IsType<FidelityTxt>(first).T;
+        ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x10000;</FidelityTxt>"), out object? first).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x1F600;</FidelityTxt>"), out object? second).ShouldBeTrue();
+        var text = first.ShouldBeOfType<FidelityTxt>().T;
         // The pre-fix reader bound new string((char)high, (char)low) to the (char, int) overload:
         // a lone-surrogate filler run instead of the two-character pair.
-        Assert.Equal("\U00010000", text);
-        Assert.Equal(2, text.Length);
-        Assert.Equal("\U0001F600", Assert.IsType<FidelityTxt>(second).T);
+        text.ShouldBe("\U00010000");
+        text.Length.ShouldBe(2);
+        second.ShouldBeOfType<FidelityTxt>().T.ShouldBe("\U0001F600");
     }
 
-    [Fact]
+    [Test]
     public void NumericReference_Overflow_RejectsWithoutWrapping_AndKeepsFullPrecision()
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
@@ -136,50 +134,46 @@ public sealed class FastPathReadFidelityTests
             "<FidelityTxt>&#x10000000000000041;</FidelityTxt>",
         })
         {
-            Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf(xml), ctx));
+            ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf(xml), ctx));
         }
         // #415: FastXmlReader declines cleanly instead of throwing XmlException so reflection reports XmlProcessingException.
-        Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), out _));
-        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), ctx));
-        Assert.Contains("Unicode range", ex.Message);
+        ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), out _).ShouldBeFalse();
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), ctx));
+        ex.Message.ShouldContain("Unicode range",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void UpperXHexMarker_IsMalformed_AndTheMessageSpellsItOnce()
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
         // The CharRef production allows only the lowercase 'x' marker; fast path declines cleanly (#415) so reflection rejects '&#X41;'.
-        Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#X41;</FidelityTxt>"), out _));
-        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf("<FidelityTxt>&#X41;</FidelityTxt>"), ctx));
-        Assert.Contains("digits", ex.Message);
+        ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#X41;</FidelityTxt>"), out _).ShouldBeFalse();
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf("<FidelityTxt>&#X41;</FidelityTxt>"), ctx));
+        ex.Message.ShouldContain("digits",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("<FidelityTxt>\u0001x</FidelityTxt>")]          // literal C0 control in text
-    [InlineData("<FidelityTxt><![CDATA[\u0001]]></FidelityTxt>")]  // literal control inside CDATA
-    [InlineData("<FidelityTxt>&#1;</FidelityTxt>")]             // reference decoding to a control
-    [InlineData("<FidelityTxt>&#xFFFE;</FidelityTxt>")]         // Unicode non-character
+    [TestCase("<FidelityTxt>\u0001x</FidelityTxt>")]          // literal C0 control in text
+    [TestCase("<FidelityTxt><![CDATA[\u0001]]></FidelityTxt>")]  // literal control inside CDATA
+    [TestCase("<FidelityTxt>&#1;</FidelityTxt>")]             // reference decoding to a control
+    [TestCase("<FidelityTxt>&#xFFFE;</FidelityTxt>")]         // Unicode non-character
     public void IllegalLiteralAndReferencedCharacters_Reject(string xml)
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
-        Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf(xml), ctx));
+        ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf(xml), ctx));
     }
-
-    [Theory]
-    [InlineData("<FidelityAttrs/A=\"y\"></FidelityAttrs>")]  // slash-led attribute token, no space
-    [InlineData("<FidelityAttrs /A=\"y\"></FidelityAttrs>")]
+    [TestCase("<FidelityAttrs/A=\"y\"></FidelityAttrs>")]  // slash-led attribute token, no space
+    [TestCase("<FidelityAttrs /A=\"y\"></FidelityAttrs>")]
     public void SlashNotImmediatelyBeforeCloseTag_Declines_InsteadOfAccepting(string xml)
     {
         var ctx = new FidelityAttrsContext(new XmlSerializerOptions());
-        Assert.False(ctx.TryDeserialize(typeof(FidelityAttrs), Utf(xml), out _));
+        ctx.TryDeserialize(typeof(FidelityAttrs), Utf(xml), out _).ShouldBeFalse();
         // The decline routes through the public entry to reflection, which reports its own error
         // (the library's fallback contract type, as pinned by FastPathStructureTests).
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityAttrs>(Utf(xml), new FidelityAttrsContext(new XmlSerializerOptions())));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FidelityAttrs>(Utf(xml), new FidelityAttrsContext(new XmlSerializerOptions())));
     }
 
-    [Fact]
+    [Test]
     public void AttributeValues_ValidateLiteralsAndReferences_WithoutOverRejecting()
     {
         var ctx = new FidelityAttrsContext(new XmlSerializerOptions());
@@ -190,15 +184,15 @@ public sealed class FastPathReadFidelityTests
             "<FidelityAttrs A=\"&#xFFFE;\"></FidelityAttrs>",
         })
         {
-            Assert.False(ctx.TryDeserialize(typeof(FidelityAttrs), Utf(bad), out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityAttrs>(Utf(bad), ctx));
+            ctx.TryDeserialize(typeof(FidelityAttrs), Utf(bad), out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FidelityAttrs>(Utf(bad), ctx));
         }
         // A tab arriving by reference is legal and survives, matching reflection (issue #358 semantics).
-        Assert.True(ctx.TryDeserialize(typeof(FidelityAttrs), Utf("<FidelityAttrs A=\"a&#9;b\"></FidelityAttrs>"), out object? ok));
-        Assert.Equal("a\tb", Assert.IsType<FidelityAttrs>(ok).A);
+        ctx.TryDeserialize(typeof(FidelityAttrs), Utf("<FidelityAttrs A=\"a&#9;b\"></FidelityAttrs>"), out object? ok).ShouldBeTrue();
+        ok.ShouldBeOfType<FidelityAttrs>().A.ShouldBe("a\tb");
     }
 
-    [Fact]
+    [Test]
     public void LegalContent_MatchesReflection_AcrossTheFixedFamily()
     {
         var options = new XmlSerializerOptions();
@@ -211,9 +205,9 @@ public sealed class FastPathReadFidelityTests
         {
             var bytes = Utf(xml);
             var ctx = new FidelityTxtContext(new XmlSerializerOptions());
-            Assert.True(ctx.TryDeserialize(typeof(FidelityTxt), bytes, out object? fast));
+            ctx.TryDeserialize(typeof(FidelityTxt), bytes, out object? fast).ShouldBeTrue();
             var reflection = S.Deserialize<FidelityTxt>(bytes, options);
-            Assert.Equal(reflection!.T, Assert.IsType<FidelityTxt>(fast).T);
+            fast.ShouldBeOfType<FidelityTxt>().T.ShouldBe(reflection!.T);
         }
     }
 }

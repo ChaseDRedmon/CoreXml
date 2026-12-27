@@ -6,7 +6,9 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests.P7GModels
 {
@@ -106,21 +108,21 @@ namespace CoreXml.Tests
             }
         }
 
-        [Fact]
+        [Test]
         public async Task SerializeAsyncEnumerable_WrappedDocument_Stream_And_Pipe_RoundTrip_Reflection_And_SourceGen()
         {
             // 1. Scalar IAsyncEnumerable<int> round-trips with DeserializeAsyncEnumerable<int> and Deserialize<List<int>>
             using var scalarStream = new MemoryStream();
             await XmlSerializer.SerializeAsyncEnumerable(scalarStream, YieldItems([10, 20, 30]));
-            Assert.True(scalarStream.CanWrite);
+            scalarStream.CanWrite.ShouldBeTrue();
             string scalarXml = Encoding.UTF8.GetString(scalarStream.ToArray());
-            Assert.Equal("<List><Item>10</Item><Item>20</Item><Item>30</Item></List>", scalarXml);
+            scalarXml.ShouldBe("<List><Item>10</Item><Item>20</Item><Item>30</Item></List>");
 
             scalarStream.Position = 0;
             var readBack = new List<int>();
             await foreach (int n in XmlSerializer.DeserializeAsyncEnumerable<int>(scalarStream))
                 readBack.Add(n);
-            Assert.Equal([10, 20, 30], readBack);
+            readBack.ShouldBe([10, 20, 30]);
 
             // 2. Complex POCO sequence via Stream & PipeWriter (reflection vs source-gen vs explicit XmlTypeInfo<T>)
             SequenceItem[] payload = [new() { Id = 1, Label = "alpha" }, new() { Id = 2, Label = "beta\nline2" }];
@@ -131,34 +133,34 @@ namespace CoreXml.Tests
             using var genStream = new MemoryStream();
             await XmlSerializer.SerializeAsyncEnumerable(genStream, YieldItems(payload), P7GSequenceContext.Default, XmlAsyncSequenceMode.WrappedDocument);
             string genXml = Encoding.UTF8.GetString(genStream.ToArray());
-            Assert.Equal(reflXml, genXml);
+            genXml.ShouldBe(reflXml);
 
             var pipe = new Pipe();
             await XmlSerializer.SerializeAsyncEnumerable(pipe.Writer, YieldItems(payload), P7GSequenceContext.Default, XmlAsyncSequenceMode.WrappedDocument);
             await pipe.Writer.CompleteAsync();
             var pipeDeserialized = await XmlSerializer.DeserializeAsync<List<SequenceItem>>(pipe.Reader, P7GSequenceContext.Default);
             await pipe.Reader.CompleteAsync();
-            Assert.Equal(2, pipeDeserialized!.Count);
-            Assert.Equal("alpha", pipeDeserialized[0].Label);
-            Assert.Equal("beta\nline2", pipeDeserialized[1].Label);
+            pipeDeserialized!.Count.ShouldBe(2);
+            pipeDeserialized[0].Label.ShouldBe("alpha");
+            pipeDeserialized[1].Label.ShouldBe("beta\nline2");
 
             // 3. Explicit XmlTypeInfo<T> + indentation + empty sequence
             var indented = new XmlSerializerOptions { WriteIndented = true };
             using var emptyStream = new MemoryStream();
             await XmlSerializer.SerializeAsyncEnumerable(emptyStream, YieldItems(Array.Empty<SequenceItem>()), indented, P7GSequenceContext.Default.SequenceItem);
-            Assert.Equal("<List />", Encoding.UTF8.GetString(emptyStream.ToArray()));
+            Encoding.UTF8.GetString(emptyStream.ToArray()).ShouldBe("<List />");
 
             using var indentedStream = new MemoryStream();
             await XmlSerializer.SerializeAsyncEnumerable(indentedStream, YieldItems(payload), indented, P7GSequenceContext.Default.SequenceItem);
             string indentedXml = Encoding.UTF8.GetString(indentedStream.ToArray());
-            Assert.Equal(2, XDocument.Parse(indentedXml).Root!.Elements("Item").Count());
+            XDocument.Parse(indentedXml).Root!.Elements("Item").Count().ShouldBe(2);
 
             // 4. Invalid mode rejected
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentOutOfRangeException>(() =>
                 XmlSerializer.SerializeAsyncEnumerable(new MemoryStream(), YieldItems([1]), (XmlAsyncSequenceMode)99));
         }
 
-        [Fact]
+        [Test]
         public async Task SerializeAsyncEnumerable_FramedDocuments_Uses_RecordSeparator_And_Never_Collides_With_Newlines()
         {
             SequenceItem[] payload =
@@ -183,12 +185,12 @@ namespace CoreXml.Tests
             // Verify 0x1E framing cleanly splits into independent well-formed XML documents
             static List<SequenceItem> ParseFrames(byte[] data, XmlSerializerContext? ctx = null)
             {
-                Assert.True(data.Length > 0 && data[0] == 0x1E);
+                (data.Length > 0 && data[0] == 0x1E).ShouldBeTrue();
                 var result = new List<SequenceItem>();
                 int start = 0;
                 while (start < data.Length)
                 {
-                    Assert.Equal(0x1E, data[start]);
+                    data[start].ShouldBe((byte)0x1E);
                     int next = Array.IndexOf(data, (byte)0x1E, start + 1);
                     int end = next < 0 ? data.Length : next;
                     string docText = Encoding.UTF8.GetString(data, start + 1, end - start - 1);
@@ -204,21 +206,21 @@ namespace CoreXml.Tests
             }
 
             List<SequenceItem> fromStream = ParseFrames(streamBytes);
-            Assert.Equal(2, fromStream.Count);
-            Assert.Equal("line1\nline2\r\nline3", fromStream[0].Label);
-            Assert.Equal("second", fromStream[1].Label);
+            fromStream.Count.ShouldBe(2);
+            fromStream[0].Label.ShouldBe("line1\nline2\r\nline3");
+            fromStream[1].Label.ShouldBe("second");
 
             List<SequenceItem> fromPipe = ParseFrames(pipeCopy.ToArray(), P7GSequenceContext.Default);
-            Assert.Equal(2, fromPipe.Count);
-            Assert.Equal(2, fromPipe[1].Id);
+            fromPipe.Count.ShouldBe(2);
+            fromPipe[1].Id.ShouldBe(2);
 
             // Empty FramedDocuments emits 0 bytes
             using var emptyFramed = new MemoryStream();
             await XmlSerializer.SerializeAsyncEnumerable(emptyFramed, YieldItems(Array.Empty<SequenceItem>()), XmlAsyncSequenceMode.FramedDocuments);
-            Assert.Empty(emptyFramed.ToArray());
+            emptyFramed.ToArray().ShouldBeEmpty();
         }
 
-        [Fact]
+        [Test]
         public async Task SerializeAsyncEnumerable_Enforces_Backpressure_EarlyStop_Cancellation_And_Disposal()
         {
             // 1. Backpressure: tiny Pipe pauses producer until reader drains
@@ -243,7 +245,7 @@ namespace CoreXml.Tests
             Task writeTask = XmlSerializer.SerializeAsyncEnumerable(bpPipe.Writer, bpSeq, P7GSequenceContext.Default);
             await producerStarted.Task;
             await Task.Delay(30);
-            Assert.True(yielded < 40, $"Expected backpressure to pause producer, but yielded={yielded}.");
+            (yielded < 40).ShouldBeTrue($"Expected backpressure to pause producer, but yielded={yielded}.");
 
             // Drain pipe and confirm producer finishes and disposes cleanly
             using var drained = new MemoryStream();
@@ -252,9 +254,9 @@ namespace CoreXml.Tests
             await bpPipe.Writer.CompleteAsync();
             await readTask;
             await bpPipe.Reader.CompleteAsync();
-            Assert.Equal(40, yielded);
-            Assert.Equal(1, bpDisposed);
-            Assert.Equal(40, XmlSerializer.Deserialize<List<SequenceItem>>(drained.ToArray(), P7GSequenceContext.Default)!.Count);
+            yielded.ShouldBe(40);
+            bpDisposed.ShouldBe(1);
+            XmlSerializer.Deserialize<List<SequenceItem>>(drained.ToArray(), P7GSequenceContext.Default)!.Count.ShouldBe(40);
 
             // 2. Early PipeReader completion stops producer and disposes enumerator
             var stopPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 32, resumeWriterThreshold: 16, useSynchronizationContext: false));
@@ -279,7 +281,7 @@ namespace CoreXml.Tests
             await firstItemYielded.Task;
             await stopPipe.Reader.CompleteAsync();
             await stopWrite;
-            Assert.Equal(1, stopDisposed);
+            stopDisposed.ShouldBe(1);
 
             // 3. Cancellation disposes enumerator cleanly
             using var cts = new CancellationTokenSource();
@@ -295,9 +297,9 @@ namespace CoreXml.Tests
                 yield return 3;
             }
 
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            await Should.ThrowAsync<OperationCanceledException>(() =>
                 XmlSerializer.SerializeAsyncEnumerable(new MemoryStream(), cancelSeq, cancellationToken: cts.Token));
-            Assert.Equal(1, cancelDisposed);
+            cancelDisposed.ShouldBe(1);
 
             // 4. Producer fault propagates and disposes enumerator
             int faultDisposed = 0;
@@ -310,13 +312,13 @@ namespace CoreXml.Tests
                 throw new InvalidOperationException("producer boom");
             }
 
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() =>
                 XmlSerializer.SerializeAsyncEnumerable(new MemoryStream(), faultSeq));
-            Assert.Equal("producer boom", ex.Message);
-            Assert.Equal(1, faultDisposed);
+            ex.Message.ShouldBe("producer boom");
+            faultDisposed.ShouldBe(1);
         }
 
-        [Fact]
+        [Test]
         public async Task Nested_IAsyncEnumerable_Streams_Async_And_Rejects_Sync_And_Deserialize()
         {
             int entriesDisposed = 0;
@@ -347,57 +349,55 @@ namespace CoreXml.Tests
             await pipe.Reader.CompleteAsync();
             string genXml = Encoding.UTF8.GetString(genStream.ToArray());
 
-            Assert.Equal(reflXml, genXml);
-            Assert.Equal(
-                "<NestedAsyncEnvelope><BatchId>b-42</BatchId><Entries><Entry id=\"1\"><Label>one</Label></Entry><Entry id=\"2\"><Label>two</Label></Entry></Entries><Num>7</Num><Num>8</Num><Num>9</Num></NestedAsyncEnvelope>",
-                genXml);
-            Assert.Equal(2, entriesDisposed);
-            Assert.Equal(2, numsDisposed);
+            genXml.ShouldBe(reflXml);
+            genXml.ShouldBe(                "<NestedAsyncEnvelope><BatchId>b-42</BatchId><Entries><Entry id=\"1\"><Label>one</Label></Entry><Entry id=\"2\"><Label>two</Label></Entry></Entries><Num>7</Num><Num>8</Num><Num>9</Num></NestedAsyncEnvelope>");
+            entriesDisposed.ShouldBe(2);
+            numsDisposed.ShouldBe(2);
 
             // Sync Serialize rejects nested and root IAsyncEnumerable<T>
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(MakeEnvelope()));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(MakeEnvelope(), P7GSequenceContext.Default));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(YieldItems([1, 2])));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(MakeEnvelope()));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(MakeEnvelope(), P7GSequenceContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(YieldItems([1, 2])));
 
             // Sync deserialization and root IAsyncEnumerable<T> remain rejected; async nested IAsyncEnumerable<T> pull reads succeed (P18.5)
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<NestedAsyncEnvelope>(genXml));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<IAsyncEnumerable<int>>("<List><Item>1</Item></List>"));
-            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<NestedAsyncEnvelope>(genXml));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<IAsyncEnumerable<int>>("<List><Item>1</Item></List>"));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                 await XmlSerializer.DeserializeAsync<IAsyncEnumerable<int>>(new MemoryStream("<List><Item>1</Item></List>"u8.ToArray())));
 
             byte[] genBytes = Encoding.UTF8.GetBytes(genXml);
             NestedAsyncEnvelope? reflBack = await XmlSerializer.DeserializeAsync<NestedAsyncEnvelope>(new MemoryStream(genBytes));
-            Assert.NotNull(reflBack);
-            Assert.Equal("b-42", reflBack!.BatchId);
+            reflBack.ShouldNotBeNull();
+            reflBack!.BatchId.ShouldBe("b-42");
             List<SequenceItem> reflEntries = [];
             await foreach (SequenceItem e in reflBack.Entries!) reflEntries.Add(e);
-            Assert.Equal(2, reflEntries.Count);
-            Assert.Equal((1, "one"), (reflEntries[0].Id, reflEntries[0].Label));
-            Assert.Equal((2, "two"), (reflEntries[1].Id, reflEntries[1].Label));
+            reflEntries.Count.ShouldBe(2);
+            ((reflEntries[0].Id, reflEntries[0].Label)).ShouldBe((1, "one"));
+            ((reflEntries[1].Id, reflEntries[1].Label)).ShouldBe((2, "two"));
             List<int> reflNums = [];
             await foreach (int n in reflBack.Numbers!) reflNums.Add(n);
-            Assert.Equal([7, 8, 9], reflNums);
+            reflNums.ShouldBe([7, 8, 9]);
 
             NestedAsyncEnvelope? genBack = await XmlSerializer.DeserializeAsync<NestedAsyncEnvelope>(new MemoryStream(genBytes), P7GSequenceContext.Default);
-            Assert.NotNull(genBack);
-            Assert.Equal("b-42", genBack!.BatchId);
+            genBack.ShouldNotBeNull();
+            genBack!.BatchId.ShouldBe("b-42");
             List<SequenceItem> genEntries = [];
             await foreach (SequenceItem e in genBack.Entries!) genEntries.Add(e);
-            Assert.Equal(2, genEntries.Count);
-            Assert.Equal((2, "two"), (genEntries[1].Id, genEntries[1].Label));
+            genEntries.Count.ShouldBe(2);
+            ((genEntries[1].Id, genEntries[1].Label)).ShouldBe((2, "two"));
             List<int> genNums = [];
             await foreach (int n in genBack.Numbers!) genNums.Add(n);
-            Assert.Equal([7, 8, 9], genNums);
+            genNums.ShouldBe([7, 8, 9]);
         }
 
-        [Fact]
+        [Test]
         public async Task Concrete_IAsyncEnumerable_Class_Never_Misclassified_As_Poco_In_FastPath_Or_SourceGen()
         {
             // Root concrete IAsyncEnumerable<int> class (does NOT implement non-generic IEnumerable)
             using (var rootStream = new MemoryStream())
             {
                 await XmlSerializer.SerializeAsync(rootStream, new ConcreteIntAsyncSequence(4, 5));
-                Assert.Equal("<ConcreteIntAsyncSequence><Item>4</Item><Item>5</Item></ConcreteIntAsyncSequence>", Encoding.UTF8.GetString(rootStream.ToArray()));
+                Encoding.UTF8.GetString(rootStream.ToArray()).ShouldBe("<ConcreteIntAsyncSequence><Item>4</Item><Item>5</Item></ConcreteIntAsyncSequence>");
             }
 
             // Nested concrete IAsyncEnumerable<int> property (reflection + source-gen)
@@ -405,15 +405,13 @@ namespace CoreXml.Tests
             using (var reflStream = new MemoryStream())
             {
                 await XmlSerializer.SerializeAsync(reflStream, env);
-                Assert.Equal("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items><Item>11</Item><Item>22</Item></Items></ConcreteAsyncEnvelope>",
-                    Encoding.UTF8.GetString(reflStream.ToArray()));
+                Encoding.UTF8.GetString(reflStream.ToArray()).ShouldBe("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items><Item>11</Item><Item>22</Item></Items></ConcreteAsyncEnvelope>");
             }
 
             using (var genStream = new MemoryStream())
             {
                 await XmlSerializer.SerializeAsync(genStream, env, P7GSequenceContext.Default);
-                Assert.Equal("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items><Item>11</Item><Item>22</Item></Items></ConcreteAsyncEnvelope>",
-                    Encoding.UTF8.GetString(genStream.ToArray()));
+                Encoding.UTF8.GetString(genStream.ToArray()).ShouldBe("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items><Item>11</Item><Item>22</Item></Items></ConcreteAsyncEnvelope>");
             }
 
             // List<ConcreteIntAsyncSequence> streams asynchronously rather than emitting empty POCOs
@@ -421,42 +419,42 @@ namespace CoreXml.Tests
             {
                 var list = new List<ConcreteIntAsyncSequence> { new(1, 2) };
                 await XmlSerializer.SerializeAsync(listStream, list);
-                Assert.Equal("<List><Item><Item>1</Item><Item>2</Item></Item></List>", Encoding.UTF8.GetString(listStream.ToArray()));
+                Encoding.UTF8.GetString(listStream.ToArray()).ShouldBe("<List><Item><Item>1</Item><Item>2</Item></Item></List>");
             }
 
             // Sync Serialize must throw NotSupportedException (never emit empty <ConcreteIntAsyncSequence /> or <Items />)
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(new ConcreteIntAsyncSequence(1)));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(new ConcreteIntAsyncSequence(1), P7GSequenceContext.Default));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(env));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(env, P7GSequenceContext.Default));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(new List<ConcreteIntAsyncSequence> { new(1) }));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(new ConcreteIntAsyncSequence(1)));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(new ConcreteIntAsyncSequence(1), P7GSequenceContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(env));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(env, P7GSequenceContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(new List<ConcreteIntAsyncSequence> { new(1) }));
 
             // Sync & Async Deserialize must throw NotSupportedException (never instantiate ConcreteIntAsyncSequence as a POCO)
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteIntAsyncSequence>("<List><Item>1</Item></List>"));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteIntAsyncSequence>("<List><Item>1</Item></List>", P7GSequenceContext.Default));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteAsyncEnvelope>("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items /></ConcreteAsyncEnvelope>"));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteAsyncEnvelope>("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items /></ConcreteAsyncEnvelope>", P7GSequenceContext.Default));
-            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteIntAsyncSequence>("<List><Item>1</Item></List>"));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteIntAsyncSequence>("<List><Item>1</Item></List>", P7GSequenceContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteAsyncEnvelope>("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items /></ConcreteAsyncEnvelope>"));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<ConcreteAsyncEnvelope>("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items /></ConcreteAsyncEnvelope>", P7GSequenceContext.Default));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                 await XmlSerializer.DeserializeAsync<ConcreteIntAsyncSequence>(new MemoryStream("<List><Item>1</Item></List>"u8.ToArray())));
-            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                 await XmlSerializer.DeserializeAsync<ConcreteAsyncEnvelope>(new MemoryStream("<ConcreteAsyncEnvelope><Tag>t1</Tag><Items /></ConcreteAsyncEnvelope>"u8.ToArray())));
         }
 
-        [Fact]
+        [Test]
         public void Utf8XmlWriter_Reset_Options_StateIsolation_FaultRecovery_Reentry_And_Disposal()
         {
             // Options defaults & validation
             XmlWriterOptions defaults = default;
-            Assert.Equal(Xml10Edition.Fifth, defaults.XmlEdition);
-            Assert.Equal(64, defaults.MaxDepth);
-            Assert.Equal(1024, defaults.MaxNameLength);
-            Assert.Equal(256, defaults.MaxAttributes);
-            Assert.Equal(16 * 1024 * 1024, defaults.MaxDocumentBytes);
-            Assert.False(defaults.NamespaceMode);
-            Assert.False(defaults.LexicalMode);
-            Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { XmlEdition = (Xml10Edition)99 });
-            Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = -1 });
-            Assert.Throws<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxAttributes = -1 });
+            defaults.XmlEdition.ShouldBe(Xml10Edition.Fifth);
+            defaults.MaxDepth.ShouldBe(64);
+            defaults.MaxNameLength.ShouldBe(1024);
+            defaults.MaxAttributes.ShouldBe(256);
+            defaults.MaxDocumentBytes.ShouldBe(16 * 1024 * 1024);
+            defaults.NamespaceMode.ShouldBeFalse();
+            defaults.LexicalMode.ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlWriterOptions { XmlEdition = (Xml10Edition)99 });
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxDepth = -1 });
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlWriterOptions { MaxAttributes = -1 });
 
             var sink1 = new ArrayBufferWriter<byte>();
             using var writer = new Utf8XmlWriter(sink1, new XmlWriterOptions
@@ -476,9 +474,9 @@ namespace CoreXml.Tests
             writer.EndElement();
             writer.Complete();
             string doc1 = Encoding.UTF8.GetString(sink1.WrittenSpan);
-            Assert.Contains("<!--doc1-->", doc1);
-            Assert.Contains("p:r\u2070", doc1);
-            Assert.True(writer.BytesWritten > 0);
+            doc1.ShouldContain("<!--doc1-->",Shouldly.Case.Sensitive);
+            doc1.ShouldContain("p:r\u2070",Shouldly.Case.Sensitive);
+            (writer.BytesWritten > 0).ShouldBeTrue();
 
             // Reset to sink2 with Fourth Edition, NamespaceMode=false, LexicalMode=false, MaxAttributes=0
             var sink2 = new ArrayBufferWriter<byte>();
@@ -489,31 +487,31 @@ namespace CoreXml.Tests
                 LexicalMode = false,
                 MaxAttributes = 0
             });
-            Assert.Equal(0, writer.BytesWritten);
+            writer.BytesWritten.ShouldBe(0);
 
             // Verify zero edition/name-cache leakage: 5e-only name rejected under 4e
-            Assert.Throws<ArgumentException>(() => writer.StartElement("r\u2070"));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.StartElement("r\u2070"));
 
             // Writer is now faulted; confirm faulted state rejects writes until Reset
-            Assert.Throws<InvalidOperationException>(() => writer.StartElement("ok"));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.StartElement("ok"));
 
             // Recover via Reset() on a fresh sink3 with MaxAttributes=0 and verify lexical/namespace/attribute isolation
             var sink3 = new ArrayBufferWriter<byte>();
             writer.Reset(sink3);
-            Assert.Equal(0, writer.BytesWritten);
-            Assert.Throws<InvalidOperationException>(() => writer.Comment("not allowed"));
+            writer.BytesWritten.ShouldBe(0);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Comment("not allowed"));
 
             // Recover again, verify NamespaceMode=false rejects colons and MaxAttributes=0 rejects attributes
             var sink4 = new ArrayBufferWriter<byte>();
             writer.Reset(sink4);
             writer.StartElement("clean");
-            Assert.Throws<XmlProcessingException>(() => writer.Attribute("a", "1"));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Attribute("a", "1"));
 
             // Recover with NamespaceMode=true and verify previous prefix 'p' from doc1 did NOT leak
             var sink5 = new ArrayBufferWriter<byte>();
             writer.Reset(sink5, new XmlWriterOptions { NamespaceMode = true });
             writer.StartElement("p:unbound");
-            Assert.Throws<FormatException>(() => writer.EndElement());
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => writer.EndElement());
 
             // Recover and write a clean complete doc5
             var sink6 = new ArrayBufferWriter<byte>();
@@ -523,28 +521,28 @@ namespace CoreXml.Tests
             writer.Text("ok");
             writer.EndElement();
             writer.Complete();
-            Assert.Equal("<root xmlns=\"urn:fresh\">ok</root>", Encoding.UTF8.GetString(sink6.WrittenSpan));
+            Encoding.UTF8.GetString(sink6.WrittenSpan).ShouldBe("<root xmlns=\"urn:fresh\">ok</root>");
 
             // Null sink rejected before mutating state
-            Assert.Throws<ArgumentNullException>(() => writer.Reset(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => writer.Reset(null!));
 
             // Sink callback reentry rejected
             var reentrySink = new ReentrantSink();
             writer.Reset(reentrySink, default);
-            reentrySink.OnAdvance = () => Assert.Throws<InvalidOperationException>(() => writer.Reset());
+            reentrySink.OnAdvance = () => ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Reset());
             writer.StartElement("x");
             writer.EndElement();
             writer.Complete();
-            Assert.True(reentrySink.CallbackRan);
+            reentrySink.CallbackRan.ShouldBeTrue();
 
             // Dispose releases state, leaves borrowed sink intact, rejects further ops, and is idempotent
             writer.Dispose();
             writer.Dispose();
-            Assert.Throws<ObjectDisposedException>(() => writer.Reset());
-            Assert.Throws<ObjectDisposedException>(() => writer.StartElement("after"));
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.Reset());
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.StartElement("after"));
         }
 
-        [Fact]
+        [Test]
         public async Task Utf8XmlStreamWriter_Reset_Options_InFlightGuard_And_Disposal()
         {
             using var s1 = new MemoryStream();
@@ -559,16 +557,16 @@ namespace CoreXml.Tests
             await writer.TextAsync("v1");
             await writer.EndElementAsync();
             await writer.CompleteAsync();
-            Assert.Equal("<p:root xmlns:p=\"urn:s1\">v1</p:root>", Encoding.UTF8.GetString(s1.ToArray()));
-            Assert.True(writer.CompletedWriteBytes > 0);
-            Assert.True(s1.CanWrite);
+            Encoding.UTF8.GetString(s1.ToArray()).ShouldBe("<p:root xmlns:p=\"urn:s1\">v1</p:root>");
+            (writer.CompletedWriteBytes > 0).ShouldBeTrue();
+            s1.CanWrite.ShouldBeTrue();
 
             // Reset to s2 with Fourth Edition + NamespaceMode=false + LexicalMode=false
             using var s2 = new MemoryStream();
             writer.Reset(s2, new XmlWriterOptions { XmlEdition = Xml10Edition.Fourth, NamespaceMode = false, LexicalMode = false });
-            Assert.Equal(0, writer.BytesWritten);
-            Assert.Equal(0, writer.CompletedWriteBytes);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => writer.CommentAsync("blocked").AsTask());
+            writer.BytesWritten.ShouldBe(0);
+            writer.CompletedWriteBytes.ShouldBe(0);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => writer.CommentAsync("blocked").AsTask());
 
             // Recover from fault via Reset(Stream)
             using var s3 = new MemoryStream();
@@ -577,7 +575,7 @@ namespace CoreXml.Tests
             await writer.TextAsync("recovered");
             await writer.EndElementAsync();
             await writer.CompleteAsync();
-            Assert.Equal("<ok>recovered</ok>", Encoding.UTF8.GetString(s3.ToArray()));
+            Encoding.UTF8.GetString(s3.ToArray()).ShouldBe("<ok>recovered</ok>");
 
             // In-flight overlap guard: Reset/Dispose during active WriteAsync throws InvalidOperationException
             var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -586,8 +584,8 @@ namespace CoreXml.Tests
             writer.Reset(blocking);
             ValueTask inFlight = writer.StartElementAsync("inflight");
             await entered.Task;
-            Assert.Throws<InvalidOperationException>(() => writer.Reset());
-            Assert.Throws<InvalidOperationException>(() => writer.Dispose());
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Reset());
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Dispose());
             gate.SetResult();
             await inFlight;
             await writer.EndElementAsync();
@@ -596,9 +594,9 @@ namespace CoreXml.Tests
             // DisposeAsync leaves borrowed streams open and rejects post-disposal calls
             await writer.DisposeAsync();
             await writer.DisposeAsync();
-            Assert.True(s1.CanWrite && s2.CanWrite && s3.CanWrite);
-            Assert.Throws<ObjectDisposedException>(() => writer.Reset());
-            await Assert.ThrowsAsync<ObjectDisposedException>(() => writer.StartElementAsync("after").AsTask());
+            (s1.CanWrite && s2.CanWrite && s3.CanWrite).ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.Reset());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(() => writer.StartElementAsync("after").AsTask());
         }
 
         private sealed class ReentrantSink : IBufferWriter<byte>

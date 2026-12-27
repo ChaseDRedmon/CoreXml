@@ -1,14 +1,15 @@
 using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlMarkupWhitespaceTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void PhysicalCoordinatesCountOnlyCrAndLfAndUseUtf16Columns(bool previousCr)
     {
         const string pattern = "é\r\n字\t\n\u0085<e/>\r\r\n\u2028😀";
@@ -19,8 +20,8 @@ public sealed class XmlMarkupWhitespaceTests
             bool cr = previousCr;
             for (int length = 0; length <= input.Length; length++)
             {
-                Assert.Equal(lines, XmlBufferedScan.CountLineBreaks(input.AsSpan(0, length), previousCr, out int actual));
-                Assert.Equal(column, actual);
+                XmlBufferedScan.CountLineBreaks(input.AsSpan(0, length), previousCr, out int actual).ShouldBe(lines);
+                actual.ShouldBe(column);
                 if (length == input.Length) break;
                 char c = input[length];
                 if (c == '\r' || (c == '\n' && !cr)) { lines++; column = 1; }
@@ -29,10 +30,8 @@ public sealed class XmlMarkupWhitespaceTests
             }
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void CrLfPairsCountOnceAcrossEveryBlockAndTail(bool previousCr)
     {
         var data = new char[152];
@@ -48,22 +47,20 @@ public sealed class XmlMarkupWhitespaceTests
                 for (int length = 1; length <= span.Length; length++)
                 {
                     int lines = XmlBufferedScan.CountLineBreaks(span[..length], previousCr, out int column);
-                    Assert.Equal((previousCr ? 0 : 1) + (length > cr ? 1 : 0), lines);
-                    Assert.Equal(length <= cr ? length : Math.Max(1, length - cr - 1), column);
+                    lines.ShouldBe((previousCr ? 0 : 1) + (length > cr ? 1 : 0));
+                    column.ShouldBe(length <= cr ? length : Math.Max(1, length - cr - 1));
                 }
             }
         }
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(7)]
-    [InlineData(16)]
-    [InlineData(31)]
-    [InlineData(64)]
-    [InlineData(513)]
-    [InlineData(4096)]
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(16)]
+    [TestCase(31)]
+    [TestCase(64)]
+    [TestCase(513)]
+    [TestCase(4096)]
     public void EachSkipMatchesScalarConsumptionIncludingTheNextCharacter(int size)
     {
         const string Pattern = "\n \r\r\t\n\r\n\r \n\n\t\r\n";
@@ -74,25 +71,23 @@ public sealed class XmlMarkupWhitespaceTests
         while (fast.Peek() is ' ' or '\t' or '\r' or '\n')
         {
             int before = fast.BufferedCharacters;
-            Assert.True(fast.TrySkipBufferedWhitespace());
+            fast.TrySkipBufferedWhitespace().ShouldBeTrue();
             int advanced = before - fast.BufferedCharacters;
-            Assert.InRange(advanced, 1, before);
+            advanced.ShouldBeInRange(1,before);
             for (int i = 0; i < advanced; i++) scalar.Read();
-            Assert.Equal(scalar.Location, fast.Location);
+            fast.Location.ShouldBe(scalar.Location);
         }
-        Assert.Equal('\u0085', fast.Peek());
-        Assert.False(fast.TrySkipBufferedWhitespace());
-        Assert.Equal(scalar.Read(), fast.Read());
-        Assert.Equal(scalar.Location, fast.Location);
+        fast.Peek().ShouldBe('\u0085');
+        fast.TrySkipBufferedWhitespace().ShouldBeFalse();
+        fast.Read().ShouldBe(scalar.Read());
+        fast.Location.ShouldBe(scalar.Location);
     }
-
-    [Theory]
-    [InlineData(3, false)]
-    [InlineData(7, true)]
-    [InlineData(31, false)]
-    [InlineData(65, true)]
-    [InlineData(511, false)]
-    [InlineData(4096, true)]
+    [TestCase(3,false)]
+    [TestCase(7,true)]
+    [TestCase(31,false)]
+    [TestCase(65,true)]
+    [TestCase(511,false)]
+    [TestCase(4096,true)]
     public async Task BothEditionsPreserveAttributeAndNodeLocations(int size, bool asynchronous)
     {
         string gap = string.Concat(Enumerable.Repeat(" \r\n\t\r\n\n\r", 89));
@@ -105,57 +100,53 @@ public sealed class XmlMarkupWhitespaceTests
             while (true)
             {
                 bool node = slow.Read();
-                Assert.Equal(node, asynchronous ? await fast.ReadAsync() : fast.Read());
+                (asynchronous ? await fast.ReadAsync() : fast.Read()).ShouldBe(node);
                 if (!node) break;
-                Assert.Equal((slow.NodeType, slow.Name, slow.LineNumber, slow.LinePosition, slow.AttributeCount),
-                    (fast.NodeType, fast.Name, fast.LineNumber, fast.LinePosition, fast.AttributeCount));
+                ((fast.NodeType, fast.Name, fast.LineNumber, fast.LinePosition, fast.AttributeCount)).ShouldBe((slow.NodeType, slow.Name, slow.LineNumber, slow.LinePosition, slow.AttributeCount));
                 for (int i = 0; i < slow.AttributeCount; i++)
                 {
                     slow.MoveToAttribute(i);
                     fast.MoveToAttribute(i);
-                    Assert.Equal((slow.Name, slow.Value, slow.LineNumber, slow.LinePosition),
-                        (fast.Name, fast.Value, fast.LineNumber, fast.LinePosition));
+                    ((fast.Name, fast.Value, fast.LineNumber, fast.LinePosition)).ShouldBe((slow.Name, slow.Value, slow.LineNumber, slow.LinePosition));
                 }
-                Assert.Equal(slow.MoveToElement(), fast.MoveToElement());
+                fast.MoveToElement().ShouldBe(slow.MoveToElement());
             }
-            Assert.Equal(xml.Length, fast.Input.Budget.DocumentCharacters);
+            fast.Input.Budget.DocumentCharacters.ShouldBe(xml.Length);
         }
     }
-
-    [Theory]
-    [InlineData('\u000B')]
-    [InlineData('\u0085')]
-    [InlineData('\u00A0')]
-    [InlineData('\u2028')]
-    [InlineData('\u3000')]
+    [TestCase('\u000B')]
+    [TestCase('\u0085')]
+    [TestCase('\u00A0')]
+    [TestCase('\u2028')]
+    [TestCase('\u3000')]
     public void NonXmlWhitespaceStopsAtTheSameGrammarError(char stop)
     {
         string gap = string.Concat(Enumerable.Repeat("\r\n  \t\n\r", 111));
         string xml = $"<r{gap}a{gap}={gap}{stop}'value'/>";
         using var slow = new StandardXmlReader(new StringReader(xml), bufferSize: 1);
         using var fast = new StandardXmlReader(new StringReader(xml));
-        var expected = Assert.Throws<ParserFailure>(() => slow.Read());
-        var error = Assert.Throws<ParserFailure>(() => fast.Read());
-        Assert.Equal((expected.Code, expected.Location), (error.Code, error.Location));
-        Assert.Equal(CoreXmlReadState.Error, fast.ReadState);
+        var expected = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => slow.Read());
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => fast.Read());
+        ((error.Code, error.Location)).ShouldBe((expected.Code, expected.Location));
+        fast.ReadState.ShouldBe(CoreXmlReadState.Error);
     }
 
-    [Fact]
+    [Test]
     public void CaptureAndEntityBoundariesKeepTheirOwnLocationAndText()
     {
         using var input = new ParserInput(new StringReader("\r\n\t "));
         input.BeginCapture();
-        Assert.Equal('\r', input.Peek());
-        Assert.False(input.TrySkipBufferedWhitespace());
+        input.Peek().ShouldBe('\r');
+        input.TrySkipBufferedWhitespace().ShouldBeFalse();
         for (int i = 0; i < 4; i++) input.Read();
-        Assert.Equal("\n\t ", input.EndCapture());
+        input.EndCapture().ShouldBe("\n\t ");
 
         using var parent = new ParserInput(new StringReader(" "));
         parent.PushEntity(new EntityDefinition("e", false, "\r\n", Line: int.MaxValue));
-        Assert.False(parent.TrySkipBufferedWhitespace());
-        Assert.Equal(ParserErrorCode.LocationLimit, Assert.Throws<ParserFailure>(() => parent.Read()).Code);
+        parent.TrySkipBufferedWhitespace().ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => parent.Read()).Code.ShouldBe(ParserErrorCode.LocationLimit);
         using var input11 = new ParserInput(new StringReader("\r\u0085"), xml11: true);
-        Assert.Equal('\n', input11.Peek());
-        Assert.False(input11.TrySkipBufferedWhitespace());
+        input11.Peek().ShouldBe('\n');
+        input11.TrySkipBufferedWhitespace().ShouldBeFalse();
     }
 }

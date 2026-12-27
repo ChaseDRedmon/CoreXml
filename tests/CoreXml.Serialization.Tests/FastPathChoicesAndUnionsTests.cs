@@ -8,7 +8,9 @@ using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -869,9 +871,7 @@ public sealed class FastPathChoicesAndUnionsTests
         using var ms = new MemoryStream();
         using (CoreXmlWriter writer = options.CreateCandidateWriter(ms))
         {
-            Assert.True(
-                ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null),
-                $"Expected ReflectionFastWrite.TrySerializeToCoreWriter to engage for {type.Name}.");
+            ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null).ShouldBeTrue(                $"Expected ReflectionFastWrite.TrySerializeToCoreWriter to engage for {type.Name}.");
             writer.Flush();
         }
         return ms.ToArray();
@@ -883,9 +883,7 @@ public sealed class FastPathChoicesAndUnionsTests
             typeof(T).GetGenericTypeDefinition() == typeof(List<>) ||
             typeof(T).GetGenericTypeDefinition() == typeof(Dictionary<,>))))
         {
-            Assert.True(
-                ReflectionFastWrite.TryGetStreamingPlan(value, typeof(T), options, rootInfo: null, out _),
-                $"Expected ReflectionFastWrite.TryGetStreamingPlan to engage for {typeof(T).Name}.");
+            ReflectionFastWrite.TryGetStreamingPlan(value, typeof(T), options, rootInfo: null, out _).ShouldBeTrue(                $"Expected ReflectionFastWrite.TryGetStreamingPlan to engage for {typeof(T).Name}.");
         }
         var pipe = new Pipe();
         Task writeTask = XmlSerializer.SerializeAsync(pipe.Writer, value, options).ContinueWith(t =>
@@ -923,21 +921,15 @@ public sealed class FastPathChoicesAndUnionsTests
         T? lastRead = default;
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(
-                ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, rootInfo: null, out byte[]? fastBytes),
-                $"Expected ReflectionFastWrite.TrySerializeToBytes to engage for {typeof(T).Name} on iter {iter}.");
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue(                $"Expected ReflectionFastWrite.TrySerializeToBytes to engage for {typeof(T).Name} on iter {iter}.");
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
 
-            Assert.True(
-                ReflectionFastWrite.TrySerializeToString(value, typeof(T), options, rootInfo: null, out string? fastStr),
-                $"Expected ReflectionFastWrite.TrySerializeToString to engage for {typeof(T).Name} on iter {iter}.");
-            Assert.Equal(oracleXml, fastStr);
+            ReflectionFastWrite.TrySerializeToString(value, typeof(T), options, rootInfo: null, out string? fastStr).ShouldBeTrue(                $"Expected ReflectionFastWrite.TrySerializeToString to engage for {typeof(T).Name} on iter {iter}.");
+            fastStr.ShouldBe(oracleXml);
 
             if (checkRead)
             {
-                Assert.True(
-                    ReflectionFastRead.TryDeserializeSpan(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? fastObj),
-                    $"Expected ReflectionFastRead.TryDeserializeSpan to engage for {typeof(T).Name} on iter {iter}.");
+                ReflectionFastRead.TryDeserializeSpan(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? fastObj).ShouldBeTrue(                    $"Expected ReflectionFastRead.TryDeserializeSpan to engage for {typeof(T).Name} on iter {iter}.");
                 lastRead = (T)fastObj!;
                 assertModel(lastRead);
             }
@@ -945,9 +937,7 @@ public sealed class FastPathChoicesAndUnionsTests
 
         if (checkRead && checkDeferredRead)
         {
-            Assert.True(
-                ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? defObj),
-                $"Expected ReflectionFastRead.TryDeserializeSpanInterpretedDeferred to engage for {typeof(T).Name}.");
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? defObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeSpanInterpretedDeferred to engage for {typeof(T).Name}.");
             assertModel((T)defObj!);
         }
 
@@ -958,7 +948,7 @@ public sealed class FastPathChoicesAndUnionsTests
                 typeof(T).GetGenericTypeDefinition() == typeof(FrozenDictionary<,>))))
         {
             byte[] cwBytes = SerializeWithCoreWriterFastPath(value, typeof(T), options);
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(cwBytes));
+            Encoding.UTF8.GetString(cwBytes).ShouldBe(oracleXml);
         }
 
         if (checkRead && checkCoreReader && options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Skip &&
@@ -969,16 +959,14 @@ public sealed class FastPathChoicesAndUnionsTests
         {
             using var ms = new MemoryStream(oracleBytes);
             using CoreXmlReader reader = options.CreateSerializerReader(ms);
-            Assert.True(
-                ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? crObj),
-                $"Expected ReflectionFastRead.TryDeserializeFromCoreReader to engage for {typeof(T).Name}.");
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? crObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeFromCoreReader to engage for {typeof(T).Name}.");
             assertModel((T)crObj!);
         }
 
         if (checkStreaming && value is not null)
         {
             byte[] streamBytes = await SerializeWithStreamingFastPathAsync(value, options);
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(streamBytes));
+            Encoding.UTF8.GetString(streamBytes).ShouldBe(oracleXml);
         }
 
         return lastRead!;
@@ -988,7 +976,7 @@ public sealed class FastPathChoicesAndUnionsTests
     // PILLAR 1: Choice Properties
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task Choice_SingleWithoutIdentifier_AllBranchTypes_CompactAndIndented_FastPathParity()
     {
         foreach (bool indented in new[] { false, true })
@@ -1000,10 +988,10 @@ public sealed class FastPathChoicesAndUnionsTests
                 opts,
                 m =>
                 {
-                    Assert.Equal("c1", m.Id);
-                    var credit = Assert.IsType<FpCreditPlan>(m.Payload);
-                    Assert.Equal("4242", credit.CardLast4);
-                    Assert.Equal(5000.25m, credit.Limit);
+                    m.Id.ShouldBe("c1");
+                    var credit = m.Payload.ShouldBeOfType<FpCreditPlan>();
+                    credit.CardLast4.ShouldBe("4242");
+                    credit.Limit.ShouldBe(5000.25m);
                 });
 
             await AssertFullParityAsync(
@@ -1011,29 +999,29 @@ public sealed class FastPathChoicesAndUnionsTests
                 opts,
                 m =>
                 {
-                    var debit = Assert.IsType<FpDebitPlan>(m.Payload);
-                    Assert.Equal("021000021", debit.Routing);
-                    Assert.Equal(3, debit.PinRetries);
+                    var debit = m.Payload.ShouldBeOfType<FpDebitPlan>();
+                    debit.Routing.ShouldBe("021000021");
+                    debit.PinRetries.ShouldBe(3);
                 });
 
             await AssertFullParityAsync(
                 new FpChoiceSingleNoId { Id = "n1", Payload = 42 },
                 opts,
-                m => Assert.Equal(42, Assert.IsType<int>(m.Payload)));
+                m => m.Payload.ShouldBeOfType<int>().ShouldBe(42));
 
             await AssertFullParityAsync(
                 new FpChoiceSingleNoId { Id = "s1", Payload = "hello & <world>" },
                 opts,
-                m => Assert.Equal("hello & <world>", Assert.IsType<string>(m.Payload)));
+                m => m.Payload.ShouldBeOfType<string>().ShouldBe("hello & <world>"));
 
             await AssertFullParityAsync(
                 new FpChoiceSingleNoId { Id = "p1", Payload = new FpPointChoice { X = 7, Y = -3 } },
                 opts,
                 m =>
                 {
-                    var pt = Assert.IsType<FpPointChoice>(m.Payload);
-                    Assert.Equal(7, pt.X);
-                    Assert.Equal(-3, pt.Y);
+                    var pt = m.Payload.ShouldBeOfType<FpPointChoice>();
+                    pt.X.ShouldBe(7);
+                    pt.Y.ShouldBe(-3);
                 });
 
             // Null outer choice property -> omitted (never xsi:nil)
@@ -1042,8 +1030,8 @@ public sealed class FastPathChoicesAndUnionsTests
                 opts,
                 m =>
                 {
-                    Assert.Equal("nil1", m.Id);
-                    Assert.Null(m.Payload);
+                    m.Id.ShouldBe("nil1");
+                    m.Payload.ShouldBeNull();
                 });
         }
 
@@ -1054,12 +1042,12 @@ public sealed class FastPathChoicesAndUnionsTests
             nsOpts,
             m =>
             {
-                Assert.Equal("obs-1", m.Code);
-                Assert.Equal("9999", Assert.IsType<FpCreditPlan>(m.Value).CardLast4);
+                m.Code.ShouldBe("obs-1");
+                m.Value.ShouldBeOfType<FpCreditPlan>().CardLast4.ShouldBe("9999");
             });
     }
 
-    [Fact]
+    [Test]
     public async Task Choice_SingleWithChoiceIdentifier_PropertyFieldAndStructOwner_FastPathParity()
     {
         var opts = new XmlSerializerOptions();
@@ -1070,8 +1058,8 @@ public sealed class FastPathChoicesAndUnionsTests
                 opts,
                 m =>
                 {
-                    Assert.Equal($"ep-{kind}", m.Endpoint);
-                    Assert.Equal(kind, m.Kind);
+                    m.Endpoint.ShouldBe($"ep-{kind}");
+                    m.Kind.ShouldBe(kind);
                 });
 
             await AssertFullParityAsync(
@@ -1079,8 +1067,8 @@ public sealed class FastPathChoicesAndUnionsTests
                 opts,
                 m =>
                 {
-                    Assert.Equal($"fld-{kind}", m.Endpoint);
-                    Assert.Equal(kind, m.KindField);
+                    m.Endpoint.ShouldBe($"fld-{kind}");
+                    m.KindField.ShouldBe(kind);
                 });
         }
 
@@ -1090,28 +1078,28 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             m =>
             {
-                Assert.Equal("struct@example.com", m.Endpoint);
-                Assert.Equal(FpContactKind.Email, m.Kind);
+                m.Endpoint.ShouldBe("struct@example.com");
+                m.Kind.ShouldBe(FpContactKind.Email);
             });
 
         // xsi:nil="true" on nullable choice branch STILL populates [XmlChoiceIdentifier]!
         byte[] nilChoiceXml = Encoding.UTF8.GetBytes($"<FpChoiceWithPropId><Email xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></FpChoiceWithPropId>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilChoiceXml, typeof(FpChoiceWithPropId), opts, null, out object? nilObj));
-        var nilDto = Assert.IsType<FpChoiceWithPropId>(nilObj);
-        Assert.Null(nilDto.Endpoint);
-        Assert.Equal(FpContactKind.Email, nilDto.Kind);
+        ReflectionFastRead.TryDeserializeSpan(nilChoiceXml, typeof(FpChoiceWithPropId), opts, null, out object? nilObj).ShouldBeTrue();
+        var nilDto = nilObj.ShouldBeOfType<FpChoiceWithPropId>();
+        nilDto.Endpoint.ShouldBeNull();
+        nilDto.Kind.ShouldBe(FpContactKind.Email);
 
         using (var ms = new MemoryStream(nilChoiceXml))
         using (CoreXmlReader reader = opts.CreateSerializerReader(ms))
         {
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpChoiceWithPropId), opts, null, out object? crNilObj));
-            var crNilDto = Assert.IsType<FpChoiceWithPropId>(crNilObj);
-            Assert.Null(crNilDto.Endpoint);
-            Assert.Equal(FpContactKind.Email, crNilDto.Kind);
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpChoiceWithPropId), opts, null, out object? crNilObj).ShouldBeTrue();
+            var crNilDto = crNilObj.ShouldBeOfType<FpChoiceWithPropId>();
+            crNilDto.Endpoint.ShouldBeNull();
+            crNilDto.Kind.ShouldBe(FpContactKind.Email);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Choice_Collection_WithoutAndWithIdentifierArrayAndList_FastPathParity()
     {
         var opts = new XmlSerializerOptions();
@@ -1132,13 +1120,13 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             m =>
             {
-                Assert.Equal("Mix", m.Title);
-                Assert.NotNull(m.Items);
-                Assert.Equal(4, m.Items!.Length);
-                Assert.Equal("1111", Assert.IsType<FpCreditPlan>(m.Items[0]).CardLast4);
-                Assert.Equal("mid-note", Assert.IsType<string>(m.Items[1]));
-                Assert.Equal(99, Assert.IsType<int>(m.Items[2]));
-                Assert.Equal("2222", Assert.IsType<FpCreditPlan>(m.Items[3]).CardLast4);
+                m.Title.ShouldBe("Mix");
+                m.Items.ShouldNotBeNull();
+                m.Items!.Length.ShouldBe(4);
+                m.Items[0].ShouldBeOfType<FpCreditPlan>().CardLast4.ShouldBe("1111");
+                m.Items[1].ShouldBeOfType<string>().ShouldBe("mid-note");
+                m.Items[2].ShouldBeOfType<int>().ShouldBe(99);
+                m.Items[3].ShouldBeOfType<FpCreditPlan>().CardLast4.ShouldBe("2222");
             });
 
         // Collection with enum[] identifier, including null item (xsi:nil="true")
@@ -1151,8 +1139,8 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             m =>
             {
-                Assert.Equal(new string?[] { "Intro", null, "Footnote" }, m.Parts!, StringComparer.Ordinal);
-                Assert.Equal(new[] { FpSegmentKind.Lead, FpSegmentKind.Body, FpSegmentKind.Footer }, m.Kinds);
+                NUnit.Framework.Assert.That(m.Parts!, Is.EqualTo(new string?[] { "Intro", null, "Footnote" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+                m.Kinds.ShouldBe(new[] { FpSegmentKind.Lead, FpSegmentKind.Body, FpSegmentKind.Footer });
             });
 
         // Collection with List<enum> identifier + WriteIndented
@@ -1166,8 +1154,8 @@ public sealed class FastPathChoicesAndUnionsTests
             indentedOpts,
             m =>
             {
-                Assert.Equal(new string?[] { "A", "B", "C" }, m.Parts!, StringComparer.Ordinal);
-                Assert.Equal(new[] { FpSegmentKind.Footer, FpSegmentKind.Lead, FpSegmentKind.Body }, m.Kinds);
+                NUnit.Framework.Assert.That(m.Parts!, Is.EqualTo(new string?[] { "A", "B", "C" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+                m.Kinds.ShouldBe(new[] { FpSegmentKind.Footer, FpSegmentKind.Lead, FpSegmentKind.Body });
             });
 
         // Absent collection items -> neither property nor identifier populated
@@ -1176,73 +1164,73 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             m =>
             {
-                Assert.Null(m.Parts);
-                Assert.Null(m.Kinds);
+                m.Parts.ShouldBeNull();
+                m.Kinds.ShouldBeNull();
             });
     }
 
-    [Fact]
+    [Test]
     public void Choice_Errors_Validation_Disallow_CaseInsensitive_And_ImpurePurity()
     {
         var opts = new XmlSerializerOptions();
 
         // Duplicate single choice across DIFFERENT branches -> rejected
         string dupXml = "<FpChoiceSingleNoId><Id>x</Id><Amount>1</Amount><Note>two</Note></FpChoiceSingleNoId>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpChoiceSingleNoId>(dupXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpChoiceSingleNoId>(dupXml, opts));
 
         // xsi:nil="true" on non-nullable value-type branch -> rejected
         string nilIntXml = $"<FpChoiceSingleNoId><Id>x</Id><Amount xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></FpChoiceSingleNoId>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpChoiceSingleNoId>(nilIntXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpChoiceSingleNoId>(nilIntXml, opts));
 
         // Invalid enum identifier value on write -> throws InvalidOperationException
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new FpChoiceWithPropId { Endpoint = "x", Kind = (FpContactKind)999 }, opts));
 
         // Choice identifier array length mismatch on write -> throws InvalidOperationException
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new FpChoiceCollectionWithArrayId { Parts = ["a", "b"], Kinds = [FpSegmentKind.Lead] }, opts));
 
         // Required choice member null on write -> throws XmlProcessingException
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Serialize(new FpRequiredChoiceDto { Item = null }, opts));
 
         // UnmappedMemberHandling.Disallow accepts valid choice, rejects unknown element
         var disallowOpts = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         disallowOpts.MakeReadOnly();
         byte[] validBytes = Encoding.UTF8.GetBytes("<FpChoiceSingleNoId><Id>ok</Id><Amount>7</Amount></FpChoiceSingleNoId>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(validBytes, typeof(FpChoiceSingleNoId), disallowOpts, null, out object? disObj));
-        Assert.Equal(7, Assert.IsType<FpChoiceSingleNoId>(disObj).Payload);
+        ReflectionFastRead.TryDeserializeSpan(validBytes, typeof(FpChoiceSingleNoId), disallowOpts, null, out object? disObj).ShouldBeTrue();
+        disObj.ShouldBeOfType<FpChoiceSingleNoId>().Payload.ShouldBe(7);
 
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<FpChoiceSingleNoId>("<FpChoiceSingleNoId><Id>ok</Id><Bogus>1</Bogus></FpChoiceSingleNoId>", disallowOpts));
 
         // PropertyNameCaseInsensitive matches choice branch
         var ciOpts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
         ciOpts.MakeReadOnly();
         byte[] ciBytes = Encoding.UTF8.GetBytes("<FpChoiceWithPropId><email>a@b.c</email></FpChoiceWithPropId>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(ciBytes, typeof(FpChoiceWithPropId), ciOpts, null, out object? ciObj));
-        var ciDto = Assert.IsType<FpChoiceWithPropId>(ciObj);
-        Assert.Equal("a@b.c", ciDto.Endpoint);
-        Assert.Equal(FpContactKind.Email, ciDto.Kind);
+        ReflectionFastRead.TryDeserializeSpan(ciBytes, typeof(FpChoiceWithPropId), ciOpts, null, out object? ciObj).ShouldBeTrue();
+        var ciDto = ciObj.ShouldBeOfType<FpChoiceWithPropId>();
+        ciDto.Endpoint.ShouldBe("a@b.c");
+        ciDto.Kind.ShouldBe(FpContactKind.Email);
 
         // Impure [XmlChoiceIdentifier] setter MUST NOT run if a later element fails parsing (single-execution purity)
         FpImpureChoiceIdDto.IdSetterCalls = 0;
         byte[] badLaterBytes = Encoding.UTF8.GetBytes("<FpImpureChoiceIdDto><Email>ok</Email><Count>NOT_AN_INT</Count></FpImpureChoiceIdDto>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badLaterBytes, typeof(FpImpureChoiceIdDto), opts, null, out _));
-        Assert.Equal(0, FpImpureChoiceIdDto.IdSetterCalls);
+        ReflectionFastRead.TryDeserializeSpan(badLaterBytes, typeof(FpImpureChoiceIdDto), opts, null, out _).ShouldBeFalse();
+        FpImpureChoiceIdDto.IdSetterCalls.ShouldBe(0);
 
         // Valid impure choice still engages fast path and invokes setter exactly once
         byte[] goodImpureBytes = Encoding.UTF8.GetBytes("<FpImpureChoiceIdDto><Email>ok</Email><Count>5</Count></FpImpureChoiceIdDto>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(goodImpureBytes, typeof(FpImpureChoiceIdDto), opts, null, out object? impObj));
-        Assert.Equal(1, FpImpureChoiceIdDto.IdSetterCalls);
-        Assert.Equal(FpContactKind.Email, Assert.IsType<FpImpureChoiceIdDto>(impObj).Kind);
+        ReflectionFastRead.TryDeserializeSpan(goodImpureBytes, typeof(FpImpureChoiceIdDto), opts, null, out object? impObj).ShouldBeTrue();
+        FpImpureChoiceIdDto.IdSetterCalls.ShouldBe(1);
+        impObj.ShouldBeOfType<FpImpureChoiceIdDto>().Kind.ShouldBe(FpContactKind.Email);
     }
 
     // =========================================================================
     // PILLAR 2: Heterogeneous [XmlArrayItem(typeof(...))] Collections
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task ArrayItemRules_HeterogeneousCollections_AllTypesAndNullSemantics_FastPathParity()
     {
         foreach (bool indented in new[] { false, true })
@@ -1276,26 +1264,26 @@ public sealed class FastPathChoicesAndUnionsTests
                 opts,
                 m =>
                 {
-                    Assert.Equal(7, m.Entries!.Length);
-                    Assert.Equal("k1", Assert.IsType<FpAlphaItem>(m.Entries[0]).Key);
-                    Assert.Equal(10, Assert.IsType<FpAlphaItem>(m.Entries[0]).Score);
-                    Assert.True(Assert.IsType<FpBetaItem>(m.Entries[1]).Active);
-                    Assert.Equal(42, Assert.IsType<int>(m.Entries[2]));
-                    Assert.Equal("hello", Assert.IsType<string>(m.Entries[3]));
-                    Assert.Null(m.Entries[4]);
-                    Assert.Equal(FpItemBadge.High, Assert.IsType<FpItemBadge>(m.Entries[5]));
-                    Assert.Equal(3, Assert.IsType<FpPointChoice>(m.Entries[6]).X);
+                    m.Entries!.Length.ShouldBe(7);
+                    m.Entries[0].ShouldBeOfType<FpAlphaItem>().Key.ShouldBe("k1");
+                    m.Entries[0].ShouldBeOfType<FpAlphaItem>().Score.ShouldBe(10);
+                    m.Entries[1].ShouldBeOfType<FpBetaItem>().Active.ShouldBeTrue();
+                    m.Entries[2].ShouldBeOfType<int>().ShouldBe(42);
+                    m.Entries[3].ShouldBeOfType<string>().ShouldBe("hello");
+                    m.Entries[4].ShouldBeNull();
+                    m.Entries[5].ShouldBeOfType<FpItemBadge>().ShouldBe(FpItemBadge.High);
+                    m.Entries[6].ShouldBeOfType<FpPointChoice>().X.ShouldBe(3);
 
-                    Assert.Equal(3, m.ListItems!.Count);
-                    Assert.Null(m.ListItems[1]);
-                    Assert.Equal("k2", Assert.IsType<FpAlphaItem>(m.ListItems[2]).Key);
+                    m.ListItems!.Count.ShouldBe(3);
+                    m.ListItems[1].ShouldBeNull();
+                    m.ListItems[2].ShouldBeOfType<FpAlphaItem>().Key.ShouldBe("k2");
 
                     // Only non-null items round-tripped from SkipNullItems
-                    Assert.Equal(2, m.SkipNullItems!.Length);
-                    Assert.Equal("kept", m.SkipNullItems[0]);
-                    Assert.Equal(7, m.SkipNullItems[1]);
+                    m.SkipNullItems!.Length.ShouldBe(2);
+                    m.SkipNullItems[0].ShouldBe("kept");
+                    m.SkipNullItems[1].ShouldBe(7);
 
-                    Assert.Equal([1, 2, 3], m.NoNilArray!);
+                    (m.NoNilArray!).ShouldBe([1, 2, 3]);
                 });
 
             // All-null skipped items -> self-closing <NonNullableNullSkip /> + null NoNilArray omitted!
@@ -1310,15 +1298,15 @@ public sealed class FastPathChoicesAndUnionsTests
                 opts,
                 m =>
                 {
-                    Assert.Empty(m.Entries!);
-                    Assert.Empty(m.ListItems!);
-                    Assert.Empty(m.SkipNullItems!);
-                    Assert.Null(m.NoNilArray);
+                    (m.Entries!).ShouldBeEmpty();
+                    (m.ListItems!).ShouldBeEmpty();
+                    (m.SkipNullItems!).ShouldBeEmpty();
+                    m.NoNilArray.ShouldBeNull();
                 });
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ArrayItemRules_CollectionKinds_Namespaces_And_JaggedNesting_FastPathParity()
     {
         var opts = new XmlSerializerOptions();
@@ -1334,14 +1322,14 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             m =>
             {
-                Assert.Equal(2, m.RoList!.Count);
-                Assert.Equal(9, m.RoList[1]);
-                Assert.Equal(2, m.Roc!.Count);
-                Assert.Equal("ok", m.Roc[1]);
-                Assert.Equal(2, m.Imm.Length);
-                Assert.Equal(5, m.Imm[1]);
-                Assert.Equal(2, m.Col!.Count);
-                Assert.Equal("y", Assert.IsType<FpBetaItem>(m.Col[1]).Label);
+                m.RoList!.Count.ShouldBe(2);
+                m.RoList[1].ShouldBe(9);
+                m.Roc!.Count.ShouldBe(2);
+                m.Roc[1].ShouldBe("ok");
+                m.Imm.Length.ShouldBe(2);
+                m.Imm[1].ShouldBe(5);
+                m.Col!.Count.ShouldBe(2);
+                m.Col[1].ShouldBeOfType<FpBetaItem>().Label.ShouldBe("y");
             });
 
         // Namespaced [XmlArrayItem]
@@ -1353,10 +1341,10 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             m =>
             {
-                Assert.Equal(3, m.Bag!.Count);
-                Assert.Equal("ns", Assert.IsType<FpAlphaItem>(m.Bag[0]).Key);
-                Assert.Equal("str", m.Bag[1]);
-                Assert.Null(m.Bag[2]);
+                m.Bag!.Count.ShouldBe(3);
+                m.Bag[0].ShouldBeOfType<FpAlphaItem>().Key.ShouldBe("ns");
+                m.Bag[1].ShouldBe("str");
+                m.Bag[2].ShouldBeNull();
             });
 
         // Multi-level jagged NestingLevel = 0 / NestingLevel = 1
@@ -1373,44 +1361,44 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             m =>
             {
-                Assert.Equal(3, m.Matrix!.Length);
-                Assert.Equal(new object?[] { 1, "a", null }, m.Matrix[0]);
-                Assert.Empty(m.Matrix[1]!);
-                Assert.Equal(new object?[] { "b", 2 }, m.Matrix[2]);
+                m.Matrix!.Length.ShouldBe(3);
+                m.Matrix[0].ShouldBe(new object?[] { 1, "a", null });
+                (m.Matrix[1]!).ShouldBeEmpty();
+                m.Matrix[2].ShouldBe(new object?[] { "b", 2 });
             });
     }
 
-    [Fact]
+    [Test]
     public void ArrayItemRules_FailClosed_NilViolation_UnknownTag_And_NoNilArray()
     {
         var opts = new XmlSerializerOptions();
 
         // Unregistered runtime type in heterogeneous [XmlArrayItem] fails closed on write
-        Assert.Throws<NotSupportedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
             XmlSerializer.Serialize(new FpHeteroArrayContainer { Entries = [3.14d] }, opts));
 
         // xsi:nil="true" on [XmlArrayItem(IsNullable = false)] rejects
         string nilDisallowed = $"<FpHeteroArrayContainer><NonNullableNullSkip><Text xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></NonNullableNullSkip></FpHeteroArrayContainer>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpHeteroArrayContainer>(nilDisallowed, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpHeteroArrayContainer>(nilDisallowed, opts));
 
         // xsi:nil="true" on [XmlArray(IsNullable = false)] rejects
         string nilArrayDisallowed = $"<FpHeteroArrayContainer><NoNilArray xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></FpHeteroArrayContainer>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpHeteroArrayContainer>(nilArrayDisallowed, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpHeteroArrayContainer>(nilArrayDisallowed, opts));
 
         // Unknown item tag skipped under Skip, rejected under Disallow
         string unknownItemXml = "<FpHeteroArrayContainer><Entries><Num>5</Num><Unknown>x</Unknown><Text>hi</Text></Entries></FpHeteroArrayContainer>";
         var skipped = XmlSerializer.Deserialize<FpHeteroArrayContainer>(unknownItemXml, opts);
-        Assert.Equal(new object?[] { 5, "hi" }, skipped!.Entries);
+        skipped!.Entries.ShouldBe(new object?[] { 5, "hi" });
 
         var disallowOpts = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpHeteroArrayContainer>(unknownItemXml, disallowOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpHeteroArrayContainer>(unknownItemXml, disallowOpts));
     }
 
     // =========================================================================
     // PILLAR 3: C# Unions (Cross-TFM XmlSerializerContext + .NET 11 C# 15 union)
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task Union_CrossTfm_Tagged_RootNestedCollectionsDictionaries_And_NilSemantics_FastPathParity()
     {
         var ctx = new FpManualUnionContext();
@@ -1422,11 +1410,11 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             u =>
             {
-                Assert.Equal(typeof(FpUnionCat), u.CaseType);
-                var cat = Assert.IsType<FpUnionCat>(u.Value);
-                Assert.Equal("t1", cat.Tag);
-                Assert.Equal("Mittens", cat.Name);
-                Assert.Equal(9, cat.Lives);
+                u.CaseType.ShouldBe(typeof(FpUnionCat));
+                var cat = u.Value.ShouldBeOfType<FpUnionCat>();
+                cat.Tag.ShouldBe("t1");
+                cat.Name.ShouldBe("Mittens");
+                cat.Lives.ShouldBe(9);
             });
 
         await AssertFullParityAsync(
@@ -1434,8 +1422,8 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             u =>
             {
-                Assert.Equal(typeof(int), u.CaseType);
-                Assert.Equal(123, Assert.IsType<int>(u.Value));
+                u.CaseType.ShouldBe(typeof(int));
+                u.Value.ShouldBeOfType<int>().ShouldBe(123);
             });
 
         // Root nil struct union with nullable string case -> constructs nullable case(null)
@@ -1444,20 +1432,20 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             u =>
             {
-                Assert.Equal(typeof(string), u.CaseType);
-                Assert.Null(u.Value);
+                u.CaseType.ShouldBe(typeof(string));
+                u.Value.ShouldBeNull();
             });
 
         // Nullable<TUnionStruct> with null -> null
         byte[] nilUnionBytes = Encoding.UTF8.GetBytes($"<PetUnion xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" />");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpManualStructUnion?>(nilUnionBytes, opts, null, out FpManualStructUnion? nullableNil));
-        Assert.False(nullableNil.HasValue);
+        ReflectionFastRead.TryDeserializeSpan<FpManualStructUnion?>(nilUnionBytes, opts, null, out FpManualStructUnion? nullableNil).ShouldBeTrue();
+        nullableNil.HasValue.ShouldBeFalse();
 
         // Strict struct union with NO nullable case: xsi:nil -> default(FpStrictNoNullableStructUnion)
         byte[] strictNilBytes = Encoding.UTF8.GetBytes($"<StrictUnion xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" />");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpStrictNoNullableStructUnion>(strictNilBytes, opts, null, out FpStrictNoNullableStructUnion strictNil));
-        Assert.Null(strictNil.CaseType);
-        Assert.Null(strictNil.Value);
+        ReflectionFastRead.TryDeserializeSpan<FpStrictNoNullableStructUnion>(strictNilBytes, opts, null, out FpStrictNoNullableStructUnion strictNil).ShouldBeTrue();
+        strictNil.CaseType.ShouldBeNull();
+        strictNil.Value.ShouldBeNull();
 
         // Root class union
         await AssertFullParityAsync(
@@ -1465,8 +1453,8 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             u =>
             {
-                Assert.Equal(typeof(FpUnionDog), u.CaseType);
-                Assert.Equal("Corgi", Assert.IsType<FpUnionDog>(u.Value).Breed);
+                u.CaseType.ShouldBe(typeof(FpUnionDog));
+                u.Value.ShouldBeOfType<FpUnionDog>().Breed.ShouldBe("Corgi");
             });
 
         // Full container: nested property, Nullable<T>, List, Array, ImmutableArray, ReadOnlyCollection, Dictionary, FrozenDictionary
@@ -1500,19 +1488,19 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             h =>
             {
-                Assert.Equal("Luna", Assert.IsType<FpUnionCat>(h.Main.Value).Name);
-                Assert.Equal(55, h.Optional!.Value.Value);
-                Assert.Equal("Beagle", Assert.IsType<FpUnionDog>(h.ClassUnion!.Value).Breed);
-                Assert.Equal(3, h.StructList!.Count);
-                Assert.Equal(typeof(string), h.StructList[2].CaseType);
-                Assert.Null(h.StructList[2].Value);
-                Assert.Equal(2, h.StructArray!.Length);
-                Assert.Equal(2, h.ImmStructs.Length);
-                Assert.Single(h.RocStructs!);
-                Assert.Equal("A", Assert.IsType<FpUnionCat>(h.StructMap!["a"].Value).Name);
-                Assert.Equal(42, h.FrozenStructMap!["f1"].Value);
-                Assert.Equal("C", Assert.IsType<FpUnionCat>(h.ClassMap!["c1"]!.Value).Name);
-                Assert.Null(h.ClassMap["c2"]);
+                h.Main.Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("Luna");
+                h.Optional!.Value.Value.ShouldBe(55);
+                h.ClassUnion!.Value.ShouldBeOfType<FpUnionDog>().Breed.ShouldBe("Beagle");
+                h.StructList!.Count.ShouldBe(3);
+                h.StructList[2].CaseType.ShouldBe(typeof(string));
+                h.StructList[2].Value.ShouldBeNull();
+                h.StructArray!.Length.ShouldBe(2);
+                h.ImmStructs.Length.ShouldBe(2);
+                (h.RocStructs!).ShouldHaveSingleItem();
+                h.StructMap!["a"].Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("A");
+                h.FrozenStructMap!["f1"].Value.ShouldBe(42);
+                h.ClassMap!["c1"]!.Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("C");
+                h.ClassMap["c2"].ShouldBeNull();
             });
 
         // Root collections and root dictionary of unions
@@ -1521,10 +1509,10 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             list =>
             {
-                Assert.Equal(3, list.Count);
-                Assert.Equal(1, list[0].Value);
-                Assert.Equal("hello", list[1].Value);
-                Assert.Equal("R", Assert.IsType<FpUnionCat>(list[2].Value).Name);
+                list.Count.ShouldBe(3);
+                list[0].Value.ShouldBe(1);
+                list[1].Value.ShouldBe("hello");
+                list[2].Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("R");
             });
 
         await AssertFullParityAsync(
@@ -1532,13 +1520,13 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             dict =>
             {
-                Assert.Equal(77, dict["k"].Value);
-                Assert.Equal(typeof(string), dict["n"].CaseType);
-                Assert.Null(dict["n"].Value);
+                dict["k"].Value.ShouldBe(77);
+                dict["n"].CaseType.ShouldBe(typeof(string));
+                dict["n"].Value.ShouldBeNull();
             });
     }
 
-    [Fact]
+    [Test]
     public async Task Union_CrossTfm_DiscriminatorAttribute_XsiType_Custom_And_Disallow_FastPathParity()
     {
         // 1. Custom unqualified discriminator under Disallow
@@ -1553,14 +1541,14 @@ public sealed class FastPathChoicesAndUnionsTests
             customOpts,
             u =>
             {
-                var cat = Assert.IsType<FpUnionCat>(u.Value);
-                Assert.Equal("c", cat.Tag);
-                Assert.Equal("StrictCat", cat.Name);
+                var cat = u.Value.ShouldBeOfType<FpUnionCat>();
+                cat.Tag.ShouldBe("c");
+                cat.Name.ShouldBe("StrictCat");
             });
         await AssertFullParityAsync(
             new FpManualStructUnion(404),
             customOpts,
-            u => Assert.Equal(404, u.Value));
+            u => u.Value.ShouldBe(404));
 
         // 2. xsi:type discriminator (UseXsiTypeDiscriminator = true)
         var xsiCtx = new FpManualUnionContext(XmlUnionRepresentation.DiscriminatorAttribute);
@@ -1573,7 +1561,7 @@ public sealed class FastPathChoicesAndUnionsTests
         await AssertFullParityAsync(
             new FpManualStructUnion(new FpUnionDog { Breed = "Husky", GoodBoy = true }),
             xsiOpts,
-            u => Assert.Equal("Husky", Assert.IsType<FpUnionDog>(u.Value).Breed));
+            u => u.Value.ShouldBeOfType<FpUnionDog>().Breed.ShouldBe("Husky"));
 
         // 3. Default stx:type discriminator
         var stxCtx = new FpManualUnionContext(XmlUnionRepresentation.DiscriminatorAttribute);
@@ -1581,7 +1569,7 @@ public sealed class FastPathChoicesAndUnionsTests
         await AssertFullParityAsync(
             new FpManualStructUnion(new FpUnionCat { Name = "Stx", Lives = 4 }),
             stxOpts,
-            u => Assert.Equal("Stx", Assert.IsType<FpUnionCat>(u.Value).Name));
+            u => u.Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("Stx"));
 
         // 4. Unwrapped union: write engages fast path with byte-for-byte parity; read cleanly declines to general engine
         var unwrappedCtx = new FpManualUnionContext(
@@ -1592,12 +1580,12 @@ public sealed class FastPathChoicesAndUnionsTests
         var unwrappedVal = new FpManualStructUnion(new FpUnionCat { Name = "Bare", Lives = 6 });
         await AssertFullParityAsync(unwrappedVal, unwrappedOpts, _ => { }, checkRead: false);
         byte[] unwrappedBytes = SerializeWithGeneralOracle(unwrappedVal, unwrappedOpts);
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(unwrappedBytes, typeof(FpManualStructUnion), unwrappedOpts, null, out _));
+        ReflectionFastRead.TryDeserializeSpan(unwrappedBytes, typeof(FpManualStructUnion), unwrappedOpts, null, out _).ShouldBeFalse();
         var unwrappedBack = XmlSerializer.Deserialize<FpManualStructUnion>(unwrappedBytes, unwrappedOpts);
-        Assert.Equal("Bare", Assert.IsType<FpUnionCat>(unwrappedBack.Value).Name);
+        unwrappedBack.Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("Bare");
     }
 
-    [Fact]
+    [Test]
     public async Task Union_CrossTfm_CyclicAst_MaxDepth_Errors_And_ImpureCtorPurity()
     {
         var ctx = new FpManualUnionContext();
@@ -1618,41 +1606,41 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             e =>
             {
-                var outerAdd = Assert.IsType<FpManualExprAdd>(e.Value);
-                Assert.Equal(10, Assert.IsType<FpManualExprLit>(outerAdd.Left.Value).Val);
-                var innerAdd = Assert.IsType<FpManualExprAdd>(outerAdd.Right.Value);
-                Assert.Equal(20, Assert.IsType<FpManualExprLit>(innerAdd.Left.Value).Val);
-                Assert.Equal(30, Assert.IsType<FpManualExprLit>(innerAdd.Right.Value).Val);
+                var outerAdd = e.Value.ShouldBeOfType<FpManualExprAdd>();
+                outerAdd.Left.Value.ShouldBeOfType<FpManualExprLit>().Val.ShouldBe(10);
+                var innerAdd = outerAdd.Right.Value.ShouldBeOfType<FpManualExprAdd>();
+                innerAdd.Left.Value.ShouldBeOfType<FpManualExprLit>().Val.ShouldBe(20);
+                innerAdd.Right.Value.ShouldBeOfType<FpManualExprLit>().Val.ShouldBe(30);
             });
 
         // MaxDepth enforced on cyclic union read and write
         var shallowOpts = new XmlSerializerOptions { TypeInfoResolver = ctx, MaxDepth = 4 };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(expr, shallowOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(expr, shallowOpts));
         string deepXml = XmlSerializer.Serialize(expr, opts);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualExprUnion>(deepXml, shallowOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualExprUnion>(deepXml, shallowOpts));
 
         // Unknown / duplicate / missing union case elements reject cleanly
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>("<PetUnion><Unknown>1</Unknown></PetUnion>", opts));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>("<PetUnion><Num>1</Num><Num>2</Num></PetUnion>", opts));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>("<PetUnion />", opts));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>($"<PetUnion><Num xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></PetUnion>", opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>("<PetUnion><Unknown>1</Unknown></PetUnion>", opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>("<PetUnion><Num>1</Num><Num>2</Num></PetUnion>", opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>("<PetUnion />", opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpManualStructUnion>($"<PetUnion><Num xmlns:xsi=\"{Xsi}\" xsi:nil=\"true\" /></PetUnion>", opts));
 
         // Impure union constructor MUST NOT run if later sibling fails parsing (deferred materialization purity)
         FpImpureUnion.CtorCalls = 0;
         byte[] badHostBytes = Encoding.UTF8.GetBytes("<FpImpureUnionHost><Value><Num>7</Num></Value><RequiredAfter>BAD_INT</RequiredAfter></FpImpureUnionHost>");
         opts.MakeReadOnly();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badHostBytes, typeof(FpImpureUnionHost), opts, null, out _));
-        Assert.Equal(0, FpImpureUnion.CtorCalls);
+        ReflectionFastRead.TryDeserializeSpan(badHostBytes, typeof(FpImpureUnionHost), opts, null, out _).ShouldBeFalse();
+        FpImpureUnion.CtorCalls.ShouldBe(0);
 
         // Valid impure union engages fast path and runs constructor exactly once
         byte[] goodHostBytes = Encoding.UTF8.GetBytes("<FpImpureUnionHost><Value><Num>7</Num></Value><RequiredAfter>99</RequiredAfter></FpImpureUnionHost>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(goodHostBytes, typeof(FpImpureUnionHost), opts, null, out object? okHostObj));
-        Assert.Equal(1, FpImpureUnion.CtorCalls);
-        Assert.Equal(7, Assert.IsType<FpImpureUnionHost>(okHostObj).Value.Value);
+        ReflectionFastRead.TryDeserializeSpan(goodHostBytes, typeof(FpImpureUnionHost), opts, null, out object? okHostObj).ShouldBeTrue();
+        FpImpureUnion.CtorCalls.ShouldBe(1);
+        okHostObj.ShouldBeOfType<FpImpureUnionHost>().Value.Value.ShouldBe(7);
     }
 
 #if NET11_0_OR_GREATER
-    [Fact]
+    [Test]
     public async Task Union_Net11_CSharp15Union_BoxingFreeStruct_CyclicAst_And_ImpurePurity_FastPathParity()
     {
         var opts = new XmlSerializerOptions();
@@ -1661,12 +1649,12 @@ public sealed class FastPathChoicesAndUnionsTests
         await AssertFullParityAsync<FpNet11Pet>(
             new FpNet11Cat { Name = "Whiskers", Lives = 9 },
             opts,
-            p => Assert.Equal("Whiskers", Assert.IsType<FpNet11Cat>(p.Value).Name));
+            p => p.Value.ShouldBeOfType<FpNet11Cat>().Name.ShouldBe("Whiskers"));
 
         await AssertFullParityAsync<FpNet11Pet>(
             42,
             opts,
-            p => Assert.Equal(42, Assert.IsType<int>(p.Value)));
+            p => p.Value.ShouldBeOfType<int>().ShouldBe(42));
 
         await AssertFullParityAsync(
             new FpNet11Host
@@ -1679,11 +1667,11 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             h =>
             {
-                Assert.Equal("Shepherd", Assert.IsType<FpNet11Dog>(h.Primary.Value).Breed);
-                Assert.Equal("note", h.Optional!.Value.Value);
-                Assert.Equal(3, h.Pets!.Count);
-                Assert.Null(h.Pets[2].Value);
-                Assert.Equal("Lab", Assert.IsType<FpNet11Dog>(h.ByName!["p"].Value).Breed);
+                h.Primary.Value.ShouldBeOfType<FpNet11Dog>().Breed.ShouldBe("Shepherd");
+                h.Optional!.Value.Value.ShouldBe("note");
+                h.Pets!.Count.ShouldBe(3);
+                h.Pets[2].Value.ShouldBeNull();
+                h.ByName!["p"].Value.ShouldBeOfType<FpNet11Dog>().Breed.ShouldBe("Lab");
             });
 
         // 2. DiscriminatorAttribute C# 15 union (custom unqualified + xsi:type)
@@ -1691,13 +1679,13 @@ public sealed class FastPathChoicesAndUnionsTests
         await AssertFullParityAsync<FpNet11DiscPet>(
             new FpNet11Cat { Name = "Disc", Lives = 3 },
             disallowOpts,
-            p => Assert.Equal("Disc", Assert.IsType<FpNet11Cat>(p.Value).Name));
+            p => p.Value.ShouldBeOfType<FpNet11Cat>().Name.ShouldBe("Disc"));
 
         var xsiOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         await AssertFullParityAsync<FpNet11XsiPet>(
             99,
             xsiOpts,
-            p => Assert.Equal(99, Assert.IsType<int>(p.Value)));
+            p => p.Value.ShouldBeOfType<int>().ShouldBe(99));
 
         // 3. Cyclic C# 15 union AST + MaxDepth
         FpNet11Expr ast = new FpNet11Add
@@ -1710,10 +1698,10 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             e =>
             {
-                var a = Assert.IsType<FpNet11Add>(e.Value);
-                Assert.Equal(1, Assert.IsType<FpNet11Lit>(a.Left.Value).N);
+                var a = e.Value.ShouldBeOfType<FpNet11Add>();
+                a.Left.Value.ShouldBeOfType<FpNet11Lit>().N.ShouldBe(1);
             });
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(ast, new XmlSerializerOptions { MaxDepth = 4 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(ast, new XmlSerializerOptions { MaxDepth = 4 }));
 
         // 4. Custom boxing-free [Union] struct exercising zero-boxing JIT compiled struct union writer!
         await AssertFullParityAsync(
@@ -1721,45 +1709,45 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             u =>
             {
-                Assert.True(u.TryGetValue(out int n));
-                Assert.Equal(314, n);
+                u.TryGetValue(out int n).ShouldBeTrue();
+                n.ShouldBe(314);
             });
         await AssertFullParityAsync(
             new FpBoxingFreeUnion("zero-box"),
             opts,
             u =>
             {
-                Assert.True(u.TryGetValue(out string s));
-                Assert.Equal("zero-box", s);
+                u.TryGetValue(out string s).ShouldBeTrue();
+                s.ShouldBe("zero-box");
             });
         await AssertFullParityAsync(
             new FpBoxingFreeUnion(new FpNet11Cat { Name = "BoxFreeCat", Lives = 5 }),
             opts,
             u =>
             {
-                Assert.True(u.TryGetValue(out FpNet11Cat cat));
-                Assert.Equal("BoxFreeCat", cat.Name);
+                u.TryGetValue(out FpNet11Cat cat).ShouldBeTrue();
+                cat.Name.ShouldBe("BoxFreeCat");
             });
         await AssertFullParityAsync(
             default(FpBoxingFreeUnion),
             opts,
-            u => Assert.False(u.HasValue));
+            u => u.HasValue.ShouldBeFalse());
 
         // 5. Impure custom [Union] struct preserves deferred single-execution purity on fallback
         FpImpureNet11Union.CtorCalls = 0;
         byte[] trailingJunk = Encoding.UTF8.GetBytes("<FpImpureNet11Union><Int32>5</Int32></FpImpureNet11Union><Trailing/>");
         opts.MakeReadOnly();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(trailingJunk, typeof(FpImpureNet11Union), opts, null, out _));
-        Assert.Equal(0, FpImpureNet11Union.CtorCalls);
+        ReflectionFastRead.TryDeserializeSpan(trailingJunk, typeof(FpImpureNet11Union), opts, null, out _).ShouldBeFalse();
+        FpImpureNet11Union.CtorCalls.ShouldBe(0);
 
         byte[] cleanImpure = Encoding.UTF8.GetBytes("<FpImpureNet11Union><Int32>5</Int32></FpImpureNet11Union>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(cleanImpure, typeof(FpImpureNet11Union), opts, null, out object? okImpure));
-        Assert.Equal(1, FpImpureNet11Union.CtorCalls);
-        Assert.True(((FpImpureNet11Union)okImpure!).TryGetValue(out int v) && v == 5);
+        ReflectionFastRead.TryDeserializeSpan(cleanImpure, typeof(FpImpureNet11Union), opts, null, out object? okImpure).ShouldBeTrue();
+        FpImpureNet11Union.CtorCalls.ShouldBe(1);
+        (((FpImpureNet11Union)okImpure!).TryGetValue(out int v) && v == 5).ShouldBeTrue();
     }
 
     // Regression #3: Non-readonly custom [Union] struct with mutating HasValue/TryGetValue must NEVER mutate caller's in T storage
-    [Fact]
+    [Test]
     public void ReviewRegression_03_NonReadOnlyCustomStructUnion_DoesNotMutateCallerStorage()
     {
         var opts = new XmlSerializerOptions();
@@ -1768,39 +1756,39 @@ public sealed class FastPathChoicesAndUnionsTests
         var local = new FpMutatingStructUnion(42);
         byte[] oracleRoot = SerializeWithGeneralOracle(local, opts);
         string oracleRootXml = Encoding.UTF8.GetString(oracleRoot);
-        Assert.Equal(0, local.MutationCount);
+        local.MutationCount.ShouldBe(0);
 
         // Warm compiled struct union writer via generic in T overloads (TryWriteRootTyped<T> -> TryEnsureCompiledStructUnionWriter<T>)
         // AND public SerializeToUtf8Bytes + root array (passes genuine in arr[i] ref!)
         FpMutatingStructUnion[] arr = [new FpMutatingStructUnion(42), new FpMutatingStructUnion(99)];
         byte[] oracleArr = SerializeWithGeneralOracle(arr, opts);
         string oracleArrXml = Encoding.UTF8.GetString(oracleArr);
-        Assert.Equal(0, arr[0].MutationCount);
-        Assert.Equal(0, arr[1].MutationCount);
+        arr[0].MutationCount.ShouldBe(0);
+        arr[1].MutationCount.ShouldBe(0);
 
         for (int iter = 0; iter < 6; iter++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes<FpMutatingStructUnion>(in local, opts, null, out byte[]? fastRootBytes));
-            Assert.Equal(oracleRootXml, Encoding.UTF8.GetString(fastRootBytes!));
-            Assert.Equal(0, local.MutationCount);
+            ReflectionFastWrite.TrySerializeToBytes<FpMutatingStructUnion>(in local, opts, null, out byte[]? fastRootBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastRootBytes!).ShouldBe(oracleRootXml);
+            local.MutationCount.ShouldBe(0);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToString<FpMutatingStructUnion>(in local, opts, null, out string? fastRootStr));
-            Assert.Equal(oracleRootXml, fastRootStr);
-            Assert.Equal(0, local.MutationCount);
+            ReflectionFastWrite.TrySerializeToString<FpMutatingStructUnion>(in local, opts, null, out string? fastRootStr).ShouldBeTrue();
+            fastRootStr.ShouldBe(oracleRootXml);
+            local.MutationCount.ShouldBe(0);
 
             byte[] pubUtf8 = XmlSerializer.SerializeToUtf8Bytes(local, opts);
-            Assert.Equal(oracleRootXml, Encoding.UTF8.GetString(pubUtf8));
-            Assert.Equal(0, local.MutationCount);
+            Encoding.UTF8.GetString(pubUtf8).ShouldBe(oracleRootXml);
+            local.MutationCount.ShouldBe(0);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(arr, typeof(FpMutatingStructUnion[]), opts, null, out byte[]? fastArr));
-            Assert.Equal(oracleArrXml, Encoding.UTF8.GetString(fastArr!));
-            Assert.Equal(0, arr[0].MutationCount);
-            Assert.Equal(0, arr[1].MutationCount);
+            ReflectionFastWrite.TrySerializeToBytes(arr, typeof(FpMutatingStructUnion[]), opts, null, out byte[]? fastArr).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastArr!).ShouldBe(oracleArrXml);
+            arr[0].MutationCount.ShouldBe(0);
+            arr[1].MutationCount.ShouldBe(0);
         }
 
         // Confirm MutationCount genuinely increments on direct non-readonly call (proving defensive copy protected in local!)
-        Assert.True(local.HasValue);
-        Assert.Equal(1, local.MutationCount);
+        local.HasValue.ShouldBeTrue();
+        local.MutationCount.ShouldBe(1);
     }
 #endif
 
@@ -1809,7 +1797,7 @@ public sealed class FastPathChoicesAndUnionsTests
     // =========================================================================
 
     // Regression #1: Parameterized record / ctor class & struct with ArrayItemRules & nested/init-only Choices across UTF-8 span, deferred, and CoreXmlReader
-    [Fact]
+    [Test]
     public async Task ReviewRegression_01_ParameterizedTypes_WithChoices_SpanDeferredCoreReader()
     {
         var opts = new XmlSerializerOptions();
@@ -1828,15 +1816,15 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             r =>
             {
-                Assert.Equal("rec-1", r.Tag);
-                Assert.Equal(4, r.Entries!.Length);
-                Assert.Equal("k", Assert.IsType<FpAlphaItem>(r.Entries[0]).Key);
-                Assert.Equal(42, Assert.IsType<int>(r.Entries[1]));
-                Assert.Null(r.Entries[2]);
-                Assert.Equal("ok", Assert.IsType<string>(r.Entries[3]));
-                Assert.Equal(99, Assert.IsType<int>(r.SingleChoice.Payload));
-                Assert.Equal(new string?[] { "intro", "main" }, r.CollectionChoice.Parts!, StringComparer.Ordinal);
-                Assert.Equal(new[] { FpSegmentKind.Lead, FpSegmentKind.Body }, r.CollectionChoice.Kinds);
+                r.Tag.ShouldBe("rec-1");
+                r.Entries!.Length.ShouldBe(4);
+                r.Entries[0].ShouldBeOfType<FpAlphaItem>().Key.ShouldBe("k");
+                r.Entries[1].ShouldBeOfType<int>().ShouldBe(42);
+                r.Entries[2].ShouldBeNull();
+                r.Entries[3].ShouldBeOfType<string>().ShouldBe("ok");
+                r.SingleChoice.Payload.ShouldBeOfType<int>().ShouldBe(99);
+                NUnit.Framework.Assert.That(r.CollectionChoice.Parts!, Is.EqualTo(new string?[] { "intro", "main" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+                r.CollectionChoice.Kinds.ShouldBe(new[] { FpSegmentKind.Lead, FpSegmentKind.Body });
             });
 
         // Parameterized readonly record struct with ctor-bound [XmlArrayItem] + struct-owned [XmlChoiceIdentifier]
@@ -1847,9 +1835,9 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             s =>
             {
-                Assert.Equal(new object?[] { 7, "seven" }, s.Entries);
-                Assert.Equal("struct@rec.io", s.StructChoice.Endpoint);
-                Assert.Equal(FpContactKind.Email, s.StructChoice.Kind);
+                s.Entries.ShouldBe(new object?[] { 7, "seven" });
+                s.StructChoice.Endpoint.ShouldBe("struct@rec.io");
+                s.StructChoice.Kind.ShouldBe(FpContactKind.Email);
             });
 
         // Parameterized ctor class with unbound setter [XmlArrayItem]
@@ -1861,10 +1849,10 @@ public sealed class FastPathChoicesAndUnionsTests
             opts,
             c =>
             {
-                Assert.Equal("ctor-u", c.Tag);
-                Assert.Equal(2, c.Entries!.Length);
-                Assert.Equal("u", Assert.IsType<FpAlphaItem>(c.Entries[0]).Key);
-                Assert.Equal(12, Assert.IsType<int>(c.Entries[1]));
+                c.Tag.ShouldBe("ctor-u");
+                c.Entries!.Length.ShouldBe(2);
+                c.Entries[0].ShouldBeOfType<FpAlphaItem>().Key.ShouldBe("u");
+                c.Entries[1].ShouldBeOfType<int>().ShouldBe(12);
             });
 
         // Init-only ChoiceElement + ChoiceCollection + [XmlChoiceIdentifier] under PreserveInitOnlyPropertyDefaults = true
@@ -1880,17 +1868,17 @@ public sealed class FastPathChoicesAndUnionsTests
             initOpts,
             d =>
             {
-                Assert.Equal("init-1", d.Tag);
-                Assert.Equal("hello-init", Assert.IsType<string>(d.Payload));
-                Assert.Equal(new string?[] { "first", "second" }, d.Parts!, StringComparer.Ordinal);
-                Assert.Equal(new[] { FpSegmentKind.Lead, FpSegmentKind.Body }, d.Kinds);
+                d.Tag.ShouldBe("init-1");
+                d.Payload.ShouldBeOfType<string>().ShouldBe("hello-init");
+                NUnit.Framework.Assert.That(d.Parts!, Is.EqualTo(new string?[] { "first", "second" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+                d.Kinds.ShouldBe(new[] { FpSegmentKind.Lead, FpSegmentKind.Body });
             });
 
         // CoreXml metadata contract boundaries: direct choice properties on parameterized contracts are rejected
         // by XmlTypeInfo (XmlTypeInfo.cs:1056) and ReflectionXmlTypeInfoResolver (198, 1202) — verify clean decline/NotSupportedException (never NRE):
         var choiceProp = new XmlPropertyInfo("Payload", typeof(object), static o => ((FpChoiceSingleNoId)o).Payload, set: null)
             .WithChoice([new XmlChoiceBranch("Num", typeof(int)), new XmlChoiceBranch("Text", typeof(string))]);
-        Assert.Throws<NotSupportedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
             new XmlTypeInfo<FpChoiceSingleNoId>(
                 "FpChoiceSingleNoId",
                 createObject: null,
@@ -1902,26 +1890,26 @@ public sealed class FastPathChoicesAndUnionsTests
                 [null]));
 
         // Positional record with direct choice property -> ReflectionXmlTypeInfoResolver rejects parameterized binding
-        Assert.Throws<NotSupportedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
             XmlSerializer.Deserialize<FpDirectParamRecordWithChoice>(
                 "<FpDirectParamRecordWithChoice><Tag>t</Tag><Num>1</Num></FpDirectParamRecordWithChoice>", opts));
 
         // Parameterized ctor class with direct [XmlChoiceIdentifier] -> fast paths decline cleanly & Deserialize throws NotSupportedException (no NRE)
         byte[] directCtorChoiceBytes = Encoding.UTF8.GetBytes("<FpDirectParamCtorClassWithChoice><Tag>t</Tag><Email>a@b.c</Email></FpDirectParamCtorClassWithChoice>");
         opts.MakeReadOnly();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(directCtorChoiceBytes, typeof(FpDirectParamCtorClassWithChoice), opts, null, out _));
-        Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(directCtorChoiceBytes, typeof(FpDirectParamCtorClassWithChoice), opts, null, out _));
+        ReflectionFastRead.TryDeserializeSpan(directCtorChoiceBytes, typeof(FpDirectParamCtorClassWithChoice), opts, null, out _).ShouldBeFalse();
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(directCtorChoiceBytes, typeof(FpDirectParamCtorClassWithChoice), opts, null, out _).ShouldBeFalse();
         using (var ms = new MemoryStream(directCtorChoiceBytes))
         using (CoreXmlReader reader = opts.CreateSerializerReader(ms))
         {
-            Assert.False(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpDirectParamCtorClassWithChoice), opts, null, out _));
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpDirectParamCtorClassWithChoice), opts, null, out _).ShouldBeFalse();
         }
-        Assert.Throws<NotSupportedException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
             XmlSerializer.Deserialize<FpDirectParamCtorClassWithChoice>(directCtorChoiceBytes, opts));
     }
 
     // Regression #2: Cyclic recursive C# DiscriminatorAttribute and Unwrapped union AST across Buffer, CoreWriter, Streaming
-    [Fact]
+    [Test]
     public async Task ReviewRegression_02_CyclicCSharp_DiscriminatorAndUnwrappedUnionAst_BufferCoreWriterStreaming()
     {
         // 1. DiscriminatorAttribute cyclic union: acyclic recursive tree succeeds on Buffer, CoreWriter, Streaming, and Read!
@@ -1941,11 +1929,11 @@ public sealed class FastPathChoicesAndUnionsTests
             discOpts,
             e =>
             {
-                var outer = Assert.IsType<FpManualDiscExprAdd>(e.Value);
-                Assert.Equal(1, Assert.IsType<FpManualDiscExprLit>(outer.Left.Value).Val);
-                var inner = Assert.IsType<FpManualDiscExprAdd>(outer.Right.Value);
-                Assert.Equal(2, Assert.IsType<FpManualDiscExprLit>(inner.Left.Value).Val);
-                Assert.Equal(3, Assert.IsType<FpManualDiscExprLit>(inner.Right.Value).Val);
+                var outer = e.Value.ShouldBeOfType<FpManualDiscExprAdd>();
+                outer.Left.Value.ShouldBeOfType<FpManualDiscExprLit>().Val.ShouldBe(1);
+                var inner = outer.Right.Value.ShouldBeOfType<FpManualDiscExprAdd>();
+                inner.Left.Value.ShouldBeOfType<FpManualDiscExprLit>().Val.ShouldBe(2);
+                inner.Right.Value.ShouldBeOfType<FpManualDiscExprLit>().Val.ShouldBe(3);
             });
 
         // Real reference cycle MUST still throw XmlProcessingException on Buffer, CoreWriter, and PipeWriter streaming!
@@ -1956,14 +1944,14 @@ public sealed class FastPathChoicesAndUnionsTests
         cyclicAdd.Left = new FpManualDiscExprUnion(cyclicAdd);
         var cyclicRoot = new FpManualDiscExprUnion(cyclicAdd);
 
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(cyclicRoot, discOpts));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(cyclicRoot, discOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var ms = new MemoryStream();
             using CoreXmlWriter writer = discOpts.CreateCandidateWriter(ms);
             ReflectionFastWrite.TrySerializeToCoreWriter(writer, cyclicRoot, typeof(FpManualDiscExprUnion), discOpts, null);
         });
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             var pipe = new Pipe();
             await XmlSerializer.SerializeAsync(pipe.Writer, cyclicRoot, discOpts);
@@ -1978,11 +1966,11 @@ public sealed class FastPathChoicesAndUnionsTests
                     : typeof(FpManualDiscExprAdd));
         var unwrappedOpts = new XmlSerializerOptions { TypeInfoResolver = unwrappedCtx };
         await AssertFullParityAsync(tree, unwrappedOpts, _ => { }, checkRead: false);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(cyclicRoot, unwrappedOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(cyclicRoot, unwrappedOpts));
     }
 
     // Regression #4: Regular [XmlArray(IsNullable = false)] int[]? serialized 6+ times (warmed compiled writer & CoreWriter) with Items = null
-    [Fact]
+    [Test]
     public async Task ReviewRegression_04_RegularNonNullableArray_WarmedCompiledAndCoreWriter_OmitsNull()
     {
         var opts = new XmlSerializerOptions();
@@ -1993,24 +1981,24 @@ public sealed class FastPathChoicesAndUnionsTests
 
         byte[] oracleNull = SerializeWithGeneralOracle(withNull, opts);
         string expectedNullXml = Encoding.UTF8.GetString(oracleNull);
-        Assert.Equal("<FpRegularNonNullableArrayDto><Label>empty</Label></FpRegularNonNullableArrayDto>", expectedNullXml);
+        expectedNullXml.ShouldBe("<FpRegularNonNullableArrayDto><Label>empty</Label></FpRegularNonNullableArrayDto>");
 
         // Warm 6+ times across Bytes, String, CoreWriter, and Streaming
         for (int iter = 0; iter < 6; iter++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(withNull, typeof(FpRegularNonNullableArrayDto), opts, null, out byte[]? fastBytes));
-            Assert.Equal(expectedNullXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(withNull, typeof(FpRegularNonNullableArrayDto), opts, null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(expectedNullXml);
 
             byte[] cwBytes = SerializeWithCoreWriterFastPath(withNull, typeof(FpRegularNonNullableArrayDto), opts);
-            Assert.Equal(expectedNullXml, Encoding.UTF8.GetString(cwBytes));
+            Encoding.UTF8.GetString(cwBytes).ShouldBe(expectedNullXml);
         }
 
-        await AssertFullParityAsync(withNull, opts, m => { Assert.Equal("empty", m.Label); Assert.Null(m.Items); });
-        await AssertFullParityAsync(withItems, opts, m => { Assert.Equal("full", m.Label); Assert.Equal([1, 2, 3], m.Items!); });
+        await AssertFullParityAsync(withNull, opts, m => { m.Label.ShouldBe("empty"); m.Items.ShouldBeNull(); });
+        await AssertFullParityAsync(withItems, opts, m => { m.Label.ShouldBe("full"); (m.Items!).ShouldBe([1, 2, 3]); });
     }
 
     // Regression #5: Generic & non-generic Deserialize xsi:nil="true" on class & struct C# unions with nullable case matches general oracle
-    [Fact]
+    [Test]
     public void ReviewRegression_05_GenericAndNonGeneric_NilUnion_ClassAndStruct_MatchesGeneralOracle()
     {
         var ctx = new FpReviewRegressionUnionContext();
@@ -2024,25 +2012,25 @@ public sealed class FastPathChoicesAndUnionsTests
         object? oracleClassNil;
         using (var oracleMs = new MemoryStream(classNilBytes))
             oracleClassNil = XmlSerializer.Deserialize(oracleMs, typeof(FpClassUnionWithNullableCase), opts);
-        Assert.Null(oracleClassNil);
+        oracleClassNil.ShouldBeNull();
 
-        Assert.Null(XmlSerializer.Deserialize<FpClassUnionWithNullableCase>(classNilXml, opts));
-        Assert.Null(XmlSerializer.Deserialize(classNilXml, typeof(FpClassUnionWithNullableCase), opts));
+        XmlSerializer.Deserialize<FpClassUnionWithNullableCase>(classNilXml, opts).ShouldBeNull();
+        XmlSerializer.Deserialize(classNilXml, typeof(FpClassUnionWithNullableCase), opts).ShouldBeNull();
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpClassUnionWithNullableCase>(classNilBytes, opts, null, out FpClassUnionWithNullableCase? fastGenClass));
-        Assert.Null(fastGenClass);
+        ReflectionFastRead.TryDeserializeSpan<FpClassUnionWithNullableCase>(classNilBytes, opts, null, out FpClassUnionWithNullableCase? fastGenClass).ShouldBeTrue();
+        fastGenClass.ShouldBeNull();
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(classNilBytes, typeof(FpClassUnionWithNullableCase), opts, null, out object? fastNonGenClass));
-        Assert.Null(fastNonGenClass);
+        ReflectionFastRead.TryDeserializeSpan(classNilBytes, typeof(FpClassUnionWithNullableCase), opts, null, out object? fastNonGenClass).ShouldBeTrue();
+        fastNonGenClass.ShouldBeNull();
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(classNilBytes, typeof(FpClassUnionWithNullableCase), opts, null, out object? fastDefClass));
-        Assert.Null(fastDefClass);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(classNilBytes, typeof(FpClassUnionWithNullableCase), opts, null, out object? fastDefClass).ShouldBeTrue();
+        fastDefClass.ShouldBeNull();
 
         using (var ms = new MemoryStream(classNilBytes))
         using (CoreXmlReader reader = opts.CreateSerializerReader(ms))
         {
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpClassUnionWithNullableCase), opts, null, out object? fastCrClass));
-            Assert.Null(fastCrClass);
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpClassUnionWithNullableCase), opts, null, out object? fastCrClass).ShouldBeTrue();
+            fastCrClass.ShouldBeNull();
         }
 
         // Struct C# union with nullable case: BOTH generic and non-generic return FirstNullableCase(null) matching general oracle!
@@ -2053,19 +2041,19 @@ public sealed class FastPathChoicesAndUnionsTests
         byte[] structNilBytes = Encoding.UTF8.GetBytes(structNilXml);
 
         var genStruct = XmlSerializer.Deserialize<FpManualStructUnion>(structNilXml, structOpts);
-        Assert.Equal(typeof(string), genStruct.CaseType);
-        Assert.Null(genStruct.Value);
+        genStruct.CaseType.ShouldBe(typeof(string));
+        genStruct.Value.ShouldBeNull();
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpManualStructUnion>(structNilBytes, structOpts, null, out FpManualStructUnion fastGenStruct));
-        Assert.Equal(typeof(string), fastGenStruct.CaseType);
-        Assert.Null(fastGenStruct.Value);
+        ReflectionFastRead.TryDeserializeSpan<FpManualStructUnion>(structNilBytes, structOpts, null, out FpManualStructUnion fastGenStruct).ShouldBeTrue();
+        fastGenStruct.CaseType.ShouldBe(typeof(string));
+        fastGenStruct.Value.ShouldBeNull();
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(structNilBytes, typeof(FpManualStructUnion), structOpts, null, out object? fastNonGenStruct));
-        Assert.Equal(typeof(string), Assert.IsType<FpManualStructUnion>(fastNonGenStruct).CaseType);
+        ReflectionFastRead.TryDeserializeSpan(structNilBytes, typeof(FpManualStructUnion), structOpts, null, out object? fastNonGenStruct).ShouldBeTrue();
+        fastNonGenStruct.ShouldBeOfType<FpManualStructUnion>().CaseType.ShouldBe(typeof(string));
     }
 
     // Regression #6: PropertyNameCaseInsensitive for C# unions (FastXmlReader + CoreXmlReader) + cross-options cache isolation
-    [Fact]
+    [Test]
     public void ReviewRegression_06_UnionCaseInsensitive_And_CrossOptionsCacheIsolation()
     {
         // 1. Tagged C# union with case-variant tag on FastXmlReader, deferred, and CoreXmlReader
@@ -2074,17 +2062,17 @@ public sealed class FastPathChoicesAndUnionsTests
         taggedCiOpts.MakeReadOnly();
 
         byte[] taggedCiBytes = Encoding.UTF8.GetBytes("<PetUnion><cAt><nAmE>CaseCat</nAmE><lIvEs>4</lIvEs></cAt></PetUnion>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(taggedCiBytes, typeof(FpManualStructUnion), taggedCiOpts, null, out object? fastTagObj));
-        Assert.Equal("CaseCat", Assert.IsType<FpUnionCat>(Assert.IsType<FpManualStructUnion>(fastTagObj).Value).Name);
+        ReflectionFastRead.TryDeserializeSpan(taggedCiBytes, typeof(FpManualStructUnion), taggedCiOpts, null, out object? fastTagObj).ShouldBeTrue();
+        fastTagObj.ShouldBeOfType<FpManualStructUnion>().Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("CaseCat");
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(taggedCiBytes, typeof(FpManualStructUnion), taggedCiOpts, null, out object? defTagObj));
-        Assert.Equal("CaseCat", Assert.IsType<FpUnionCat>(Assert.IsType<FpManualStructUnion>(defTagObj).Value).Name);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(taggedCiBytes, typeof(FpManualStructUnion), taggedCiOpts, null, out object? defTagObj).ShouldBeTrue();
+        defTagObj.ShouldBeOfType<FpManualStructUnion>().Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("CaseCat");
 
         using (var ms = new MemoryStream(taggedCiBytes))
         using (CoreXmlReader reader = taggedCiOpts.CreateSerializerReader(ms))
         {
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpManualStructUnion), taggedCiOpts, null, out object? crTagObj));
-            Assert.Equal("CaseCat", Assert.IsType<FpUnionCat>(Assert.IsType<FpManualStructUnion>(crTagObj).Value).Name);
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpManualStructUnion), taggedCiOpts, null, out object? crTagObj).ShouldBeTrue();
+            crTagObj.ShouldBeOfType<FpManualStructUnion>().Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("CaseCat");
         }
 
         // 2. DiscriminatorAttribute C# union with case-variant token on FastXmlReader, deferred, and CoreXmlReader
@@ -2093,14 +2081,14 @@ public sealed class FastPathChoicesAndUnionsTests
         discCiOpts.MakeReadOnly();
 
         byte[] discCiBytes = Encoding.UTF8.GetBytes("<PetUnion kind=\"cAt\"><nAmE>DiscCaseCat</nAmE><lIvEs>5</lIvEs></PetUnion>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(discCiBytes, typeof(FpManualStructUnion), discCiOpts, null, out object? fastDiscObj));
-        Assert.Equal("DiscCaseCat", Assert.IsType<FpUnionCat>(Assert.IsType<FpManualStructUnion>(fastDiscObj).Value).Name);
+        ReflectionFastRead.TryDeserializeSpan(discCiBytes, typeof(FpManualStructUnion), discCiOpts, null, out object? fastDiscObj).ShouldBeTrue();
+        fastDiscObj.ShouldBeOfType<FpManualStructUnion>().Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("DiscCaseCat");
 
         using (var ms = new MemoryStream(discCiBytes))
         using (CoreXmlReader reader = discCiOpts.CreateSerializerReader(ms))
         {
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpManualStructUnion), discCiOpts, null, out object? crDiscObj));
-            Assert.Equal("DiscCaseCat", Assert.IsType<FpUnionCat>(Assert.IsType<FpManualStructUnion>(crDiscObj).Value).Name);
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpManualStructUnion), discCiOpts, null, out object? crDiscObj).ShouldBeTrue();
+            crDiscObj.ShouldBeOfType<FpManualStructUnion>().Value.ShouldBeOfType<FpUnionCat>().Name.ShouldBe("DiscCaseCat");
         }
 
         // 3. Cross-options cache isolation: PropertyNameCaseInsensitive = false followed by true on ambiguous-CI wrapper & List<Union>
@@ -2114,22 +2102,22 @@ public sealed class FastPathChoicesAndUnionsTests
         byte[] listXml = Encoding.UTF8.GetBytes("<List><Item><Item>7</Item></Item><Item><item>hi</item></Item></List>");
 
         // Case-sensitive succeeds on fast path
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(wrapperXml, typeof(FpAmbiguousCiWrapper), csOpts, null, out object? csWrap));
-        Assert.Equal(7, Assert.IsType<FpAmbiguousCiWrapper>(csWrap).Value.Value);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(listXml, typeof(List<FpAmbiguousCiUnion>), csOpts, null, out object? csList));
-        Assert.Equal(2, Assert.IsType<List<FpAmbiguousCiUnion>>(csList).Count);
+        ReflectionFastRead.TryDeserializeSpan(wrapperXml, typeof(FpAmbiguousCiWrapper), csOpts, null, out object? csWrap).ShouldBeTrue();
+        csWrap.ShouldBeOfType<FpAmbiguousCiWrapper>().Value.Value.ShouldBe(7);
+        ReflectionFastRead.TryDeserializeSpan(listXml, typeof(List<FpAmbiguousCiUnion>), csOpts, null, out object? csList).ShouldBeTrue();
+        csList.ShouldBeOfType<List<FpAmbiguousCiUnion>>().Count.ShouldBe(2);
 
         // Case-insensitive MUST NOT reuse cached csOpts plan; fast path declines & Deserialize throws InvalidOperationException
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(wrapperXml, typeof(FpAmbiguousCiWrapper), ciOpts, null, out _));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<FpAmbiguousCiWrapper>(wrapperXml, ciOpts));
+        ReflectionFastRead.TryDeserializeSpan(wrapperXml, typeof(FpAmbiguousCiWrapper), ciOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<FpAmbiguousCiWrapper>(wrapperXml, ciOpts));
 
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(listXml, typeof(List<FpAmbiguousCiUnion>), ciOpts, null, out _));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<List<FpAmbiguousCiUnion>>(listXml, ciOpts));
+        ReflectionFastRead.TryDeserializeSpan(listXml, typeof(List<FpAmbiguousCiUnion>), ciOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<List<FpAmbiguousCiUnion>>(listXml, ciOpts));
     }
 
     // Regression #7: [XmlArrayItem(typeof(Dog))] with UseCollectionPropertyNameAsItemName=true in namespace,
     // and [XmlArrayItem(typeof(int[]))] / [XmlArrayItem(typeof(List<int>))] without explicit ElementName
-    [Fact]
+    [Test]
     public async Task ReviewRegression_07_ArrayItem_FallbackNamespace_And_DefaultElementNames()
     {
         var propNameOpts = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
@@ -2141,10 +2129,10 @@ public sealed class FastPathChoicesAndUnionsTests
             propNameOpts,
             m =>
             {
-                Assert.Single(m.Animals!);
-                var dog = Assert.IsType<FpUnionDog>(m.Animals![0]);
-                Assert.Equal("Collie", dog.Breed);
-                Assert.True(dog.GoodBoy);
+                (m.Animals!).ShouldHaveSingleItem();
+                var dog = m.Animals![0].ShouldBeOfType<FpUnionDog>();
+                dog.Breed.ShouldBe("Collie");
+                dog.GoodBoy.ShouldBeTrue();
             });
 
         var defaultOpts = new XmlSerializerOptions();
@@ -2156,14 +2144,14 @@ public sealed class FastPathChoicesAndUnionsTests
             defaultOpts,
             m =>
             {
-                Assert.Equal(2, m.Shapes!.Length);
-                Assert.Equal([1, 2], Assert.IsType<int[]>(m.Shapes[0]));
-                Assert.Equal([3, 4, 5], Assert.IsType<List<int>>(m.Shapes[1]));
+                m.Shapes!.Length.ShouldBe(2);
+                m.Shapes[0].ShouldBeOfType<int[]>().ShouldBe([1, 2]);
+                m.Shapes[1].ShouldBeOfType<List<int>>().ShouldBe([3, 4, 5]);
             });
     }
 
     // Regression #8: [XmlArrayItem] collection with explicit namespace inside polymorphic synthetic prefix scope on PipeWriter streaming
-    [Fact]
+    [Test]
     public async Task ReviewRegression_08_ArrayItem_ExplicitNamespace_InsidePolymorphicScope_StreamingParity()
     {
         var ns = new XmlSerializerNamespaces();
@@ -2181,7 +2169,7 @@ public sealed class FastPathChoicesAndUnionsTests
         string oracleXml = Encoding.UTF8.GetString(oracleBytes);
 
         // Buffer & string public serialization match general oracle byte-for-byte
-        Assert.Equal(oracleXml, XmlSerializer.Serialize(value, opts));
+        XmlSerializer.Serialize(value, opts).ShouldBe(oracleXml);
 
         // PipeWriter streaming matches general oracle byte-for-byte (declining cleanly when synthetic prefix collision exists)
         var pipe = new Pipe();
@@ -2200,12 +2188,12 @@ public sealed class FastPathChoicesAndUnionsTests
             if (rr.IsCompleted) break;
         }
         await writeTask;
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(oracleXml);
     }
 
     // Regression #9: C# DiscriminatorAttribute union with polymorphic base case, self-referential [XmlArrayItem] List<object> cycle,
     // and WhenWritingDefault value-type single choice property
-    [Fact]
+    [Test]
     public async Task ReviewRegression_09_PolyCaseDiscUnion_SelfRefArrayItemCycle_And_WhenWritingDefaultChoice()
     {
         // 1. C# DiscriminatorAttribute union with polymorphic base case (nested discriminator active):
@@ -2214,9 +2202,9 @@ public sealed class FastPathChoicesAndUnionsTests
         var regOpts = new XmlSerializerOptions { TypeInfoResolver = regCtx, UseXsiTypeDiscriminator = true };
         regOpts.MakeReadOnly();
         byte[] polyUnionXml = Encoding.UTF8.GetBytes("<PolyCaseUnion kind=\"Poly\"><BaseName>base</BaseName></PolyCaseUnion>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(polyUnionXml, typeof(FpDiscUnionWithPolyCase), regOpts, null, out _));
+        ReflectionFastRead.TryDeserializeSpan(polyUnionXml, typeof(FpDiscUnionWithPolyCase), regOpts, null, out _).ShouldBeFalse();
         var polyBack = XmlSerializer.Deserialize<FpDiscUnionWithPolyCase>(polyUnionXml, regOpts);
-        Assert.Equal("base", Assert.IsType<FpPolyCaseBase>(polyBack.Value).BaseName);
+        polyBack.Value.ShouldBeOfType<FpPolyCaseBase>().BaseName.ShouldBe("base");
 
         // 2. Self-referential [XmlArrayItem] List<object> cycle engages fast path and throws XmlProcessingException on Buffer, CoreWriter, and Streaming!
         var defaultOpts = new XmlSerializerOptions();
@@ -2225,16 +2213,16 @@ public sealed class FastPathChoicesAndUnionsTests
         selfList.Add(selfList);
         var cycleHolder = new FpSelfRefArrayItemHolder { Nodes = selfList };
 
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             ReflectionFastWrite.TrySerializeToBytes(cycleHolder, typeof(FpSelfRefArrayItemHolder), defaultOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
             using var ms = new MemoryStream();
             using CoreXmlWriter writer = defaultOpts.CreateCandidateWriter(ms);
             ReflectionFastWrite.TrySerializeToCoreWriter(writer, cycleHolder, typeof(FpSelfRefArrayItemHolder), defaultOpts, null);
         });
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(cycleHolder, typeof(FpSelfRefArrayItemHolder), defaultOpts, null, out _));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        ReflectionFastWrite.TryGetStreamingPlan(cycleHolder, typeof(FpSelfRefArrayItemHolder), defaultOpts, null, out _).ShouldBeTrue();
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             var pipe = new Pipe();
             await XmlSerializer.SerializeAsync(pipe.Writer, cycleHolder, defaultOpts);
@@ -2245,12 +2233,12 @@ public sealed class FastPathChoicesAndUnionsTests
         await AssertFullParityAsync(
             new FpValueTypeSingleChoiceDto { Tag = "zero", Count = 0 },
             ignoreDefaultOpts,
-            m => { Assert.Equal("zero", m.Tag); Assert.Equal(0, m.Count); });
-        Assert.DoesNotContain("<Count>", XmlSerializer.Serialize(new FpValueTypeSingleChoiceDto { Tag = "zero", Count = 0 }, ignoreDefaultOpts), StringComparison.Ordinal);
+            m => { m.Tag.ShouldBe("zero"); m.Count.ShouldBe(0); });
+        XmlSerializer.Serialize(new FpValueTypeSingleChoiceDto { Tag = "zero", Count = 0 }, ignoreDefaultOpts).ShouldNotContain("<Count>",Shouldly.Case.Sensitive);
 
         await AssertFullParityAsync(
             new FpValueTypeSingleChoiceDto { Tag = "seven", Count = 7 },
             ignoreDefaultOpts,
-            m => { Assert.Equal("seven", m.Tag); Assert.Equal(7, m.Count); });
+            m => { m.Tag.ShouldBe("seven"); m.Count.ShouldBe(7); });
     }
 }

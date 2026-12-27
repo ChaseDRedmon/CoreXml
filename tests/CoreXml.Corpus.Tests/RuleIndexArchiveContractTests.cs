@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.CorpusEditionAuditTests;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -20,18 +21,18 @@ internal static class RuleIndexArchiveContractTests
         JsonElement Bind(JsonNode report, bool outputs = false, IReadOnlyDictionary<string, JsonElement>? overrides = null) =>
             RuleIndexArchiveAudit.Bind(Element(report), originals, archive, overlay, fixtureOutputs: outputs, verifySnapshot: false, pinOverrides: overrides);
         void Refuse(Action action) { Reject(action); rejected++; }
-        var bound = Bind(matrix, true); Assert.Equal(baseline, matrix.ToJsonString());
-        Assert.Equal("4a1287d00304b4478db797c483cfd4734f36af314f33fb6a07588e980ae65ce6", CanonicalHash(bound));
-        var legacy = Bind(matrix); Assert.Equal("93a42dd9dac8889ef8bf64740cb94dd4a32c6ba5f5341b2224312ba423a8a658", CanonicalHash(legacy));
-        Assert.All(bound.GetProperty("Profiles").EnumerateArray(), p => Assert.Empty(p.GetProperty("Bindings").EnumerateArray()));
-        var legacySource = legacy.GetProperty("StaticFixtureSourceVerification"); Assert.False(legacySource.TryGetProperty("HistoricalOutputScope", out _));
-        Assert.All(legacySource.GetProperty("Fixtures").EnumerateArray(), f => Assert.False(f.TryGetProperty("HistoricalOutput", out _)));
+        var bound = Bind(matrix, true); matrix.ToJsonString().ShouldBe(baseline);
+        CanonicalHash(bound).ShouldBe("4a1287d00304b4478db797c483cfd4734f36af314f33fb6a07588e980ae65ce6");
+        var legacy = Bind(matrix); CanonicalHash(legacy).ShouldBe("93a42dd9dac8889ef8bf64740cb94dd4a32c6ba5f5341b2224312ba423a8a658");
+        bound.GetProperty("Profiles").EnumerateArray().ShouldAllMatch(p => p.GetProperty("Bindings").EnumerateArray().ShouldBeEmpty());
+        var legacySource = legacy.GetProperty("StaticFixtureSourceVerification"); legacySource.TryGetProperty("HistoricalOutputScope", out _).ShouldBeFalse();
+        legacySource.GetProperty("Fixtures").EnumerateArray().ShouldAllMatch(f => f.TryGetProperty("HistoricalOutput", out _).ShouldBeFalse());
         Write("rule-binding-metadata-input.json", Element(matrix)); Write("rule-binding-metadata-outputs.json", bound); Write("rule-binding-metadata-legacy.json", legacy);
         foreach (string id in new[] { "valid-sa-001", "not-wf-sa-001" })
         {
             var pin = JsonNode.Parse(RuleIndexArchiveAudit.ExplicitPins[id].GetRawText())!;
             var fixtures = bound.GetProperty("StaticFixtureSourceVerification").GetProperty("Fixtures");
-            var actual = Assert.Single(fixtures.EnumerateArray(), f => string.Equals(Get(f, "Id"), id, StringComparison.Ordinal)).GetProperty("HistoricalOutput");
+            var actual = fixtures.EnumerateArray().Where(f => string.Equals(Get(f, "Id"), id, StringComparison.Ordinal)).ShouldHaveSingleItem().GetProperty("HistoricalOutput");
             var alternatives = new List<JsonNode?> { new JsonObject(), new JsonArray(), "OUTPUT" };
             if (actual.ValueKind == JsonValueKind.Null)
             {
@@ -88,7 +89,7 @@ internal static class RuleIndexArchiveContractTests
         var expected = new List<object>(); int i = 0;
         foreach (var idElement in overlay.GetProperty("CaseIds").EnumerateArray())
         {
-            string id = idElement.GetString()!; int ordinal = Array.FindIndex(originals, o => string.Equals(o.Id, id, StringComparison.Ordinal)); Assert.True(ordinal >= 0);
+            string id = idElement.GetString()!; int ordinal = Array.FindIndex(originals, o => string.Equals(o.Id, id, StringComparison.Ordinal)); (ordinal >= 0).ShouldBeTrue();
             var row = observed["Rows"]![0]!["Results"]![ordinal]!; var pin = pins[i]; string file = FormattableString.Invariant($"{++i:000}.xml");
             string member = "xmlconf/eduni/misc/" + file;
             row["InputSha256"] = pin.Sha256; row["Status"] = "unverified"; row["ExecutionStatus"] = "indeterminate"; row["CoverageStatus"] = "applicable";
@@ -96,7 +97,7 @@ internal static class RuleIndexArchiveContractTests
             expected.Add(new { Ordinal = ordinal + 1, Id = id, CatalogInputMember = "xmlconf/eduni/namespaces/misc/" + file, Member = member, pin.Bytes, pin.Sha256 });
         }
         var overlayBinding = Bind(observed); Equal(JsonSerializer.SerializeToElement(expected), overlayBinding.GetProperty("Profiles")[0].GetProperty("Bindings"));
-        Assert.Empty(overlayBinding.GetProperty("Profiles")[1].GetProperty("Bindings").EnumerateArray());
+        overlayBinding.GetProperty("Profiles")[1].GetProperty("Bindings").EnumerateArray().ShouldBeEmpty();
         Write("rule-binding-overlay-input.json", Element(observed)); Write("rule-binding-overlay-metadata.json", overlayBinding);
         foreach (var (field, value) in new (string, JsonNode?)[] { ("Member", "xmlconf/eduni/misc/002.xml"), ("Bytes", 109), ("Sha256", new string('0', 64)) })
         {
@@ -106,7 +107,7 @@ internal static class RuleIndexArchiveContractTests
         {
             var changed = observed.DeepClone(); changed["Rows"]![0]!["Results"]![0]!["Status"] = status; Refuse(() => Bind(changed));
         }
-        Assert.Equal(baseline, matrix.ToJsonString());
+        matrix.ToJsonString().ShouldBe(baseline);
         Write("rule-binding-metadata-controls.json", JsonSerializer.SerializeToElement(new { Rejected = rejected, OverlayObservations = 9, Claim = "Synthetic report metadata only; no execution or normative credit." }));
         return rejected;
 
@@ -118,8 +119,7 @@ internal static class RuleIndexArchiveContractTests
     private static JsonElement Element(JsonNode value) => JsonSerializer.SerializeToElement(value);
     private static void Reject(Action action)
     {
-        var failure = Xunit.Record.Exception(action);
-        Assert.True(failure is XunitException or ArgumentException or InvalidOperationException or KeyNotFoundException,
-            $"Expected rule binding metadata refusal; observed {failure}.");
+        var failure = TestRecord.Exception(action);
+        (failure is ShouldAssertException or ArgumentException or InvalidOperationException or KeyNotFoundException).ShouldBeTrue(            $"Expected rule binding metadata refusal; observed {failure}.");
     }
 }

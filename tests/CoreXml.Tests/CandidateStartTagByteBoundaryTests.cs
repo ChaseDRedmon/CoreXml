@@ -2,7 +2,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -11,9 +13,7 @@ public sealed class CandidateStartTagByteBoundaryTests
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
     private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
     private const string Document = "<p:é xmlns=\"urn:d\" xmlns:p='urn:p' xmlns:q=\"urn:q\" plain=\"L\tM\r\nN\rO&#x9;&#xA;&#xD;é中😀\" q:中='&lt;&gt;&amp;&apos;&quot;' refs=\"x&#xD;&#xA;y\"/>";
-
-    [Theory]
-    [InlineData(1)] [InlineData(2)] [InlineData(7)] [InlineData(64)]
+    [TestCase(1)] [TestCase(2)] [TestCase(7)] [TestCase(64)]
     public void Complete_start_tag_and_normalized_attributes_survive_every_byte_cut(int buffer)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(Document);
@@ -21,30 +21,30 @@ public sealed class CandidateStartTagByteBoundaryTests
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
             using var reader = new StandardXmlReader(source, bufferSize: buffer, documentLimit: Document.Length, historicalExperimentalSemantics: true);
-            Assert.Equal(0, source.ReadCalls);
-            source.Observe = () => { Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Equal(0, reader.AttributeCount); };
-            Assert.True(reader.Read()); AssertRoot(reader); Assert.True(source.ReadCalls > 0);
-            Assert.False(reader.Read()); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-            Assert.Equal(Document.Length, reader.Input.Budget.DocumentCharacters); Assert.Equal(0, reader.Input.Budget.EntityCharacters);
+            source.ReadCalls.ShouldBe(0);
+            source.Observe = () => { reader.NodeType.ShouldBe(CoreXmlNodeType.None); reader.AttributeCount.ShouldBe(0); };
+            reader.Read().ShouldBeTrue(); AssertRoot(reader); (source.ReadCalls > 0).ShouldBeTrue();
+            reader.Read().ShouldBeFalse(); reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+            reader.Input.Budget.DocumentCharacters.ShouldBe(Document.Length); reader.Input.Budget.EntityCharacters.ShouldBe(0);
             AssertClosedWithoutSourceIO(reader, source);
         }
     }
 
-    [Fact]
+    [Test]
     public void Independent_root_oracle_also_matches_native_for_this_fixture()
     {
         using var reader = XmlReader.Create(new StringReader(Document), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
-        Assert.True(reader.Read()); AssertRoot(reader); Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue(); AssertRoot(reader); reader.Read().ShouldBeFalse();
     }
 
     private static void AssertRoot(CoreXmlReader reader)
     {
-        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("p:é", reader.Name);
-        Assert.Equal("é", reader.LocalName); Assert.Equal("p", reader.Prefix); Assert.Equal("urn:p", reader.NamespaceURI);
-        Assert.Equal(0, reader.Depth); Assert.True(reader.IsEmptyElement); Assert.Equal(6, reader.AttributeCount);
-        Assert.Equal("urn:d", reader.LookupNamespace("")); Assert.Equal("urn:p", reader.LookupNamespace("p"));
-        Assert.Equal("urn:q", reader.LookupNamespace("q")); Assert.Equal(XmlUri, reader.LookupNamespace("xml"));
-        Assert.Null(reader.GetAttribute("plain", "urn:d"));
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Element); reader.Name.ShouldBe("p:é");
+        reader.LocalName.ShouldBe("é"); reader.Prefix.ShouldBe("p"); reader.NamespaceURI.ShouldBe("urn:p");
+        reader.Depth.ShouldBe(0); reader.IsEmptyElement.ShouldBeTrue(); reader.AttributeCount.ShouldBe(6);
+        reader.LookupNamespace("").ShouldBe("urn:d"); reader.LookupNamespace("p").ShouldBe("urn:p");
+        reader.LookupNamespace("q").ShouldBe("urn:q"); reader.LookupNamespace("xml").ShouldBe(XmlUri);
+        reader.GetAttribute("plain", "urn:d").ShouldBeNull();
         (string Name, string Local, string Prefix, string Uri, string Value, char Quote)[] attributes =
         [
             ("xmlns", "xmlns", "", XmlnsUri, "urn:d", '"'),
@@ -57,25 +57,25 @@ public sealed class CandidateStartTagByteBoundaryTests
         for (int i = 0; i < attributes.Length; i++)
         {
             var expected = attributes[i]; reader.MoveToAttribute(i);
-            Assert.Equal(expected.Name, reader.Name); Assert.Equal(expected.Local, reader.LocalName);
-            Assert.Equal(expected.Prefix, reader.Prefix); Assert.Equal(expected.Uri, reader.NamespaceURI);
-            Assert.Equal(expected.Value, reader.Value); Assert.Equal(expected.Value, reader.GetAttribute(expected.Local, expected.Uri));
-            Assert.Equal(expected.Quote, reader.QuoteChar); Assert.False(reader.IsDefault); Assert.Equal(1, reader.Depth);
-            Assert.Equal("urn:d", reader.LookupNamespace("")); Assert.Equal("urn:q", reader.LookupNamespace("q"));
-            Assert.True(reader.ReadAttributeValue()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
-            Assert.Equal(2, reader.Depth); Assert.Equal(expected.Value, reader.Value);
-            Assert.False(reader.ReadAttributeValue()); Assert.True(reader.MoveToElement());
+            reader.Name.ShouldBe(expected.Name); reader.LocalName.ShouldBe(expected.Local);
+            reader.Prefix.ShouldBe(expected.Prefix); reader.NamespaceURI.ShouldBe(expected.Uri);
+            reader.Value.ShouldBe(expected.Value); reader.GetAttribute(expected.Local, expected.Uri).ShouldBe(expected.Value);
+            reader.QuoteChar.ShouldBe(expected.Quote); reader.IsDefault.ShouldBeFalse(); reader.Depth.ShouldBe(1);
+            reader.LookupNamespace("").ShouldBe("urn:d"); reader.LookupNamespace("q").ShouldBe("urn:q");
+            reader.ReadAttributeValue().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
+            reader.Depth.ShouldBe(2); reader.Value.ShouldBe(expected.Value);
+            reader.ReadAttributeValue().ShouldBeFalse(); reader.MoveToElement().ShouldBeTrue();
         }
     }
 
     private static void AssertRoot(XmlReader reader)
     {
-        Assert.Equal(XmlNodeType.Element, reader.NodeType); Assert.Equal("p:é", reader.Name);
-        Assert.Equal("é", reader.LocalName); Assert.Equal("p", reader.Prefix); Assert.Equal("urn:p", reader.NamespaceURI);
-        Assert.Equal(0, reader.Depth); Assert.True(reader.IsEmptyElement); Assert.Equal(6, reader.AttributeCount);
-        Assert.Equal("urn:d", reader.LookupNamespace("")); Assert.Equal("urn:p", reader.LookupNamespace("p"));
-        Assert.Equal("urn:q", reader.LookupNamespace("q")); Assert.Equal(XmlUri, reader.LookupNamespace("xml"));
-        Assert.Null(reader.GetAttribute("plain", "urn:d"));
+        reader.NodeType.ShouldBe(XmlNodeType.Element); reader.Name.ShouldBe("p:é");
+        reader.LocalName.ShouldBe("é"); reader.Prefix.ShouldBe("p"); reader.NamespaceURI.ShouldBe("urn:p");
+        reader.Depth.ShouldBe(0); reader.IsEmptyElement.ShouldBeTrue(); reader.AttributeCount.ShouldBe(6);
+        reader.LookupNamespace("").ShouldBe("urn:d"); reader.LookupNamespace("p").ShouldBe("urn:p");
+        reader.LookupNamespace("q").ShouldBe("urn:q"); reader.LookupNamespace("xml").ShouldBe(XmlUri);
+        reader.GetAttribute("plain", "urn:d").ShouldBeNull();
         (string Name, string Local, string Prefix, string Uri, string Value, char Quote)[] attributes =
         [
             ("xmlns", "xmlns", "", XmlnsUri, "urn:d", '"'),
@@ -88,19 +88,17 @@ public sealed class CandidateStartTagByteBoundaryTests
         for (int i = 0; i < attributes.Length; i++)
         {
             var expected = attributes[i]; reader.MoveToAttribute(i);
-            Assert.Equal(expected.Name, reader.Name); Assert.Equal(expected.Local, reader.LocalName);
-            Assert.Equal(expected.Prefix, reader.Prefix); Assert.Equal(expected.Uri, reader.NamespaceURI);
-            Assert.Equal(expected.Value, reader.Value); Assert.Equal(expected.Value, reader.GetAttribute(expected.Local, expected.Uri));
-            Assert.Equal(expected.Quote, reader.QuoteChar); Assert.False(reader.IsDefault); Assert.Equal(1, reader.Depth);
-            Assert.Equal("urn:d", reader.LookupNamespace("")); Assert.Equal("urn:q", reader.LookupNamespace("q"));
-            Assert.True(reader.ReadAttributeValue()); Assert.Equal(XmlNodeType.Text, reader.NodeType);
-            Assert.Equal(2, reader.Depth); Assert.Equal(expected.Value, reader.Value);
-            Assert.False(reader.ReadAttributeValue()); Assert.True(reader.MoveToElement());
+            reader.Name.ShouldBe(expected.Name); reader.LocalName.ShouldBe(expected.Local);
+            reader.Prefix.ShouldBe(expected.Prefix); reader.NamespaceURI.ShouldBe(expected.Uri);
+            reader.Value.ShouldBe(expected.Value); reader.GetAttribute(expected.Local, expected.Uri).ShouldBe(expected.Value);
+            reader.QuoteChar.ShouldBe(expected.Quote); reader.IsDefault.ShouldBeFalse(); reader.Depth.ShouldBe(1);
+            reader.LookupNamespace("").ShouldBe("urn:d"); reader.LookupNamespace("q").ShouldBe("urn:q");
+            reader.ReadAttributeValue().ShouldBeTrue(); reader.NodeType.ShouldBe(XmlNodeType.Text);
+            reader.Depth.ShouldBe(2); reader.Value.ShouldBe(expected.Value);
+            reader.ReadAttributeValue().ShouldBeFalse(); reader.MoveToElement().ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData(1)] [InlineData(64)]
+    [TestCase(1)] [TestCase(64)]
     public void Nested_start_and_end_events_retain_then_restore_namespace_scopes(int buffer)
     {
         const string document = "<r xmlns='urn:a' xmlns:p='urn:p1'><p:c xmlns='urn:b' xmlns:p='urn:p2' plain='v'><z xmlns=''/></p:c><p:s/></r>";
@@ -120,16 +118,16 @@ public sealed class CandidateStartTagByteBoundaryTests
             using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             foreach (var expected in events)
             {
-                Assert.True(reader.Read()); Assert.Equal((CoreXmlNodeType)(int)expected.Type, reader.NodeType); Assert.Equal(expected.Name, reader.Name);
-                Assert.Equal(expected.Uri, reader.NamespaceURI); Assert.Equal(expected.Depth, reader.Depth); Assert.Equal(expected.Empty, reader.IsEmptyElement);
-                Assert.Equal(expected.Default, reader.LookupNamespace("")); Assert.Equal(expected.P, reader.LookupNamespace("p"));
+                reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe((CoreXmlNodeType)(int)expected.Type); reader.Name.ShouldBe(expected.Name);
+                reader.NamespaceURI.ShouldBe(expected.Uri); reader.Depth.ShouldBe(expected.Depth); reader.IsEmptyElement.ShouldBe(expected.Empty);
+                reader.LookupNamespace("").ShouldBe(expected.Default); reader.LookupNamespace("p").ShouldBe(expected.P);
                 if (expected.Type == XmlNodeType.Element && string.Equals(expected.Name, "p:c", StringComparison.Ordinal))
                 {
-                    Assert.True(reader.MoveToAttribute("plain")); Assert.Equal("", reader.NamespaceURI); Assert.Equal("v", reader.Value);
-                    Assert.Equal("urn:b", reader.LookupNamespace("")); Assert.Equal("urn:p2", reader.LookupNamespace("p")); Assert.True(reader.MoveToElement());
+                    reader.MoveToAttribute("plain").ShouldBeTrue(); reader.NamespaceURI.ShouldBe(""); reader.Value.ShouldBe("v");
+                    reader.LookupNamespace("").ShouldBe("urn:b"); reader.LookupNamespace("p").ShouldBe("urn:p2"); reader.MoveToElement().ShouldBeTrue();
                 }
             }
-            Assert.False(reader.Read()); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState); Assert.Null(reader.LookupNamespace("p"));
+            reader.Read().ShouldBeFalse(); reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile); reader.LookupNamespace("p").ShouldBeNull();
             AssertClosedWithoutSourceIO(reader, source);
         }
     }
@@ -145,9 +143,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         yield return [Encoding.UTF8.GetBytes("<r a='<bad'/>"), "MalformedSubset"];
         yield return [Encoding.UTF8.GetBytes("<r xmlns:p='urn:p' p:a='unterminated"), "TruncatedToken"];
     }
-
-    [Theory]
-    [MemberData(nameof(InvalidTags))]
+    [TestCaseSource(nameof(InvalidTags))]
     public void Invalid_or_final_truncated_start_tag_never_publishes_its_root(byte[] bytes, string code)
     {
         foreach (int buffer in new[] { 1, 64 })
@@ -155,13 +151,13 @@ public sealed class CandidateStartTagByteBoundaryTests
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
             using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
-            var failure = Assert.Throws<ParserFailure>(() => reader.Read()); Assert.Equal(Enum.Parse<ParserErrorCode>(code), failure.Code);
-            if (string.Equals(code, "InvalidEncoding", StringComparison.Ordinal)) Assert.IsType<DecoderFallbackException>(failure.InnerException);
+            var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read()); failure.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
+            if (string.Equals(code, "InvalidEncoding", StringComparison.Ordinal)) failure.InnerException.ShouldBeOfType<DecoderFallbackException>();
             AssertTerminal(reader, source);
         }
     }
 
-    [Fact]
+    [Test]
     public void Exact_document_limit_counts_raw_UTF16_units_without_refill_reset()
     {
         byte[] bytes = Encoding.UTF8.GetBytes(Document);
@@ -170,17 +166,17 @@ public sealed class CandidateStartTagByteBoundaryTests
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
             using var exact = new StandardXmlReader(source, documentLimit: Document.Length, bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.True(exact.Read()); AssertRoot(exact); Assert.False(exact.Read());
-            Assert.Equal(Document.Length, exact.Input.Budget.DocumentCharacters); Assert.Equal(0, exact.Input.Budget.EntityCharacters);
+            exact.Read().ShouldBeTrue(); AssertRoot(exact); exact.Read().ShouldBeFalse();
+            exact.Input.Budget.DocumentCharacters.ShouldBe(Document.Length); exact.Input.Budget.EntityCharacters.ShouldBe(0);
             AssertClosedWithoutSourceIO(exact, source);
             using var shortSource = new BoundaryStream(bytes, cut, chunk);
             using var rejected = new StandardXmlReader(shortSource, documentLimit: Document.Length - 1, bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => rejected.Read()).Code);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => rejected.Read()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
             AssertTerminal(rejected, shortSource);
         }
     }
 
-    [Fact]
+    [Test]
     public void Source_IO_failure_inside_attribute_preserves_primary_and_stops_IO()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("<r a='" + new string('x', 128) + "'/>");
@@ -190,39 +186,39 @@ public sealed class CandidateStartTagByteBoundaryTests
             var failure = new IOException("injected inside attribute");
             using var source = new BoundaryStream(bytes, cut, chunk) { FailureAt = 32, Failure = failure };
             using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
-            Assert.Same(failure, Assert.Throws<IOException>(() => reader.Read())); Assert.Equal(32, source.Position);
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => reader.Read()).ShouldBeSameAs(failure); source.Position.ShouldBe(32);
             AssertTerminal(reader, source);
         }
     }
 
-    [Fact]
+    [Test]
     public void Transport_cut_is_not_lost_when_consumer_requests_less_than_first_part()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("abcdefg"), buffer = new byte[bytes.Length];
         using var split = new BoundaryStream(bytes, 4, int.MaxValue);
-        Assert.Equal(1, split.Read(buffer, 0, 1)); Assert.Equal(3, split.Read(buffer, 1, 6));
-        Assert.Equal(4, split.Position); Assert.Equal(3, split.Read(buffer, 4, 3)); Assert.Equal(bytes, buffer);
-        Assert.Equal(0, split.Read(buffer, 0, buffer.Length));
+        split.Read(buffer, 0, 1).ShouldBe(1); split.Read(buffer, 1, 6).ShouldBe(3);
+        split.Position.ShouldBe(4); split.Read(buffer, 4, 3).ShouldBe(3); buffer.ShouldBe(bytes);
+        split.Read(buffer, 0, buffer.Length).ShouldBe(0);
         using var oneByte = new BoundaryStream(bytes, bytes.Length, 1);
-        for (int i = 0; i < bytes.Length; i++) Assert.Equal(1, oneByte.Read(buffer, i, bytes.Length - i));
-        Assert.Equal(bytes, buffer); Assert.Equal(0, oneByte.Read(buffer, 0, buffer.Length));
+        for (int i = 0; i < bytes.Length; i++) oneByte.Read(buffer, i, bytes.Length - i).ShouldBe(1);
+        buffer.ShouldBe(bytes); oneByte.Read(buffer, 0, buffer.Length).ShouldBe(0);
     }
 
     private static void AssertTerminal(StandardXmlReader reader, BoundaryStream source)
     {
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-        Assert.Empty(reader.Name); Assert.Empty(reader.LocalName); Assert.Empty(reader.Prefix); Assert.Empty(reader.NamespaceURI);
-        Assert.Equal(0, reader.AttributeCount); Assert.Equal(0, reader.Input.EntityDepth); Assert.Null(reader.LookupNamespace("p"));
-        Assert.Equal(XmlUri, reader.LookupNamespace("xml")); int calls = source.ReadCalls;
-        Assert.False(reader.Read()); Assert.False(reader.Read()); Assert.Equal(calls, source.ReadCalls);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.EOF.ShouldBeFalse(); reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+        reader.Name.ShouldBeEmpty(); reader.LocalName.ShouldBeEmpty(); reader.Prefix.ShouldBeEmpty(); reader.NamespaceURI.ShouldBeEmpty();
+        reader.AttributeCount.ShouldBe(0); reader.Input.EntityDepth.ShouldBe(0); reader.LookupNamespace("p").ShouldBeNull();
+        reader.LookupNamespace("xml").ShouldBe(XmlUri); int calls = source.ReadCalls;
+        reader.Read().ShouldBeFalse(); reader.Read().ShouldBeFalse(); source.ReadCalls.ShouldBe(calls);
         AssertClosedWithoutSourceIO(reader, source);
     }
 
     private static void AssertClosedWithoutSourceIO(StandardXmlReader reader, BoundaryStream source)
     {
         int calls = source.ReadCalls; reader.Close(); reader.Close();
-        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.False(reader.EOF); Assert.False(reader.Read());
-        Assert.Equal(calls, source.ReadCalls); Assert.True(source.CanRead);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Closed); reader.EOF.ShouldBeFalse(); reader.Read().ShouldBeFalse();
+        source.ReadCalls.ShouldBe(calls); source.CanRead.ShouldBeTrue();
     }
 
     // Stream transport partitions, not ReadOnlySequence or nonfinal parser checkpoints.

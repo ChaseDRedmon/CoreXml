@@ -1,24 +1,24 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.NameEventCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 // Metadata-only contracts from the former verifier/selftests. None of the
 // changed observations or output payload claims is delivered to an XML reader.
-public sealed class NameEventAuditContractTests(ITestOutputHelper output)
+public sealed class NameEventAuditContractTests
 {
     private static readonly string[] Schemas = [PublicSchema, .. LegacyProfiles.Select(p => p.Schema)];
     private const string NameKeys = "When present: ProductionReader/ProductionTextReader and Dom/LinqViaProductionReader in non-public schemas, ProductionOutputReread/ProductionOutputTextReader in non-public schemas; Utf8WriterRoundtrip.ProductionOutputReread in every schema; NativeControls and NativeOutputReread in public schema. These are historical nonshipping controls, not shipping factories. ViaCandidateReader stays experimental in every schema.";
     private sealed class ArchivePhase : Exception { }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Historical_name_report_headers_and_constructor_observations_preserve_generation_boundaries()
     {
         foreach (string schema in Schemas)
@@ -26,11 +26,11 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
         {
             var report = Header(schema, routing); int calls = 0;
             JsonElement[] Archive() { calls++; throw new ArchivePhase(); }
-            Assert.Throws<ArchivePhase>(() => BindArchived(Element(report), Archive)); Assert.Equal(1, calls);
+            ShouldlyTestExtensions.ShouldThrowExact<ArchivePhase>(() => BindArchived(Element(report), Archive)); calls.ShouldBe(1);
             void Refuse(Action<JsonNode> mutate)
             {
                 var changed = report.DeepClone(); mutate(changed); int before = calls;
-                Reject(() => BindArchived(Element(changed), Archive)); Assert.Equal(before, calls);
+                Reject(() => BindArchived(Element(changed), Archive)); calls.ShouldBe(before);
             }
             foreach (string? wrong in new string?[] { null, "System.Xml.XmlException", "OtherException" }) Refuse(r => r["OwnedExceptionType"] = wrong);
             Refuse(r => r["ArchiveSha256"] = new string('0', 64)); Refuse(r => r["PinsSha256"] = new string('0', 64));
@@ -78,24 +78,24 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
             ("dtd-element", "<!DOCTYPE LegalNameChar [\n<!ELEMENT LegalNameChar ANY>\n<!ELEMENT LegalNameCharA ANY>\n]>\n<!--control-->\n<LegalNameChar>\t\n\t<LegalNameCharA/>\n</LegalNameChar>", "<LegalNameChar>\t\n\t<LegalNameCharA/>\n</LegalNameChar>")
         })
         {
-            var projected = ProjectFiniteWire(source); byte[] expected = Encoding.UTF8.GetBytes(literal); Assert.Equal(cohort, projected.Cohort); Assert.Equal(expected, projected.Wire);
+            var projected = ProjectFiniteWire(source); byte[] expected = Encoding.UTF8.GetBytes(literal); projected.Cohort.ShouldBe(cohort); projected.Wire.ShouldBe(expected);
             CheckWireClaims(expected);
         }
         var marker = Header(PublicSchema, null); marker["OwnedExceptionType"] = "CoreXml.XmlProcessingException";
-        Assert.Equal((true, (string?)null), CheckProvenance(Element(marker), live: false));
-        marker.Remove("OwnedExceptionType"); Assert.Equal((false, (string?)null), CheckProvenance(Element(marker), live: false));
+        CheckProvenance(Element(marker), live: false).ShouldBe((true, (string?)null));
+        marker.Remove("OwnedExceptionType"); CheckProvenance(Element(marker), live: false).ShouldBe((false, (string?)null));
         // Real archived report metadata is optional, never claimed present by
         // the reconstructed header controls above.
         string? archived = Environment.GetEnvironmentVariable("STX_XML_TEST_NAME_EVENT_REPORT_ROOT");
-        if (archived is null) { output.WriteLine("Archived reports not supplied; metadata-only controls, no historical execution authentication."); return; }
-        Assert.True(Path.IsPathFullyQualified(archived), "STX_XML_TEST_NAME_EVENT_REPORT_ROOT must be absolute");
+        if (archived is null) { global::NUnit.Framework.TestContext.Out.WriteLine("Archived reports not supplied; metadata-only controls, no historical execution authentication."); return; }
+        Path.IsPathFullyQualified(archived).ShouldBeTrue("STX_XML_TEST_NAME_EVENT_REPORT_ROOT must be absolute");
         string repository = CorpusRepository.Root; var oracle = new Lazy<JsonElement[]>(() => Authenticate(repository, CorpusRepository.ArchivePath, Path.Combine(repository, "tools/XmlConformance/overlays/candidate-name-corpus-pins.json")));
         string[] files = ["public-v1", "v1", "dependency-v2", "dependency-v3-linq", "dependency-v4-text", "metadata-v1", "metadata-v2-root", "scalar-v1", "member-v1", "production-output-v1", "production-output-v2-text", "utf8-writer-v1", "utf8-writer-v2-stream"];
         foreach (var (file, schema) in files.Zip(Schemas))
         {
             string path = Path.Combine(archived, file + ".json"); using var report = ReadReport(path, ReportLimit); Expect(report.RootElement, "Schema", schema);
             BindArchived(report.RootElement, () => oracle.Value);
-            output.WriteLine($"Archived metadata verified {file}.json {Hash(ReadBounded(path, ReportLimit))}, no historical execution authentication.");
+            global::NUnit.Framework.TestContext.Out.WriteLine($"Archived metadata verified {file}.json {Hash(ReadBounded(path, ReportLimit))}, no historical execution authentication.");
         }
     }
 
@@ -116,7 +116,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
     internal static void CheckCurrentReport(JsonElement report, JsonElement[] oracle)
     {
         string schema = Get(report, "Schema"); var rows = report.GetProperty("Results").EnumerateArray().ToArray(); bool current = string.Equals(schema, PublicSchema, StringComparison.Ordinal);
-        string[] fields = current ? ["DependencyPaths", "MetadataPaths", "RootMetadata", "ScalarRoundtrip", "MemberRoundtrip", "ProductionOutputReread", "ProductionOutputTextReader", "NativeOutputReread", "NativeNameControls"] : Assert.Single(LegacyProfiles, p => string.Equals(p.Schema, schema, StringComparison.Ordinal)).Fields;
+        string[] fields = current ? ["DependencyPaths", "MetadataPaths", "RootMetadata", "ScalarRoundtrip", "MemberRoundtrip", "ProductionOutputReread", "ProductionOutputTextReader", "NativeOutputReread", "NativeNameControls"] : LegacyProfiles.Where(p => string.Equals(p.Schema, schema, StringComparison.Ordinal)).ShouldHaveSingleItem().Fields;
         void Refuse(Action<JsonNode> mutate, int i = 0)
         { var changed = Parse(rows[i]); mutate(changed); Reject(() => VerifyRow(Element(changed), oracle[i], schema)); }
         foreach (string field in fields) Refuse(r => r.AsObject().Remove(field));
@@ -124,7 +124,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
         foreach (int mode in new[] { 0, 1, 2 })
         {
             var row = Parse(rows[0]); var expected = Parse(oracle[0]); var events = expected["Events"]!.AsArray();
-            var roots = events.Where(e => string.Equals((string?)e!["Kind"], "element", StringComparison.Ordinal) && (int)e["Depth"]! == 0).ToArray(); Assert.Single(roots);
+            var roots = events.Where(e => string.Equals((string?)e!["Kind"], "element", StringComparison.Ordinal) && (int)e["Depth"]! == 0).ToArray(); roots.ShouldHaveSingleItem();
             if (mode == 0) events.Clear(); else if (mode == 1) roots[0]!["Depth"] = 1; else events.Add(roots[0]!.DeepClone());
             row["SourceEvents"] = events.DeepClone(); row["OutputEvents"] = events.DeepClone(); Reject(() => VerifyRow(Element(row), Element(expected), schema));
         }
@@ -148,7 +148,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
             Refuse(r => r["NativeOutputReread"]!["OutputSha256"] = new string('b', 64));
             // Existing immutable real rows cover modern names and unmodified native
             // controls. Choose a native positive and a native negative independently.
-            int positive = Array.FindIndex(rows, r => r.GetProperty("NativeNameControls").EnumerateArray().Any(c => !c.GetProperty("XmlConvertRejected").GetBoolean())); Assert.True(positive >= 0);
+            int positive = Array.FindIndex(rows, r => r.GetProperty("NativeNameControls").EnumerateArray().Any(c => !c.GetProperty("XmlConvertRejected").GetBoolean())); (positive >= 0).ShouldBeTrue();
             Refuse(r => r["NativeNameControls"]!.AsArray().First(c => !(bool)c!["XmlConvertRejected"]!)!["XmlConvertRejected"] = true, positive);
         }
         if (fields.Contains("StreamWriterRoundtrip"))
@@ -163,7 +163,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
 
     private static void CheckDependencies(JsonElement[] rows, JsonElement[] oracle, string schema, Action<Action<JsonNode>, int> refuse)
     {
-        var root = Assert.Single(oracle[0].GetProperty("Events").EnumerateArray(), e => string.Equals(Get(e, "Kind"), "element", StringComparison.Ordinal) && e.GetProperty("Depth").GetInt32() == 0);
+        var root = oracle[0].GetProperty("Events").EnumerateArray().Where(e => string.Equals(Get(e, "Kind"), "element", StringComparison.Ordinal) && e.GetProperty("Depth").GetInt32() == 0).ShouldHaveSingleItem();
         var paths = Parse(rows[0].GetProperty("DependencyPaths"));
         if (string.Equals(schema, "name-event-roundtrip-v3", StringComparison.Ordinal))
         {
@@ -175,7 +175,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
                 changed["DomViaCandidateReader"]!["Exception"]!["Type"] = string.Equals(routing, CurrentRouting, StringComparison.Ordinal) ? "CoreXml.Experimental.Reader.ParserFailure" : "CoreXml.Internal.Reader.ParserFailure";
                 Reject(() => Dependencies(Element(changed), root, schema, routing: routing));
             }
-            int accepted = Array.FindIndex(rows, r => string.Equals(Get(r.GetProperty("DependencyPaths").GetProperty("LinqViaCandidateReader"), "Classification"), "accepted", StringComparison.Ordinal)); Assert.True(accepted >= 0);
+            int accepted = Array.FindIndex(rows, r => string.Equals(Get(r.GetProperty("DependencyPaths").GetProperty("LinqViaCandidateReader"), "Classification"), "accepted", StringComparison.Ordinal)); (accepted >= 0).ShouldBeTrue();
             refuse(r => r["DependencyPaths"]!["LinqViaCandidateReader"]!["Root"]!["Name"] = "other", accepted);
         }
         if (string.Equals(schema, "name-event-roundtrip-v4", StringComparison.Ordinal))
@@ -220,7 +220,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
     {
         // The first original's independent PI + empty element projection has
         // native capture boundaries 0,1,3. Observational claims only.
-        int i = Array.FindIndex(oracle, r => r.GetProperty("CaptureBoundaries").EnumerateArray().Select(b => b.GetInt32()).SequenceEqual(new[] { 0, 1, 3 })); Assert.True(i >= 0);
+        int i = Array.FindIndex(oracle, r => r.GetProperty("CaptureBoundaries").EnumerateArray().Select(b => b.GetInt32()).SequenceEqual(new[] { 0, 1, 3 })); (i >= 0).ShouldBeTrue();
         var expected = oracle[i]; var events = expected.GetProperty("Events").EnumerateArray().ToArray();
         var refusal = Parse(rows[i].GetProperty("ProductionOutputReread")); refusal["Classification"] = "xml-exception-rejection"; refusal["ReachedEof"] = false;
         refusal["ExceptionType"] = "System.Xml.XmlException"; refusal["Detail"] = "native observation";
@@ -240,7 +240,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
         foreach (var cohort in oracle.Select((r, i) => (Row: r, Index: i)).GroupBy(p => Get(p.Row, "Cohort"), StringComparer.Ordinal))
         {
             int i = cohort.First().Index; byte[] wire = Decode(rows[i].GetProperty("OutputBase64"), 4 * 1024 * 1024);
-            Assert.Equal(Get(oracle[i], "WireSha256"), Hash(wire));
+            Hash(wire).ShouldBe(Get(oracle[i], "WireSha256"));
             CheckWireClaims(wire);
         }
     }
@@ -262,7 +262,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
 
     private static void Reject(Action action)
     {
-        var error = Xunit.Record.Exception(action); Assert.True(error is XunitException or InvalidOperationException or KeyNotFoundException or FormatException or DecoderFallbackException, error?.ToString() ?? "Unexpected acceptance");
+        var error = TestRecord.Exception(action); (error is ShouldAssertException or InvalidOperationException or KeyNotFoundException or FormatException or DecoderFallbackException).ShouldBeTrue(error?.ToString() ?? "Unexpected acceptance");
     }
     private static JsonNode Parse(JsonElement value) => JsonNode.Parse(value.GetRawText())!;
     private static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;

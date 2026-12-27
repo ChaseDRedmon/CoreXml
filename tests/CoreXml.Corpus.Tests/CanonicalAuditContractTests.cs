@@ -1,17 +1,18 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using static CoreXml.Tests.CanonicalCorpusAudit;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 // Offline synthetic metadata controls. No XML input, parser or renderer invocation.
 public sealed class CanonicalAuditContractTests
 {
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Inventory_reference_supplementary_evidence_is_refused_before_selection()
     {
         foreach (string? generation in new string?[] { null, "historical-native-reader-source-v1", "consolidated-core-reader-source-v2" })
@@ -20,17 +21,17 @@ public sealed class CanonicalAuditContractTests
             int selectionCalls = 0;
             var sentinel = new InvalidOperationException("selection reached");
             InventoryRow[] Selection(JsonElement _, Original[] originals)
-            { Assert.Empty(originals); selectionCalls++; throw sentinel; }
+            { originals.ShouldBeEmpty(); selectionCalls++; throw sentinel; }
             InventoryRow[] Check(JsonNode report) => CheckReferenceAndSelect(Element(report), "/synthetic/manifest", overlay, snapshot,
                 [], historicalBaseline: true, live: false, select: Selection);
-            Assert.Same(sentinel, Assert.Throws<InvalidOperationException>(() => Check(reference)));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Check(reference)).ShouldBeSameAs(sentinel);
             var explicitNull = reference.DeepClone(); explicitNull["OptionalEncodingProbe"] = null; explicitNull["InternalDtdValidityProbe"] = null;
-            Assert.Same(sentinel, Assert.Throws<InvalidOperationException>(() => Check(explicitNull)));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Check(explicitNull)).ShouldBeSameAs(sentinel);
             foreach (string field in new[] { "OptionalEncodingProbe", "InternalDtdValidityProbe" })
             foreach (JsonNode value in new JsonNode[] { new JsonObject(), new JsonArray(), false, Node(new { Status = "not-run" }) })
             {
                 var changed = reference.DeepClone(); changed[field] = value.DeepClone();
-                Assert.ThrowsAny<XunitException>(() => Check(changed));
+                Should.Throw<ShouldAssertException>(() => Check(changed));
             }
             foreach (Action<JsonNode> change in new Action<JsonNode>[]
             {
@@ -40,7 +41,7 @@ public sealed class CanonicalAuditContractTests
                 r => r["Baseline"]!["IdentityVerified"] = false, r => r["Baseline"]!["HistoricalIdentity"]!["ReportSha256"] = new string('a', 64)
             })
             {
-                var changed = reference.DeepClone(); change(changed); Assert.ThrowsAny<XunitException>(() => Check(changed));
+                var changed = reference.DeepClone(); change(changed); Should.Throw<ShouldAssertException>(() => Check(changed));
             }
             foreach (var (field, value) in new (string, JsonNode?)[]
             {
@@ -49,30 +50,30 @@ public sealed class CanonicalAuditContractTests
             {
                 var changed = reference.DeepClone(); var row = Node(new { InputSha256 = (string?)null, ExecutionStatus = "not-run" });
                 row[field] = value?.DeepClone(); changed["Rows"]![0]!["Results"] = new JsonArray(row);
-                Assert.ThrowsAny<XunitException>(() => Check(changed));
+                Should.Throw<ShouldAssertException>(() => Check(changed));
             }
             // Exactly the two positive metadata controls may reach selection.
-            Assert.Equal(2, selectionCalls);
+            selectionCalls.ShouldBe(2);
             if (generation is not null)
             {
                 foreach (string? framework in new string?[] { null, "" })
                 {
                     var wrong = reference.DeepClone(); wrong["EngineIdentity"]!["Runtime"]!["Framework"] = framework;
-                    Assert.ThrowsAny<XunitException>(() => Check(wrong));
+                    Should.Throw<ShouldAssertException>(() => Check(wrong));
                 }
                 // Archived file hashes are metadata only; the same synthetic
                 // identity cannot pass the genuine current file assertions.
-                Assert.ThrowsAny<XunitException>(() => CheckReference(Element(reference), "/synthetic/manifest", overlay, snapshot, historicalBaseline: true, live: true));
+                Should.Throw<ShouldAssertException>(() => CheckReference(Element(reference), "/synthetic/manifest", overlay, snapshot, historicalBaseline: true, live: true));
             }
             var ordinary = reference.DeepClone(); ordinary["Baseline"]!["IdentityVerified"] = false;
             ordinary["Baseline"]!["HistoricalIdentity"] = null; ordinary["Baseline"]!["TransitionLedger"] = null;
             CheckReference(Element(ordinary), "/synthetic/manifest", overlay, snapshot, historicalBaseline: false, live: false);
             ordinary["Baseline"]!["HistoricalIdentity"] = Node(new { ReportSha256 = BaselineHash });
-            Assert.ThrowsAny<XunitException>(() => CheckReference(Element(ordinary), "/synthetic/manifest", overlay, snapshot, historicalBaseline: false, live: false));
+            Should.Throw<ShouldAssertException>(() => CheckReference(Element(ordinary), "/synthetic/manifest", overlay, snapshot, historicalBaseline: false, live: false));
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Canonical_pass_mismatch_and_failed_render_metadata_are_not_interchangeable()
     {
         var expected = Identity("abc"u8.ToArray());
@@ -100,15 +101,15 @@ public sealed class CanonicalAuditContractTests
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Canonical_selection_requires_the_exact_pinned_order_not_only_counts()
     {
-        Assert.Equal("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb", ArchiveHash);
-        Assert.Equal("3ab9ed015507911a0f8af59635dbfcfa3a154ed30ba562227f5f7829d295d310", SelectionHash);
-        Assert.Equal("0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb", BaselineHash);
+        ArchiveHash.ShouldBe("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb");
+        SelectionHash.ShouldBe("3ab9ed015507911a0f8af59635dbfcfa3a154ed30ba562227f5f7829d295d310");
+        BaselineHash.ShouldBe("0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb");
         var inventory = Enumerable.Range(0, 366).Select(i => new InventoryRow(i.ToString(CultureInfo.InvariantCulture), new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "valid", ["OUTPUT"] = "x" }, null, null, true, [])).ToArray();
         foreach (int count in new[] { 0, 227, 226, 366 })
-            Assert.ThrowsAny<XunitException>(() => ValidateSelection(inventory, inventory.Take(count).Select(r => r.Id).ToArray()));
+            Should.Throw<ShouldAssertException>(() => ValidateSelection(inventory, inventory.Take(count).Select(r => r.Id).ToArray()));
     }
 
     private static (JsonNode Report, JsonElement Overlay, JsonElement Snapshot) Reference(string? generation)
@@ -134,8 +135,7 @@ public sealed class CanonicalAuditContractTests
     private static JsonElement Element(JsonNode node) => JsonSerializer.SerializeToElement(node);
     private static void Reject(JsonNode row)
     {
-        var failure = Xunit.Record.Exception(() => CheckComparison(Element(row)));
-        Assert.True(failure is XunitException or InvalidOperationException or KeyNotFoundException or FormatException or JsonException,
-            $"Expected comparison metadata refusal; observed {failure}.");
+        var failure = TestRecord.Exception(() => CheckComparison(Element(row)));
+        (failure is ShouldAssertException or InvalidOperationException or KeyNotFoundException or FormatException or JsonException).ShouldBeTrue(            $"Expected comparison metadata refusal; observed {failure}.");
     }
 }

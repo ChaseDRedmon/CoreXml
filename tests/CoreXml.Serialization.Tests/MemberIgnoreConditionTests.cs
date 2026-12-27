@@ -5,8 +5,10 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -21,45 +23,45 @@ public sealed class MemberIgnoreConditionTests
     private static XmlSerializerOptions Options(XmlIgnoreCondition global = XmlIgnoreCondition.Never, bool legacy = false) =>
         new() { DefaultIgnoreCondition = global, IgnoreNullValues = legacy };
 
-    [Fact]
+    [Test]
     public void Additive_immutable_API_validation_and_typed_plan_creation_have_no_user_probes()
     {
-        Assert.Equal(XmlIgnoreCondition.Always, new XmlIgnoreAttribute().Condition);
-        Assert.Equal(new[] { 7, 8, 9, 11, 12, 13 }, typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order());
-        var ctor = Assert.Single(typeof(XmlPropertyInfo).GetConstructors(), c => c.GetParameters().Length == 12);
-        Assert.All(ctor.GetParameters(), p => Assert.False(p.IsOptional));
-        Assert.Equal("ignoreCondition", ctor.GetParameters()[11].Name); Assert.Equal(typeof(XmlIgnoreCondition?), ctor.GetParameters()[11].ParameterType);
-        var property = typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.IgnoreCondition))!; Assert.False(property.CanWrite);
+        new XmlIgnoreAttribute().Condition.ShouldBe(XmlIgnoreCondition.Always);
+        typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order().ShouldBe(new[] { 7, 8, 9, 11, 12, 13 });
+        var ctor = typeof(XmlPropertyInfo).GetConstructors().Where(c => c.GetParameters().Length == 12).ShouldHaveSingleItem();
+        ctor.GetParameters().ShouldAllMatch(p => p.IsOptional.ShouldBeFalse());
+        ctor.GetParameters()[11].Name.ShouldBe("ignoreCondition"); ctor.GetParameters()[11].ParameterType.ShouldBe(typeof(XmlIgnoreCondition?));
+        var property = typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.IgnoreCondition))!; property.CanWrite.ShouldBeFalse();
         var factories = typeof(XmlPropertyInfo).GetMethods().Where(m => string.Equals(m.Name, "Create", StringComparison.Ordinal)).OrderBy(m => m.GetParameters().Length).ToArray();
-        Assert.Equal(new[] { 8, 9 }, factories.Select(m => m.GetParameters().Length)); Assert.All(factories[1].GetParameters(), p => Assert.False(p.IsOptional));
-        var generic = Assert.Single(factories[1].GetGenericArguments());
-        Assert.True(generic.GenericParameterAttributes.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint));
-        Assert.Equal(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, generic.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()!.MemberTypes);
-        Assert.Null(new XmlPropertyInfo("v", typeof(int), _ => 1, null).IgnoreCondition);
-        Assert.Null(XmlPropertyInfo.Create<int>("v", _ => 1, null).IgnoreCondition);
+        factories.Select(m => m.GetParameters().Length).ShouldBe(new[] { 8, 9 }); factories[1].GetParameters().ShouldAllMatch(p => p.IsOptional.ShouldBeFalse());
+        var generic = factories[1].GetGenericArguments().ShouldHaveSingleItem();
+        generic.GenericParameterAttributes.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint).ShouldBeTrue();
+        generic.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()!.MemberTypes.ShouldBe(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor);
+        new XmlPropertyInfo("v", typeof(int), _ => 1, null).IgnoreCondition.ShouldBeNull();
+        XmlPropertyInfo.Create<int>("v", _ => 1, null).IgnoreCondition.ShouldBeNull();
         int probes = 0;
         foreach (var condition in new XmlIgnoreCondition?[] { null, XmlIgnoreCondition.Never, XmlIgnoreCondition.WhenWritingDefault, XmlIgnoreCondition.WhenWritingNull, XmlIgnoreCondition.WhenWriting, XmlIgnoreCondition.WhenReading })
-        { var p = Member(typeof(string), condition, get: _ => { probes++; throw new Exception(); }); Assert.Equal(condition, p.IgnoreCondition); }
+        { var p = Member(typeof(string), condition, get: _ => { probes++; throw new Exception(); }); p.IgnoreCondition.ShouldBe(condition); }
         foreach (int bad in new[] { -1, 1, 99, int.MinValue, int.MaxValue })
-            Assert.Equal("ignoreCondition", Assert.Throws<ArgumentOutOfRangeException>(() => Member(typeof(string), (XmlIgnoreCondition)bad)).ParamName);
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => Member(typeof(string), (XmlIgnoreCondition)bad)).ParamName.ShouldBe("ignoreCondition");
         foreach (bool required in new[] { false, true })
         {
-            Assert.Equal("ignoreCondition", Assert.Throws<ArgumentException>(() => Member(typeof(int), XmlIgnoreCondition.WhenWritingNull, required, nullable: false)).ParamName);
-            Assert.NotNull(Member(typeof(int?), XmlIgnoreCondition.WhenWritingNull, required));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Member(typeof(int), XmlIgnoreCondition.WhenWritingNull, required, nullable: false)).ParamName.ShouldBe("ignoreCondition");
+            Member(typeof(int?), XmlIgnoreCondition.WhenWritingNull, required).ShouldNotBeNull();
         }
         foreach (var condition in new[] { XmlIgnoreCondition.WhenWritingDefault, XmlIgnoreCondition.WhenWritingNull })
-            Assert.Throws<NotSupportedException>(() => Member(typeof(string), condition, kind: XmlMemberKind.Text));
-        Assert.NotNull(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Text));
-        Assert.Throws<XmlProcessingException>(() => new XmlPropertyInfo("bad name", typeof(string), _ => null, null, XmlMemberKind.Element, "", false, 0, null, true, true, (XmlIgnoreCondition)99));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Member(typeof(string), condition, kind: XmlMemberKind.Text));
+        Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Text).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => new XmlPropertyInfo("bad name", typeof(string), _ => null, null, XmlMemberKind.Element, "", false, 0, null, true, true, (XmlIgnoreCondition)99));
         var plan = XmlPropertyInfo.Create<LocalConditionOdd>("v", _ => { probes++; throw new Exception(); }, null,
             XmlMemberKind.Element, "", false, 0, null, XmlIgnoreCondition.WhenWritingDefault);
-        Assert.Equal(XmlIgnoreCondition.WhenWritingDefault, plan.IgnoreCondition);
-        Assert.Equal("ignoreCondition", Assert.Throws<ArgumentException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null,
-            XmlMemberKind.Element, "", false, 0, null, XmlIgnoreCondition.WhenWritingNull)).ParamName);
-        Assert.Equal(0, probes);
+        plan.IgnoreCondition.ShouldBe(XmlIgnoreCondition.WhenWritingDefault);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null,
+            XmlMemberKind.Element, "", false, 0, null, XmlIgnoreCondition.WhenWritingNull)).ParamName.ShouldBe("ignoreCondition");
+        probes.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Local_policy_preempts_global_and_legacy_but_not_predicates_required_or_XML_representation()
     {
         foreach (var global in new[] { XmlIgnoreCondition.Never, XmlIgnoreCondition.WhenWritingDefault, XmlIgnoreCondition.WhenWritingNull })
@@ -67,46 +69,45 @@ public sealed class MemberIgnoreConditionTests
         {
             var p = Member(typeof(string), local); var info = Info(p); var value = new LocalConditionBox();
             bool omitted = (local ?? global) != XmlIgnoreCondition.Never;
-            Assert.Equal(omitted ? "<n />" : Nil, S.Serialize(value, Options(global), info));
+            S.Serialize(value, Options(global), info).ShouldBe(omitted ? "<n />" : Nil);
             foreach (bool legacy in new[] { false, true })
-                Assert.Equal((local ?? XmlIgnoreCondition.Never) != XmlIgnoreCondition.Never || local is null && legacy ? "<n />" : Nil,
-                    S.Serialize(value, Options(legacy: legacy), info));
-            Assert.Null(S.Deserialize(Nil, Options(global), info)!.Value);
-            Assert.Equal("x", S.Deserialize("<n><v>x</v></n>", Options(global), info)!.Value);
+                S.Serialize(value, Options(legacy: legacy), info).ShouldBe((local ?? XmlIgnoreCondition.Never) != XmlIgnoreCondition.Never || local is null && legacy ? "<n />" : Nil);
+            S.Deserialize(Nil, Options(global), info)!.Value.ShouldBeNull();
+            S.Deserialize("<n><v>x</v></n>", Options(global), info)!.Value.ShouldBe("x");
         }
         int gets = 0, predicates = 0;
         var required = Member(typeof(int), XmlIgnoreCondition.WhenWritingDefault, required: true, nullable: false,
             predicate: (_, _) => { predicates++; return true; }, get: _ => { gets++; return 0; });
-        Assert.Equal("<n><v>0</v></n>", S.Serialize(new LocalConditionBox(), Options(XmlIgnoreCondition.WhenWritingDefault), Info(required)));
-        Assert.Equal(1, gets); Assert.Equal(1, predicates);
+        S.Serialize(new LocalConditionBox(), Options(XmlIgnoreCondition.WhenWritingDefault), Info(required)).ShouldBe("<n><v>0</v></n>");
+        gets.ShouldBe(1); predicates.ShouldBe(1);
         var blocked = Member(typeof(int), XmlIgnoreCondition.Never, required: true, nullable: false, predicate: (_, _) => false);
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new LocalConditionBox { Value = 7 }, Options(), Info(blocked)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new LocalConditionBox { Value = 7 }, Options(), Info(blocked)));
         var force = Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, predicate: (_, _) => true);
-        Assert.Equal("<n />", S.Serialize(new LocalConditionBox(), Options(), Info(force)));
-        Assert.Equal("<n />", S.Serialize(new LocalConditionBox(), Options(), Info(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Attribute))));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Text))));
+        S.Serialize(new LocalConditionBox(), Options(), Info(force)).ShouldBe("<n />");
+        S.Serialize(new LocalConditionBox(), Options(), Info(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Attribute))).ShouldBe("<n />");
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Text))));
     }
 
-    [Fact]
+    [Test]
     public void Non_omitted_nullability_and_exact_owned_getter_predicate_faults_keep_their_phases()
     {
         foreach (bool legacy in new[] { false, true })
         {
             var options = Options(legacy: legacy); options.RespectNullableAnnotations = true;
-            Assert.Throws<XmlProcessingException>(() => S.Serialize(new LocalConditionBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.Never, nullable: false))));
-            Assert.Equal("<n />", S.Serialize(new LocalConditionBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, nullable: false))));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(Nil, options, Info(Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, nullable: false))));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(new LocalConditionBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.Never, nullable: false))));
+            S.Serialize(new LocalConditionBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, nullable: false))).ShouldBe("<n />");
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(Nil, options, Info(Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, nullable: false))));
         }
         var fault = new ApplicationException("owned local predicate"); int gets = 0, predicates = 0;
         var p = Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, get: _ => { gets++; return null; }, predicate: (_, _) => { predicates++; throw fault; });
-        Assert.Same(fault, Assert.Throws<ApplicationException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(p))));
-        Assert.Equal(1, gets); Assert.Equal(1, predicates); gets = predicates = 0;
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(p))).ShouldBeSameAs(fault);
+        gets.ShouldBe(1); predicates.ShouldBe(1); gets = predicates = 0;
         p = Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, get: _ => { gets++; throw fault; }, predicate: (_, _) => { predicates++; return false; });
-        Assert.Same(fault, Assert.Throws<ApplicationException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(p))));
-        Assert.Equal(1, gets); Assert.Equal(0, predicates);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(p))).ShouldBeSameAs(fault);
+        gets.ShouldBe(1); predicates.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Local_default_comparison_uses_existing_typed_or_actual_first_converter_authority_without_item_omission()
     {
         foreach (bool typed in new[] { false, true })
@@ -118,25 +119,24 @@ public sealed class MemberIgnoreConditionTests
             var options = Options(local == XmlIgnoreCondition.Never ? XmlIgnoreCondition.WhenWritingDefault : XmlIgnoreCondition.Never);
             options.Converters.Add(new LocalConditionOddConverter(100)); options.Converters.Add(new LocalConditionOddConverter(200));
             LocalConditionOdd value = default; value.N = n; LocalConditionEffects.Reset();
-            Assert.Equal(local == XmlIgnoreCondition.WhenWritingDefault && n == 7 ? "<n />" : "<n><v>" + (n + 100) + "</v></n>",
-                S.Serialize(new LocalConditionBox { Value = value }, options, Info(p)));
-            Assert.Equal(local == XmlIgnoreCondition.WhenWritingDefault ? 1 : 0, LocalConditionEffects.Equalities);
-            Assert.Equal(local == XmlIgnoreCondition.WhenWritingDefault && n == 7 ? 0 : 1, LocalConditionEffects.Writes);
-            Assert.Equal(0, LocalConditionEffects.Constructors);
+            S.Serialize(new LocalConditionBox { Value = value }, options, Info(p)).ShouldBe(local == XmlIgnoreCondition.WhenWritingDefault && n == 7 ? "<n />" : "<n><v>" + (n + 100) + "</v></n>");
+            LocalConditionEffects.Equalities.ShouldBe(local == XmlIgnoreCondition.WhenWritingDefault ? 1 : 0);
+            LocalConditionEffects.Writes.ShouldBe(local == XmlIgnoreCondition.WhenWritingDefault && n == 7 ? 0 : 1);
+            LocalConditionEffects.Constructors.ShouldBe(0);
         }
         foreach (bool typed in new[] { false, true })
         {
             var p = typed ? XmlPropertyInfo.Create<LocalConditionOdd>("v", x => (LocalConditionOdd)((LocalConditionBox)x).Value!, null, XmlMemberKind.Element, "", false, 0, null, XmlIgnoreCondition.WhenWritingDefault) : Member(typeof(LocalConditionOdd), XmlIgnoreCondition.WhenWritingDefault, nullable: false);
             var fault = new ApplicationException("owned local equality"); var options = Options(); options.Converters.Add(new LocalConditionOddConverter(0)); LocalConditionEffects.Reset(); LocalConditionEffects.Fault = fault;
-            try { Assert.Same(fault, Assert.Throws<ApplicationException>(() => S.Serialize(new LocalConditionBox { Value = default(LocalConditionOdd) }, options, Info(p)))); Assert.Equal(1, LocalConditionEffects.Equalities); Assert.Equal(0, LocalConditionEffects.Writes); }
+            try { ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Serialize(new LocalConditionBox { Value = default(LocalConditionOdd) }, options, Info(p))).ShouldBeSameAs(fault); LocalConditionEffects.Equalities.ShouldBe(1); LocalConditionEffects.Writes.ShouldBe(0); }
             finally { LocalConditionEffects.Reset(); }
         }
         var bad = Member(typeof(LocalConditionOdd), XmlIgnoreCondition.WhenWritingDefault, nullable: false); var o = Options(); o.Converters.Add(new LocalConditionOddConverter(0));
-        LocalConditionEffects.Reset(); Assert.Throws<ArgumentException>(() => S.Serialize(new LocalConditionBox { Value = "wrong" }, o, Info(bad))); Assert.Equal(0, LocalConditionEffects.Equalities);
-        Assert.Equal("<n><v><Item>0</Item><Item>7</Item><Item>9</Item></v></n>", S.Serialize(new LocalConditionBox { Value = new List<int> { 0, 7, 9 } }, Options(), Info(Member(typeof(List<int>), XmlIgnoreCondition.WhenWritingDefault))));
+        LocalConditionEffects.Reset(); ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.Serialize(new LocalConditionBox { Value = "wrong" }, o, Info(bad))); LocalConditionEffects.Equalities.ShouldBe(0);
+        S.Serialize(new LocalConditionBox { Value = new List<int> { 0, 7, 9 } }, Options(), Info(Member(typeof(List<int>), XmlIgnoreCondition.WhenWritingDefault))).ShouldBe("<n><v><Item>0</Item><Item>7</Item><Item>9</Item></v></n>");
     }
 
-    [Fact]
+    [Test]
     public void Reflection_and_both_generated_modes_keep_local_metadata_ordinary_reads_and_Always_exclusion()
     {
         foreach (int route in new[] { 0, 1, 2 })
@@ -144,23 +144,23 @@ public sealed class MemberIgnoreConditionTests
         {
             var options = Options(global); var context = route == 1 ? (XmlSerializerContext)new LocalConditionDefaultContext(options) : new LocalConditionMetadataContext(options);
             var info = route == 0 ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalPolicyPacket))! : context.GetTypeInfo(typeof(LocalPolicyPacket))!;
-            Assert.Equal(5, info.Properties.Count); Assert.All(info.Properties, p => Assert.NotNull(p.IgnoreCondition)); Assert.All(info.Properties, p => Assert.Null(p.ShouldSerialize));
+            info.Properties.Count.ShouldBe(5); info.Properties.ShouldAllMatch(p => p.IgnoreCondition.ShouldNotBeNull()); info.Properties.ShouldAllMatch(p => p.ShouldSerialize.ShouldBeNull());
             var xml = S.Serialize(new LocalPolicyPacket(), options, info);
-            Assert.Equal("<n><Never xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Required>0</Required><Items><Item>0</Item><Item>7</Item><Item>9</Item></Items></n>", xml);
+            xml.ShouldBe("<n><Never xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Required>0</Required><Items><Item>0</Item><Item>7</Item><Item>9</Item></Items></n>");
             var read = (LocalPolicyPacket)S.Deserialize("<n><Default>0</Default><Null xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/><Required>0</Required></n>", options, info)!;
-            Assert.Equal(0, read.Default); Assert.Null(read.Null);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", options, info));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n><Required>0</Required><Required>1</Required></n>", options, info));
-            var copy = new XmlSerializerOptions(options); copy.Converters.Clear(); Assert.Equal(xml, S.Serialize(new LocalPolicyPacket(), copy, info));
+            read.Default.ShouldBe(0); read.Null.ShouldBeNull();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<n/>", options, info));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<n><Required>0</Required><Required>1</Required></n>", options, info));
+            var copy = new XmlSerializerOptions(options); copy.Converters.Clear(); S.Serialize(new LocalPolicyPacket(), copy, info).ShouldBe(xml);
         }
-        Assert.Equal(XmlIgnoreCondition.Never, Assert.Single(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInheritedCondition))!.Properties).IgnoreCondition);
-        Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInvalidCondition)));
-        Assert.Throws<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInvalidNullCondition)));
-        Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInvalidTextCondition)));
-        Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalAlwaysRequired)));
+        ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInheritedCondition))!.Properties.ShouldHaveSingleItem().IgnoreCondition.ShouldBe(XmlIgnoreCondition.Never);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInvalidCondition)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInvalidNullCondition)));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInvalidTextCondition)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalAlwaysRequired)));
     }
 
-    [Fact]
+    [Test]
     public void Conditional_constructor_members_keep_occurrence_and_initializer_association()
     {
         foreach (int route in new[] { 0, 1, 2 })
@@ -169,24 +169,24 @@ public sealed class MemberIgnoreConditionTests
             var context = route == 1 ? (XmlSerializerContext)new LocalConditionDefaultContext(options) : new LocalConditionMetadataContext(options);
             var info = route == 0 ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalConditionConstructor))! : context.GetTypeInfo(typeof(LocalConditionConstructor))!;
             LocalConditionEffects.Calls = 0;
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", options, info)); Assert.Equal(0, LocalConditionEffects.Calls);
-            var result = (LocalConditionConstructor)S.Deserialize("<n><Value>0</Value></n>", options, info)!; Assert.Equal(1, LocalConditionEffects.Calls); Assert.Equal(0, result.Value);
-            Assert.Equal("<n />", S.Serialize(result, options, info));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<n/>", options, info)); LocalConditionEffects.Calls.ShouldBe(0);
+            var result = (LocalConditionConstructor)S.Deserialize("<n><Value>0</Value></n>", options, info)!; LocalConditionEffects.Calls.ShouldBe(1); result.Value.ShouldBe(0);
+            S.Serialize(result, options, info).ShouldBe("<n />");
         }
     }
 
-    [Fact]
+    [Test]
     public void Local_member_policy_preserves_borrowed_UTF8_streams_security_and_independent_parallel_values()
     {
         var context = new LocalConditionDefaultContext(); var info = context.LocalPolicyPacket; var options = context.Options;
         var expected = S.Serialize(new LocalPolicyPacket(), options, info); using var stream = new MemoryStream();
-        S.Serialize(stream, new LocalPolicyPacket(), options, info); Assert.True(stream.CanWrite); Assert.Equal(expected, Encoding.UTF8.GetString(stream.ToArray()));
-        using var input = new MemoryStream(Encoding.UTF8.GetBytes("<n><Required>0</Required></n>")); Assert.NotNull(S.Deserialize(input, options, info)); Assert.True(input.CanRead);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE n [<!ENTITY x 'x'>]><n><Required>0</Required></n>", options, info));
-        var shallow = new XmlSerializerOptions(options) { MaxDepth = 1 }; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n><Required>0</Required></n>", shallow, info));
-        var tiny = new XmlSerializerOptions(options) { MaxCharactersInDocument = 3 }; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", tiny, info));
+        S.Serialize(stream, new LocalPolicyPacket(), options, info); stream.CanWrite.ShouldBeTrue(); Encoding.UTF8.GetString(stream.ToArray()).ShouldBe(expected);
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes("<n><Required>0</Required></n>")); (S.Deserialize(input, options, info)).ShouldNotBeNull(); input.CanRead.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE n [<!ENTITY x 'x'>]><n><Required>0</Required></n>", options, info));
+        var shallow = new XmlSerializerOptions(options) { MaxDepth = 1 }; ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<n><Required>0</Required></n>", shallow, info));
+        var tiny = new XmlSerializerOptions(options) { MaxCharactersInDocument = 3 }; ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize("<n/>", tiny, info));
         var results = new System.Collections.Concurrent.ConcurrentBag<string>(); Parallel.For(0, 16, _ => results.Add(S.Serialize(new LocalPolicyPacket(), options, info)));
-        Assert.Equal(16, results.Count); Assert.All(results, x => Assert.Equal(expected, x));
+        results.Count.ShouldBe(16); results.ShouldAllMatch(x => x.ShouldBe(expected));
     }
 }
 
