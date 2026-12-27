@@ -35,7 +35,7 @@ public static partial class XmlSerializer
     internal static bool TryDeserializeStreamWithByteReader(Stream xml, Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out object? value)
     {
         value = null;
-        if (!Internal.Platform.StreamCompat.IsDirectMemoryReadStream(xml) || options.AllowDtd)
+        if (!Internal.Platform.StreamCompat.IsDirectMemoryReadStream(xml) || options.AllowDtd || options.IsXml11)
             return false;
         long startPos = xml.Position;
         long remaining = xml.Length - startPos;
@@ -47,7 +47,9 @@ public static partial class XmlSerializer
         try
         {
             int total = xml.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
-            if (!ByteReaderEligible(rented.AsSpan(0, total), options))
+            ReadOnlySpan<byte> payload = rented.AsSpan(0, total);
+            if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(payload, options) == Internal.XmlByteRouteKind.ConformanceFallback ||
+                !ByteReaderEligible(payload, options))
             {
                 xml.Position = startPos;
                 return false;
@@ -480,9 +482,11 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan<T>(utf8Xml, options, rootInfo: null, out T? fastValue))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan<T>(utf8Xml, options, rootInfo: null, out T? fastValue))
             return fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try
@@ -513,9 +517,11 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, returnType, options, rootInfo: null, out object? fastValue))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, returnType, options, rootInfo: null, out object? fastValue))
             return fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try
@@ -545,9 +551,11 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan<T>(utf8Xml, options, typeInfo, out T? fastValue))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan<T>(utf8Xml, options, typeInfo, out T? fastValue))
             return fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try
@@ -578,9 +586,11 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         _ = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
-        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeInfo.Type, options, typeInfo, out object? fastValue))
+        Internal.XmlByteRouteKind route = Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(utf8Xml, options);
+        if (route == Internal.XmlByteRouteKind.FastUtf8Eligible &&
+            Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeInfo.Type, options, typeInfo, out object? fastValue))
             return fastValue;
-        if (ByteReaderEligible(utf8Xml, options))
+        if (route != Internal.XmlByteRouteKind.ConformanceFallback && ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
             try

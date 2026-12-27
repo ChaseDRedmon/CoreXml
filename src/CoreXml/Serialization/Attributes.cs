@@ -447,7 +447,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
-        if (Options.IsXml11 ||
+        if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(xml, Options) != Internal.XmlByteRouteKind.FastUtf8Eligible ||
             (Options.PreservesReferences && !Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(Options)) ||
             Options.XopResolver is not null ||
             (Options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
@@ -460,9 +460,10 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeChars(Type type, ReadOnlySpan<char> xml, out object? value)
     {
-        _ = Options;
         // Decoded text must not silently strip a leading U+FEFF (which UTF-8 encoding would turn into a UTF-8 BOM).
-        if (!SupportsFastDeserialize() || xml.IsEmpty || xml.Length > 4 * 1024 * 1024 || xml[0] == '\uFEFF')
+        if (!SupportsFastDeserialize() ||
+            xml.Length > 4 * 1024 * 1024 ||
+            !Internal.XmlInputRouteClassifier.IsFastCharHeaderEligible(xml, Options))
         {
             value = null;
             return false;

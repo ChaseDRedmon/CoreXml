@@ -133,10 +133,32 @@ public ref partial struct FastXmlReader
         DiscriminatorNamespace = discriminatorNamespace;
     }
 
-    /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs/comments to reflection (#409).</summary>
+    /// <summary>
+    /// Skips an optional single UTF-8 BOM, an optional strictly-validated UTF-8 XML 1.0 declaration
+    /// (<c>&lt;?xml version="1.0" ...?&gt;</c>), and leading XML whitespace, then reads the root element's
+    /// opening tag. Declines DTDs, XML 1.1, non-UTF-8/malformed declarations, and prolog comments/PIs (#409).
+    /// </summary>
     /// <returns>The root element name. <see cref="HasAttributes"/> / <see cref="HasNamespacePrefix"/> / <see cref="IsSelfClosing"/> describe the root tag.</returns>
     public ReadOnlySpan<byte> SkipRootOpenTag()
     {
+        if (_i == 0)
+        {
+            if (_bytes.Length >= 3 && _bytes[0] == 0xEF && _bytes[1] == 0xBB && _bytes[2] == 0xBF)
+                _i = 3;
+
+            if (_i + 5 <= _bytes.Length && _bytes[_i] == (byte)'<' && _bytes[_i + 1] == (byte)'?' &&
+                _bytes[_i + 2] == (byte)'x' && _bytes[_i + 3] == (byte)'m' && _bytes[_i + 4] == (byte)'l' &&
+                (_i + 5 == _bytes.Length || IsWhitespace(_bytes[_i + 5]) || _bytes[_i + 5] == (byte)'?'))
+            {
+                if (!XmlInputRouteClassifier.TrySkipLeadingUtf8Xml10Declaration(
+                        _bytes[_i..], fourthEdition: true, requireVersion10Only: true, out int afterDecl))
+                    return TruncatedOpenTag();
+                _i += afterDecl;
+            }
+
+            _i = SkipWhitespace(_i, _bytes.Length);
+        }
+
         if (_i + 1 < _bytes.Length && _bytes[_i] == (byte)'<' && (_bytes[_i + 1] == (byte)'?' || _bytes[_i + 1] == (byte)'!'))
             return TruncatedOpenTag();
         return ReadOpenTag();
