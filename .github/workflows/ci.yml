@@ -170,9 +170,9 @@ jobs:
             10.0.405
             11.0.101
       - name: Test the adapter on net10.0
-        run: dotnet test tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release -f net10.0
+        run: dotnet test --project tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release -f net10.0
       - name: Test the adapter on net11.0
-        run: dotnet test tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release -f net11.0
+        run: dotnet test --project tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release -f net11.0
       - name: Verify E2E ASP.NET Core and CoreWCF integration benchmark harness (no timings)
         run: dotnet run --project benchmarks/CoreXml.IntegrationBenchmarks/CoreXml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
   companion-suites:
@@ -254,20 +254,20 @@ jobs:
           )
           for tfm in net10.0 net11.0; do
             for proj in "${suites[@]}"; do
-              echo "::group::dotnet test $proj -c Release -f $tfm"
-              dotnet test "$proj" -c Release -f "$tfm" --no-build
+              echo "::group::dotnet test --project $proj -c Release -f $tfm"
+              dotnet test --project "$proj" -c Release -f "$tfm" --no-build
               echo "::endgroup::"
             done
           done
-          echo "::group::dotnet test tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release -f net11.0"
-          dotnet test tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release -f net11.0 --no-build
+          echo "::group::dotnet test --project tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release -f net11.0"
+          dotnet test --project tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release -f net11.0 --no-build
           echo "::endgroup::"
           echo "::group::dotnet build tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release"
           dotnet build tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release
           echo "::endgroup::"
           for tfm in net10.0 net11.0; do
-            echo "::group::dotnet test tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release -f $tfm"
-            dotnet test tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release -f "$tfm" --no-build
+            echo "::group::dotnet test --project tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release -f $tfm"
+            dotnet test --project tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj -c Release -f "$tfm" --no-build
             echo "::endgroup::"
           done
       - name: Publish and execute AotGate (jit trimmed & native aot on net10.0 and net11.0)
@@ -316,6 +316,8 @@ jobs:
           set -euo pipefail
           projects=(
             tests/CoreXml.Tests/CoreXml.Tests.csproj
+            tests/CoreXml.Serialization.Tests/CoreXml.Serialization.Tests.csproj
+            tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj
             tests/CoreXml.Catalogs.Tests/CoreXml.Catalogs.Tests.csproj
             tests/CoreXml.Packaging.Zip.Tests/CoreXml.Packaging.Zip.Tests.csproj
             tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj
@@ -335,6 +337,8 @@ jobs:
         run: |
           set -euo pipefail
           suites=(
+            tests/CoreXml.Serialization.Tests/CoreXml.Serialization.Tests.csproj
+            tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj
             tests/CoreXml.Catalogs.Tests/CoreXml.Catalogs.Tests.csproj
             tests/CoreXml.Packaging.Zip.Tests/CoreXml.Packaging.Zip.Tests.csproj
             tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj
@@ -343,16 +347,12 @@ jobs:
             tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj
           )
           for tfm in net10.0 net11.0; do
-            img_root="$(mktemp -d "$RUNNER_TEMP/stx-images-${tfm}.XXXXXXXX")"
-            if command -v cygpath >/dev/null 2>&1; then
-              img_root="$(cygpath -w "$img_root")"
-            fi
-            echo "::group::dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release -f $tfm"
-            STX_XML_TEST_IMAGE_ROOT="$img_root" dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release -f "$tfm" --no-build --filter "Category!=Corpus&FullyQualifiedName!~ApiInventoryTests"
+            echo "::group::dotnet test --project tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release -f $tfm"
+            dotnet test --project tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release -f "$tfm" --no-build --filter "TestCategory!=Corpus&FullyQualifiedName!~ApiInventoryTests"
             echo "::endgroup::"
             for proj in "${suites[@]}"; do
-              echo "::group::dotnet test $proj -c Release -f $tfm"
-              dotnet test "$proj" -c Release -f "$tfm" --no-build
+              echo "::group::dotnet test --project $proj -c Release -f $tfm"
+              dotnet test --project "$proj" -c Release -f "$tfm" --no-build
               echo "::endgroup::"
             done
           done
@@ -378,7 +378,7 @@ jobs:
             10.0.405
             11.0.101
       - name: Test the ASP.NET Core formatters
-        run: dotnet test tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj -c ${{ matrix.configuration }}
+        run: dotnet test --project tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj -c ${{ matrix.configuration }}
       - name: Pack CoreXml.AspNetCore (Release sanity check)
         if: matrix.configuration == 'Release'
         run: dotnet pack src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj -c Release -o "$RUNNER_TEMP/aspnetcore-pack"
@@ -440,9 +440,9 @@ jobs:
           printf 'STX_XML5_CORPUS_ROOT=%s\nSTX_XML5_CORPUS_ARCHIVE=%s\n' "$fixture_root/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/stx-original.zip" >> "$GITHUB_ENV"
       - name: Test spec-derived XML 1.0 4e/5e conformance, HTTP client, and integration suites
         run: |
-          dotnet test tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj -c ${{ matrix.configuration }} --no-restore
-          dotnet test tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj -c ${{ matrix.configuration }} --no-restore
-          dotnet test tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          dotnet test --project tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          dotnet test --project tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          dotnet test --project tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - name: Pack CoreXml.Http (Release sanity check)
         if: matrix.configuration == 'Release'
         run: dotnet pack src/CoreXml.Http/CoreXml.Http.csproj -c Release -o "$RUNNER_TEMP/net-http-xml-pack" --no-build
@@ -452,12 +452,22 @@ jobs:
           STX_XML_TEST_SOURCE_ROOT: ${{ github.workspace }}
         run: |
           set -euo pipefail
-          dotnet build tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          core_projects=(
+            tests/CoreXml.Tests/CoreXml.Tests.csproj
+            tests/CoreXml.Serialization.Tests/CoreXml.Serialization.Tests.csproj
+            tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj
+            tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj
+          )
+          for proj in "${core_projects[@]}"; do
+            dotnet build "$proj" -c ${{ matrix.configuration }} --no-restore
+          done
           for tfm in net10.0 net11.0; do
             img_root="$(mktemp -d "$RUNNER_TEMP/stx-images-${tfm}.XXXXXXXX")"
-            echo "::group::dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} -f $tfm"
-            STX_XML_TEST_IMAGE_ROOT="$img_root" dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c ${{ matrix.configuration }} -f "$tfm" --no-build
-            echo "::endgroup::"
+            for proj in "${core_projects[@]}"; do
+              echo "::group::dotnet test --project $proj -c ${{ matrix.configuration }} -f $tfm"
+              STX_XML_TEST_IMAGE_ROOT="$img_root" dotnet test --project "$proj" -c ${{ matrix.configuration }} -f "$tfm" --no-build
+              echo "::endgroup::"
+            done
           done
           STX_XML_TEST_IMAGE_ROOT="$(mktemp -d "$RUNNER_TEMP/stx-images.XXXXXXXX")"
           printf 'STX_XML_TEST_IMAGE_ROOT=%s\n' "$STX_XML_TEST_IMAGE_ROOT" >> "$GITHUB_ENV"
