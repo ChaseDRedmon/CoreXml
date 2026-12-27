@@ -3,13 +3,15 @@ using System.Text;
 using CoreXml.Dom;
 using CoreXml.Schematron;
 using CoreXml.XPath;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schematron.Tests;
 
 public sealed class P30SchematronSecurityTests
 {
-    [Fact]
+    [Test]
     public void H11_Schematron_25ChainedDoublingLets_RejectsCleanlyWithoutOom()
     {
         var sb = new StringBuilder(4_096);
@@ -32,15 +34,15 @@ public sealed class P30SchematronSecurityTests
         string payload1K = $"<r>{new string('X', 1_024)}</r>";
 
         long beforeAlloc = GC.GetAllocatedBytesForCurrentThread();
-        XmlXPathException ex = Assert.Throws<XmlXPathException>(() => schema.Validate(payload1K));
+        XmlXPathException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => schema.Validate(payload1K));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - beforeAlloc;
 
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.Equal("CXML_XPATH_LIMIT_STRING_LENGTH", ex.FailureCode);
-        Assert.True(allocated < 10L * 1024 * 1024, $"Doubling <let> bomb allocated {allocated:N0} bytes (expected < 10 MiB)");
+        ex.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("CXML_XPATH_LIMIT_STRING_LENGTH");
+        (allocated < 10L * 1024 * 1024).ShouldBeTrue($"Doubling <let> bomb allocated {allocated:N0} bytes (expected < 10 MiB)");
     }
 
-    [Fact]
+    [Test]
     public void H11_Schematron_RepeatedValueOfInAssertAndReport_EnforcesMaxStringLengthAndAllowsNormalMessages()
     {
         // 40 <value-of select="$chunk"/> parts each 1 KB -> 40 KB message.
@@ -73,9 +75,9 @@ public sealed class P30SchematronSecurityTests
                 MaxTotalStringChars = 16 * 1024 * 1024,
             },
         };
-        XmlXPathException msgEx = Assert.Throws<XmlXPathException>(() => bigMsgSchema.Validate(doc1K, tightOpts));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, msgEx.FailureKind);
-        Assert.Equal("CXML_XPATH_LIMIT_STRING_LENGTH", msgEx.FailureCode);
+        XmlXPathException msgEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => bigMsgSchema.Validate(doc1K, tightOpts));
+        msgEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        msgEx.FailureCode.ShouldBe("CXML_XPATH_LIMIT_STRING_LENGTH");
 
         // Cumulative MaxTotalStringChars across multiple findings' <value-of>/<name> expansions
         var totalOpts = new SchematronValidationOptions
@@ -86,9 +88,9 @@ public sealed class P30SchematronSecurityTests
                 MaxTotalStringChars = 10_000,
             },
         };
-        XmlXPathException totalEx = Assert.Throws<XmlXPathException>(() => bigMsgSchema.Validate(doc1K, totalOpts));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, totalEx.FailureKind);
-        Assert.Equal("CXML_XPATH_LIMIT_STRING_LENGTH", totalEx.FailureCode);
+        XmlXPathException totalEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => bigMsgSchema.Validate(doc1K, totalOpts));
+        totalEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        totalEx.FailureCode.ShouldBe("CXML_XPATH_LIMIT_STRING_LENGTH");
 
         // Normal rules and messages within budget pass cleanly
         const string normalSch = """
@@ -104,12 +106,12 @@ public sealed class P30SchematronSecurityTests
             """;
         SchematronSchema normalSchema = SchematronSchema.Compile(normalSch);
         SchematronReport report = normalSchema.Validate(doc1K);
-        Assert.True(report.IsValid);
-        SchematronFinding finding = Assert.Single(report.Findings);
-        Assert.Equal("Matched r (MMMM).", finding.Message);
+        report.IsValid.ShouldBeTrue();
+        SchematronFinding finding = report.Findings.ShouldHaveSingleItem();
+        finding.Message.ShouldBe("Matched r (MMMM).");
     }
 
-    [Fact]
+    [Test]
     public void M08_Schematron_ParameterExpansionBombInAssertMessage_RejectsCleanlyWithSTX_SCH_LIMIT_EXPANSION()
     {
         var sb = new StringBuilder(4_096);
@@ -138,14 +140,14 @@ public sealed class P30SchematronSecurityTests
 
         string xml = sb.ToString();
         long beforeAlloc = GC.GetAllocatedBytesForCurrentThread();
-        SchematronException ex = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(xml));
+        SchematronException ex = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(xml));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - beforeAlloc;
 
-        Assert.Equal("CXML_SCH_LIMIT_EXPANSION", ex.FailureCode);
-        Assert.True(allocated < 20L * 1024 * 1024, $"Parameter expansion bomb allocated {allocated:N0} bytes.");
+        ex.FailureCode.ShouldBe("CXML_SCH_LIMIT_EXPANSION");
+        (allocated < 20L * 1024 * 1024).ShouldBeTrue($"Parameter expansion bomb allocated {allocated:N0} bytes.");
     }
 
-    [Fact]
+    [Test]
     public void M08_Schematron_CumulativeIncludeBytes_RejectsWithSTX_SCH_LIMIT_SCHEMA_BYTES()
     {
         string bodyPad = new('x', 600);
@@ -174,17 +176,17 @@ public sealed class P30SchematronSecurityTests
             MaxTotalSchemaBytes = singleSize * 2,
         };
 
-        SchematronException ex = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(root, opts));
-        Assert.Equal("CXML_SCH_LIMIT_SCHEMA_BYTES", ex.FailureCode);
+        SchematronException ex = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(root, opts));
+        ex.FailureCode.ShouldBe("CXML_SCH_LIMIT_SCHEMA_BYTES");
 
-        Assert.Throws<InvalidOperationException>(() => SchematronSchema.Compile(root, new SchematronCompilationOptions { MaxTotalSchemaBytes = 0 }));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => SchematronSchema.Compile(root, new SchematronCompilationOptions { MaxTotalSchemaBytes = 0 }));
 
         // Root schema alone exceeding MaxTotalSchemaBytes is rejected before parsing.
-        SchematronException rootEx = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(root, new SchematronCompilationOptions { MaxTotalSchemaBytes = 16 }));
-        Assert.Equal("CXML_SCH_LIMIT_SCHEMA_BYTES", rootEx.FailureCode);
+        SchematronException rootEx = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(root, new SchematronCompilationOptions { MaxTotalSchemaBytes = 16 }));
+        rootEx.FailureCode.ShouldBe("CXML_SCH_LIMIT_SCHEMA_BYTES");
     }
 
-    [Fact]
+    [Test]
     public void ParseMessageNodes_ExceedingDepth64_FailsClosedWithMessageDepthLimit()
     {
         var sb = new StringBuilder(2048);
@@ -197,8 +199,8 @@ public sealed class P30SchematronSecurityTests
         sb.Append("</assert></rule></pattern></schema>");
 
         using XmlDocument deepDoc = XmlDocument.Parse(sb.ToString(), new XmlDocumentOptions { ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 128 } });
-        SchematronException ex = Assert.Throws<SchematronException>(() => SchematronSchema.Compile(deepDoc));
-        Assert.Equal("CXML_SCH_LIMIT_MESSAGE_DEPTH", ex.FailureCode);
+        SchematronException ex = ShouldlyTestExtensions.ShouldThrowExact<SchematronException>(() => SchematronSchema.Compile(deepDoc));
+        ex.FailureCode.ShouldBe("CXML_SCH_LIMIT_MESSAGE_DEPTH");
 
         // Depth 64 succeeds cleanly.
         var okSb = new StringBuilder(2048);
@@ -213,6 +215,6 @@ public sealed class P30SchematronSecurityTests
         using XmlDocument okDoc = XmlDocument.Parse(okSb.ToString(), new XmlDocumentOptions { ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = 128 } });
         SchematronSchema compiled = SchematronSchema.Compile(okDoc);
         SchematronReport report = compiled.Validate("<r/>");
-        Assert.Equal("ok", Assert.Single(report.Findings).Message);
+        report.Findings.ShouldHaveSingleItem().Message.ShouldBe("ok");
     }
 }

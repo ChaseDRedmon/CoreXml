@@ -1,14 +1,16 @@
 using CoreXml.ReliableMessaging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.ReliableMessaging.Tests;
 
 public sealed class High1StrictUtf8Tests
 {
-    [Fact]
+    [Test]
     public void WsRmHeaderCodec_UnpairedSurrogateAndInvalidUtf8_ThrowWsRmInvalidMessage()
     {
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse("<Sequence>bad\uD800</Sequence>")).FailureKind);
-        Assert.Equal(WsRmFailureKind.InvalidMessage, Assert.Throws<WsRmException>(() => WsRmHeaderCodec.Parse([.. "<Sequence>"u8, 0xFF, .. "</Sequence>"u8])).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse("<Sequence>bad\uD800</Sequence>")).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
+        ShouldlyTestExtensions.ShouldThrowExact<WsRmException>(() => WsRmHeaderCodec.Parse([.. "<Sequence>"u8, 0xFF, .. "</Sequence>"u8])).FailureKind.ShouldBe(WsRmFailureKind.InvalidMessage);
     }
 }

@@ -6,9 +6,12 @@ using System.Text;
 using System.Text.Json;
 using CoreXml;
 using CoreXml.Cryptography;
-using Xunit;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
 using StxElementView = CoreXml.Dom.XmlElementView;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using Shouldly;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -52,23 +55,23 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         // 1. Generate synthetic XAdES-B-B signature offline with independent Python signxml 5.4.0 oracle
         //    and verify positive acceptance in BOTH Python XAdESVerifier and our STX B-B evaluator in one subprocess.
         (byte[] signedXades, bool pyOk, string pyStatus) = GenerateAndVerifyPositiveWithPythonXades(pythonExe, payload, _rsa, _cert);
-        Assert.True(pyOk, $"Python XAdESVerifier rejected valid fixture: {pyStatus}");
-        Assert.Equal("OK", pyStatus);
+        pyOk.ShouldBeTrue($"Python XAdESVerifier rejected valid fixture: {pyStatus}");
+        pyStatus.ShouldBe("OK");
 
         XadesEvalResult positive = EvaluateXadesBB(signedXades, _cert);
-        Assert.True(positive.IsValid, positive.FailureCode);
-        Assert.Equal("XAdES-B-B", positive.EvaluatedProfile);
-        Assert.False(positive.HasVerifiedTimestamp); // Claimed SigningTime is NEVER an independently verified TSA timestamp.
-        Assert.False(string.IsNullOrWhiteSpace(positive.ClaimedSigningTime));
+        positive.IsValid.ShouldBeTrue(positive.FailureCode);
+        positive.EvaluatedProfile.ShouldBe("XAdES-B-B");
+        positive.HasVerifiedTimestamp.ShouldBeFalse(); // Claimed SigningTime is NEVER an independently verified TSA timestamp.
+        string.IsNullOrWhiteSpace(positive.ClaimedSigningTime).ShouldBeFalse();
 
         // Prepare all 3 Python-verified rejection mutations and check them in one batched subprocess.
         string xmlText = Encoding.UTF8.GetString(signedXades);
         string alteredPropsXml = xmlText.Replace(positive.ClaimedSigningTime!, "2020-01-01T00:00:00+00:00", StringComparison.Ordinal);
-        Assert.NotEqual(xmlText, alteredPropsXml, StringComparer.Ordinal);
+        string.Equals(xmlText, alteredPropsXml, StringComparison.Ordinal).ShouldBeFalse();
         byte[] alteredPropsBytes = Encoding.UTF8.GetBytes(alteredPropsXml);
 
         string missingRefTypeXml = xmlText.Replace(SignedPropertiesRefType, "http://example.invalid/wrong-type", StringComparison.Ordinal);
-        Assert.NotEqual(xmlText, missingRefTypeXml, StringComparer.Ordinal);
+        string.Equals(xmlText, missingRefTypeXml, StringComparison.Ordinal).ShouldBeFalse();
         byte[] missingRefTypeBytes = Encoding.UTF8.GetBytes(missingRefTypeXml);
 
         (bool Ok, string Status)[] pyNegResults = VerifyBatchWithPythonXadesVerifier(
@@ -81,31 +84,31 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
 
         // 2. Rejection Case 1: Altered SignedProperties (mutating claimed SigningTime breaks SignedProperties digest)
         (bool pyNeg1Ok, string pyNeg1Status) = pyNegResults[0];
-        Assert.False(pyNeg1Ok);
-        Assert.Equal("ERR:InvalidDigest", pyNeg1Status);
+        pyNeg1Ok.ShouldBeFalse();
+        pyNeg1Status.ShouldBe("ERR:InvalidDigest");
         XadesEvalResult r1 = EvaluateXadesBB(alteredPropsBytes, _cert);
-        Assert.False(r1.IsValid);
-        Assert.Equal("XADES_SIGNED_PROPERTIES_DIGEST_MISMATCH", r1.FailureCode);
+        r1.IsValid.ShouldBeFalse();
+        r1.FailureCode.ShouldBe("XADES_SIGNED_PROPERTIES_DIGEST_MISMATCH");
 
         // 3. Rejection Case 2: Certificate mismatch (SigningCertificateV2 digest does not match trusted signer cert)
         (bool pyNeg2Ok, _) = pyNegResults[1];
-        Assert.False(pyNeg2Ok);
+        pyNeg2Ok.ShouldBeFalse();
         XadesEvalResult r2 = EvaluateXadesBB(signedXades, _otherCert);
-        Assert.False(r2.IsValid);
-        Assert.Equal("XADES_SIGNING_CERT_DIGEST_MISMATCH", r2.FailureCode);
+        r2.IsValid.ShouldBeFalse();
+        r2.FailureCode.ShouldBe("XADES_SIGNING_CERT_DIGEST_MISMATCH");
 
         // 4. Rejection Case 3: Missing SignedProperties reference (wrong Type or wrong QualifyingProperties Target)
         (bool pyNeg3aOk, _) = pyNegResults[2];
-        Assert.False(pyNeg3aOk);
+        pyNeg3aOk.ShouldBeFalse();
         XadesEvalResult r3a = EvaluateXadesBB(missingRefTypeBytes, _cert);
-        Assert.False(r3a.IsValid);
-        Assert.Equal("XADES_MISSING_SIGNED_PROPERTIES_REFERENCE", r3a.FailureCode);
+        r3a.IsValid.ShouldBeFalse();
+        r3a.FailureCode.ShouldBe("XADES_MISSING_SIGNED_PROPERTIES_REFERENCE");
 
         string wrongTargetXml = xmlText.Replace($"Target=\"#{positive.SignatureId}\"", "Target=\"#WrongSignatureId\"", StringComparison.Ordinal);
-        Assert.NotEqual(xmlText, wrongTargetXml, StringComparer.Ordinal);
+        string.Equals(xmlText, wrongTargetXml, StringComparison.Ordinal).ShouldBeFalse();
         XadesEvalResult r3b = EvaluateXadesBB(Encoding.UTF8.GetBytes(wrongTargetXml), _cert);
-        Assert.False(r3b.IsValid);
-        Assert.Equal("XADES_TARGET_BINDING_MISMATCH", r3b.FailureCode);
+        r3b.IsValid.ShouldBeFalse();
+        r3b.FailureCode.ShouldBe("XADES_TARGET_BINDING_MISMATCH");
 
         // 5. Rejection Case 4: Assertion of unsupported timestamp evidence (B-T SignatureTimeStamp injected into unsigned properties)
         const string unsupportedTsSnippet =
@@ -113,13 +116,13 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
             "<xades:SignatureTimeStamp><xades:EncapsulatedTimeStamp>AAAA</xades:EncapsulatedTimeStamp></xades:SignatureTimeStamp>" +
             "</xades:UnsignedSignatureProperties></xades:UnsignedProperties></xades:QualifyingProperties>";
         string withUnsupportedTsXml = xmlText.Replace("</xades:QualifyingProperties>", unsupportedTsSnippet, StringComparison.Ordinal);
-        Assert.NotEqual(xmlText, withUnsupportedTsXml, StringComparer.Ordinal);
+        string.Equals(xmlText, withUnsupportedTsXml, StringComparison.Ordinal).ShouldBeFalse();
         XadesEvalResult r4 = EvaluateXadesBB(Encoding.UTF8.GetBytes(withUnsupportedTsXml), _cert);
-        Assert.False(r4.IsValid);
-        Assert.Equal("XADES_UNSUPPORTED_TIMESTAMP_EVIDENCE", r4.FailureCode);
+        r4.IsValid.ShouldBeFalse();
+        r4.FailureCode.ShouldBe("XADES_UNSUPPORTED_TIMESTAMP_EVIDENCE");
     }
 
-    [Fact]
+    [Test]
     public void OrdinaryEnvelopedSignatures_RemainUsableWithoutXadesServices()
     {
         byte[] payload = "<Assertion xmlns=\"urn:oasis:names:tc:SAML:2.0:assertion\" ID=\"id-saml-1\"><Issuer>https://idp.stx.invalid</Issuer></Assertion>"u8.ToArray();
@@ -138,8 +141,8 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
             selector,
             trust,
             new XmlVerificationOptions { Profile = XmlSignatureProfile.Saml2EnvelopedRsaSha256V1 });
-        Assert.Equal("id-saml-1", verified.TargetId);
-        Assert.DoesNotContain("QualifyingProperties", Encoding.UTF8.GetString(signed), StringComparison.Ordinal);
+        verified.TargetId.ShouldBe("id-saml-1");
+        Encoding.UTF8.GetString(signed).ShouldNotContain("QualifyingProperties",Shouldly.Case.Sensitive);
     }
 
     private sealed record XadesEvalResult(
@@ -425,7 +428,7 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         });
 
         (int code, string stdout, string stderr) = RunPython(pythonExe, script, stdin);
-        Assert.True(code == 0, $"Python XAdESSigner failed (exit {code}): {stderr}");
+        (code == 0).ShouldBeTrue($"Python XAdESSigner failed (exit {code}): {stderr}");
         using JsonDocument doc = JsonDocument.Parse(stdout);
         JsonElement root = doc.RootElement;
         return (
@@ -463,7 +466,7 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         });
 
         (int code, string stdout, string stderr) = RunPython(pythonExe, script, JsonSerializer.Serialize(payload));
-        Assert.True(code == 0, $"Python XAdESVerifier batch failed (exit {code}): {stderr}");
+        (code == 0).ShouldBeTrue($"Python XAdESVerifier batch failed (exit {code}): {stderr}");
         using JsonDocument doc = JsonDocument.Parse(stdout);
         var results = new (bool Ok, string Status)[items.Length];
         int i = 0;
@@ -471,7 +474,7 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         {
             results[i++] = (elem.GetProperty("ok").GetBoolean(), elem.GetProperty("status").GetString()!);
         }
-        Assert.Equal(items.Length, i);
+        i.ShouldBe(items.Length);
         return results;
     }
 
@@ -502,7 +505,7 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         return (proc.ExitCode, stdoutTask.GetAwaiter().GetResult(), stderrTask.GetAwaiter().GetResult());
     }
 
-    private sealed class XadesOracleFactAttribute : FactAttribute
+    private sealed class XadesOracleFactAttribute : TestAttribute, IApplyToTest
     {
         private static readonly Lazy<(string? Python, bool ExplicitlyConfigured)> CachedProbe =
             new(() =>
@@ -511,11 +514,15 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
                 return (py, explicitCfg);
             });
 
-        public XadesOracleFactAttribute()
+        public new void ApplyToTest(Test test)
         {
+            base.ApplyToTest(test);
             (string? python, bool explicitlyConfigured) = CachedProbe.Value;
             if (python is null && !explicitlyConfigured)
-                Skip = "Offline Python signxml.xades/lxml oracle not available (set STX_SIGNXML_PYTHON to require).";
+            {
+                test.RunState = RunState.Ignored;
+                test.Properties.Set(PropertyNames.SkipReason, "Offline Python signxml.xades/lxml oracle not available (set STX_SIGNXML_PYTHON to require).");
+            }
         }
     }
 }

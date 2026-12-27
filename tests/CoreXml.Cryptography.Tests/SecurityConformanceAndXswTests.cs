@@ -9,7 +9,9 @@ using CoreXml;
 using CoreXml.Cryptography;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -63,7 +65,7 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
     // 1. Exc-C14N & C14N 1.0/1.1 Idempotency + ReadOnlySequence Parity
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void Canonicalization_IdempotencyAndFragmentedSequenceParity_AcrossAllSupportedAlgorithms()
     {
         // Rich document exercising shadowed default/prefixed namespaces, xml:space, xml:lang, xml:base,
@@ -110,23 +112,19 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
         {
             byte[] pass1 = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8, options);
             byte[] pass2 = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(pass1, options);
-            Assert.True(
-                pass1.AsSpan().SequenceEqual(pass2),
-                $"Idempotency failed for {label}:\nPass1: {Encoding.UTF8.GetString(pass1)}\nPass2: {Encoding.UTF8.GetString(pass2)}");
+            pass1.AsSpan().SequenceEqual(pass2).ShouldBeTrue(                $"Idempotency failed for {label}:\nPass1: {Encoding.UTF8.GetString(pass1)}\nPass2: {Encoding.UTF8.GetString(pass2)}");
 
             // 1-byte and multi-segment (3-byte, 7-byte) ReadOnlySequence parity
             foreach (int chunkSize in new[] { 1, 3, 7 })
             {
                 ReadOnlySequence<byte> seq = BuildFragmentedSequence(utf8, chunkSize);
                 byte[] seqCanon = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(seq, options);
-                Assert.True(
-                    pass1.AsSpan().SequenceEqual(seqCanon),
-                    $"Fragmented sequence parity failed for {label} (chunkSize={chunkSize}).");
+                pass1.AsSpan().SequenceEqual(seqCanon).ShouldBeTrue(                    $"Fragmented sequence parity failed for {label} (chunkSize={chunkSize}).");
 
                 byte[] expectedDigest = Utf8Canonicalizer.ComputeDigest(utf8, XmlDigestAlgorithm.Sha256, options);
                 byte[] seqDigest = Utf8Canonicalizer.ComputeDigest(seq, XmlDigestAlgorithm.Sha256, options);
-                Assert.Equal(expectedDigest, seqDigest);
-                Assert.Equal(SHA256.HashData(pass1), seqDigest);
+                seqDigest.ShouldBe(expectedDigest);
+                seqDigest.ShouldBe(SHA256.HashData(pass1));
             }
         }
 
@@ -158,22 +156,20 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             // Re-canonicalizing the extracted subtree as a whole document MUST be idempotent!
             var wholeOpts = new XmlCanonicalizationOptions { Algorithm = alg };
             byte[] subPass2 = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(subPass1, wholeOpts);
-            Assert.True(
-                subPass1.AsSpan().SequenceEqual(subPass2),
-                $"Subtree idempotency failed for {alg}:\nPass1: {Encoding.UTF8.GetString(subPass1)}\nPass2: {Encoding.UTF8.GetString(subPass2)}");
+            subPass1.AsSpan().SequenceEqual(subPass2).ShouldBeTrue(                $"Subtree idempotency failed for {alg}:\nPass1: {Encoding.UTF8.GetString(subPass1)}\nPass2: {Encoding.UTF8.GetString(subPass2)}");
 
             // C14N 1.1 resolves relative xml:base onto the subtree root; C14N 1.0/Exc-C14N do not join relative xml:base
             string subText = Encoding.UTF8.GetString(subPass1);
             if (alg is XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments or XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments)
             {
-                Assert.Contains("xml:base=\"http://example.invalid/dir1/sub/leaf.xml\"", subText, StringComparison.Ordinal);
-                Assert.Contains("xml:space=\"preserve\"", subText, StringComparison.Ordinal);
+                subText.ShouldContain("xml:base=\"http://example.invalid/dir1/sub/leaf.xml\"",Shouldly.Case.Sensitive);
+                subText.ShouldContain("xml:space=\"preserve\"",Shouldly.Case.Sensitive);
             }
 
             // 1-byte fragmented ReadOnlySequence parity on subtree selection
             ReadOnlySequence<byte> seq1 = BuildFragmentedSequence(subtreeBytes, 1);
             byte[] subSeq1 = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(seq1, subOpts);
-            Assert.Equal(subPass1, subSeq1);
+            subSeq1.ShouldBe(subPass1);
         }
     }
 
@@ -181,7 +177,7 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
     // 2. XMLDSig XSW & Parser-to-Consumer Binding
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void XmlDsigXsw_CloneAndWrapInHeaderWrapperExtensionsAndDsObject_AllFailClosed()
     {
         const string envelopeXml =
@@ -234,11 +230,9 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             evilOrder.InnerXml = "<app:Payee xmlns:app=\"urn:example:xsw\">Mallory</app:Payee><app:Amount xmlns:app=\"urn:example:xsw\">999999</app:Amount>";
             body.AppendChild(evilOrder);
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(doc.OuterXml), selector, trust));
-            Assert.True(
-                ex.FailureKind is XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.TargetNotFound or XmlSecurityFailureKind.AmbiguousTarget,
-                $"Unexpected failure kind for Header/Wrapper XSW: {ex.FailureKind} ({ex.FailureCode})");
+            (ex.FailureKind is XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.TargetNotFound or XmlSecurityFailureKind.AmbiguousTarget).ShouldBeTrue(                $"Unexpected failure kind for Header/Wrapper XSW: {ex.FailureKind} ({ex.FailureCode})");
         }
 
         // Attack B: Clone-and-wrap signed element inside <Extensions> inside <s:Body> while mutating active <app:TransferOrder>
@@ -257,11 +251,9 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             evilOrder.InnerXml = "<app:Payee xmlns:app=\"urn:example:xsw\">Mallory</app:Payee><app:Amount xmlns:app=\"urn:example:xsw\">50000</app:Amount>";
             body.AppendChild(evilOrder);
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(doc.OuterXml), selector, trust));
-            Assert.True(
-                ex.FailureKind is XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.TargetNotFound or XmlSecurityFailureKind.AmbiguousTarget,
-                $"Unexpected failure kind for Extensions XSW: {ex.FailureKind} ({ex.FailureCode})");
+            (ex.FailureKind is XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.TargetNotFound or XmlSecurityFailureKind.AmbiguousTarget).ShouldBeTrue(                $"Unexpected failure kind for Extensions XSW: {ex.FailureKind} ({ex.FailureCode})");
         }
 
         // Attack C: Move signed element inside <ds:Object> inside a forged/relocated signature while mutating active body
@@ -281,15 +273,13 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             dsObj.AppendChild(clonedOrder);
             sig.AppendChild(dsObj);
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(doc.OuterXml), selector, trust));
-            Assert.True(
-                ex.FailureKind is XmlSecurityFailureKind.AmbiguousTarget or XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.AuthenticationFailed,
-                $"Unexpected failure kind for ds:Object XSW: {ex.FailureKind} ({ex.FailureCode})");
+            (ex.FailureKind is XmlSecurityFailureKind.AmbiguousTarget or XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.AuthenticationFailed).ShouldBeTrue(                $"Unexpected failure kind for ds:Object XSW: {ex.FailureKind} ({ex.FailureCode})");
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlDsigXsw_DuplicateIdsBeforeAndAfterTarget_AcrossIdWsuIdAndSamlId_FailClosed()
     {
         PinnedCertificateTrustPolicy trust = CreateTrustPolicy();
@@ -304,10 +294,8 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             string dupBefore = s.Replace("<Target ", "<Decoy Id=\"id1\"/><Target ", StringComparison.Ordinal);
             string dupAfter = s.Replace("</Env>", "<Decoy Id=\"id1\"/></Env>", StringComparison.Ordinal);
 
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupBefore), sel, trust)).FailureKind);
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupAfter), sel, trust)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupBefore), sel, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupAfter), sel, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
         }
 
         // 2. SAML ID before and after target
@@ -326,10 +314,8 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             string dupBefore = s.Replace("<Assertion ", "<Decoy ID=\"_saml1\"/><Assertion ", StringComparison.Ordinal);
             string dupAfter = s.Replace("</Env>", "<Decoy ID=\"_saml1\"/></Env>", StringComparison.Ordinal);
 
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupBefore), sel, trust, verifyOpts)).FailureKind);
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupAfter), sel, trust, verifyOpts)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupBefore), sel, trust, verifyOpts)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupAfter), sel, trust, verifyOpts)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
         }
 
         // 3. wsu:Id before and after target
@@ -352,14 +338,12 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             string dupAfter = s.Replace("</Env>", "<Decoy wsu:Id=\"_wsu1\"/></Env>", StringComparison.Ordinal);
 
             var vOpts = new XmlVerificationOptions { Profile = wsuProfile };
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupBefore), sel, trust, vOpts)).FailureKind);
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupAfter), sel, trust, vOpts)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupBefore), sel, trust, vOpts)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(dupAfter), sel, trust, vOpts)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlDsigXsw_CrossIdAttributeCollisions_RejectedUnderMultiRuleAndNeverHijackUnderSingleRule()
     {
         PinnedCertificateTrustPolicy trust = CreateTrustPolicy();
@@ -376,9 +360,9 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
                 new XmlSigningOptions { Profile = dualIdProfile });
             string colliding = Encoding.UTF8.GetString(signed).Replace("<Item ", "<Decoy ID=\"x\">evil</Decoy><Item ", StringComparison.Ordinal);
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(colliding), sel, trust, new XmlVerificationOptions { Profile = dualIdProfile }));
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
         }
 
         // 2. Multi-rule profile recognizing BOTH wsu:Id and xml:id rejects cross-attribute collision (wsu:Id="x" + xml:id="x") as AmbiguousTarget
@@ -401,9 +385,9 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
                 new XmlSigningOptions { Profile = wsuAndXmlIdProfile });
             string colliding = Encoding.UTF8.GetString(signed).Replace("<Item ", "<Decoy xml:id=\"x\">evil</Decoy><Item ", StringComparison.Ordinal);
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(colliding), sel, trust, new XmlVerificationOptions { Profile = wsuAndXmlIdProfile }));
-            Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
         }
 
         // 3. Single-rule profile (only Id): even if an attacker inserts a foreign ID="x" sibling BEFORE the target,
@@ -418,12 +402,12 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
 
             using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(foreignSibling), sel, trust);
             string verifiedXml = Encoding.UTF8.GetString(verified.ToUtf8Bytes());
-            Assert.Contains("legit", verifiedXml, StringComparison.Ordinal);
-            Assert.DoesNotContain("evil", verifiedXml, StringComparison.Ordinal);
+            verifiedXml.ShouldContain("legit",Shouldly.Case.Sensitive);
+            verifiedXml.ShouldNotContain("evil",Shouldly.Case.Sensitive);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlDsigXsw_RelocatedTarget_NamespaceScopeShift_AndPrefixListTampering_AllFailClosed()
     {
         PinnedCertificateTrustPolicy trust = CreateTrustPolicy();
@@ -443,9 +427,9 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             doc.GetElementsByTagName("SlotA")[0]!.RemoveChild(item);
             doc.GetElementsByTagName("SlotB")[0]!.AppendChild(item);
 
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(doc.OuterXml), selA, trust));
-            Assert.True(ex.FailureKind is XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.TargetNotFound);
+            (ex.FailureKind is XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.TargetNotFound).ShouldBeTrue();
         }
 
         // 2. Namespace prefix & default-namespace scope shift around signed target element
@@ -464,14 +448,13 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
 
             // Shift outer prefix p -> urn:p-evil: Exc-C14N binds p on <p:Tag>, so digest MUST fail!
             string shiftedPrefix = s.Replace("xmlns:p=\"urn:p-v1\"", "xmlns:p=\"urn:p-evil\"", StringComparison.Ordinal);
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(shiftedPrefix), sel, trust)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(shiftedPrefix), sel, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
             // Shift outer default namespace -> urn:def-evil: target expanded name changes -> TargetNotFound/ProfileMismatch!
             string shiftedDefault = s.Replace("xmlns=\"urn:def-v1\"", "xmlns=\"urn:def-evil\"", StringComparison.Ordinal);
-            XmlSecurityException defEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException defEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(shiftedDefault), sel, trust));
-            Assert.True(defEx.FailureKind is XmlSecurityFailureKind.TargetNotFound or XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.AuthenticationFailed);
+            (defEx.FailureKind is XmlSecurityFailureKind.TargetNotFound or XmlSecurityFailureKind.ProfileMismatch or XmlSecurityFailureKind.AuthenticationFailed).ShouldBeTrue();
         }
 
         // 3. InclusiveNamespaces PrefixList tampering / stripping on signed XML
@@ -491,26 +474,24 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
                 XmlSigningCredentials.FromCertificate(_cert),
                 new XmlSigningOptions { InclusiveNamespacePrefixes = ["q"] });
             string s = Encoding.UTF8.GetString(signed);
-            Assert.Contains("PrefixList=\"q\"", s, StringComparison.Ordinal);
+            s.ShouldContain("PrefixList=\"q\"",Shouldly.Case.Sensitive);
 
             // Tamper PrefixList value ("q" -> "env")
             string tamperedPl = s.Replace("PrefixList=\"q\"", "PrefixList=\"env\"", StringComparison.Ordinal);
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(tamperedPl), sel, trust)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(tamperedPl), sel, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
             // Strip InclusiveNamespaces element completely
             int incStart = s.IndexOf("<ec:InclusiveNamespaces", StringComparison.Ordinal);
             if (incStart < 0)
                 incStart = s.IndexOf("<InclusiveNamespaces", StringComparison.Ordinal);
-            Assert.True(incStart >= 0, "Expected InclusiveNamespaces element in signed XML.");
+            (incStart >= 0).ShouldBeTrue("Expected InclusiveNamespaces element in signed XML.");
             int incEnd = s.IndexOf("/>", incStart, StringComparison.Ordinal) + 2;
             string strippedPl = string.Concat(s.AsSpan(0, incStart), s.AsSpan(incEnd));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed,
-                Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(strippedPl), sel, trust)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(Encoding.UTF8.GetBytes(strippedPl), sel, trust)).FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
         }
     }
 
-    [Fact]
+    [Test]
     public void ParserToConsumerBinding_UnsignedDecoySiblingBesideSignedTarget_DeserializeReturnsOnlySignedNode()
     {
         const string envelopeXml =
@@ -543,30 +524,30 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
         XswTransferOrderDto? fromGenerated = selection.Deserialize<XswTransferOrderDto>(XswTransferOrderXmlContext.Default);
         XswTransferOrderDto? fromReflection = selection.Deserialize<XswTransferOrderDto>();
 
-        Assert.NotNull(fromGenerated);
-        Assert.NotNull(fromReflection);
-        Assert.Equal("signed-order", fromGenerated.Id);
-        Assert.Equal("TrustedPayee", fromGenerated.Payee);
-        Assert.Equal(250, fromGenerated.Amount);
-        Assert.Equal("TrustedPayee", fromReflection.Payee);
-        Assert.Equal(250, fromReflection.Amount);
-        Assert.DoesNotContain("AttackerPayee", Encoding.UTF8.GetString(selection.ToUtf8Bytes()), StringComparison.Ordinal);
+        fromGenerated.ShouldNotBeNull();
+        fromReflection.ShouldNotBeNull();
+        fromGenerated.Id.ShouldBe("signed-order");
+        fromGenerated.Payee.ShouldBe("TrustedPayee");
+        fromGenerated.Amount.ShouldBe(250);
+        fromReflection.Payee.ShouldBe("TrustedPayee");
+        fromReflection.Amount.ShouldBe(250);
+        Encoding.UTF8.GetString(selection.ToUtf8Bytes()).ShouldNotContain("AttackerPayee",Shouldly.Case.Sensitive);
     }
 
     // =========================================================================
     // 3. XML Encryption 1.1 Edge Cases
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void XmlEncryption11_InvalidUtf8InsideAuthenticatedCiphertext_RejectedCleanly()
     {
         // Validly authenticated AES-256-GCM ciphertext whose decrypted bytes contain illegal UTF-8 sequences (0xFF, 0xFE, lone continuation 0x80)
         byte[] badUtf8Element = [.. Encoding.ASCII.GetBytes("<Bad>"), 0xFF, 0xFE, 0x80, .. Encoding.ASCII.GetBytes("</Bad>")];
         byte[] encryptedElem = CraftAuthenticatedEncryptedData(badUtf8Element, XmlEncryptionMode.Element);
 
-        XmlSecurityException exElem = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException exElem = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(encryptedElem, XmlTargetSelector.WholeDocument, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, exElem.FailureKind);
+        exElem.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
 
         // Also test invalid UTF-8 inside #Content mode
         byte[] badUtf8Content = [0x41, 0xC0, 0xAF, 0xFE, 0xFF]; // overlong + invalid bytes
@@ -574,38 +555,38 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
         byte[] wrappedContent = Encoding.UTF8.GetBytes($"<Wrap Id=\"w1\">{Encoding.UTF8.GetString(innerEnc)}</Wrap>");
         var wrapSel = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Wrap", string.Empty), XmlIdAttributeRule.Id);
 
-        XmlSecurityException exContent = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException exContent = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(wrappedContent, wrapSel, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, exContent.FailureKind);
+        exContent.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
     }
 
-    [Fact]
+    [Test]
     public void XmlEncryption11_EmptyContent28ByteCiphertextRoundTrip_VsEmptyElementRejection()
     {
         // 1. Empty #Content plaintext -> exact 28-byte AES-GCM wire ciphertext (12B IV + 0B CT + 16B tag) round-trips cleanly
         byte[] emptyContentEnc = CraftAuthenticatedEncryptedData(ReadOnlySpan<byte>.Empty, XmlEncryptionMode.Content, out int wireCipherLength);
-        Assert.Equal(28, wireCipherLength);
+        wireCipherLength.ShouldBe(28);
 
         byte[] wrapped = Encoding.UTF8.GetBytes($"<Container Id=\"c1\">{Encoding.UTF8.GetString(emptyContentEnc)}</Container>");
         var containerSel = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Container", string.Empty), XmlIdAttributeRule.Id);
 
         using (DecryptedXmlResult decrypted = XmlEncryption.Decrypt(wrapped, containerSel, _decryptionResolver))
         {
-            Assert.Equal(XmlEncryptionMode.Content, decrypted.Mode);
-            Assert.Empty(decrypted.ToDecryptedUtf8Bytes());
-            Assert.Equal("<Container Id=\"c1\"></Container>", Encoding.UTF8.GetString(decrypted.ToReconstructedDocumentUtf8Bytes()));
+            decrypted.Mode.ShouldBe(XmlEncryptionMode.Content);
+            decrypted.ToDecryptedUtf8Bytes().ShouldBeEmpty();
+            Encoding.UTF8.GetString(decrypted.ToReconstructedDocumentUtf8Bytes()).ShouldBe("<Container Id=\"c1\"></Container>");
         }
 
         // 2. Empty #Element plaintext (28-byte ciphertext) -> MUST fail closed because #Element requires a single well-formed XML element!
         byte[] emptyElemEnc = CraftAuthenticatedEncryptedData(ReadOnlySpan<byte>.Empty, XmlEncryptionMode.Element, out int elemCipherLen);
-        Assert.Equal(28, elemCipherLen);
+        elemCipherLen.ShouldBe(28);
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(emptyElemEnc, XmlTargetSelector.WholeDocument, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
     }
 
-    [Fact]
+    [Test]
     public void XmlEncryption11_OmittedOrUnknownEncryptedDataType_RejectedFailClosed()
     {
         byte[] valid = XmlEncryption.Encrypt(
@@ -617,22 +598,22 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
 
         // 1. Omitted Type attribute
         string omittedType = validXml.Replace(" Type=\"http://www.w3.org/2001/04/xmlenc#Element\"", string.Empty, StringComparison.Ordinal);
-        Assert.NotEqual(validXml, omittedType, StringComparer.Ordinal);
-        XmlSecurityException omittedEx = Assert.Throws<XmlSecurityException>(() =>
+        string.Equals(validXml, omittedType, StringComparison.Ordinal).ShouldBeFalse();
+        XmlSecurityException omittedEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(omittedType), XmlTargetSelector.WholeDocument, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, omittedEx.FailureKind);
+        omittedEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 2. Unknown Type URI
         string unknownType = validXml.Replace(
             "http://www.w3.org/2001/04/xmlenc#Element",
             "http://www.w3.org/2001/04/xmlenc#ArbitraryBinary",
             StringComparison.Ordinal);
-        XmlSecurityException unknownEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException unknownEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(unknownType), XmlTargetSelector.WholeDocument, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, unknownEx.FailureKind);
+        unknownEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
     }
 
-    [Fact]
+    [Test]
     public void XmlEncryption11_MultipleSiblingEncryptedData_TargetedSelectionAndResourceLimits()
     {
         // Build a document with two sibling elements, encrypt both individually with distinct IDs
@@ -665,16 +646,16 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
             encryptedDataId: "ed-2");
 
         string bothText = Encoding.UTF8.GetString(encBoth);
-        Assert.DoesNotContain("FIRST_SECRET", bothText, StringComparison.Ordinal);
-        Assert.DoesNotContain("SECOND_SECRET", bothText, StringComparison.Ordinal);
-        Assert.Contains("Id=\"ed-1\"", bothText, StringComparison.Ordinal);
-        Assert.Contains("Id=\"ed-2\"", bothText, StringComparison.Ordinal);
+        bothText.ShouldNotContain("FIRST_SECRET",Shouldly.Case.Sensitive);
+        bothText.ShouldNotContain("SECOND_SECRET",Shouldly.Case.Sensitive);
+        bothText.ShouldContain("Id=\"ed-1\"",Shouldly.Case.Sensitive);
+        bothText.ShouldContain("Id=\"ed-2\"",Shouldly.Case.Sensitive);
 
         // Selecting <xenc:EncryptedData> without distinguishing when 2 siblings exist MUST fail closed as AmbiguousTarget!
         var ambiguousSel = XmlTargetSelector.ForIdentifiedElement(edName, XmlIdAttributeRule.Id, [batchName]);
-        XmlSecurityException ambigEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ambigEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(encBoth, ambiguousSel, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, ambigEx.FailureKind);
+        ambigEx.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
 
         // Targeted selection via distinct parent wrappers (<SlotA> / <SlotB>) allows decrypting each sibling independently!
         byte[] slotted = Encoding.UTF8.GetBytes(
@@ -693,33 +674,33 @@ public sealed class SecurityConformanceAndXswTests : IDisposable
 
         using (DecryptedXmlResult decA = XmlEncryption.Decrypt(encBothSlots, selSlotA, _decryptionResolver))
         {
-            Assert.Contains("SLOT_A_SECRET", Encoding.UTF8.GetString(decA.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
-            Assert.DoesNotContain("SLOT_B_SECRET", Encoding.UTF8.GetString(decA.ToReconstructedDocumentUtf8Bytes()), StringComparison.Ordinal);
-            Assert.Contains("Id=\"ed-b\"", Encoding.UTF8.GetString(decA.ToReconstructedDocumentUtf8Bytes()), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(decA.ToDecryptedUtf8Bytes()).ShouldContain("SLOT_A_SECRET",Shouldly.Case.Sensitive);
+            Encoding.UTF8.GetString(decA.ToReconstructedDocumentUtf8Bytes()).ShouldNotContain("SLOT_B_SECRET",Shouldly.Case.Sensitive);
+            Encoding.UTF8.GetString(decA.ToReconstructedDocumentUtf8Bytes()).ShouldContain("Id=\"ed-b\"",Shouldly.Case.Sensitive);
         }
 
         using (DecryptedXmlResult decB = XmlEncryption.Decrypt(encBothSlots, selSlotB, _decryptionResolver))
         {
-            Assert.Contains("SLOT_B_SECRET", Encoding.UTF8.GetString(decB.ToDecryptedUtf8Bytes()), StringComparison.Ordinal);
-            Assert.DoesNotContain("SLOT_A_SECRET", Encoding.UTF8.GetString(decB.ToReconstructedDocumentUtf8Bytes()), StringComparison.Ordinal);
-            Assert.Contains("Id=\"ed-a\"", Encoding.UTF8.GetString(decB.ToReconstructedDocumentUtf8Bytes()), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(decB.ToDecryptedUtf8Bytes()).ShouldContain("SLOT_B_SECRET",Shouldly.Case.Sensitive);
+            Encoding.UTF8.GetString(decB.ToReconstructedDocumentUtf8Bytes()).ShouldNotContain("SLOT_A_SECRET",Shouldly.Case.Sensitive);
+            Encoding.UTF8.GetString(decB.ToReconstructedDocumentUtf8Bytes()).ShouldContain("Id=\"ed-a\"",Shouldly.Case.Sensitive);
         }
 
         // Resource limits: MaxEncryptedNodes (encBothSlots has 2 EncryptedData + 2 EncryptedKey = 4 encrypted nodes)
-        XmlSecurityException maxNodesEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException maxNodesEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(encBothSlots, selSlotA, _decryptionResolver, new XmlDecryptionOptions
             {
                 Limits = new XmlSecurityLimits { MaxEncryptedNodes = 3 },
             }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, maxNodesEx.FailureKind);
+        maxNodesEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
 
         // Resource limits: MaxDecodedBase64Bytes (2048-bit RSA wrapped key alone is 256 bytes + GCM ciphertext)
-        XmlSecurityException maxB64Ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException maxB64Ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(encBothSlots, selSlotA, _decryptionResolver, new XmlDecryptionOptions
             {
                 Limits = new XmlSecurityLimits { MaxDecodedBase64Bytes = 128 },
             }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, maxB64Ex.FailureKind);
+        maxB64Ex.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
     }
 
     private byte[] CraftAuthenticatedEncryptedData(ReadOnlySpan<byte> rawPlaintext, XmlEncryptionMode mode) =>

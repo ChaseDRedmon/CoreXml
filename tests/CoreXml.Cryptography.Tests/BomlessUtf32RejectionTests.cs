@@ -1,7 +1,9 @@
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -14,12 +16,10 @@ public sealed class BomlessUtf32RejectionTests
         public XmlTrustDecision EvaluateSigner(X509Certificate2 verifiedCertificate, XmlSignatureAlgorithm algorithm, int minimumRsaKeySizeBits) =>
             XmlTrustDecision.Untrusted("CXML_SEC_UNTRUSTED");
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public void Utf32_WithOrWithoutBom_IsRejectedWithUnsupportedEncodingFailureCode(bool bigEndian, bool emitBom)
     {
         var encoding = new UTF32Encoding(bigEndian, byteOrderMark: emitBom, throwOnInvalidCharacters: true);
@@ -27,14 +27,14 @@ public sealed class BomlessUtf32RejectionTests
         byte[] body = encoding.GetBytes("<root>hello</root>");
         byte[] payload = [.. preamble, .. body];
 
-        XmlSecurityException transcoderEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException transcoderEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncodingTranscoder.DetectEncoding(payload));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, transcoderEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_ENCODING", transcoderEx.FailureCode);
+        transcoderEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        transcoderEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_ENCODING");
 
-        XmlSecurityException verifyEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException verifyEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(payload, XmlTargetSelector.WholeDocument, new DenyAllTrustPolicy()));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, verifyEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_ENCODING", verifyEx.FailureCode);
+        verifyEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        verifyEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_ENCODING");
     }
 }

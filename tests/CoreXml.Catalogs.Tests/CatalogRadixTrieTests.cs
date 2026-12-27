@@ -1,13 +1,15 @@
 using System.Globalization;
 using System.Text;
 using CoreXml.Catalogs;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Catalogs.Tests;
 
 public sealed class CatalogRadixTrieTests
 {
-    [Fact]
+    [Test]
     public void RadixTrie_EmptyPrefixAndSuffix_MatchAndAreOverriddenByLongerEntries()
     {
         var prefixes = new List<(string Key, string Value)>
@@ -21,23 +23,23 @@ public sealed class CatalogRadixTrieTests
 
         XmlCatalogRadixTrie fwd = XmlCatalogRadixTrie.BuildFirstMatch(prefixes, static e => e.Key, reversed: false);
 
-        Assert.True(fwd.TryMatchLongest(ReadOnlySpan<char>.Empty, out int idx));
-        Assert.Equal("root-default", prefixes[idx].Value);
+        fwd.TryMatchLongest(ReadOnlySpan<char>.Empty, out int idx).ShouldBeTrue();
+        prefixes[idx].Value.ShouldBe("root-default");
 
-        Assert.True(fwd.TryMatchLongest("z".AsSpan(), out idx));
-        Assert.Equal("root-default", prefixes[idx].Value);
+        fwd.TryMatchLongest("z".AsSpan(), out idx).ShouldBeTrue();
+        prefixes[idx].Value.ShouldBe("root-default");
 
-        Assert.True(fwd.TryMatchLongest("ab".AsSpan(), out idx));
-        Assert.Equal("a-val", prefixes[idx].Value);
+        fwd.TryMatchLongest("ab".AsSpan(), out idx).ShouldBeTrue();
+        prefixes[idx].Value.ShouldBe("a-val");
 
-        Assert.True(fwd.TryMatchLongest("abcde".AsSpan(), out idx));
-        Assert.Equal("abc-val", prefixes[idx].Value);
+        fwd.TryMatchLongest("abcde".AsSpan(), out idx).ShouldBeTrue();
+        prefixes[idx].Value.ShouldBe("abc-val");
 
-        Assert.True(fwd.TryMatchLongest("abcdefg".AsSpan(), out idx));
-        Assert.Equal("abcdef-val", prefixes[idx].Value);
+        fwd.TryMatchLongest("abcdefg".AsSpan(), out idx).ShouldBeTrue();
+        prefixes[idx].Value.ShouldBe("abcdef-val");
 
-        Assert.True(fwd.TryMatchLongest("abxyz".AsSpan(), out idx));
-        Assert.Equal("abx-val", prefixes[idx].Value);
+        fwd.TryMatchLongest("abxyz".AsSpan(), out idx).ShouldBeTrue();
+        prefixes[idx].Value.ShouldBe("abx-val");
 
         var suffixes = new List<(string Key, string Value)>
         {
@@ -49,23 +51,23 @@ public sealed class CatalogRadixTrieTests
 
         XmlCatalogRadixTrie rev = XmlCatalogRadixTrie.BuildFirstMatch(suffixes, static e => e.Key, reversed: true);
 
-        Assert.True(rev.TryMatchLongestReversed(ReadOnlySpan<char>.Empty, out idx));
-        Assert.Equal("root-suffix", suffixes[idx].Value);
+        rev.TryMatchLongestReversed(ReadOnlySpan<char>.Empty, out idx).ShouldBeTrue();
+        suffixes[idx].Value.ShouldBe("root-suffix");
 
-        Assert.True(rev.TryMatchLongestReversed("no-match.xml".AsSpan(), out idx));
-        Assert.Equal("root-suffix", suffixes[idx].Value);
+        rev.TryMatchLongestReversed("no-match.xml".AsSpan(), out idx).ShouldBeTrue();
+        suffixes[idx].Value.ShouldBe("root-suffix");
 
-        Assert.True(rev.TryMatchLongestReversed("a.xsd".AsSpan(), out idx));
-        Assert.Equal("xsd-val", suffixes[idx].Value);
+        rev.TryMatchLongestReversed("a.xsd".AsSpan(), out idx).ShouldBeTrue();
+        suffixes[idx].Value.ShouldBe("xsd-val");
 
-        Assert.True(rev.TryMatchLongestReversed("x/common.xsd".AsSpan(), out idx));
-        Assert.Equal("common-val", suffixes[idx].Value);
+        rev.TryMatchLongestReversed("x/common.xsd".AsSpan(), out idx).ShouldBeTrue();
+        suffixes[idx].Value.ShouldBe("common-val");
 
-        Assert.True(rev.TryMatchLongestReversed("http://a/v2/common.xsd".AsSpan(), out idx));
-        Assert.Equal("v2-val", suffixes[idx].Value);
+        rev.TryMatchLongestReversed("http://a/v2/common.xsd".AsSpan(), out idx).ShouldBeTrue();
+        suffixes[idx].Value.ShouldBe("v2-val");
     }
 
-    [Fact]
+    [Test]
     public void RadixTrie_MultiLevelSplits_ExactMatch_AndDocumentOrderTies()
     {
         var entries = new List<(string Key, string Value)>
@@ -83,27 +85,27 @@ public sealed class CatalogRadixTrieTests
         XmlCatalogRadixTrie trie = XmlCatalogRadixTrie.BuildFirstMatch(entries, static e => e.Key, reversed: false);
 
         // Exact matches and tie-breaking (first in document order wins)
-        Assert.True(trie.TryMatchLongest("http://example.invalid/alpha/beta/gamma/".AsSpan(), out int idx));
-        Assert.Equal("gamma-first", entries[idx].Value);
+        trie.TryMatchLongest("http://example.invalid/alpha/beta/gamma/".AsSpan(), out int idx).ShouldBeTrue();
+        entries[idx].Value.ShouldBe("gamma-first");
 
-        Assert.True(trie.TryMatchLongest("http://example.invalid/alpha/beta/".AsSpan(), out idx));
-        Assert.Equal("beta-first", entries[idx].Value);
+        trie.TryMatchLongest("http://example.invalid/alpha/beta/".AsSpan(), out idx).ShouldBeTrue();
+        entries[idx].Value.ShouldBe("beta-first");
 
         // Split edge boundary (1 char short falls back to shorter prefix)
-        Assert.True(trie.TryMatchLongest("http://example.invalid/alpha/bet".AsSpan(), out idx));
-        Assert.Equal("b-first", entries[idx].Value);
+        trie.TryMatchLongest("http://example.invalid/alpha/bet".AsSpan(), out idx).ShouldBeTrue();
+        entries[idx].Value.ShouldBe("b-first");
 
-        Assert.True(trie.TryMatchLongest("http://example.invalid/alpha/a".AsSpan(), out idx));
-        Assert.Equal("alpha-first", entries[idx].Value);
+        trie.TryMatchLongest("http://example.invalid/alpha/a".AsSpan(), out idx).ShouldBeTrue();
+        entries[idx].Value.ShouldBe("alpha-first");
 
         // Miss (shorter than shortest rule)
-        Assert.False(trie.TryMatchLongest("http://example.invali".AsSpan(), out _));
+        trie.TryMatchLongest("http://example.invali".AsSpan(), out _).ShouldBeFalse();
 
         // Ordinal case sensitivity
-        Assert.False(trie.TryMatchLongest("HTTP://example.invalid/".AsSpan(), out _));
+        trie.TryMatchLongest("HTTP://example.invalid/".AsSpan(), out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void RadixTrie_GroupedDelegate_WalksLongestToShortest_WithDocumentOrderTies()
     {
         var entries = new List<(string Key, string Value)>
@@ -130,10 +132,10 @@ public sealed class CatalogRadixTrieTests
             term = prev;
         }
 
-        Assert.Equal(["abc-1", "ab-1", "ab-2", "a-1", "a-2", "empty-1", "empty-2"], visited);
+        visited.ShouldBe(["abc-1", "ab-1", "ab-2", "a-1", "a-2", "empty-1", "empty-2"]);
     }
 
-    [Fact]
+    [Test]
     public void Catalog_DelegateFallback_DuplicatePrefixes_AndAnyDelegateMatchedBlocksNextCatalog()
     {
         var files = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -190,29 +192,29 @@ public sealed class CatalogRadixTrieTests
             baseUri: "root.xml",
             externalCatalogLoader: key => files.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
-        Assert.True(root.TryResolveUri("http://x/y/z/only-long", out string? r1));
-        Assert.Equal("from-long.xsd", r1);
+        root.TryResolveUri("http://x/y/z/only-long", out string? r1).ShouldBeTrue();
+        r1.ShouldBe("from-long.xsd");
 
-        Assert.True(root.TryResolveUri("http://x/y/z/shared", out string? r2));
-        Assert.Equal("from-mid-1.xsd", r2);
+        root.TryResolveUri("http://x/y/z/shared", out string? r2).ShouldBeTrue();
+        r2.ShouldBe("from-mid-1.xsd");
 
-        Assert.True(root.TryResolveUri("http://x/y/z/mid-2-only", out string? r3));
-        Assert.Equal("from-mid-2.xsd", r3);
+        root.TryResolveUri("http://x/y/z/mid-2-only", out string? r3).ShouldBeTrue();
+        r3.ShouldBe("from-mid-2.xsd");
 
-        Assert.True(root.TryResolveUri("http://x/y/z/short-only", out string? r4));
-        Assert.Equal("from-short.xsd", r4);
+        root.TryResolveUri("http://x/y/z/short-only", out string? r4).ShouldBeTrue();
+        r4.ShouldBe("from-short.xsd");
 
         // Matched delegates with no hit MUST block nextCatalog (OASIS §7.1.2).
-        Assert.False(root.TryResolveUri("http://x/y/z/blocked", out _));
-        Assert.False(root.TryResolvePublic("-//Blocked//Pub//EN", out _));
-        Assert.False(root.TryResolveSystem("http://blocked-sys/a.xsd", out _));
+        root.TryResolveUri("http://x/y/z/blocked", out _).ShouldBeFalse();
+        root.TryResolvePublic("-//Blocked//Pub//EN", out _).ShouldBeFalse();
+        root.TryResolveSystem("http://blocked-sys/a.xsd", out _).ShouldBeFalse();
 
         // Unmatched prefix falls through to nextCatalog.
-        Assert.True(root.TryResolveUri("http://unmatched/ok", out string? r5));
-        Assert.Equal("from-next.xsd", r5);
+        root.TryResolveUri("http://unmatched/ok", out string? r5).ShouldBeTrue();
+        r5.ShouldBe("from-next.xsd");
     }
 
-    [Fact]
+    [Test]
     public void Catalog_RewriteAndSuffix_UnicodeAndSurrogates_AndDocumentOrderTies()
     {
         const string xml = """
@@ -233,18 +235,18 @@ public sealed class CatalogRadixTrieTests
         XmlCatalog catalog = XmlCatalog.Parse(xml);
 
         // Exact prefix match and document-order tie
-        Assert.True(catalog.TryResolveUri("http://example.invalid/r/", out string? exactRw));
-        Assert.Equal("first/", exactRw);
-        Assert.True(catalog.TryResolveUri("http://example.invalid/r/sub.xsd", out string? remRw));
-        Assert.Equal("first/sub.xsd", remRw);
+        catalog.TryResolveUri("http://example.invalid/r/", out string? exactRw).ShouldBeTrue();
+        exactRw.ShouldBe("first/");
+        catalog.TryResolveUri("http://example.invalid/r/sub.xsd", out string? remRw).ShouldBeTrue();
+        remRw.ShouldBe("first/sub.xsd");
 
         // Surrogate pair matching (ordinal char-unit reversal)
-        Assert.True(catalog.TryResolveUri("http://u/\uD83D\uDE00.xsd", out string? emoji));
-        Assert.Equal("emoji-full.xsd", emoji);
-        Assert.True(catalog.TryResolveUri("http://u/\uD83D\uDE01.xsd", out string? grinEmoji));
-        Assert.Equal("emoji-grin.xsd", grinEmoji);
-        Assert.True(catalog.TryResolveUri("http://u/\uD83D\uDE02.xsd", out string? otherEmoji));
-        Assert.Equal("dot-xsd-first.xsd", otherEmoji);
+        catalog.TryResolveUri("http://u/\uD83D\uDE00.xsd", out string? emoji).ShouldBeTrue();
+        emoji.ShouldBe("emoji-full.xsd");
+        catalog.TryResolveUri("http://u/\uD83D\uDE01.xsd", out string? grinEmoji).ShouldBeTrue();
+        grinEmoji.ShouldBe("emoji-grin.xsd");
+        catalog.TryResolveUri("http://u/\uD83D\uDE02.xsd", out string? otherEmoji).ShouldBeTrue();
+        otherEmoji.ShouldBe("dot-xsd-first.xsd");
 
         // Direct trie test for lone low surrogate vs full surrogate pair (cannot appear in valid XML 1.0)
         var rawSuffixes = new List<(string Key, string Value)>
@@ -253,26 +255,26 @@ public sealed class CatalogRadixTrieTests
             ("\uDE00.xsd", "low-only"),
         };
         XmlCatalogRadixTrie rawTrie = XmlCatalogRadixTrie.BuildFirstMatch(rawSuffixes, static e => e.Key, reversed: true);
-        Assert.True(rawTrie.TryMatchLongestReversed("http://u/\uD83D\uDE00.xsd".AsSpan(), out int rawIdx));
-        Assert.Equal("pair", rawSuffixes[rawIdx].Value);
-        Assert.True(rawTrie.TryMatchLongestReversed("http://u/x\uDE00.xsd".AsSpan(), out rawIdx));
-        Assert.Equal("low-only", rawSuffixes[rawIdx].Value);
-        Assert.False(rawTrie.TryMatchLongestReversed("http://u/\uD83D\uDE01.xsd".AsSpan(), out _));
+        rawTrie.TryMatchLongestReversed("http://u/\uD83D\uDE00.xsd".AsSpan(), out int rawIdx).ShouldBeTrue();
+        rawSuffixes[rawIdx].Value.ShouldBe("pair");
+        rawTrie.TryMatchLongestReversed("http://u/x\uDE00.xsd".AsSpan(), out rawIdx).ShouldBeTrue();
+        rawSuffixes[rawIdx].Value.ShouldBe("low-only");
+        rawTrie.TryMatchLongestReversed("http://u/\uD83D\uDE01.xsd".AsSpan(), out _).ShouldBeFalse();
 
         // Ordinal combining-mark distinction
-        Assert.True(catalog.TryResolveUri("http://u/caf\u00E9.xsd", out string? nfc));
-        Assert.Equal("nfc.xsd", nfc);
-        Assert.True(catalog.TryResolveUri("http://u/cafe\u0301.xsd", out string? nfd));
-        Assert.Equal("nfd.xsd", nfd);
+        catalog.TryResolveUri("http://u/caf\u00E9.xsd", out string? nfc).ShouldBeTrue();
+        nfc.ShouldBe("nfc.xsd");
+        catalog.TryResolveUri("http://u/cafe\u0301.xsd", out string? nfd).ShouldBeTrue();
+        nfd.ShouldBe("nfd.xsd");
 
         // System suffix
-        Assert.True(catalog.TryResolveSystem("http://s/a/b.dtd", out string? sysLong));
-        Assert.Equal("sys-long.dtd", sysLong);
-        Assert.True(catalog.TryResolveSystem("http://s/x/b.dtd", out string? sysShort));
-        Assert.Equal("sys-short.dtd", sysShort);
+        catalog.TryResolveSystem("http://s/a/b.dtd", out string? sysLong).ShouldBeTrue();
+        sysLong.ShouldBe("sys-long.dtd");
+        catalog.TryResolveSystem("http://s/x/b.dtd", out string? sysShort).ShouldBeTrue();
+        sysShort.ShouldBe("sys-short.dtd");
     }
 
-    [Fact]
+    [Test]
     public void RadixTrie_DeepChain_AndHighFanOut_MatchOracle()
     {
         // Deep single chain (2,000 levels) must build & freeze iteratively with zero stack overflow.
@@ -286,10 +288,10 @@ public sealed class CatalogRadixTrieTests
         }
 
         XmlCatalogRadixTrie deepFwd = XmlCatalogRadixTrie.BuildFirstMatch(deepEntries, static e => e.Key, reversed: false);
-        Assert.True(deepFwd.TryMatchLongest(sbKey.ToString().AsSpan(), out int idx));
-        Assert.Equal($"d{depth - 1}", deepEntries[idx].Value);
-        Assert.True(deepFwd.TryMatchLongest(sbKey.ToString().AsSpan(0, 1234), out idx));
-        Assert.Equal("d1233", deepEntries[idx].Value);
+        deepFwd.TryMatchLongest(sbKey.ToString().AsSpan(), out int idx).ShouldBeTrue();
+        deepEntries[idx].Value.ShouldBe($"d{depth - 1}");
+        deepFwd.TryMatchLongest(sbKey.ToString().AsSpan(0, 1234), out idx).ShouldBeTrue();
+        deepEntries[idx].Value.ShouldBe("d1233");
 
         XmlCatalogRadixTrie deepDel = XmlCatalogRadixTrie.BuildGrouped(deepEntries, static e => e.Key, out var packed);
         int count = 0;
@@ -297,12 +299,12 @@ public sealed class CatalogRadixTrieTests
         while (term >= 0)
         {
             deepDel.GetTerminal(term, out int start, out int cnt, out int prev);
-            Assert.Equal(1, cnt);
-            Assert.Equal($"d{depth - 1 - count}", packed[start].Value);
+            cnt.ShouldBe(1);
+            packed[start].Value.ShouldBe($"d{depth - 1 - count}");
             count++;
             term = prev;
         }
-        Assert.Equal(depth, count);
+        count.ShouldBe(depth);
 
         // High fan-out (> LinearScanThreshold) triggers binary search path.
         var fanOutEntries = new List<(string Key, string Value)>(500);
@@ -313,13 +315,13 @@ public sealed class CatalogRadixTrieTests
         for (int i = 0; i < 500; i++)
         {
             string probe = ((char)(0x0100 + i)).ToString() + "/item/x";
-            Assert.True(fanOut.TryMatchLongest(probe.AsSpan(), out idx));
-            Assert.Equal($"f{i}", fanOutEntries[idx].Value);
+            fanOut.TryMatchLongest(probe.AsSpan(), out idx).ShouldBeTrue();
+            fanOutEntries[idx].Value.ShouldBe($"f{i}");
         }
-        Assert.False(fanOut.TryMatchLongest(((char)(0x0100 + 501)).ToString() + "/item", out _));
+        fanOut.TryMatchLongest(((char)(0x0100 + 501)).ToString() + "/item", out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ThousandPlusRules_MatchBruteForceReferenceOracle()
     {
         var rng = new Random(12345);
@@ -428,8 +430,8 @@ public sealed class CatalogRadixTrieTests
             }
 
             bool matched = catalog.TryResolveUri(input, out string? actual);
-            Assert.Equal(expected is not null, matched);
-            Assert.Equal(expected, actual);
+            matched.ShouldBe(expected is not null);
+            actual.ShouldBe(expected);
         }
 
         // Check 500 uriSuffix queries
@@ -450,8 +452,8 @@ public sealed class CatalogRadixTrieTests
             }
 
             bool matched = catalog.TryResolveUri(input, out string? actual);
-            Assert.Equal(expected is not null, matched);
-            Assert.Equal(expected, actual);
+            matched.ShouldBe(expected is not null);
+            actual.ShouldBe(expected);
         }
 
         // Check 300 delegateURI queries (verifies longest-to-shortest fallback order matches oracle)
@@ -475,12 +477,12 @@ public sealed class CatalogRadixTrieTests
             }
 
             bool matched = catalog.TryResolveUri(input, out string? actual);
-            Assert.Equal(expected is not null, matched);
-            Assert.Equal(expected, actual);
+            matched.ShouldBe(expected is not null);
+            actual.ShouldBe(expected);
         }
     }
 
-    [Fact]
+    [Test]
     public void ReadBoundedStream_EnforcesLimits_SeekableNonSeekable_AndAboveArrayMaxLength()
     {
         byte[] payload = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:a" uri="a.xsd"/></catalog>""");
@@ -488,87 +490,87 @@ public sealed class CatalogRadixTrieTests
         // Exact limit succeeds (seekable and non-seekable).
         var exactOpts = new XmlCatalogOptions { MaxCatalogBytes = payload.Length };
         using (var ms = new MemoryStream(payload))
-            Assert.Equal(1, XmlCatalog.Parse(ms, exactOpts).EntryCount);
+            XmlCatalog.Parse(ms, exactOpts).EntryCount.ShouldBe(1);
         using (var ns = new NonSeekableStream(payload))
-            Assert.Equal(1, XmlCatalog.Parse(ns, exactOpts).EntryCount);
+            XmlCatalog.Parse(ns, exactOpts).EntryCount.ShouldBe(1);
 
         // Limit - 1 fails with LimitExceeded: default options are privacy-safe, and explicit opt-out preserves exact error messages.
         var defaultTightOpts = new XmlCatalogOptions { MaxCatalogBytes = payload.Length - 1 };
-        Assert.True(defaultTightOpts.PrivacySafeDiagnostics);
+        defaultTightOpts.PrivacySafeDiagnostics.ShouldBeTrue();
         using (var ms = new MemoryStream(payload))
         {
-            var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(ms, defaultTightOpts, "/secret/cat.xml"));
-            Assert.Equal(XmlCatalogFailureKind.LimitExceeded, ex.FailureKind);
-            Assert.Equal($"Catalog stream exceeds MaxCatalogBytes ({payload.Length - 1}).", ex.Message);
-            Assert.Null(ex.CatalogUri);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => XmlCatalog.Parse(ms, defaultTightOpts, "/secret/cat.xml"));
+            ex.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
+            ex.Message.ShouldBe($"Catalog stream exceeds MaxCatalogBytes ({payload.Length - 1}).");
+            ex.CatalogUri.ShouldBeNull();
         }
 
         var tightOpts = new XmlCatalogOptions { MaxCatalogBytes = payload.Length - 1, PrivacySafeDiagnostics = false };
         using (var ms = new MemoryStream(payload))
         {
-            var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(ms, tightOpts, "cat.xml"));
-            Assert.Equal(XmlCatalogFailureKind.LimitExceeded, ex.FailureKind);
-            Assert.Equal($"Catalog stream 'cat.xml' exceeds MaxCatalogBytes ({payload.Length - 1}).", ex.Message);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => XmlCatalog.Parse(ms, tightOpts, "cat.xml"));
+            ex.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
+            ex.Message.ShouldBe($"Catalog stream 'cat.xml' exceeds MaxCatalogBytes ({payload.Length - 1}).");
         }
 
         using (var ns = new NonSeekableStream(payload))
         {
-            var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(ns, tightOpts, "cat.xml"));
-            Assert.Equal(XmlCatalogFailureKind.LimitExceeded, ex.FailureKind);
-            Assert.Equal($"Catalog stream 'cat.xml' exceeds MaxCatalogBytes ({payload.Length - 1}).", ex.Message);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => XmlCatalog.Parse(ns, tightOpts, "cat.xml"));
+            ex.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
+            ex.Message.ShouldBe($"Catalog stream 'cat.xml' exceeds MaxCatalogBytes ({payload.Length - 1}).");
         }
 
         var privacyOpts = new XmlCatalogOptions { MaxCatalogBytes = payload.Length - 1, PrivacySafeDiagnostics = true };
         using (var ns = new NonSeekableStream(payload))
         {
-            var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(ns, privacyOpts, "/secret/cat.xml"));
-            Assert.Equal(XmlCatalogFailureKind.LimitExceeded, ex.FailureKind);
-            Assert.Equal($"Catalog stream exceeds MaxCatalogBytes ({payload.Length - 1}).", ex.Message);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => XmlCatalog.Parse(ns, privacyOpts, "/secret/cat.xml"));
+            ex.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
+            ex.Message.ShouldBe($"Catalog stream exceeds MaxCatalogBytes ({payload.Length - 1}).");
         }
 
         // Resource path message wording preserved via internal helper when PrivacySafeDiagnostics is explicitly disabled.
         using (var ns = new NonSeekableStream(payload))
         {
-            var ex = Assert.Throws<XmlCatalogException>(() =>
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
                 XmlCatalogPathGuard.ReadBoundedStream(ns, payload.Length - 1, tightOpts, "res.xsd", isCatalogStream: false));
-            Assert.Equal(XmlCatalogFailureKind.LimitExceeded, ex.FailureKind);
-            Assert.Equal($"Resource 'res.xsd' exceeds MaxCatalogBytes ({payload.Length - 1}).", ex.Message);
+            ex.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
+            ex.Message.ShouldBe($"Resource 'res.xsd' exceeds MaxCatalogBytes ({payload.Length - 1}).");
         }
 
         // MaxCatalogBytes > Array.MaxLength works without overflow.
         var hugeOpts = new XmlCatalogOptions { MaxCatalogBytes = (long)Array.MaxLength + 4096 };
         using (var ns = new NonSeekableStream(payload))
-            Assert.Equal(1, XmlCatalog.Parse(ns, hugeOpts).EntryCount);
+            XmlCatalog.Parse(ns, hugeOpts).EntryCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void IdentifierAndPathGuard_LongPoolAndDeepSegmentEdgeCases()
     {
         // Public ID > 256 chars exercises ArrayPool<char>.Shared path.
         string longRaw = "  -//Test//" + new string('A', 200) + "   \t  " + new string('B', 200) + "//EN  ";
         string longExpected = "-//Test//" + new string('A', 200) + " " + new string('B', 200) + "//EN";
-        Assert.Equal(longExpected, XmlCatalogIdentifier.NormalizePublicId(longRaw));
+        XmlCatalogIdentifier.NormalizePublicId(longRaw).ShouldBe(longExpected);
 
         // URN publicid > 256 chars exercises ArrayPool<char>.Shared path.
         string longUrn = "urn:publicid:-:Test:" + new string('X', 200) + "+" + new string('Y', 200) + ":EN";
         string longUrnExpected = "-//Test//" + new string('X', 200) + " " + new string('Y', 200) + "//EN";
-        Assert.Equal(longUrnExpected, XmlCatalogIdentifier.UnwrapUrnPublicId(longUrn));
+        XmlCatalogIdentifier.UnwrapUrnPublicId(longUrn).ShouldBe(longUrnExpected);
 
         // Deep path (> 64 segments) exercises ArrayPool<int>.Shared growth in both RemoveDotSegments and NormalizeVirtualPath.
         var deepRel = string.Join('/', Enumerable.Range(0, 80).Select(static i => $"d{i}")) + "/../end.xsd";
         var expectedRel = string.Join('/', Enumerable.Range(0, 79).Select(static i => $"d{i}")) + "/end.xsd";
-        Assert.Equal(expectedRel, XmlCatalogIdentifier.RemoveDotSegments(deepRel));
-        Assert.Equal(expectedRel, XmlCatalogPathGuard.NormalizeVirtualPath(deepRel.Replace('/', '\\'), new XmlCatalogOptions()));
+        XmlCatalogIdentifier.RemoveDotSegments(deepRel).ShouldBe(expectedRel);
+        XmlCatalogPathGuard.NormalizeVirtualPath(deepRel.Replace('/', '\\'), new XmlCatalogOptions()).ShouldBe(expectedRel);
 
         // Traversal rejection on virtual path
-        var ex = Assert.Throws<XmlCatalogException>(() =>
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             XmlCatalogPathGuard.NormalizeVirtualPath(@"a\b\..\..\..\secret.xsd", new XmlCatalogOptions()));
-        Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlCatalogFailureKind.PathTraversal);
 
         // Trailing slash preservation and root handling in RemoveDotSegments
-        Assert.Equal("/", XmlCatalogIdentifier.RemoveDotSegments("/a/b/../.."));
-        Assert.Equal("a/", XmlCatalogIdentifier.RemoveDotSegments("a/b/../"));
-        Assert.Equal("../..", XmlCatalogIdentifier.RemoveDotSegments("../a/../.."));
+        XmlCatalogIdentifier.RemoveDotSegments("/a/b/../..").ShouldBe("/");
+        XmlCatalogIdentifier.RemoveDotSegments("a/b/../").ShouldBe("a/");
+        XmlCatalogIdentifier.RemoveDotSegments("../a/../..").ShouldBe("../..");
     }
 
     private sealed class NonSeekableStream(byte[] data) : Stream

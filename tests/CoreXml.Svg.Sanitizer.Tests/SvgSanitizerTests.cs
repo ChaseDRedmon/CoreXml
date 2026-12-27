@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Text;
 using CoreXml.Svg.Sanitizer;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Svg.Sanitizer.Tests;
 
@@ -11,7 +13,7 @@ public sealed class SvgSanitizerTests
 {
     private static readonly SvgSanitizer s_default = new();
 
-    [Fact]
+    [Test]
     public void ValidSvg11IconWithXLinkUseAndGradient_RoundTripsCleanly()
     {
         const string input = """
@@ -37,20 +39,20 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(0, report.StrippedElementCount);
-        Assert.Equal(0, report.StrippedAttributeCount);
-        Assert.Equal(0, report.BlockedUriCount);
-        Assert.Equal(0, report.StrippedCssCount);
-        Assert.Equal(1, report.ExpandedUseInstanceCount);
-        Assert.Equal(1, report.MaxObservedUseDepth);
-        Assert.Contains("xlink:href=\"#badge\"", output, StringComparison.Ordinal);
-        Assert.Contains("fill=\"url(#grad1)\"", output, StringComparison.Ordinal);
-        Assert.Contains("clip-path=\"url(#clip1)\"", output, StringComparison.Ordinal);
-        Assert.Contains("xml:lang=\"en\"", output, StringComparison.Ordinal);
+        report.StrippedElementCount.ShouldBe(0);
+        report.StrippedAttributeCount.ShouldBe(0);
+        report.BlockedUriCount.ShouldBe(0);
+        report.StrippedCssCount.ShouldBe(0);
+        report.ExpandedUseInstanceCount.ShouldBe(1);
+        report.MaxObservedUseDepth.ShouldBe(1);
+        output.ShouldContain("xlink:href=\"#badge\"",Shouldly.Case.Sensitive);
+        output.ShouldContain("fill=\"url(#grad1)\"",Shouldly.Case.Sensitive);
+        output.ShouldContain("clip-path=\"url(#clip1)\"",Shouldly.Case.Sensitive);
+        output.ShouldContain("xml:lang=\"en\"",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void ValidSvg2ChartWithHrefAndStyleElement_RoundTripsCleanly()
     {
         const string input = """
@@ -72,46 +74,44 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(0, report.StrippedElementCount);
-        Assert.Equal(0, report.StrippedCssCount);
-        Assert.Equal(2, report.ExpandedUseInstanceCount);
-        Assert.Equal(1, report.MaxObservedUseDepth);
-        Assert.Contains(".bar{fill:#2b6cb0;stroke:#1a365d;stroke-width:1}", output, StringComparison.Ordinal);
-        Assert.Contains("href=\"#unit\"", output, StringComparison.Ordinal);
-        Assert.Contains("A &amp; B &lt; 10", output, StringComparison.Ordinal);
+        report.StrippedElementCount.ShouldBe(0);
+        report.StrippedCssCount.ShouldBe(0);
+        report.ExpandedUseInstanceCount.ShouldBe(2);
+        report.MaxObservedUseDepth.ShouldBe(1);
+        output.ShouldContain(".bar{fill:#2b6cb0;stroke:#1a365d;stroke-width:1}",Shouldly.Case.Sensitive);
+        output.ShouldContain("href=\"#unit\"",Shouldly.Case.Sensitive);
+        output.ShouldContain("A &amp; B &lt; 10",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void UnnamespacedSvgRoot_NormalizedToSvgNamespace()
     {
         const string input = """<svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="green"/></svg>""";
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(0, report.StrippedElementCount);
-        Assert.Contains("xmlns=\"http://www.w3.org/2000/svg\"", output, StringComparison.Ordinal);
+        report.StrippedElementCount.ShouldBe(0);
+        output.ShouldContain("xmlns=\"http://www.w3.org/2000/svg\"",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
-
-    [Theory]
-    [InlineData("""<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg"><text>&xxe;</text></svg>""")]
-    [InlineData("""<!DOCTYPE svg SYSTEM "http://evil.invalid/evil.dtd"><svg xmlns="http://www.w3.org/2000/svg"/>""")]
-    [InlineData("""<!DOCTYPE svg [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><svg xmlns="http://www.w3.org/2000/svg"><text>&lol2;</text></svg>""")]
+    [TestCase("""<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg"><text>&xxe;</text></svg>""")]
+    [TestCase("""<!DOCTYPE svg SYSTEM "http://evil.invalid/evil.dtd"><svg xmlns="http://www.w3.org/2000/svg"/>""")]
+    [TestCase("""<!DOCTYPE svg [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;">]><svg xmlns="http://www.w3.org/2000/svg"><text>&lol2;</text></svg>""")]
     public void DtdAndEntityExpansion_FailClosed(string payload)
     {
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(payload, out _));
-        Assert.Equal(SvgSanitizationFailureKind.DtdProhibited, ex.FailureKind);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(payload, out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void UndefinedEntityReferenceWithoutDtd_FailsClosedAsMalformed()
     {
         const string input = """<svg xmlns="http://www.w3.org/2000/svg"><text>&secret;</text></svg>""";
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
-        Assert.Equal(SvgSanitizationFailureKind.MalformedXml, ex.FailureKind);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.MalformedXml);
     }
 
-    [Fact]
+    [Test]
     public void DangerousElementsSubtrees_AreDroppedWithoutTextHoisting()
     {
         const string input = """
@@ -131,19 +131,19 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(9, report.StrippedElementCount);
-        Assert.DoesNotContain("alert", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("script", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("foreignObject", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("html-payload", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("do-not-hoist", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("animate", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("set", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("fill=\"navy\"", output, StringComparison.Ordinal);
+        report.StrippedElementCount.ShouldBe(9);
+        output.ShouldNotContain("alert",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("script",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("foreignObject",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("html-payload",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("do-not-hoist",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("animate",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("set",Shouldly.Case.Insensitive);
+        output.ShouldContain("fill=\"navy\"",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void EventHandlerAttributesAndProcessingInstructionsAndComments_AreStripped()
     {
         const string input = """
@@ -158,20 +158,20 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(4, report.StrippedAttributeCount);
-        Assert.Equal(2, report.StrippedProcessingInstructionCount);
-        Assert.Equal(1, report.StrippedCommentCount);
-        Assert.DoesNotContain("onload", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("ONERROR", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("OnClick", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("onmouseover", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("xml-stylesheet", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("custom-pi", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("secret comment", output, StringComparison.OrdinalIgnoreCase);
+        report.StrippedAttributeCount.ShouldBe(4);
+        report.StrippedProcessingInstructionCount.ShouldBe(2);
+        report.StrippedCommentCount.ShouldBe(1);
+        output.ShouldNotContain("onload",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("ONERROR",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("OnClick",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("onmouseover",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("xml-stylesheet",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("custom-pi",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("secret comment",Shouldly.Case.Insensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void XmlStylesheetPi_AlwaysStrippedEvenWhenKeepPisEnabled()
     {
         var sanitizer = new SvgSanitizer(new SvgSanitizerOptions
@@ -189,29 +189,27 @@ public sealed class SvgSanitizerTests
 
         string output = sanitizer.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.DoesNotContain("xml-stylesheet", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("<?app-hint ok?>", output, StringComparison.Ordinal);
-        Assert.Contains("<!-- kept -->", output, StringComparison.Ordinal);
-        Assert.Equal(1, report.StrippedProcessingInstructionCount);
-        Assert.Equal(0, report.StrippedCommentCount);
+        output.ShouldNotContain("xml-stylesheet",Shouldly.Case.Insensitive);
+        output.ShouldContain("<?app-hint ok?>",Shouldly.Case.Sensitive);
+        output.ShouldContain("<!-- kept -->",Shouldly.Case.Sensitive);
+        report.StrippedProcessingInstructionCount.ShouldBe(1);
+        report.StrippedCommentCount.ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData("javascript:alert(1)")]
-    [InlineData("JAVASCRIPT:alert(1)")]
-    [InlineData("&#x6a;avascript:alert(1)")]
-    [InlineData("&#106;avascript:alert(1)")]
-    [InlineData("java&#x0a;script:alert(1)")]
-    [InlineData("java&#x09;script:alert(1)")]
-    [InlineData("  vbscript:msgbox(1)")]
-    [InlineData("data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;")]
-    [InlineData("data:image/svg+xml;base64,PHN2Zy8+")]
-    [InlineData("//evil.invalid/x.svg")]
-    [InlineData("\\\\evil.invalid\\x.svg")]
-    [InlineData("/\\evil.invalid/x.svg")]
-    [InlineData("https://evil.invalid/ssrf.svg")]
-    [InlineData("http://169.254.169.254/latest/meta-data/")]
-    [InlineData("file:///etc/passwd")]
+    [TestCase("javascript:alert(1)")]
+    [TestCase("JAVASCRIPT:alert(1)")]
+    [TestCase("&#x6a;avascript:alert(1)")]
+    [TestCase("&#106;avascript:alert(1)")]
+    [TestCase("java&#x0a;script:alert(1)")]
+    [TestCase("java&#x09;script:alert(1)")]
+    [TestCase("  vbscript:msgbox(1)")]
+    [TestCase("data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;")]
+    [TestCase("data:image/svg+xml;base64,PHN2Zy8+")]
+    [TestCase("//evil.invalid/x.svg")]
+    [TestCase("\\\\evil.invalid\\x.svg")]
+    [TestCase("/\\evil.invalid/x.svg")]
+    [TestCase("https://evil.invalid/ssrf.svg")]
+    [TestCase("http://169.254.169.254/latest/meta-data/")]
+    [TestCase("file:///etc/passwd")]
     public void UnsafeAndObfuscatedUris_AreBlockedOnHrefAndXLinkHref(string badUri)
     {
         string input = $"""
@@ -225,12 +223,12 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(4, report.BlockedUriCount);
-        Assert.DoesNotContain("href=", output, StringComparison.OrdinalIgnoreCase);
+        report.BlockedUriCount.ShouldBe(4);
+        output.ShouldNotContain("href=",Shouldly.Case.Insensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void DataImageRasterUri_BlockedByDefaultAndAllowedWhenOptedIn()
     {
         const string pngUri = "data:image/png;base64,iVBORw0KGgo=";
@@ -243,17 +241,17 @@ public sealed class SvgSanitizerTests
             """;
 
         string strictOut = s_default.Sanitize(input, out SvgSanitizationReport strictReport);
-        Assert.Equal(2, strictReport.BlockedUriCount);
-        Assert.DoesNotContain("data:image/", strictOut, StringComparison.OrdinalIgnoreCase);
+        strictReport.BlockedUriCount.ShouldBe(2);
+        strictOut.ShouldNotContain("data:image/",Shouldly.Case.Insensitive);
 
         var allowRaster = new SvgSanitizer(new SvgSanitizerOptions { AllowDataImageRasterUris = true });
         string rasterOut = allowRaster.Sanitize(input, out SvgSanitizationReport rasterReport);
-        Assert.Equal(1, rasterReport.BlockedUriCount);
-        Assert.Contains(pngUri, rasterOut, StringComparison.Ordinal);
-        Assert.DoesNotContain("image/svg+xml", rasterOut, StringComparison.OrdinalIgnoreCase);
+        rasterReport.BlockedUriCount.ShouldBe(1);
+        rasterOut.ShouldContain(pngUri,Shouldly.Case.Sensitive);
+        rasterOut.ShouldNotContain("image/svg+xml",Shouldly.Case.Insensitive);
     }
 
-    [Fact]
+    [Test]
     public void ExternalLinks_AllowedOnlyOnAnchorWhenOptedIn_StillBlockedOnUseAndImage()
     {
         const string input = """
@@ -267,13 +265,13 @@ public sealed class SvgSanitizerTests
         var allowLinks = new SvgSanitizer(new SvgSanitizerOptions { AllowExternalLinks = true });
         string output = allowLinks.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(2, report.BlockedUriCount);
-        Assert.Contains("href=\"https://example.invalid/docs\"", output, StringComparison.Ordinal);
-        Assert.DoesNotContain("img.png", output, StringComparison.Ordinal);
-        Assert.DoesNotContain("sprite.svg", output, StringComparison.Ordinal);
+        report.BlockedUriCount.ShouldBe(2);
+        output.ShouldContain("href=\"https://example.invalid/docs\"",Shouldly.Case.Sensitive);
+        output.ShouldNotContain("img.png",Shouldly.Case.Sensitive);
+        output.ShouldNotContain("sprite.svg",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void CssSanitization_BlocksAtImportExpressionBehaviorMozBindingExternalUrlAndBackslashEscapes()
     {
         const string input = """
@@ -294,45 +292,45 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.True(report.StrippedCssCount >= 6);
-        Assert.True(report.BlockedUriCount >= 1);
-        Assert.DoesNotContain("@import", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("@font-face", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("evil.invalid", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("expression(", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("behavior", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("-moz-binding", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("javascript:", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(".bad1{stroke:red}", output, StringComparison.Ordinal);
-        Assert.Contains(".ok{fill:url(#grad1);stroke-width:2}", output, StringComparison.Ordinal);
-        Assert.Contains("style=\"opacity:0.75\"", output, StringComparison.Ordinal);
-        Assert.Contains("stroke=\"url(#ok)\"", output, StringComparison.Ordinal);
+        (report.StrippedCssCount >= 6).ShouldBeTrue();
+        (report.BlockedUriCount >= 1).ShouldBeTrue();
+        output.ShouldNotContain("@import",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("@font-face",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("evil.invalid",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("expression(",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("behavior",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("-moz-binding",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("javascript:",Shouldly.Case.Insensitive);
+        output.ShouldContain(".bad1{stroke:red}",Shouldly.Case.Sensitive);
+        output.ShouldContain(".ok{fill:url(#grad1);stroke-width:2}",Shouldly.Case.Sensitive);
+        output.ShouldContain("style=\"opacity:0.75\"",Shouldly.Case.Sensitive);
+        output.ShouldContain("stroke=\"url(#ok)\"",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void StyleElement_DisabledOption_StripsStyleElement()
     {
         var sanitizer = new SvgSanitizer(new SvgSanitizerOptions { AllowStyleElement = false });
         const string input = """<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:red}</style><rect class="a" width="5" height="5"/></svg>""";
 
         string output = sanitizer.Sanitize(input, out SvgSanitizationReport report);
-        Assert.DoesNotContain("<style", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, report.StrippedElementCount);
+        output.ShouldNotContain("<style",Shouldly.Case.Insensitive);
+        report.StrippedElementCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void StyleElementWithCDataAndClosingTagInjection_IsEscapedSafely()
     {
         const string input = """<svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA[.a { fill: blue; } /* </style><script> */]]></style><rect class="a" width="5" height="5"/></svg>""";
 
         string output = s_default.Sanitize(input, out _);
-        Assert.Contains(".a{fill:blue}", output, StringComparison.Ordinal);
-        Assert.DoesNotContain("<script>", output, StringComparison.OrdinalIgnoreCase);
+        output.ShouldContain(".a{fill:blue}",Shouldly.Case.Sensitive);
+        output.ShouldNotContain("<script>",Shouldly.Case.Insensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void UseDagExponentialBomb_FailsClosed()
     {
         var sb = new StringBuilder();
@@ -347,11 +345,11 @@ public sealed class SvgSanitizerTests
         }
         sb.Append("""</defs><use href="#l5"/></svg>""");
 
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(sb.ToString(), out _));
-        Assert.Equal(SvgSanitizationFailureKind.UseExpansionLimitExceeded, ex.FailureKind);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(sb.ToString(), out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.UseExpansionLimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void UseDepthExceeded_FailsClosed()
     {
         var sb = new StringBuilder();
@@ -361,11 +359,11 @@ public sealed class SvgSanitizerTests
             sb.Append(CultureInfo.InvariantCulture, $"<g id=\"n{i}\"><use href=\"#n{i - 1}\"/></g>");
         sb.Append("""</defs><use href="#n10"/></svg>""");
 
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(sb.ToString(), out _));
-        Assert.Equal(SvgSanitizationFailureKind.UseExpansionLimitExceeded, ex.FailureKind);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(sb.ToString(), out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.UseExpansionLimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void UseCycle_FailsClosed()
     {
         const string input = """
@@ -378,11 +376,11 @@ public sealed class SvgSanitizerTests
             </svg>
             """;
 
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
-        Assert.Equal(SvgSanitizationFailureKind.UseCycleDetected, ex.FailureKind);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.UseCycleDetected);
     }
 
-    [Fact]
+    [Test]
     public void DuplicateIdCollision_FailsClosed()
     {
         const string input = """
@@ -395,23 +393,23 @@ public sealed class SvgSanitizerTests
             </svg>
             """;
 
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
-        Assert.Equal(SvgSanitizationFailureKind.DuplicateId, ex.FailureKind);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.DuplicateId);
     }
 
-    [Fact]
+    [Test]
     public void NonSvgRoot_FailsClosed()
     {
         const string htmlRoot = """<html xmlns="http://www.w3.org/1999/xhtml"><body>hi</body></html>""";
         const string wrongNsSvg = """<svg xmlns="http://example.invalid/not-svg"><rect width="1" height="1"/></svg>""";
         const string upperCaseSvg = """<SVG xmlns="http://www.w3.org/2000/svg"/>""";
 
-        Assert.Equal(SvgSanitizationFailureKind.NonSvgRoot, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(htmlRoot, out _)).FailureKind);
-        Assert.Equal(SvgSanitizationFailureKind.NonSvgRoot, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(wrongNsSvg, out _)).FailureKind);
-        Assert.Equal(SvgSanitizationFailureKind.NonSvgRoot, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(upperCaseSvg, out _)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(htmlRoot, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.NonSvgRoot);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(wrongNsSvg, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.NonSvgRoot);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(upperCaseSvg, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.NonSvgRoot);
     }
 
-    [Fact]
+    [Test]
     public void InvalidUtf8AndBomContradictions_FailClosed()
     {
         byte[] invalidUtf8 = [.. Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\">"), 0xFF, 0xFE, .. Encoding.UTF8.GetBytes("</svg>")];
@@ -421,55 +419,49 @@ public sealed class SvgSanitizerTests
         byte[] ebcdic = [0x4C, 0x6F, 0xA7, 0x94, 0x40, 0x40];
         byte[] bomContradiction = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("""<?xml version="1.0" encoding="utf-16"?><svg xmlns="http://www.w3.org/2000/svg"/>""")];
 
-        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(invalidUtf8, out _)).FailureKind);
-        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(invalidUtf8InSkipped, out _)).FailureKind);
-        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(utf16Bom, out _)).FailureKind);
-        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(utf32LeBom, out _)).FailureKind);
-        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(ebcdic, out _)).FailureKind);
-        Assert.Equal(SvgSanitizationFailureKind.InvalidEncoding, Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(bomContradiction, out _)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(invalidUtf8, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.InvalidEncoding);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(invalidUtf8InSkipped, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.InvalidEncoding);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(utf16Bom, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.InvalidEncoding);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(utf32LeBom, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.InvalidEncoding);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(ebcdic, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.InvalidEncoding);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(bomContradiction, out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.InvalidEncoding);
     }
 
-    [Fact]
+    [Test]
     public void Quotas_InputBytesDepthAndAttributes_FailClosed()
     {
         var smallBytes = new SvgSanitizer(new SvgSanitizerOptions { MaxInputBytes = 32 });
-        Assert.Equal(SvgSanitizationFailureKind.QuotaExceeded,
-            Assert.Throws<SvgSanitizationException>(() => smallBytes.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>""", out _)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => smallBytes.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>""", out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.QuotaExceeded);
 
         var shallow = new SvgSanitizer(new SvgSanitizerOptions { MaxDepth = 3 });
-        Assert.Equal(SvgSanitizationFailureKind.QuotaExceeded,
-            Assert.Throws<SvgSanitizationException>(() => shallow.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg"><g><g><g><rect/></g></g></g></svg>""", out _)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => shallow.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg"><g><g><g><rect/></g></g></g></svg>""", out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.QuotaExceeded);
 
         var fewAttrs = new SvgSanitizer(new SvgSanitizerOptions { MaxAttributes = 2 });
-        Assert.Equal(SvgSanitizationFailureKind.QuotaExceeded,
-            Assert.Throws<SvgSanitizationException>(() => fewAttrs.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1"/>""", out _)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => fewAttrs.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1"/>""", out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.QuotaExceeded);
     }
-
-    [Theory]
-    [InlineData(int.MaxValue)]
-    [InlineData(int.MaxValue - 1)]
-    [InlineData(int.MaxValue - 2)]
+    [TestCase(int.MaxValue)]
+    [TestCase(int.MaxValue - 1)]
+    [TestCase(int.MaxValue - 2)]
     public void Quotas_ExtremeMaxAttributes_DoesNotOverflowWriterOrNamespaceResolver(int maxAttributes)
     {
         var sanitizer = new SvgSanitizer(new SvgSanitizerOptions { MaxAttributes = maxAttributes });
         string sanitized = sanitizer.Sanitize("""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10"><a xlink:href="#x"><rect width="5" height="5"/></a></svg>""", out _);
-        Assert.Contains("xmlns=\"http://www.w3.org/2000/svg\"", sanitized, StringComparison.Ordinal);
-        Assert.Contains("xmlns:xlink=\"http://www.w3.org/1999/xlink\"", sanitized, StringComparison.Ordinal);
+        sanitized.ShouldContain("xmlns=\"http://www.w3.org/2000/svg\"",Shouldly.Case.Sensitive);
+        sanitized.ShouldContain("xmlns:xlink=\"http://www.w3.org/1999/xlink\"",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(sanitized);
     }
 
-    [Fact]
+    [Test]
     public void Quotas_ZeroMaxAttributes_AllowsNormalizedXmlnsViaDedicatedSubQuota_AndStillRejectsRegularAttrs()
     {
         var zeroAttrs = new SvgSanitizer(new SvgSanitizerOptions { MaxAttributes = 0 });
         string sanitized = zeroAttrs.Sanitize("<svg/>", out _);
-        Assert.Equal("<svg xmlns=\"http://www.w3.org/2000/svg\"/>", sanitized);
+        sanitized.ShouldBe("<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
 
-        Assert.Equal(SvgSanitizationFailureKind.QuotaExceeded,
-            Assert.Throws<SvgSanitizationException>(() => zeroAttrs.Sanitize("""<svg width="1"/>""", out _)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => zeroAttrs.Sanitize("""<svg width="1"/>""", out _)).FailureKind.ShouldBe(SvgSanitizationFailureKind.QuotaExceeded);
     }
 
-    [Fact]
+    [Test]
     public void BufferWriterOverload_IsAtomicOnFailure()
     {
         var sb = new StringBuilder();
@@ -487,12 +479,12 @@ public sealed class SvgSanitizerTests
         byte[] utf8 = Encoding.UTF8.GetBytes(sb.ToString());
         var dest = new ArrayBufferWriter<byte>();
 
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(utf8, dest, out _));
-        Assert.Equal(SvgSanitizationFailureKind.UseExpansionLimitExceeded, ex.FailureKind);
-        Assert.Equal(0, dest.WrittenCount);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(utf8, dest, out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.UseExpansionLimitExceeded);
+        dest.WrittenCount.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void CustomAllowlistOverrides_RestrictAndExtendSafely()
     {
         ISet<string> elems = SvgSanitizerOptions.CreateDefaultAllowedElements();
@@ -509,13 +501,13 @@ public sealed class SvgSanitizerTests
         const string input = """<svg xmlns="http://www.w3.org/2000/svg"><text>drop-me</text><rect width="10" height="10" onclick="alert(1)"/></svg>""";
         string output = sanitizer.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.DoesNotContain("drop-me", output, StringComparison.Ordinal);
-        Assert.DoesNotContain("onclick", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, report.StrippedElementCount);
-        Assert.Equal(1, report.StrippedAttributeCount);
+        output.ShouldNotContain("drop-me",Shouldly.Case.Sensitive);
+        output.ShouldNotContain("onclick",Shouldly.Case.Insensitive);
+        report.StrippedElementCount.ShouldBe(1);
+        report.StrippedAttributeCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void ParserDifferentialCheck_NamespacePrefixedAndEscapedAttributes_ReParseCleanly()
     {
         const string input = """
@@ -531,15 +523,15 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(1, report.StrippedElementCount);
-        Assert.Equal(1, report.StrippedAttributeCount);
-        Assert.Equal(1, report.BlockedUriCount);
-        Assert.DoesNotContain("evil", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("bad()", output, StringComparison.OrdinalIgnoreCase);
+        report.StrippedElementCount.ShouldBe(1);
+        report.StrippedAttributeCount.ShouldBe(1);
+        report.BlockedUriCount.ShouldBe(1);
+        output.ShouldNotContain("evil",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("bad()",Shouldly.Case.Insensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void UseSelfContainmentCycleWithDefs_FailsClosed()
     {
         const string input = """
@@ -551,11 +543,11 @@ public sealed class SvgSanitizerTests
             </svg>
             """;
 
-        SvgSanitizationException ex = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
-        Assert.Equal(SvgSanitizationFailureKind.UseCycleDetected, ex.FailureKind);
+        SvgSanitizationException ex = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(input, out _));
+        ex.FailureKind.ShouldBe(SvgSanitizationFailureKind.UseCycleDetected);
     }
 
-    [Fact]
+    [Test]
     public void CssCommentDoesNotSpliceTokens_AndImageAndWebkitCrossFadeAreBlocked()
     {
         const string input = """
@@ -572,19 +564,19 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.DoesNotContain("url(#ok)", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("u rl(", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("evil.invalid", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("image(", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("-webkit-cross-fade", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(".imgfn{opacity:0.5}", output, StringComparison.Ordinal);
-        Assert.Contains(".cfn{stroke:black}", output, StringComparison.Ordinal);
-        Assert.Contains("style=\"stroke:blue\"", output, StringComparison.Ordinal);
-        Assert.True(report.StrippedCssCount >= 3);
+        output.ShouldNotContain("url(#ok)",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("u rl(",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("evil.invalid",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("image(",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("-webkit-cross-fade",Shouldly.Case.Insensitive);
+        output.ShouldContain(".imgfn{opacity:0.5}",Shouldly.Case.Sensitive);
+        output.ShouldContain(".cfn{stroke:black}",Shouldly.Case.Sensitive);
+        output.ShouldContain("style=\"stroke:blue\"",Shouldly.Case.Sensitive);
+        (report.StrippedCssCount >= 3).ShouldBeTrue();
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void XLinkRoleAndArcrole_AreValidatedAsUris()
     {
         const string input = """
@@ -597,15 +589,15 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(2, report.BlockedUriCount);
-        Assert.DoesNotContain("javascript:", output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("evil.invalid", output, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("xlink:role=\"#desc\"", output, StringComparison.Ordinal);
-        Assert.Contains("xlink:arcrole=\"#arc\"", output, StringComparison.Ordinal);
+        report.BlockedUriCount.ShouldBe(2);
+        output.ShouldNotContain("javascript:",Shouldly.Case.Insensitive);
+        output.ShouldNotContain("evil.invalid",Shouldly.Case.Insensitive);
+        output.ShouldContain("xlink:role=\"#desc\"",Shouldly.Case.Sensitive);
+        output.ShouldContain("xlink:arcrole=\"#arc\"",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void ManyUniqueSiblingIds_CompleteWithoutQuadraticSlowdown()
     {
         const int count = 20_000;
@@ -617,33 +609,31 @@ public sealed class SvgSanitizerTests
 
         string output = s_default.Sanitize(sb.ToString(), out SvgSanitizationReport report);
 
-        Assert.Equal(0, report.StrippedElementCount);
-        Assert.Equal(0, report.ExpandedUseInstanceCount);
-        Assert.Contains("id=\"r19999\"", output, StringComparison.Ordinal);
+        report.StrippedElementCount.ShouldBe(0);
+        report.ExpandedUseInstanceCount.ShouldBe(0);
+        output.ShouldContain("id=\"r19999\"",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("stroke-width:1;fill:#2b6cb0", "style=\"stroke-width:1;fill:#2b6cb0\"", 0)]
-    [InlineData(" fill: red ; stroke: blue; ", "style=\"fill:red;stroke:blue\"", 0)]
-    [InlineData("fill:red;stroke:blue;", "style=\"fill:red;stroke:blue\"", 0)]
-    [InlineData("fill:red;;stroke:blue", "style=\"fill:red;stroke:blue\"", 0)]
-    [InlineData("fill:red;stroke:blue;behavior:url(#x)", "style=\"fill:red;stroke:blue\"", 1)]
-    [InlineData("fill:red;font-family:'oops", "style=\"fill:red\"", 1)]
-    [InlineData(";;  ;", "", 0)]
+    [TestCase("stroke-width:1;fill:#2b6cb0","style=\"stroke-width:1;fill:#2b6cb0\"",0)]
+    [TestCase(" fill: red ; stroke: blue; ","style=\"fill:red;stroke:blue\"",0)]
+    [TestCase("fill:red;stroke:blue;","style=\"fill:red;stroke:blue\"",0)]
+    [TestCase("fill:red;;stroke:blue","style=\"fill:red;stroke:blue\"",0)]
+    [TestCase("fill:red;stroke:blue;behavior:url(#x)","style=\"fill:red;stroke:blue\"",1)]
+    [TestCase("fill:red;font-family:'oops","style=\"fill:red\"",1)]
+    [TestCase(";;  ;","",0)]
     public void InlineStyleNormalizationAndFastPath_PreservesExactOutput(string rawStyle, string expectedAttr, int expectedStrippedCss)
     {
         string input = $"""<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1" style="{rawStyle}"/></svg>""";
         string output = s_default.Sanitize(input, out SvgSanitizationReport report);
 
-        Assert.Equal(expectedStrippedCss, report.StrippedCssCount);
+        report.StrippedCssCount.ShouldBe(expectedStrippedCss);
         if (expectedAttr.Length > 0)
-            Assert.Contains(expectedAttr, output, StringComparison.Ordinal);
+            output.ShouldContain(expectedAttr,Shouldly.Case.Sensitive);
         else
-            Assert.DoesNotContain("style=", output, StringComparison.Ordinal);
+            output.ShouldNotContain("style=",Shouldly.Case.Sensitive);
         AssertXmlReaderEquivalentStructure(output);
     }
 
-    [Fact]
+    [Test]
     public void FlatUseChain20000Nodes_FailsClosedWithoutStackOverflow()
     {
         const int chainLength = 20_000;
@@ -657,28 +647,28 @@ public sealed class SvgSanitizerTests
 
         string payload = sb.ToString();
 
-        SvgSanitizationException defaultEx = Assert.Throws<SvgSanitizationException>(() => s_default.Sanitize(payload, out _));
-        Assert.Equal(SvgSanitizationFailureKind.UseExpansionLimitExceeded, defaultEx.FailureKind);
+        SvgSanitizationException defaultEx = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => s_default.Sanitize(payload, out _));
+        defaultEx.FailureKind.ShouldBe(SvgSanitizationFailureKind.UseExpansionLimitExceeded);
 
         var maxDepthSanitizer = new SvgSanitizer(new SvgSanitizerOptions { MaxUseDepth = 128 });
-        SvgSanitizationException maxEx = Assert.Throws<SvgSanitizationException>(() => maxDepthSanitizer.Sanitize(payload, out _));
-        Assert.Equal(SvgSanitizationFailureKind.UseExpansionLimitExceeded, maxEx.FailureKind);
+        SvgSanitizationException maxEx = ShouldlyTestExtensions.ShouldThrowExact<SvgSanitizationException>(() => maxDepthSanitizer.Sanitize(payload, out _));
+        maxEx.FailureKind.ShouldBe(SvgSanitizationFailureKind.UseExpansionLimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Options_MaxDepthAndMaxUseDepth_EnforceUpperClamps()
     {
         var opts = new SvgSanitizerOptions();
         opts.MaxDepth = 1;
         opts.MaxDepth = 1024;
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 0);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = -1);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 1025);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxDepth = 0);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxDepth = -1);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxDepth = 1025);
 
         opts.MaxUseDepth = 0;
         opts.MaxUseDepth = 128;
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxUseDepth = -1);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxUseDepth = 129);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxUseDepth = -1);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxUseDepth = 129);
     }
 
     private static void AssertXmlReaderEquivalentStructure(string sanitizedSvg)
@@ -698,25 +688,24 @@ public sealed class SvgSanitizerTests
             if (reader.NodeType == XmlNodeType.Element && !sawRoot)
             {
                 sawRoot = true;
-                Assert.Equal("svg", reader.LocalName);
-                Assert.Equal("http://www.w3.org/2000/svg", reader.NamespaceURI);
+                reader.LocalName.ShouldBe("svg");
+                reader.NamespaceURI.ShouldBe("http://www.w3.org/2000/svg");
             }
-            Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+            reader.NodeType.ShouldNotBe(XmlNodeType.DocumentType);
             if (reader.NodeType == XmlNodeType.Element)
             {
-                Assert.NotEqual("script", reader.LocalName, StringComparer.OrdinalIgnoreCase);
-                Assert.NotEqual("foreignObject", reader.LocalName, StringComparer.OrdinalIgnoreCase);
+                string.Equals("script", reader.LocalName, StringComparison.OrdinalIgnoreCase).ShouldBeFalse();
+                string.Equals("foreignObject", reader.LocalName, StringComparison.OrdinalIgnoreCase).ShouldBeFalse();
                 if (reader.HasAttributes)
                 {
                     while (reader.MoveToNextAttribute())
                     {
-                        Assert.False(reader.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase),
-                            $"Unexpected event handler attribute '{reader.Name}' survived sanitization.");
+                        reader.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase).ShouldBeFalse(                            $"Unexpected event handler attribute '{reader.Name}' survived sanitization.");
                     }
                     reader.MoveToElement();
                 }
             }
         }
-        Assert.True(sawRoot);
+        sawRoot.ShouldBeTrue();
     }
 }

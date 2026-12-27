@@ -8,7 +8,9 @@ using CoreXml.Cryptography.XAdES;
 using CoreXml.Packaging.Asic;
 using CoreXml.Packaging.Zip;
 using CoreXml.Cryptography.XAdES.Tests;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Packaging.Asic.Tests;
 
@@ -17,16 +19,14 @@ public sealed class AsicContainerTests
     private static readonly byte[] SampleXml = "<invoice id=\"INV-1\"><total>42.50</total></invoice>"u8.ToArray();
     private static readonly byte[] SamplePdf = "%PDF-1.7\n%synthetic-payload\n"u8.ToArray();
     private static readonly byte[] SampleBin = [0x01, 0x02, 0x03, 0x04, 0xDE, 0xAD, 0xBE, 0xEF];
-
-    [Theory]
-    [InlineData(AsicContainerKind.AsicS, XadesLevel.BaselineB)]
-    [InlineData(AsicContainerKind.AsicS, XadesLevel.BaselineT)]
-    [InlineData(AsicContainerKind.AsicS, XadesLevel.BaselineLT)]
-    [InlineData(AsicContainerKind.AsicS, XadesLevel.BaselineLTA)]
-    [InlineData(AsicContainerKind.AsicE, XadesLevel.BaselineB)]
-    [InlineData(AsicContainerKind.AsicE, XadesLevel.BaselineT)]
-    [InlineData(AsicContainerKind.AsicE, XadesLevel.BaselineLT)]
-    [InlineData(AsicContainerKind.AsicE, XadesLevel.BaselineLTA)]
+    [TestCase(AsicContainerKind.AsicS,XadesLevel.BaselineB)]
+    [TestCase(AsicContainerKind.AsicS,XadesLevel.BaselineT)]
+    [TestCase(AsicContainerKind.AsicS,XadesLevel.BaselineLT)]
+    [TestCase(AsicContainerKind.AsicS,XadesLevel.BaselineLTA)]
+    [TestCase(AsicContainerKind.AsicE,XadesLevel.BaselineB)]
+    [TestCase(AsicContainerKind.AsicE,XadesLevel.BaselineT)]
+    [TestCase(AsicContainerKind.AsicE,XadesLevel.BaselineLT)]
+    [TestCase(AsicContainerKind.AsicE,XadesLevel.BaselineLTA)]
     public async Task RoundTrip_AsicS_And_AsicE_AllBaselineLevels_Rsa(AsicContainerKind kind, XadesLevel level)
     {
         using var pki = new SyntheticPki();
@@ -70,30 +70,28 @@ public sealed class AsicContainerTests
         using AsicContainerReader reader = AsicContainerReader.Open(ms, verifyOpts, leaveOpen: true);
         AsicVerificationResult result = reader.Verify(signerTrust);
 
-        Assert.Equal(kind, result.Kind);
-        Assert.Equal(kind == AsicContainerKind.AsicS ? AsicConstants.AsicSMediaType : AsicConstants.AsicEMediaType, result.MediaType);
-        Assert.Equal(kind == AsicContainerKind.AsicE, result.ManifestPresent);
-        Assert.Equal(entries.Length, result.Entries.Count);
-        Assert.Single(result.SignatureFiles);
-        Assert.Single(result.SignatureResults);
-        Assert.Equal(level, result.SignatureResults[0].VerifiedLevel);
+        result.Kind.ShouldBe(kind);
+        result.MediaType.ShouldBe(kind == AsicContainerKind.AsicS ? AsicConstants.AsicSMediaType : AsicConstants.AsicEMediaType);
+        result.ManifestPresent.ShouldBe(kind == AsicContainerKind.AsicE);
+        result.Entries.Count.ShouldBe(entries.Length);
+        result.SignatureFiles.ShouldHaveSingleItem();
+        result.SignatureResults.ShouldHaveSingleItem();
+        result.SignatureResults[0].VerifiedLevel.ShouldBe(level);
 
         foreach (AsicEntryInput expected in entries)
         {
             byte[] actual = reader.ReadVerifiedEntryBytes(expected.Path);
-            Assert.True(actual.AsSpan().SequenceEqual(expected.Content.Span));
+            actual.AsSpan().SequenceEqual(expected.Content.Span).ShouldBeTrue();
         }
 
         if (kind == AsicContainerKind.AsicE)
         {
-            Assert.Equal("application/pdf", result.Entries.Single(e => string.Equals(e.Path, "attachments/receipt.pdf", StringComparison.Ordinal)).MediaType);
-            Assert.Contains(AsicConstants.ManifestEntryPath, result.SignatureResults[0].VerifiedReferenceUris, StringComparer.Ordinal);
+            result.Entries.Single(e => string.Equals(e.Path, "attachments/receipt.pdf", StringComparison.Ordinal)).MediaType.ShouldBe("application/pdf");
+            result.SignatureResults[0].VerifiedReferenceUris.Contains(AsicConstants.ManifestEntryPath, StringComparer.Ordinal).ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData(XmlSignatureAlgorithm.RsaPssSha256, false)]
-    [InlineData(XmlSignatureAlgorithm.EcdsaSha256, true)]
+    [TestCase(XmlSignatureAlgorithm.RsaPssSha256,false)]
+    [TestCase(XmlSignatureAlgorithm.EcdsaSha256,true)]
     public async Task RoundTrip_AsicE_B_LTA_RsaPss_And_Ecdsa(XmlSignatureAlgorithm sigAlg, bool useEcdsa)
     {
         using var pki = new SyntheticPki();
@@ -142,13 +140,13 @@ public sealed class AsicContainerTests
                 EvaluationTimeUtc = pki.BaseTimeUtc,
             });
 
-        Assert.Equal(XadesLevel.BaselineLTA, result.SignatureResults[0].VerifiedLevel);
-        Assert.Equal(sigAlg, result.SignatureResults[0].SignatureAlgorithm);
-        Assert.Contains("folder/my%20report.pdf", result.SignatureResults[0].VerifiedReferenceUris, StringComparer.Ordinal);
-        Assert.Contains("unicode/caf%C3%A9.bin", result.SignatureResults[0].VerifiedReferenceUris, StringComparer.Ordinal);
+        result.SignatureResults[0].VerifiedLevel.ShouldBe(XadesLevel.BaselineLTA);
+        result.SignatureResults[0].SignatureAlgorithm.ShouldBe(sigAlg);
+        result.SignatureResults[0].VerifiedReferenceUris.Contains("folder/my%20report.pdf", StringComparer.Ordinal).ShouldBeTrue();
+        result.SignatureResults[0].VerifiedReferenceUris.Contains("unicode/caf%C3%A9.bin", StringComparer.Ordinal).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task MultiResource_Xades_Detached_MixedKinds_And_Streaming_B_LTA()
     {
         using var pki = new SyntheticPki();
@@ -196,15 +194,15 @@ public sealed class AsicContainerTests
         };
 
         XadesVerificationResult vr = XadesVerifier.VerifyDetached(sigXml, verifyResources, signerTrust, verifyOpts);
-        Assert.Equal(XadesLevel.BaselineLTA, vr.VerifiedLevel);
-        Assert.Equal(4, vr.VerifiedReferenceUris.Count); // 3 detached + SignedProperties
-        Assert.Contains("part-a.pdf", vr.VerifiedReferenceUris, StringComparer.Ordinal);
-        Assert.Contains("part-b.b64", vr.VerifiedReferenceUris, StringComparer.Ordinal);
-        Assert.Contains("part-c.xml", vr.VerifiedReferenceUris, StringComparer.Ordinal);
+        vr.VerifiedLevel.ShouldBe(XadesLevel.BaselineLTA);
+        vr.VerifiedReferenceUris.Count.ShouldBe(4); // 3 detached + SignedProperties
+        vr.VerifiedReferenceUris.Contains("part-a.pdf", StringComparer.Ordinal).ShouldBeTrue();
+        vr.VerifiedReferenceUris.Contains("part-b.b64", StringComparer.Ordinal).ShouldBeTrue();
+        vr.VerifiedReferenceUris.Contains("part-c.xml", StringComparer.Ordinal).ShouldBeTrue();
 
         // Tamper byte in second resource -> rejected
         byte[] badBase64 = Encoding.UTF8.GetBytes(Convert.ToBase64String([0x01, 0x02, 0x03, 0x04, 0xDE, 0xAD, 0xBE, 0xEE]));
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
             sigXml,
             [
                 XmlDetachedResource.FromBinary("part-a.pdf", SamplePdf),
@@ -215,7 +213,7 @@ public sealed class AsicContainerTests
             verifyOpts));
 
         // Omit resource -> rejected
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
             sigXml,
             [
                 XmlDetachedResource.FromBinary("part-a.pdf", SamplePdf),
@@ -225,7 +223,7 @@ public sealed class AsicContainerTests
             verifyOpts));
 
         // Add extra resource -> rejected
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
             sigXml,
             [
                 XmlDetachedResource.FromBinary("part-a.pdf", SamplePdf),
@@ -237,7 +235,7 @@ public sealed class AsicContainerTests
             verifyOpts));
 
         // Duplicate URI -> rejected
-        Assert.Throws<ArgumentException>(() => XadesVerifier.VerifyDetached(
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XadesVerifier.VerifyDetached(
             sigXml,
             [
                 XmlDetachedResource.FromBinary("part-a.pdf", SamplePdf),
@@ -250,7 +248,7 @@ public sealed class AsicContainerTests
         string sigText = Encoding.UTF8.GetString(sigXml);
         string injectedRef = "<Reference URI=\"rogue.bin\"><DigestMethod Algorithm=\"http://www.w3.org/2001/04/xmlenc#sha256\"/><DigestValue>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</DigestValue></Reference>";
         string tamperedSigText = sigText.Replace("</SignedInfo>", injectedRef + "</SignedInfo>", StringComparison.Ordinal);
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.VerifyDetached(
             Encoding.UTF8.GetBytes(tamperedSigText),
             [
                 XmlDetachedResource.FromBinary("part-a.pdf", SamplePdf),
@@ -261,14 +259,14 @@ public sealed class AsicContainerTests
             verifyOpts));
     }
 
-    [Fact]
+    [Test]
     public async Task MultiResource_Xades_Enforces_MaxReferences_And_UriValidation()
     {
         using var pki = new SyntheticPki();
         XmlSigningCredentials creds = XmlSigningCredentials.FromRsa(pki.SignerRsa, pki.SignerRsaCert);
 
         // MaxReferences = 2 allows only 1 detached resource + 1 SignedProperties.
-        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XadesSigner.SignDetachedAsync(
                 [
                     XmlDetachedResource.FromBinary("a.bin", SampleBin),
@@ -282,11 +280,11 @@ public sealed class AsicContainerTests
                 }));
 
         // Empty list
-        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(async () =>
             await XadesSigner.SignDetachedAsync([], creds, new XadesSigningOptions { Packaging = XadesPackaging.Detached }));
 
         // Duplicate URI
-        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(async () =>
             await XadesSigner.SignDetachedAsync(
                 [
                     XmlDetachedResource.FromBinary("dup.bin", SampleBin),
@@ -296,10 +294,10 @@ public sealed class AsicContainerTests
                 new XadesSigningOptions { Packaging = XadesPackaging.Detached }));
 
         // #fragment URI (rejected by XmlDetachedResource factory)
-        Assert.Throws<ArgumentException>(() => XmlDetachedResource.FromBinary("#frag", SampleBin));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlDetachedResource.FromBinary("#frag", SampleBin));
     }
 
-    [Fact]
+    [Test]
     public async Task Asic_Negative_Mimetype_Violations()
     {
         using var pki = new SyntheticPki();
@@ -327,7 +325,7 @@ public sealed class AsicContainerTests
         AssertThrowsAsic(extraFieldMime, signerTrust, AsicFailureKind.InvalidMimetype);
     }
 
-    [Fact]
+    [Test]
     public async Task Asic_Negative_Manifest_And_Coverage_Attacks()
     {
         using var pki = new SyntheticPki();
@@ -393,7 +391,7 @@ public sealed class AsicContainerTests
         AssertThrowsAsic(caseManifest, signerTrust, AsicFailureKind.ZipPackageError);
     }
 
-    [Fact]
+    [Test]
     public async Task Asic_Negative_XmlInjection_Xsw_And_ZeroSignatures()
     {
         using var pki = new SyntheticPki();
@@ -461,7 +459,7 @@ public sealed class AsicContainerTests
         AssertThrowsAsic(sha1Sig, signerTrust, AsicFailureKind.SignatureVerificationFailed);
     }
 
-    [Fact]
+    [Test]
     public async Task Asic_Negative_AsicS_Rules_ZipSlip_Symlink_And_Bomb()
     {
         using var pki = new SyntheticPki();
@@ -471,7 +469,7 @@ public sealed class AsicContainerTests
         // ASiC-S writer rejects multiple entries or subdirectory
         using (var ms = new MemoryStream())
         {
-            await Assert.ThrowsAsync<AsicException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<AsicException>(async () =>
                 await AsicContainerWriter.CreateAndSignAsync(
                     ms,
                     [new AsicEntryInput("a.xml", SampleXml), new AsicEntryInput("b.xml", SamplePdf)],
@@ -480,7 +478,7 @@ public sealed class AsicContainerTests
         }
         using (var ms = new MemoryStream())
         {
-            await Assert.ThrowsAsync<AsicException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<AsicException>(async () =>
                 await AsicContainerWriter.CreateAndSignAsync(
                     ms,
                     [new AsicEntryInput("sub/a.xml", SampleXml)],
@@ -514,15 +512,15 @@ public sealed class AsicContainerTests
             new AsicSigningOptions { Kind = AsicContainerKind.AsicS },
             leaveOpen: true);
         bombStream.Position = 0;
-        var ex = Assert.Throws<AsicException>(() =>
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() =>
             AsicContainerReader.Verify(
                 bombStream,
                 signerTrust,
                 new AsicVerificationOptions { Limits = new AsicLimits { MaxCompressionRatio = 10.0 } }));
-        Assert.Equal(AsicFailureKind.LimitExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(AsicFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public async Task Asic_MultipleSignatureFiles_AllVerified_And_RequireRevocationSignatures_DefaultTrue()
     {
         using var pki = new SyntheticPki();
@@ -531,7 +529,7 @@ public sealed class AsicContainerTests
         var tsaTrust = new PinnedCertificateTrustPolicy([pki.TsaCert], enforceValidityWindow: false);
 
         // Default RequireRevocationSignatures is true
-        Assert.True(AsicVerificationOptions.Default.RequireRevocationSignatures);
+        AsicVerificationOptions.Default.RequireRevocationSignatures.ShouldBeTrue();
 
         // B-LT container without RevocationTrustPolicy must fail by default!
         using var ltStream = new MemoryStream();
@@ -549,7 +547,7 @@ public sealed class AsicContainerTests
             },
             leaveOpen: true);
         ltStream.Position = 0;
-        Assert.Throws<AsicException>(() => AsicContainerReader.Verify(
+        ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(
             ltStream,
             signerTrust,
             new AsicVerificationOptions { MinimumLevel = XadesLevel.BaselineLT, TimestampTrustPolicy = tsaTrust }));
@@ -597,11 +595,11 @@ public sealed class AsicContainerTests
         using (AsicContainerReader twoReader = AsicContainerReader.Open(twoStream, new AsicVerificationOptions { Limits = tightLimits }, leaveOpen: true))
         {
             AsicVerificationResult twoRes = twoReader.Verify(signerTrust);
-            Assert.Equal(2, twoRes.SignatureFiles.Count);
-            Assert.Equal(2, twoRes.SignatureResults.Count);
-            Assert.Equal(mediumPayload.Length + SamplePdf.Length, twoRes.TotalVerifiedPayloadBytes);
+            twoRes.SignatureFiles.Count.ShouldBe(2);
+            twoRes.SignatureResults.Count.ShouldBe(2);
+            twoRes.TotalVerifiedPayloadBytes.ShouldBe(mediumPayload.Length + SamplePdf.Length);
             // Post-Verify() read must also succeed!
-            Assert.Equal(mediumPayload.Length, twoReader.ReadVerifiedEntryBytes("invoice.xml").Length);
+            twoReader.ReadVerifiedEntryBytes("invoice.xml").Length.ShouldBe(mediumPayload.Length);
         }
 
         // Duplicate ds:Signature/@Id across two signature files must FAIL!
@@ -615,10 +613,10 @@ public sealed class AsicContainerTests
         // Unverified read throws InvalidOperationException
         twoStream.Position = 0;
         using AsicContainerReader unverifiedReader = AsicContainerReader.Open(twoStream, leaveOpen: true);
-        Assert.Throws<InvalidOperationException>(() => unverifiedReader.ReadVerifiedEntryBytes("invoice.xml"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => unverifiedReader.ReadVerifiedEntryBytes("invoice.xml"));
     }
 
-    [Fact]
+    [Test]
     public async Task Asic_And_Xades_Round2_Review_Hardening_Matrix()
     {
         using var pki = new SyntheticPki();
@@ -677,7 +675,7 @@ public sealed class AsicContainerTests
         string nfdName = "cafe\u0301.xml";
         using (var ms = new MemoryStream())
         {
-            await Assert.ThrowsAsync<AsicException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<AsicException>(async () =>
                 await AsicContainerWriter.CreateAndSignAsync(ms, [new AsicEntryInput(nfdName, SampleXml, "application/xml")], creds));
         }
 
@@ -696,7 +694,7 @@ public sealed class AsicContainerTests
         // 7. Media type missing '/' rejected by writer and reader
         using (var ms = new MemoryStream())
         {
-            await Assert.ThrowsAsync<AsicException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<AsicException>(async () =>
                 await AsicContainerWriter.CreateAndSignAsync(ms, [new AsicEntryInput("invoice.xml", SampleXml, "notamimetype")], creds));
         }
 
@@ -714,17 +712,17 @@ public sealed class AsicContainerTests
                 XmlDetachedResource.FromBinary("first.bin", SampleBin),
             ],
             signerTrust);
-        Assert.Equal(3, revRes.VerifiedReferenceUris.Count);
+        revRes.VerifiedReferenceUris.Count.ShouldBe(3);
 
         // 9. cid: URI rejected by XAdES detached signing & verification
-        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(async () =>
             await XadesSigner.SignDetachedAsync(
                 [XmlDetachedResource.ForAttachmentContentId("cid:part1@example.invalid", SampleBin)],
                 creds,
                 new XadesSigningOptions { Packaging = XadesPackaging.Detached }));
 
         // 10. Non-empty InclusiveNamespacePrefixes rejected cleanly on XAdES detached CanonicalizedXml
-        await Assert.ThrowsAsync<ArgumentException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(async () =>
             await XadesSigner.SignDetachedAsync(
                 [XmlDetachedResource.FromXml("doc.xml", SampleXml, inclusiveNamespacePrefixes: ["p"])],
                 creds,
@@ -734,25 +732,25 @@ public sealed class AsicContainerTests
         var bloatedLimits = new AsicLimits { MaxSignatureFileBytes = 2048, MaxEntryBytes = 64L * 1024 * 1024 };
         using (var bloatedStream = new MemoryStream(validAsicE))
         {
-            AsicException ex = Assert.Throws<AsicException>(() =>
+            AsicException ex = ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() =>
                 AsicContainerReader.Verify(bloatedStream, signerTrust, new AsicVerificationOptions { Limits = bloatedLimits }));
-            Assert.Equal(AsicFailureKind.LimitExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(AsicFailureKind.LimitExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void Asic_Assembly_HasZero_Http_Or_LegacyXml_References()
     {
         Assembly asm = typeof(AsicContainerWriter).Assembly;
         string[] refs = asm.GetReferencedAssemblies().Select(a => a.Name!).ToArray();
 
-        Assert.DoesNotContain(refs, r => r.StartsWith("System.Net.Http", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => r.StartsWith("System.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => r.StartsWith("System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains("CoreXml", refs, StringComparer.Ordinal);
-        Assert.Contains("CoreXml.Packaging.Zip", refs, StringComparer.Ordinal);
-        Assert.Contains("CoreXml.Cryptography", refs, StringComparer.Ordinal);
-        Assert.Contains("CoreXml.Cryptography.XAdES", refs, StringComparer.Ordinal);
+        refs.Any(r => r.StartsWith("System.Net.Http", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => r.StartsWith("System.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => r.StartsWith("System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Contains("CoreXml", StringComparer.Ordinal).ShouldBeTrue();
+        refs.Contains("CoreXml.Packaging.Zip", StringComparer.Ordinal).ShouldBeTrue();
+        refs.Contains("CoreXml.Cryptography", StringComparer.Ordinal).ShouldBeTrue();
+        refs.Contains("CoreXml.Cryptography.XAdES", StringComparer.Ordinal).ShouldBeTrue();
     }
 
     private static async Task<byte[]> CreateValidAsicBytesAsync(AsicContainerKind kind, XmlSigningCredentials creds)
@@ -772,8 +770,8 @@ public sealed class AsicContainerTests
     private static void AssertThrowsAsic(byte[] zipBytes, IXmlSignerTrustPolicy trustPolicy, AsicFailureKind expectedKind)
     {
         using var ms = new MemoryStream(zipBytes);
-        AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, trustPolicy));
-        Assert.Equal(expectedKind, ex.FailureKind);
+        AsicException ex = ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(ms, trustPolicy));
+        ex.FailureKind.ShouldBe(expectedKind);
     }
 
     private static async Task<byte[]> BuildAsicEWithPartialSignatureAsync(
@@ -941,7 +939,7 @@ public sealed class AsicContainerTests
         return ms.ToArray();
     }
 
-    [Fact]
+    [Test]
     public async Task MultipleNonCanonicalOrder_BLTA_Signatures_VerifyWithoutExhaustingZipBudget()
     {
         using var pki = new SyntheticPki();
@@ -1024,25 +1022,25 @@ public sealed class AsicContainerTests
             leaveOpen: true);
 
         AsicVerificationResult result = reader.Verify(signerTrust);
-        Assert.Equal(3, result.SignatureResults.Count);
-        Assert.All(result.SignatureResults, r => Assert.Equal(XadesLevel.BaselineLTA, r.VerifiedLevel));
-        Assert.Equal(mediumPayload.Length, reader.ReadVerifiedEntryBytes("invoice.xml").Length);
+        result.SignatureResults.Count.ShouldBe(3);
+        result.SignatureResults.ShouldAllMatch(r => r.VerifiedLevel.ShouldBe(XadesLevel.BaselineLTA));
+        reader.ReadVerifiedEntryBytes("invoice.xml").Length.ShouldBe(mediumPayload.Length);
     }
 
-    [Fact]
+    [Test]
     public void AsicLimits_ToXadesLimits_AlignsMaxDecodedWithMaxSignatureFileBytes()
     {
         const int customSigLimit = 64 * 1024;
         var asicLimits = new AsicLimits { MaxSignatureFileBytes = customSigLimit };
         XadesLimits xadesLimits = asicLimits.ToXadesLimits();
 
-        Assert.Equal(customSigLimit, xadesLimits.MaxInputBytes);
-        Assert.Equal(customSigLimit, xadesLimits.MaxDecodedCharacters);
-        Assert.Equal(customSigLimit, xadesLimits.MaxDecodedBase64Bytes);
-        Assert.Equal(customSigLimit, xadesLimits.MaxExpandedCanonicalBytes);
+        xadesLimits.MaxInputBytes.ShouldBe(customSigLimit);
+        xadesLimits.MaxDecodedCharacters.ShouldBe(customSigLimit);
+        xadesLimits.MaxDecodedBase64Bytes.ShouldBe(customSigLimit);
+        xadesLimits.MaxExpandedCanonicalBytes.ShouldBe(customSigLimit);
     }
 
-    [Fact]
+    [Test]
     public async Task DirectoryEntries_AllowMetaInfAndManifestParents_RejectUnexpectedDirectories()
     {
         using var pki = new SyntheticPki();
@@ -1063,14 +1061,14 @@ public sealed class AsicContainerTests
         using (var ms = new MemoryStream(asicsWithMetaInf))
         {
             AsicVerificationResult ok = AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicS, EvaluationTimeUtc = pki.BaseTimeUtc });
-            Assert.Equal(AsicContainerKind.AsicS, ok.Kind);
+            ok.Kind.ShouldBe(AsicContainerKind.AsicS);
         }
 
         byte[] asicsWithSub = AppendStoredDirectoryEntries(asicsBytes, "META-INF/", "sub/");
         using (var ms = new MemoryStream(asicsWithSub))
         {
-            AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicS, EvaluationTimeUtc = pki.BaseTimeUtc }));
-            Assert.Equal("CXML_ASIC_UNEXPECTED_DIRECTORY", ex.FailureCode);
+            AsicException ex = ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicS, EvaluationTimeUtc = pki.BaseTimeUtc }));
+            ex.FailureCode.ShouldBe("CXML_ASIC_UNEXPECTED_DIRECTORY");
         }
 
         // ASiC-E: allow META-INF/ and parent dir of manifest entries, reject orphan dir
@@ -1090,18 +1088,18 @@ public sealed class AsicContainerTests
         using (var ms = new MemoryStream(asiceValidDirs))
         {
             AsicVerificationResult ok = AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicE, EvaluationTimeUtc = pki.BaseTimeUtc });
-            Assert.Equal(AsicContainerKind.AsicE, ok.Kind);
+            ok.Kind.ShouldBe(AsicContainerKind.AsicE);
         }
 
         byte[] asiceOrphanDir = AppendStoredDirectoryEntries(asiceBytes, "META-INF/", "orphan/");
         using (var ms = new MemoryStream(asiceOrphanDir))
         {
-            AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicE, EvaluationTimeUtc = pki.BaseTimeUtc }));
-            Assert.Equal("CXML_ASIC_UNEXPECTED_DIRECTORY", ex.FailureCode);
+            AsicException ex = ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust, new AsicVerificationOptions { ExpectedKind = AsicContainerKind.AsicE, EvaluationTimeUtc = pki.BaseTimeUtc }));
+            ex.FailureCode.ShouldBe("CXML_ASIC_UNEXPECTED_DIRECTORY");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_RejectsEmptyReferenceUri_AsAsicException()
     {
         using var pki = new SyntheticPki();
@@ -1117,8 +1115,8 @@ public sealed class AsicContainerTests
         }, storeMimetypeFirst: true);
 
         using var ms = new MemoryStream(tampered);
-        AsicException ex = Assert.Throws<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust));
-        Assert.Equal("CXML_XADES_INVALID_REF_URI", ex.FailureCode);
+        AsicException ex = ShouldlyTestExtensions.ShouldThrowExact<AsicException>(() => AsicContainerReader.Verify(ms, signerTrust));
+        ex.FailureCode.ShouldBe("CXML_XADES_INVALID_REF_URI");
     }
 
     private static byte[] AppendStoredDirectoryEntries(byte[] sourceZip, params string[] dirNames)
@@ -1221,7 +1219,7 @@ public sealed class AsicContainerTests
         return ms.ToArray();
     }
 
-    [Fact]
+    [Test]
     public void AsicSignaturesXmlCodec_ExtractStandalone_InheritedNamespaceWithSpecialChars_EscapedViaUtf8XmlWriter()
     {
         byte[] wrapper = Encoding.UTF8.GetBytes(
@@ -1232,15 +1230,15 @@ public sealed class AsicContainerTests
             AsicConstants.DefaultSignaturesEntryPath,
             AsicLimits.Default);
 
-        ReadOnlyMemory<byte> sigBytes = Assert.Single(extracted);
+        ReadOnlyMemory<byte> sigBytes = extracted.ShouldHaveSingleItem();
         string sigXml = Encoding.UTF8.GetString(sigBytes.Span);
-        Assert.Contains("xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"", sigXml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:ext=\"urn:example:a&amp;b&gt;c\"", sigXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("xmlns:asic=", sigXml, StringComparison.Ordinal);
+        sigXml.ShouldContain("xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"",Shouldly.Case.Sensitive);
+        sigXml.ShouldContain("xmlns:ext=\"urn:example:a&amp;b&gt;c\"",Shouldly.Case.Sensitive);
+        sigXml.ShouldNotContain("xmlns:asic=",Shouldly.Case.Sensitive);
 
         using var doc = CoreXml.Dom.XmlDocument.Parse(sigBytes.Span);
-        Assert.Equal("Signature", doc.RootElement.LocalName);
-        Assert.Equal("http://www.w3.org/2000/09/xmldsig#", doc.RootElement.NamespaceUri);
+        doc.RootElement.LocalName.ShouldBe("Signature");
+        doc.RootElement.NamespaceUri.ShouldBe("http://www.w3.org/2000/09/xmldsig#");
     }
 
     private static uint ComputeCrc32(ReadOnlySpan<byte> data)

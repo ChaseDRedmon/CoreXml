@@ -6,7 +6,10 @@ using System.Text;
 using System.Text.Json;
 using CoreXml;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using Shouldly;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -105,11 +108,11 @@ public sealed class SignXmlInteropTests : IDisposable
 
             // Direction A: .NET signs -> Python SignXML verifies -> compare canonical bytes against lxml Exc-C14N
             using VerifiedXmlSelection dotnetVerifiedOwn = XmlEnvelopedSignature.Verify(entries[i].DotnetSigned, XmlTargetSelector.WholeDocument, trustPolicy);
-            Assert.Equal(pythonVerifiedCanonical, dotnetVerifiedOwn.ToUtf8Bytes());
+            dotnetVerifiedOwn.ToUtf8Bytes().ShouldBe(pythonVerifiedCanonical);
 
             // Direction B: Python SignXML signs -> .NET verifies -> compare canonical bytes against lxml Exc-C14N
             using VerifiedXmlSelection dotnetVerifiedPython = XmlEnvelopedSignature.Verify(pythonSigned, XmlTargetSelector.WholeDocument, trustPolicy);
-            Assert.Equal(pythonVerifiedCanonical, dotnetVerifiedPython.ToUtf8Bytes());
+            dotnetVerifiedPython.ToUtf8Bytes().ShouldBe(pythonVerifiedCanonical);
         }
     }
 
@@ -175,15 +178,15 @@ public sealed class SignXmlInteropTests : IDisposable
 
             // Direction A: .NET signs #rec-99 -> Python SignXML verifies -> canonical bytes match bit-for-bit
             using VerifiedXmlSelection dotnetVerifiedOwn = XmlEnvelopedSignature.Verify(dotnetSignedList[i], selector, trustPolicy);
-            Assert.Equal("rec-99", dotnetVerifiedOwn.TargetId);
-            Assert.Equal(pythonVerifiedCanonical, dotnetVerifiedOwn.ToUtf8Bytes());
-            Assert.DoesNotContain("DO_NOT_TRUST", Encoding.UTF8.GetString(dotnetVerifiedOwn.ToUtf8Bytes()), StringComparison.Ordinal);
+            dotnetVerifiedOwn.TargetId.ShouldBe("rec-99");
+            dotnetVerifiedOwn.ToUtf8Bytes().ShouldBe(pythonVerifiedCanonical);
+            Encoding.UTF8.GetString(dotnetVerifiedOwn.ToUtf8Bytes()).ShouldNotContain("DO_NOT_TRUST",Shouldly.Case.Sensitive);
 
             // Direction B: Python SignXML signs #rec-99 -> .NET verifies -> canonical bytes match bit-for-bit
             using VerifiedXmlSelection dotnetVerifiedPython = XmlEnvelopedSignature.Verify(pythonSigned, selector, trustPolicy);
-            Assert.Equal("rec-99", dotnetVerifiedPython.TargetId);
-            Assert.Equal(pythonVerifiedCanonical, dotnetVerifiedPython.ToUtf8Bytes());
-            Assert.DoesNotContain("DO_NOT_TRUST", Encoding.UTF8.GetString(dotnetVerifiedPython.ToUtf8Bytes()), StringComparison.Ordinal);
+            dotnetVerifiedPython.TargetId.ShouldBe("rec-99");
+            dotnetVerifiedPython.ToUtf8Bytes().ShouldBe(pythonVerifiedCanonical);
+            Encoding.UTF8.GetString(dotnetVerifiedPython.ToUtf8Bytes()).ShouldNotContain("DO_NOT_TRUST",Shouldly.Case.Sensitive);
         }
     }
 
@@ -254,7 +257,7 @@ public sealed class SignXmlInteropTests : IDisposable
         throw new FileNotFoundException(reason);
     }
 
-    private sealed class SignXmlInteropFactAttribute : FactAttribute
+    private sealed class SignXmlInteropFactAttribute : TestAttribute, IApplyToTest
     {
         private static readonly Lazy<(string? Python, bool ExplicitlyConfigured)> CachedProbe = new(() =>
         {
@@ -262,12 +265,16 @@ public sealed class SignXmlInteropTests : IDisposable
             return (py, explicitEnv);
         });
 
-        public SignXmlInteropFactAttribute()
+        public new void ApplyToTest(Test test)
         {
+            base.ApplyToTest(test);
             (string? python, bool explicitlyConfigured) = CachedProbe.Value;
             // Fail closed when STX_SIGNXML_PYTHON is explicitly configured; skip cleanly only when unconfigured on a clean host.
             if (!explicitlyConfigured && python is null)
-                Skip = "Python SignXML/lxml interop runtime not provisioned (set STX_SIGNXML_PYTHON to require).";
+            {
+                test.RunState = RunState.Ignored;
+                test.Properties.Set(PropertyNames.SkipReason, "Python SignXML/lxml interop runtime not provisioned (set STX_SIGNXML_PYTHON to require).");
+            }
         }
     }
 
@@ -332,7 +339,7 @@ json.dump(results, sys.stdout)
         string output = RunPython(python, script, JsonSerializer.Serialize(operations));
         string[] encodedResults = JsonSerializer.Deserialize<string[]>(output)
             ?? throw new InvalidOperationException("Python SignXML batch returned null JSON.");
-        Assert.Equal(operations.Count, encodedResults.Length);
+        encodedResults.Length.ShouldBe(operations.Count);
         return Array.ConvertAll(encodedResults, Convert.FromBase64String);
     }
 

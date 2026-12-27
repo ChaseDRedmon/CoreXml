@@ -1,13 +1,13 @@
 using System.Globalization;
 using System.Text;
 using CoreXml.Schema;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Schema.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
-public sealed class P29SchemaAllocationTests(ITestOutputHelper output)
+[NonParallelizable]
+public sealed class P29SchemaAllocationTests
 {
     private const string BenchXsd = """
         <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -57,7 +57,7 @@ public sealed class P29SchemaAllocationTests(ITestOutputHelper output)
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 
-    [Fact]
+    [Test]
     public void StreamingValidation_And_SchemaCompilation_Allocations_AreBounded()
     {
         byte[] xsdUtf8 = Encoding.UTF8.GetBytes(BenchXsd);
@@ -65,7 +65,7 @@ public sealed class P29SchemaAllocationTests(ITestOutputHelper output)
         XmlCompiledSchema compiled = XmlCompiledSchema.Compile(xsdUtf8);
 
         // Warmup JIT
-        Assert.True(compiled.Validate(xmlUtf8.AsSpan()).IsValid);
+        compiled.Validate(xmlUtf8.AsSpan()).IsValid.ShouldBeTrue();
         _ = XmlCompiledSchema.Compile(xsdUtf8);
 
         long compileBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -76,16 +76,16 @@ public sealed class P29SchemaAllocationTests(ITestOutputHelper output)
         XmlSchemaValidationResult result = compiled2.Validate(xmlUtf8.AsSpan());
         long validateAllocated = GC.GetAllocatedBytesForCurrentThread() - validateBefore;
 
-        Assert.True(result.IsValid);
-        output.WriteLine($"Schema Compile allocated: {compileAllocated} bytes (baseline: 66904)");
-        output.WriteLine($"Schema Validate (20 records) allocated: {validateAllocated} bytes (baseline: 187144)");
+        result.IsValid.ShouldBeTrue();
+        TestContext.Out.WriteLine($"Schema Compile allocated: {compileAllocated} bytes (baseline: 66904)");
+        TestContext.Out.WriteLine($"Schema Validate (20 records) allocated: {validateAllocated} bytes (baseline: 187144)");
 
         // Baseline: 66,904 bytes compile / 187,144 bytes validate
-        Assert.True(compileAllocated < 65_000, $"Schema compile allocated {compileAllocated} bytes (expected < 65,000).");
-        Assert.True(validateAllocated < 65_000, $"Schema validate allocated {validateAllocated} bytes (expected < 65,000).");
+        (compileAllocated < 65_000).ShouldBeTrue($"Schema compile allocated {compileAllocated} bytes (expected < 65,000).");
+        (validateAllocated < 65_000).ShouldBeTrue($"Schema validate allocated {validateAllocated} bytes (expected < 65,000).");
     }
 
-    [Fact]
+    [Test]
     public void LazyDiagnosticsPath_And_SkipSubtree_PreserveExactDiagnostics()
     {
         XmlCompiledSchema compiled = XmlCompiledSchema.Compile(BenchXsd);
@@ -109,9 +109,9 @@ public sealed class P29SchemaAllocationTests(ITestOutputHelper output)
             """;
 
         XmlSchemaValidationResult result = compiled.Validate(invalidXml);
-        Assert.False(result.IsValid);
-        Assert.Equal(2, result.Diagnostics.Count);
-        Assert.Equal("/Batch[1]/Record[1]/@active", result.Diagnostics[0].Path);
-        Assert.Equal("/Batch[1]/Record[2]/Id[1]", result.Diagnostics[1].Path);
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Count.ShouldBe(2);
+        result.Diagnostics[0].Path.ShouldBe("/Batch[1]/Record[1]/@active");
+        result.Diagnostics[1].Path.ShouldBe("/Batch[1]/Record[2]/Id[1]");
     }
 }

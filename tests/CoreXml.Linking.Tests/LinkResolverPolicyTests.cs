@@ -3,69 +3,66 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using CoreXml.Linking;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Linking.Tests;
 
 public sealed class LinkResolverPolicyTests
 {
-    [Fact]
+    [Test]
     public async Task DenyAllLinkResolver_BlocksEverything()
     {
         var req = new XmlLinkRequest(new Uri("https://example.com/a.xml"), "https://example.com/a.xml");
-        Assert.False(DenyAllLinkResolver.Instance.TryResolve(req, out XmlLinkResource? syncRes));
-        Assert.Null(syncRes);
+        DenyAllLinkResolver.Instance.TryResolve(req, out XmlLinkResource? syncRes).ShouldBeFalse();
+        syncRes.ShouldBeNull();
 
         XmlLinkResource? asyncRes = await DenyAllLinkResolver.Instance.ResolveAsync(req);
-        Assert.Null(asyncRes);
+        asyncRes.ShouldBeNull();
 
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            async () => await DenyAllLinkResolver.Instance.ResolveAsync(req, cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(            async () => await DenyAllLinkResolver.Instance.ResolveAsync(req, cts.Token));
     }
-
-    [Theory]
-    [InlineData("http://docs.example.com/a.xml")]
-    [InlineData("file:///etc/passwd")]
-    [InlineData("ftp://docs.example.com/a.xml")]
-    [InlineData("javascript:alert(1)")]
-    [InlineData("data:text/xml,<root/>")]
+    [TestCase("http://docs.example.com/a.xml")]
+    [TestCase("file:///etc/passwd")]
+    [TestCase("ftp://docs.example.com/a.xml")]
+    [TestCase("javascript:alert(1)")]
+    [TestCase("data:text/xml,<root/>")]
     public void AllowlistedPolicy_BlocksDisallowedSchemes(string uri)
     {
         using var policy = new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"]);
         XmlLinkUriDecision decision = policy.EvaluateUri(new Uri(uri));
-        Assert.False(decision.IsAllowed);
-        Assert.Equal("CXML_LINK_SCHEME_DENIED", decision.ReasonCode);
+        decision.IsAllowed.ShouldBeFalse();
+        decision.ReasonCode.ShouldBe("CXML_LINK_SCHEME_DENIED");
     }
-
-    [Theory]
-    [InlineData("https://127.0.0.1/a.xml")]
-    [InlineData("https://127.255.255.254/a.xml")]
-    [InlineData("https://[::1]/a.xml")]
-    [InlineData("https://[::ffff:127.0.0.1]/a.xml")]
-    [InlineData("https://localhost/a.xml")]
-    [InlineData("https://api.localhost/a.xml")]
-    [InlineData("https://169.254.169.254/latest/meta-data/")]
-    [InlineData("https://[::ffff:169.254.169.254]/latest/meta-data/")]
-    [InlineData("https://[fe80::1]/a.xml")]
-    [InlineData("https://10.0.0.1/a.xml")]
-    [InlineData("https://172.16.0.1/a.xml")]
-    [InlineData("https://172.31.255.254/a.xml")]
-    [InlineData("https://192.168.1.10/a.xml")]
-    [InlineData("https://100.64.0.1/a.xml")]
-    [InlineData("https://198.18.0.1/a.xml")]
-    [InlineData("https://240.0.0.1/a.xml")]
-    [InlineData("https://[fc00::1]/a.xml")]
-    [InlineData("https://[fd12:3456::1]/a.xml")]
-    [InlineData("https://[::2]/a.xml")]
-    [InlineData("https://[64:ff9b::1]/a.xml")]
-    [InlineData("https://224.0.0.1/a.xml")]
-    [InlineData("https://[ff02::1]/a.xml")]
-    [InlineData("https://0.0.0.0/a.xml")]
-    [InlineData("https://[::]/a.xml")]
-    [InlineData("https://evil.example.com/a.xml")]
-    [InlineData("https://user:pass@docs.example.com/a.xml")]
+    [TestCase("https://127.0.0.1/a.xml")]
+    [TestCase("https://127.255.255.254/a.xml")]
+    [TestCase("https://[::1]/a.xml")]
+    [TestCase("https://[::ffff:127.0.0.1]/a.xml")]
+    [TestCase("https://localhost/a.xml")]
+    [TestCase("https://api.localhost/a.xml")]
+    [TestCase("https://169.254.169.254/latest/meta-data/")]
+    [TestCase("https://[::ffff:169.254.169.254]/latest/meta-data/")]
+    [TestCase("https://[fe80::1]/a.xml")]
+    [TestCase("https://10.0.0.1/a.xml")]
+    [TestCase("https://172.16.0.1/a.xml")]
+    [TestCase("https://172.31.255.254/a.xml")]
+    [TestCase("https://192.168.1.10/a.xml")]
+    [TestCase("https://100.64.0.1/a.xml")]
+    [TestCase("https://198.18.0.1/a.xml")]
+    [TestCase("https://240.0.0.1/a.xml")]
+    [TestCase("https://[fc00::1]/a.xml")]
+    [TestCase("https://[fd12:3456::1]/a.xml")]
+    [TestCase("https://[::2]/a.xml")]
+    [TestCase("https://[64:ff9b::1]/a.xml")]
+    [TestCase("https://224.0.0.1/a.xml")]
+    [TestCase("https://[ff02::1]/a.xml")]
+    [TestCase("https://0.0.0.0/a.xml")]
+    [TestCase("https://[::]/a.xml")]
+    [TestCase("https://evil.example.com/a.xml")]
+    [TestCase("https://user:pass@docs.example.com/a.xml")]
     public void AllowlistedPolicy_BlocksSsrfAndUnallowlistedTargets(string uri)
     {
         using var policy = new AllowlistedLinkResolverPolicy(
@@ -79,23 +76,23 @@ public sealed class LinkResolverPolicyTests
             ]);
 
         XmlLinkUriDecision decision = policy.EvaluateUri(new Uri(uri));
-        Assert.False(decision.IsAllowed, $"Expected {uri} to be blocked.");
+        decision.IsAllowed.ShouldBeFalse($"Expected {uri} to be blocked.");
     }
 
-    [Fact]
+    [Test]
     public void AllowlistedPolicy_AllowsExplicitlyPermittedHostAndCidr()
     {
         using var policy = new AllowlistedLinkResolverPolicy(
             allowedHosts: ["docs.example.com"],
             allowedNetworks: [XmlIpNetwork.Parse("203.0.113.0/24")]);
 
-        Assert.True(policy.EvaluateUri(new Uri("https://docs.example.com/schema.xml")).IsAllowed);
-        Assert.True(policy.EvaluateUri(new Uri("https://DOCS.EXAMPLE.COM./schema.xml")).IsAllowed);
-        Assert.True(policy.EvaluateUri(new Uri("https://203.0.113.42/schema.xml")).IsAllowed);
-        Assert.False(policy.EvaluateUri(new Uri("https://203.0.114.1/schema.xml")).IsAllowed);
+        policy.EvaluateUri(new Uri("https://docs.example.com/schema.xml")).IsAllowed.ShouldBeTrue();
+        policy.EvaluateUri(new Uri("https://DOCS.EXAMPLE.COM./schema.xml")).IsAllowed.ShouldBeTrue();
+        policy.EvaluateUri(new Uri("https://203.0.113.42/schema.xml")).IsAllowed.ShouldBeTrue();
+        policy.EvaluateUri(new Uri("https://203.0.114.1/schema.xml")).IsAllowed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task ResolveAsync_RevalidatesRedirectsAndEnforcesByteCaps()
     {
         using var handler = new StubHandler(req =>
@@ -128,50 +125,50 @@ public sealed class LinkResolverPolicyTests
 
         using XmlLinkResource? ok = await policy.ResolveAsync(
             new XmlLinkRequest(new Uri("https://docs.example.com/redir-good"), "/redir-good"));
-        Assert.NotNull(ok);
-        Assert.Equal("<ok/>", Encoding.UTF8.GetString(ok!.Content.Span));
+        ok.ShouldNotBeNull();
+        Encoding.UTF8.GetString(ok!.Content.Span).ShouldBe("<ok/>");
 
         XmlLinkResource? ssrf = await policy.ResolveAsync(
             new XmlLinkRequest(new Uri("https://docs.example.com/redir-ssrf"), "/redir-ssrf"));
-        Assert.Null(ssrf);
+        ssrf.ShouldBeNull();
 
         XmlLinkResource? loop = await policy.ResolveAsync(
             new XmlLinkRequest(new Uri("https://docs.example.com/redir-loop"), "/redir-loop"));
-        Assert.Null(loop);
+        loop.ShouldBeNull();
 
-        XmlLinkingException sizeEx = await Assert.ThrowsAsync<XmlLinkingException>(async () =>
+        XmlLinkingException sizeEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlLinkingException>(async () =>
             await policy.ResolveAsync(new XmlLinkRequest(new Uri("https://docs.example.com/too-big"), "/too-big")));
-        Assert.Equal(XmlLinkingFailureKind.LimitExceeded, sizeEx.FailureKind);
-        Assert.Equal("CXML_LINK_MAX_RESPONSE_BYTES", sizeEx.FailureCode);
+        sizeEx.FailureKind.ShouldBe(XmlLinkingFailureKind.LimitExceeded);
+        sizeEx.FailureCode.ShouldBe("CXML_LINK_MAX_RESPONSE_BYTES");
     }
 
-    [Fact]
+    [Test]
     public void XmlIpNetwork_ValueEqualityAndHashCode_CompareAddressAndPrefix()
     {
         XmlIpNetwork a = XmlIpNetwork.Parse("10.0.0.1/8");
         XmlIpNetwork b = XmlIpNetwork.Parse("10.255.255.255/8");
         XmlIpNetwork c = XmlIpNetwork.Parse("10.0.0.0/16");
 
-        Assert.Equal(a, b);
-        Assert.True(a == b);
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
-        Assert.NotEqual(a, c);
-        Assert.NotEqual(default, a);
+        b.ShouldBe(a);
+        (a == b).ShouldBeTrue();
+        b.GetHashCode().ShouldBe(a.GetHashCode());
+        c.ShouldNotBe(a);
+        a.ShouldNotBe(default);
     }
 
-    [Fact]
+    [Test]
     public void AllowlistedPolicy_RejectsCallerHandlerWithAutoRedirectEnabled()
     {
         using var socketsHandler = new SocketsHttpHandler { AllowAutoRedirect = true };
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: socketsHandler));
 
         using var clientHandler = new HttpClientHandler { AllowAutoRedirect = true };
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             new AllowlistedLinkResolverPolicy(allowedHosts: ["docs.example.com"], httpMessageHandler: clientHandler));
     }
 
-    [Fact]
+    [Test]
     public async Task ReadBoundedAsync_NonSeekableStream_EnforcesExactAndOverflowByteCaps_AndEmptyBody()
     {
         byte[] exact = new byte[128];
@@ -192,26 +189,26 @@ public sealed class LinkResolverPolicyTests
             maxResponseBytes: 128,
             httpMessageHandler: handler);
 
-        Assert.IsAssignableFrom<System.Collections.Frozen.FrozenSet<string>>(policy.AllowedSchemes);
-        Assert.IsAssignableFrom<System.Collections.Frozen.FrozenSet<string>>(policy.AllowedHosts);
+        policy.AllowedSchemes.ShouldBeAssignableTo<System.Collections.Frozen.FrozenSet<string>>();
+        policy.AllowedHosts.ShouldBeAssignableTo<System.Collections.Frozen.FrozenSet<string>>();
 
         using XmlLinkResource? ok = await policy.ResolveAsync(
             new XmlLinkRequest(new Uri("https://docs.example.com/exact"), "/exact"));
-        Assert.NotNull(ok);
-        Assert.Equal(exact, ok!.Content.ToArray());
+        ok.ShouldNotBeNull();
+        ok!.Content.ToArray().ShouldBe(exact);
 
         using XmlLinkResource? empty = await policy.ResolveAsync(
             new XmlLinkRequest(new Uri("https://docs.example.com/empty"), "/empty"));
-        Assert.NotNull(empty);
-        Assert.Empty(empty!.Content.ToArray());
+        empty.ShouldNotBeNull();
+        empty!.Content.ToArray().ShouldBeEmpty();
 
-        XmlLinkingException ex = await Assert.ThrowsAsync<XmlLinkingException>(async () =>
+        XmlLinkingException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlLinkingException>(async () =>
             await policy.ResolveAsync(new XmlLinkRequest(new Uri("https://docs.example.com/over"), "/over")));
-        Assert.Equal(XmlLinkingFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.Equal("CXML_LINK_MAX_RESPONSE_BYTES", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlLinkingFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("CXML_LINK_MAX_RESPONSE_BYTES");
     }
 
-    [Fact]
+    [Test]
     public async Task ResolveAsync_MaxResponseBytesAboveInt32Max_FailsClosed()
     {
         using var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -224,10 +221,10 @@ public sealed class LinkResolverPolicyTests
             maxResponseBytes: (long)int.MaxValue + 1,
             httpMessageHandler: handler);
 
-        XmlLinkingException ex = await Assert.ThrowsAsync<XmlLinkingException>(async () =>
+        XmlLinkingException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlLinkingException>(async () =>
             await policy.ResolveAsync(new XmlLinkRequest(new Uri("https://docs.example.com/ok"), "/ok")));
-        Assert.Equal(XmlLinkingFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.Equal("CXML_LINK_MAX_RESPONSE_BYTES", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlLinkingFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("CXML_LINK_MAX_RESPONSE_BYTES");
     }
 
     private static HttpResponseMessage Redirect(string location)

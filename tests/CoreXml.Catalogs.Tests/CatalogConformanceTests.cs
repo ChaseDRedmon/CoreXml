@@ -1,13 +1,14 @@
 using System.Globalization;
 using System.Text;
 using CoreXml.Catalogs;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Catalogs.Tests;
 
 public sealed class CatalogConformanceTests
 {
-    [Fact]
+    [Test]
     public void AllEntryTypes_ExactPrecedence_AndRewriteSuffix()
     {
         const string xml = """
@@ -27,50 +28,50 @@ public sealed class CatalogConformanceTests
             """;
 
         XmlCatalog catalog = XmlCatalog.Parse(xml);
-        Assert.Equal(11, catalog.EntryCount);
-        Assert.Equal(XmlCatalogPrefer.Public, catalog.DefaultPrefer);
+        catalog.EntryCount.ShouldBe(11);
+        catalog.DefaultPrefer.ShouldBe(XmlCatalogPrefer.Public);
 
-        Assert.True(catalog.TryResolvePublic("-//OASIS//DTD XML Catalogs V1.1//EN", out string? pub));
-        Assert.Equal("dtd/catalog.dtd", pub);
+        catalog.TryResolvePublic("-//OASIS//DTD XML Catalogs V1.1//EN", out string? pub).ShouldBeTrue();
+        pub.ShouldBe("dtd/catalog.dtd");
 
         // Exact system match beats rewriteSystem and systemSuffix
-        Assert.True(catalog.TryResolveSystem("http://example.invalid/exact.xsd", out string? sysExact));
-        Assert.Equal("xsd/exact.xsd", sysExact);
+        catalog.TryResolveSystem("http://example.invalid/exact.xsd", out string? sysExact).ShouldBeTrue();
+        sysExact.ShouldBe("xsd/exact.xsd");
 
         // Longest rewriteSystem prefix wins
-        Assert.True(catalog.TryResolveSystem("http://example.invalid/v2/order.xsd", out string? sysRewriteLong));
-        Assert.Equal("sys-v2/order.xsd", sysRewriteLong);
+        catalog.TryResolveSystem("http://example.invalid/v2/order.xsd", out string? sysRewriteLong).ShouldBeTrue();
+        sysRewriteLong.ShouldBe("sys-v2/order.xsd");
 
-        Assert.True(catalog.TryResolveSystem("http://example.invalid/v1/order.xsd", out string? sysRewriteShort));
-        Assert.Equal("sys-short/v1/order.xsd", sysRewriteShort);
+        catalog.TryResolveSystem("http://example.invalid/v1/order.xsd", out string? sysRewriteShort).ShouldBeTrue();
+        sysRewriteShort.ShouldBe("sys-short/v1/order.xsd");
 
         // Longest systemSuffix wins when no rewrite matches
-        Assert.True(catalog.TryResolveSystem("https://other.invalid/v2/common.xsd", out string? sysSuffixLong));
-        Assert.Equal("xsd/common-v2.xsd", sysSuffixLong);
+        catalog.TryResolveSystem("https://other.invalid/v2/common.xsd", out string? sysSuffixLong).ShouldBeTrue();
+        sysSuffixLong.ShouldBe("xsd/common-v2.xsd");
 
-        Assert.True(catalog.TryResolveSystem("https://other.invalid/v1/common.xsd", out string? sysSuffixShort));
-        Assert.Equal("xsd/common-short.xsd", sysSuffixShort);
+        catalog.TryResolveSystem("https://other.invalid/v1/common.xsd", out string? sysSuffixShort).ShouldBeTrue();
+        sysSuffixShort.ShouldBe("xsd/common-short.xsd");
 
         // Exact uri match beats rewriteURI and uriSuffix
-        Assert.True(catalog.TryResolveUri("http://example.invalid/ns/exact", out string? uriExact));
-        Assert.Equal("ns/exact.xsd", uriExact);
+        catalog.TryResolveUri("http://example.invalid/ns/exact", out string? uriExact).ShouldBeTrue();
+        uriExact.ShouldBe("ns/exact.xsd");
 
         // Longest rewriteURI prefix wins
-        Assert.True(catalog.TryResolveUri("http://example.invalid/ns/sub/a.xsd", out string? uriRewriteLong));
-        Assert.Equal("ns-sub/a.xsd", uriRewriteLong);
+        catalog.TryResolveUri("http://example.invalid/ns/sub/a.xsd", out string? uriRewriteLong).ShouldBeTrue();
+        uriRewriteLong.ShouldBe("ns-sub/a.xsd");
 
-        Assert.True(catalog.TryResolveUri("http://example.invalid/ns/a.xsd", out string? uriRewriteShort));
-        Assert.Equal("ns-short/a.xsd", uriRewriteShort);
+        catalog.TryResolveUri("http://example.invalid/ns/a.xsd", out string? uriRewriteShort).ShouldBeTrue();
+        uriRewriteShort.ShouldBe("ns-short/a.xsd");
 
         // Longest uriSuffix wins
-        Assert.True(catalog.TryResolveUri("urn:other:sub/types.xsd", out string? uriSuffixLong));
-        Assert.Equal("ns/types-sub.xsd", uriSuffixLong);
+        catalog.TryResolveUri("urn:other:sub/types.xsd", out string? uriSuffixLong).ShouldBeTrue();
+        uriSuffixLong.ShouldBe("ns/types-sub.xsd");
 
-        Assert.True(catalog.TryResolveUri("urn:other:types.xsd", out string? uriSuffixShort));
-        Assert.Equal("ns/types-short.xsd", uriSuffixShort);
+        catalog.TryResolveUri("urn:other:types.xsd", out string? uriSuffixShort).ShouldBeTrue();
+        uriSuffixShort.ShouldBe("ns/types-short.xsd");
     }
 
-    [Fact]
+    [Test]
     public void Group_XmlBase_AndPrefer_Inheritance()
     {
         const string xml = """
@@ -90,26 +91,26 @@ public sealed class CatalogConformanceTests
         XmlCatalog catalog = XmlCatalog.Parse(xml);
 
         // Without systemId, prefer="system" public entries DO match
-        Assert.True(catalog.TryResolvePublic("-//Test//SysOnly//EN", out string? sysOnly));
-        Assert.Equal("base/sys-only.dtd", sysOnly);
+        catalog.TryResolvePublic("-//Test//SysOnly//EN", out string? sysOnly).ShouldBeTrue();
+        sysOnly.ShouldBe("base/sys-only.dtd");
 
         // With systemId, prefer="system" public entries MUST NOT match
-        Assert.False(catalog.TryResolveExternal("-//Test//SysOnly//EN", "http://example.invalid/missing.dtd", out _));
-        Assert.False(catalog.TryResolveExternal("-//Test//BackToSys//EN", "http://example.invalid/missing.dtd", out _));
+        catalog.TryResolveExternal("-//Test//SysOnly//EN", "http://example.invalid/missing.dtd", out _).ShouldBeFalse();
+        catalog.TryResolveExternal("-//Test//BackToSys//EN", "http://example.invalid/missing.dtd", out _).ShouldBeFalse();
 
         // With systemId, prefer="public" group entries DO match when systemId has no match
-        Assert.True(catalog.TryResolveExternal("-//Test//PubPref//EN", "http://example.invalid/missing.dtd", out string? pubPref));
-        Assert.Equal("base/nested/pub-pref.dtd", pubPref);
+        catalog.TryResolveExternal("-//Test//PubPref//EN", "http://example.invalid/missing.dtd", out string? pubPref).ShouldBeTrue();
+        pubPref.ShouldBe("base/nested/pub-pref.dtd");
 
         // Nested xml:base inheritance and relative .. normalization within catalog scope
-        Assert.True(catalog.TryResolveSystem("http://example.invalid/deep.xsd", out string? deep));
-        Assert.Equal("base/nested/deep/deep.xsd", deep);
+        catalog.TryResolveSystem("http://example.invalid/deep.xsd", out string? deep).ShouldBeTrue();
+        deep.ShouldBe("base/nested/deep/deep.xsd");
 
-        Assert.True(catalog.TryResolveUri("urn:deep:up", out string? up));
-        Assert.Equal("base/nested/up.xsd", up);
+        catalog.TryResolveUri("urn:deep:up", out string? up).ShouldBeTrue();
+        up.ShouldBe("base/nested/up.xsd");
     }
 
-    [Fact]
+    [Test]
     public void PublicIdNormalization_AndUrnPublicIdUnwrapping()
     {
         const string xml = """
@@ -122,27 +123,27 @@ public sealed class CatalogConformanceTests
         XmlCatalog catalog = XmlCatalog.Parse(xml);
 
         // Public ID whitespace normalization
-        Assert.True(catalog.TryResolvePublic("-//OASIS//DTD DocBook XML V4.5//EN", out string? normalized));
-        Assert.Equal("docbook.dtd", normalized);
-        Assert.True(catalog.TryResolvePublic("\t\n-//OASIS//DTD  \r\n DocBook\tXML   V4.5//EN  ", out string? normalized2));
-        Assert.Equal("docbook.dtd", normalized2);
+        catalog.TryResolvePublic("-//OASIS//DTD DocBook XML V4.5//EN", out string? normalized).ShouldBeTrue();
+        normalized.ShouldBe("docbook.dtd");
+        catalog.TryResolvePublic("\t\n-//OASIS//DTD  \r\n DocBook\tXML   V4.5//EN  ", out string? normalized2).ShouldBeTrue();
+        normalized2.ShouldBe("docbook.dtd");
 
         // urn:publicid: unwrapping per OASIS XML Catalogs 1.1 §6.4 / RFC 3151
-        Assert.True(catalog.TryResolveSystem("urn:publicid:-:OASIS:DTD+DocBook+XML+V4.5:EN", out string? unwrappedSys));
-        Assert.Equal("docbook.dtd", unwrappedSys);
+        catalog.TryResolveSystem("urn:publicid:-:OASIS:DTD+DocBook+XML+V4.5:EN", out string? unwrappedSys).ShouldBeTrue();
+        unwrappedSys.ShouldBe("docbook.dtd");
 
-        Assert.True(catalog.TryResolveUri("urn:publicid:%2B:IDN+example.com:DTD+Test;Sub+%2B1:EN", out string? unwrappedSpecial));
-        Assert.Equal("special.dtd", unwrappedSpecial);
+        catalog.TryResolveUri("urn:publicid:%2B:IDN+example.com:DTD+Test;Sub+%2B1:EN", out string? unwrappedSpecial).ShouldBeTrue();
+        unwrappedSpecial.ShouldBe("special.dtd");
 
         // When systemId is urn:publicid: and publicId is also provided, §7.1.2 discards systemId and uses publicId.
-        Assert.True(catalog.TryResolveExternal(
+        catalog.TryResolveExternal(
             "-//OASIS//DTD DocBook XML V4.5//EN",
             "urn:publicid:-:OTHER:DTD+Ignored:EN",
-            out string? fromPub));
-        Assert.Equal("docbook.dtd", fromPub);
+            out string? fromPub).ShouldBeTrue();
+        fromPub.ShouldBe("docbook.dtd");
     }
 
-    [Fact]
+    [Test]
     public void Delegate_Precedence_AndNextCatalogFallback()
     {
         var files = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -188,28 +189,28 @@ public sealed class CatalogConformanceTests
             externalCatalogLoader: key => files.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
 
         // Longest delegateSystem prefix wins
-        Assert.True(root.TryResolveSystem("http://example.invalid/ns/sub/item.xsd", out string? subItem));
-        Assert.Equal("sub-item.xsd", subItem);
+        root.TryResolveSystem("http://example.invalid/ns/sub/item.xsd", out string? subItem).ShouldBeTrue();
+        subItem.ShouldBe("sub-item.xsd");
 
         // Falls back to shorter matching delegateSystem when longer doesn't contain the entry
-        Assert.True(root.TryResolveSystem("http://example.invalid/ns/other.xsd", out string? other));
-        Assert.Equal("short-other.xsd", other);
+        root.TryResolveSystem("http://example.invalid/ns/other.xsd", out string? other).ShouldBeTrue();
+        other.ShouldBe("short-other.xsd");
 
         // Per OASIS §7.1.2, when a delegateSystem matches, nextCatalog in current catalog MUST NOT be consulted
-        Assert.False(root.TryResolveSystem("http://example.invalid/ns/sub/suppressed.xsd", out _));
+        root.TryResolveSystem("http://example.invalid/ns/sub/suppressed.xsd", out _).ShouldBeFalse();
 
         // delegateURI and delegatePublic
-        Assert.True(root.TryResolveUri("http://example.invalid/ns/sub/u", out string? subU));
-        Assert.Equal("sub-u.xsd", subU);
-        Assert.True(root.TryResolvePublic("-//Acme//DTD Widget//EN", out string? widget));
-        Assert.Equal("widget.dtd", widget);
+        root.TryResolveUri("http://example.invalid/ns/sub/u", out string? subU).ShouldBeTrue();
+        subU.ShouldBe("sub-u.xsd");
+        root.TryResolvePublic("-//Acme//DTD Widget//EN", out string? widget).ShouldBeTrue();
+        widget.ShouldBe("widget.dtd");
 
         // Non-matching entries fall through to nextCatalog
-        Assert.True(root.TryResolveSystem("http://fallback.invalid/f.xsd", out string? fallback));
-        Assert.Equal("fallback.xsd", fallback);
+        root.TryResolveSystem("http://fallback.invalid/f.xsd", out string? fallback).ShouldBeTrue();
+        fallback.ShouldBe("fallback.xsd");
     }
 
-    [Fact]
+    [Test]
     public void ForeignNamespaceElements_AreIgnored_AndStreamAndEmptyWork()
     {
         const string xml = """
@@ -221,15 +222,15 @@ public sealed class CatalogConformanceTests
 
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         XmlCatalog catalog = XmlCatalog.Parse(ms);
-        Assert.Equal(1, catalog.EntryCount);
-        Assert.True(catalog.TryResolveUri("urn:test:a", out string? a));
-        Assert.Equal("a.xsd", a);
+        catalog.EntryCount.ShouldBe(1);
+        catalog.TryResolveUri("urn:test:a", out string? a).ShouldBeTrue();
+        a.ShouldBe("a.xsd");
 
-        Assert.Equal(0, XmlCatalog.Empty.EntryCount);
-        Assert.False(XmlCatalog.Empty.TryResolveUri("urn:test:a", out _));
+        XmlCatalog.Empty.EntryCount.ShouldBe(0);
+        XmlCatalog.Empty.TryResolveUri("urn:test:a", out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void WarmLookups_AllocateZeroBytes()
     {
         var sb = new StringBuilder();
@@ -268,17 +269,17 @@ public sealed class CatalogConformanceTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 1000; i++)
         {
-            Assert.True(catalog.TryResolvePublic(pubKey, out _));
-            Assert.True(catalog.TryResolvePublic(unnormPubKey, out _));
-            Assert.True(catalog.TryResolveSystem(urnPubKey, out _));
-            Assert.True(catalog.TryResolveSystem(sysKey, out _));
-            Assert.True(catalog.TryResolveUri(uriKey, out _));
-            Assert.True(catalog.TryResolveUri(suffixKey, out _));
-            Assert.True(catalog.TryResolveExternal(pubKey, sysKey, out _));
-            Assert.True(catalog.TryResolveUri(uriKey.AsSpan(), out _));
+            catalog.TryResolvePublic(pubKey, out _).ShouldBeTrue();
+            catalog.TryResolvePublic(unnormPubKey, out _).ShouldBeTrue();
+            catalog.TryResolveSystem(urnPubKey, out _).ShouldBeTrue();
+            catalog.TryResolveSystem(sysKey, out _).ShouldBeTrue();
+            catalog.TryResolveUri(uriKey, out _).ShouldBeTrue();
+            catalog.TryResolveUri(suffixKey, out _).ShouldBeTrue();
+            catalog.TryResolveExternal(pubKey, sysKey, out _).ShouldBeTrue();
+            catalog.TryResolveUri(uriKey.AsSpan(), out _).ShouldBeTrue();
         }
         long after = GC.GetAllocatedBytesForCurrentThread();
 
-        Assert.Equal(0, after - before);
+        (after - before).ShouldBe(0);
     }
 }

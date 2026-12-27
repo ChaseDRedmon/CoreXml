@@ -3,7 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -33,20 +35,20 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
         _otherRsa.Dispose();
     }
 
-    [Fact]
+    [Test]
     public void DefaultProfile_FailsClosedOnAllDetachedCipherReferenceEntryPoints()
     {
-        Assert.False(XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.AllowDetachedCipherReference);
-        Assert.True(XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1.AllowDetachedCipherReference);
+        XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.AllowDetachedCipherReference.ShouldBeFalse();
+        XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1.AllowDetachedCipherReference.ShouldBeTrue();
 
         XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "test-key");
         var defaultEncOpts = new XmlEncryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1 };
         var defaultDecOpts = new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1 };
 
-        XmlSecurityException encEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException encEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.EncryptDetachedBinary("secret"u8, "cid:att-1@example.org", "urn:example:binary", recipient, defaultEncOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, encEx.FailureKind);
-        Assert.Equal("CXML_SEC_CIPHER_REFERENCE_DISALLOWED", encEx.FailureCode);
+        encEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        encEx.FailureCode.ShouldBe("CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
 
         using DetachedEncryptedBinaryResult valid = XmlEncryption.EncryptDetachedBinary(
             "secret"u8,
@@ -54,31 +56,29 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
             "urn:example:binary",
             recipient);
 
-        XmlSecurityException parseEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException parseEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.ParseDetachedEncryptedDataDescriptors(valid.EncryptedDataXmlUtf8.Span, parentElementPath: null, defaultDecOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, parseEx.FailureKind);
-        Assert.Equal("CXML_SEC_CIPHER_REFERENCE_DISALLOWED", parseEx.FailureCode);
+        parseEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        parseEx.FailureCode.ShouldBe("CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
 
         IReadOnlyList<DetachedEncryptedDataDescriptor> descriptors = XmlEncryption.ParseDetachedEncryptedDataDescriptors(
             valid.EncryptedDataXmlUtf8.Span);
-        Assert.Single(descriptors);
+        descriptors.ShouldHaveSingleItem();
 
         var keyResolver = new SingleRsaKeyResolver(_rsa);
-        XmlSecurityException decEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException decEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.DecryptDetachedBinary(valid.CipherPayload.Span, descriptors[0], keyResolver, defaultDecOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, decEx.FailureKind);
-        Assert.Equal("CXML_SEC_CIPHER_REFERENCE_DISALLOWED", decEx.FailureCode);
+        decEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
+        decEx.FailureCode.ShouldBe("CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
 
         // Inline XmlEncryption.Decrypt must STILL reject <xenc:CipherReference> (GHSA-mmjf-rqrv-855v).
-        XmlSecurityException inlineEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException inlineEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(valid.EncryptedDataXmlUtf8.Span, XmlTargetSelector.WholeDocument, keyResolver));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, inlineEx.FailureKind);
+        inlineEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(4096)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(4096)]
     public void EncryptParseDecrypt_DetachedAes256Gcm_RoundTripsAndPropagatesMetadata(int payloadLen)
     {
         byte[] plaintext = new byte[payloadLen];
@@ -98,7 +98,7 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
             recipient,
             encOpts);
 
-        Assert.Equal(12 + payloadLen + 16, encrypted.CipherPayload.Length);
+        encrypted.CipherPayload.Length.ShouldBe(12 + payloadLen + 16);
 
         // Wrap inside a nested SOAP-like container to verify parentElementPath matching and exact offsets.
         byte[] prefix = "<Envelope xmlns=\"urn:s\"><Header><Security>"u8.ToArray();
@@ -116,26 +116,26 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
         IReadOnlyList<DetachedEncryptedDataDescriptor> descriptors = XmlEncryption.ParseDetachedEncryptedDataDescriptors(
             container,
             path);
-        DetachedEncryptedDataDescriptor desc = Assert.Single(descriptors);
+        DetachedEncryptedDataDescriptor desc = descriptors.ShouldHaveSingleItem();
 
-        Assert.Equal("cid:doc-42@example.org", desc.CipherReferenceUri);
-        Assert.Equal("http://docs.oasis-open.org/wss/oasis-wss-SwAProfile-1.1#Attachment-Content-Only", desc.TypeUri);
-        Assert.Equal(XmlContentEncryptionAlgorithm.Aes256Gcm, desc.ContentEncryptionAlgorithm);
-        Assert.Equal("recipient-key-1", desc.KeyName);
-        Assert.Equal(_cert.RawDataMemory.Span.ToArray(), desc.CertificateDer.ToArray());
-        Assert.Equal(prefix.Length, desc.StartOffset);
-        Assert.Equal(prefix.Length + xmlDesc.Length, desc.EndOffset);
+        desc.CipherReferenceUri.ShouldBe("cid:doc-42@example.org");
+        desc.TypeUri.ShouldBe("http://docs.oasis-open.org/wss/oasis-wss-SwAProfile-1.1#Attachment-Content-Only");
+        desc.ContentEncryptionAlgorithm.ShouldBe(XmlContentEncryptionAlgorithm.Aes256Gcm);
+        desc.KeyName.ShouldBe("recipient-key-1");
+        desc.CertificateDer.ToArray().ShouldBe(_cert.RawDataMemory.Span.ToArray());
+        desc.StartOffset.ShouldBe(prefix.Length);
+        desc.EndOffset.ShouldBe(prefix.Length + xmlDesc.Length);
 
         using DetachedDecryptedBinaryResult decrypted = XmlEncryption.DecryptDetachedBinary(
             encrypted.CipherPayload.Span,
             desc,
             new SingleRsaKeyResolver(_rsa));
 
-        Assert.Equal(payloadLen, decrypted.Length);
-        Assert.Equal(plaintext, decrypted.ToArray());
+        decrypted.Length.ShouldBe(payloadLen);
+        decrypted.ToArray().ShouldBe(plaintext);
     }
 
-    [Fact]
+    [Test]
     public void EncryptParseDecrypt_DetachedAes128GcmCustomProfile_RoundTrips()
     {
         var aes128Profile = new XmlEncryptionProfile(
@@ -166,18 +166,18 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
             encrypted.EncryptedDataXmlUtf8.Span,
             parentElementPath: null,
             decOpts);
-        DetachedEncryptedDataDescriptor desc = Assert.Single(descriptors);
-        Assert.Equal(XmlContentEncryptionAlgorithm.Aes128Gcm, desc.ContentEncryptionAlgorithm);
+        DetachedEncryptedDataDescriptor desc = descriptors.ShouldHaveSingleItem();
+        desc.ContentEncryptionAlgorithm.ShouldBe(XmlContentEncryptionAlgorithm.Aes128Gcm);
 
         using DetachedDecryptedBinaryResult decrypted = XmlEncryption.DecryptDetachedBinary(
             encrypted.CipherPayload.Span,
             desc,
             new SingleRsaKeyResolver(_rsa),
             decOpts);
-        Assert.Equal(plaintext, decrypted.ToArray());
+        decrypted.ToArray().ShouldBe(plaintext);
     }
 
-    [Fact]
+    [Test]
     public void DecryptDetachedBinary_TamperedPayloadOrWrongKey_FailsClosed()
     {
         XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "k1");
@@ -187,35 +187,26 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
             "urn:example:bin",
             recipient);
 
-        DetachedEncryptedDataDescriptor desc = Assert.Single(
-            XmlEncryption.ParseDetachedEncryptedDataDescriptors(encrypted.EncryptedDataXmlUtf8.Span));
+        DetachedEncryptedDataDescriptor desc = XmlEncryption.ParseDetachedEncryptedDataDescriptors(encrypted.EncryptedDataXmlUtf8.Span).ShouldHaveSingleItem();
 
         // 1. Flipped tag byte
         byte[] badTag = encrypted.ToCipherPayloadBytes();
         badTag[^1] ^= 0x01;
-        Assert.Equal(
-            XmlSecurityFailureKind.AuthenticationFailed,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(badTag, desc, new SingleRsaKeyResolver(_rsa))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(badTag, desc, new SingleRsaKeyResolver(_rsa))).FailureKind.ShouldBe(            XmlSecurityFailureKind.AuthenticationFailed);
 
         // 2. Flipped ciphertext byte
         byte[] badCt = encrypted.ToCipherPayloadBytes();
         badCt[14] ^= 0x80;
-        Assert.Equal(
-            XmlSecurityFailureKind.AuthenticationFailed,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(badCt, desc, new SingleRsaKeyResolver(_rsa))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(badCt, desc, new SingleRsaKeyResolver(_rsa))).FailureKind.ShouldBe(            XmlSecurityFailureKind.AuthenticationFailed);
 
         // 3. Truncated (< nonce + tag)
-        Assert.Equal(
-            XmlSecurityFailureKind.AuthenticationFailed,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(badCt.AsSpan(0, 20), desc, new SingleRsaKeyResolver(_rsa))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(badCt.AsSpan(0, 20), desc, new SingleRsaKeyResolver(_rsa))).FailureKind.ShouldBe(            XmlSecurityFailureKind.AuthenticationFailed);
 
         // 4. Wrong RSA private key
-        Assert.Equal(
-            XmlSecurityFailureKind.AuthenticationFailed,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(encrypted.CipherPayload.Span, desc, new SingleRsaKeyResolver(_otherRsa))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.DecryptDetachedBinary(encrypted.CipherPayload.Span, desc, new SingleRsaKeyResolver(_otherRsa))).FailureKind.ShouldBe(            XmlSecurityFailureKind.AuthenticationFailed);
     }
 
-    [Fact]
+    [Test]
     public void ParseDetachedEncryptedDataDescriptors_RejectsDisallowedAlgorithmsAndStructure()
     {
         XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "k1");
@@ -228,50 +219,38 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
 
         // 1. Disallowed AES-CBC content algorithm
         string cbcXml = validXml.Replace(XmlSecurityAlgorithmUris.Aes256Gcm, "http://www.w3.org/2001/04/xmlenc#aes256-cbc", StringComparison.Ordinal);
-        Assert.Equal(
-            XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(cbcXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(cbcXml))).FailureKind.ShouldBe(            XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // 2. Disallowed OAEPparams child inside EncryptedKey/EncryptionMethod
         string oaepParamsXml = validXml.Replace(
             "</xenc:EncryptionMethod>",
             "<xenc:OAEPparams>AAAA</xenc:OAEPparams></xenc:EncryptionMethod>",
             StringComparison.Ordinal);
-        Assert.Equal(
-            XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(oaepParamsXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(oaepParamsXml))).FailureKind.ShouldBe(            XmlSecurityFailureKind.ProfileMismatch);
 
         // 3. Inline CipherValue instead of CipherReference on outer CipherData
         string inlineCipherValXml = validXml.Replace(
             "<xenc:CipherReference URI=\"cid:att@example.org\"/>",
             "<xenc:CipherValue>AAAA</xenc:CipherValue>",
             StringComparison.Ordinal);
-        Assert.Equal(
-            XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(inlineCipherValXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(inlineCipherValXml))).FailureKind.ShouldBe(            XmlSecurityFailureKind.ProfileMismatch);
 
         // 4. RetrievalMethod and nested EncryptedKey rejected
         string retrievalMethodXml = validXml.Replace(
             "<xenc:EncryptedKey>",
             "<ds:RetrievalMethod URI=\"#other\"/><xenc:EncryptedKey>",
             StringComparison.Ordinal);
-        Assert.Equal(
-            XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(retrievalMethodXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(retrievalMethodXml))).FailureKind.ShouldBe(            XmlSecurityFailureKind.ProfileMismatch);
 
         string nestedKeyXml = validXml.Replace(
             "</xenc:EncryptedKey>",
             "<xenc:EncryptedKey/></xenc:EncryptedKey>",
             StringComparison.Ordinal);
-        Assert.Equal(
-            XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(nestedKeyXml))).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(Encoding.UTF8.GetBytes(nestedKeyXml))).FailureKind.ShouldBe(            XmlSecurityFailureKind.ProfileMismatch);
 
         // 5. DTD refusal
         byte[] dtdXml = Encoding.UTF8.GetBytes("<!DOCTYPE x []>" + validXml);
-        Assert.Equal(
-            XmlSecurityFailureKind.InvalidInput,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(dtdXml)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(dtdXml)).FailureKind.ShouldBe(            XmlSecurityFailureKind.InvalidInput);
 
         // 6. Exact MaxDecodedBase64Bytes & MaxEncryptedNodes enforcement
         var tinyB64Opts = new XmlDecryptionOptions
@@ -279,9 +258,7 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
             Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
             Limits = new XmlSecurityLimits { MaxDecodedBase64Bytes = 200 },
         };
-        Assert.Equal(
-            XmlSecurityFailureKind.LimitExceeded,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(encrypted.EncryptedDataXmlUtf8.Span, parentElementPath: null, tinyB64Opts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(encrypted.EncryptedDataXmlUtf8.Span, parentElementPath: null, tinyB64Opts)).FailureKind.ShouldBe(            XmlSecurityFailureKind.LimitExceeded);
 
         byte[] twoDescriptors = Encoding.UTF8.GetBytes("<R>" + validXml + validXml + "</R>");
         var maxOneNodeOpts = new XmlDecryptionOptions
@@ -289,24 +266,20 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
             Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
             Limits = new XmlSecurityLimits { MaxEncryptedNodes = 1 },
         };
-        Assert.Equal(
-            XmlSecurityFailureKind.LimitExceeded,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(twoDescriptors, [new XmlExpandedName("R")], maxOneNodeOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(twoDescriptors, [new XmlExpandedName("R")], maxOneNodeOpts)).FailureKind.ShouldBe(            XmlSecurityFailureKind.LimitExceeded);
 
         // 7. Rejects < 2048-bit RSA recipient key
         using RSA smallRsa = RSA.Create(1024);
         XmlEncryptionRecipient smallRecipient = XmlEncryptionRecipient.FromRsaPublicKey(smallRsa, "small");
-        Assert.Equal(
-            XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => XmlEncryption.EncryptDetachedBinary("hi"u8, "cid:small@b", "urn:t", smallRecipient)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.EncryptDetachedBinary("hi"u8, "cid:small@b", "urn:t", smallRecipient)).FailureKind.ShouldBe(            XmlSecurityFailureKind.UnsupportedAlgorithm);
     }
 
-    [Fact]
+    [Test]
     public void DetachedResults_ThrowObjectDisposedAfterDispose()
     {
         XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "k1");
         DetachedEncryptedBinaryResult enc = XmlEncryption.EncryptDetachedBinary("hello"u8, "cid:a@b", "urn:t", recipient);
-        DetachedEncryptedDataDescriptor desc = Assert.Single(XmlEncryption.ParseDetachedEncryptedDataDescriptors(enc.EncryptedDataXmlUtf8.Span));
+        DetachedEncryptedDataDescriptor desc = XmlEncryption.ParseDetachedEncryptedDataDescriptors(enc.EncryptedDataXmlUtf8.Span).ShouldHaveSingleItem();
         DetachedDecryptedBinaryResult dec = XmlEncryption.DecryptDetachedBinary(enc.CipherPayload.Span, desc, new SingleRsaKeyResolver(_rsa));
 
         enc.Dispose();
@@ -314,16 +287,16 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
         dec.Dispose();
         dec.Dispose(); // idempotent
 
-        Assert.Throws<ObjectDisposedException>(() => enc.CipherPayload);
-        Assert.Throws<ObjectDisposedException>(() => enc.EncryptedDataXmlUtf8);
-        Assert.Throws<ObjectDisposedException>(() => enc.ToCipherPayloadBytes());
-        Assert.Throws<ObjectDisposedException>(() => enc.ToEncryptedDataXmlUtf8Bytes());
-        Assert.Throws<ObjectDisposedException>(() => dec.Length);
-        Assert.Throws<ObjectDisposedException>(() => dec.Plaintext);
-        Assert.Throws<ObjectDisposedException>(() => dec.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=enc.CipherPayload);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=enc.EncryptedDataXmlUtf8);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => enc.ToCipherPayloadBytes());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => enc.ToEncryptedDataXmlUtf8Bytes());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=dec.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=dec.Plaintext);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => dec.ToArray());
     }
 
-    [Fact]
+    [Test]
     public async Task DetachedResults_ConcurrentDisposeAndReads_NeverDoubleReturnOrCorrupt()
     {
         XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "k1");
@@ -332,7 +305,7 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
         for (int iter = 0; iter < 50; iter++)
         {
             DetachedEncryptedBinaryResult enc = XmlEncryption.EncryptDetachedBinary(payload, "cid:conc@b", "urn:t", recipient);
-            DetachedEncryptedDataDescriptor desc = Assert.Single(XmlEncryption.ParseDetachedEncryptedDataDescriptors(enc.EncryptedDataXmlUtf8.Span));
+            DetachedEncryptedDataDescriptor desc = XmlEncryption.ParseDetachedEncryptedDataDescriptors(enc.EncryptedDataXmlUtf8.Span).ShouldHaveSingleItem();
             DetachedDecryptedBinaryResult dec = XmlEncryption.DecryptDetachedBinary(enc.CipherPayload.Span, desc, new SingleRsaKeyResolver(_rsa));
 
             using var barrier = new Barrier(4);
@@ -364,12 +337,12 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
             ];
 
             await Task.WhenAll(tasks);
-            Assert.Throws<ObjectDisposedException>(() => enc.CipherPayload);
-            Assert.Throws<ObjectDisposedException>(() => dec.Plaintext);
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=enc.CipherPayload);
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=dec.Plaintext);
         }
     }
 
-    [Fact]
+    [Test]
     public void ParseDetachedEncryptedDataDescriptors_RejectsUnboundAttributePrefixAndDuplicateExpandedAttributes()
     {
         XmlEncryptionRecipient recipient = XmlEncryptionRecipient.FromCertificate(_cert, "k1");
@@ -377,17 +350,17 @@ public sealed class DetachedBinaryEncryptionTests : IDisposable
         string validXml = Encoding.UTF8.GetString(enc.EncryptedDataXmlUtf8.Span);
 
         byte[] unboundAttr = Encoding.UTF8.GetBytes(validXml.Replace("<xenc:EncryptedData ", "<xenc:EncryptedData bad:x=\"1\" ", StringComparison.Ordinal));
-        XmlSecurityException unboundEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(unboundAttr));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, unboundEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNBOUND_PREFIX", unboundEx.FailureCode);
+        XmlSecurityException unboundEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(unboundAttr));
+        unboundEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        unboundEx.FailureCode.ShouldBe("CXML_SEC_UNBOUND_PREFIX");
 
         byte[] dupExpandedAttr = Encoding.UTF8.GetBytes(validXml.Replace(
             "<xenc:EncryptedData ",
             "<xenc:EncryptedData xmlns:a=\"urn:dup\" xmlns:b=\"urn:dup\" a:k=\"1\" b:k=\"2\" ",
             StringComparison.Ordinal));
-        XmlSecurityException dupEx = Assert.Throws<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(dupExpandedAttr));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, dupEx.FailureKind);
-        Assert.Equal("CXML_SEC_DUPLICATE_ATTRIBUTE", dupEx.FailureCode);
+        XmlSecurityException dupEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEncryption.ParseDetachedEncryptedDataDescriptors(dupExpandedAttr));
+        dupEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        dupEx.FailureCode.ShouldBe("CXML_SEC_DUPLICATE_ATTRIBUTE");
     }
 
     private sealed class SingleRsaKeyResolver(RSA privateKey) : IXmlDecryptionKeyResolver

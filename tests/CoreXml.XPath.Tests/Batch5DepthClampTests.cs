@@ -1,20 +1,22 @@
 using CoreXml.XPath;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.XPath.Tests;
 
 public sealed class Batch5DepthClampTests
 {
-    [Fact]
+    [Test]
     public void Issue1278_XmlXPathOptions_DepthClampsTo1024()
     {
         var ok = new XmlXPathOptions { MaxAstDepth = 1024, MaxEvaluationDepth = 1024 };
-        Assert.Equal(1024, ok.MaxAstDepth);
-        Assert.Equal(1024, ok.MaxEvaluationDepth);
+        ok.MaxAstDepth.ShouldBe(1024);
+        ok.MaxEvaluationDepth.ShouldBe(1024);
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxAstDepth = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxAstDepth = int.MaxValue });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxEvaluationDepth = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxEvaluationDepth = int.MaxValue });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxAstDepth = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxAstDepth = int.MaxValue });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxEvaluationDepth = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlXPathOptions { MaxEvaluationDepth = int.MaxValue });
     }
 }

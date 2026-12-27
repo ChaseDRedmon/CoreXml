@@ -4,13 +4,15 @@ using System.Text;
 using CoreXml.As4;
 using CoreXml.Cryptography;
 using CoreXml.Dom;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
 public sealed class High3As4SplicingTests
 {
-    [Fact]
+    [Test]
     public async Task EncryptionOnly_WithLiteralWsseSecurityCloseInBody_SplicesIntoSoapHeaderNotBody()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -70,8 +72,8 @@ public sealed class High3As4SplicingTests
                     body = child;
             }
 
-            Assert.NotNull(header);
-            Assert.NotNull(body);
+            header.ShouldNotBeNull();
+            body.ShouldNotBeNull();
 
             XmlElementView? headerSecurity = null;
             foreach (XmlElementView child in header.Value.EnumerateElements())
@@ -80,7 +82,7 @@ public sealed class High3As4SplicingTests
                     string.Equals(child.NamespaceUri, As4Namespaces.Wsse, StringComparison.Ordinal))
                     headerSecurity = child;
             }
-            Assert.NotNull(headerSecurity);
+            headerSecurity.ShouldNotBeNull();
 
             bool foundEncryptedDataInHeader = false;
             foreach (XmlElementView child in headerSecurity.Value.EnumerateElements())
@@ -89,12 +91,12 @@ public sealed class High3As4SplicingTests
                     string.Equals(child.NamespaceUri, As4Namespaces.XmlEnc, StringComparison.Ordinal))
                     foundEncryptedDataInHeader = true;
             }
-            Assert.True(foundEncryptedDataInHeader, "Expected <xenc:EncryptedData> inside <s:Header>/<wsse:Security>.");
+            foundEncryptedDataInHeader.ShouldBeTrue("Expected <xenc:EncryptedData> inside <s:Header>/<wsse:Security>.");
 
             string bodyOuterXml = Encoding.UTF8.GetString(sent.SoapEnvelopeUtf8.Span);
             int bodyIdx = bodyOuterXml.IndexOf("<s:Body", StringComparison.Ordinal);
-            Assert.True(bodyIdx >= 0);
-            Assert.DoesNotContain("EncryptedData", bodyOuterXml[bodyIdx..], StringComparison.Ordinal);
+            (bodyIdx >= 0).ShouldBeTrue();
+            bodyOuterXml[bodyIdx..].ShouldNotContain("EncryptedData",Shouldly.Case.Sensitive);
 
             byte[] wire = await sent.ToWireBytesAsync();
             using var ms = new MemoryStream(wire);
@@ -108,14 +110,14 @@ public sealed class High3As4SplicingTests
                     TimeProvider = clock,
                 });
 
-            Assert.False(validated.WasSigned);
-            Assert.True(validated.WasEncrypted);
-            As4VerifiedAttachment att = Assert.Single(validated.Attachments);
-            Assert.Equal(payload, att.ToArray());
+            validated.WasSigned.ShouldBeFalse();
+            validated.WasEncrypted.ShouldBeTrue();
+            As4VerifiedAttachment att = validated.Attachments.ShouldHaveSingleItem();
+            att.ToArray().ShouldBe(payload);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task SignedNrrReceipt_WithRequireTimestampFalse_SucceedsAndVerifies()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -176,14 +178,14 @@ public sealed class High3As4SplicingTests
                 TimeProvider = clock,
             });
 
-        Assert.True(validatedReceipt.WasSigned);
+        validatedReceipt.WasSigned.ShouldBeTrue();
         As4ReceiptBuilder.VerifyReceiptMatchesReferences(
             validatedReceipt.Messaging.SignalMessage!,
             "nrr-nots-1@tx.example.invalid",
             received.VerifiedReferences);
     }
 
-    [Fact]
+    [Test]
     public void SpliceIntoWsseSecurity_SelfClosingHeaderWithSpoofedBodyClose_SplicesIntoHeader()
     {
         byte[] soap = Encoding.UTF8.GetBytes(
@@ -205,10 +207,10 @@ public sealed class High3As4SplicingTests
         int secClose = xml.IndexOf("</sec:Security>", StringComparison.Ordinal);
         int headerClose = xml.IndexOf("</s:Header>", StringComparison.Ordinal);
 
-        Assert.True(secStart >= 0 && sigIdx > secStart && secClose > sigIdx && headerClose > secClose);
+        (secStart >= 0 && sigIdx > secStart && secClose > sigIdx && headerClose > secClose).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task BodyInnerXmlUtf8_RejectsBom_XmlDecl_Dtd_UnboundPrefix_AndLimitViolations()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -230,7 +232,7 @@ public sealed class High3As4SplicingTests
 
         // 1. Leading UTF-8 BOM rejected.
         byte[] withBom = [0xEF, 0xBB, 0xBF, .. "<Order/>"u8];
-        As4Exception bomEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception bomEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("bom@tx.example.invalid", timestamp: now),
@@ -238,10 +240,10 @@ public sealed class High3As4SplicingTests
                 BodyInnerXmlUtf8 = withBom,
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.InvalidMessage, bomEx.FailureKind);
+        bomEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
 
         // 2. XML declaration rejected.
-        As4Exception declEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception declEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("decl@tx.example.invalid", timestamp: now),
@@ -249,10 +251,10 @@ public sealed class High3As4SplicingTests
                 BodyInnerXmlUtf8 = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Order/>"u8.ToArray(),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.InvalidMessage, declEx.FailureKind);
+        declEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
 
         // 3. DTD rejected with AS4_DTD_PROHIBITED.
-        As4Exception dtdEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception dtdEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("dtd@tx.example.invalid", timestamp: now),
@@ -260,11 +262,11 @@ public sealed class High3As4SplicingTests
                 BodyInnerXmlUtf8 = "<!DOCTYPE Order [<!ENTITY a \"b\">]><Order/>"u8.ToArray(),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.InvalidMessage, dtdEx.FailureKind);
-        Assert.Equal("AS4_DTD_PROHIBITED", dtdEx.FailureCode);
+        dtdEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        dtdEx.FailureCode.ShouldBe("AS4_DTD_PROHIBITED");
 
         // 4. Unbound element prefix rejected.
-        As4Exception elemPrefixEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception elemPrefixEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("unbound-elem@tx.example.invalid", timestamp: now),
@@ -272,11 +274,11 @@ public sealed class High3As4SplicingTests
                 BodyInnerXmlUtf8 = "<ghost:Order/>"u8.ToArray(),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.InvalidMessage, elemPrefixEx.FailureKind);
-        Assert.Equal("AS4_UNDECLARED_NAMESPACE", elemPrefixEx.FailureCode);
+        elemPrefixEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        elemPrefixEx.FailureCode.ShouldBe("AS4_UNDECLARED_NAMESPACE");
 
         // 5. Unbound attribute prefix rejected.
-        As4Exception attrPrefixEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception attrPrefixEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("unbound-attr@tx.example.invalid", timestamp: now),
@@ -284,8 +286,8 @@ public sealed class High3As4SplicingTests
                 BodyInnerXmlUtf8 = "<Order ghost:id=\"1\"/>"u8.ToArray(),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.InvalidMessage, attrPrefixEx.FailureKind);
-        Assert.Equal("AS4_UNDECLARED_NAMESPACE", attrPrefixEx.FailureCode);
+        attrPrefixEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        attrPrefixEx.FailureCode.ShouldBe("AS4_UNDECLARED_NAMESPACE");
 
         // 6. Inherited <s:Envelope> prefixes (wsu, s, xml) are accepted.
         using As4ProtectedMessage ok = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
@@ -295,7 +297,7 @@ public sealed class High3As4SplicingTests
             BodyInnerXmlUtf8 = "<Payload wsu:Id=\"inner-1\" xml:lang=\"en\"/>"u8.ToArray(),
             TimeProvider = clock,
         });
-        Assert.Contains("inner-1", Encoding.UTF8.GetString(ok.SoapEnvelopeUtf8.Span), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(ok.SoapEnvelopeUtf8.Span).ShouldContain("inner-1",Shouldly.Case.Sensitive);
 
         // 7. Depth limit enforced on body inner XML.
         As4PMode tightLimitsMode = new(
@@ -314,7 +316,7 @@ public sealed class High3As4SplicingTests
             Limits = new As4Limits { MaxXmlDepth = 8, MaxXmlAttributes = 4 },
         };
 
-        As4Exception depthEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception depthEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("depth@tx.example.invalid", timestamp: now),
@@ -322,9 +324,9 @@ public sealed class High3As4SplicingTests
                 BodyInnerXmlUtf8 = "<a><b><c><d><e><f><g/></f></e></d></c></b></a>"u8.ToArray(),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.LimitExceeded, depthEx.FailureKind);
+        depthEx.FailureKind.ShouldBe(As4FailureKind.LimitExceeded);
 
-        As4Exception attrLimitEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception attrLimitEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageProtector.ProtectAsync(new As4ProtectRequest
             {
                 Messaging = As4TestFixtures.CreateUserMessaging("attrs@tx.example.invalid", timestamp: now),
@@ -332,6 +334,6 @@ public sealed class High3As4SplicingTests
                 BodyInnerXmlUtf8 = "<a k1=\"1\" k2=\"2\" k3=\"3\" k4=\"4\" k5=\"5\"/>"u8.ToArray(),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.LimitExceeded, attrLimitEx.FailureKind);
+        attrLimitEx.FailureKind.ShouldBe(As4FailureKind.LimitExceeded);
     }
 }

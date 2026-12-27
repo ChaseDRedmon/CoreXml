@@ -1,11 +1,12 @@
 using CoreXml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Schema.Tests;
 
 public sealed class TemporalEngineHardeningTests
 {
-    [Fact]
+    [Test]
     public void DateTime_ExtremeProlepticYears_AndPartialOrder_WorkWithoutOverflow()
     {
         const string xsd = """
@@ -35,23 +36,23 @@ public sealed class TemporalEngineHardeningTests
 
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
 
-        Assert.True(schema.Validate("<r><dt>30000-01-01T00:00:00Z</dt></r>").IsValid);
-        Assert.True(schema.Validate("<r><dt>-30000-01-01T00:00:00Z</dt></r>").IsValid);
-        Assert.False(schema.Validate("<r><dt>30001-01-01T00:00:00Z</dt></r>").IsValid);
-        Assert.False(schema.Validate("<r><dt>-30001-01-01T00:00:00Z</dt></r>").IsValid);
+        schema.Validate("<r><dt>30000-01-01T00:00:00Z</dt></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><dt>-30000-01-01T00:00:00Z</dt></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><dt>30001-01-01T00:00:00Z</dt></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><dt>-30001-01-01T00:00:00Z</dt></r>").IsValid.ShouldBeFalse();
 
         // Unzoned vs zoned ±14h boundary at >4-digit years
-        Assert.True(schema.Validate("<r><dt>30000-12-31T09:59:58</dt></r>").IsValid);
-        Assert.False(schema.Validate("<r><dt>30000-12-31T09:59:59</dt></r>").IsValid); // indeterminate at -14:00 boundary
-        Assert.False(schema.Validate("<r><dt>30000-12-31T10:00:00</dt></r>").IsValid);
+        schema.Validate("<r><dt>30000-12-31T09:59:58</dt></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><dt>30000-12-31T09:59:59</dt></r>").IsValid.ShouldBeFalse(); // indeterminate at -14:00 boundary
+        schema.Validate("<r><dt>30000-12-31T10:00:00</dt></r>").IsValid.ShouldBeFalse();
 
         // Full ±int.MaxValue years without Int64 overflow
-        Assert.True(schema.Validate("<r><d>-2147483647-01-01Z</d></r>").IsValid);
-        Assert.True(schema.Validate("<r><d>2147483647-12-31Z</d></r>").IsValid);
-        Assert.False(schema.Validate("<r><d>2147483647-12-31</d></r>").IsValid);
+        schema.Validate("<r><d>-2147483647-01-01Z</d></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><d>2147483647-12-31Z</d></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><d>2147483647-12-31</d></r>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void DateTime_SubTickPrecision_DistinguishesOrdersAndUniqueness()
     {
         const string xsd = """
@@ -91,31 +92,31 @@ public sealed class TemporalEngineHardeningTests
 
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
 
-        Assert.True(schema.Validate("<r><t>2026-01-01T00:00:00.000000001Z</t></r>").IsValid);
-        Assert.True(schema.Validate("<r><t>2026-01-01T00:00:00.00000001Z</t></r>").IsValid);
-        Assert.True(schema.Validate("<r><t>2026-01-01T00:00:00.00000001000Z</t></r>").IsValid);
-        Assert.False(schema.Validate("<r><t>2026-01-01T00:00:00Z</t></r>").IsValid);
-        Assert.False(schema.Validate("<r><t>2026-01-01T00:00:00.000000011Z</t></r>").IsValid);
-        Assert.False(schema.Validate("<r><t>2026-01-01T00:00:00.00000002Z</t></r>").IsValid);
+        schema.Validate("<r><t>2026-01-01T00:00:00.000000001Z</t></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><t>2026-01-01T00:00:00.00000001Z</t></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><t>2026-01-01T00:00:00.00000001000Z</t></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><t>2026-01-01T00:00:00Z</t></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><t>2026-01-01T00:00:00.000000011Z</t></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><t>2026-01-01T00:00:00.00000002Z</t></r>").IsValid.ShouldBeFalse();
 
         // Unzoned ±14h boundary incorporates sub-tick precision:
         // 2026-06-15T12:00:00.00000001 unzoned has earliest instant 2026-06-14T22:00:00.00000001Z > 2026-06-14T22:00:00Z
-        Assert.True(schema.Validate("<r><u>2026-06-15T12:00:00.00000001</u></r>").IsValid);
+        schema.Validate("<r><u>2026-06-15T12:00:00.00000001</u></r>").IsValid.ShouldBeTrue();
         // 2026-06-15T12:00:00 unzoned has earliest instant 2026-06-14T22:00:00Z (indeterminate against minExclusive)
-        Assert.False(schema.Validate("<r><u>2026-06-15T12:00:00</u></r>").IsValid);
+        schema.Validate("<r><u>2026-06-15T12:00:00</u></r>").IsValid.ShouldBeFalse();
 
         // Negative year sub-ticks move strictly forward in time
-        Assert.True(schema.Validate("<r><n>-0001-01-01T00:00:00.00000001Z</n></r>").IsValid);
-        Assert.False(schema.Validate("<r><n>-0001-01-01T00:00:00Z</n></r>").IsValid);
+        schema.Validate("<r><n>-0001-01-01T00:00:00.00000001Z</n></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><n>-0001-01-01T00:00:00Z</n></r>").IsValid.ShouldBeFalse();
 
         // xs:unique treats .00000001Z and Z as distinct, and .000000010Z and .00000001Z as duplicates
-        Assert.True(schema.Validate("<r><item>2026-01-01T00:00:00Z</item><item>2026-01-01T00:00:00.00000001Z</item></r>").IsValid);
+        schema.Validate("<r><item>2026-01-01T00:00:00Z</item><item>2026-01-01T00:00:00.00000001Z</item></r>").IsValid.ShouldBeTrue();
         XmlSchemaValidationResult dup = schema.Validate("<r><item>2026-01-01T00:00:00.000000010Z</item><item>2026-01-01T00:00:00.00000001Z</item></r>");
-        Assert.False(dup.IsValid);
-        Assert.Contains(dup.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation);
+        dup.IsValid.ShouldBeFalse();
+        dup.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Duration_LargeValues_ExactPartialOrder_SubTicks_And_400YearHashCanonicalization()
     {
         const string xsd = """
@@ -181,45 +182,45 @@ public sealed class TemporalEngineHardeningTests
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(xsd);
 
         // Large durations previously rejected or overflowing
-        Assert.True(schema.Validate("<r><raw>P999999999Y</raw></r>").IsValid);
-        Assert.True(schema.Validate("<r><raw>P2147483648D</raw></r>").IsValid);
-        Assert.True(schema.Validate("<r><raw>PT922337203685S</raw></r>").IsValid);
-        Assert.True(schema.Validate("<r><raw>P1MT79228162514264337593543950335S</raw></r>").IsValid);
+        schema.Validate("<r><raw>P999999999Y</raw></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><raw>P2147483648D</raw></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><raw>PT922337203685S</raw></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><raw>P1MT79228162514264337593543950335S</raw></r>").IsValid.ShouldBeTrue();
         // Exceeding Int128 ticks fails cleanly without throwing
-        Assert.False(schema.Validate("<r><raw>PT999999999999999999999999999999999S</raw></r>").IsValid);
+        schema.Validate("<r><raw>PT999999999999999999999999999999999S</raw></r>").IsValid.ShouldBeFalse();
 
         // Exact 4-reference-date partial order (no broken |Months| > 20_000 heuristic or long overflow)
-        Assert.True(schema.Validate("<r><gt1d>P2001Y</gt1d></r>").IsValid);
-        Assert.True(schema.Validate("<r><gt1m>PT922337203684S</gt1m></r>").IsValid);
-        Assert.True(schema.Validate("<r><gt1m>P1MT79228162514264337593543950335S</gt1m></r>").IsValid);
-        Assert.True(schema.Validate("<r><le1y>P360D</le1y></r>").IsValid);
-        Assert.False(schema.Validate("<r><le1y>P365D</le1y></r>").IsValid);
-        Assert.True(schema.Validate("<r><sr>PT0S</sr></r>").IsValid);
-        Assert.False(schema.Validate("<r><sr>-P20001MT500000000000S</sr></r>").IsValid);
-        Assert.False(schema.Validate("<r><sr>P20001MT500000000000S</sr></r>").IsValid);
+        schema.Validate("<r><gt1d>P2001Y</gt1d></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><gt1m>PT922337203684S</gt1m></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><gt1m>P1MT79228162514264337593543950335S</gt1m></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><le1y>P360D</le1y></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><le1y>P365D</le1y></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><sr>PT0S</sr></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><sr>-P20001MT500000000000S</sr></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><sr>P20001MT500000000000S</sr></r>").IsValid.ShouldBeFalse();
 
         // Signed sub-100ns precision: -PT0.00000001S < PT0S < PT0.00000001S
-        Assert.True(schema.Validate("<r><neg>-PT0.00000001S</neg></r>").IsValid);
-        Assert.False(schema.Validate("<r><neg>PT0S</neg></r>").IsValid);
-        Assert.False(schema.Validate("<r><neg>-PT0.00000000S</neg></r>").IsValid);
-        Assert.True(schema.Validate("<r><pos>PT0.00000001S</pos></r>").IsValid);
-        Assert.False(schema.Validate("<r><pos>PT0S</pos></r>").IsValid);
-        Assert.False(schema.Validate("<r><pos>-PT0.00000001S</pos></r>").IsValid);
+        schema.Validate("<r><neg>-PT0.00000001S</neg></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><neg>PT0S</neg></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><neg>-PT0.00000000S</neg></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><pos>PT0.00000001S</pos></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><pos>PT0S</pos></r>").IsValid.ShouldBeFalse();
+        schema.Validate("<r><pos>-PT0.00000001S</pos></r>").IsValid.ShouldBeFalse();
 
         // 400-year Gregorian cycle equivalence in enumeration and xs:unique HashSet
-        Assert.True(schema.Validate("<r><c400>P146097D</c400></r>").IsValid);
-        Assert.True(schema.Validate("<r><c400>P4800M</c400></r>").IsValid);
+        schema.Validate("<r><c400>P146097D</c400></r>").IsValid.ShouldBeTrue();
+        schema.Validate("<r><c400>P4800M</c400></r>").IsValid.ShouldBeTrue();
 
         XmlSchemaValidationResult dupCycle = schema.Validate("<r><item>P400Y</item><item>P146097D</item></r>");
-        Assert.False(dupCycle.IsValid);
-        Assert.Contains(dupCycle.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation);
+        dupCycle.IsValid.ShouldBeFalse();
+        dupCycle.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation).ShouldBeTrue();
 
         XmlSchemaValidationResult dupNegCycle = schema.Validate("<r><item>-P400Y</item><item>-P146097D</item></r>");
-        Assert.False(dupNegCycle.IsValid);
-        Assert.Contains(dupNegCycle.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation);
+        dupNegCycle.IsValid.ShouldBeFalse();
+        dupNegCycle.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation).ShouldBeTrue();
 
         // Distinct sub-tick durations are unique
-        Assert.True(schema.Validate("<r><item>-PT0.00000001S</item><item>PT0S</item><item>PT0.00000001S</item></r>").IsValid);
+        schema.Validate("<r><item>-PT0.00000001S</item><item>PT0S</item><item>PT0.00000001S</item></r>").IsValid.ShouldBeTrue();
 
         // 4-reference-date equal pairs (P1Y365D == P2Y, -P1Y365D == -P2Y, P2Y365D == P3Y, P3Y365D == P4Y, P100Y36524D == P200Y)
         // must produce identical hash codes in xs:unique HashSet<XsdTypedValue> and match xs:enumeration.
@@ -233,8 +234,8 @@ public sealed class TemporalEngineHardeningTests
         })
         {
             XmlSchemaValidationResult dupPair = schema.Validate($"<r><item>{a}</item><item>{b}</item></r>");
-            Assert.False(dupPair.IsValid, $"Expected duplicate violation for {a} == {b}");
-            Assert.Contains(dupPair.Diagnostics, static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation);
+            dupPair.IsValid.ShouldBeFalse($"Expected duplicate violation for {a} == {b}");
+            dupPair.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.UniqueConstraintViolation).ShouldBeTrue();
         }
 
         const string enumXsd = """
@@ -248,6 +249,6 @@ public sealed class TemporalEngineHardeningTests
             </xs:schema>
             """;
         XmlCompiledSchema enumSchema = XmlCompiledSchema.Compile(enumXsd);
-        Assert.True(enumSchema.Validate("<r>P1Y365D</r>").IsValid);
+        enumSchema.Validate("<r>P1Y365D</r>").IsValid.ShouldBeTrue();
     }
 }

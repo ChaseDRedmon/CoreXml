@@ -5,7 +5,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Saml2;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Saml2.Tests;
 
@@ -13,20 +15,20 @@ public sealed class Saml2Tests
 {
     private static readonly DateTimeOffset BaseTime = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
 
-    [Fact]
+    [Test]
     public void Saml2Assembly_HasZeroIdentityModelOrLegacyXmlReferences()
     {
         Assembly asm = typeof(Saml2ProtocolSerializer).Assembly;
         AssemblyName[] refs = asm.GetReferencedAssemblies();
 
-        Assert.DoesNotContain(refs, r => r.Name?.StartsWith("Microsoft.IdentityModel", StringComparison.OrdinalIgnoreCase) == true);
-        Assert.DoesNotContain(refs, r => string.Equals(r.Name, "System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => string.Equals(r.Name, "System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => string.Equals(r.Name, "System.Xml.XmlDocument", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, r => string.Equals(r.Name, "System.Xml", StringComparison.OrdinalIgnoreCase));
+        refs.Any(r => r.Name?.StartsWith("Microsoft.IdentityModel", StringComparison.OrdinalIgnoreCase) == true).ShouldBeFalse();
+        refs.Any(r => string.Equals(r.Name, "System.Security.Cryptography.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => string.Equals(r.Name, "System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => string.Equals(r.Name, "System.Xml.XmlDocument", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(r => string.Equals(r.Name, "System.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Metadata_EntityDescriptor_RsaAndEcdsa_KeyRollover_RoundTrips()
     {
         using X509Certificate2 idpSign1 = Saml2TestCerts.CreateRsaCert("CN=idp-sign-1.example.invalid", notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -71,25 +73,25 @@ public sealed class Saml2Tests
         Saml2VerifiedMetadata<Saml2EntityDescriptor> verifiedPss = Saml2MetadataVerifier.VerifyEntityDescriptor(signedPss, rsaTrust, opts);
         Saml2VerifiedMetadata<Saml2EntityDescriptor> verifiedEc = Saml2MetadataVerifier.VerifyEntityDescriptor(signedEc, ecTrust, opts);
 
-        Assert.Equal("https://idp.example.invalid/metadata", verifiedRsa.Metadata.EntityId);
-        Assert.Equal(verifiedRsa.Metadata.EntityId, verifiedPss.Metadata.EntityId);
-        Assert.Equal(verifiedRsa.Metadata.EntityId, verifiedEc.Metadata.EntityId);
+        verifiedRsa.Metadata.EntityId.ShouldBe("https://idp.example.invalid/metadata");
+        verifiedPss.Metadata.EntityId.ShouldBe(verifiedRsa.Metadata.EntityId);
+        verifiedEc.Metadata.EntityId.ShouldBe(verifiedRsa.Metadata.EntityId);
 
         using Saml2TrustedEntity trusted = Saml2MetadataReader.ResolveTrustedEntity(verifiedRsa.Metadata);
-        Assert.Equal(2, trusted.SigningCertificates.Count);
-        Assert.Single(trusted.EncryptionCertificates);
+        trusted.SigningCertificates.Count.ShouldBe(2);
+        trusted.EncryptionCertificates.ShouldHaveSingleItem();
         PinnedCertificateTrustPolicy rolloverPolicy = trusted.CreateSigningTrustPolicy(enforceValidityWindow: false);
-        Assert.Equal(2, rolloverPolicy.TrustedCertificates.Count);
+        rolloverPolicy.TrustedCertificates.Count.ShouldBe(2);
 
         // Both key-1 (RSA) and key-2 (ECDSA) verify under the rolled-over metadata policy!
         byte[] assertionXml = Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion());
         byte[] signedByOldKey = Saml2ProtocolVerifier.SignAssertion(assertionXml, XmlSigningCredentials.FromCertificate(idpSign1), XmlSignatureAlgorithm.RsaSha256);
         byte[] signedByNewKey = Saml2ProtocolVerifier.SignAssertion(assertionXml, XmlSigningCredentials.FromCertificate(idpSign2), XmlSignatureAlgorithm.EcdsaSha256);
-        Assert.NotNull(Saml2ProtocolVerifier.VerifyAssertion(signedByOldKey, rolloverPolicy, opts));
-        Assert.NotNull(Saml2ProtocolVerifier.VerifyAssertion(signedByNewKey, rolloverPolicy, opts));
+        Saml2ProtocolVerifier.VerifyAssertion(signedByOldKey, rolloverPolicy, opts).ShouldNotBeNull();
+        Saml2ProtocolVerifier.VerifyAssertion(signedByNewKey, rolloverPolicy, opts).ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Metadata_ExpiredValidUntil_FailsClosed()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-10), notAfter: BaseTime.AddDays(30));
@@ -106,14 +108,14 @@ public sealed class Saml2Tests
             Saml2MetadataWriter.WriteEntityDescriptor(entity),
             XmlSigningCredentials.FromCertificate(cert));
 
-        var ex = Assert.Throws<Saml2Exception>(() => Saml2MetadataVerifier.VerifyEntityDescriptor(
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2MetadataVerifier.VerifyEntityDescriptor(
             signed,
             new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false),
             new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ClockSkew = TimeSpan.FromMinutes(1) }));
-        Assert.Equal(Saml2FailureKind.ValidityWindowFailed, ex.FailureKind);
+        ex.FailureKind.ShouldBe(Saml2FailureKind.ValidityWindowFailed);
     }
 
-    [Fact]
+    [Test]
     public void Metadata_EntitiesDescriptor_SignedBundle_RoundTrips()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -140,12 +142,12 @@ public sealed class Saml2Tests
             new PinnedCertificateTrustPolicy([cert], enforceValidityWindow: false),
             new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), Limits = Saml2Limits.FederationMetadata });
 
-        Assert.Equal(10, verified.Metadata.Entities.Count);
-        Assert.Equal("example-fed", verified.Metadata.Name);
-        Assert.Equal("https://sp-9.example.invalid/acs", verified.Metadata.Entities[9].SpSsoDescriptor!.AssertionConsumerServices[0].Location);
+        verified.Metadata.Entities.Count.ShouldBe(10);
+        verified.Metadata.Name.ShouldBe("example-fed");
+        verified.Metadata.Entities[9].SpSsoDescriptor!.AssertionConsumerServices[0].Location.ShouldBe("https://sp-9.example.invalid/acs");
     }
 
-    [Fact]
+    [Test]
     public void Protocol_RoundTrips_PreserveWhitespaceAndVerify()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -170,8 +172,8 @@ public sealed class Saml2Tests
             NameIdPolicyAllowCreate: true);
         byte[] signedAuthnReq = Saml2ProtocolVerifier.SignAuthnRequest(Saml2ProtocolSerializer.WriteAuthnRequest(authnReq), XmlSigningCredentials.FromCertificate(cert));
         var (parsedReq, _) = Saml2ProtocolVerifier.VerifyAuthnRequest(signedAuthnReq, trust, opts);
-        Assert.Equal("_req1", parsedReq.Id);
-        Assert.True(parsedReq.ForceAuthn);
+        parsedReq.Id.ShouldBe("_req1");
+        parsedReq.ForceAuthn.ShouldBe(true);
 
         // Response with signed Assertion (whitespace preserved inside AttributeValue)
         var assertion = CreateSampleAssertion(attributeValue: "  spaced value  ");
@@ -186,26 +188,26 @@ public sealed class Saml2Tests
 
         byte[] signedAssertionResp = Saml2ProtocolVerifier.SignResponseAssertion(Saml2ProtocolSerializer.WriteResponse(response), XmlSigningCredentials.FromCertificate(cert));
         Saml2VerifiedResponse v1 = Saml2ProtocolVerifier.VerifyResponse(signedAssertionResp, trust, opts);
-        Assert.False(v1.IsResponseSigned);
-        Assert.Equal("  spaced value  ", v1.Assertion.AttributeStatements![0].Attributes[0].Values[0]);
+        v1.IsResponseSigned.ShouldBeFalse();
+        v1.Assertion.AttributeStatements![0].Attributes[0].Values[0].ShouldBe("  spaced value  ");
 
         byte[] signedResp = Saml2ProtocolVerifier.SignResponse(Saml2ProtocolSerializer.WriteResponse(response), XmlSigningCredentials.FromCertificate(cert));
         Saml2VerifiedResponse v2 = Saml2ProtocolVerifier.VerifyResponse(signedResp, trust, opts);
-        Assert.True(v2.IsResponseSigned);
-        Assert.Equal("alice@example.invalid", v2.Assertion.Subject!.NameId!.Value);
+        v2.IsResponseSigned.ShouldBeTrue();
+        v2.Assertion.Subject!.NameId!.Value.ShouldBe("alice@example.invalid");
 
         var logoutReq = new Saml2LogoutRequest("_slo1", BaseTime, new Saml2Issuer("https://sp.example.invalid"), new Saml2NameId("alice@example.invalid"), SessionIndex: "_sess1");
         byte[] signedLogoutReq = Saml2ProtocolVerifier.SignLogoutRequest(Saml2ProtocolSerializer.WriteLogoutRequest(logoutReq), XmlSigningCredentials.FromCertificate(cert));
         var (parsedLogoutReq, _) = Saml2ProtocolVerifier.VerifyLogoutRequest(signedLogoutReq, trust, opts);
-        Assert.Equal("_sess1", parsedLogoutReq.SessionIndex);
+        parsedLogoutReq.SessionIndex.ShouldBe("_sess1");
 
         var logoutResp = new Saml2LogoutResponse("_slor1", BaseTime, new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)), new Saml2Issuer("https://idp.example.invalid"), InResponseTo: "_slo1");
         byte[] signedLogoutResp = Saml2ProtocolVerifier.SignLogoutResponse(Saml2ProtocolSerializer.WriteLogoutResponse(logoutResp), XmlSigningCredentials.FromCertificate(cert));
         var (parsedLogoutResp, _) = Saml2ProtocolVerifier.VerifyLogoutResponse(signedLogoutResp, trust, opts);
-        Assert.Equal("_slo1", parsedLogoutResp.InResponseTo);
+        parsedLogoutResp.InResponseTo.ShouldBe("_slo1");
     }
 
-    [Fact]
+    [Test]
     public void HttpRedirectBinding_RsaPssEcdsa_RelayState_AndNegativeCases()
     {
         using X509Certificate2 rsaCert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -217,51 +219,51 @@ public sealed class Saml2Tests
 
         string qRsa = Saml2HttpRedirectBinding.EncodeRequest(reqXml, "https://sp.example.invalid/app?a=1&b=2", XmlSigningCredentials.FromCertificate(rsaCert), XmlSignatureAlgorithm.RsaSha256);
         Saml2HttpRedirectMessage dRsa = Saml2HttpRedirectBinding.DecodeAndVerify(qRsa, rsaTrust);
-        Assert.Equal(reqXml, dRsa.XmlPayloadUtf8);
-        Assert.Equal("https://sp.example.invalid/app?a=1&b=2", dRsa.RelayState);
+        dRsa.XmlPayloadUtf8.ShouldBe(reqXml);
+        dRsa.RelayState.ShouldBe("https://sp.example.invalid/app?a=1&b=2");
 
         string qPss = Saml2HttpRedirectBinding.EncodeRequest(reqXml, "state-pss", XmlSigningCredentials.FromCertificate(rsaCert), XmlSignatureAlgorithm.RsaPssSha256);
-        Assert.Equal(reqXml, Saml2HttpRedirectBinding.DecodeAndVerify(qPss, rsaTrust).XmlPayloadUtf8);
+        Saml2HttpRedirectBinding.DecodeAndVerify(qPss, rsaTrust).XmlPayloadUtf8.ShouldBe(reqXml);
 
         string qEc = Saml2HttpRedirectBinding.EncodeResponse(reqXml, "state-ec", XmlSigningCredentials.FromCertificate(ecCert), XmlSignatureAlgorithm.EcdsaSha256);
         Saml2HttpRedirectMessage dEc = Saml2HttpRedirectBinding.DecodeAndVerify(qEc, ecTrust);
-        Assert.Equal(Saml2RedirectMessageKind.Response, dEc.Kind);
-        Assert.Equal(reqXml, dEc.XmlPayloadUtf8);
+        dEc.Kind.ShouldBe(Saml2RedirectMessageKind.Response);
+        dEc.XmlPayloadUtf8.ShouldBe(reqXml);
 
         // Duplicate parameter rejected
         string dup = qRsa + "&SAMLRequest=AAAA";
-        Assert.Equal(Saml2FailureKind.SecurityViolation, Assert.Throws<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(dup, rsaTrust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(dup, rsaTrust)).FailureKind.ShouldBe(Saml2FailureKind.SecurityViolation);
 
         // Out-of-order parameter rejected
         string outOfOrder = "RelayState=abc&" + Saml2HttpRedirectBinding.EncodeRequest(reqXml);
-        Assert.Equal(Saml2FailureKind.SecurityViolation, Assert.Throws<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(outOfOrder, rsaTrust, requireSignature: false)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(outOfOrder, rsaTrust, requireSignature: false)).FailureKind.ShouldBe(Saml2FailureKind.SecurityViolation);
 
         // SHA-1 SigAlg rejected fail-closed
         string sha1Query = qRsa.Replace(Uri.EscapeDataString(XmlSecurityAlgorithmUris.GetUri(XmlSignatureAlgorithm.RsaSha256)), Uri.EscapeDataString("http://www.w3.org/2000/09/xmldsig#rsa-sha1"), StringComparison.Ordinal);
-        Assert.Equal(Saml2FailureKind.UnsupportedAlgorithm, Assert.Throws<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(sha1Query, rsaTrust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(sha1Query, rsaTrust)).FailureKind.ShouldBe(Saml2FailureKind.UnsupportedAlgorithm);
 
         // DSA-SHA1 SigAlg rejected fail-closed
         string dsaQuery = qRsa.Replace(Uri.EscapeDataString(XmlSecurityAlgorithmUris.GetUri(XmlSignatureAlgorithm.RsaSha256)), Uri.EscapeDataString("http://www.w3.org/2000/09/xmldsig#dsa-sha1"), StringComparison.Ordinal);
-        Assert.Equal(Saml2FailureKind.UnsupportedAlgorithm, Assert.Throws<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(dsaQuery, rsaTrust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2HttpRedirectBinding.DecodeAndVerify(dsaQuery, rsaTrust)).FailureKind.ShouldBe(Saml2FailureKind.UnsupportedAlgorithm);
     }
 
-    [Fact]
+    [Test]
     public void HttpRedirectBinding_DeflateBomb_RejectedBySizeAndRatio()
     {
         // Craft a 512 KiB zero-filled raw DEFLATE bomb (~500 bytes compressed, ~1000:1 ratio)
         byte[] bomb = CreateRawDeflate(new byte[512 * 1024]);
-        Assert.True(bomb.Length < 2048);
+        (bomb.Length < 2048).ShouldBeTrue();
 
         var sizeLimits = new Saml2Limits { MaxDecompressedBytes = 64 * 1024, MaxCompressionRatio = 10000 };
-        var sizeEx = Assert.Throws<Saml2Exception>(() => Saml2HttpRedirectBinding.DeflateDecompress(bomb, sizeLimits));
-        Assert.Equal("CXML_SAML2_DEFLATE_BOMB_SIZE", sizeEx.FailureCode);
+        var sizeEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2HttpRedirectBinding.DeflateDecompress(bomb, sizeLimits));
+        sizeEx.FailureCode.ShouldBe("CXML_SAML2_DEFLATE_BOMB_SIZE");
 
         var ratioLimits = new Saml2Limits { MaxDecompressedBytes = 10 * 1024 * 1024, MaxCompressionRatio = 20 };
-        var ratioEx = Assert.Throws<Saml2Exception>(() => Saml2HttpRedirectBinding.DeflateDecompress(bomb, ratioLimits));
-        Assert.Equal("CXML_SAML2_DEFLATE_BOMB_RATIO", ratioEx.FailureCode);
+        var ratioEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2HttpRedirectBinding.DeflateDecompress(bomb, ratioLimits));
+        ratioEx.FailureCode.ShouldBe("CXML_SAML2_DEFLATE_BOMB_RATIO");
     }
 
-    [Fact]
+    [Test]
     public void HttpPostBinding_RoundTrip_AndMarkupInjectionRejected()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -278,14 +280,14 @@ public sealed class Saml2Tests
             XmlSigningCredentials.FromCertificate(cert));
 
         Saml2HttpPostPayload payload = Saml2HttpPostBinding.EncodeResponse(resp, "relay-1");
-        Assert.Equal("SAMLResponse", payload.FieldName);
+        payload.FieldName.ShouldBe("SAMLResponse");
         Saml2VerifiedResponse verified = Saml2HttpPostBinding.DecodeAndVerifyResponse(payload.Base64Message, trust, opts);
-        Assert.Equal("alice@example.invalid", verified.Assertion.Subject!.NameId!.Value);
+        verified.Assertion.Subject!.NameId!.Value.ShouldBe("alice@example.invalid");
 
-        Assert.Throws<Saml2Exception>(() => Saml2HttpPostBinding.DecodeMessage("<script>alert(1)</script>"));
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2HttpPostBinding.DecodeMessage("<script>alert(1)</script>"));
     }
 
-    [Fact]
+    [Test]
     public void EncryptedAssertion_RsaOaepAndEcdhEs_DecryptThenVerify_AndRejectsWeakOrTampered()
     {
         using X509Certificate2 signCert = Saml2TestCerts.CreateRsaCert("CN=idp-sign.example.invalid", notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -318,7 +320,7 @@ public sealed class Saml2Tests
             StaticRsaDecryptionKeyResolver.FromCertificate(spRsaEnc),
             trust,
             verificationOptions: verifyOpts);
-        Assert.Equal("alice@example.invalid", vRsa.Assertion.Subject!.NameId!.Value);
+        vRsa.Assertion.Subject!.NameId!.Value.ShouldBe("alice@example.invalid");
 
         // ECDH-ES + HKDF-SHA256 + AES-256-KW + AES-256-GCM
         byte[] encEcdh = Saml2EncryptedAssertionProcessor.EncryptAssertion(
@@ -339,7 +341,7 @@ public sealed class Saml2Tests
             StaticEcdhDecryptionKeyResolver.FromCertificate(spEcdhEnc),
             trust,
             verificationOptions: verifyOpts);
-        Assert.Equal("alice@example.invalid", vEcdh.Assertion.Subject!.NameId!.Value);
+        vEcdh.Assertion.Subject!.NameId!.Value.ShouldBe("alice@example.invalid");
 
         // Tampered ciphertext rejected fail-closed
         string tampered = Encoding.UTF8.GetString(respRsa);
@@ -348,7 +350,7 @@ public sealed class Saml2Tests
         int cv2Idx = tampered.IndexOf("<xenc:CipherValue>", cvIdx, StringComparison.Ordinal) + "<xenc:CipherValue>".Length + 10;
         char flipped = tampered[cv2Idx] == 'A' ? 'B' : 'A';
         byte[] tamperedBytes = Encoding.UTF8.GetBytes(string.Concat(tampered.AsSpan(0, cv2Idx), flipped.ToString(), tampered.AsSpan(cv2Idx + 1)));
-        Assert.Throws<Saml2Exception>(() => Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(
             tamperedBytes,
             StaticRsaDecryptionKeyResolver.FromCertificate(spRsaEnc),
             trust,
@@ -359,18 +361,16 @@ public sealed class Saml2Tests
             "http://www.w3.org/2009/xmlenc11#aes256-gcm",
             "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
             StringComparison.Ordinal));
-        var cbcEx = Assert.Throws<Saml2Exception>(() => Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(
+        var cbcEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(
             aesCbcBytes,
             StaticRsaDecryptionKeyResolver.FromCertificate(spRsaEnc),
             trust,
             verificationOptions: verifyOpts));
-        Assert.True(cbcEx.FailureKind is Saml2FailureKind.UnsupportedAlgorithm or Saml2FailureKind.SecurityViolation or Saml2FailureKind.AuthenticationFailed);
+        (cbcEx.FailureKind is Saml2FailureKind.UnsupportedAlgorithm or Saml2FailureKind.SecurityViolation or Saml2FailureKind.AuthenticationFailed).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("NameID")]
-    [InlineData("Issuer")]
-    [InlineData("Audience")]
+    [TestCase("NameID")]
+    [TestCase("Issuer")]
+    [TestCase("Audience")]
     public void CommentInjection_InsideIdentifierElements_RejectedEvenWhenSigned(string targetElement)
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -393,24 +393,24 @@ public sealed class Saml2Tests
         };
 
         byte[] signedInjected = Saml2ProtocolVerifier.SignResponse(Encoding.UTF8.GetBytes(injected), XmlSigningCredentials.FromCertificate(cert));
-        var ex = Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyResponse(signedInjected, trust, opts));
-        Assert.Equal("CXML_SAML2_COMMENT_INJECTION", ex.FailureCode);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyResponse(signedInjected, trust, opts));
+        ex.FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
 
         // Also reject unsigned parse directly
-        var parseEx = Assert.Throws<Saml2Exception>(() => Saml2ProtocolSerializer.ReadResponse(Encoding.UTF8.GetBytes(injected)));
-        Assert.Equal("CXML_SAML2_COMMENT_INJECTION", parseEx.FailureCode);
+        var parseEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolSerializer.ReadResponse(Encoding.UTF8.GetBytes(injected)));
+        parseEx.FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
     }
 
-    [Fact]
+    [Test]
     public void ProcessingInstruction_InsideNameId_Rejected()
     {
         string raw = Encoding.UTF8.GetString(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion()));
         string injected = raw.Replace("alice@example.invalid", "alice<?pi x?>@example.invalid", StringComparison.Ordinal);
-        var ex = Assert.Throws<Saml2Exception>(() => Saml2ProtocolSerializer.ReadAssertion(Encoding.UTF8.GetBytes(injected)));
-        Assert.Equal("CXML_SAML2_PI_INJECTION", ex.FailureCode);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolSerializer.ReadAssertion(Encoding.UTF8.GetBytes(injected)));
+        ex.FailureCode.ShouldBe("CXML_SAML2_PI_INJECTION");
     }
 
-    [Fact]
+    [Test]
     public void Xsw1Through8_AndDuplicateId_AllRejectedFailClosed()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -500,21 +500,19 @@ public sealed class Saml2Tests
             start = xml.IndexOf("<ds:Signature", StringComparison.Ordinal);
             closeTag = "</ds:Signature>";
         }
-        Assert.True(start >= 0, "Expected Signature element in signed XML.");
+        (start >= 0).ShouldBeTrue("Expected Signature element in signed XML.");
         int end = xml.IndexOf(closeTag, start, StringComparison.Ordinal);
-        Assert.True(end >= 0, "Expected Signature closing tag in signed XML.");
+        (end >= 0).ShouldBeTrue("Expected Signature closing tag in signed XML.");
         return (start, end + closeTag.Length);
     }
 
     private static void AssertRejectedXsw(string xml, IXmlSignerTrustPolicy trust, Saml2VerificationOptions opts)
     {
-        Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyResponse(Encoding.UTF8.GetBytes(xml), trust, opts));
-        Assert.True(
-            ex.FailureKind is Saml2FailureKind.SecurityViolation or Saml2FailureKind.AmbiguousTarget,
-            $"Expected SecurityViolation or AmbiguousTarget, got {ex.FailureKind} ({ex.FailureCode}).");
+        Saml2Exception ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyResponse(Encoding.UTF8.GetBytes(xml), trust, opts));
+        (ex.FailureKind is Saml2FailureKind.SecurityViolation or Saml2FailureKind.AmbiguousTarget).ShouldBeTrue(            $"Expected SecurityViolation or AmbiguousTarget, got {ex.FailureKind} ({ex.FailureCode}).");
     }
 
-    [Fact]
+    [Test]
     public void ReviewRegressions_EntitiesDescriptorCommentInjection_AndNestedEntities_Rejected()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -537,17 +535,17 @@ public sealed class Saml2Tests
             "urn:oasis:names:tc:SAML:1.1:nameid-format:email<!--x-->Address",
             StringComparison.Ordinal);
         byte[] signedInjected = Saml2MetadataVerifier.SignEntitiesDescriptor(Encoding.UTF8.GetBytes(injected), XmlSigningCredentials.FromCertificate(cert));
-        Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2MetadataVerifier.VerifyEntitiesDescriptor(signedInjected, trust, opts));
-        Assert.Equal("CXML_SAML2_COMMENT_INJECTION", ex.FailureCode);
+        Saml2Exception ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2MetadataVerifier.VerifyEntitiesDescriptor(signedInjected, trust, opts));
+        ex.FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
 
         // Nested md:EntitiesDescriptor rejected
         string inner = Encoding.UTF8.GetString(raw);
         string nested = $"<md:EntitiesDescriptor xmlns:md=\"{Saml2Constants.MetadataNamespace}\" ID=\"_outer\">{inner}</md:EntitiesDescriptor>";
-        Saml2Exception nestedEx = Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntitiesDescriptor(Encoding.UTF8.GetBytes(nested)));
-        Assert.Equal("CXML_SAML2_NESTED_ENTITIES_DESCRIPTOR", nestedEx.FailureCode);
+        Saml2Exception nestedEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2MetadataReader.ReadEntitiesDescriptor(Encoding.UTF8.GetBytes(nested)));
+        nestedEx.FailureCode.ShouldBe("CXML_SAML2_NESTED_ENTITIES_DESCRIPTOR");
     }
 
-    [Fact]
+    [Test]
     public void ReviewRegressions_KeyInfoComments_AndCacheDurationValidation()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -562,20 +560,20 @@ public sealed class Saml2Tests
         string raw = Encoding.UTF8.GetString(Saml2MetadataWriter.WriteEntityDescriptor(entity));
 
         string keyNameComment = raw.Replace(">keyname1<", ">key<!--x-->name1<", StringComparison.Ordinal);
-        Assert.Equal("CXML_SAML2_COMMENT_INJECTION", Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(keyNameComment))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(keyNameComment))).FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
 
         string x509Comment = raw.Replace("<ds:X509Certificate>", "<ds:X509Certificate><!--x-->", StringComparison.Ordinal);
-        Assert.Equal("CXML_SAML2_COMMENT_INJECTION", Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(x509Comment))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(x509Comment))).FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
 
         foreach (string badDuration in new[] { "P99999999999999999Y", "-PT5M", "P1DT", "PT", "P1D1D" })
         {
             string withBad = raw.Replace("ID=\"_e1\"", $"ID=\"_e1\" cacheDuration=\"{badDuration}\"", StringComparison.Ordinal);
-            Saml2Exception ex = Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(withBad)));
-            Assert.Equal("CXML_SAML2_INVALID_DURATION", ex.FailureCode);
+            Saml2Exception ex = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(withBad)));
+            ex.FailureCode.ShouldBe("CXML_SAML2_INVALID_DURATION");
         }
     }
 
-    [Fact]
+    [Test]
     public void ReviewRegressions_EncryptedAssertion_CommentInjection_CipherReference_AndSiblingAssertion()
     {
         using X509Certificate2 signCert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -593,8 +591,8 @@ public sealed class Saml2Tests
         byte[] respInjected = Saml2EncryptedAssertionProcessor.WrapEncryptedAssertionInResponse(
             "_er_inj", BaseTime, new Saml2Issuer("https://idp.example.invalid"),
             new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)), encInjected);
-        Assert.Equal("CXML_SAML2_COMMENT_INJECTION", Assert.Throws<Saml2Exception>(() =>
-            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(respInjected, StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
+            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(respInjected, StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureCode.ShouldBe("CXML_SAML2_COMMENT_INJECTION");
 
         // CipherReference rejected
         byte[] validSigned = Saml2ProtocolVerifier.SignAssertion(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion()), XmlSigningCredentials.FromCertificate(signCert));
@@ -603,18 +601,18 @@ public sealed class Saml2Tests
             "_er_ok", BaseTime, new Saml2Issuer("https://idp.example.invalid"),
             new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)), validEnc));
         string withCipherRef = validResp.Replace("<xenc:CipherValue>", "<xenc:CipherReference URI=\"https://evil.example.invalid/c\"/><xenc:CipherValue>", StringComparison.Ordinal);
-        Assert.Equal("CXML_SAML2_CIPHER_REFERENCE_FORBIDDEN", Assert.Throws<Saml2Exception>(() =>
-            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(Encoding.UTF8.GetBytes(withCipherRef), StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
+            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(Encoding.UTF8.GetBytes(withCipherRef), StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureCode.ShouldBe("CXML_SAML2_CIPHER_REFERENCE_FORBIDDEN");
 
         // Sibling plaintext Assertion alongside EncryptedAssertion rejected
         string evilAssertion = Encoding.UTF8.GetString(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion(id: "_evil", subjectEmail: "mallory@example.invalid")))
             .Replace(" xmlns:saml=\"urn:oasis:names:tc:SAML:2.0:assertion\"", string.Empty, StringComparison.Ordinal);
         string withSibling = validResp.Replace("</samlp:Response>", evilAssertion + "</samlp:Response>", StringComparison.Ordinal);
-        Assert.Equal(Saml2FailureKind.SecurityViolation, Assert.Throws<Saml2Exception>(() =>
-            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(Encoding.UTF8.GetBytes(withSibling), StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
+            Saml2EncryptedAssertionProcessor.DecryptAndVerifyAssertion(Encoding.UTF8.GetBytes(withSibling), StaticRsaDecryptionKeyResolver.FromCertificate(encCert), trust, verificationOptions: verifyOpts)).FailureKind.ShouldBe(Saml2FailureKind.SecurityViolation);
     }
 
-    [Fact]
+    [Test]
     public void ReviewRegressions_HttpRedirect_NonAsciiAndOversizedParams_Rejected()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -623,19 +621,19 @@ public sealed class Saml2Tests
         string validQuery = Saml2HttpRedirectBinding.EncodeRequest(reqXml, "ok", XmlSigningCredentials.FromCertificate(cert));
 
         string nonAscii = validQuery.Replace("RelayState=ok", "RelayState=a\u00e9", StringComparison.Ordinal);
-        Assert.Equal("CXML_SAML2_INVALID_QUERY_CHAR", Assert.Throws<Saml2Exception>(() =>
-            Saml2HttpRedirectBinding.DecodeAndVerify(nonAscii, trust)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
+            Saml2HttpRedirectBinding.DecodeAndVerify(nonAscii, trust)).FailureCode.ShouldBe("CXML_SAML2_INVALID_QUERY_CHAR");
 
         string bigRelay = Saml2HttpRedirectBinding.EncodeRequest(reqXml, new string('x', 9000));
-        Assert.Equal("CXML_SAML2_LIMIT_RELAY_STATE", Assert.Throws<Saml2Exception>(() =>
-            Saml2HttpRedirectBinding.DecodeAndVerify(bigRelay, trust, requireSignature: false)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
+            Saml2HttpRedirectBinding.DecodeAndVerify(bigRelay, trust, requireSignature: false)).FailureCode.ShouldBe("CXML_SAML2_LIMIT_RELAY_STATE");
 
         string hugeQuery = "SAMLRequest=" + new string('A', Saml2Limits.Default.MaxPostBase64Bytes + 20_000);
-        Assert.Equal("CXML_SAML2_LIMIT_QUERY_LENGTH", Assert.Throws<Saml2Exception>(() =>
-            Saml2HttpRedirectBinding.DecodeAndVerify(hugeQuery, trust, requireSignature: false)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
+            Saml2HttpRedirectBinding.DecodeAndVerify(hugeQuery, trust, requireSignature: false)).FailureCode.ShouldBe("CXML_SAML2_LIMIT_QUERY_LENGTH");
     }
 
-    [Fact]
+    [Test]
     public void ReviewRegressions_SubjectConfirmationDataLifetime_InResponseTo_AndDuplicateElements()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
@@ -649,21 +647,21 @@ public sealed class Saml2Tests
                     new Saml2SubjectConfirmationData(NotOnOrAfter: BaseTime.AddMinutes(-10), InResponseTo: "_req_other"))]),
             new Saml2Conditions(BaseTime.AddMinutes(-1), BaseTime.AddMinutes(30)));
         byte[] signedSc = Saml2ProtocolVerifier.SignAssertion(Saml2ProtocolSerializer.WriteAssertion(expiredScAssertion), XmlSigningCredentials.FromCertificate(cert));
-        Saml2Exception scEx = Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyAssertion(
+        Saml2Exception scEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyAssertion(
             signedSc, trust, new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ClockSkew = TimeSpan.FromMinutes(1), ValidateLifetime = true }));
-        Assert.Equal(Saml2FailureKind.ValidityWindowFailed, scEx.FailureKind);
+        scEx.FailureKind.ShouldBe(Saml2FailureKind.ValidityWindowFailed);
 
         // Conflicting SubjectConfirmationData/@InResponseTo rejected
-        Saml2Exception irtEx = Assert.Throws<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyAssertion(
+        Saml2Exception irtEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolVerifier.VerifyAssertion(
             signedSc, trust, new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ValidateLifetime = false, ExpectedInResponseTo = "_req_expected" }));
-        Assert.Equal(Saml2FailureKind.ConditionFailed, irtEx.FailureKind);
+        irtEx.FailureKind.ShouldBe(Saml2FailureKind.ConditionFailed);
 
         // Duplicate cardinality-1 Issuer rejected as AmbiguousTarget
         string raw = Encoding.UTF8.GetString(Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion()));
         string dupIssuer = raw.Replace("</saml:Issuer>", "</saml:Issuer><saml:Issuer>https://evil.example.invalid</saml:Issuer>", StringComparison.Ordinal);
-        Saml2Exception dupEx = Assert.Throws<Saml2Exception>(() => Saml2ProtocolSerializer.ReadAssertion(Encoding.UTF8.GetBytes(dupIssuer)));
-        Assert.Equal(Saml2FailureKind.AmbiguousTarget, dupEx.FailureKind);
-        Assert.Equal("CXML_SAML2_AMBIGUOUS_ELEMENT", dupEx.FailureCode);
+        Saml2Exception dupEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolSerializer.ReadAssertion(Encoding.UTF8.GetBytes(dupIssuer)));
+        dupEx.FailureKind.ShouldBe(Saml2FailureKind.AmbiguousTarget);
+        dupEx.FailureCode.ShouldBe("CXML_SAML2_AMBIGUOUS_ELEMENT");
     }
 
     private static Saml2Assertion CreateSampleAssertion(

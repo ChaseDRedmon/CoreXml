@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Cryptography.Tests;
 
 public sealed class High2NamespaceResolverScaleTests
 {
-    [Fact]
+    [Test]
     public void Issue1298_NamespaceResolver_16384Bindings_RepeatedScopesAndReset_ScaleCorrectly()
     {
         const int bindingCount = 16_384;
@@ -38,38 +39,38 @@ public sealed class High2NamespaceResolverScaleTests
 
             for (int i = 0; i < 8_192; i++)
             {
-                Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> defUri));
-                Assert.True(defUri.SequenceEqual("urn:crypto:default:inner"u8));
+                resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> defUri).ShouldBeTrue();
+                defUri.SequenceEqual("urn:crypto:default:inner"u8).ShouldBeTrue();
 
                 int idx = i * 2;
-                Assert.True(resolver.TryLookupNamespace(prefixes[idx], isAttribute: false, out ReadOnlySpan<byte> uri));
-                Assert.True(uri.SequenceEqual(idx == bindingCount / 2 ? "urn:crypto:shadow:mid"u8 : uris[idx]));
+                resolver.TryLookupNamespace(prefixes[idx], isAttribute: false, out ReadOnlySpan<byte> uri).ShouldBeTrue();
+                uri.SequenceEqual(idx == bindingCount / 2 ? "urn:crypto:shadow:mid"u8 : uris[idx]).ShouldBeTrue();
             }
 
-            Assert.False(resolver.TryLookupPrefix(uris[1], out _));
-            Assert.False(resolver.TryLookupPrefix(uris[bindingCount / 2], out _));
-            Assert.True(resolver.TryLookupPrefix("urn:crypto:shadow:1"u8, out ReadOnlySpan<byte> p1));
-            Assert.True(p1.SequenceEqual(prefixes[1]));
+            resolver.TryLookupPrefix(uris[1], out _).ShouldBeFalse();
+            resolver.TryLookupPrefix(uris[bindingCount / 2], out _).ShouldBeFalse();
+            resolver.TryLookupPrefix("urn:crypto:shadow:1"u8, out ReadOnlySpan<byte> p1).ShouldBeTrue();
+            p1.SequenceEqual(prefixes[1]).ShouldBeTrue();
 
             resolver.PopScope();
 
-            Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> outerDef));
-            Assert.True(outerDef.SequenceEqual("urn:crypto:default:outer"u8));
-            Assert.True(resolver.TryLookupNamespace(prefixes[1], isAttribute: false, out ReadOnlySpan<byte> restored1));
-            Assert.True(restored1.SequenceEqual(uris[1]));
-            Assert.True(resolver.TryLookupPrefix(uris[1], out ReadOnlySpan<byte> rev1));
-            Assert.True(rev1.SequenceEqual(prefixes[1]));
+            resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> outerDef).ShouldBeTrue();
+            outerDef.SequenceEqual("urn:crypto:default:outer"u8).ShouldBeTrue();
+            resolver.TryLookupNamespace(prefixes[1], isAttribute: false, out ReadOnlySpan<byte> restored1).ShouldBeTrue();
+            restored1.SequenceEqual(uris[1]).ShouldBeTrue();
+            resolver.TryLookupPrefix(uris[1], out ReadOnlySpan<byte> rev1).ShouldBeTrue();
+            rev1.SequenceEqual(prefixes[1]).ShouldBeTrue();
 
             resolver.Reset();
-            Assert.Equal(0, resolver.BindingCount);
-            Assert.Equal(0, resolver.CurrentDepth);
+            resolver.BindingCount.ShouldBe(0);
+            resolver.CurrentDepth.ShouldBe(0);
         }
 
         sw.Stop();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Namespace resolver scale loop elapsed {sw.Elapsed}.");
+        (sw.Elapsed < TimeSpan.FromSeconds(10)).ShouldBeTrue($"Namespace resolver scale loop elapsed {sw.Elapsed}.");
     }
 
-    [Fact]
+    [Test]
     public void Issue1298_CanonicalizerAndPreflight_ManyActiveNamespaceBindings_CompleteQuickly()
     {
         const int nsCount = 1_000;
@@ -110,8 +111,8 @@ public sealed class High2NamespaceResolverScaleTests
         sw.Stop();
 
         string canonicalText = Encoding.UTF8.GetString(canonical);
-        Assert.StartsWith("<root xmlns=\"urn:crypto:root\">", canonicalText, StringComparison.Ordinal);
-        Assert.Contains("<p0:leaf xmlns:p0=\"urn:crypto:p:0\"></p0:leaf>", canonicalText, StringComparison.Ordinal);
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Canonicalization with {nsCount} bindings elapsed {sw.Elapsed}.");
+        canonicalText.ShouldStartWith("<root xmlns=\"urn:crypto:root\">",Shouldly.Case.Sensitive);
+        canonicalText.ShouldContain("<p0:leaf xmlns:p0=\"urn:crypto:p:0\"></p0:leaf>",Shouldly.Case.Sensitive);
+        (sw.Elapsed < TimeSpan.FromSeconds(10)).ShouldBeTrue($"Canonicalization with {nsCount} bindings elapsed {sw.Elapsed}.");
     }
 }

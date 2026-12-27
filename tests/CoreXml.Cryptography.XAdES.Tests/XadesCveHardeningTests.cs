@@ -4,23 +4,25 @@ using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
 using CoreXml.Dom;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.XAdES.Tests;
 
 public sealed class XadesCveHardeningTests
 {
-    [Fact]
+    [Test]
     public void XadesLimits_Clamps_Depth_Namespaces_UnsignedProps_And_CandidateAttempts()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDepth = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDepth = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxNamespaceBindings = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxNamespaceBindings = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxUnsignedProperties = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxUnsignedProperties = 257 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxCandidateVerificationAttempts = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XadesLimits { MaxCandidateVerificationAttempts = 257 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDepth = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxDepth = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxNamespaceBindings = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxNamespaceBindings = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxUnsignedProperties = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxUnsignedProperties = 257 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxCandidateVerificationAttempts = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XadesLimits { MaxCandidateVerificationAttempts = 257 });
 
         var limits = new XadesLimits
         {
@@ -29,13 +31,13 @@ public sealed class XadesCveHardeningTests
             MaxUnsignedProperties = 256,
             MaxCandidateVerificationAttempts = 256,
         };
-        Assert.Equal(1024, limits.MaxDepth);
-        Assert.Equal(1024, limits.MaxNamespaceBindings);
-        Assert.Equal(256, limits.MaxUnsignedProperties);
-        Assert.Equal(256, limits.MaxCandidateVerificationAttempts);
+        limits.MaxDepth.ShouldBe(1024);
+        limits.MaxNamespaceBindings.ShouldBe(1024);
+        limits.MaxUnsignedProperties.ShouldBe(256);
+        limits.MaxCandidateVerificationAttempts.ShouldBe(256);
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_Populates_VerifiedTargetXmlUtf8_For_Enveloped_And_Enveloping_And_Empty_For_Detached()
     {
         using var pki = new SyntheticPki();
@@ -50,10 +52,10 @@ public sealed class XadesCveHardeningTests
             SigningTimeUtc = pki.BaseTimeUtc,
         });
         XadesVerificationResult envRes = XadesVerifier.Verify(enveloped, trust);
-        Assert.False(envRes.VerifiedTargetXmlUtf8.IsEmpty);
+        envRes.VerifiedTargetXmlUtf8.IsEmpty.ShouldBeFalse();
         string envTarget = Encoding.UTF8.GetString(envRes.VerifiedTargetXmlUtf8.Span);
-        Assert.Contains("<Amount>42.00</Amount>", envTarget, StringComparison.Ordinal);
-        Assert.DoesNotContain("SignatureValue", envTarget, StringComparison.Ordinal);
+        envTarget.ShouldContain("<Amount>42.00</Amount>",Shouldly.Case.Sensitive);
+        envTarget.ShouldNotContain("SignatureValue",Shouldly.Case.Sensitive);
 
         // Enveloping
         byte[] enveloping = await XadesSigner.SignAsync(payload, creds, new XadesSigningOptions
@@ -63,10 +65,10 @@ public sealed class XadesCveHardeningTests
             SigningTimeUtc = pki.BaseTimeUtc,
         });
         XadesVerificationResult egRes = XadesVerifier.Verify(enveloping, trust);
-        Assert.False(egRes.VerifiedTargetXmlUtf8.IsEmpty);
+        egRes.VerifiedTargetXmlUtf8.IsEmpty.ShouldBeFalse();
         string egTarget = Encoding.UTF8.GetString(egRes.VerifiedTargetXmlUtf8.Span);
-        Assert.Contains("Id=\"obj-target-1\"", egTarget, StringComparison.Ordinal);
-        Assert.Contains("<Amount>42.00</Amount>", egTarget, StringComparison.Ordinal);
+        egTarget.ShouldContain("Id=\"obj-target-1\"",Shouldly.Case.Sensitive);
+        egTarget.ShouldContain("<Amount>42.00</Amount>",Shouldly.Case.Sensitive);
 
         // Detached
         byte[] detached = await XadesSigner.SignDetachedAsync("doc.bin", payload, XmlDetachedContentKind.BinaryOctets, creds, new XadesSigningOptions
@@ -75,10 +77,10 @@ public sealed class XadesCveHardeningTests
             SigningTimeUtc = pki.BaseTimeUtc,
         });
         XadesVerificationResult detRes = XadesVerifier.VerifyDetached(detached, "doc.bin", payload, XmlDetachedContentKind.BinaryOctets, trust);
-        Assert.True(detRes.VerifiedTargetXmlUtf8.IsEmpty);
+        detRes.VerifiedTargetXmlUtf8.IsEmpty.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_Rejects_Extra_Unsigned_Object_Siblings_And_Extra_QpObject_Children()
     {
         using var pki = new SyntheticPki();
@@ -98,9 +100,9 @@ public sealed class XadesCveHardeningTests
             "<Object Id=\"obj-signed\">",
             "<Object><Document><Item>spoofed</Item></Document></Object><Object Id=\"obj-signed\">",
             StringComparison.Ordinal);
-        XmlSecurityException ex1 = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex1 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(Encoding.UTF8.GetBytes(withExtraObj), trust));
-        Assert.Equal("CXML_XADES_UNEXPECTED_OBJECT", ex1.FailureCode);
+        ex1.FailureCode.ShouldBe("CXML_XADES_UNEXPECTED_OBJECT");
 
         // Enveloped: inject extra unsigned <Object>
         byte[] enveloped = await XadesSigner.SignAsync(payload, creds, new XadesSigningOptions
@@ -113,21 +115,21 @@ public sealed class XadesCveHardeningTests
             "</Signature>",
             "<Object><Spoof/></Object></Signature>",
             StringComparison.Ordinal);
-        XmlSecurityException ex2 = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex2 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(Encoding.UTF8.GetBytes(envWithExtraObj), trust));
-        Assert.Equal("CXML_XADES_UNEXPECTED_OBJECT", ex2.FailureCode);
+        ex2.FailureCode.ShouldBe("CXML_XADES_UNEXPECTED_OBJECT");
 
         // Extra child inside QualifyingProperties <ds:Object>
         string envWithExtraQpSibling = envelopedXml.Replace(
             "</xades:QualifyingProperties></Object>",
             "</xades:QualifyingProperties><Spoof/></Object>",
             StringComparison.Ordinal);
-        XmlSecurityException ex3 = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex3 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(Encoding.UTF8.GetBytes(envWithExtraQpSibling), trust));
-        Assert.Equal("CXML_XADES_UNEXPECTED_OBJECT_CHILD", ex3.FailureCode);
+        ex3.FailureCode.ShouldBe("CXML_XADES_UNEXPECTED_OBJECT_CHILD");
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_Rejects_Unknown_And_Excess_UnsignedSignatureProperties()
     {
         using var pki = new SyntheticPki();
@@ -150,13 +152,13 @@ public sealed class XadesCveHardeningTests
             "<xades:UnknownProperty>junk</xades:UnknownProperty></xades:UnsignedSignatureProperties>",
             StringComparison.Ordinal);
 
-        XmlSecurityException unknownEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException unknownEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(Encoding.UTF8.GetBytes(withUnknown), trust, new XadesVerificationOptions
             {
                 TimestampTrustPolicy = tsaTrust,
                 EvaluationTimeUtc = pki.BaseTimeUtc,
             }));
-        Assert.Equal("CXML_XADES_UNEXPECTED_UNSIGNED_PROP", unknownEx.FailureCode);
+        unknownEx.FailureCode.ShouldBe("CXML_XADES_UNEXPECTED_UNSIGNED_PROP");
 
         // Exceed MaxUnsignedProperties = 2 by adding duplicate SignatureTimeStamp copies
         int tsStart = xml.IndexOf("<xades:SignatureTimeStamp", StringComparison.Ordinal);
@@ -164,17 +166,17 @@ public sealed class XadesCveHardeningTests
         string tsElem = xml[tsStart..tsEnd];
         string withThree = xml.Insert(tsEnd, tsElem + tsElem);
 
-        XmlSecurityException limitEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException limitEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(Encoding.UTF8.GetBytes(withThree), trust, new XadesVerificationOptions
             {
                 TimestampTrustPolicy = tsaTrust,
                 EvaluationTimeUtc = pki.BaseTimeUtc,
                 Limits = new XadesLimits { MaxUnsignedProperties = 2 },
             }));
-        Assert.Equal("CXML_XADES_LIMIT_UNSIGNED_PROPS", limitEx.FailureCode);
+        limitEx.FailureCode.ShouldBe("CXML_XADES_LIMIT_UNSIGNED_PROPS");
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_Caps_CandidateVerificationAttempts_And_PreFilters_Incompatible_KeyTypes()
     {
         using var pki = new SyntheticPki();
@@ -192,12 +194,12 @@ public sealed class XadesCveHardeningTests
         var rsaListExceedingCap = new PinnedCertificateTrustPolicy(
             [pki.OtherRsaCert, pki.TsaCert, pki.SignerRsaCert],
             enforceValidityWindow: false);
-        XmlSecurityException capEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException capEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(signed, rsaListExceedingCap, new XadesVerificationOptions
             {
                 Limits = new XadesLimits { MaxCandidateVerificationAttempts = 2 },
             }));
-        Assert.Equal("CXML_XADES_CANDIDATE_KEY_LIMIT", capEx.FailureCode);
+        capEx.FailureCode.ShouldBe("CXML_XADES_CANDIDATE_KEY_LIMIT");
 
         // 2 ECDSA certs before valid RSA cert, with MaxCandidateVerificationAttempts = 1 -> ECDSA skipped by OID pre-filter, RSA succeeds!
         var mixedPolicy = new PinnedCertificateTrustPolicy(
@@ -207,10 +209,10 @@ public sealed class XadesCveHardeningTests
         {
             Limits = new XadesLimits { MaxCandidateVerificationAttempts = 1 },
         });
-        Assert.True(ok.IsValid);
+        ok.IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_BaselineLta_ExclusiveC14n_With_Ancestor_XmlLang_RoundTrips_Cleanly()
     {
         using var pki = new SyntheticPki();
@@ -237,11 +239,11 @@ public sealed class XadesCveHardeningTests
             RevocationTrustPolicy = revTrust,
             EvaluationTimeUtc = pki.BaseTimeUtc,
         });
-        Assert.Equal(XadesLevel.BaselineLTA, res.VerifiedLevel);
-        Assert.False(res.VerifiedTargetXmlUtf8.IsEmpty);
+        res.VerifiedLevel.ShouldBe(XadesLevel.BaselineLTA);
+        res.VerifiedTargetXmlUtf8.IsEmpty.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Verify_Enveloped_Rejects_Unexpected_CanonicalizationMethod_Children_And_Honors_InclusiveNamespaces()
     {
         using var pki = new SyntheticPki();
@@ -269,14 +271,14 @@ public sealed class XadesCveHardeningTests
                 "<CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"><ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" PrefixList=\"ext\"/></CanonicalizationMethod>",
                 StringComparison.Ordinal);
         }
-        Assert.NotEqual(xml, withInclusive, StringComparer.Ordinal);
+        string.Equals(xml, withInclusive, StringComparison.Ordinal).ShouldBeFalse();
 
-        XmlSecurityException sigEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException sigEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XadesVerifier.Verify(Encoding.UTF8.GetBytes(withInclusive), trust));
-        Assert.Equal("CXML_XADES_SIGNATURE_INVALID", sigEx.FailureCode);
+        sigEx.FailureCode.ShouldBe("CXML_XADES_SIGNATURE_INVALID");
     }
 
-    [Fact]
+    [Test]
     public void WrapElementWithAncestorNamespaces_Respects_ExclusiveC14n_And_C14n11_XmlBase_Fixup()
     {
         // 1. Multi-level relative xml:base + xml:lang + xml:id (xml:id must NEVER be inherited; Exclusive C14N must NOT inherit any xml:*)
@@ -287,16 +289,16 @@ public sealed class XadesCveHardeningTests
 
             string excWrapped = Encoding.UTF8.GetString(XadesXmlHelpers.WrapElementWithAncestorNamespaces(
                 relChainXml, child, XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments));
-            Assert.DoesNotContain("xml:lang=", excWrapped, StringComparison.Ordinal);
-            Assert.DoesNotContain("xml:id=", excWrapped, StringComparison.Ordinal);
-            Assert.Contains("xml:base=\"e/f\"", excWrapped, StringComparison.Ordinal);
+            excWrapped.ShouldNotContain("xml:lang=",Shouldly.Case.Sensitive);
+            excWrapped.ShouldNotContain("xml:id=",Shouldly.Case.Sensitive);
+            excWrapped.ShouldContain("xml:base=\"e/f\"",Shouldly.Case.Sensitive);
 
             string c14n11Wrapped = Encoding.UTF8.GetString(XadesXmlHelpers.WrapElementWithAncestorNamespaces(
                 relChainXml, child, XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments));
-            Assert.Contains("xml:lang=\"en\"", c14n11Wrapped, StringComparison.Ordinal);
-            Assert.DoesNotContain("xml:id=", c14n11Wrapped, StringComparison.Ordinal);
-            Assert.Contains("xml:base=\"a/b/c/d/e/f\"", c14n11Wrapped, StringComparison.Ordinal);
-            Assert.DoesNotContain("xml:base=\"e/f\"", c14n11Wrapped, StringComparison.Ordinal);
+            c14n11Wrapped.ShouldContain("xml:lang=\"en\"",Shouldly.Case.Sensitive);
+            c14n11Wrapped.ShouldNotContain("xml:id=",Shouldly.Case.Sensitive);
+            c14n11Wrapped.ShouldContain("xml:base=\"a/b/c/d/e/f\"",Shouldly.Case.Sensitive);
+            c14n11Wrapped.ShouldNotContain("xml:base=\"e/f\"",Shouldly.Case.Sensitive);
         }
 
         // 2. Single ancestor xml:base with fragment and dot-segments normalized via XmlBaseUri.JoinC14n11
@@ -306,8 +308,8 @@ public sealed class XadesCveHardeningTests
             XmlElementView child = doc.RootElement.EnumerateElements().Single();
             string wrapped = Encoding.UTF8.GetString(XadesXmlHelpers.WrapElementWithAncestorNamespaces(
                 singleFragXml, child, XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments));
-            Assert.Contains("xml:base=\"http://example.invalid/a/c\"", wrapped, StringComparison.Ordinal);
-            Assert.DoesNotContain("#frag", wrapped, StringComparison.Ordinal);
+            wrapped.ShouldContain("xml:base=\"http://example.invalid/a/c\"",Shouldly.Case.Sensitive);
+            wrapped.ShouldNotContain("#frag",Shouldly.Case.Sensitive);
         }
 
         // 3. Collapsed empty relative base (a/ + ..) is omitted completely per C14N 1.1 §2.4
@@ -317,7 +319,7 @@ public sealed class XadesCveHardeningTests
             XmlElementView child = doc.RootElement.EnumerateElements().Single();
             string wrapped = Encoding.UTF8.GetString(XadesXmlHelpers.WrapElementWithAncestorNamespaces(
                 collapseXml, child, XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments));
-            Assert.DoesNotContain("xml:base=", wrapped, StringComparison.Ordinal);
+            wrapped.ShouldNotContain("xml:base=",Shouldly.Case.Sensitive);
         }
     }
 }

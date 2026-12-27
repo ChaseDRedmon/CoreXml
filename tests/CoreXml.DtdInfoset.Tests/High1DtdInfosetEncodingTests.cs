@@ -1,6 +1,8 @@
 using System.Text;
 using CoreXml.DtdInfoset;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.DtdInfoset.Tests;
 
@@ -47,9 +49,7 @@ public sealed class High1DtdInfosetEncodingTests
         yield return [new byte[] { 0xC0, 0xAF }];            // overlong '/'
         yield return [new byte[] { 0xED, 0xA0, 0x80 }];      // CESU-8 surrogate U+D800
     }
-
-    [Theory]
-    [MemberData(nameof(MalformedUtf8Bytes))]
+    [TestCaseSource(nameof(MalformedUtf8Bytes))]
     public async Task PrologRewriter_MalformedUtf8InDoctypeSystemLiteral_ThrowsFormatException(byte[] badBytes)
     {
         byte[] prefix = "<!DOCTYPE root SYSTEM \"http://example.invalid/"u8.ToArray();
@@ -63,26 +63,24 @@ public sealed class High1DtdInfosetEncodingTests
             NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
         };
 
-        Assert.Throws<FormatException>(() => DtdInfosetReader.Parse(xml, options));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => DtdInfosetReader.Parse(xml, options));
 
         using (var ms = new MemoryStream(xml))
         {
-            Assert.Throws<FormatException>(() => DtdInfosetReader.Parse(ms, options));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => DtdInfosetReader.Parse(ms, options));
         }
 
         using (var msAsync = new MemoryStream(xml))
         {
-            await Assert.ThrowsAsync<FormatException>(async () => await DtdInfosetReader.ParseAsync(msAsync, options));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(async () => await DtdInfosetReader.ParseAsync(msAsync, options));
         }
 
         using (var msReader = new MemoryStream(xml))
         {
-            Assert.Throws<FormatException>(() => DtdInfosetReader.CreateReader(msReader, options));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => DtdInfosetReader.CreateReader(msReader, options));
         }
     }
-
-    [Theory]
-    [MemberData(nameof(MalformedUtf8Bytes))]
+    [TestCaseSource(nameof(MalformedUtf8Bytes))]
     public void PrologRewriter_MalformedUtf8InDoctypePublicLiteral_ThrowsFormatException(byte[] badBytes)
     {
         byte[] prefix = "<!DOCTYPE root PUBLIC \"-//Example//"u8.ToArray();
@@ -96,10 +94,10 @@ public sealed class High1DtdInfosetEncodingTests
             NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
         };
 
-        Assert.Throws<FormatException>(() => DtdInfosetReader.Parse(xml, options));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => DtdInfosetReader.Parse(xml, options));
     }
 
-    [Fact]
+    [Test]
     public void PrologRewriter_UnpairedUtf16SurrogatesInDoctypeSystemLiteral_ThrowFormatException()
     {
         // UTF-16LE with BOM containing lone high surrogate 0xD800 inside SYSTEM literal
@@ -119,11 +117,11 @@ public sealed class High1DtdInfosetEncodingTests
             NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
         };
 
-        Assert.Throws<FormatException>(() => DtdInfosetReader.Parse(utf16LeBad, options));
-        Assert.Throws<FormatException>(() => DtdInfosetReader.Parse(utf16BeBad, options));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => DtdInfosetReader.Parse(utf16LeBad, options));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => DtdInfosetReader.Parse(utf16BeBad, options));
     }
 
-    [Fact]
+    [Test]
     public void NamedEntityAugmentingResolver_UnpairedSurrogateInWrappedDoctypeString_ThrowsFormatException()
     {
         string xml = "<!DOCTYPE root SYSTEM \"bad\uD800.dtd\"><root>&copy;</root>";
@@ -134,14 +132,12 @@ public sealed class High1DtdInfosetEncodingTests
             NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
         };
 
-        Assert.Throws<FormatException>(() => DtdInfosetReader.Parse(xml, options));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => DtdInfosetReader.Parse(xml, options));
     }
-
-    [Theory]
-    [InlineData("ISO-8859-1")]
-    [InlineData("latin1")]
-    [InlineData("Windows-1252")]
-    [InlineData("cp1252")]
+    [TestCase("ISO-8859-1")]
+    [TestCase("latin1")]
+    [TestCase("Windows-1252")]
+    [TestCase("cp1252")]
     public async Task PrologRewriter_BomlessSingleByteDocumentWithoutDoctype_DecodesAndSplicesInDeclaredEncoding(string encodingName)
     {
         // <?xml version="1.0" encoding="..."?> + <caf\xE9>&copy;</caf\xE9>
@@ -158,26 +154,26 @@ public sealed class High1DtdInfosetEncodingTests
 
         using (DtdInfosetDocument fromBytes = DtdInfosetReader.Parse(xml, options))
         {
-            Assert.Equal("caf\u00E9", fromBytes.Document.RootElement.LocalName);
-            Assert.Equal("\u00A9", fromBytes.Document.RootElement.GetInnerText());
+            fromBytes.Document.RootElement.LocalName.ShouldBe("caf\u00E9");
+            fromBytes.Document.RootElement.GetInnerText().ShouldBe("\u00A9");
         }
 
         using (var chunked = new OneByteReadStream(xml))
         using (DtdInfosetDocument fromStream = DtdInfosetReader.Parse(chunked, options))
         {
-            Assert.Equal("caf\u00E9", fromStream.Document.RootElement.LocalName);
-            Assert.Equal("\u00A9", fromStream.Document.RootElement.GetInnerText());
+            fromStream.Document.RootElement.LocalName.ShouldBe("caf\u00E9");
+            fromStream.Document.RootElement.GetInnerText().ShouldBe("\u00A9");
         }
 
         using (var chunkedAsync = new OneByteReadStream(xml))
         using (DtdInfosetDocument fromAsync = await DtdInfosetReader.ParseAsync(chunkedAsync, options))
         {
-            Assert.Equal("caf\u00E9", fromAsync.Document.RootElement.LocalName);
-            Assert.Equal("\u00A9", fromAsync.Document.RootElement.GetInnerText());
+            fromAsync.Document.RootElement.LocalName.ShouldBe("caf\u00E9");
+            fromAsync.Document.RootElement.GetInnerText().ShouldBe("\u00A9");
         }
     }
 
-    [Fact]
+    [Test]
     public void PrologRewriter_Windows1252EuroByteInDoctypeLiteral_PreservesCp1252Mapping()
     {
         // 0x80 maps to U+20AC (EURO SIGN) in Windows-1252 (not U+0080 as in Latin-1, and invalid in UTF-8).
@@ -201,11 +197,11 @@ public sealed class High1DtdInfosetEncodingTests
         };
 
         using DtdInfosetDocument doc = DtdInfosetReader.Parse(xml, options);
-        Assert.Equal("price-\u20AC.dtd", observedSystemId);
-        Assert.Equal("\u00A9", doc.Document.RootElement.GetInnerText());
+        observedSystemId.ShouldBe("price-\u20AC.dtd");
+        doc.Document.RootElement.GetInnerText().ShouldBe("\u00A9");
     }
 
-    [Fact]
+    [Test]
     public void PrologRewriter_Iso88591WithoutOptIn_FailsClosedWithXmlProcessingException()
     {
         byte[] xml = [.. "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><caf"u8, 0xE9, .. "/>"u8];
@@ -216,7 +212,7 @@ public sealed class High1DtdInfosetEncodingTests
             NamedEntityTable = DtdNamedEntityTable.MathMlAndJats,
         };
 
-        Assert.Throws<XmlProcessingException>(() => DtdInfosetReader.Parse(xml, options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DtdInfosetReader.Parse(xml, options));
     }
 
     private sealed class RecordingExternalDtdResolver(Func<XmlExternalResourceRequest, XmlExternalResource?> callback) : IXmlExternalResourceResolver

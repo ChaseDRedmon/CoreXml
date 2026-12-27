@@ -1,19 +1,21 @@
 using CoreXml.Catalogs;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Catalogs.Tests;
 
 public sealed class High1StrictUtf8Tests
 {
-    [Fact]
+    [Test]
     public void XmlCatalog_ParseStringWithUnpairedSurrogate_ThrowsSyntaxErrorMatchingByteSpan()
     {
         byte[] badBytes = [.. "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system systemId=\"a\" uri=\""u8, 0xFF, .. "\"/></catalog>"u8];
-        XmlCatalogException bytesEx = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(badBytes));
-        Assert.Equal(XmlCatalogFailureKind.SyntaxError, bytesEx.FailureKind);
+        XmlCatalogException bytesEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => XmlCatalog.Parse(badBytes));
+        bytesEx.FailureKind.ShouldBe(XmlCatalogFailureKind.SyntaxError);
 
         string badString = "<catalog xmlns=\"urn:oasis:names:tc:entity:xmlns:xml:catalog\"><system systemId=\"a\" uri=\"bad\uD800\"/></catalog>";
-        XmlCatalogException strEx = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(badString));
-        Assert.Equal(XmlCatalogFailureKind.SyntaxError, strEx.FailureKind);
+        XmlCatalogException strEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => XmlCatalog.Parse(badString));
+        strEx.FailureKind.ShouldBe(XmlCatalogFailureKind.SyntaxError);
     }
 }

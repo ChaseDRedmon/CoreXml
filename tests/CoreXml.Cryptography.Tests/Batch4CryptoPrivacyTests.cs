@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -37,17 +39,15 @@ public sealed class Batch4CryptoPrivacyTests
 
     private static void AssertNoSecret(Action action)
     {
-        Exception? ex = Record.Exception(action);
-        Assert.NotNull(ex);
+        Exception? ex = TestRecord.Exception(action);
+        ex.ShouldNotBeNull();
         for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
-            Assert.DoesNotContain(SecretToken, cur.Message, StringComparison.Ordinal);
+            cur.Message.ShouldNotContain(SecretToken,Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData($"<EncryptedPhiDto><PatientCode>{SecretToken}</PatientCode><Flag>true</Flag><Balance>1.0</Balance><Status>Open</Status></EncryptedPhiDto>")]
-    [InlineData($"<EncryptedPhiDto><PatientCode>1</PatientCode><Flag>{SecretToken}</Flag><Balance>1.0</Balance><Status>Open</Status></EncryptedPhiDto>")]
-    [InlineData($"<EncryptedPhiDto><PatientCode>1</PatientCode><Flag>true</Flag><Balance>{SecretToken}</Balance><Status>Open</Status></EncryptedPhiDto>")]
-    [InlineData($"<EncryptedPhiDto><PatientCode>1</PatientCode><Flag>true</Flag><Balance>1.0</Balance><Status>{SecretToken}</Status></EncryptedPhiDto>")]
+    [TestCase($"<EncryptedPhiDto><PatientCode>{SecretToken}</PatientCode><Flag>true</Flag><Balance>1.0</Balance><Status>Open</Status></EncryptedPhiDto>")]
+    [TestCase($"<EncryptedPhiDto><PatientCode>1</PatientCode><Flag>{SecretToken}</Flag><Balance>1.0</Balance><Status>Open</Status></EncryptedPhiDto>")]
+    [TestCase($"<EncryptedPhiDto><PatientCode>1</PatientCode><Flag>true</Flag><Balance>{SecretToken}</Balance><Status>Open</Status></EncryptedPhiDto>")]
+    [TestCase($"<EncryptedPhiDto><PatientCode>1</PatientCode><Flag>true</Flag><Balance>1.0</Balance><Status>{SecretToken}</Status></EncryptedPhiDto>")]
     public void Issue1281_DecryptedAndVerifiedDeserialize_NeverLeakPlaintextTokensInExceptionMessages(string xml)
     {
         using RSA rsa = RSA.Create(2048);

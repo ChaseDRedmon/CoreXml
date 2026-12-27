@@ -1,60 +1,59 @@
 using System.Text;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Schema.Tests;
 
 public sealed class XmlSchemaDurationTests
 {
-    [Fact]
+    [Test]
     public void TryParse_AndPartialOrder_MatchXsdSpec()
     {
-        Assert.True(XmlSchemaDuration.TryParse("P1Y", out XmlSchemaDuration oneYear));
-        Assert.True(XmlSchemaDuration.TryParse(Encoding.UTF8.GetBytes("P12M"), out XmlSchemaDuration twelveMonths));
-        Assert.True(XmlSchemaDuration.TryParse("P365D", out XmlSchemaDuration d365));
-        Assert.True(XmlSchemaDuration.TryParse("P1M", out XmlSchemaDuration oneMonth));
-        Assert.True(XmlSchemaDuration.TryParse("P30D", out XmlSchemaDuration d30));
-        Assert.True(XmlSchemaDuration.TryParse("P400Y", out XmlSchemaDuration y400));
-        Assert.True(XmlSchemaDuration.TryParse("P146097D", out XmlSchemaDuration d146097));
+        XmlSchemaDuration.TryParse("P1Y", out XmlSchemaDuration oneYear).ShouldBeTrue();
+        XmlSchemaDuration.TryParse(Encoding.UTF8.GetBytes("P12M"), out XmlSchemaDuration twelveMonths).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("P365D", out XmlSchemaDuration d365).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("P1M", out XmlSchemaDuration oneMonth).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("P30D", out XmlSchemaDuration d30).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("P400Y", out XmlSchemaDuration y400).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("P146097D", out XmlSchemaDuration d146097).ShouldBeTrue();
 
-        Assert.Equal(oneYear, twelveMonths);
-        Assert.Equal(oneYear.GetHashCode(), twelveMonths.GetHashCode());
-        Assert.Equal(0, oneYear.ComparePartialTo(twelveMonths));
+        twelveMonths.ShouldBe(oneYear);
+        twelveMonths.GetHashCode().ShouldBe(oneYear.GetHashCode());
+        oneYear.ComparePartialTo(twelveMonths).ShouldBe(0);
 
-        Assert.Equal(y400, d146097);
-        Assert.Equal(y400.GetHashCode(), d146097.GetHashCode());
+        d146097.ShouldBe(y400);
+        d146097.GetHashCode().ShouldBe(y400.GetHashCode());
 
         // P1M vs P30D is indeterminate per XML Schema Part 2 §3.2.6.2.
-        Assert.Null(oneMonth.ComparePartialTo(d30));
-        Assert.NotEqual(oneMonth, d30);
+        oneMonth.ComparePartialTo(d30).ShouldBeNull();
+        d30.ShouldNotBe(oneMonth);
         // P1Y vs P365D is indeterminate (365 in non-leap year, 366 in leap year).
-        Assert.Null(oneYear.ComparePartialTo(d365));
+        oneYear.ComparePartialTo(d365).ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("P")]
-    [InlineData("PT")]
-    [InlineData("P1DT")]
-    [InlineData("P1.5D")]
-    [InlineData("P1M1Y")]
-    [InlineData("PT1.S")]
-    [InlineData("1Y")]
+    [TestCase("")]
+    [TestCase("P")]
+    [TestCase("PT")]
+    [TestCase("P1DT")]
+    [TestCase("P1.5D")]
+    [TestCase("P1M1Y")]
+    [TestCase("PT1.S")]
+    [TestCase("1Y")]
     public void TryParse_RejectsMalformedDurations(string input)
     {
-        Assert.False(XmlSchemaDuration.TryParse(input.AsSpan(), out _));
-        Assert.False(XmlSchemaDuration.TryParse(Encoding.UTF8.GetBytes(input), out _));
+        XmlSchemaDuration.TryParse(input.AsSpan(), out _).ShouldBeFalse();
+        XmlSchemaDuration.TryParse(Encoding.UTF8.GetBytes(input), out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void TryParse_PreservesSubTickPrecisionInComparisons()
     {
-        Assert.True(XmlSchemaDuration.TryParse("PT1.00000001S", out XmlSchemaDuration a));
-        Assert.True(XmlSchemaDuration.TryParse("PT1.00000002S", out XmlSchemaDuration b));
-        Assert.True(XmlSchemaDuration.TryParse("-PT1.00000001S", out XmlSchemaDuration na));
-        Assert.True(XmlSchemaDuration.TryParse("-PT1.00000002S", out XmlSchemaDuration nb));
+        XmlSchemaDuration.TryParse("PT1.00000001S", out XmlSchemaDuration a).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("PT1.00000002S", out XmlSchemaDuration b).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("-PT1.00000001S", out XmlSchemaDuration na).ShouldBeTrue();
+        XmlSchemaDuration.TryParse("-PT1.00000002S", out XmlSchemaDuration nb).ShouldBeTrue();
 
-        Assert.Equal(-1, a.ComparePartialTo(b));
-        Assert.Equal(1, na.ComparePartialTo(nb));
-        Assert.NotEqual(a, b);
+        a.ComparePartialTo(b).ShouldBe(-1);
+        na.ComparePartialTo(nb).ShouldBe(1);
+        b.ShouldNotBe(a);
     }
 }

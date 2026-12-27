@@ -2,8 +2,10 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Schema;
-using Xunit;
 using StxSchemaSet = CoreXml.Schema.XmlSchemaSet;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schema.Tests;
 
@@ -14,39 +16,39 @@ public sealed class Med1SchemaHardeningTests
 
     // ---- #1305: Leading U+FEFF rejected on string entry points ----
 
-    [Fact]
+    [Test]
     public void StringEntryPoints_RejectLeadingUfeff_WhileUtf8BomBytesRemainValid()
     {
-        XmlSchemaException compileEx = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile("\uFEFF" + ValidXsd));
-        Assert.Equal(XmlSchemaErrorCode.XmlSyntaxError, compileEx.ErrorCode);
+        XmlSchemaException compileEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile("\uFEFF" + ValidXsd));
+        compileEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.XmlSyntaxError);
 
         var set = new StxSchemaSet();
-        XmlSchemaException addEx = Assert.Throws<XmlSchemaException>(() => set.Add(null, "\uFEFF" + ValidXsd, "bom.xsd"));
-        Assert.Equal(XmlSchemaErrorCode.XmlSyntaxError, addEx.ErrorCode);
+        XmlSchemaException addEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => set.Add(null, "\uFEFF" + ValidXsd, "bom.xsd"));
+        addEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.XmlSyntaxError);
 
         var resolver = new DictionaryXmlSchemaResolver();
-        XmlSchemaException resEx = Assert.Throws<XmlSchemaException>(() => resolver.Add("bom.xsd", "\uFEFF" + ValidXsd));
-        Assert.Equal(XmlSchemaErrorCode.XmlSyntaxError, resEx.ErrorCode);
+        XmlSchemaException resEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => resolver.Add("bom.xsd", "\uFEFF" + ValidXsd));
+        resEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.XmlSyntaxError);
 
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(ValidXsd);
         XmlSchemaValidationResult strRes = schema.Validate("\uFEFF<r>ok</r>");
-        Assert.False(strRes.IsValid);
-        Assert.Contains(strRes.Diagnostics, d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError);
+        strRes.IsValid.ShouldBeFalse();
+        strRes.Diagnostics.Any(d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError).ShouldBeTrue();
 
         byte[] bomBytes = [0xEF, 0xBB, 0xBF, .. "<r>ok</r>"u8];
-        Assert.True(schema.Validate(bomBytes).IsValid);
+        schema.Validate(bomBytes).IsValid.ShouldBeTrue();
     }
 
     // ---- #1307: Reject <?xml version="1.1"?> under XmlVersion.Xml10 ----
 
-    [Fact]
+    [Test]
     public async Task SchemaCompileAndValidate_RejectXml11DeclarationUnderXml10()
     {
         const string xml11Xsd = "<?xml version=\"1.1\"?>" + ValidXsd;
-        XmlSchemaException cStr = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(xml11Xsd));
-        Assert.Equal(XmlSchemaErrorCode.XmlSyntaxError, cStr.ErrorCode);
-        XmlSchemaException cBytes = Assert.Throws<XmlSchemaException>(() => XmlCompiledSchema.Compile(Encoding.UTF8.GetBytes(xml11Xsd)));
-        Assert.Equal(XmlSchemaErrorCode.XmlSyntaxError, cBytes.ErrorCode);
+        XmlSchemaException cStr = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(xml11Xsd));
+        cStr.ErrorCode.ShouldBe(XmlSchemaErrorCode.XmlSyntaxError);
+        XmlSchemaException cBytes = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlCompiledSchema.Compile(Encoding.UTF8.GetBytes(xml11Xsd)));
+        cBytes.ErrorCode.ShouldBe(XmlSchemaErrorCode.XmlSyntaxError);
 
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(ValidXsd);
         const string xml11Doc = "<?xml version=\"1.1\"?><r>ok</r>";
@@ -74,7 +76,7 @@ public sealed class Med1SchemaHardeningTests
 
     private static void AssertInvalidXmlSyntax(XmlSchemaValidationResult result)
     {
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError);
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => d.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError).ShouldBeTrue();
     }
 }

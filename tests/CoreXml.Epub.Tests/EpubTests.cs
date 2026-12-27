@@ -8,7 +8,9 @@ using CoreXml.Cryptography;
 using CoreXml.Epub;
 using CoreXml.Linking;
 using CoreXml.Packaging.Zip;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Epub.Tests;
 
@@ -88,7 +90,7 @@ public sealed class EpubTests
         </smil>
         """;
 
-    [Fact]
+    [Test]
     public void ValidEpub33_PassesValidationAndAccessibility11()
     {
         using MemoryStream stream = BuildEpub(entries =>
@@ -108,18 +110,18 @@ public sealed class EpubTests
             RequireAccessibilityCertification = true,
         });
 
-        Assert.True(result.IsValid, string.Join("; ", result.Diagnostics));
-        Assert.True(result.AccessibilityReport.IsConformant);
-        Assert.Equal("en", result.AccessibilityReport.Languages[0]);
-        Assert.Equal("Synthetic EPUB 3.3 Sample", result.AccessibilityReport.Title);
-        Assert.True(result.AccessibilityReport.HasNavigationDocument);
-        Assert.True(result.AccessibilityReport.HasNavTitle);
-        Assert.Contains("Synthetic Accessibility Lab", result.AccessibilityReport.CertifiedBy, StringComparer.Ordinal);
-        Assert.True(result.RequiresDownstreamHtmlSanitizationAndCsp);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_CONTENT_REQUIRES_DOWNSTREAM_CSP", StringComparison.Ordinal));
+        result.IsValid.ShouldBeTrue(string.Join("; ", result.Diagnostics));
+        result.AccessibilityReport.IsConformant.ShouldBeTrue();
+        result.AccessibilityReport.Languages[0].ShouldBe("en");
+        result.AccessibilityReport.Title.ShouldBe("Synthetic EPUB 3.3 Sample");
+        result.AccessibilityReport.HasNavigationDocument.ShouldBeTrue();
+        result.AccessibilityReport.HasNavTitle.ShouldBeTrue();
+        result.AccessibilityReport.CertifiedBy.Contains("Synthetic Accessibility Lab", StringComparer.Ordinal).ShouldBeTrue();
+        result.RequiresDownstreamHtmlSanitizationAndCsp.ShouldBeTrue();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_CONTENT_REQUIRES_DOWNSTREAM_CSP", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task SignaturesXml_ModernRsaSha256_VerifiesAndDetectsTampering()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -158,23 +160,23 @@ public sealed class EpubTests
         {
             // Missing trust policy must fail closed.
             EpubValidationResult noTrust = EpubValidator.Validate(pkg);
-            Assert.False(noTrust.IsValid);
-            Assert.Contains(noTrust.Diagnostics, d => string.Equals(d.Code, "EPUB_SIG_TRUST_POLICY_MISSING", StringComparison.Ordinal));
+            noTrust.IsValid.ShouldBeFalse();
+            noTrust.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_SIG_TRUST_POLICY_MISSING", StringComparison.Ordinal)).ShouldBeTrue();
 
             // Valid pinned cert verifies cleanly via both sync and async paths.
             EpubValidationResult okSync = EpubValidator.Validate(pkg, new EpubValidationOptions
             {
                 SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert]),
             });
-            Assert.True(okSync.IsValid, string.Join("; ", okSync.Diagnostics));
-            Assert.Equal(1, okSync.VerifiedSignatureCount);
+            okSync.IsValid.ShouldBeTrue(string.Join("; ", okSync.Diagnostics));
+            okSync.VerifiedSignatureCount.ShouldBe(1);
 
             EpubValidationResult ok = await EpubValidator.ValidateAsync(pkg, new EpubValidationOptions
             {
                 SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert]),
             });
-            Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
-            Assert.Equal(1, ok.VerifiedSignatureCount);
+            ok.IsValid.ShouldBeTrue(string.Join("; ", ok.Diagnostics));
+            ok.VerifiedSignatureCount.ShouldBe(1);
         }
 
         // Tamper with nav.xhtml -> verification must fail closed.
@@ -195,27 +197,27 @@ public sealed class EpubTests
             {
                 SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert]),
             });
-            Assert.False(tampered.IsValid);
-            Assert.Contains(tampered.Diagnostics, d => string.Equals(d.Code, "EPUB_SIG_VERIFICATION_FAILED", StringComparison.Ordinal));
+            tampered.IsValid.ShouldBeFalse();
+            tampered.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_SIG_VERIFICATION_FAILED", StringComparison.Ordinal)).ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task StrictClassicalSignatureProfile_MetadataAndEnforcement()
     {
         PropertyInfo defaultProp = typeof(EpubValidator).GetProperty(nameof(EpubValidator.DefaultSignatureProfile), BindingFlags.Public | BindingFlags.Static)!;
         XmlAlgorithmLifecycleAttribute? attr = defaultProp.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
-        Assert.NotNull(attr);
-        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr!.Stage);
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
-        Assert.Equal(nameof(EpubValidator.StrictClassicalSignatureProfile), attr.Replacement);
-        Assert.Equal("2.0", attr.TargetEvictionVersion);
+        attr.ShouldNotBeNull();
+        attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
+        attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        attr.Replacement.ShouldBe(nameof(EpubValidator.StrictClassicalSignatureProfile));
+        attr.TargetEvictionVersion.ShouldBe("2.0");
 
         XmlSignatureProfile strict = EpubValidator.StrictClassicalSignatureProfile;
-        Assert.Equal(3072, strict.MinimumRsaKeySizeBits);
-        Assert.False(strict.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256));
-        Assert.True(strict.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP384));
-        Assert.DoesNotContain(XmlDigestAlgorithm.Sha256, strict.AllowedDigestAlgorithms);
+        strict.MinimumRsaKeySizeBits.ShouldBe(3072);
+        strict.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP256).ShouldBeFalse();
+        strict.KeyConstraints.IsEcCurveAllowed(XmlEcCurve.NistP384).ShouldBeTrue();
+        strict.AllowedDigestAlgorithms.ShouldNotContain(XmlDigestAlgorithm.Sha256);
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
         byte[] opfBytes = Encoding.UTF8.GetBytes(DefaultOpf);
@@ -261,8 +263,8 @@ public sealed class EpubTests
                 SignatureProfile = strict,
                 SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert3072]),
             });
-            Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
-            Assert.Equal(1, ok.VerifiedSignatureCount);
+            ok.IsValid.ShouldBeTrue(string.Join("; ", ok.Diagnostics));
+            ok.VerifiedSignatureCount.ShouldBe(1);
         }
 
         // RSA-2048 rejected by StrictClassicalSignatureProfile.
@@ -281,7 +283,7 @@ public sealed class EpubTests
                 SignatureProfile = strict,
                 SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert2048]),
             });
-            Assert.False(bad.IsValid);
+            bad.IsValid.ShouldBeFalse();
         }
 
         // P-256 rejected by StrictClassicalSignatureProfile.
@@ -300,15 +302,13 @@ public sealed class EpubTests
                 SignatureProfile = strict,
                 SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert256]),
             });
-            Assert.False(bad.IsValid);
+            bad.IsValid.ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("http://www.w3.org/2001/04/xmlenc#aes128-cbc")]
-    [InlineData("http://www.w3.org/2001/04/xmlenc#aes256-cbc")]
-    [InlineData("http://www.w3.org/2001/04/xmlenc#tripledes-cbc")]
-    [InlineData("http://www.w3.org/2001/04/xmlenc#rsa-1_5")]
+    [TestCase("http://www.w3.org/2001/04/xmlenc#aes128-cbc")]
+    [TestCase("http://www.w3.org/2001/04/xmlenc#aes256-cbc")]
+    [TestCase("http://www.w3.org/2001/04/xmlenc#tripledes-cbc")]
+    [TestCase("http://www.w3.org/2001/04/xmlenc#rsa-1_5")]
     public void EncryptionXml_LegacyDrmAlgorithms_RejectedFailClosed(string legacyAlgorithm)
     {
         string encXml = $$"""
@@ -327,14 +327,12 @@ public sealed class EpubTests
 
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult result = EpubValidator.Validate(pkg);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_DRM_LEGACY_ALGORITHM_REJECTED", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_DRM_LEGACY_ALGORITHM_REJECTED", StringComparison.Ordinal)).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("mimetype")]
-    [InlineData("META-INF/container.xml")]
-    [InlineData("META-INF/encryption.xml")]
+    [TestCase("mimetype")]
+    [TestCase("META-INF/container.xml")]
+    [TestCase("META-INF/encryption.xml")]
     public void EncryptionXml_ForbiddenOcfTargets_NeverDecrypted(string forbiddenTarget)
     {
         string encXml = $$"""
@@ -353,11 +351,11 @@ public sealed class EpubTests
 
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult result = EpubValidator.Validate(pkg);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_ENC_FORBIDDEN_TARGET", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_ENC_FORBIDDEN_TARGET", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void EncryptionXml_DuplicateEncryptionMethodAndSecondForbiddenCipherRef_RejectedFailClosed()
     {
         // Legacy algorithm followed by font obfuscation URI must NOT bypass legacy DRM rejection.
@@ -378,9 +376,9 @@ public sealed class EpubTests
         {
             using EpubPackage pkg = EpubPackage.Open(stream);
             EpubValidationResult result = EpubValidator.Validate(pkg);
-            Assert.False(result.IsValid);
-            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_ENC_DUPLICATE_ALGORITHM", StringComparison.Ordinal));
-            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_DRM_LEGACY_ALGORITHM_REJECTED", StringComparison.Ordinal));
+            result.IsValid.ShouldBeFalse();
+            result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_ENC_DUPLICATE_ALGORITHM", StringComparison.Ordinal)).ShouldBeTrue();
+            result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_DRM_LEGACY_ALGORITHM_REJECTED", StringComparison.Ordinal)).ShouldBeTrue();
         }
 
         // Duplicate CipherReference where the SECOND target is forbidden META-INF/container.xml.
@@ -403,13 +401,13 @@ public sealed class EpubTests
         {
             using EpubPackage pkg = EpubPackage.Open(stream);
             EpubValidationResult result = EpubValidator.Validate(pkg);
-            Assert.False(result.IsValid);
-            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_ENC_DUPLICATE_CIPHER_REF", StringComparison.Ordinal));
-            Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_ENC_FORBIDDEN_TARGET", StringComparison.Ordinal));
+            result.IsValid.ShouldBeFalse();
+            result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_ENC_DUPLICATE_CIPHER_REF", StringComparison.Ordinal)).ShouldBeTrue();
+            result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_ENC_FORBIDDEN_TARGET", StringComparison.Ordinal)).ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task SignaturesXml_AncestorDeclaredDsPrefix_VerifiesCleanly()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -459,11 +457,11 @@ public sealed class EpubTests
         {
             SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert]),
         });
-        Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
-        Assert.Equal(1, ok.VerifiedSignatureCount);
+        ok.IsValid.ShouldBeTrue(string.Join("; ", ok.Diagnostics));
+        ok.VerifiedSignatureCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void SvgSanitizer_InlineSvgWithAncestorDeclaredSvgAndXlinkPrefixes_StripsUnsafeContent()
     {
         const string xhtmlWithAncestorPrefixes = """
@@ -486,14 +484,14 @@ public sealed class EpubTests
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult result = EpubValidator.Validate(pkg);
 
-        Assert.True(result.IsValid, string.Join("; ", result.Diagnostics));
-        Assert.True(result.SanitizedSvgs.TryGetValue("EPUB/ch1.xhtml#svg1", out var report));
-        Assert.True(report.StrippedElementCount >= 1);
-        Assert.True(report.BlockedUriCount >= 1);
-        Assert.DoesNotContain(result.Diagnostics, d => string.Equals(d.Code, "EPUB_SVG_SANITIZATION_FAILED", StringComparison.Ordinal));
+        result.IsValid.ShouldBeTrue(string.Join("; ", result.Diagnostics));
+        result.SanitizedSvgs.TryGetValue("EPUB/ch1.xhtml#svg1", out var report).ShouldBeTrue();
+        (report.StrippedElementCount >= 1).ShouldBeTrue();
+        (report.BlockedUriCount >= 1).ShouldBeTrue();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_SVG_SANITIZATION_FAILED", StringComparison.Ordinal)).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Opf_ManifestHrefWithFragment_Rejected()
     {
         string fragOpf = DefaultOpf.Replace("href=\"ch1.xhtml\"", "href=\"ch1.xhtml#sec1\"", StringComparison.Ordinal);
@@ -501,11 +499,11 @@ public sealed class EpubTests
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult result = EpubValidator.Validate(pkg);
 
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_MANIFEST_INVALID_HREF", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_MANIFEST_INVALID_HREF", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void SignaturesXml_Sha1DigestAndRsaSha1_RejectedFailClosed()
     {
         const string legacySig = """
@@ -531,11 +529,11 @@ public sealed class EpubTests
 
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult result = EpubValidator.Validate(pkg);
-        Assert.False(result.IsValid);
-        Assert.Equal(2, result.Diagnostics.Count(d => string.Equals(d.Code, "EPUB_DRM_LEGACY_ALGORITHM_REJECTED", StringComparison.Ordinal)));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Count(d => string.Equals(d.Code, "EPUB_DRM_LEGACY_ALGORITHM_REJECTED", StringComparison.Ordinal)).ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Smil_ExternalSsrfUrls_BlockedFailClosed()
     {
         const string ssrfSmil = """
@@ -555,17 +553,17 @@ public sealed class EpubTests
 
         // Default deny-all.
         EpubValidationResult denied = EpubValidator.Validate(pkg);
-        Assert.False(denied.IsValid);
-        Assert.Contains(denied.Diagnostics, d => string.Equals(d.Code, "EPUB_EXTERNAL_URI_BLOCKED", StringComparison.Ordinal));
+        denied.IsValid.ShouldBeFalse();
+        denied.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_EXTERNAL_URI_BLOCKED", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Even with allowlist policy for unrelated public host, metadata link-local IP is blocked.
         using var policy = new AllowlistedLinkResolverPolicy(allowedHosts: ["media.example.com"]);
         EpubValidationResult policyBlocked = EpubValidator.Validate(pkg, new EpubValidationOptions { LinkPolicy = policy });
-        Assert.False(policyBlocked.IsValid);
-        Assert.Contains(policyBlocked.Diagnostics, d => string.Equals(d.Code, "EPUB_EXTERNAL_URI_BLOCKED", StringComparison.Ordinal));
+        policyBlocked.IsValid.ShouldBeFalse();
+        policyBlocked.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_EXTERNAL_URI_BLOCKED", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Opf_DuplicateIdsHrefsAndFallbackCycle_Detected()
     {
         const string badOpf = """
@@ -599,14 +597,14 @@ public sealed class EpubTests
 
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult result = EpubValidator.Validate(pkg);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_MANIFEST_DUPLICATE_ID", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_MANIFEST_DUPLICATE_HREF", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_MANIFEST_FALLBACK_CYCLE", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_SPINE_DUPLICATE_IDREF", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_MANIFEST_DUPLICATE_ID", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_MANIFEST_DUPLICATE_HREF", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_MANIFEST_FALLBACK_CYCLE", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_SPINE_DUPLICATE_IDREF", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void SvgSanitizer_StripsScriptAndEventHandlersFromInlineAndStandaloneSvg()
     {
         const string xhtmlWithSvg = """
@@ -626,14 +624,14 @@ public sealed class EpubTests
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult result = EpubValidator.Validate(pkg);
 
-        Assert.True(result.IsValid);
-        Assert.True(result.SanitizedSvgs.TryGetValue("EPUB/ch1.xhtml#svg1", out var report));
-        Assert.True(report.StrippedElementCount >= 1);
-        Assert.True(report.StrippedAttributeCount >= 1);
-        Assert.Contains(result.Diagnostics, d => string.Equals(d.Code, "EPUB_SVG_UNSAFE_CONTENT_STRIPPED", StringComparison.Ordinal));
+        result.IsValid.ShouldBeTrue();
+        result.SanitizedSvgs.TryGetValue("EPUB/ch1.xhtml#svg1", out var report).ShouldBeTrue();
+        (report.StrippedElementCount >= 1).ShouldBeTrue();
+        (report.StrippedAttributeCount >= 1).ShouldBeTrue();
+        result.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_SVG_UNSAFE_CONTENT_STRIPPED", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void FontDeobfuscator_IdpfAndAdobe_RoundTripAndRejectCryptoUris()
     {
         byte[] original = new byte[2048];
@@ -643,25 +641,25 @@ public sealed class EpubTests
         // IDPF: whitespace stripped, SHA-1 key over first 1040 bytes only.
         const string idpfId = "urn:uuid: 12345678-1234-1234-1234-1234567890ab\t\n";
         byte[] idpfMasked = EpubFontDeobfuscator.Deobfuscate(original, EpubFontDeobfuscator.IdpfAlgorithmUri, idpfId);
-        Assert.False(idpfMasked.AsSpan(0, EpubFontDeobfuscator.IdpfPrefixLength).SequenceEqual(original.AsSpan(0, EpubFontDeobfuscator.IdpfPrefixLength)));
-        Assert.True(idpfMasked.AsSpan(EpubFontDeobfuscator.IdpfPrefixLength).SequenceEqual(original.AsSpan(EpubFontDeobfuscator.IdpfPrefixLength)));
+        idpfMasked.AsSpan(0, EpubFontDeobfuscator.IdpfPrefixLength).SequenceEqual(original.AsSpan(0, EpubFontDeobfuscator.IdpfPrefixLength)).ShouldBeFalse();
+        idpfMasked.AsSpan(EpubFontDeobfuscator.IdpfPrefixLength).SequenceEqual(original.AsSpan(EpubFontDeobfuscator.IdpfPrefixLength)).ShouldBeTrue();
         byte[] idpfRestored = EpubFontDeobfuscator.DeobfuscateIdpf(idpfMasked, "urn:uuid:12345678-1234-1234-1234-1234567890ab");
-        Assert.Equal(original, idpfRestored);
+        idpfRestored.ShouldBe(original);
 
         // Adobe: 16-byte key over first 1024 bytes only.
         const string adobeId = "urn:uuid:a1b2c3d4-e5f6-0718-293a-4b5c6d7e8f90";
         byte[] adobeMasked = EpubFontDeobfuscator.Deobfuscate(original, EpubFontDeobfuscator.AdobeAlgorithmUri, adobeId);
-        Assert.False(adobeMasked.AsSpan(0, EpubFontDeobfuscator.AdobePrefixLength).SequenceEqual(original.AsSpan(0, EpubFontDeobfuscator.AdobePrefixLength)));
-        Assert.True(adobeMasked.AsSpan(EpubFontDeobfuscator.AdobePrefixLength).SequenceEqual(original.AsSpan(EpubFontDeobfuscator.AdobePrefixLength)));
+        adobeMasked.AsSpan(0, EpubFontDeobfuscator.AdobePrefixLength).SequenceEqual(original.AsSpan(0, EpubFontDeobfuscator.AdobePrefixLength)).ShouldBeFalse();
+        adobeMasked.AsSpan(EpubFontDeobfuscator.AdobePrefixLength).SequenceEqual(original.AsSpan(EpubFontDeobfuscator.AdobePrefixLength)).ShouldBeTrue();
         byte[] adobeRestored = EpubFontDeobfuscator.DeobfuscateAdobe(adobeMasked, adobeId);
-        Assert.Equal(original, adobeRestored);
+        adobeRestored.ShouldBe(original);
 
         // Encryption/DRM URIs rejected fail-closed.
-        Assert.Throws<EpubException>(() => EpubFontDeobfuscator.Deobfuscate(original, "http://www.w3.org/2001/04/xmlenc#aes128-cbc", adobeId));
-        Assert.Throws<EpubException>(() => EpubFontDeobfuscator.DeriveAdobeMaskKey("not-a-uuid"));
+        ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => EpubFontDeobfuscator.Deobfuscate(original, "http://www.w3.org/2001/04/xmlenc#aes128-cbc", adobeId));
+        ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => EpubFontDeobfuscator.DeriveAdobeMaskKey("not-a-uuid"));
     }
 
-    [Fact]
+    [Test]
     public void Container_RejectsCompressedMimetype_ZipSlip_Symlink_AndBomb()
     {
         // 1. Compressed mimetype.
@@ -673,15 +671,15 @@ public sealed class EpubTests
             w.Write("application/epub+zip");
         }
         compressedMime.Position = 0;
-        EpubException exMime = Assert.Throws<EpubException>(() => EpubPackage.Open(compressedMime));
-        Assert.Equal(EpubFailureKind.InvalidMimetype, exMime.FailureKind);
+        EpubException exMime = ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => EpubPackage.Open(compressedMime));
+        exMime.FailureKind.ShouldBe(EpubFailureKind.InvalidMimetype);
 
         // 2. ZIP-slip entry.
         using (var raw = new MemoryStream())
         {
             BuildZipWithRawEntryName("../escape.xhtml", Encoding.UTF8.GetBytes("x"), raw);
             raw.Position = 0;
-            Assert.Throws<EpubException>(() => EpubPackage.Open(raw));
+            ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => EpubPackage.Open(raw));
         }
 
         // 3. Unix symlink entry (0xA000 mode bits in central directory external attributes).
@@ -689,8 +687,8 @@ public sealed class EpubTests
         {
             BuildZipWithRawEntryName("EPUB/link.xhtml", Encoding.UTF8.GetBytes("target"), symStream, unixSymlink: true);
             symStream.Position = 0;
-            EpubException exSym = Assert.Throws<EpubException>(() => EpubPackage.Open(symStream));
-            Assert.Equal(EpubFailureKind.InvalidPath, exSym.FailureKind);
+            EpubException exSym = ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => EpubPackage.Open(symStream));
+            exSym.FailureKind.ShouldBe(EpubFailureKind.InvalidPath);
         }
 
         // 4. Compression ratio bomb.
@@ -704,11 +702,11 @@ public sealed class EpubTests
             ZipLimits = new XmlZipPackageLimits { MaxCompressionRatio = 10.0 },
         };
         using EpubPackage bombPkg = EpubPackage.Open(bomb, strictLimits);
-        EpubException exBomb = Assert.Throws<EpubException>(() => bombPkg.ReadEntryBytes("EPUB/bomb.txt"));
-        Assert.Equal(EpubFailureKind.LimitExceeded, exBomb.FailureKind);
+        EpubException exBomb = ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => bombPkg.ReadEntryBytes("EPUB/bomb.txt"));
+        exBomb.FailureKind.ShouldBe(EpubFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void DtdAndXxe_RefusedAcrossEpubXmlEntries()
     {
         const string xxeContainer = """
@@ -723,8 +721,8 @@ public sealed class EpubTests
             entries["META-INF/container.xml"] = Encoding.UTF8.GetBytes(xxeContainer);
             entries["EPUB/package.opf"] = Encoding.UTF8.GetBytes(DefaultOpf);
         });
-        EpubException containerEx = Assert.Throws<EpubException>(() => EpubPackage.Open(containerStream));
-        Assert.Equal(EpubFailureKind.SecurityViolation, containerEx.FailureKind);
+        EpubException containerEx = ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => EpubPackage.Open(containerStream));
+        containerEx.FailureKind.ShouldBe(EpubFailureKind.SecurityViolation);
 
         const string xxeChapter = """
             <!DOCTYPE html [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
@@ -733,11 +731,11 @@ public sealed class EpubTests
         using MemoryStream chStream = BuildBasicEpub(chapterOverride: xxeChapter);
         using EpubPackage pkg = EpubPackage.Open(chStream);
         EpubValidationResult res = EpubValidator.Validate(pkg);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "EPUB_XHTML_INVALID_XML", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_XHTML_INVALID_XML", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void AccessibilityReport_MissingMetadataFlaggedWhenRequired()
     {
         const string bareOpf = """
@@ -759,33 +757,33 @@ public sealed class EpubTests
         using MemoryStream stream = BuildBasicEpub(opfOverride: bareOpf);
         using EpubPackage pkg = EpubPackage.Open(stream);
         EpubValidationResult advisory = EpubValidator.Validate(pkg, new EpubValidationOptions { RequireAccessibilityMetadata = false });
-        Assert.True(advisory.IsValid);
-        Assert.False(advisory.AccessibilityReport.IsConformant);
-        Assert.NotEmpty(advisory.AccessibilityReport.MissingRequirements);
+        advisory.IsValid.ShouldBeTrue();
+        advisory.AccessibilityReport.IsConformant.ShouldBeFalse();
+        advisory.AccessibilityReport.MissingRequirements.ShouldNotBeEmpty();
 
         EpubValidationResult strict = EpubValidator.Validate(pkg, new EpubValidationOptions { RequireAccessibilityMetadata = true });
-        Assert.False(strict.IsValid);
-        Assert.Contains(strict.Diagnostics, d => string.Equals(d.Code, "EPUB_A11Y_MISSING_REQUIREMENT", StringComparison.Ordinal));
+        strict.IsValid.ShouldBeFalse();
+        strict.Diagnostics.Any(d => string.Equals(d.Code, "EPUB_A11Y_MISSING_REQUIREMENT", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Open_ExactMaxXmlBytes_Succeeds_AndMinusOneFails()
     {
         int exactMax = Math.Max(Encoding.UTF8.GetByteCount(DefaultContainerXml), Encoding.UTF8.GetByteCount(DefaultOpf));
         using (MemoryStream stream = BuildBasicEpub(level: CompressionLevel.Fastest))
         using (EpubPackage pkg = EpubPackage.Open(stream, new EpubPackageLimits { MaxXmlBytes = exactMax }))
         {
-            Assert.Equal("EPUB/package.opf", pkg.RootfilePath);
+            pkg.RootfilePath.ShouldBe("EPUB/package.opf");
         }
 
         using (MemoryStream stream = BuildBasicEpub(level: CompressionLevel.Fastest))
         {
-            EpubException ex = Assert.Throws<EpubException>(() => EpubPackage.Open(stream, new EpubPackageLimits { MaxXmlBytes = exactMax - 1 }));
-            Assert.Equal(EpubFailureKind.LimitExceeded, ex.FailureKind);
+            EpubException ex = ShouldlyTestExtensions.ShouldThrowExact<EpubException>(() => EpubPackage.Open(stream, new EpubPackageLimits { MaxXmlBytes = exactMax - 1 }));
+            ex.FailureKind.ShouldBe(EpubFailureKind.LimitExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlStylesheetPi_ProhibitedXsltAndExternalCssHref_FlaggedFailClosed()
     {
         const string xsltChapter = """
@@ -801,8 +799,8 @@ public sealed class EpubTests
         using (EpubPackage xsltPkg = EpubPackage.Open(xsltStream))
         {
             EpubValidationResult xsltRes = EpubValidator.Validate(xsltPkg);
-            Assert.False(xsltRes.IsValid);
-            Assert.Contains(xsltRes.Diagnostics, static d => string.Equals(d.Code, "EPUB_PROHIBITED_XML_STYLESHEET", StringComparison.Ordinal));
+            xsltRes.IsValid.ShouldBeFalse();
+            xsltRes.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_PROHIBITED_XML_STYLESHEET", StringComparison.Ordinal)).ShouldBeTrue();
         }
 
         const string externalCssPiChapter = """
@@ -818,8 +816,8 @@ public sealed class EpubTests
         using (EpubPackage extPkg = EpubPackage.Open(extStream))
         {
             EpubValidationResult extRes = EpubValidator.Validate(extPkg);
-            Assert.False(extRes.IsValid);
-            Assert.Contains(extRes.Diagnostics, static d => string.Equals(d.Code, "EPUB_EXTERNAL_URI_BLOCKED", StringComparison.Ordinal));
+            extRes.IsValid.ShouldBeFalse();
+            extRes.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_EXTERNAL_URI_BLOCKED", StringComparison.Ordinal)).ShouldBeTrue();
         }
 
         // Case-shadowed pseudo-attributes (TYPE=, HREF=), CharRef-escaped type="text/&#x78;sl", and malformed PIs all fail closed
@@ -852,8 +850,8 @@ public sealed class EpubTests
             using MemoryStream obfStream = BuildBasicEpub(chapterOverride: obf);
             using EpubPackage obfPkg = EpubPackage.Open(obfStream);
             EpubValidationResult obfRes = EpubValidator.Validate(obfPkg);
-            Assert.False(obfRes.IsValid);
-            Assert.Contains(obfRes.Diagnostics, static d => string.Equals(d.Code, "EPUB_PROHIBITED_XML_STYLESHEET", StringComparison.Ordinal));
+            obfRes.IsValid.ShouldBeFalse();
+            obfRes.Diagnostics.Any(static d => string.Equals(d.Code, "EPUB_PROHIBITED_XML_STYLESHEET", StringComparison.Ordinal)).ShouldBeTrue();
         }
     }
 

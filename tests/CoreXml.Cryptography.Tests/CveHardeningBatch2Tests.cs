@@ -5,7 +5,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Serialization;
 using CoreXml.XPath;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -39,23 +41,21 @@ public sealed class CveHardeningBatch2Tests
             return next;
         }
     }
-
-    [Theory]
-    [InlineData("<root xmlns=\"relative/ns\"/>")]
-    [InlineData("<root xmlns:p=\"../spoof\"><p:child/></root>")]
-    [InlineData("<root xmlns=\"/abs/path\"/>")]
-    [InlineData("<root xmlns=\":noscheme\"/>")]
-    [InlineData("<root xmlns=\"1bad:ns\"/>")]
-    [InlineData("<root xmlns=\"http\"/>")]
-    [InlineData("<root xmlns=\" http://example.invalid\"/>")]
+    [TestCase("<root xmlns=\"relative/ns\"/>")]
+    [TestCase("<root xmlns:p=\"../spoof\"><p:child/></root>")]
+    [TestCase("<root xmlns=\"/abs/path\"/>")]
+    [TestCase("<root xmlns=\":noscheme\"/>")]
+    [TestCase("<root xmlns=\"1bad:ns\"/>")]
+    [TestCase("<root xmlns=\"http\"/>")]
+    [TestCase("<root xmlns=\" http://example.invalid\"/>")]
     public void Issue1272_RelativeNamespaceUri_FailsClosedInPreflightAndAllCanonicalizers(string xml)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
 
-        XmlSecurityException preEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException preEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(utf8, XmlTargetSelector.WholeDocument));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, preEx.FailureKind);
-        Assert.Equal("CXML_SEC_RELATIVE_NAMESPACE_URI", preEx.FailureCode);
+        preEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        preEx.FailureCode.ShouldBe("CXML_SEC_RELATIVE_NAMESPACE_URI");
 
         foreach (XmlCanonicalizationAlgorithm alg in new[]
         {
@@ -64,14 +64,14 @@ public sealed class CveHardeningBatch2Tests
             XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
         })
         {
-            XmlSecurityException c14nEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException c14nEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8, new XmlCanonicalizationOptions { Algorithm = alg }));
-            Assert.Equal(XmlSecurityFailureKind.InvalidInput, c14nEx.FailureKind);
-            Assert.Equal("CXML_SEC_RELATIVE_NAMESPACE_URI", c14nEx.FailureCode);
+            c14nEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+            c14nEx.FailureCode.ShouldBe("CXML_SEC_RELATIVE_NAMESPACE_URI");
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue1272_EmptyDefaultUnbindingAndValidAbsoluteSchemes_Succeed()
     {
         const string xml = "<root xmlns=\"http://example.invalid/a\" xmlns:u=\"urn:test:1\" xmlns:c=\"custom+scheme-1.0:v\"><child xmlns=\"\"/></root>";
@@ -82,62 +82,60 @@ public sealed class CveHardeningBatch2Tests
         {
             Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
         });
-        Assert.Contains("xmlns=\"\"", Encoding.UTF8.GetString(canon), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(canon).ShouldContain("xmlns=\"\"",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData("<?xml version=\"1.1\"?><root/>")]
-    [InlineData("<?xml version='1.1' encoding='UTF-8'?><root/>")]
-    [InlineData("<?xml version=\"1.2\"?><root/>")]
+    [TestCase("<?xml version=\"1.1\"?><root/>")]
+    [TestCase("<?xml version='1.1' encoding='UTF-8'?><root/>")]
+    [TestCase("<?xml version=\"1.2\"?><root/>")]
     public void Issue1284_Non10XmlDeclaration_FailsClosedInPreflightCanonicalizerAndDecryption(string xml)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
 
-        XmlSecurityException preEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException preEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(utf8, XmlTargetSelector.WholeDocument));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, preEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_XML_VERSION", preEx.FailureCode);
+        preEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        preEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_XML_VERSION");
 
-        XmlSecurityException c14nEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException c14nEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, c14nEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_XML_VERSION", c14nEx.FailureCode);
+        c14nEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        c14nEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_XML_VERSION");
 
         // Multi-segment ReadOnlySequence path
         var first = new Segment(utf8.AsMemory(0, 12));
         Segment last = first.Append(utf8.AsMemory(12));
         var seq = new ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
-        XmlSecurityException seqEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException seqEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             Utf8Canonicalizer.CanonicalizeToUtf8Bytes(seq));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, seqEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_XML_VERSION", seqEx.FailureCode);
+        seqEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        seqEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_XML_VERSION");
 
         // XML 1.0 declaration remains accepted
         byte[] v10 = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"UTF-8\"?><root/>");
         _ = XmlSecurityPreflight.Analyze(v10, XmlTargetSelector.WholeDocument);
-        Assert.Equal("<root></root>", Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(v10)));
+        Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(v10)).ShouldBe("<root></root>");
 
         // Direct Utf8XmlReader entry points: ParseDetachedEncryptedDataDescriptors and XmlKeyInfoMatcher.ParseKeyInfo
         byte[] v11Detached = Encoding.UTF8.GetBytes("""<?xml version="1.1"?><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/>""");
-        XmlSecurityException detachedVerEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException detachedVerEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.ParseDetachedEncryptedDataDescriptors(v11Detached));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, detachedVerEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_XML_VERSION", detachedVerEx.FailureCode);
+        detachedVerEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        detachedVerEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_XML_VERSION");
 
         byte[] relNsDetached = Encoding.UTF8.GetBytes("""<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" xmlns:bad="relative/ns"/>""");
-        XmlSecurityException detachedRelEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException detachedRelEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.ParseDetachedEncryptedDataDescriptors(relNsDetached));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, detachedRelEx.FailureKind);
-        Assert.Equal("CXML_SEC_RELATIVE_NAMESPACE_URI", detachedRelEx.FailureCode);
+        detachedRelEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        detachedRelEx.FailureCode.ShouldBe("CXML_SEC_RELATIVE_NAMESPACE_URI");
 
         byte[] v11KeyInfo = Encoding.UTF8.GetBytes("""<?xml version="1.1"?><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:KeyName>k</ds:KeyName></ds:KeyInfo>""");
-        XmlSecurityException keyInfoVerEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException keyInfoVerEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlKeyInfoMatcher.ParseKeyInfo(v11KeyInfo));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, keyInfoVerEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_XML_VERSION", keyInfoVerEx.FailureCode);
+        keyInfoVerEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        keyInfoVerEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_XML_VERSION");
     }
 
-    [Fact]
+    [Test]
     public void Issue1284_EncryptedXml11Plaintext_FailsClosedPostAuth()
     {
         using RSA rsa = RSA.Create(2048);
@@ -171,34 +169,34 @@ public sealed class CveHardeningBatch2Tests
             """;
 
         StaticRsaDecryptionKeyResolver resolver = StaticRsaDecryptionKeyResolver.FromRsa(rsa, "k1", cert);
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(Encoding.UTF8.GetBytes(encXml), XmlTargetSelector.WholeDocument, resolver));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, ex.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_XML_VERSION", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        ex.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_XML_VERSION");
     }
 
-    [Fact]
+    [Test]
     public void Issue1277_LimitsClamps_AndInclusiveC14nShadowingAndBudgetCharging()
     {
         var defaults = new XmlSecurityLimits();
-        Assert.Equal(16, defaults.MaxCandidateVerificationAttempts);
+        defaults.MaxCandidateVerificationAttempts.ShouldBe(16);
 
         _ = new XmlSecurityLimits { MaxDepth = 1, MaxNamespaceBindings = 1, MaxCandidateVerificationAttempts = 1 };
         _ = new XmlSecurityLimits { MaxDepth = 1024, MaxNamespaceBindings = 1024, MaxCandidateVerificationAttempts = 256 };
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxDepth = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxDepth = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxNamespaceBindings = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxNamespaceBindings = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxCandidateVerificationAttempts = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxCandidateVerificationAttempts = 257 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxDepth = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxDepth = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxNamespaceBindings = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxNamespaceBindings = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxCandidateVerificationAttempts = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlSecurityLimits { MaxCandidateVerificationAttempts = 257 });
 
         // Inclusive C14N shadow/unshadow correctness across nested scopes:
         const string shadowXml = "<r xmlns:a=\"urn:1\" xmlns:b=\"urn:b\"><m xmlns:a=\"urn:2\"><leaf/></m><sib/></r>";
         string shadowCanon = Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
             Encoding.UTF8.GetBytes(shadowXml),
             new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments }));
-        Assert.Equal("<r xmlns:a=\"urn:1\" xmlns:b=\"urn:b\"><m xmlns:a=\"urn:2\"><leaf></leaf></m><sib></sib></r>", shadowCanon);
+        shadowCanon.ShouldBe("<r xmlns:a=\"urn:1\" xmlns:b=\"urn:b\"><m xmlns:a=\"urn:2\"><leaf></leaf></m><sib></sib></r>");
 
         // Inclusive C14N with many inherited namespaces on masked XPathFilter2 subset must charge scan work even when nsToEmit <= 1:
         var sb = new StringBuilder();
@@ -217,11 +215,11 @@ public sealed class CveHardeningBatch2Tests
             Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
             Limits = new XmlSecurityLimits { MaxNamespaceBindings = 64, MaxAggregateWorkUnits = 10_000 },
         });
-        Assert.True(wholeOut.Length > 0);
+        (wholeOut.Length > 0).ShouldBeTrue();
 
         // Masked subset selecting only <c> children (omitting <r>) charges per-element namespace scan work and enforces tight work budget:
         var filters = new[] { new XmlDsigXPathFilter(XmlDsigXPathFilterOperation.Intersect, "//c") };
-        XmlSecurityException workEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException workEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlDsigXPathFilter2Transform.ApplyToUtf8Bytes(
                 wideXml,
                 filters,
@@ -230,11 +228,11 @@ public sealed class CveHardeningBatch2Tests
                     Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
                     Limits = new XmlSecurityLimits { MaxNamespaceBindings = 64, MaxAggregateWorkUnits = 4_000 },
                 }));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, workEx.FailureKind);
-        Assert.Equal("CXML_SEC_LIMIT_WORK_UNITS", workEx.FailureCode);
+        workEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+        workEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_WORK_UNITS");
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1277_MultiReferenceVerification_EnforcesSharedCumulativeCanonicalBudget()
     {
         using RSA rsa = RSA.Create(2048);
@@ -283,7 +281,7 @@ public sealed class CveHardeningBatch2Tests
             policy,
             new XmlVerificationOptions { Profile = multiProfile, Limits = new XmlSecurityLimits { MaxExpandedCanonicalBytes = 16384 } }))
         {
-            Assert.Equal(3, ok.References.Count);
+            ok.References.Count.ShouldBe(3);
         }
 
         // Tight cumulative budget: comfortably larger than outer signature (~2700 B) and any single detached part (~2040 B),
@@ -294,18 +292,18 @@ public sealed class CveHardeningBatch2Tests
             Limits = new XmlSecurityLimits { MaxExpandedCanonicalBytes = 5000 },
         };
 
-        XmlSecurityException syncEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException syncEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlStreamingSignature.VerifyMultiReference(signed, expected, expectedSignatureParent: null, policy, tightOpts));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, syncEx.FailureKind);
-        Assert.Equal("CXML_SEC_LIMIT_CANONICAL_BYTES", syncEx.FailureCode);
+        syncEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+        syncEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_CANONICAL_BYTES");
 
-        XmlSecurityException asyncEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException asyncEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.VerifyMultiReferenceAsync(signed, expected, expectedSignatureParent: null, policy, tightOpts));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, asyncEx.FailureKind);
-        Assert.Equal("CXML_SEC_LIMIT_CANONICAL_BYTES", asyncEx.FailureCode);
+        asyncEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+        asyncEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_CANONICAL_BYTES");
     }
 
-    [Fact]
+    [Test]
     public void Issue1270_CandidateVerificationAttemptsCap_AndAlgorithmPreFiltering()
     {
         var disposables = new List<IDisposable>();
@@ -334,7 +332,7 @@ public sealed class CveHardeningBatch2Tests
                 new XmlSigningOptions { IncludeKeyInfoCertificate = false });
 
             var fiveRsaPolicy = new PinnedCertificateTrustPolicy(trustedRsaCerts);
-            XmlSecurityException capEx = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException capEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEnvelopedSignature.Verify(
                     forgedEnveloped,
                     XmlTargetSelector.WholeDocument,
@@ -343,8 +341,8 @@ public sealed class CveHardeningBatch2Tests
                     {
                         Limits = new XmlSecurityLimits { MaxCandidateVerificationAttempts = 3 },
                     }));
-            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, capEx.FailureKind);
-            Assert.Equal("CXML_SEC_CANDIDATE_KEY_LIMIT", capEx.FailureCode);
+            capEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+            capEx.FailureCode.ShouldBe("CXML_SEC_CANDIDATE_KEY_LIMIT");
 
             // Algorithm pre-filtering: 4 ECDSA certs before 1 matching RSA cert succeeds with MaxCandidateVerificationAttempts = 1.
             var mixedCerts = new List<X509Certificate2>();
@@ -378,7 +376,7 @@ public sealed class CveHardeningBatch2Tests
                     Limits = new XmlSecurityLimits { MaxCandidateVerificationAttempts = 1 },
                 }))
             {
-                Assert.Contains("good-rsa.invalid", sel.Signer.Subject, StringComparison.Ordinal);
+                sel.Signer.Subject.ShouldContain("good-rsa.invalid",Shouldly.Case.Sensitive);
             }
 
             // Permissive custom policy returns all 5 certs as trusted; IsCertificateKeyCompatibleWithBuiltInAlgorithm still skips the 4 ECDSA certs before spending the 1 RSA attempt.
@@ -392,7 +390,7 @@ public sealed class CveHardeningBatch2Tests
                     Limits = new XmlSecurityLimits { MaxCandidateVerificationAttempts = 1 },
                 }))
             {
-                Assert.Contains("good-rsa.invalid", selPermissive.Signer.Subject, StringComparison.Ordinal);
+                selPermissive.Signer.Subject.ShouldContain("good-rsa.invalid",Shouldly.Case.Sensitive);
             }
         }
         finally
@@ -402,7 +400,7 @@ public sealed class CveHardeningBatch2Tests
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue1279_VerifiedAndDecryptedDeserialize_ProhibitAllowDtdAndExternalDtdResolver()
     {
         using RSA rsa = RSA.Create(2048);
@@ -419,31 +417,31 @@ public sealed class CveHardeningBatch2Tests
         var allowDtdCtx = new SignedOrderXmlContext(new XmlSerializerOptions { AllowDtd = true });
         var extResolverCtx = new SignedOrderXmlContext(new XmlSerializerOptions { ExternalDtdResolver = new DummyDtdResolver() });
 
-        Assert.Throws<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(allowDtdOpts));
-        Assert.Throws<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(extResolverOpts));
-        Assert.Throws<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(SignedOrderXmlContext.Default.SignedOrderDto, allowDtdOpts));
-        Assert.Throws<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(SignedOrderXmlContext.Default.SignedOrderDto, extResolverOpts));
-        Assert.Throws<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(allowDtdCtx));
-        Assert.Throws<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(extResolverCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(allowDtdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(extResolverOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(SignedOrderXmlContext.Default.SignedOrderDto, allowDtdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(SignedOrderXmlContext.Default.SignedOrderDto, extResolverOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(allowDtdCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => verified.Deserialize<SignedOrderDto>(extResolverCtx));
 
         SignedOrderDto? okSigned = verified.Deserialize<SignedOrderDto>(new SignedOrderXmlContext());
-        Assert.NotNull(okSigned);
-        Assert.Equal("Alice", okSigned.Customer);
+        okSigned.ShouldNotBeNull();
+        okSigned.Customer.ShouldBe("Alice");
 
         byte[] encrypted = XmlEncryption.Encrypt(xml, XmlTargetSelector.WholeDocument, XmlEncryptionMode.Element, XmlEncryptionRecipient.FromCertificate(cert));
         using DecryptedXmlResult decrypted = XmlEncryption.Decrypt(encrypted, XmlTargetSelector.WholeDocument, StaticRsaDecryptionKeyResolver.FromRsa(rsa, "k1", cert));
 
-        Assert.Throws<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(allowDtdOpts));
-        Assert.Throws<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(extResolverOpts));
-        Assert.Throws<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(allowDtdCtx));
-        Assert.Throws<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(extResolverCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(allowDtdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(extResolverOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(allowDtdCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => decrypted.DeserializeDecrypted<SignedOrderDto>(extResolverCtx));
 
         SignedOrderDto? okDecrypted = decrypted.DeserializeDecrypted<SignedOrderDto>(new SignedOrderXmlContext());
-        Assert.NotNull(okDecrypted);
-        Assert.Equal("Alice", okDecrypted.Customer);
+        okDecrypted.ShouldNotBeNull();
+        okDecrypted.Customer.ShouldBe("Alice");
     }
 
-    [Fact]
+    [Test]
     public void Issue1287_DetachedBinaryResults_ThrowObjectDisposedAfterDispose()
     {
         using RSA rsa = RSA.Create(2048);
@@ -459,21 +457,21 @@ public sealed class CveHardeningBatch2Tests
         byte[] cipherBytes = enc.ToCipherPayloadBytes();
         enc.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => _ = enc.EncryptedDataXmlUtf8);
-        Assert.Throws<ObjectDisposedException>(() => _ = enc.CipherPayload);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = enc.EncryptedDataXmlUtf8);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = enc.CipherPayload);
 
         IReadOnlyList<DetachedEncryptedDataDescriptor> descs = XmlEncryption.ParseDetachedEncryptedDataDescriptors(descriptorXml);
-        DetachedEncryptedDataDescriptor desc = Assert.Single(descs);
+        DetachedEncryptedDataDescriptor desc = descs.ShouldHaveSingleItem();
         DetachedDecryptedBinaryResult dec = XmlEncryption.DecryptDetachedBinary(
             cipherBytes,
             desc,
             StaticRsaDecryptionKeyResolver.FromRsa(rsa, "k1", cert));
-        Assert.Equal(payload, dec.ToArray());
+        dec.ToArray().ShouldBe(payload);
         dec.Dispose();
 
-        Assert.Throws<ObjectDisposedException>(() => _ = dec.Plaintext);
-        Assert.Throws<ObjectDisposedException>(() => _ = dec.Length);
-        Assert.Throws<ObjectDisposedException>(() => _ = dec.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = dec.Plaintext);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = dec.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = dec.ToArray());
     }
 
     private static X509Certificate2 CreateRsaCert(RSA rsa, string subject)

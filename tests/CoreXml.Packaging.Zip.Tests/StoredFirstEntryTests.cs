@@ -2,16 +2,17 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using CoreXml.Packaging.Zip;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Packaging.Zip.Tests;
 
 public sealed class StoredFirstEntryTests
 {
-    [Theory]
-    [InlineData("application/epub+zip")]
-    [InlineData("application/vnd.oasis.opendocument.text")]
-    [InlineData("application/vnd.etsi.asic-e+zip")]
+    [TestCase("application/epub+zip")]
+    [TestCase("application/vnd.oasis.opendocument.text")]
+    [TestCase("application/vnd.etsi.asic-e+zip")]
     public void WriteAndValidateStoredFirstEntry_MatchesRawLocalHeaderSpec(string mediaType)
     {
         using var ms = new MemoryStream();
@@ -23,20 +24,20 @@ public sealed class StoredFirstEntryTests
 
         byte[] raw = ms.ToArray();
         // Verify raw local file header at offset 0: signature, flags=0, method=0, extraLen=0, exact ASCII bytes.
-        Assert.Equal(0x04034B50u, BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(0, 4)));
-        Assert.Equal((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(6, 2)));
-        Assert.Equal((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(8, 2)));
-        Assert.Equal((ushort)8, BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(26, 2))); // "mimetype".Length
-        Assert.Equal((ushort)0, BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(28, 2))); // zero extra field
-        Assert.Equal("mimetype", Encoding.ASCII.GetString(raw, 30, 8));
-        Assert.Equal(mediaType, Encoding.ASCII.GetString(raw, 38, mediaType.Length));
+        BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(0, 4)).ShouldBe(0x04034B50u);
+        BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(6, 2)).ShouldBe((ushort)0);
+        BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(8, 2)).ShouldBe((ushort)0);
+        BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(26, 2)).ShouldBe((ushort)8); // "mimetype".Length
+        BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(28, 2)).ShouldBe((ushort)0); // zero extra field
+        Encoding.ASCII.GetString(raw, 30, 8).ShouldBe("mimetype");
+        Encoding.ASCII.GetString(raw, 38, mediaType.Length).ShouldBe(mediaType);
 
         ms.Position = 0;
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
         reader.ValidateStoredFirstEntry(mediaType);
     }
 
-    [Fact]
+    [Test]
     public void ValidateStoredFirstEntry_RejectsWrongIndex()
     {
         using var ms = new MemoryStream();
@@ -48,11 +49,11 @@ public sealed class StoredFirstEntryTests
 
         ms.Position = 0;
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidStoredFirstEntry, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidStoredFirstEntry);
     }
 
-    [Fact]
+    [Test]
     public void ValidateStoredFirstEntry_RejectsDeflatedMimetype()
     {
         using var ms = new MemoryStream();
@@ -63,11 +64,11 @@ public sealed class StoredFirstEntryTests
 
         ms.Position = 0;
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidStoredFirstEntry, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidStoredFirstEntry);
     }
 
-    [Fact]
+    [Test]
     public void ValidateStoredFirstEntry_RejectsNonEmptyLocalExtraField()
     {
         byte[] payload = Encoding.ASCII.GetBytes("application/epub+zip");
@@ -76,11 +77,11 @@ public sealed class StoredFirstEntryTests
 
         using var ms = new MemoryStream(raw);
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidStoredFirstEntry, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidStoredFirstEntry);
     }
 
-    [Fact]
+    [Test]
     public void ValidateStoredFirstEntry_RejectsWrongBytes()
     {
         using var ms = new MemoryStream();
@@ -91,7 +92,7 @@ public sealed class StoredFirstEntryTests
 
         ms.Position = 0;
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidStoredFirstEntry, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ValidateStoredFirstEntry("application/epub+zip"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidStoredFirstEntry);
     }
 }

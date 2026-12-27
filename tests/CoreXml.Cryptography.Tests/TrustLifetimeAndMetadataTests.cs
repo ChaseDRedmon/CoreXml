@@ -6,7 +6,8 @@ using CoreXml.Cryptography;
 using CoreXml.Dom;
 using CoreXml.Serialization;
 using CoreXml.TestSupport;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -44,7 +45,7 @@ public sealed class TrustLifetimeAndMetadataTests
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
 
-    [Fact]
+    [Test]
     public void PinnedCertificateTrustPolicy_supports_key_rotation_and_distinct_safe_diagnostics()
     {
         DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
@@ -60,79 +61,79 @@ public sealed class TrustLifetimeAndMetadataTests
             [oldCert, newCert], clock, TimeSpan.Zero, enforceValidityWindow: true, requireDigitalSignatureKeyUsage: true);
 
         // Both rotated keys resolve and validate cleanly.
-        Assert.Single(rotationPolicy.ResolveCandidateCertificates(new XmlSignerHint(oldCert.RawData)));
-        Assert.Single(rotationPolicy.ResolveCandidateCertificates(new XmlSignerHint(newCert.RawData)));
-        Assert.Empty(rotationPolicy.ResolveCandidateCertificates(new XmlSignerHint(unknownCert.RawData)));
+        rotationPolicy.ResolveCandidateCertificates(new XmlSignerHint(oldCert.RawData)).ShouldHaveSingleItem();
+        rotationPolicy.ResolveCandidateCertificates(new XmlSignerHint(newCert.RawData)).ShouldHaveSingleItem();
+        rotationPolicy.ResolveCandidateCertificates(new XmlSignerHint(unknownCert.RawData)).ShouldBeEmpty();
 
         XmlTrustDecision oldOk = rotationPolicy.EvaluateSigner(oldCert, XmlSignatureAlgorithm.RsaSha256, 2048);
         XmlTrustDecision newOk = rotationPolicy.EvaluateSigner(newCert, XmlSignatureAlgorithm.RsaSha256, 2048);
-        Assert.True(oldOk.IsTrusted);
-        Assert.Equal("CXML_TRUST_OK", oldOk.DiagnosticCode);
-        Assert.True(newOk.IsTrusted);
-        Assert.NotEqual(oldOk.Signer!.ThumbprintSha256, newOk.Signer!.ThumbprintSha256, StringComparer.Ordinal);
+        oldOk.IsTrusted.ShouldBeTrue();
+        oldOk.DiagnosticCode.ShouldBe("CXML_TRUST_OK");
+        newOk.IsTrusted.ShouldBeTrue();
+        string.Equals(oldOk.Signer!.ThumbprintSha256, newOk.Signer!.ThumbprintSha256, StringComparison.Ordinal).ShouldBeFalse();
 
         // Distinct internal diagnostics for unknown, expired, not-yet-valid, and wrong key usage.
         XmlTrustDecision unknown = rotationPolicy.EvaluateSigner(unknownCert, XmlSignatureAlgorithm.RsaSha256, 2048);
-        Assert.False(unknown.IsTrusted);
-        Assert.Equal("CXML_TRUST_UNKNOWN_KEY", unknown.DiagnosticCode);
+        unknown.IsTrusted.ShouldBeFalse();
+        unknown.DiagnosticCode.ShouldBe("CXML_TRUST_UNKNOWN_KEY");
 
         var expiredPolicy = new PinnedCertificateTrustPolicy([expiredCert, futureCert, encOnlyCert], clock, TimeSpan.Zero, true, requireDigitalSignatureKeyUsage: false);
-        Assert.Equal("CXML_TRUST_CERT_EXPIRED", expiredPolicy.EvaluateSigner(expiredCert, XmlSignatureAlgorithm.RsaSha256, 2048).DiagnosticCode);
-        Assert.Equal("CXML_TRUST_CERT_NOT_YET_VALID", expiredPolicy.EvaluateSigner(futureCert, XmlSignatureAlgorithm.RsaSha256, 2048).DiagnosticCode);
+        expiredPolicy.EvaluateSigner(expiredCert, XmlSignatureAlgorithm.RsaSha256, 2048).DiagnosticCode.ShouldBe("CXML_TRUST_CERT_EXPIRED");
+        expiredPolicy.EvaluateSigner(futureCert, XmlSignatureAlgorithm.RsaSha256, 2048).DiagnosticCode.ShouldBe("CXML_TRUST_CERT_NOT_YET_VALID");
         // Encryption-only cert with explicit KeyUsage extension must be rejected even when requireDigitalSignatureKeyUsage == false.
-        Assert.Equal("CXML_TRUST_KEY_USAGE_INVALID", expiredPolicy.EvaluateSigner(encOnlyCert, XmlSignatureAlgorithm.RsaSha256, 2048).DiagnosticCode);
-        Assert.Throws<ArgumentOutOfRangeException>(() => rotationPolicy.EvaluateSigner(oldCert, XmlSignatureAlgorithm.RsaSha256, 1024));
+        expiredPolicy.EvaluateSigner(encOnlyCert, XmlSignatureAlgorithm.RsaSha256, 2048).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_USAGE_INVALID");
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => rotationPolicy.EvaluateSigner(oldCert, XmlSignatureAlgorithm.RsaSha256, 1024));
 
         // ECDSA curve validation: P-256 passes EcdsaSha256, fails EcdsaSha384/EcdsaSha512.
         using ECDsa p256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var ecReq = new CertificateRequest("CN=ecdsa-p256.example.invalid", p256, HashAlgorithmName.SHA256);
         using X509Certificate2 ecCert = ecReq.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
         var ecPolicy = new PinnedCertificateTrustPolicy([ecCert], clock);
-        Assert.True(ecPolicy.EvaluateSigner(ecCert, XmlSignatureAlgorithm.EcdsaSha256, 2048).IsTrusted);
-        Assert.Equal("CXML_TRUST_KEY_CURVE_MISMATCH", ecPolicy.EvaluateSigner(ecCert, XmlSignatureAlgorithm.EcdsaSha384, 2048).DiagnosticCode);
-        Assert.Equal("CXML_TRUST_KEY_CURVE_MISMATCH", ecPolicy.EvaluateSigner(ecCert, XmlSignatureAlgorithm.EcdsaSha512, 2048).DiagnosticCode);
+        ecPolicy.EvaluateSigner(ecCert, XmlSignatureAlgorithm.EcdsaSha256, 2048).IsTrusted.ShouldBeTrue();
+        ecPolicy.EvaluateSigner(ecCert, XmlSignatureAlgorithm.EcdsaSha384, 2048).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_CURVE_MISMATCH");
+        ecPolicy.EvaluateSigner(ecCert, XmlSignatureAlgorithm.EcdsaSha512, 2048).DiagnosticCode.ShouldBe("CXML_TRUST_KEY_CURVE_MISMATCH");
 
         // Caller retains certificate ownership (not disposed by policy).
-        Assert.NotEmpty(oldCert.RawData);
-        Assert.NotEmpty(newCert.RawData);
+        oldCert.RawData.ShouldNotBeEmpty();
+        newCert.RawData.ShouldNotBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void Unsupported_provider_emits_distinct_diagnostic_code_and_safe_public_message()
     {
-        var ex = Assert.Throws<XmlSecurityException>(() =>
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlCryptoProviderCapabilities.EnsureSupportedCore(supported: false, "CXML_SEC_UNSUPPORTED_PROVIDER_TEST"));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, ex.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_PROVIDER_TEST", ex.FailureCode);
-        Assert.Equal(XmlSecurityException.GetSafeMessage(XmlSecurityFailureKind.UnsupportedProvider), ex.Message);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedProvider);
+        ex.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_PROVIDER_TEST");
+        ex.Message.ShouldBe(XmlSecurityException.GetSafeMessage(XmlSecurityFailureKind.UnsupportedProvider));
 
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha256));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha384));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha512));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha256));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha384));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha512));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha384));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha512));
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha256).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha384).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaSha512).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha256).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha384).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.RsaPssSha512).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha256).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha384).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.EcdsaSha512).ShouldBeTrue();
 
-        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.Ed25519));
-        XmlSecurityException edEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlCryptoProviderCapabilities.IsSupported(XmlSignatureAlgorithm.Ed25519).ShouldBeFalse();
+        XmlSecurityException edEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlCryptoProviderCapabilities.EnsureSupported(XmlSignatureAlgorithm.Ed25519));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, edEx.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_PROVIDER_SIGNATURE", edEx.FailureCode);
+        edEx.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedProvider);
+        edEx.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_PROVIDER_SIGNATURE");
 
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap));
-        Assert.True(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap));
-        Assert.False(XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap));
-        XmlSecurityException x25519Ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes128KeyWrap).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.EcdhEsHkdfSha256Aes256KeyWrap).ShouldBeTrue();
+        XmlCryptoProviderCapabilities.IsSupported(XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap).ShouldBeFalse();
+        XmlSecurityException x25519Ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlCryptoProviderCapabilities.EnsureSupported(XmlKeyManagementAlgorithm.X25519HkdfSha256Aes128KeyWrap));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, x25519Ex.FailureKind);
-        Assert.Equal("CXML_SEC_UNSUPPORTED_PROVIDER_KEYMGMT", x25519Ex.FailureCode);
+        x25519Ex.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedProvider);
+        x25519Ex.FailureCode.ShouldBe("CXML_SEC_UNSUPPORTED_PROVIDER_KEYMGMT");
     }
 
-    [Fact]
+    [Test]
     public void VerifiedXmlSelection_isolates_selected_element_prevents_mutation_and_guards_lifetime()
     {
         DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
@@ -158,50 +159,50 @@ public sealed class TrustLifetimeAndMetadataTests
 
         // Deserializing through both source-gen and reflection sees intact verified content only.
         VerifiedOrderDto? genDto = selection.Deserialize<VerifiedOrderDto>(VerifiedOrderContext.Default);
-        Assert.NotNull(genDto);
-        Assert.Equal("o1", genDto!.Id);
-        Assert.Equal(42, genDto.Amount);
+        genDto.ShouldNotBeNull();
+        genDto!.Id.ShouldBe("o1");
+        genDto.Amount.ShouldBe(42);
 
         VerifiedOrderDto? refDto = selection.Deserialize<VerifiedOrderDto>();
-        Assert.NotNull(refDto);
-        Assert.Equal(42, refDto!.Amount);
+        refDto.ShouldNotBeNull();
+        refDto!.Amount.ShouldBe(42);
 
         using XmlDocument doc = selection.OpenVerifiedDocument();
-        Assert.Equal("order", doc.RootElement.LocalName);
-        Assert.Equal("urn:sec", doc.RootElement.NamespaceUri);
+        doc.RootElement.LocalName.ShouldBe("order");
+        doc.RootElement.NamespaceUri.ShouldBe("urn:sec");
 
         // Concurrent readers + disposal never corrupt data or crash with invalid state; post-dispose fails closed.
         selection.Dispose();
         selection.Dispose(); // Idempotent
-        Assert.Throws<ObjectDisposedException>(() => selection.VerifiedUtf8Length);
-        Assert.Throws<ObjectDisposedException>(() => selection.ToUtf8Bytes());
-        Assert.Throws<ObjectDisposedException>(() => selection.OpenVerifiedDocument());
-        Assert.Throws<ObjectDisposedException>(() => selection.Deserialize<VerifiedOrderDto>(VerifiedOrderContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _=selection.VerifiedUtf8Length);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => selection.ToUtf8Bytes());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => selection.OpenVerifiedDocument());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => selection.Deserialize<VerifiedOrderDto>(VerifiedOrderContext.Default));
     }
 
-    [Fact]
+    [Test]
     public void Cryptography_assembly_uses_ConfigureAwaitOptions_and_enforces_dependency_boundaries()
     {
         var assembly = typeof(XmlSecurityPreflight).Assembly;
         var summary = AsyncMetadataInspector.InspectFile(assembly.Location);
-        Assert.Equal(0, summary.BoolTaskConfigureAwaitCount);
-        Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
-        Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) in CoreXml.Cryptography.");
+        summary.BoolTaskConfigureAwaitCount.ShouldBe(0);
+        summary.BoolTaskConfigureAwaitEntries.ShouldBeEmpty();
+        (summary.OptionsTaskConfigureAwaitCount > 0).ShouldBeTrue("Expected Task.ConfigureAwait(ConfigureAwaitOptions) in CoreXml.Cryptography.");
 
         // CoreXml.Cryptography must have zero System.Security.Cryptography.Xml, System.Xml.ReaderWriter, CoreWCF, or IdentityModel references (#684, #862).
         string[] refs = assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
-        Assert.DoesNotContain(refs, n => n.Contains("Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, n => n.Equals("System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, n => n.Equals("System.Private.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(refs, n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase));
+        refs.Any(n => n.Contains("Cryptography.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(n => n.Equals("System.Xml.ReaderWriter", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(n => n.Equals("System.Private.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        refs.Any(n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
 
         // Core CoreXml must remain free of CoreXml.Cryptography, System.Security.Cryptography.Xml,
         // CoreWCF, and IdentityModel references (inbox System.Security.Cryptography is permitted for CryptographicOperations.ZeroMemory).
         string[] coreRefs = typeof(XmlSerializer).Assembly.GetReferencedAssemblies().Select(a => a.Name ?? string.Empty).ToArray();
-        Assert.DoesNotContain(coreRefs, n => n.Contains("Xml.Cryptography", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(coreRefs, n => n.Contains("Cryptography.Xml", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(coreRefs, n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(coreRefs, n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase));
+        coreRefs.Any(n => n.Contains("Xml.Cryptography", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        coreRefs.Any(n => n.Contains("Cryptography.Xml", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        coreRefs.Any(n => n.Contains("CoreWCF", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+        coreRefs.Any(n => n.Contains("IdentityModel", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
     }
 }

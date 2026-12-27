@@ -3,30 +3,32 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
 public sealed class As4CveHardeningTests
 {
-    [Fact]
+    [Test]
     public void As4Limits_Clamps_MaxXmlDepth_And_MaxCandidateVerificationAttempts()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new As4Limits { MaxXmlDepth = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new As4Limits { MaxXmlDepth = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new As4Limits { MaxCandidateVerificationAttempts = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new As4Limits { MaxCandidateVerificationAttempts = 257 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new As4Limits { MaxXmlDepth = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new As4Limits { MaxXmlDepth = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new As4Limits { MaxCandidateVerificationAttempts = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new As4Limits { MaxCandidateVerificationAttempts = 257 });
 
         var limits = new As4Limits
         {
             MaxXmlDepth = 1024,
             MaxCandidateVerificationAttempts = 256,
         };
-        Assert.Equal(1024, limits.MaxXmlDepth);
-        Assert.Equal(256, limits.MaxCandidateVerificationAttempts);
+        limits.MaxXmlDepth.ShouldBe(1024);
+        limits.MaxCandidateVerificationAttempts.ShouldBe(256);
     }
 
-    [Fact]
+    [Test]
     public async Task ReceiptVerification_Caps_CandidateVerificationAttempts_And_Honors_Ancestor_Namespaces_On_SignedInfo()
     {
         DateTimeOffset now = new(2026, 4, 1, 12, 0, 0, TimeSpan.Zero);
@@ -75,9 +77,9 @@ public sealed class As4CveHardeningTests
                 TrustPolicy = new PinnedCertificateTrustPolicy([signerCert], enforceValidityWindow: true, timeProvider: clock),
                 TimeProvider = clock,
             });
-        Assert.Equal("msg-cve-1@example.invalid", validatedUser.Messaging.UserMessage?.MessageInfo.MessageId);
-        Assert.NotNull(validatedUser.CreatedUtc);
-        Assert.NotNull(validatedUser.ExpiresUtc);
+        (validatedUser.Messaging.UserMessage?.MessageInfo.MessageId).ShouldBe("msg-cve-1@example.invalid");
+        validatedUser.CreatedUtc.ShouldNotBeNull();
+        validatedUser.ExpiresUtc.ShouldNotBeNull();
 
         byte[] receiptSoap = await As4ReceiptBuilder.BuildReceiptSoapAsync(
             validatedUser,
@@ -121,12 +123,12 @@ public sealed class As4CveHardeningTests
                 TrustPolicy = new PinnedCertificateTrustPolicy([ecCert, signerCert], enforceValidityWindow: true, timeProvider: clock),
                 TimeProvider = clock,
             });
-        Assert.Equal("rcpt-cve-1@example.invalid", verifiedReceipt.Messaging.SignalMessage?.MessageInfo.MessageId);
-        Assert.NotNull(verifiedReceipt.CreatedUtc);
-        Assert.NotNull(verifiedReceipt.ExpiresUtc);
+        (verifiedReceipt.Messaging.SignalMessage?.MessageInfo.MessageId).ShouldBe("rcpt-cve-1@example.invalid");
+        verifiedReceipt.CreatedUtc.ShouldNotBeNull();
+        verifiedReceipt.ExpiresUtc.ShouldNotBeNull();
 
         // 2. Exceeding MaxCandidateVerificationAttempts = 2 with 2 wrong RSA certs before signer fails closed
-        As4Exception capEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception capEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(
                 hoistedBytes,
                 new As4ValidationOptions
@@ -135,16 +137,16 @@ public sealed class As4CveHardeningTests
                     TrustPolicy = new PinnedCertificateTrustPolicy([wrongCert1, wrongCert2, signerCert], enforceValidityWindow: true, timeProvider: clock),
                     TimeProvider = clock,
                 }));
-        Assert.Equal(As4FailureKind.LimitExceeded, capEx.FailureKind);
-        Assert.Equal("AS4_CANDIDATE_KEY_LIMIT", capEx.FailureCode);
+        capEx.FailureKind.ShouldBe(As4FailureKind.LimitExceeded);
+        capEx.FailureCode.ShouldBe("AS4_CANDIDATE_KEY_LIMIT");
 
         // 3. Crafted receipt with invalid PrefixList token fails closed with As4Exception (NOT unhandled ArgumentException)
         string invalidPrefixReceipt = receiptXml.Replace(
             "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>",
             "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"><ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" PrefixList=\"123bad\"/></ds:CanonicalizationMethod>",
             StringComparison.Ordinal);
-        Assert.NotEqual(receiptXml, invalidPrefixReceipt, StringComparer.Ordinal);
-        As4Exception badPrefixEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        string.Equals(receiptXml, invalidPrefixReceipt, StringComparison.Ordinal).ShouldBeFalse();
+        As4Exception badPrefixEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(
                 Encoding.UTF8.GetBytes(invalidPrefixReceipt),
                 new As4ValidationOptions
@@ -153,15 +155,15 @@ public sealed class As4CveHardeningTests
                     TrustPolicy = new PinnedCertificateTrustPolicy([signerCert], enforceValidityWindow: true, timeProvider: clock),
                     TimeProvider = clock,
                 }));
-        Assert.Equal(As4FailureKind.InvalidMessage, badPrefixEx.FailureKind);
-        Assert.Equal("AS4_INVALID_INCLUSIVE_PREFIX_LIST", badPrefixEx.FailureCode);
+        badPrefixEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        badPrefixEx.FailureCode.ShouldBe("AS4_INVALID_INCLUSIVE_PREFIX_LIST");
 
         // 4. Tab-separated PrefixList tokens are parsed cleanly as XML whitespace (fails signature digest mismatch, not ArgumentException)
         string tabPrefixReceipt = receiptXml.Replace(
             "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>",
             "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"><ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" PrefixList=\"s&#x9;eb\"/></ds:CanonicalizationMethod>",
             StringComparison.Ordinal);
-        As4Exception tabEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception tabEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(
                 Encoding.UTF8.GetBytes(tabPrefixReceipt),
                 new As4ValidationOptions
@@ -170,7 +172,7 @@ public sealed class As4CveHardeningTests
                     TrustPolicy = new PinnedCertificateTrustPolicy([signerCert], enforceValidityWindow: true, timeProvider: clock),
                     TimeProvider = clock,
                 }));
-        Assert.Equal(As4FailureKind.SignatureFailed, tabEx.FailureKind);
+        tabEx.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
 
         // 5. Empty <ec:InclusiveNamespaces PrefixList=""/> on Inclusive C14N is rejected fail-closed
         var inclusiveProfile = new As4SecurityProfile(
@@ -187,7 +189,7 @@ public sealed class As4CveHardeningTests
             "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"/>",
             "<ds:CanonicalizationMethod Algorithm=\"http://www.w3.org/2006/12/xml-c14n11\"><ec:InclusiveNamespaces xmlns:ec=\"http://www.w3.org/2001/10/xml-exc-c14n#\" PrefixList=\"\"/></ds:CanonicalizationMethod>",
             StringComparison.Ordinal);
-        As4Exception inclEcEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception inclEcEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(
                 Encoding.UTF8.GetBytes(inclWithEmptyEc),
                 new As4ValidationOptions
@@ -196,7 +198,7 @@ public sealed class As4CveHardeningTests
                     TrustPolicy = new PinnedCertificateTrustPolicy([signerCert], enforceValidityWindow: true, timeProvider: clock),
                     TimeProvider = clock,
                 }));
-        Assert.Equal(As4FailureKind.AlgorithmNotAllowed, inclEcEx.FailureKind);
-        Assert.Equal("AS4_UNEXPECTED_INCLUSIVE_PREFIXES", inclEcEx.FailureCode);
+        inclEcEx.FailureKind.ShouldBe(As4FailureKind.AlgorithmNotAllowed);
+        inclEcEx.FailureCode.ShouldBe("AS4_UNEXPECTED_INCLUSIVE_PREFIXES");
     }
 }

@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Text;
 using CoreXml.Dom;
 using CoreXml.XPath;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.XPath.Tests;
 
@@ -12,7 +14,7 @@ public sealed class P30XPathSecurityTests
     // H-10 (#913): translate() O(|s| x |from|) CPU DoS, MaxSteps & Cancellation
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void H10_Translate_100KB_AsciiAndSurrogateRunes_CompletesLinearlyWithExactOutput()
     {
         // 1. 100 KB ASCII input: delete 'a'..'y', preserve 'z'
@@ -27,9 +29,9 @@ public sealed class P30XPathSecurityTests
             string result = expr.EvaluateString(doc);
             sw.Stop();
 
-            Assert.Equal(20_000, result.Length);
-            Assert.Equal(new string('z', 20_000), result);
-            Assert.True(sw.ElapsedMilliseconds < 1_000, $"100 KB ASCII translate() took {sw.ElapsedMilliseconds} ms");
+            result.Length.ShouldBe(20_000);
+            result.ShouldBe(new string('z', 20_000));
+            (sw.ElapsedMilliseconds < 1_000).ShouldBeTrue($"100 KB ASCII translate() took {sw.ElapsedMilliseconds} ms");
         }
 
         // 2. 100 KB supplementary Unicode (surrogate-pair Rune) input: delete U+1F600, keep U+1F680
@@ -46,14 +48,14 @@ public sealed class P30XPathSecurityTests
             string result = expr.EvaluateString(runeDoc);
             sw.Stop();
 
-            Assert.Equal(50_000, result.Length);
-            Assert.StartsWith(rocket + rocket, result, StringComparison.Ordinal);
-            Assert.DoesNotContain(grin, result, StringComparison.Ordinal);
-            Assert.True(sw.ElapsedMilliseconds < 1_000, $"100 KB surrogate translate() took {sw.ElapsedMilliseconds} ms");
+            result.Length.ShouldBe(50_000);
+            result.ShouldStartWith(rocket + rocket,Shouldly.Case.Sensitive);
+            result.ShouldNotContain(grin,Shouldly.Case.Sensitive);
+            (sw.ElapsedMilliseconds < 1_000).ShouldBeTrue($"100 KB surrogate translate() took {sw.ElapsedMilliseconds} ms");
         }
     }
 
-    [Fact]
+    [Test]
     public void H10_Translate_MaxEvaluationStepsAndCancellationToken_AbortOversizedInputs()
     {
         string bigS = new string('x', 50_000);
@@ -66,14 +68,14 @@ public sealed class P30XPathSecurityTests
         {
             Options = new XmlXPathOptions { MaxEvaluationSteps = 200 },
         };
-        XmlXPathException stepEx = Assert.Throws<XmlXPathException>(() => expr.EvaluateString(doc, tightStepsCtx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, stepEx.FailureKind);
+        XmlXPathException stepEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => expr.EvaluateString(doc, tightStepsCtx));
+        stepEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
 
         // 2. Pre-canceled CancellationToken aborts translate()
         using var canceledCts = new CancellationTokenSource();
         canceledCts.Cancel();
         var canceledCtx = new XmlXPathContext { CancellationToken = canceledCts.Token };
-        Assert.Throws<OperationCanceledException>(() => expr.EvaluateString(doc, canceledCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<OperationCanceledException>(() => expr.EvaluateString(doc, canceledCtx));
 
         // 3. Cancellation triggered mid-translation via a step-counting custom function before/during eval
         using var midCts = new CancellationTokenSource();
@@ -87,36 +89,36 @@ public sealed class P30XPathSecurityTests
             return XmlXPathValue.FromString(bigFrom);
         });
         XmlXPathExpression midExpr = XmlXPathExpression.Compile("translate(/r/b, cancel-now(), '')");
-        Assert.Throws<OperationCanceledException>(() => midExpr.EvaluateString(doc, midCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<OperationCanceledException>(() => midExpr.EvaluateString(doc, midCtx));
     }
 
-    [Fact]
+    [Test]
     public void H10_Translate_XPath10Semantics_FirstOccurrenceDeleteBeyondToEmptyFromAndSurrogates()
     {
         using XmlDocument doc = XmlDocument.Parse("<r/>");
 
         // First-occurrence wins in 'from'
-        Assert.Equal("XbcX", XmlXPathExpression.Compile("translate('abca', 'aa', 'XY')").EvaluateString(doc));
+        XmlXPathExpression.Compile("translate('abca', 'aa', 'XY')").EvaluateString(doc).ShouldBe("XbcX");
 
         // Characters in 'from' beyond 'to' length are deleted
-        Assert.Equal("Bar-", XmlXPathExpression.Compile("translate('bar-foo', 'bfo', 'B')").EvaluateString(doc));
+        XmlXPathExpression.Compile("translate('bar-foo', 'bfo', 'B')").EvaluateString(doc).ShouldBe("Bar-");
 
         // Empty 'from' returns 's' unchanged
-        Assert.Equal("unchanged", XmlXPathExpression.Compile("translate('unchanged', '', 'XYZ')").EvaluateString(doc));
+        XmlXPathExpression.Compile("translate('unchanged', '', 'XYZ')").EvaluateString(doc).ShouldBe("unchanged");
 
         // Supplementary surrogate-pair mapping & deletion + BMP mix
         const string grin = "\U0001F600";
         const string rocket = "\U0001F680";
         const string star = "\U0001F31F";
         string expr = $"translate('{grin}a{rocket}{star}', '{grin}{rocket}{star}', '{star}Z')";
-        Assert.Equal($"{star}aZ", XmlXPathExpression.Compile(expr).EvaluateString(doc));
+        XmlXPathExpression.Compile(expr).EvaluateString(doc).ShouldBe($"{star}aZ");
     }
 
     // =========================================================================
     // H-11 (#914): Unbounded concat() OOM bomb, MaxTotalStringChars & CompareValues
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void H11_Concat_1000ArgsOn100KBDoc_ThrowsStringLengthLimitWithBoundedAllocation()
     {
         string payload100K = new string('A', 100_000);
@@ -136,15 +138,15 @@ public sealed class P30XPathSecurityTests
         XmlXPathExpression expr = XmlXPathExpression.Compile(args.ToString());
 
         long beforeAlloc = GC.GetAllocatedBytesForCurrentThread();
-        XmlXPathException ex = Assert.Throws<XmlXPathException>(() => expr.EvaluateString(doc));
+        XmlXPathException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => expr.EvaluateString(doc));
         long allocated = GC.GetAllocatedBytesForCurrentThread() - beforeAlloc;
 
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.Equal("CXML_XPATH_LIMIT_STRING_LENGTH", ex.FailureCode);
-        Assert.True(allocated < 5L * 1024 * 1024, $"Expected bounded allocation < 5 MiB, actual {allocated:N0} bytes");
+        ex.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("CXML_XPATH_LIMIT_STRING_LENGTH");
+        (allocated < 5L * 1024 * 1024).ShouldBeTrue($"Expected bounded allocation < 5 MiB, actual {allocated:N0} bytes");
     }
 
-    [Fact]
+    [Test]
     public void H11_MaxTotalStringChars_SharedBudgetAndSingleExpression_EnforcedAndAllowsNormalWorkloads()
     {
         string text1K = new string('Z', 1_000);
@@ -160,10 +162,10 @@ public sealed class P30XPathSecurityTests
         XmlXPathExpression multiExpr = XmlXPathExpression.Compile(
             "concat(substring(., 1, 900), normalize-space(.), substring(., 1, 900))");
         // Within budget individually: note GetNodeStringValue charges 1000 per '.', then substring/normalize/concat exceed 3,500 cumulative chars.
-        XmlXPathException singleEx = Assert.Throws<XmlXPathException>(() =>
+        XmlXPathException singleEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
             multiExpr.EvaluateString(doc, new XmlXPathContext { Options = opts }));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, singleEx.FailureKind);
-        Assert.Equal("CXML_XPATH_LIMIT_STRING_LENGTH", singleEx.FailureCode);
+        singleEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        singleEx.FailureCode.ShouldBe("CXML_XPATH_LIMIT_STRING_LENGTH");
 
         // Shared XmlXPathExecutionBudget across sequential expressions
         var sharedBudget = new XmlXPathExecutionBudget(100_000);
@@ -173,20 +175,20 @@ public sealed class P30XPathSecurityTests
             Budget = sharedBudget,
         };
         XmlXPathExpression subExpr = XmlXPathExpression.Compile("substring(., 1, 800)");
-        Assert.Equal(800, subExpr.EvaluateString(doc, sharedCtx).Length); // 1000 (node) + 800 (substring) = 1800 <= 2500
-        XmlXPathException budgetEx = Assert.Throws<XmlXPathException>(() => subExpr.EvaluateString(doc, sharedCtx));
-        Assert.Equal(XmlXPathFailureKind.LimitExceeded, budgetEx.FailureKind);
-        Assert.Equal("CXML_XPATH_LIMIT_STRING_LENGTH", budgetEx.FailureCode);
+        subExpr.EvaluateString(doc, sharedCtx).Length.ShouldBe(800); // 1000 (node) + 800 (substring) = 1800 <= 2500
+        XmlXPathException budgetEx = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => subExpr.EvaluateString(doc, sharedCtx));
+        budgetEx.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        budgetEx.FailureCode.ShouldBe("CXML_XPATH_LIMIT_STRING_LENGTH");
 
         // Normal strings within budget succeed cleanly
         var normalCtx = new XmlXPathContext
         {
             Options = new XmlXPathOptions { MaxStringLength = 5_000, MaxTotalStringChars = 10_000 },
         };
-        Assert.Equal(1_800, XmlXPathExpression.Compile("concat(substring(., 1, 900), substring(., 1, 900))").EvaluateString(doc, normalCtx).Length);
+        XmlXPathExpression.Compile("concat(substring(., 1, 900), substring(., 1, 900))").EvaluateString(doc, normalCtx).Length.ShouldBe(1_800);
     }
 
-    [Fact]
+    [Test]
     public void H11_CompareValues_MultiNodeSet_ExactXPath10SemanticsAndLinearAllocation()
     {
         // Semantic correctness across =, !=, <, >
@@ -197,12 +199,12 @@ public sealed class P30XPathSecurityTests
             "<c>5</c><c>10</c>" +
             "</r>"))
         {
-            Assert.True(XmlXPathExpression.Compile("/r/a = /r/b").EvaluateBoolean(semDoc));   // 20 = 20
-            Assert.True(XmlXPathExpression.Compile("/r/a != /r/b").EvaluateBoolean(semDoc));  // 10 != 20
-            Assert.True(XmlXPathExpression.Compile("/r/a < /r/b").EvaluateBoolean(semDoc));   // 10 < 20
-            Assert.False(XmlXPathExpression.Compile("/r/a > /r/b").EvaluateBoolean(semDoc));  // min(a)=10, max(b)=30 -> 20 > 20 false, 10 > 20 false
-            Assert.True(XmlXPathExpression.Compile("/r/b > /r/c").EvaluateBoolean(semDoc));   // 20 > 5
-            Assert.False(XmlXPathExpression.Compile("/r/c = /r/b").EvaluateBoolean(semDoc));  // {5,10} vs {20,30}
+            XmlXPathExpression.Compile("/r/a = /r/b").EvaluateBoolean(semDoc).ShouldBeTrue();   // 20 = 20
+            XmlXPathExpression.Compile("/r/a != /r/b").EvaluateBoolean(semDoc).ShouldBeTrue();  // 10 != 20
+            XmlXPathExpression.Compile("/r/a < /r/b").EvaluateBoolean(semDoc).ShouldBeTrue();   // 10 < 20
+            XmlXPathExpression.Compile("/r/a > /r/b").EvaluateBoolean(semDoc).ShouldBeFalse();  // min(a)=10, max(b)=30 -> 20 > 20 false, 10 > 20 false
+            XmlXPathExpression.Compile("/r/b > /r/c").EvaluateBoolean(semDoc).ShouldBeTrue();   // 20 > 5
+            XmlXPathExpression.Compile("/r/c = /r/b").EvaluateBoolean(semDoc).ShouldBeFalse();  // {5,10} vs {20,30}
         }
 
         // O(N + M) string materialization & allocation test:
@@ -230,15 +232,15 @@ public sealed class P30XPathSecurityTests
         bool matched = eqExpr.EvaluateBoolean(bigDoc);
         long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.False(matched);
-        Assert.True(alloc < 15L * 1024 * 1024, $"CompareValues allocated {alloc:N0} bytes (expected O(N+M) < 15 MiB)");
+        matched.ShouldBeFalse();
+        (alloc < 15L * 1024 * 1024).ShouldBeTrue($"CompareValues allocated {alloc:N0} bytes (expected O(N+M) < 15 MiB)");
     }
 
     // =========================================================================
     // L-06 (#934): MaxAstDepth enforcement on chained binary expressions
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void L06_ChainedBinaryOperators_RespectMaxAstDepth()
     {
         var opts = new XmlXPathOptions { MaxAstDepth = 64 };
@@ -255,12 +257,12 @@ public sealed class P30XPathSecurityTests
 
         foreach (string expr in chains)
         {
-            XmlXPathException ex = Assert.Throws<XmlXPathException>(() => XmlXPathExpression.Compile(expr, options: opts));
-            Assert.Equal(XmlXPathFailureKind.LimitExceeded, ex.FailureKind);
-            Assert.Equal("CXML_XPATH_LIMIT_AST_DEPTH", ex.FailureCode);
+            XmlXPathException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() => XmlXPathExpression.Compile(expr, options: opts));
+            ex.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+            ex.FailureCode.ShouldBe("CXML_XPATH_LIMIT_AST_DEPTH");
         }
 
         // Shorter chain well within MaxAstDepth still compiles cleanly.
-        Assert.NotNull(XmlXPathExpression.Compile(string.Join(" + ", Enumerable.Repeat("1", 10)), options: opts));
+        XmlXPathExpression.Compile(string.Join(" + ", Enumerable.Repeat("1", 10)), options: opts).ShouldNotBeNull();
     }
 }

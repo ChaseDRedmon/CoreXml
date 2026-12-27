@@ -1,12 +1,14 @@
 using System.Text.RegularExpressions;
 using CoreXml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schema.Tests;
 
 public sealed class Low2SchemaRegexTimeoutTests
 {
-    [Fact]
+    [Test]
     public void Compile_RejectsInfiniteZeroNegativeAndExcessiveMatchTimeouts()
     {
         TimeSpan[] invalidTimeouts =
@@ -27,29 +29,29 @@ public sealed class Low2SchemaRegexTimeoutTests
 
         foreach (TimeSpan timeout in invalidTimeouts)
         {
-            ArgumentOutOfRangeException ex = Assert.Throws<ArgumentOutOfRangeException>(() =>
+            ArgumentOutOfRangeException ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
                 XmlSchemaRegex.Compile("[a-z]+", matchTimeout: timeout));
-            Assert.Equal("matchTimeout", ex.ParamName);
+            ex.ParamName.ShouldBe("matchTimeout");
         }
     }
 
-    [Fact]
+    [Test]
     public void Compile_AcceptsNullDefaultAndBoundedPositiveTimeoutsUpToTenSeconds()
     {
         Regex defaultRx = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: null);
-        Assert.Equal(TimeSpan.FromMilliseconds(250), defaultRx.MatchTimeout);
-        Assert.Equal(RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, defaultRx.Options);
-        Assert.Matches(defaultRx, "hello");
+        defaultRx.MatchTimeout.ShouldBe(TimeSpan.FromMilliseconds(250));
+        defaultRx.Options.ShouldBe(RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+        defaultRx.IsMatch("hello").ShouldBeTrue();
 
         Regex minRx = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: TimeSpan.FromMilliseconds(1));
-        Assert.Equal(TimeSpan.FromMilliseconds(1), minRx.MatchTimeout);
+        minRx.MatchTimeout.ShouldBe(TimeSpan.FromMilliseconds(1));
 
         Regex maxRx = XmlSchemaRegex.Compile("[a-z]+", matchTimeout: TimeSpan.FromSeconds(10));
-        Assert.Equal(TimeSpan.FromSeconds(10), maxRx.MatchTimeout);
-        Assert.Matches(maxRx, "world");
+        maxRx.MatchTimeout.ShouldBe(TimeSpan.FromSeconds(10));
+        maxRx.IsMatch("world").ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void CompilationOptions_RejectsInfiniteAndExcessiveRegexMatchTimeout()
     {
         const string xsd = """
@@ -58,13 +60,13 @@ public sealed class Low2SchemaRegexTimeoutTests
             </xs:schema>
             """;
 
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlCompiledSchema.Compile(xsd, new XmlSchemaCompilationOptions { RegexMatchTimeout = Regex.InfiniteMatchTimeout }));
 
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlCompiledSchema.Compile(xsd, new XmlSchemaCompilationOptions { RegexMatchTimeout = TimeSpan.FromSeconds(11) }));
 
         XmlCompiledSchema valid = XmlCompiledSchema.Compile(xsd, new XmlSchemaCompilationOptions { RegexMatchTimeout = TimeSpan.FromSeconds(10) });
-        Assert.NotNull(valid);
+        valid.ShouldNotBeNull();
     }
 }

@@ -3,13 +3,14 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.As4.Tests;
 
 public sealed class As4AttachmentMemoryHygieneTests
 {
-    [Fact]
+    [Test]
     public async Task ProtectAndValidate_EncryptedAttachments_DirectMemoryAndDiskSpilledCompressed_RoundTrip()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -57,7 +58,7 @@ public sealed class As4AttachmentMemoryHygieneTests
         });
 
         // Caller's ReadOnlyMemory<byte> must NOT be zeroed when passed directly as Span.
-        Assert.Equal(directCopy, directPayload);
+        directPayload.ShouldBe(directCopy);
 
         byte[] wire = await sent.ToWireBytesAsync();
         using var wireStream = new NonSeekableStream(wire);
@@ -72,8 +73,8 @@ public sealed class As4AttachmentMemoryHygieneTests
                 TimeProvider = clock,
             });
 
-        Assert.Equal(2, received.Attachments.Count);
-        Assert.Equal(directCopy, received.Attachments[0].ToArray());
-        Assert.Equal(spilledPayload, received.Attachments[1].ToArray());
+        received.Attachments.Count.ShouldBe(2);
+        received.Attachments[0].ToArray().ShouldBe(directCopy);
+        received.Attachments[1].ToArray().ShouldBe(spilledPayload);
     }
 }

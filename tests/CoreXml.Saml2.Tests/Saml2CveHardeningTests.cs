@@ -2,23 +2,25 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Saml2;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Saml2.Tests;
 
 public sealed class Saml2CveHardeningTests
 {
-    [Fact]
+    [Test]
     public void Saml2Limits_Clamps_Depth_Namespaces_CertsPerEntity_And_CandidateAttempts()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxDepth = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxDepth = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxNamespaceBindings = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxNamespaceBindings = 1025 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCertificatesPerEntity = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCertificatesPerEntity = 257 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCandidateVerificationAttempts = 0 });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCandidateVerificationAttempts = 257 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxDepth = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxDepth = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxNamespaceBindings = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxNamespaceBindings = 1025 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCertificatesPerEntity = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCertificatesPerEntity = 257 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCandidateVerificationAttempts = 0 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Saml2Limits { MaxCandidateVerificationAttempts = 257 });
 
         var limits = new Saml2Limits
         {
@@ -27,10 +29,10 @@ public sealed class Saml2CveHardeningTests
             MaxCertificatesPerEntity = 256,
             MaxCandidateVerificationAttempts = 256,
         };
-        Assert.Equal(256, limits.ToXmlSecurityLimits().MaxCandidateVerificationAttempts);
+        limits.ToXmlSecurityLimits().MaxCandidateVerificationAttempts.ShouldBe(256);
     }
 
-    [Fact]
+    [Test]
     public void MetadataReader_Enforces_MaxCertificatesPerEntity_In_Single_And_Streaming_Bundles()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert();
@@ -52,21 +54,21 @@ public sealed class Saml2CveHardeningTests
             """;
 
         var tightLimits = new Saml2Limits { MaxCertificatesPerEntity = 3 };
-        Saml2Exception singleEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception singleEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntityDescriptor(Encoding.UTF8.GetBytes(entityXml), tightLimits));
-        Assert.Equal("CXML_SAML2_LIMIT_CERTS_PER_ENTITY", singleEx.FailureCode);
+        singleEx.FailureCode.ShouldBe("CXML_SAML2_LIMIT_CERTS_PER_ENTITY");
 
         string bundleXml = $"""
             <md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" ID="_bundle1">
               {entityXml}
             </md:EntitiesDescriptor>
             """;
-        Saml2Exception bundleEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception bundleEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2MetadataReader.ReadEntitiesDescriptor(Encoding.UTF8.GetBytes(bundleXml), tightLimits));
-        Assert.Equal("CXML_SAML2_LIMIT_CERTS_PER_ENTITY", bundleEx.FailureCode);
+        bundleEx.FailureCode.ShouldBe("CXML_SAML2_LIMIT_CERTS_PER_ENTITY");
     }
 
-    [Fact]
+    [Test]
     public void ResolveTrustedEntity_Deduplicates_Unspecified_Certificates_And_Disposes_Once()
     {
         using X509Certificate2 cert = Saml2TestCerts.CreateRsaCert();
@@ -79,12 +81,12 @@ public sealed class Saml2CveHardeningTests
                 [new Saml2Endpoint(Saml2Constants.HttpRedirectBinding, "https://idp.example.invalid/sso")]));
 
         using Saml2TrustedEntity trusted = Saml2MetadataReader.ResolveTrustedEntity(descriptor);
-        Assert.Single(trusted.SigningCertificates);
-        Assert.Single(trusted.EncryptionCertificates);
-        Assert.Same(trusted.SigningCertificates[0], trusted.EncryptionCertificates[0]);
+        trusted.SigningCertificates.ShouldHaveSingleItem();
+        trusted.EncryptionCertificates.ShouldHaveSingleItem();
+        trusted.EncryptionCertificates[0].ShouldBeSameAs(trusted.SigningCertificates[0]);
     }
 
-    [Fact]
+    [Test]
     public void Unsigned_Reads_Reject_Invalid_NcName_Id_Attributes()
     {
         byte[] badAssertion = """
@@ -93,19 +95,19 @@ public sealed class Saml2CveHardeningTests
             </saml:Assertion>
             """u8.ToArray();
 
-        Saml2Exception ex1 = Assert.Throws<Saml2Exception>(() => Saml2ProtocolSerializer.ReadAssertion(badAssertion));
-        Assert.Equal("CXML_SAML2_INVALID_ID", ex1.FailureCode);
+        Saml2Exception ex1 = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2ProtocolSerializer.ReadAssertion(badAssertion));
+        ex1.FailureCode.ShouldBe("CXML_SAML2_INVALID_ID");
 
         byte[] badBundle = """
             <md:EntitiesDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" ID="999invalid">
             </md:EntitiesDescriptor>
             """u8.ToArray();
 
-        Saml2Exception ex2 = Assert.Throws<Saml2Exception>(() => Saml2MetadataReader.ReadEntitiesDescriptor(badBundle));
-        Assert.Equal("CXML_SAML2_INVALID_ID", ex2.FailureCode);
+        Saml2Exception ex2 = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() => Saml2MetadataReader.ReadEntitiesDescriptor(badBundle));
+        ex2.FailureCode.ShouldBe("CXML_SAML2_INVALID_ID");
     }
 
-    [Fact]
+    [Test]
     public void HttpRedirectBinding_PreFilters_Untrusted_And_Caps_CandidateVerificationAttempts()
     {
         using X509Certificate2 signer = Saml2TestCerts.CreateRsaCert("CN=signer.example.invalid");
@@ -123,9 +125,9 @@ public sealed class Saml2CveHardeningTests
 
         // Cap exceeded when > MaxCandidateVerificationAttempts compatible RSA certs precede signer
         var capPolicy = new PinnedCertificateTrustPolicy([wrong1, wrong2, signer], enforceValidityWindow: false);
-        Saml2Exception capEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception capEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2HttpRedirectBinding.DecodeAndVerify(query, capPolicy, requireSignature: true, new Saml2Limits { MaxCandidateVerificationAttempts = 2 }));
-        Assert.Equal("CXML_SAML2_CANDIDATE_KEY_LIMIT", capEx.FailureCode);
+        capEx.FailureCode.ShouldBe("CXML_SAML2_CANDIDATE_KEY_LIMIT");
 
         // Incompatible ECDSA + expired certs are filtered out BEFORE counting RSA verification attempts
         var preFilterPolicy = new PinnedCertificateTrustPolicy([expired, ecCert, signer], enforceValidityWindow: true);
@@ -134,13 +136,13 @@ public sealed class Saml2CveHardeningTests
             preFilterPolicy,
             requireSignature: true,
             new Saml2Limits { MaxCandidateVerificationAttempts = 1 });
-        Assert.NotNull(ok.Signer);
+        ok.Signer.ShouldNotBeNull();
 
         // Only expired cert -> fails with UntrustedSigner before crypto
         var expiredOnly = new PinnedCertificateTrustPolicy([expired], enforceValidityWindow: true);
-        Saml2Exception untrustedEx = Assert.Throws<Saml2Exception>(() =>
+        Saml2Exception untrustedEx = ShouldlyTestExtensions.ShouldThrowExact<Saml2Exception>(() =>
             Saml2HttpRedirectBinding.DecodeAndVerify(query, expiredOnly, requireSignature: true));
-        Assert.Equal(Saml2FailureKind.UntrustedSigner, untrustedEx.FailureKind);
-        Assert.Equal("CXML_SAML2_UNTRUSTED_SIGNER", untrustedEx.FailureCode);
+        untrustedEx.FailureKind.ShouldBe(Saml2FailureKind.UntrustedSigner);
+        untrustedEx.FailureCode.ShouldBe("CXML_SAML2_UNTRUSTED_SIGNER");
     }
 }

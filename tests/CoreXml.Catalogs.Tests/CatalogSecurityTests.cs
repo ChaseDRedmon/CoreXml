@@ -1,17 +1,18 @@
 using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.XInclude;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Catalogs.Tests;
 
 public sealed class CatalogSecurityTests
 {
-    [Theory]
-    [InlineData("http://evil.invalid/a.xsd")]
-    [InlineData("https://evil.invalid/a.xsd")]
-    [InlineData("ftp://evil.invalid/a.xsd")]
-    [InlineData("data:text/xml,%3Ca/%3E")]
+    [TestCase("http://evil.invalid/a.xsd")]
+    [TestCase("https://evil.invalid/a.xsd")]
+    [TestCase("ftp://evil.invalid/a.xsd")]
+    [TestCase("data:text/xml,%3Ca/%3E")]
     public void Rejects_NetworkSchemes_FailClosed(string forbiddenUri)
     {
         string tempDir = CreateTempDir();
@@ -25,22 +26,20 @@ public sealed class CatalogSecurityTests
             XmlCatalog catalog = XmlCatalog.Parse(catalogXml);
             var resolver = new CatalogRestrictedResolver(catalog, tempDir);
 
-            var ex1 = Assert.Throws<XmlCatalogException>(() => resolver.ResolveResource(forbiddenUri));
-            Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex1.FailureKind);
+            var ex1 = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.ResolveResource(forbiddenUri));
+            ex1.FailureKind.ShouldBe(XmlCatalogFailureKind.NetworkSchemeProhibited);
 
-            var ex2 = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:evil", out _, out _));
-            Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, ex2.FailureKind);
+            var ex2 = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:evil", out _, out _));
+            ex2.FailureKind.ShouldBe(XmlCatalogFailureKind.NetworkSchemeProhibited);
         }
         finally
         {
             Directory.Delete(tempDir, recursive: true);
         }
     }
-
-    [Theory]
-    [InlineData(@"\\server\share\secret.xml")]
-    [InlineData("//server/share/secret.xml")]
-    [InlineData("file://server/share/secret.xml")]
+    [TestCase(@"\\server\share\secret.xml")]
+    [TestCase("//server/share/secret.xml")]
+    [TestCase("file://server/share/secret.xml")]
     public void Rejects_UncPaths_FailClosed(string uncPath)
     {
         string tempDir = CreateTempDir();
@@ -53,8 +52,8 @@ public sealed class CatalogSecurityTests
                 """);
             var resolver = new CatalogRestrictedResolver(catalog, tempDir);
 
-            var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:unc", out _, out _));
-            Assert.Equal(XmlCatalogFailureKind.UncPathProhibited, ex.FailureKind);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:unc", out _, out _));
+            ex.FailureKind.ShouldBe(XmlCatalogFailureKind.UncPathProhibited);
         }
         finally
         {
@@ -62,7 +61,7 @@ public sealed class CatalogSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Rejects_PathTraversal_AndPrivacySafeDiagnosticsHideHostPaths()
     {
         string tempDir = CreateTempDir();
@@ -80,11 +79,11 @@ public sealed class CatalogSecurityTests
             var privacyOptions = new XmlCatalogOptions { PrivacySafeDiagnostics = true };
             var resolver = new CatalogRestrictedResolver(catalog, tempDir, privacyOptions);
 
-            var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:escape", out _, out _));
-            Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
-            Assert.DoesNotContain(tempDir, ex.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain(Path.GetFileName(outsideFile), ex.Message, StringComparison.Ordinal);
-            Assert.Null(ex.CatalogUri);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:test:escape", out _, out _));
+            ex.FailureKind.ShouldBe(XmlCatalogFailureKind.PathTraversal);
+            ex.Message.ShouldNotContain(tempDir,Shouldly.Case.Sensitive);
+            ex.Message.ShouldNotContain(Path.GetFileName(outsideFile),Shouldly.Case.Sensitive);
+            ex.CatalogUri.ShouldBeNull();
         }
         finally
         {
@@ -94,7 +93,7 @@ public sealed class CatalogSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Rejects_SymlinkEscape_OnFileAndDirectorySegments()
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
@@ -132,13 +131,13 @@ public sealed class CatalogSecurityTests
             var privacyOptions = new XmlCatalogOptions { PrivacySafeDiagnostics = true };
             var resolver = new CatalogRestrictedResolver(catalog, rootDir, privacyOptions);
 
-            var exFile = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:escape:file", out _, out _));
-            Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, exFile.FailureKind);
-            Assert.DoesNotContain(outsideDir, exFile.Message, StringComparison.Ordinal);
+            var exFile = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:escape:file", out _, out _));
+            exFile.FailureKind.ShouldBe(XmlCatalogFailureKind.SymlinkEscape);
+            exFile.Message.ShouldNotContain(outsideDir,Shouldly.Case.Sensitive);
 
-            var exDir = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:escape:dir", out _, out _));
-            Assert.Equal(XmlCatalogFailureKind.SymlinkEscape, exDir.FailureKind);
-            Assert.DoesNotContain(outsideDir, exDir.Message, StringComparison.Ordinal);
+            var exDir = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:escape:dir", out _, out _));
+            exDir.FailureKind.ShouldBe(XmlCatalogFailureKind.SymlinkEscape);
+            exDir.Message.ShouldNotContain(outsideDir,Shouldly.Case.Sensitive);
         }
         finally
         {
@@ -147,11 +146,11 @@ public sealed class CatalogSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Rejects_DtdInsideCatalog_AndAllowDtdIsAlwaysFalse()
     {
         var options = new XmlCatalogOptions();
-        Assert.False(options.AllowDtd);
+        options.AllowDtd.ShouldBeFalse();
 
         const string dtdCatalog = """
             <!DOCTYPE catalog [
@@ -162,11 +161,11 @@ public sealed class CatalogSecurityTests
             </catalog>
             """;
 
-        var ex = Assert.Throws<XmlCatalogException>(() => XmlCatalog.Parse(dtdCatalog, options));
-        Assert.Equal(XmlCatalogFailureKind.DtdProhibited, ex.FailureKind);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => XmlCatalog.Parse(dtdCatalog, options));
+        ex.FailureKind.ShouldBe(XmlCatalogFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void Rejects_CyclicNextCatalog_AndDelegateChains()
     {
         var nextCycle = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -175,9 +174,9 @@ public sealed class CatalogSecurityTests
             ["b.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><nextCatalog catalog="a.xml"/></catalog>"""),
         };
 
-        var exNext = Assert.Throws<XmlCatalogException>(() =>
+        var exNext = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             XmlCatalog.Parse(nextCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => nextCycle.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null));
-        Assert.Equal(XmlCatalogFailureKind.CyclicReference, exNext.FailureKind);
+        exNext.FailureKind.ShouldBe(XmlCatalogFailureKind.CyclicReference);
 
         var delCycle = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
         {
@@ -185,28 +184,28 @@ public sealed class CatalogSecurityTests
             ["b.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><delegateURI uriStartString="urn:x:" catalog="a.xml"/></catalog>"""),
         };
 
-        var exDel = Assert.Throws<XmlCatalogException>(() =>
+        var exDel = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             XmlCatalog.Parse(delCycle["a.xml"].Span, new XmlCatalogOptions(), "a.xml", k => delCycle.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null));
-        Assert.Equal(XmlCatalogFailureKind.CyclicReference, exDel.FailureKind);
+        exDel.FailureKind.ShouldBe(XmlCatalogFailureKind.CyclicReference);
     }
 
-    [Fact]
+    [Test]
     public void Enforces_MaxEntries_MaxCatalogBytes_AndMaxDepthQuotas()
     {
         var tooManyEntries = XmlCatalog.Parse("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:1" uri="1.xsd"/></catalog>""");
-        Assert.Equal(1, tooManyEntries.EntryCount);
+        tooManyEntries.EntryCount.ShouldBe(1);
 
-        var exEntries = Assert.Throws<XmlCatalogException>(() =>
+        var exEntries = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             XmlCatalog.Parse(
                 """<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:1" uri="1.xsd"/><uri name="urn:2" uri="2.xsd"/></catalog>""",
                 new XmlCatalogOptions { MaxEntries = 1 }));
-        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, exEntries.FailureKind);
+        exEntries.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
 
-        var exBytes = Assert.Throws<XmlCatalogException>(() =>
+        var exBytes = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             XmlCatalog.Parse(
                 """<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:1" uri="1.xsd"/></catalog>""",
                 new XmlCatalogOptions { MaxCatalogBytes = 16 }));
-        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, exBytes.FailureKind);
+        exBytes.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
 
         var chain = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
         {
@@ -215,12 +214,12 @@ public sealed class CatalogSecurityTests
             ["c2.xml"] = Encoding.UTF8.GetBytes("""<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog"><uri name="urn:end" uri="end.xsd"/></catalog>"""),
         };
 
-        var exDepth = Assert.Throws<XmlCatalogException>(() =>
+        var exDepth = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             XmlCatalog.Parse(chain["c0.xml"].Span, new XmlCatalogOptions { MaxNextCatalogDepth = 1 }, "c0.xml", k => chain.TryGetValue(k, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null));
-        Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, exDepth.FailureKind);
+        exDepth.FailureKind.ShouldBe(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded);
     }
 
-    [Fact]
+    [Test]
     public void VirtualContainerMode_HasZeroFilesystemAccess_AndBlocksTraversal()
     {
         var store = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -236,20 +235,20 @@ public sealed class CatalogSecurityTests
             """);
 
         var resolver = new CatalogRestrictedResolver(catalog, key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
-        Assert.True(resolver.IsVirtual);
+        resolver.IsVirtual.ShouldBeTrue();
 
-        Assert.True(resolver.TryResolveUriBytes("urn:v:item", out ReadOnlyMemory<byte> bytes, out string? resolved));
-        Assert.Equal("schemas/item.xsd", resolved);
-        Assert.True(bytes.Length > 0);
+        resolver.TryResolveUriBytes("urn:v:item", out ReadOnlyMemory<byte> bytes, out string? resolved).ShouldBeTrue();
+        resolved.ShouldBe("schemas/item.xsd");
+        (bytes.Length > 0).ShouldBeTrue();
 
-        var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:v:escape", out _, out _));
-        Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:v:escape", out _, out _));
+        ex.FailureKind.ShouldBe(XmlCatalogFailureKind.PathTraversal);
 
-        var exNull = Assert.Throws<XmlCatalogException>(() => resolver.ResolveResource("file:///schemas/item%00.xsd"));
-        Assert.Equal(XmlCatalogFailureKind.InvalidUri, exNull.FailureKind);
+        var exNull = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.ResolveResource("file:///schemas/item%00.xsd"));
+        exNull.FailureKind.ShouldBe(XmlCatalogFailureKind.InvalidUri);
     }
 
-    [Fact]
+    [Test]
     public void LazyUnlinkedCatalog_EnforcesSharedMaxEntries_AndParentDepth()
     {
         var store = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -283,8 +282,8 @@ public sealed class CatalogSecurityTests
             entryRoot,
             key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new XmlCatalogOptions { MaxEntries = 3 });
-        var exEntries = Assert.Throws<XmlCatalogException>(() => entryResolver.TryResolveUriBytes("urn:c1", out _, out _));
-        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, exEntries.FailureKind);
+        var exEntries = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => entryResolver.TryResolveUriBytes("urn:c1", out _, out _));
+        exEntries.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
 
         // Root -> d1.xml (depth 1) -> d2.xml (depth 2 > MaxNextCatalogDepth 1).
         XmlCatalog depthRoot = XmlCatalog.Parse("""
@@ -296,11 +295,11 @@ public sealed class CatalogSecurityTests
             depthRoot,
             key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null,
             new XmlCatalogOptions { MaxNextCatalogDepth = 1 });
-        var exDepth = Assert.Throws<XmlCatalogException>(() => depthResolver.TryResolveUriBytes("urn:deep", out _, out _));
-        Assert.Equal(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded, exDepth.FailureKind);
+        var exDepth = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => depthResolver.TryResolveUriBytes("urn:deep", out _, out _));
+        exDepth.FailureKind.ShouldBe(XmlCatalogFailureKind.MaxNextCatalogDepthExceeded);
     }
 
-    [Fact]
+    [Test]
     public void NormalizeVirtualPath_PreservesLiteralHash_InsteadOfStrippingFragment()
     {
         var store = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
@@ -318,16 +317,14 @@ public sealed class CatalogSecurityTests
         var resolver = new CatalogRestrictedResolver(
             catalog,
             key => store.TryGetValue(key, out ReadOnlyMemory<byte> b) ? (ReadOnlyMemory<byte>?)b : null);
-        Assert.False(resolver.TryResolveUriBytes("urn:hash:trav", out _, out _));
-        Assert.Equal("dir/secret", XmlCatalogPathGuard.NormalizeVirtualPath("dir/file.xsd#../../secret", new XmlCatalogOptions()));
-        Assert.Equal("dir/file.xsd#v2", XmlCatalogPathGuard.NormalizeVirtualPath("dir/file.xsd#v2", new XmlCatalogOptions()));
-        var ex = Assert.Throws<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:hash:escape", out _, out _));
-        Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
+        resolver.TryResolveUriBytes("urn:hash:trav", out _, out _).ShouldBeFalse();
+        XmlCatalogPathGuard.NormalizeVirtualPath("dir/file.xsd#../../secret", new XmlCatalogOptions()).ShouldBe("dir/secret");
+        XmlCatalogPathGuard.NormalizeVirtualPath("dir/file.xsd#v2", new XmlCatalogOptions()).ShouldBe("dir/file.xsd#v2");
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.TryResolveUriBytes("urn:hash:escape", out _, out _));
+        ex.FailureKind.ShouldBe(XmlCatalogFailureKind.PathTraversal);
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public void IncludeAndExternalResolvers_NeverLeakHostFilesystemPathsInXmlBaseOrResolvedUri(bool privacySafe)
     {
         string tempDir = CreateTempDir();
@@ -378,11 +375,11 @@ public sealed class CatalogSecurityTests
                     </doc>
                     """;
                 string included = XmlIncludeProcessor.Process(docXml, new XmlIncludeOptions { Resolver = includeResolver });
-                Assert.Contains("<hdr", included, StringComparison.Ordinal);
-                Assert.Contains("xml:base=\"common/header.xml\"", included, StringComparison.Ordinal);
-                Assert.DoesNotContain(tempDir, included, StringComparison.OrdinalIgnoreCase);
-                Assert.DoesNotContain("..", included, StringComparison.Ordinal);
-                Assert.DoesNotContain('\\', included);
+                included.ShouldContain("<hdr",Shouldly.Case.Sensitive);
+                included.ShouldContain("xml:base=\"common/header.xml\"",Shouldly.Case.Sensitive);
+                included.ShouldNotContain(tempDir,Shouldly.Case.Insensitive);
+                included.ShouldNotContain("..",Shouldly.Case.Sensitive);
+                included.ShouldNotContain('\\');
             }
 
             var extResolver = new CatalogExternalResourceResolver(catalog, tempDir, options);
@@ -394,20 +391,20 @@ public sealed class CatalogSecurityTests
                     publicId: pubId,
                     systemId: string.Empty,
                     baseUri: "http://example.invalid/doc.xml"));
-                Assert.NotNull(resource);
-                Assert.Equal("common/ent.dtd", resource.ResolvedUri);
-                Assert.DoesNotContain(tempDir, resource.ResolvedUri, StringComparison.OrdinalIgnoreCase);
+                resource.ShouldNotBeNull();
+                resource.ResolvedUri.ShouldBe("common/ent.dtd");
+                resource.ResolvedUri.ShouldNotContain(tempDir,Shouldly.Case.Insensitive);
             }
 
             // Cross-platform FormatCatalogUri redacts Unix, backslash-rooted, UNC, Windows drive, and file: paths when privacy-safe.
             var privacyOpts = new XmlCatalogOptions { PrivacySafeDiagnostics = true };
-            Assert.Null(privacyOpts.FormatCatalogUri("/secret/cat.xml"));
-            Assert.Null(privacyOpts.FormatCatalogUri(@"\secret\cat.xml"));
-            Assert.Null(privacyOpts.FormatCatalogUri(@"\\server\share\cat.xml"));
-            Assert.Null(privacyOpts.FormatCatalogUri(@"C:\secret\cat.xml"));
-            Assert.Null(privacyOpts.FormatCatalogUri("C:/secret/cat.xml"));
-            Assert.Null(privacyOpts.FormatCatalogUri("file:///secret/cat.xml"));
-            Assert.Equal("common/cat.xml", privacyOpts.FormatCatalogUri("common/cat.xml"));
+            privacyOpts.FormatCatalogUri("/secret/cat.xml").ShouldBeNull();
+            privacyOpts.FormatCatalogUri(@"\secret\cat.xml").ShouldBeNull();
+            privacyOpts.FormatCatalogUri(@"\\server\share\cat.xml").ShouldBeNull();
+            privacyOpts.FormatCatalogUri(@"C:\secret\cat.xml").ShouldBeNull();
+            privacyOpts.FormatCatalogUri("C:/secret/cat.xml").ShouldBeNull();
+            privacyOpts.FormatCatalogUri("file:///secret/cat.xml").ShouldBeNull();
+            privacyOpts.FormatCatalogUri("common/cat.xml").ShouldBe("common/cat.xml");
         }
         finally
         {
@@ -415,11 +412,11 @@ public sealed class CatalogSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public void DefaultOptions_PrivacySafeDiagnostics_RedactsHostPathsAndInnerExceptions()
     {
         var defaultOpts = new XmlCatalogOptions();
-        Assert.True(defaultOpts.PrivacySafeDiagnostics);
+        defaultOpts.PrivacySafeDiagnostics.ShouldBeTrue();
 
         string tempDir = CreateTempDir();
         string missingRoot = Path.Combine(tempDir, "does-not-exist-secret-dir");
@@ -432,27 +429,27 @@ public sealed class CatalogSecurityTests
                 """);
 
             // Missing root directory under default options must not leak host path.
-            var rootEx = Assert.Throws<XmlCatalogException>(() => new CatalogRestrictedResolver(catalog, missingRoot));
-            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, rootEx.FailureKind);
-            Assert.Null(rootEx.CatalogUri);
-            Assert.Null(rootEx.InnerException);
-            Assert.DoesNotContain(tempDir, rootEx.ToString(), StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("does-not-exist-secret-dir", rootEx.ToString(), StringComparison.OrdinalIgnoreCase);
+            var rootEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => new CatalogRestrictedResolver(catalog, missingRoot));
+            rootEx.FailureKind.ShouldBe(XmlCatalogFailureKind.ResourceNotFound);
+            rootEx.CatalogUri.ShouldBeNull();
+            rootEx.InnerException.ShouldBeNull();
+            rootEx.ToString().ShouldNotContain(tempDir,Shouldly.Case.Insensitive);
+            rootEx.ToString().ShouldNotContain("does-not-exist-secret-dir",Shouldly.Case.Insensitive);
 
             // Missing file read via ResolveResource under default options must not attach BCL FileNotFoundException with host path.
             var resolver = new CatalogRestrictedResolver(catalog, tempDir);
-            var fileEx = Assert.Throws<XmlCatalogException>(() => resolver.ResolveResource("sub/missing-secret.xml"));
-            Assert.Equal(XmlCatalogFailureKind.ResourceNotFound, fileEx.FailureKind);
-            Assert.Null(fileEx.CatalogUri);
-            Assert.Null(fileEx.InnerException);
-            Assert.DoesNotContain(tempDir, fileEx.ToString(), StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("missing-secret.xml", fileEx.ToString(), StringComparison.OrdinalIgnoreCase);
+            var fileEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => resolver.ResolveResource("sub/missing-secret.xml"));
+            fileEx.FailureKind.ShouldBe(XmlCatalogFailureKind.ResourceNotFound);
+            fileEx.CatalogUri.ShouldBeNull();
+            fileEx.InnerException.ShouldBeNull();
+            fileEx.ToString().ShouldNotContain(tempDir,Shouldly.Case.Insensitive);
+            fileEx.ToString().ShouldNotContain("missing-secret.xml",Shouldly.Case.Insensitive);
 
             // Explicit opt-out (PrivacySafeDiagnostics = false) retains detailed diagnostics and inner exception.
             var verboseResolver = new CatalogRestrictedResolver(catalog, tempDir, new XmlCatalogOptions { PrivacySafeDiagnostics = false });
-            var verboseEx = Assert.Throws<XmlCatalogException>(() => verboseResolver.ResolveResource("sub/missing-secret.xml"));
-            Assert.NotNull(verboseEx.InnerException);
-            Assert.Contains("missing-secret.xml", verboseEx.Message, StringComparison.OrdinalIgnoreCase);
+            var verboseEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() => verboseResolver.ResolveResource("sub/missing-secret.xml"));
+            verboseEx.InnerException.ShouldNotBeNull();
+            verboseEx.Message.ShouldContain("missing-secret.xml",Shouldly.Case.Insensitive);
         }
         finally
         {

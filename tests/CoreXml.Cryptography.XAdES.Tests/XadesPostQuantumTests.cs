@@ -5,7 +5,9 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.XAdES.Tests;
 
@@ -13,7 +15,7 @@ public sealed class XadesPostQuantumTests
 {
     private static readonly DateTimeOffset BaseTime = new(2026, 8, 15, 12, 0, 0, TimeSpan.Zero);
 
-    [Fact]
+    [Test]
     public async Task Xades_Cnsa20_And_PostQuantum_Enveloped_RoundTrip()
     {
         if (!MLDsa.IsSupported)
@@ -30,26 +32,26 @@ public sealed class XadesPostQuantumTests
 
         var trust = new PinnedCertificateTrustPolicy([signerCert], new FixedClock(BaseTime), requireDigitalSignatureKeyUsage: true);
         XadesVerificationResult cnsaResult = XadesVerifier.Verify(signed, trust, XadesVerificationOptions.Cnsa20);
-        Assert.True(cnsaResult.IsValid);
-        Assert.Equal(XadesLevel.BaselineB, cnsaResult.VerifiedLevel);
+        cnsaResult.IsValid.ShouldBeTrue();
+        cnsaResult.VerifiedLevel.ShouldBe(XadesLevel.BaselineB);
 
         XadesVerificationResult pqResult = XadesVerifier.Verify(signed, trust, XadesVerificationOptions.PostQuantum);
-        Assert.True(pqResult.IsValid);
+        pqResult.IsValid.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Xades_DefaultIsDeprecated_And_StrictClassicalRejectsRsa2048AndP256()
     {
         PropertyInfo defaultProp = typeof(XadesVerificationOptions).GetProperty(nameof(XadesVerificationOptions.Default), BindingFlags.Public | BindingFlags.Static)!;
         XmlAlgorithmLifecycleAttribute? attr = defaultProp.GetCustomAttribute<XmlAlgorithmLifecycleAttribute>();
-        Assert.NotNull(attr);
-        Assert.Equal(XmlCryptoLifecycleStage.Deprecated, attr!.Stage);
-        Assert.Equal(XmlAlgorithmSecurityTier.LegacyCompat, attr.SecurityTier);
-        Assert.Equal(nameof(XadesVerificationOptions.StrictClassical), attr.Replacement);
-        Assert.Equal("2.0", attr.TargetEvictionVersion);
+        attr.ShouldNotBeNull();
+        attr!.Stage.ShouldBe(XmlCryptoLifecycleStage.Deprecated);
+        attr.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.LegacyCompat);
+        attr.Replacement.ShouldBe(nameof(XadesVerificationOptions.StrictClassical));
+        attr.TargetEvictionVersion.ShouldBe("2.0");
 
-        Assert.Equal(3072, XadesVerificationOptions.StrictClassical.MinimumRsaKeySizeBits);
-        Assert.Equal(XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves, XadesVerificationOptions.StrictClassical.AllowedEcCurves);
+        XadesVerificationOptions.StrictClassical.MinimumRsaKeySizeBits.ShouldBe(3072);
+        XadesVerificationOptions.StrictClassical.AllowedEcCurves.ShouldBe(XmlKeyConstraintPolicy.StrictClassical.AllowedEcCurves);
 
         byte[] doc = "<Document xmlns=\"urn:example:xades-sc\" Id=\"doc-sc\"><Body>hello</Body></Document>"u8.ToArray();
 
@@ -63,7 +65,7 @@ public sealed class XadesPostQuantumTests
             XmlSigningCredentials.FromRsa(rsa2048, cert2048),
             new XadesSigningOptions { SignatureAlgorithm = XmlSignatureAlgorithm.RsaPssSha384, DigestAlgorithm = XmlDigestAlgorithm.Sha384 });
         var trust2048 = new PinnedCertificateTrustPolicy([cert2048], new FixedClock(BaseTime), requireDigitalSignatureKeyUsage: true);
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signed2048, trust2048, XadesVerificationOptions.StrictClassical));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signed2048, trust2048, XadesVerificationOptions.StrictClassical));
 
         using ECDsa ec256 = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var e256Req = new CertificateRequest("CN=xades-p256", ec256, HashAlgorithmName.SHA256);
@@ -75,7 +77,7 @@ public sealed class XadesPostQuantumTests
             XmlSigningCredentials.FromEcdsa(ec256, cert256),
             new XadesSigningOptions { SignatureAlgorithm = XmlSignatureAlgorithm.EcdsaSha256, DigestAlgorithm = XmlDigestAlgorithm.Sha384 });
         var trust256 = new PinnedCertificateTrustPolicy([cert256], new FixedClock(BaseTime), requireDigitalSignatureKeyUsage: true);
-        Assert.Throws<XmlSecurityException>(() => XadesVerifier.Verify(signed256, trust256, XadesVerificationOptions.StrictClassical));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XadesVerifier.Verify(signed256, trust256, XadesVerificationOptions.StrictClassical));
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
