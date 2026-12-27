@@ -4,13 +4,15 @@ using System.Runtime.Serialization;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
 {
-    [Fact]
+    [Test]
     public void StandardSourceGen_PrefixedXml_Shadowing_And_StrictRejection()
     {
         var ctx = PrefixedSgContext.Default;
@@ -26,14 +28,14 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
             </p:Envelope>
             """;
         byte[] prefixedBytes = Encoding.UTF8.GetBytes(prefixedXml);
-        Assert.True(ctx.TryDeserialize(typeof(PrefixedEnvelope), prefixedBytes, out object? fastObj));
-        var env = Assert.IsType<PrefixedEnvelope>(fastObj);
-        Assert.Equal(42, env.Id);
-        Assert.Equal("Hello & World", env.Title);
-        Assert.NotNull(env.Inner);
-        Assert.Equal(7, env.Inner!.Code);
-        Assert.Equal("ok", env.Inner.Label);
-        Assert.Equal(["alpha", "beta"], env.Tags!);
+        ctx.TryDeserialize(typeof(PrefixedEnvelope), prefixedBytes, out object? fastObj).ShouldBeTrue();
+        var env = fastObj.ShouldBeOfType<PrefixedEnvelope>();
+        env.Id.ShouldBe(42);
+        env.Title.ShouldBe("Hello & World");
+        env.Inner.ShouldNotBeNull();
+        env.Inner!.Code.ShouldBe(7);
+        env.Inner.Label.ShouldBe("ok");
+        (env.Tags!).ShouldBe(["alpha", "beta"]);
 
         // 2. Prefix shadowing:
         //    - <p:ShadowInner xmlns:p="urn:sg:inner"> rebinds 'p' for both itself and its children, then outer 'p' resumes urn:sg:env
@@ -47,32 +49,32 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
             </p:Envelope>
             """;
         byte[] shadowedBytes = Encoding.UTF8.GetBytes(shadowedXml);
-        Assert.True(ctx.TryDeserialize(typeof(PrefixedEnvelope), shadowedBytes, out object? shadowObj));
-        var shadowed = Assert.IsType<PrefixedEnvelope>(shadowObj);
-        Assert.Equal(99, shadowed.Id);
-        Assert.Equal(123, shadowed.ShadowInner!.Code);
-        Assert.Equal("shadow", shadowed.ShadowInner.Label);
-        Assert.Equal(456, shadowed.Inner!.Code);
-        Assert.Equal("leaf", shadowed.Inner.Label);
-        Assert.Equal("after-shadow", shadowed.Title);
+        ctx.TryDeserialize(typeof(PrefixedEnvelope), shadowedBytes, out object? shadowObj).ShouldBeTrue();
+        var shadowed = shadowObj.ShouldBeOfType<PrefixedEnvelope>();
+        shadowed.Id.ShouldBe(99);
+        shadowed.ShadowInner!.Code.ShouldBe(123);
+        shadowed.ShadowInner.Label.ShouldBe("shadow");
+        shadowed.Inner!.Code.ShouldBe(456);
+        shadowed.Inner.Label.ShouldBe("leaf");
+        shadowed.Title.ShouldBe("after-shadow");
 
         // 3. Wrong namespace bound to prefix must NOT match (TryDeserialize declines, Deserialize throws)
         const string wrongNsXml = "<p:Envelope xmlns:p=\"urn:sg:wrong\"><p:Id>1</p:Id></p:Envelope>";
-        Assert.False(ctx.TryDeserialize(typeof(PrefixedEnvelope), Encoding.UTF8.GetBytes(wrongNsXml), out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<PrefixedEnvelope>(wrongNsXml, ctx));
+        ctx.TryDeserialize(typeof(PrefixedEnvelope), Encoding.UTF8.GetBytes(wrongNsXml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<PrefixedEnvelope>(wrongNsXml, ctx));
 
         // 4. Unbound prefix must be rejected strictly (TryDeserialize returns false, Deserialize throws)
         const string unboundXml = "<nope:Envelope><nope:Id>1</nope:Id></nope:Envelope>";
-        Assert.False(ctx.TryDeserialize(typeof(PrefixedEnvelope), Encoding.UTF8.GetBytes(unboundXml), out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<PrefixedEnvelope>(unboundXml, ctx));
+        ctx.TryDeserialize(typeof(PrefixedEnvelope), Encoding.UTF8.GetBytes(unboundXml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<PrefixedEnvelope>(unboundXml, ctx));
 
         // 5. Malformed QName (multiple colons) must be rejected strictly
         const string malformedQName = "<a:b:Envelope xmlns:a=\"urn:sg:env\"><a:Id>1</a:Id></a:b:Envelope>";
-        Assert.False(ctx.TryDeserialize(typeof(PrefixedEnvelope), Encoding.UTF8.GetBytes(malformedQName), out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<PrefixedEnvelope>(malformedQName, ctx));
+        ctx.TryDeserialize(typeof(PrefixedEnvelope), Encoding.UTF8.GetBytes(malformedQName), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<PrefixedEnvelope>(malformedQName, ctx));
     }
 
-    [Fact]
+    [Test]
     public async Task DataContractSourceGen_OnePassFastPaths_ParityAndAllRoutes()
     {
         var ctx = DcFastSgContext.Default;
@@ -107,43 +109,43 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
         string expectedCompact = XmlSerializer.Serialize(sample, reflectionOpts);
 
         // 1. Direct context fast-path checks: byte[], IBufferWriter, Stream, String, PipeWriter
-        Assert.True(ctx.TrySerialize(typeof(DcFastOrder), sample, out byte[]? fastBytes));
-        Assert.Equal(expectedCompact, Encoding.UTF8.GetString(fastBytes!));
+        ctx.TrySerialize(typeof(DcFastOrder), sample, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(expectedCompact);
 
         var bw = new ArrayBufferWriter<byte>();
-        Assert.True(ctx.TrySerialize(typeof(DcFastOrder), sample, bw));
-        Assert.Equal(expectedCompact, Encoding.UTF8.GetString(bw.WrittenSpan));
+        ctx.TrySerialize(typeof(DcFastOrder), sample, bw).ShouldBeTrue();
+        Encoding.UTF8.GetString(bw.WrittenSpan).ShouldBe(expectedCompact);
 
         using (var ms = new MemoryStream())
         {
-            Assert.True(ctx.TrySerialize(typeof(DcFastOrder), sample, ms));
-            Assert.Equal(expectedCompact, Encoding.UTF8.GetString(ms.ToArray()));
+            ctx.TrySerialize(typeof(DcFastOrder), sample, ms).ShouldBeTrue();
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedCompact);
         }
 
-        Assert.True(ctx.TrySerializeToString(typeof(DcFastOrder), sample, out string? fastStr));
-        Assert.Equal(expectedCompact, fastStr);
+        ctx.TrySerializeToString(typeof(DcFastOrder), sample, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(expectedCompact);
 
         var pipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(DcFastOrder), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask));
+        ctx.TrySerializeAsync(typeof(DcFastOrder), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask).ShouldBeTrue();
         await pipeTask!;
         await pipe.Writer.CompleteAsync();
         var readResult = await pipe.Reader.ReadAsync();
         string pipeText = Encoding.UTF8.GetString(readResult.Buffer.ToArray());
         pipe.Reader.AdvanceTo(readResult.Buffer.End);
         await pipe.Reader.CompleteAsync();
-        Assert.Equal(expectedCompact, pipeText);
+        pipeText.ShouldBe(expectedCompact);
 
         // 2. WriteIndented parity
         var indentedReflectionOpts = DataContractXmlTypeInfoResolver.CreateOptions();
         indentedReflectionOpts.WriteIndented = true;
         string expectedIndented = XmlSerializer.Serialize(sample, indentedReflectionOpts);
         var indentedCtx = new DcFastSgContext(new XmlSerializerOptions { WriteIndented = true });
-        Assert.True(indentedCtx.TrySerializeToString(typeof(DcFastOrder), sample, out string? actualIndented));
-        Assert.Equal(expectedIndented, actualIndented);
+        indentedCtx.TrySerializeToString(typeof(DcFastOrder), sample, out string? actualIndented).ShouldBeTrue();
+        actualIndented.ShouldBe(expectedIndented);
 
         // 3. FastRead round-trip on default wire output AND prefixed SOAP/WCF wire output
-        Assert.True(ctx.TryDeserialize(typeof(DcFastOrder), fastBytes!, out object? rtObj));
-        AssertOrderEqual(sample, Assert.IsType<DcFastOrder>(rtObj));
+        ctx.TryDeserialize(typeof(DcFastOrder), fastBytes!, out object? rtObj).ShouldBeTrue();
+        AssertOrderEqual(sample, rtObj.ShouldBeOfType<DcFastOrder>());
 
         // Prefixed WCF-style DataContract XML with unknown element and i:nil
         const string prefixedDcXml = """
@@ -178,74 +180,74 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
               <ns0:Total>1234.56</ns0:Total>
             </ns0:DcFastOrder>
             """;
-        Assert.True(ctx.TryDeserialize(typeof(DcFastOrder), Encoding.UTF8.GetBytes(prefixedDcXml), out object? prefixedObj));
-        AssertOrderEqual(sample, Assert.IsType<DcFastOrder>(prefixedObj));
+        ctx.TryDeserialize(typeof(DcFastOrder), Encoding.UTF8.GetBytes(prefixedDcXml), out object? prefixedObj).ShouldBeTrue();
+        AssertOrderEqual(sample, prefixedObj.ShouldBeOfType<DcFastOrder>());
 
         // 4. Self-closing empty root hits fast read
         byte[] emptyCustomerXml = Encoding.UTF8.GetBytes("<c:DcFastCustomer xmlns:c=\"urn:dc:fast:customers\" />");
-        Assert.True(ctx.TryDeserialize(typeof(DcFastCustomer), emptyCustomerXml, out object? emptyCustObj));
-        var emptyCust = Assert.IsType<DcFastCustomer>(emptyCustObj);
-        Assert.Equal(0, emptyCust.CustomerId);
-        Assert.Null(emptyCust.Name);
+        ctx.TryDeserialize(typeof(DcFastCustomer), emptyCustomerXml, out object? emptyCustObj).ShouldBeTrue();
+        var emptyCust = emptyCustObj.ShouldBeOfType<DcFastCustomer>();
+        emptyCust.CustomerId.ShouldBe(0);
+        emptyCust.Name.ShouldBeNull();
 
         // 5. Missing required member declines fast read and throws via general path
         byte[] missingReqXml = Encoding.UTF8.GetBytes("<DcFastOrder xmlns=\"urn:dc:fast:orders\"><Id>1</Id></DcFastOrder>");
-        Assert.False(ctx.TryDeserialize(typeof(DcFastOrder), missingReqXml, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastOrder>(missingReqXml, ctx));
+        ctx.TryDeserialize(typeof(DcFastOrder), missingReqXml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcFastOrder>(missingReqXml, ctx));
     }
 
-    [Fact]
+    [Test]
     public void DataContractSourceGen_IneligibleModelsAndCustomConverters_FallBackCleanly()
     {
         var ctx = DcFastSgContext.Default;
 
         // IsReference = true declines fast path and still round-trips via metadata
         var refModel = new DcRefItem { Name = "shared" };
-        Assert.False(ctx.TrySerialize(typeof(DcRefItem), refModel, out _));
+        ctx.TrySerialize(typeof(DcRefItem), refModel, out _).ShouldBeFalse();
         string refXml = XmlSerializer.Serialize(refModel, ctx);
         var refRt = XmlSerializer.Deserialize<DcRefItem>(refXml, ctx);
-        Assert.Equal("shared", refRt!.Name);
+        refRt!.Name.ShouldBe("shared");
 
         // Model with DateTimeOffset engages fast path and preserves DataContract <DateTime>+<OffsetMinutes> format
         var dtoModel = new DcWithDateTimeOffset { Stamp = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.FromHours(-5)) };
-        Assert.True(ctx.TrySerialize(typeof(DcWithDateTimeOffset), dtoModel, out byte[]? dtoFastBytes));
+        ctx.TrySerialize(typeof(DcWithDateTimeOffset), dtoModel, out byte[]? dtoFastBytes).ShouldBeTrue();
         string dtoXml = XmlSerializer.Serialize(dtoModel, ctx);
-        Assert.Equal(dtoXml, Encoding.UTF8.GetString(dtoFastBytes!));
-        Assert.Contains("<DateTime", dtoXml, StringComparison.Ordinal);
-        Assert.Contains("OffsetMinutes", dtoXml, StringComparison.Ordinal);
-        Assert.True(ctx.TryDeserialize(typeof(DcWithDateTimeOffset), dtoFastBytes!, out object? dtoFastRt));
-        Assert.Equal(dtoModel.Stamp, Assert.IsType<DcWithDateTimeOffset>(dtoFastRt).Stamp);
+        Encoding.UTF8.GetString(dtoFastBytes!).ShouldBe(dtoXml);
+        dtoXml.ShouldContain("<DateTime",Shouldly.Case.Sensitive);
+        dtoXml.ShouldContain("OffsetMinutes",Shouldly.Case.Sensitive);
+        ctx.TryDeserialize(typeof(DcWithDateTimeOffset), dtoFastBytes!, out object? dtoFastRt).ShouldBeTrue();
+        dtoFastRt.ShouldBeOfType<DcWithDateTimeOffset>().Stamp.ShouldBe(dtoModel.Stamp);
         var dtoRt = XmlSerializer.Deserialize<DcWithDateTimeOffset>(dtoXml, ctx);
-        Assert.Equal(dtoModel.Stamp, dtoRt!.Stamp);
+        dtoRt!.Stamp.ShouldBe(dtoModel.Stamp);
 
         // Cyclic graph declines fast write (falls back cleanly), hits fast read on class Pending
         var node = new DcCyclicNode { Value = 1, Next = new DcCyclicNode { Value = 2 } };
-        Assert.False(ctx.TrySerialize(typeof(DcCyclicNode), node, out _));
+        ctx.TrySerialize(typeof(DcCyclicNode), node, out _).ShouldBeFalse();
         string nodeXml = XmlSerializer.Serialize(node, ctx);
-        Assert.True(ctx.TryDeserialize(typeof(DcCyclicNode), Encoding.UTF8.GetBytes(nodeXml), out object? nodeRtObj));
-        var nodeRt = Assert.IsType<DcCyclicNode>(nodeRtObj);
-        Assert.Equal(1, nodeRt.Value);
-        Assert.Equal(2, nodeRt.Next!.Value);
+        ctx.TryDeserialize(typeof(DcCyclicNode), Encoding.UTF8.GetBytes(nodeXml), out object? nodeRtObj).ShouldBeTrue();
+        var nodeRt = nodeRtObj.ShouldBeOfType<DcCyclicNode>();
+        nodeRt.Value.ShouldBe(1);
+        nodeRt.Next!.Value.ShouldBe(2);
 
         // Custom converter on user options declines fast path and runs converter
         var customConverter = new CountingCustomerConverter();
         var customOpts = new XmlSerializerOptions();
         customOpts.Converters.Add(customConverter);
         var customCtx = new DcFastSgContext(customOpts);
-        Assert.False(customCtx.TrySerialize(typeof(DcFastCustomer), new DcFastCustomer { CustomerId = 1, Name = "X" }, out _));
+        customCtx.TrySerialize(typeof(DcFastCustomer), new DcFastCustomer { CustomerId = 1, Name = "X" }, out _).ShouldBeFalse();
         string customXml = XmlSerializer.Serialize(new DcFastCustomer { CustomerId = 1, Name = "X" }, customCtx);
-        Assert.Equal(1, customConverter.Writes);
-        Assert.Contains("CUSTOM", customXml, StringComparison.Ordinal);
+        customConverter.Writes.ShouldBe(1);
+        customXml.ShouldContain("CUSTOM",Shouldly.Case.Sensitive);
 
         // TrySerializeAsync must decline for null/wrong-type EVEN WHEN CancellationToken is already canceled
         using var canceledCts = new CancellationTokenSource();
         canceledCts.Cancel();
         var dummyPipe = new Pipe();
-        Assert.False(ctx.TrySerializeAsync(typeof(DcFastCustomer), null, dummyPipe.Writer, canceledCts.Token, out _));
-        Assert.False(ctx.TrySerializeAsync(typeof(DcFastCustomer), "wrong-type", dummyPipe.Writer, canceledCts.Token, out _));
+        ctx.TrySerializeAsync(typeof(DcFastCustomer), null, dummyPipe.Writer, canceledCts.Token, out _).ShouldBeFalse();
+        ctx.TrySerializeAsync(typeof(DcFastCustomer), "wrong-type", dummyPipe.Writer, canceledCts.Token, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task DataContractSourceGen_EndToEndSerializerRoutes_AndEdgeCases()
     {
         var ctx = DcFastSgContext.Default;
@@ -274,66 +276,66 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
 
         // 1. End-to-end XmlSerializer.Serialize / SerializeAsync -> Deserialize / DeserializeAsync (including TryDeserializeFast)
         byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(sample, ctx);
-        Assert.True(ctx.TryDeserializeFast(typeof(DcFastOrder), bytes, out object? viaFast));
-        Assert.Equal(88, Assert.IsType<DcFastOrder>(viaFast).Id);
+        ctx.TryDeserializeFast(typeof(DcFastOrder), bytes, out object? viaFast).ShouldBeTrue();
+        viaFast.ShouldBeOfType<DcFastOrder>().Id.ShouldBe(88);
 
-        Assert.Equal(88, XmlSerializer.Deserialize<DcFastOrder>(bytes.AsSpan(), ctx)!.Id);
-        Assert.Equal(88, XmlSerializer.Deserialize<DcFastOrder>(Encoding.UTF8.GetString(bytes), ctx)!.Id);
+        XmlSerializer.Deserialize<DcFastOrder>(bytes.AsSpan(), ctx)!.Id.ShouldBe(88);
+        XmlSerializer.Deserialize<DcFastOrder>(Encoding.UTF8.GetString(bytes), ctx)!.Id.ShouldBe(88);
         using (var ms = new MemoryStream(bytes))
-            Assert.Equal(88, XmlSerializer.Deserialize<DcFastOrder>(ms, ctx)!.Id);
+            XmlSerializer.Deserialize<DcFastOrder>(ms, ctx)!.Id.ShouldBe(88);
 
         var pipe = new Pipe();
         await XmlSerializer.SerializeAsync(pipe.Writer, sample, ctx);
         await pipe.Writer.CompleteAsync();
         var asyncRt = await XmlSerializer.DeserializeAsync<DcFastOrder>(pipe.Reader, ctx);
-        Assert.NotNull(asyncRt);
-        Assert.Equal(88, asyncRt!.Id);
-        Assert.Equal(42, asyncRt.GetSecret());
+        asyncRt.ShouldNotBeNull();
+        (asyncRt!.Id).ShouldBe(88);
+        asyncRt.GetSecret().ShouldBe(42);
 
         using (var asyncMs = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(asyncMs, sample, ctx);
-            Assert.Equal(bytes, asyncMs.ToArray());
+            asyncMs.ToArray().ShouldBe(bytes);
         }
 
         // 2. Shadowed (new) base [DataMember] & non-public nullable List<string?> round-trip on fast path
         var derivedShadow = new DcShadowDerived { Code = "derived" };
         ((DcShadowBase)derivedShadow).Code = "base";
         derivedShadow.SetNotes(["n1", null, "n2"]);
-        Assert.True(ctx.TrySerialize(typeof(DcShadowDerived), derivedShadow, out byte[]? shadowBytes));
-        Assert.True(ctx.TryDeserializeFast(typeof(DcShadowDerived), shadowBytes!, out object? shadowRtObj));
-        var shadowRt = Assert.IsType<DcShadowDerived>(shadowRtObj);
-        Assert.Equal("derived", shadowRt.Code);
-        Assert.Equal("base", ((DcShadowBase)shadowRt).Code);
-        Assert.Equal(["n1", null, "n2"], shadowRt.GetNotes()!);
+        ctx.TrySerialize(typeof(DcShadowDerived), derivedShadow, out byte[]? shadowBytes).ShouldBeTrue();
+        ctx.TryDeserializeFast(typeof(DcShadowDerived), shadowBytes!, out object? shadowRtObj).ShouldBeTrue();
+        var shadowRt = shadowRtObj.ShouldBeOfType<DcShadowDerived>();
+        shadowRt.Code.ShouldBe("derived");
+        ((DcShadowBase)shadowRt).Code.ShouldBe("base");
+        (shadowRt.GetNotes()!).ShouldBe(["n1", null, "n2"]);
 
         // 3. Custom IEnumerable subclass (not [CollectionDataContract]) must NOT be misclassified as POCO
         var customList = new DcCustomIntList { 10, 20, 30 };
         var listHolder = new DcCustomListHolder { Numbers = customList };
-        Assert.False(ctx.TrySerialize(typeof(DcCustomListHolder), listHolder, out _));
+        ctx.TrySerialize(typeof(DcCustomListHolder), listHolder, out _).ShouldBeFalse();
         string listXml = XmlSerializer.Serialize(listHolder, ctx);
-        Assert.Contains(">10<", listXml, StringComparison.Ordinal);
-        Assert.Contains(">30<", listXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Capacity", listXml, StringComparison.Ordinal);
+        listXml.ShouldContain(">10<",Shouldly.Case.Sensitive);
+        listXml.ShouldContain(">30<",Shouldly.Case.Sensitive);
+        listXml.ShouldNotContain("Capacity",Shouldly.Case.Sensitive);
 
         // 4. Public init-only [DataMember] engages fast read via UnsafeAccessor setter and round-trips cleanly
         var initModel = new DcInitOnlyModel { Label = "init-ok" };
         byte[] initBytes = Encoding.UTF8.GetBytes(XmlSerializer.Serialize(initModel, ctx));
-        Assert.True(ctx.TryDeserialize(typeof(DcInitOnlyModel), initBytes, out object? initFastObj));
-        Assert.Equal("init-ok", Assert.IsType<DcInitOnlyModel>(initFastObj).Label);
-        Assert.Equal("init-ok", XmlSerializer.Deserialize<DcInitOnlyModel>(initBytes.AsSpan(), ctx)!.Label);
+        ctx.TryDeserialize(typeof(DcInitOnlyModel), initBytes, out object? initFastObj).ShouldBeTrue();
+        initFastObj.ShouldBeOfType<DcInitOnlyModel>().Label.ShouldBe("init-ok");
+        XmlSerializer.Deserialize<DcInitOnlyModel>(initBytes.AsSpan(), ctx)!.Label.ShouldBe("init-ok");
 
         // 5. GenerationMode = Metadata (per-type & context-wide) must exclude fast paths without omitting nested data
         var metaCtx = DcMetadataOnlyContext.Default;
-        Assert.False(metaCtx.TrySerialize(typeof(DcFastCustomer), sample.Buyer, out _));
-        Assert.False(metaCtx.TryDeserialize(typeof(DcFastCustomer), Encoding.UTF8.GetBytes("<DcFastCustomer xmlns=\"urn:dc:fast:customers\"><CustomerId>4</CustomerId></DcFastCustomer>"), out _));
+        metaCtx.TrySerialize(typeof(DcFastCustomer), sample.Buyer, out _).ShouldBeFalse();
+        metaCtx.TryDeserialize(typeof(DcFastCustomer), Encoding.UTF8.GetBytes("<DcFastCustomer xmlns=\"urn:dc:fast:customers\"><CustomerId>4</CustomerId></DcFastCustomer>"), out _).ShouldBeFalse();
 
         var mixedCtx = DcMixedModeContext.Default;
         var mixedOuter = new DcMixedOuter { Inner = new DcMixedInner { Text = "must-not-vanish" } };
-        Assert.False(mixedCtx.TrySerialize(typeof(DcMixedOuter), mixedOuter, out _));
+        mixedCtx.TrySerialize(typeof(DcMixedOuter), mixedOuter, out _).ShouldBeFalse();
         string mixedXml = XmlSerializer.Serialize(mixedOuter, mixedCtx);
-        Assert.Contains("must-not-vanish", mixedXml, StringComparison.Ordinal);
-        Assert.Equal("must-not-vanish", XmlSerializer.Deserialize<DcMixedOuter>(mixedXml, mixedCtx)!.Inner!.Text);
+        mixedXml.ShouldContain("must-not-vanish",Shouldly.Case.Sensitive);
+        XmlSerializer.Deserialize<DcMixedOuter>(mixedXml, mixedCtx)!.Inner!.Text.ShouldBe("must-not-vanish");
 
         // 6. MaxDepth == 64 boundary with collection at depth 63 (items at depth 65 must decline & throw)
         var sb = new StringBuilder();
@@ -343,40 +345,40 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
         for (int d = 0; d < 62; d++)
             sb.Append(d == 61 ? "</DcCyclicListNode>" : "</Next>");
         byte[] deepBytes = Encoding.UTF8.GetBytes(sb.ToString());
-        Assert.False(ctx.TryDeserialize(typeof(DcCyclicListNode), deepBytes, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<DcCyclicListNode>(deepBytes.AsSpan(), ctx));
+        ctx.TryDeserialize(typeof(DcCyclicListNode), deepBytes, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<DcCyclicListNode>(deepBytes.AsSpan(), ctx));
     }
 
     private static void AssertOrderEqual(DcFastOrder expected, DcFastOrder actual)
     {
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.Active, actual.Active);
-        Assert.Equal(expected.Total, actual.Total);
-        Assert.Equal(expected.Ratio, actual.Ratio);
-        Assert.Equal(expected.CreatedUtc, actual.CreatedUtc);
-        Assert.Equal(expected.Duration, actual.Duration);
-        Assert.Equal(expected.CorrelationId, actual.CorrelationId);
-        Assert.Equal(expected.Note, actual.Note);
-        Assert.Equal(expected.EmptyNote, actual.EmptyNote);
-        Assert.Equal(expected.NullNote, actual.NullNote);
-        Assert.Equal(expected.OptionalZero, actual.OptionalZero);
-        Assert.Equal(expected.OptionalNull, actual.OptionalNull);
-        Assert.Equal(expected.RequiredOmitDefault, actual.RequiredOmitDefault);
-        Assert.Equal(expected.NullableCount, actual.NullableCount);
-        Assert.Equal(expected.NullableMissing, actual.NullableMissing);
-        Assert.Equal(expected.Payload, actual.Payload);
-        Assert.Equal(expected.EmptyPayload, actual.EmptyPayload);
-        Assert.Equal(expected.GetSecret(), actual.GetSecret());
-        Assert.Equal(expected.Buyer!.CustomerId, actual.Buyer!.CustomerId);
-        Assert.Equal(expected.Buyer.Name, actual.Buyer.Name);
-        Assert.Equal(expected.Tags!, actual.Tags!);
-        Assert.Equal(expected.Scores!, actual.Scores!);
-        Assert.Equal(3, actual.Lines!.Count);
-        Assert.Equal("SKU-1", actual.Lines[0]!.Sku);
-        Assert.Equal(2, actual.Lines[0]!.Qty);
-        Assert.Null(actual.Lines[1]);
-        Assert.Equal("SKU-2", actual.Lines[2]!.Sku);
-        Assert.Equal(4, actual.Lines[2]!.Qty);
+        actual.Id.ShouldBe(expected.Id);
+        actual.Active.ShouldBe(expected.Active);
+        actual.Total.ShouldBe(expected.Total);
+        actual.Ratio.ShouldBe(expected.Ratio);
+        actual.CreatedUtc.ShouldBe(expected.CreatedUtc);
+        actual.Duration.ShouldBe(expected.Duration);
+        actual.CorrelationId.ShouldBe(expected.CorrelationId);
+        actual.Note.ShouldBe(expected.Note);
+        actual.EmptyNote.ShouldBe(expected.EmptyNote);
+        actual.NullNote.ShouldBe(expected.NullNote);
+        actual.OptionalZero.ShouldBe(expected.OptionalZero);
+        actual.OptionalNull.ShouldBe(expected.OptionalNull);
+        actual.RequiredOmitDefault.ShouldBe(expected.RequiredOmitDefault);
+        actual.NullableCount.ShouldBe(expected.NullableCount);
+        actual.NullableMissing.ShouldBe(expected.NullableMissing);
+        actual.Payload.ShouldBe(expected.Payload);
+        actual.EmptyPayload.ShouldBe(expected.EmptyPayload);
+        actual.GetSecret().ShouldBe(expected.GetSecret());
+        actual.Buyer!.CustomerId.ShouldBe(expected.Buyer!.CustomerId);
+        actual.Buyer.Name.ShouldBe(expected.Buyer.Name);
+        (actual.Tags!).ShouldBe(expected.Tags!);
+        (actual.Scores!).ShouldBe(expected.Scores!);
+        actual.Lines!.Count.ShouldBe(3);
+        actual.Lines[0]!.Sku.ShouldBe("SKU-1");
+        actual.Lines[0]!.Qty.ShouldBe(2);
+        actual.Lines[1].ShouldBeNull();
+        actual.Lines[2]!.Sku.ShouldBe("SKU-2");
+        actual.Lines[2]!.Qty.ShouldBe(4);
     }
 
     private sealed class CountingCustomerConverter : XmlConverter<DcFastCustomer>

@@ -8,8 +8,10 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -17,23 +19,23 @@ public sealed class GeneratedOptionsConstructorTests
 {
     private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
 
-    [Fact]
+    [Test]
     public void Implicit_zero_is_preserved_and_options_constructor_is_public_nullable_and_generated()
     {
         var (output, run) = Generate("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}"); Valid(output, run);
         var constructors = output.GetTypeByMetadataName("Context")!.InstanceConstructors;
-        Assert.Equal(2, constructors.Length); Assert.All(constructors, c => Assert.Equal(Accessibility.Public, c.DeclaredAccessibility));
-        Assert.Single(constructors, c => c.Parameters.Length == 0);
-        var parameter = Assert.Single(constructors, c => c.Parameters.Length == 1).Parameters[0];
-        Assert.Equal("options", parameter.Name); Assert.Equal(RefKind.None, parameter.RefKind); Assert.Equal(NullableAnnotation.Annotated, parameter.Type.NullableAnnotation);
-        Assert.Equal("CoreXml.XmlSerializerOptions", parameter.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString());
-        Assert.All(constructors, c => Assert.EndsWith(".XmlSerializer.g.cs", Assert.Single(c.DeclaringSyntaxReferences).SyntaxTree.FilePath));
+        constructors.Length.ShouldBe(2); constructors.ShouldAllMatch(c => c.DeclaredAccessibility.ShouldBe(Accessibility.Public));
+        constructors.Where(c => c.Parameters.Length == 0).ShouldHaveSingleItem();
+        var parameter = constructors.Where(c => c.Parameters.Length == 1).ShouldHaveSingleItem().Parameters[0];
+        parameter.Name.ShouldBe("options"); parameter.RefKind.ShouldBe(RefKind.None); parameter.Type.NullableAnnotation.ShouldBe(NullableAnnotation.Annotated);
+        parameter.Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString().ShouldBe("CoreXml.XmlSerializerOptions");
+        constructors.ShouldAllMatch(c => c.DeclaringSyntaxReferences.ShouldHaveSingleItem().SyntaxTree.FilePath.ShouldEndWith(".XmlSerializer.g.cs",Shouldly.Case.Sensitive));
     }
 
-    [Fact]
+    [Test]
     public void Private_zero_body_is_only_used_by_Default_not_the_generated_options_route()
     {
-        Assert.Equal("ok", Execute("""
+        Execute("""
             public class Model {}
             [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {
                 public static int ZeroCalls; public string Mode="field";
@@ -45,16 +47,14 @@ public sealed class GeneratedOptionsConstructorTests
                 if(Context.Default.Mode!="zero" || Context.ZeroCalls!=1) throw new Exception("default");
                 return "ok";
             }}
-            """));
+            """).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("public Context(XmlSerializerOptions options):base(options) {}")]
-    [InlineData("public Context(XmlSerializerOptions? options):base(options) {}")]
-    [InlineData("private Context(XmlSerializerOptions? config):base(config) {}")]
-    [InlineData("public Context(XmlSerializerOptions? options=null):base(options) {}")]
-    [InlineData("[Obsolete(\"old\")] public Context(XmlSerializerOptions? options):base(options) {}")]
-    [InlineData("[Obsolete(\"old\",true)] public Context(XmlSerializerOptions? options):base(options) {}")]
+    [TestCase("public Context(XmlSerializerOptions options):base(options) {}")]
+    [TestCase("public Context(XmlSerializerOptions? options):base(options) {}")]
+    [TestCase("private Context(XmlSerializerOptions? config):base(config) {}")]
+    [TestCase("public Context(XmlSerializerOptions? options=null):base(options) {}")]
+    [TestCase("[Obsolete(\"old\")] public Context(XmlSerializerOptions? options):base(options) {}")]
+    [TestCase("[Obsolete(\"old\",true)] public Context(XmlSerializerOptions? options):base(options) {}")]
     public void Existing_value_options_constructor_across_partials_is_owned_by_the_user(string declaration)
     {
         foreach (bool reverse in new[] { false, true })
@@ -63,81 +63,71 @@ public sealed class GeneratedOptionsConstructorTests
             string second = "public partial class Context {" + declaration + "}";
             var (output, run) = Generate(reverse ? [second, first] : [first, second]); Valid(output, run);
             var constructors = output.GetTypeByMetadataName("Context")!.InstanceConstructors;
-            Assert.Equal(2, constructors.Length);
-            var options = Assert.Single(constructors, c => c.Parameters.Length == 1);
-            Assert.DoesNotContain(".g.cs", Assert.Single(options.DeclaringSyntaxReferences).SyntaxTree.FilePath);
-            Assert.Equal(declaration.StartsWith("private", StringComparison.Ordinal) ? Accessibility.Private : Accessibility.Public, options.DeclaredAccessibility);
-            Assert.Equal(declaration.Contains("=null", StringComparison.Ordinal), options.Parameters[0].IsOptional);
+            constructors.Length.ShouldBe(2);
+            var options = constructors.Where(c => c.Parameters.Length == 1).ShouldHaveSingleItem();
+            options.DeclaringSyntaxReferences.ShouldHaveSingleItem().SyntaxTree.FilePath.ShouldNotContain(".g.cs",Shouldly.Case.Sensitive);
+            options.DeclaredAccessibility.ShouldBe(declaration.StartsWith("private", StringComparison.Ordinal) ? Accessibility.Private : Accessibility.Public);
+            options.Parameters[0].IsOptional.ShouldBe(declaration.Contains("=null", StringComparison.Ordinal));
         }
     }
-
-    [Theory]
-    [InlineData("ref")] [InlineData("in")] [InlineData("out")]
+    [TestCase("ref")] [TestCase("in")] [TestCase("out")]
     public void By_reference_constructor_does_not_suppress_the_distinct_value_constructor(string modifier)
     {
         string assign = string.Equals(modifier, "out", StringComparison.Ordinal) ? "options=new XmlSerializerOptions();" : "";
-        Assert.Equal("ok", Execute("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public string Mode=\"generated\"; public Context(){} public Context(" + modifier + " XmlSerializerOptions? options){" + assign + "Mode=\"user\";}}" +
-            "public static class Consumer {public static string Run(){XmlSerializerOptions? options=null; var user=new Context(" + modifier + " options); var generated=new Context((XmlSerializerOptions?)null); if(user.Mode!=\"user\" || generated.Mode!=\"generated\" || !generated.Options.IsReadOnly) throw new Exception(\"route\"); return \"ok\";}}"));
+        Execute("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public string Mode=\"generated\"; public Context(){} public Context(" + modifier + " XmlSerializerOptions? options){" + assign + "Mode=\"user\";}}" +
+            "public static class Consumer {public static string Run(){XmlSerializerOptions? options=null; var user=new Context(" + modifier + " options); var generated=new Context((XmlSerializerOptions?)null); if(user.Mode!=\"user\" || generated.Mode!=\"generated\" || !generated.Options.IsReadOnly) throw new Exception(\"route\"); return \"ok\";}}").ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Zero_primary_constructor_preserves_legacy_generation_without_an_invalid_base_initializer(bool reverse)
     {
         string first = "public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}";
         string second = "public partial class Context() {}";
         string[] ordered = reverse ? [second, first] : [first, second];
         var (output, run) = Generate(ordered); Valid(output, run);
-        Assert.DoesNotContain(Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString().Split('\n'), l => l.Contains("public Context(", StringComparison.Ordinal));
-        Assert.Empty(Assert.Single(output.GetTypeByMetadataName("Context")!.InstanceConstructors).Parameters);
-        Assert.Equal("ok", Execute([..ordered, "public static class Consumer {public static string Run()=>Context.Default.Model.Type==typeof(Model) ? \"ok\" : \"wrong\";}"]));
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().Split('\n').Any(l => l.Contains("public Context(", StringComparison.Ordinal)).ShouldBeFalse();
+        output.GetTypeByMetadataName("Context")!.InstanceConstructors.ShouldHaveSingleItem().Parameters.ShouldBeEmpty();
+        Execute([..ordered, "public static class Consumer {public static string Run()=>Context.Default.Model.Type==typeof(Model) ? \"ok\" : \"wrong\";}"]).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("Options")] [InlineData("@event")]
+    [TestCase("Options")] [TestCase("@event")]
     public void Escaped_names_and_context_named_Options_have_real_generated_options_constructors(string name)
     {
-        Assert.Equal("ok", Execute("public class Model {} [XmlSerializable(typeof(Model))] public partial class " + name + " : XmlSerializerContext {}" +
-            "public static class Consumer {public static string Run(){var options=new XmlSerializerOptions(); var value=new " + name + "(options); return object.ReferenceEquals(value.Options,options) && object.ReferenceEquals(value.Model," + name + ".Default.Model) ? \"ok\" : \"wrong\";}}"));
+        Execute("public class Model {} [XmlSerializable(typeof(Model))] public partial class " + name + " : XmlSerializerContext {}" +
+            "public static class Consumer {public static string Run(){var options=new XmlSerializerOptions(); var value=new " + name + "(options); return object.ReferenceEquals(value.Options,options) && object.ReferenceEquals(value.Model," + name + ".Default.Model) ? \"ok\" : \"wrong\";}}").ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("property")] [InlineData("field")]
+    [TestCase("property")] [TestCase("field")]
     public void Required_members_are_not_promised_initialized_by_the_generated_options_constructor(string kind)
     {
         string member = string.Equals(kind, "property", StringComparison.Ordinal) ? "public required string State{get;set;}" : "public required string State;";
         string context = "public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {" + member + " [System.Diagnostics.CodeAnalysis.SetsRequiredMembers] private Context(){State=\"zero\";}}";
         var (output, run) = Generate(context + "public static class Consumer {public static Context Create()=>new Context(new XmlSerializerOptions());}");
-        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS9035", StringComparison.Ordinal));
-        var constructor = Assert.Single(output.GetTypeByMetadataName("Context")!.InstanceConstructors, c => c.Parameters.Length == 1);
-        Assert.DoesNotContain(constructor.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "SetsRequiredMembersAttribute", StringComparison.Ordinal));
-        Assert.Equal("ok", Execute(context + "public static class Consumer {public static string Run(){var value=new Context(new XmlSerializerOptions()){State=\"provided\"}; return value.State==\"provided\" && Context.Default.State==\"zero\" ? \"ok\" : \"wrong\";}}"));
+        run.Diagnostics.ShouldBeEmpty(); output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS9035", StringComparison.Ordinal)).ShouldBeTrue();
+        var constructor = output.GetTypeByMetadataName("Context")!.InstanceConstructors.Where(c => c.Parameters.Length == 1).ShouldHaveSingleItem();
+        constructor.GetAttributes().Any(a => string.Equals(a.AttributeClass?.Name, "SetsRequiredMembersAttribute", StringComparison.Ordinal)).ShouldBeFalse();
+        Execute(context + "public static class Consumer {public static string Run(){var value=new Context(new XmlSerializerOptions()){State=\"provided\"}; return value.State==\"provided\" && Context.Default.State==\"zero\" ? \"ok\" : \"wrong\";}}").ShouldBe("ok");
     }
 
-    [Fact]
+    [Test]
     public void Nullable_initialization_diagnostics_are_not_hidden_when_the_zero_body_is_bypassed()
     {
         var (output, run) = Generate("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public string State{get;set;} public Context(){State=\"zero\";}}");
-        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS8618", StringComparison.Ordinal));
+        run.Diagnostics.ShouldBeEmpty(); output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS8618", StringComparison.Ordinal)).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("new Context(null)")]
-    [InlineData("new Context(default)")]
-    [InlineData("new Context(new())")]
-    [InlineData("null-initializer")]
+    [TestCase("new Context(null)")]
+    [TestCase("new Context(default)")]
+    [TestCase("new Context(new())")]
+    [TestCase("null-initializer")]
     public void Ambiguous_untyped_arguments_and_constructor_initializers_remain_visible_compiler_errors(string call)
     {
         string initializer = string.Equals(call, "null-initializer", StringComparison.Ordinal) ? "public Context(int ignored):this(null){}" : "";
         string consumer = string.Equals(call, "null-initializer", StringComparison.Ordinal) ? "" : "public static class Consumer {public static Context Create()=>" + call + ";}";
         var (output, run) = Generate("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public Context(){} public Context(string? text){}" + initializer + "}" + consumer);
-        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal));
+        run.Diagnostics.ShouldBeEmpty(); output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Typed_forms_keep_explicit_routes_while_object_and_params_calls_select_the_new_exact_overload()
     {
-        Assert.Equal("ok", Execute("""
+        Execute("""
             public class Model {}
             [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {
                 public string Mode="generated"; public Context(){} public Context(string? text){Mode="string";}
@@ -155,73 +145,69 @@ public sealed class GeneratedOptionsConstructorTests
                 if(new ParamsContext(new XmlSerializerOptions()).Mode!="generated" || new ParamsContext(new object[]{new XmlSerializerOptions()}).Mode!="params") throw new Exception("params");
                 return "ok";
             }}
-            """));
+            """).ShouldBe("ok");
     }
 
-    [Fact]
+    [Test]
     public void Generated_path_binds_and_freezes_by_identity_preserves_converters_and_isolates_metadata_from_options()
     {
         var options = new XmlSerializerOptions { IgnoreNullValues = true, WriteIndented = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         var converter = new OffsetIntConverter(); options.Converters.Add(converter);
         var context = new ConstructorContext(options);
-        Assert.Same(options, context.Options); Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
-        Assert.True(options.WriteIndented); Assert.Same(converter, Assert.Single(options.Converters));
-        Assert.Throws<InvalidOperationException>(() => options.MaxDepth = 1);
-        Assert.Throws<InvalidOperationException>(() => options.Converters.Clear());
+        context.Options.ShouldBeSameAs(options); options.TypeInfoResolver.ShouldBeSameAs(context); options.IsReadOnly.ShouldBeTrue();
+        options.WriteIndented.ShouldBeTrue(); options.Converters.ShouldHaveSingleItem().ShouldBeSameAs(converter);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.MaxDepth = 1);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.Converters.Clear());
         string xml = Serializer.Serialize(new ConstructorModel { Value = 7 }, context);
-        Assert.Contains("107", xml); Assert.DoesNotContain("nil=", xml); Assert.Equal(7, Serializer.Deserialize<ConstructorModel>(xml, context)!.Value);
-        Assert.Throws<CoreXml.XmlProcessingException>(() => Serializer.Deserialize<ConstructorModel>("<wire><unknown/></wire>", context));
-        var plain = new ConstructorContext(null); Assert.NotSame(options, plain.Options); Assert.Same(plain, plain.Options.TypeInfoResolver);
-        Assert.Same(context.Entry, plain.Entry); Assert.Same(context.Entry, ConstructorContext.Default.Entry);
-        Assert.Contains("<Value>7</Value>", Serializer.Serialize(new ConstructorModel { Value = 7 }, plain));
-        Assert.Contains("nil=", Serializer.Serialize(new ConstructorModel(), plain));
+        xml.ShouldContain("107",Shouldly.Case.Sensitive); xml.ShouldNotContain("nil=",Shouldly.Case.Sensitive); Serializer.Deserialize<ConstructorModel>(xml, context)!.Value.ShouldBe(7);
+        ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => Serializer.Deserialize<ConstructorModel>("<wire><unknown/></wire>", context));
+        var plain = new ConstructorContext(null); plain.Options.ShouldNotBeSameAs(options); plain.Options.TypeInfoResolver.ShouldBeSameAs(plain);
+        plain.Entry.ShouldBeSameAs(context.Entry); ConstructorContext.Default.Entry.ShouldBeSameAs(context.Entry);
+        Serializer.Serialize(new ConstructorModel { Value = 7 }, plain).ShouldContain("<Value>7</Value>",Shouldly.Case.Sensitive);
+        Serializer.Serialize(new ConstructorModel(), plain).ShouldContain("nil=",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void All_eight_serializer_routes_use_the_real_generated_constructor_options_and_leave_streams_open()
     {
         var options = new XmlSerializerOptions { IgnoreNullValues = true }; options.Converters.Add(new OffsetIntConverter());
         var context = new ConstructorContext(options); var model = new ConstructorModel { Value = 7 };
-        string xml = Serializer.Serialize(model, context); Assert.Contains("<Value>107</Value>", xml); Assert.DoesNotContain("nil=", xml);
-        Assert.Equal(xml, Serializer.Serialize(model, typeof(ConstructorModel), context));
-        byte[] bytes = Serializer.SerializeToUtf8Bytes(model, context); Assert.Equal(xml, Encoding.UTF8.GetString(bytes));
+        string xml = Serializer.Serialize(model, context); xml.ShouldContain("<Value>107</Value>",Shouldly.Case.Sensitive); xml.ShouldNotContain("nil=",Shouldly.Case.Sensitive);
+        Serializer.Serialize(model, typeof(ConstructorModel), context).ShouldBe(xml);
+        byte[] bytes = Serializer.SerializeToUtf8Bytes(model, context); Encoding.UTF8.GetString(bytes).ShouldBe(xml);
         using var output = new MemoryStream(); Serializer.Serialize(output, model, context);
-        Assert.True(output.CanWrite); Assert.Equal(bytes, output.ToArray());
-        Assert.Equal(7, Serializer.Deserialize<ConstructorModel>(xml, context)!.Value);
-        Assert.Equal(7, Assert.IsType<ConstructorModel>(Serializer.Deserialize(xml, typeof(ConstructorModel), context)).Value);
-        using var input = new MemoryStream(bytes); Assert.Equal(7, Serializer.Deserialize<ConstructorModel>(input, context)!.Value); Assert.True(input.CanRead);
-        Assert.Equal(7, Serializer.Deserialize<ConstructorModel>(bytes.AsSpan(), context)!.Value);
-        Assert.Same(options, context.Options); Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
+        output.CanWrite.ShouldBeTrue(); output.ToArray().ShouldBe(bytes);
+        Serializer.Deserialize<ConstructorModel>(xml, context)!.Value.ShouldBe(7);
+        Serializer.Deserialize(xml, typeof(ConstructorModel), context).ShouldBeOfType<ConstructorModel>().Value.ShouldBe(7);
+        using var input = new MemoryStream(bytes); Serializer.Deserialize<ConstructorModel>(input, context)!.Value.ShouldBe(7); input.CanRead.ShouldBeTrue();
+        Serializer.Deserialize<ConstructorModel>(bytes.AsSpan(), context)!.Value.ShouldBe(7);
+        context.Options.ShouldBeSameAs(options); options.TypeInfoResolver.ShouldBeSameAs(context); options.IsReadOnly.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false, true)] [InlineData(true, false)] [InlineData(true, true)]
+    [TestCase(false,true)] [TestCase(true,false)] [TestCase(true,true)]
     public void Generated_path_rejects_frozen_or_resolved_options_without_mutation_or_resolver_queries(bool frozen, bool resolved)
     {
         var resolver = new CountingResolver(); var converter = new OffsetIntConverter();
         var options = new XmlSerializerOptions { WriteIndented = true, AllowDtd = true, MaxDepth = 9, MaxCharactersInDocument = 1024,
             MaxCharactersFromEntities = 256, TypeInfoResolver = resolved ? resolver : null };
         options.Converters.Add(converter); if (frozen) options.MakeReadOnly();
-        Assert.Throws<InvalidOperationException>(() => new ConstructorContext(options));
-        Assert.Equal(frozen, options.IsReadOnly); Assert.Same(resolved ? resolver : null, options.TypeInfoResolver); Assert.Equal(0, resolver.Queries);
-        Assert.True(options.WriteIndented); Assert.True(options.AllowDtd); Assert.Equal(9, options.MaxDepth);
-        Assert.Equal(1024, options.MaxCharactersInDocument); Assert.Equal(256, options.MaxCharactersFromEntities);
-        Assert.Same(converter, Assert.Single(options.Converters));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new ConstructorContext(options));
+        options.IsReadOnly.ShouldBe(frozen); options.TypeInfoResolver.ShouldBeSameAs(resolved ? resolver : null); resolver.Queries.ShouldBe(0);
+        options.WriteIndented.ShouldBeTrue(); options.AllowDtd.ShouldBeTrue(); options.MaxDepth.ShouldBe(9);
+        options.MaxCharactersInDocument.ShouldBe(1024); options.MaxCharactersFromEntities.ShouldBe(256);
+        options.Converters.ShouldHaveSingleItem().ShouldBeSameAs(converter);
     }
 
-    [Fact]
+    [Test]
     public void Generated_construction_does_not_create_models_and_safely_published_options_support_parallel_roundtrips()
     {
         var unused = new ConstructorUnconstructedContext(new XmlSerializerOptions()); _ = unused.Entry;
-        Assert.Equal(0, ConstructorUnconstructedModel.Constructed);
+        ConstructorUnconstructedModel.Constructed.ShouldBe(0);
         var context = new ConstructorContext(new XmlSerializerOptions { IgnoreNullValues = true });
-        Parallel.For(0, 32, i => Assert.Equal(i, Serializer.Deserialize<ConstructorModel>(Serializer.Serialize(new ConstructorModel { Value = i }, context), context)!.Value));
-        Assert.Same(context.Entry, new ConstructorContext(new XmlSerializerOptions()).Entry);
-        Assert.NotSame(context.Options, new ConstructorContext(new XmlSerializerOptions()).Options);
+        Parallel.For(0, 32, i => Serializer.Deserialize<ConstructorModel>(Serializer.Serialize(new ConstructorModel { Value = i }, context), context)!.Value.ShouldBe(i));
+        (new ConstructorContext(new XmlSerializerOptions()).Entry).ShouldBeSameAs(context.Entry);
+        new ConstructorContext(new XmlSerializerOptions()).Options.ShouldNotBeSameAs(context.Options);
     }
-
-    [Theory]
-    [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entity")] [InlineData("external")] [InlineData("external-subset")]
+    [TestCase("dtd")] [TestCase("depth")] [TestCase("document")] [TestCase("entity")] [TestCase("external")] [TestCase("external-subset")]
     // Legacy test name retained; reader policies now run through the shipping owned reader.
     public void Generated_constructor_preserves_native_reader_policies_for_Stream_and_TextReader(string policy)
     {
@@ -239,24 +225,24 @@ public sealed class GeneratedOptionsConstructorTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            var error = Assert.Throws<XmlProcessingException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while(reader.Read()){} });
-            Assert.Contains(message, error.Message);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while(reader.Read()){} });
+            error.Message.ShouldContain(message,Shouldly.Case.Sensitive);
             ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entity" => ParserErrorCode.EntityLimit, _ => null };
             if (code is { } quota)
             {
-                var failure = Assert.IsType<ParserFailure>(error.InnerException);
-                Assert.Equal(quota, failure.Code); Assert.Equal(message, failure.RawMessage);
+                var failure = error.InnerException.ShouldBeOfType<ParserFailure>();
+                failure.Code.ShouldBe(quota); failure.RawMessage.ShouldBe(message);
             }
-            Assert.Same(options, context.Options); Assert.True(options.IsReadOnly);
+            context.Options.ShouldBeSameAs(options); options.IsReadOnly.ShouldBeTrue();
         }
     }
 
     private static string Execute(params string[] sources)
     {
         var (output, run) = Generate(sources); Valid(output, run);
-        using var bytes = new MemoryStream(); var emitted = output.Emit(bytes); Assert.True(emitted.Success, string.Join('\n', emitted.Diagnostics)); bytes.Position=0;
+        using var bytes = new MemoryStream(); var emitted = output.Emit(bytes); emitted.Success.ShouldBeTrue(string.Join('\n', emitted.Diagnostics)); bytes.Position=0;
         var load = new AssemblyLoadContext("stx-options-constructor-"+Guid.NewGuid().ToString("N"), isCollectible:true);
-        try { return Assert.IsType<string>(load.LoadFromStream(bytes).GetType("Consumer", true)!.GetMethod("Run", BindingFlags.Public|BindingFlags.Static)!.Invoke(null,null)); }
+        try { return load.LoadFromStream(bytes).GetType("Consumer", true)!.GetMethod("Run", BindingFlags.Public|BindingFlags.Static)!.Invoke(null,null).ShouldBeOfType<string>(); }
         finally { load.Unload(); }
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(params string[] sources)
@@ -270,7 +256,7 @@ public sealed class GeneratedOptionsConstructorTests
     }
     private static void Valid(Compilation output, GeneratorDriverRunResult run)
     {
-        Assert.Empty(run.Diagnostics); Assert.Empty(output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        run.Diagnostics.ShouldBeEmpty(); output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
     }
     private sealed class CountingResolver : IXmlTypeInfoResolver {internal int Queries; public XmlTypeInfo? GetTypeInfo(Type type){Queries++; return null;}}
     private sealed class OffsetIntConverter : XmlConverter<int>

@@ -2,7 +2,9 @@ using System.IO.Pipelines;
 using CoreXml.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests.ClosedHierarchyNet11
 {
@@ -170,7 +172,7 @@ namespace CoreXml.Tests
 
     public sealed class CSharp15ClosedHierarchyTests
     {
-        [Fact]
+        [Test]
         public async Task PerTypeClosedHierarchy_NestedClosedBranches_AndOpenDescendant_AgreeBetweenReflectionAndGenerator()
         {
             var context = ClosedHierarchyGenContext.Default;
@@ -187,35 +189,35 @@ namespace CoreXml.Tests
             {
                 string reflXml = XmlSerializer.Serialize(sample);
                 string genXml = XmlSerializer.Serialize(sample, context);
-                Assert.Equal(reflXml, genXml);
+                genXml.ShouldBe(reflXml);
 
                 ClosedShape? reflBack = XmlSerializer.Deserialize<ClosedShape>(reflXml);
                 ClosedShape? genBack = XmlSerializer.Deserialize<ClosedShape>(genXml, context);
-                Assert.Equal(sample.GetType(), reflBack!.GetType());
-                Assert.Equal(sample.GetType(), genBack!.GetType());
-                Assert.Equal(sample.Color, genBack.Color);
+                reflBack!.GetType().ShouldBe(sample.GetType());
+                genBack!.GetType().ShouldBe(sample.GetType());
+                genBack.Color.ShouldBe(sample.Color);
             }
 
             // Unregistered subtype of open descendant MUST be rejected by both reflection and generator
             ClosedShape unregistered = new UnregisteredCustomSub { Color = "black", Description = "sneaky", Extra = 9 };
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(unregistered));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(unregistered, context));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(unregistered));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(unregistered, context));
 
             // Async PipeWriter / PipeReader round-trip for nested closed branch
             var pipe = new Pipe();
             ClosedShape tri = new ClosedTriangle { Color = "cyan", Sides = 3, BaseLength = 9.5 };
             await XmlSerializer.SerializeAsync(pipe.Writer, tri, context);
             await pipe.Writer.CompleteAsync();
-            var pipeBack = Assert.IsType<ClosedTriangle>(await XmlSerializer.DeserializeAsync<ClosedShape>(pipe.Reader, context));
+            var pipeBack = (await XmlSerializer.DeserializeAsync<ClosedShape>(pipe.Reader, context)).ShouldBeOfType<ClosedTriangle>();
             await pipe.Reader.CompleteAsync();
-            Assert.Equal(9.5, pipeBack.BaseLength);
+            pipeBack.BaseLength.ShouldBe(9.5);
         }
 
-        [Fact]
+        [Test]
         public void GlobalOptIn_PerTypeOptOut_AndExplicitOverrideReplacement_PreserveRegistryAuthority()
         {
             // Default options (InferClosedTypePolymorphism = false): GlobalClosedEvent is abstract with no explicit regs -> throws
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize<GlobalClosedEvent>(new CreatedEvent { Source = "s", Id = 1 }));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize<GlobalClosedEvent>(new CreatedEvent { Source = "s", Id = 1 }));
 
             // Global opt-in options: GlobalClosedEvent infers CreatedEvent & DeletedEvent
             var globalOptions = new XmlSerializerOptions { InferClosedTypePolymorphism = true };
@@ -224,74 +226,74 @@ namespace CoreXml.Tests
             GlobalClosedEvent ev = new DeletedEvent { Source = "audit", Reason = "expired" };
             string reflXml = XmlSerializer.Serialize(ev, globalOptions);
             string genXml = XmlSerializer.Serialize(ev, genContext);
-            Assert.Equal(reflXml, genXml);
-            var evBack = Assert.IsType<DeletedEvent>(XmlSerializer.Deserialize<GlobalClosedEvent>(genXml, genContext));
-            Assert.Equal("expired", evBack.Reason);
+            genXml.ShouldBe(reflXml);
+            var evBack = XmlSerializer.Deserialize<GlobalClosedEvent>(genXml, genContext).ShouldBeOfType<DeletedEvent>();
+            evBack.Reason.ShouldBe("expired");
 
             // Per-type [XmlPolymorphic(InferClosedTypePolymorphism = false)] opts out of global option
-            Assert.Throws<NotSupportedException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
                 XmlSerializer.Serialize<OptedOutClosedBase>(new OptedOutChild { Label = "no", Value = 1 }, globalOptions));
 
             // Explicit [XmlDerivedType] REPLACES inference (ExplicitOnlyA works, InferredExcludedB is rejected!)
             ExplicitOverrideClosedBase a = new ExplicitOnlyA { Name = "a", A = 7 };
             string aXml = XmlSerializer.Serialize(a, globalOptions);
-            Assert.Contains("onlyA", aXml, StringComparison.Ordinal);
-            Assert.Equal(aXml, XmlSerializer.Serialize(a, genContext));
-            var aBack = Assert.IsType<ExplicitOnlyA>(XmlSerializer.Deserialize<ExplicitOverrideClosedBase>(aXml, genContext));
-            Assert.Equal(7, aBack.A);
+            aXml.ShouldContain("onlyA",Shouldly.Case.Sensitive);
+            XmlSerializer.Serialize(a, genContext).ShouldBe(aXml);
+            var aBack = XmlSerializer.Deserialize<ExplicitOverrideClosedBase>(aXml, genContext).ShouldBeOfType<ExplicitOnlyA>();
+            aBack.A.ShouldBe(7);
 
             ExplicitOverrideClosedBase b = new InferredExcludedB { Name = "b", B = 8 };
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(b, globalOptions));
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(b, genContext));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(b, globalOptions));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(b, genContext));
 
             // Enabling ONLY runtime InferClosedTypePolymorphism = true on a generated context never adds ungenerated types
             var runtimeOnlyCtx = new NonInferringGenContext(new XmlSerializerOptions { InferClosedTypePolymorphism = true });
-            Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(b, runtimeOnlyCtx));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(b, runtimeOnlyCtx));
         }
 
-        [Fact]
+        [Test]
         public void GenericClosedHierarchy_BindsOpenGenericDerivedAndFiltersSpecializedSiblings()
         {
             var context = ClosedHierarchyGenContext.Default;
 
             // ClosedResult<int>: ClosedOk<int>, ClosedErr<int>, AND ClosedIntSpecial all work!
             ClosedResult<int> okInt = new ClosedOk<int> { TraceId = "t1", Value = 42 };
-            Assert.Equal(XmlSerializer.Serialize(okInt), XmlSerializer.Serialize(okInt, context));
-            Assert.Equal(42, Assert.IsType<ClosedOk<int>>(XmlSerializer.Deserialize<ClosedResult<int>>(XmlSerializer.Serialize(okInt, context), context)).Value);
+            XmlSerializer.Serialize(okInt, context).ShouldBe(XmlSerializer.Serialize(okInt));
+            XmlSerializer.Deserialize<ClosedResult<int>>(XmlSerializer.Serialize(okInt, context), context).ShouldBeOfType<ClosedOk<int>>().Value.ShouldBe(42);
 
             ClosedResult<int> special = new ClosedIntSpecial { TraceId = "t2", Code = 200 };
-            Assert.Equal(XmlSerializer.Serialize(special), XmlSerializer.Serialize(special, context));
-            Assert.Equal(200, Assert.IsType<ClosedIntSpecial>(XmlSerializer.Deserialize<ClosedResult<int>>(XmlSerializer.Serialize(special, context), context)).Code);
+            XmlSerializer.Serialize(special, context).ShouldBe(XmlSerializer.Serialize(special));
+            XmlSerializer.Deserialize<ClosedResult<int>>(XmlSerializer.Serialize(special, context), context).ShouldBeOfType<ClosedIntSpecial>().Code.ShouldBe(200);
 
             // ClosedResult<string>: ClosedOk<string> & ClosedErr<string> work; ClosedIntSpecial is skipped cleanly
             ClosedResult<string> errStr = new ClosedErr<string> { TraceId = "t3", Message = "oops" };
-            Assert.Equal(XmlSerializer.Serialize(errStr), XmlSerializer.Serialize(errStr, context));
-            Assert.Equal("oops", Assert.IsType<ClosedErr<string>>(XmlSerializer.Deserialize<ClosedResult<string>>(XmlSerializer.Serialize(errStr, context), context)).Message);
+            XmlSerializer.Serialize(errStr, context).ShouldBe(XmlSerializer.Serialize(errStr));
+            XmlSerializer.Deserialize<ClosedResult<string>>(XmlSerializer.Serialize(errStr, context), context).ShouldBeOfType<ClosedErr<string>>().Message.ShouldBe("oops");
 
             // Closed base with [XmlRoot("NamedClosedRoot")] uses distinct derived names (never inherits base XmlRoot as token)
             NamedRootClosedBase alpha = new NamedRootAlpha { Id = "a1", A = 5 };
             NamedRootClosedBase beta = new NamedRootBeta { Id = "b1", B = "two" };
             string reflAlpha = XmlSerializer.Serialize(alpha);
             string genAlpha = XmlSerializer.Serialize(alpha, context);
-            Assert.Equal(reflAlpha, genAlpha);
-            Assert.Contains("NamedClosedRoot", genAlpha, StringComparison.Ordinal);
-            Assert.Contains("NamedRootAlpha", genAlpha, StringComparison.Ordinal);
-            Assert.Equal(5, Assert.IsType<NamedRootAlpha>(XmlSerializer.Deserialize<NamedRootClosedBase>(genAlpha, context)).A);
+            genAlpha.ShouldBe(reflAlpha);
+            genAlpha.ShouldContain("NamedClosedRoot",Shouldly.Case.Sensitive);
+            genAlpha.ShouldContain("NamedRootAlpha",Shouldly.Case.Sensitive);
+            XmlSerializer.Deserialize<NamedRootClosedBase>(genAlpha, context).ShouldBeOfType<NamedRootAlpha>().A.ShouldBe(5);
 
             string reflBeta = XmlSerializer.Serialize(beta);
             string genBeta = XmlSerializer.Serialize(beta, context);
-            Assert.Equal(reflBeta, genBeta);
-            Assert.Contains("NamedRootBeta", genBeta, StringComparison.Ordinal);
-            Assert.Equal("two", Assert.IsType<NamedRootBeta>(XmlSerializer.Deserialize<NamedRootClosedBase>(genBeta, context)).B);
+            genBeta.ShouldBe(reflBeta);
+            genBeta.ShouldContain("NamedRootBeta",Shouldly.Case.Sensitive);
+            XmlSerializer.Deserialize<NamedRootClosedBase>(genBeta, context).ShouldBeOfType<NamedRootBeta>().B.ShouldBe("two");
         }
 
-        [Fact]
+        [Test]
         public void ClosedHierarchy_Collisions_OpenAbstract_AndInaccessibleDescendants_FailInReflectionAndGenerator()
         {
             // Reflection rejects all three
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<CollidingClosedBase>(new CollidingA()));
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<OpenAbstractClosedBase>(null!));
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize<NonPublicClosedBase>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<CollidingClosedBase>(new CollidingA()));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<OpenAbstractClosedBase>(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize<NonPublicClosedBase>(null!));
 
             // Generator reports CXMLG007 for duplicate inferred token
             const string collidingSource = """
@@ -306,7 +308,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(CBase))]
                 public partial class CBaseCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(collidingSource), d => string.Equals(d.Id, "CXMLG007", StringComparison.Ordinal));
+            RunGenerator(collidingSource).Any(d => string.Equals(d.Id, "CXMLG007", StringComparison.Ordinal)).ShouldBeTrue();
 
             // Generator reports CXMLG007 for abstract non-closed descendant
             const string openAbstractSource = """
@@ -320,7 +322,7 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(ABase))]
                 public partial class ABaseCtx : XmlSerializerContext;
                 """;
-            Assert.Contains(RunGenerator(openAbstractSource), d => string.Equals(d.Id, "CXMLG007", StringComparison.Ordinal));
+            RunGenerator(openAbstractSource).Any(d => string.Equals(d.Id, "CXMLG007", StringComparison.Ordinal)).ShouldBeTrue();
 
             // Generator reports CXMLG008 warning when InferClosedTypePolymorphism = true is combined with explicit [XmlDerivedType]
             const string redundantSource = """
@@ -336,13 +338,11 @@ namespace CoreXml.Tests
                 public partial class RedundantCtx : XmlSerializerContext;
                 """;
             var redundantDiags = RunGenerator(redundantSource);
-            Assert.Contains(redundantDiags, d => string.Equals(d.Id, "CXMLG008", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
-            Assert.DoesNotContain(redundantDiags, d => d.Severity == DiagnosticSeverity.Error);
+            redundantDiags.Any(d => string.Equals(d.Id, "CXMLG008", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning).ShouldBeTrue();
+            redundantDiags.Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
         }
-
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
+        [TestCase(false)]
+        [TestCase(true)]
         public void ContextsSharingAnExplicitBase_AnalyzeNestedClosedBranchesWithTheirOwnPolicy(bool inferredFirst)
         {
             const string models = """
@@ -363,9 +363,9 @@ namespace CoreXml.Tests
                 """;
             string contexts = inferredFirst ? inferred + Environment.NewLine + plain : plain + Environment.NewLine + inferred;
             var diagnostics = RunGenerator(models + Environment.NewLine + contexts);
-            var diagnostic = Assert.Single(diagnostics);
-            Assert.Equal("CXMLG002", diagnostic.Id);
-            Assert.Contains("has no concrete polymorphic derived types", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            var diagnostic = diagnostics.ShouldHaveSingleItem();
+            diagnostic.Id.ShouldBe("CXMLG002");
+            diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("has no concrete polymorphic derived types",Shouldly.Case.Sensitive);
         }
 
         private static IReadOnlyList<Diagnostic> RunGenerator(string source)

@@ -1,7 +1,8 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.SourceGeneration;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -10,7 +11,7 @@ public sealed class GeneratorIncrementalCachingTests
     private static System.Collections.Immutable.ImmutableArray<MetadataReference> CreateMetadataReferences() =>
         CoreXml.TestSupport.RoslynTestReferences.Full;
 
-    [Fact]
+    [Test]
     public void HealthyContext_UnrelatedEdit_CachesSourceOutputWithoutRegeneration()
     {
         var refs = CreateMetadataReferences();
@@ -53,33 +54,31 @@ public sealed class GeneratorIncrementalCachingTests
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], driverOptions: driverOpts);
 
         driver = driver.RunGenerators(comp1);
-        var run1 = Assert.Single(driver.GetRunResult().Results);
-        Assert.Empty(run1.Diagnostics);
-        var src1 = Assert.Single(run1.GeneratedSources);
+        var run1 = driver.GetRunResult().Results.ShouldHaveSingleItem();
+        run1.Diagnostics.ShouldBeEmpty();
+        var src1 = run1.GeneratedSources.ShouldHaveSingleItem();
 
         var comp2 = comp1.ReplaceSyntaxTree(helperV1, helperV2);
         driver = driver.RunGenerators(comp2);
-        var run2 = Assert.Single(driver.GetRunResult().Results);
-        Assert.Empty(run2.Diagnostics);
-        var src2 = Assert.Single(run2.GeneratedSources);
-        Assert.Equal(src1.HintName, src2.HintName);
-        Assert.Equal(src1.SourceText.ToString(), src2.SourceText.ToString());
+        var run2 = driver.GetRunResult().Results.ShouldHaveSingleItem();
+        run2.Diagnostics.ShouldBeEmpty();
+        var src2 = run2.GeneratedSources.ShouldHaveSingleItem();
+        src2.HintName.ShouldBe(src1.HintName);
+        src2.SourceText.ToString().ShouldBe(src1.SourceText.ToString());
 
         // Verify Roslyn's incremental source-output step hit Cached/Unchanged on the unrelated edit.
-        Assert.True(run2.TrackedOutputSteps.TryGetValue(IncrementalStepNames.SourceOutput, out var outputSteps));
-        Assert.NotEmpty(outputSteps);
+        run2.TrackedOutputSteps.TryGetValue(IncrementalStepNames.SourceOutput, out var outputSteps).ShouldBeTrue();
+        outputSteps.ShouldNotBeEmpty();
         foreach (var step in outputSteps)
         {
             foreach (var output in step.Outputs)
             {
-                Assert.True(
-                    output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
-                    $"Expected Cached or Unchanged on unrelated edit, but got {output.Reason}.");
+                (output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged).ShouldBeTrue(                    $"Expected Cached or Unchanged on unrelated edit, but got {output.Reason}.");
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void MultiContext_EditingOneModel_KeepsSiblingContextCached()
     {
         var refs = CreateMetadataReferences();
@@ -127,29 +126,29 @@ public sealed class GeneratorIncrementalCachingTests
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], driverOptions: driverOpts);
 
         driver = driver.RunGenerators(comp1);
-        var run1 = Assert.Single(driver.GetRunResult().Results);
-        Assert.Empty(run1.Diagnostics);
-        Assert.Equal(2, run1.GeneratedSources.Length);
+        var run1 = driver.GetRunResult().Results.ShouldHaveSingleItem();
+        run1.Diagnostics.ShouldBeEmpty();
+        run1.GeneratedSources.Length.ShouldBe(2);
         string betaBefore = run1.GeneratedSources.Single(s => s.SourceText.ToString().Contains("partial class BetaContext", StringComparison.Ordinal)).SourceText.ToString();
 
         var comp2 = comp1.ReplaceSyntaxTree(alphaTreeV1, alphaTreeV2);
         driver = driver.RunGenerators(comp2);
-        var run2 = Assert.Single(driver.GetRunResult().Results);
-        Assert.Empty(run2.Diagnostics);
-        Assert.Equal(2, run2.GeneratedSources.Length);
+        var run2 = driver.GetRunResult().Results.ShouldHaveSingleItem();
+        run2.Diagnostics.ShouldBeEmpty();
+        run2.GeneratedSources.Length.ShouldBe(2);
         string alphaAfter = run2.GeneratedSources.Single(s => s.SourceText.ToString().Contains("partial class AlphaContext", StringComparison.Ordinal)).SourceText.ToString();
         string betaAfter = run2.GeneratedSources.Single(s => s.SourceText.ToString().Contains("partial class BetaContext", StringComparison.Ordinal)).SourceText.ToString();
 
-        Assert.Contains("\"B\"", alphaAfter, StringComparison.Ordinal);
-        Assert.Equal(betaBefore, betaAfter);
+        alphaAfter.ShouldContain("\"B\"",Shouldly.Case.Sensitive);
+        betaAfter.ShouldBe(betaBefore);
 
-        Assert.True(run2.TrackedOutputSteps.TryGetValue(IncrementalStepNames.SourceOutput, out var outputSteps));
+        run2.TrackedOutputSteps.TryGetValue(IncrementalStepNames.SourceOutput, out var outputSteps).ShouldBeTrue();
         var reasons = outputSteps.SelectMany(s => s.Outputs).Select(o => o.Reason).ToArray();
-        Assert.Contains(IncrementalStepRunReason.Modified, reasons);
-        Assert.Contains(reasons, r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged);
+        reasons.ShouldContain(IncrementalStepRunReason.Modified);
+        reasons.Any(r => r is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void MetadataImportedModel_ReplacedCompilation_IsNotPinnedByCaches()
     {
         var refs = CreateMetadataReferences();
@@ -176,7 +175,7 @@ public sealed class GeneratorIncrementalCachingTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var peStream = new MemoryStream();
         var emitResult = extComp.Emit(peStream);
-        Assert.True(emitResult.Success);
+        emitResult.Success.ShouldBeTrue();
         MetadataReference extRef = MetadataReference.CreateFromImage(peStream.ToArray());
         var allRefs = refs.Append(extRef).ToArray();
 
@@ -204,7 +203,7 @@ public sealed class GeneratorIncrementalCachingTests
         // Keep comp2 and driver alive past GC to prove shared PENamedTypeSymbol caches do not pin comp1.
         GC.KeepAlive(comp2);
         GC.KeepAlive(driver);
-        Assert.False(comp1Ref.IsAlive, "Previous Compilation was unexpectedly pinned by generator caches via shared PENamedTypeSymbol.");
+        comp1Ref.IsAlive.ShouldBeFalse("Previous Compilation was unexpectedly pinned by generator caches via shared PENamedTypeSymbol.");
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -221,13 +220,13 @@ public sealed class GeneratorIncrementalCachingTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         GeneratorDriver d = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         d = d.RunGenerators(comp1);
-        Assert.Empty(Assert.Single(d.GetRunResult().Results).Diagnostics);
-        Assert.Single(Assert.Single(d.GetRunResult().Results).GeneratedSources);
+        d.GetRunResult().Results.ShouldHaveSingleItem().Diagnostics.ShouldBeEmpty();
+        d.GetRunResult().Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
 
         var c2 = comp1.ReplaceSyntaxTree(helperV1, helperV2);
         d = d.RunGenerators(c2);
-        Assert.Empty(Assert.Single(d.GetRunResult().Results).Diagnostics);
-        Assert.Single(Assert.Single(d.GetRunResult().Results).GeneratedSources);
+        d.GetRunResult().Results.ShouldHaveSingleItem().Diagnostics.ShouldBeEmpty();
+        d.GetRunResult().Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
 
         return (new WeakReference(comp1), c2, d);
     }

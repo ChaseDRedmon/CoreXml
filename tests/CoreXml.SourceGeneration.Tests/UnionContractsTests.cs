@@ -3,7 +3,9 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -193,18 +195,18 @@ public sealed class UnionContractsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Schema_projection_rejects_class_unions_even_with_an_empty_member_snapshot()
     {
         var union = new ManualPetResolver().GetTypeInfo(typeof(ManualClassUnion))!;
-        Assert.True(union.IsUnion);
-        Assert.Empty(union.Properties);
+        union.IsUnion.ShouldBeTrue();
+        union.Properties.ShouldBeEmpty();
         var options = new XmlSerializerOptions();
-        Assert.Throws<NotSupportedException>(() => Schema.XmlSchemaProjection.Export(union, options));
-        Assert.True(options.IsReadOnly);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Schema.XmlSchemaProjection.Export(union, options));
+        options.IsReadOnly.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_Tagged_RoundTrips_Object_Scalar_Default_And_Null_WithReflectionDisabled()
     {
         var options = new XmlSerializerOptions
@@ -213,25 +215,25 @@ public sealed class UnionContractsTests
         };
 
         var catXml = XmlSerializer.Serialize(new ManualPetUnion(new ManualCat { Name = "Milo", Lives = 9 }), options);
-        Assert.Equal("<Pet><ManualCat><Name>Milo</Name><Lives>9</Lives></ManualCat></Pet>", catXml);
+        catXml.ShouldBe("<Pet><ManualCat><Name>Milo</Name><Lives>9</Lives></ManualCat></Pet>");
         var catBack = XmlSerializer.Deserialize<ManualPetUnion>(catXml, options);
-        Assert.Equal(typeof(ManualCat), catBack.CaseType);
-        var catVal = Assert.IsType<ManualCat>(catBack.Value);
-        Assert.Equal("Milo", catVal.Name);
-        Assert.Equal(9, catVal.Lives);
+        catBack.CaseType.ShouldBe(typeof(ManualCat));
+        var catVal = catBack.Value.ShouldBeOfType<ManualCat>();
+        catVal.Name.ShouldBe("Milo");
+        catVal.Lives.ShouldBe(9);
 
         var noteXml = XmlSerializer.Serialize(new ManualPetUnion("hello"), options);
-        Assert.Equal("<Pet><Note>hello</Note></Pet>", noteXml);
+        noteXml.ShouldBe("<Pet><Note>hello</Note></Pet>");
         var noteBack = XmlSerializer.Deserialize<ManualPetUnion>(noteXml, options);
-        Assert.Equal(typeof(string), noteBack.CaseType);
-        Assert.Equal("hello", noteBack.Value);
+        noteBack.CaseType.ShouldBe(typeof(string));
+        noteBack.Value.ShouldBe("hello");
 
         // default(ManualPetUnion) -> xsi:nil="true", reads back via first nullable case (string?)
         var defaultXml = XmlSerializer.Serialize(default(ManualPetUnion), options);
-        Assert.Contains("nil=\"true\"", defaultXml, StringComparison.Ordinal);
+        defaultXml.ShouldContain("nil=\"true\"",Shouldly.Case.Sensitive);
         var defaultBack = XmlSerializer.Deserialize<ManualPetUnion>(defaultXml, options);
-        Assert.Equal(typeof(string), defaultBack.CaseType);
-        Assert.Null(defaultBack.Value);
+        defaultBack.CaseType.ShouldBe(typeof(string));
+        defaultBack.Value.ShouldBeNull();
 
         // Container with both non-nullable and Nullable<ManualPetUnion>
         var container = new ManualPetContainer
@@ -241,20 +243,20 @@ public sealed class UnionContractsTests
         };
         var containerXml = XmlSerializer.Serialize(container, options);
         var containerBack = XmlSerializer.Deserialize<ManualPetContainer>(containerXml, options);
-        Assert.NotNull(containerBack);
-        Assert.Equal(typeof(ManualDog), containerBack!.Pet.CaseType);
-        Assert.Equal("Corgi", Assert.IsType<ManualDog>(containerBack.Pet.Value).Breed);
-        Assert.Null(containerBack.OptionalPet);
+        containerBack.ShouldNotBeNull();
+        containerBack!.Pet.CaseType.ShouldBe(typeof(ManualDog));
+        containerBack.Pet.Value.ShouldBeOfType<ManualDog>().Breed.ShouldBe("Corgi");
+        containerBack.OptionalPet.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void SharedUnionMetadata_AllowsTransientOptionsToBeCollected()
     {
         var info = (XmlTypeInfo<ManualPetUnion>)new ManualPetResolver().GetTypeInfo(typeof(ManualPetUnion))!;
         WeakReference reference = SerializeWithTransientOptions(info);
 
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
-        Assert.False(reference.IsAlive);
+        reference.IsAlive.ShouldBeFalse();
         GC.KeepAlive(info);
     }
 
@@ -262,11 +264,11 @@ public sealed class UnionContractsTests
     private static WeakReference SerializeWithTransientOptions(XmlTypeInfo<ManualPetUnion> info)
     {
         var options = new XmlSerializerOptions();
-        Assert.Equal("<Pet><Note>hello</Note></Pet>", XmlSerializer.Serialize(new ManualPetUnion("hello"), options, info));
+        XmlSerializer.Serialize(new ManualPetUnion("hello"), options, info).ShouldBe("<Pet><Note>hello</Note></Pet>");
         return new WeakReference(options);
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_Tagged_RejectsUnknownMissingAndExtraCaseElements()
     {
         var options = new XmlSerializerOptions
@@ -274,12 +276,12 @@ public sealed class UnionContractsTests
             TypeInfoResolver = new ManualPetResolver(),
         };
 
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><Unknown /></Pet>", options));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet />", options));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><ManualCat><Name>A</Name><Lives>1</Lives></ManualCat><ManualDog><Breed>B</Breed><GoodBoy>true</GoodBoy></ManualDog></Pet>", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><Unknown /></Pet>", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet />", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><ManualCat><Name>A</Name><Lives>1</Lives></ManualCat><ManualDog><Breed>B</Breed><GoodBoy>true</GoodBoy></ManualDog></Pet>", options));
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_DiscriminatorAttribute_SupportsDefault_XsiType_AndCustomNames()
     {
         // 1. Default custom discriminator namespace
@@ -288,14 +290,14 @@ public sealed class UnionContractsTests
             TypeInfoResolver = new ManualPetResolver(XmlUnionRepresentation.DiscriminatorAttribute),
         };
         string xml1 = XmlSerializer.Serialize(new ManualPetUnion(new ManualCat { Name = "Luna", Lives = 7 }), defaultDiscOptions);
-        Assert.Contains("ManualCat", xml1, StringComparison.Ordinal);
+        xml1.ShouldContain("ManualCat",Shouldly.Case.Sensitive);
         var back1 = XmlSerializer.Deserialize<ManualPetUnion>(xml1, defaultDiscOptions);
-        Assert.Equal("Luna", Assert.IsType<ManualCat>(back1.Value).Name);
+        back1.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("Luna");
 
         // Scalar case under DiscriminatorAttribute
         string scalarXml = XmlSerializer.Serialize(new ManualPetUnion("direct text"), defaultDiscOptions);
         var scalarBack = XmlSerializer.Deserialize<ManualPetUnion>(scalarXml, defaultDiscOptions);
-        Assert.Equal("direct text", Assert.IsType<string>(scalarBack.Value));
+        scalarBack.Value.ShouldBeOfType<string>().ShouldBe("direct text");
 
         // 2. UseXsiTypeDiscriminator = true
         var xsiOptions = new XmlSerializerOptions
@@ -304,9 +306,9 @@ public sealed class UnionContractsTests
             UseXsiTypeDiscriminator = true,
         };
         string xml2 = XmlSerializer.Serialize(new ManualPetUnion(new ManualDog { Breed = "Husky", GoodBoy = true }), xsiOptions);
-        Assert.Contains("xsi:type=\"ManualDog\"", xml2, StringComparison.Ordinal);
+        xml2.ShouldContain("xsi:type=\"ManualDog\"",Shouldly.Case.Sensitive);
         var back2 = XmlSerializer.Deserialize<ManualPetUnion>(xml2, xsiOptions);
-        Assert.Equal("Husky", Assert.IsType<ManualDog>(back2.Value).Breed);
+        back2.Value.ShouldBeOfType<ManualDog>().Breed.ShouldBe("Husky");
 
         // 3. Custom discriminator attribute name (unqualified)
         var customDiscOptions = new XmlSerializerOptions
@@ -314,16 +316,16 @@ public sealed class UnionContractsTests
             TypeInfoResolver = new ManualPetResolver(XmlUnionRepresentation.DiscriminatorAttribute, discName: "kind", discNs: ""),
         };
         string xml3 = XmlSerializer.Serialize(new ManualPetUnion(new ManualCat { Name = "Cleo", Lives = 9 }), customDiscOptions);
-        Assert.Contains("kind=\"ManualCat\"", xml3, StringComparison.Ordinal);
+        xml3.ShouldContain("kind=\"ManualCat\"",Shouldly.Case.Sensitive);
         var back3 = XmlSerializer.Deserialize<ManualPetUnion>(xml3, customDiscOptions);
-        Assert.Equal("Cleo", Assert.IsType<ManualCat>(back3.Value).Name);
+        back3.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("Cleo");
 
         // Missing or unknown discriminator throws
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><Name>Cleo</Name></Pet>", customDiscOptions));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet kind=\"Bird\"><Name>Tweety</Name></Pet>", customDiscOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><Name>Cleo</Name></Pet>", customDiscOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet kind=\"Bird\"><Name>Tweety</Name></Pet>", customDiscOptions));
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_Unwrapped_StructuralClassifier_DisambiguatesObjectAndScalar_AndRejectsAmbiguous()
     {
         var options = new XmlSerializerOptions
@@ -334,31 +336,29 @@ public sealed class UnionContractsTests
         };
 
         string catXml = XmlSerializer.Serialize(new ManualPetUnion(new ManualCat { Name = "Mochi", Lives = 9 }), options);
-        Assert.Equal("<Pet><Name>Mochi</Name><Lives>9</Lives></Pet>", catXml);
+        catXml.ShouldBe("<Pet><Name>Mochi</Name><Lives>9</Lives></Pet>");
         var catBack = XmlSerializer.Deserialize<ManualPetUnion>(catXml, options);
-        Assert.Equal("Mochi", Assert.IsType<ManualCat>(catBack.Value).Name);
+        catBack.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("Mochi");
 
         string dogXml = XmlSerializer.Serialize(new ManualPetUnion(new ManualDog { Breed = "Beagle", GoodBoy = true }), options);
-        Assert.Equal("<Pet><Breed>Beagle</Breed><GoodBoy>true</GoodBoy></Pet>", dogXml);
+        dogXml.ShouldBe("<Pet><Breed>Beagle</Breed><GoodBoy>true</GoodBoy></Pet>");
         var dogBack = XmlSerializer.Deserialize<ManualPetUnion>(dogXml, options);
-        Assert.Equal("Beagle", Assert.IsType<ManualDog>(dogBack.Value).Breed);
+        dogBack.Value.ShouldBeOfType<ManualDog>().Breed.ShouldBe("Beagle");
 
         string textXml = XmlSerializer.Serialize(new ManualPetUnion("scalar note"), options);
-        Assert.Equal("<Pet>scalar note</Pet>", textXml);
+        textXml.ShouldBe("<Pet>scalar note</Pet>");
         var textBack = XmlSerializer.Deserialize<ManualPetUnion>(textXml, options);
-        Assert.Equal("scalar note", Assert.IsType<string>(textBack.Value));
+        textBack.Value.ShouldBeOfType<string>().ShouldBe("scalar note");
 
         // Ambiguous empty element matches ManualCat, ManualDog, and string -> throws
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet />", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet />", options));
         // Unknown child element matches nothing -> throws
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><UnknownField>1</UnknownField></Pet>", options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><UnknownField>1</UnknownField></Pet>", options));
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(10)]
-    [InlineData(100)]
-    [InlineData(1000)]
+    [TestCase(1)]
+    [TestCase(10)]
+    [TestCase(100)]
+    [TestCase(1000)]
     public void Unwrapped_union_classifies_fragmented_text_once_and_replays_it_in_order(int count)
     {
         var content = new StringBuilder();
@@ -383,21 +383,21 @@ public sealed class UnionContractsTests
         var resolver = new ManualPetResolver(XmlUnionRepresentation.Unwrapped, classifier: (candidate, _) =>
         {
             calls++;
-            Assert.True(candidate.HasNonWhitespaceText);
-            Assert.Equal(text, candidate.TextValue);
+            candidate.HasNonWhitespaceText.ShouldBeTrue();
+            candidate.TextValue.ShouldBe(text);
             return typeof(string);
         });
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         var pet = XmlSerializer.Deserialize<ManualPetUnion>(xml, options);
-        Assert.Equal(text, Assert.IsType<string>(pet.Value));
-        Assert.Equal(1, calls);
+        pet.Value.ShouldBeOfType<string>().ShouldBe(text);
+        calls.ShouldBe(1);
 
         var limited = new XmlSerializerOptions { TypeInfoResolver = resolver, MaxCharactersInDocument = xml.Length - 1 };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>(xml, limited));
-        Assert.Equal(1, calls);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>(xml, limited));
+        calls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Union_classifier_excludes_child_text_and_blank_nodes_but_replays_blank_cdata()
     {
         XmlUnionCandidateInfo? snapshot = null;
@@ -410,18 +410,18 @@ public sealed class UnionContractsTests
             }),
         };
         var pet = XmlSerializer.Deserialize<ManualPetUnion>("<Pet>a<![CDATA[  ]]>b</Pet>", options);
-        Assert.Equal("ab", snapshot!.TextValue);
-        Assert.Equal("a  b", Assert.IsType<string>(pet.Value));
+        snapshot!.TextValue.ShouldBe("ab");
+        pet.Value.ShouldBeOfType<string>().ShouldBe("a  b");
 
         snapshot = null;
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>(
             "<Pet>left<child>nested</child><![CDATA[ right]]></Pet>", options));
-        Assert.NotNull(snapshot);
-        Assert.Equal("left right", snapshot.TextValue);
-        Assert.Equal("child", Assert.Single(snapshot.ChildElements).LocalName);
+        snapshot.ShouldNotBeNull();
+        snapshot.TextValue.ShouldBe("left right");
+        snapshot.ChildElements.ShouldHaveSingleItem().LocalName.ShouldBe("child");
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_FourTierClassifierPrecedence_RespectsOrder()
     {
         // Tier 1 (contract delegate) > Tier 2 (factory on metadata/attribute) > Tier 3 (options.UnionClassifiers) > Tier 4 (built-in)
@@ -439,10 +439,10 @@ public sealed class UnionContractsTests
         };
         tier1Options.UnionClassifiers.Add(tier3Factory);
         var r1 = XmlSerializer.Deserialize<ManualPetUnion>("<Pet>override</Pet>", tier1Options);
-        Assert.Equal(1, tier1Calls);
-        Assert.Equal(0, tier2Factory.Invocations);
-        Assert.Equal(0, tier3Factory.Invocations);
-        Assert.Equal("override", Assert.IsType<string>(r1.Value));
+        tier1Calls.ShouldBe(1);
+        tier2Factory.Invocations.ShouldBe(0);
+        tier3Factory.Invocations.ShouldBe(0);
+        r1.Value.ShouldBeOfType<string>().ShouldBe("override");
 
         // Tier 2 beats Tier 3
         var tier2Options = new XmlSerializerOptions
@@ -453,9 +453,9 @@ public sealed class UnionContractsTests
         };
         tier2Options.UnionClassifiers.Add(tier3Factory);
         var r2 = XmlSerializer.Deserialize<ManualPetUnion>("<Pet><Breed>Pug</Breed><GoodBoy>true</GoodBoy></Pet>", tier2Options);
-        Assert.Equal(1, tier2Factory.Invocations);
-        Assert.Equal(0, tier3Factory.Invocations);
-        Assert.Equal("Pug", Assert.IsType<ManualDog>(r2.Value).Breed);
+        tier2Factory.Invocations.ShouldBe(1);
+        tier3Factory.Invocations.ShouldBe(0);
+        r2.Value.ShouldBeOfType<ManualDog>().Breed.ShouldBe("Pug");
 
         // Tier 3 wins when no Tier 1/2
         var tier3Options = new XmlSerializerOptions
@@ -464,8 +464,8 @@ public sealed class UnionContractsTests
         };
         tier3Options.UnionClassifiers.Add(tier3Factory);
         var r3 = XmlSerializer.Deserialize<ManualPetUnion>("<Pet><Name>Nala</Name><Lives>9</Lives></Pet>", tier3Options);
-        Assert.Equal(1, tier3Factory.Invocations);
-        Assert.Equal("Nala", Assert.IsType<ManualCat>(r3.Value).Name);
+        tier3Factory.Invocations.ShouldBe(1);
+        r3.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("Nala");
 
         // Undeclared case type returned by classifier is rejected
         var badClassifierOptions = new XmlSerializerOptions
@@ -474,10 +474,10 @@ public sealed class UnionContractsTests
                 XmlUnionRepresentation.Unwrapped,
                 classifier: (_, _) => typeof(Guid)),
         };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet>x</Pet>", badClassifierOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet>x</Pet>", badClassifierOptions));
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_DuplicateCaseExpandedNamesWithoutClassifier_Throws()
     {
         var dupUnion = XmlTypeInfo.CreateUnion<ManualPetUnion>(
@@ -490,51 +490,49 @@ public sealed class UnionContractsTests
             static u => (u.CaseType, u.Value));
 
         var options = new XmlSerializerOptions { TypeInfoResolver = new ManualPetResolver() };
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new ManualPetUnion(new ManualCat { Name = "A" }), options, dupUnion));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task AsyncGraphCacheIsScopedToResolvedRoots(bool flatFirst)
     {
         var resolver = new ManualPetResolver();
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         var flat = new XmlTypeInfo<ManualPetContainer>("Empty", static () => new ManualPetContainer(), []);
-        var nested = Assert.IsType<XmlTypeInfo<ManualPetContainer>>(resolver.GetTypeInfo(typeof(ManualPetContainer)));
+        var nested = resolver.GetTypeInfo(typeof(ManualPetContainer)).ShouldBeOfType<XmlTypeInfo<ManualPetContainer>>();
         byte[] wire = XmlSerializer.SerializeToUtf8Bytes(new ManualPetContainer { Pet = new ManualPetUnion("Hello") }, options);
         foreach (bool empty in new[] { flatFirst, !flatFirst, flatFirst })
         {
             using var stream = new MemoryStream(empty ? "<Empty />"u8.ToArray() : wire);
             var value = await XmlSerializer.DeserializeAsync(stream, options, empty ? flat : nested);
-            Assert.NotNull(value);
-            Assert.Equal(empty ? null : "Hello", value.Pet.Value);
-            Assert.False(options.GraphContainsUnionCache.ContainsKey(typeof(ManualPetContainer)));
+            value.ShouldNotBeNull();
+            value.Pet.Value.ShouldBe(empty ? null : "Hello");
+            options.GraphContainsUnionCache.ContainsKey(typeof(ManualPetContainer)).ShouldBeFalse();
         }
 
         using var input = new MemoryStream(wire);
         var result = await XmlSerializer.DeserializeAsync<ManualPetContainer>(input, options);
-        Assert.Equal("Hello", result!.Pet.Value);
-        Assert.True(options.GraphContainsUnionCache[typeof(ManualPetContainer)]);
+        result!.Pet.Value.ShouldBe("Hello");
+        options.GraphContainsUnionCache[typeof(ManualPetContainer)].ShouldBeTrue();
         var reader = PipeReader.Create(new System.Buffers.ReadOnlySequence<byte>("<Empty />"u8.ToArray()));
         try
         {
             var value = await XmlSerializer.DeserializeAsync(reader, options, flat);
-            Assert.Null(value!.Pet.Value);
-            Assert.True(options.GraphContainsUnionCache[typeof(ManualPetContainer)]);
+            value!.Pet.Value.ShouldBeNull();
+            options.GraphContainsUnionCache[typeof(ManualPetContainer)].ShouldBeTrue();
         }
         finally
         {
             await reader.CompleteAsync();
         }
         input.Position = 0;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await XmlSerializer.DeserializeAsync<ManualPetContainer>(input, options, new CancellationToken(true)));
-        Assert.Equal(0, input.Position);
+        input.Position.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task ManualUnion_AsyncStreamAndPipe_RoundTripsCleanly()
     {
         var options = new XmlSerializerOptions
@@ -554,9 +552,9 @@ public sealed class UnionContractsTests
         await XmlSerializer.SerializeAsync(ms, original, options);
         ms.Position = 0;
         var fromStream = await XmlSerializer.DeserializeAsync<ManualPetContainer>(ms, options);
-        Assert.NotNull(fromStream);
-        Assert.Equal("AsyncCat", Assert.IsType<ManualCat>(fromStream!.Pet.Value).Name);
-        Assert.Equal("Shiba", Assert.IsType<ManualDog>(fromStream.OptionalPet!.Value.Value).Breed);
+        fromStream.ShouldNotBeNull();
+        fromStream!.Pet.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("AsyncCat");
+        fromStream.OptionalPet!.Value.Value.ShouldBeOfType<ManualDog>().Breed.ShouldBe("Shiba");
 
         // PipeWriter / PipeReader round-trip
         var pipe = new Pipe();
@@ -564,12 +562,12 @@ public sealed class UnionContractsTests
         await pipe.Writer.CompleteAsync();
         var fromPipe = await XmlSerializer.DeserializeAsync<ManualPetContainer>(pipe.Reader, options);
         await pipe.Reader.CompleteAsync();
-        Assert.NotNull(fromPipe);
-        Assert.Equal("AsyncCat", Assert.IsType<ManualCat>(fromPipe!.Pet.Value).Name);
-        Assert.Equal("Shiba", Assert.IsType<ManualDog>(fromPipe.OptionalPet!.Value.Value).Breed);
+        fromPipe.ShouldNotBeNull();
+        fromPipe!.Pet.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("AsyncCat");
+        fromPipe.OptionalPet!.Value.Value.ShouldBeOfType<ManualDog>().Breed.ShouldBe("Shiba");
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_NonNullableCase_NilElementRejected_AndNilOnNonNullableUnionWithoutNullableCaseReturnsDefault()
     {
         var strictPet = XmlTypeInfo.CreateUnion<ManualPetUnion>(
@@ -585,15 +583,15 @@ public sealed class UnionContractsTests
         var options = new XmlSerializerOptions { TypeInfoResolver = new ManualPetResolver() };
         // xsi:nil on the union root itself when no case is nullable returns default(ManualPetUnion) (no-case)
         var nilUnion = XmlSerializer.Deserialize("<StrictPet xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" />", options, strictPet);
-        Assert.Null(nilUnion.CaseType);
-        Assert.Null(nilUnion.Value);
+        nilUnion.CaseType.ShouldBeNull();
+        nilUnion.Value.ShouldBeNull();
 
         // xsi:nil on a non-nullable case child element throws
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize("<StrictPet><ManualCat xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" /></StrictPet>", options, strictPet));
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_CustomDiscriminator_WorksUnderUnmappedMemberHandlingDisallow()
     {
         var options = new XmlSerializerOptions
@@ -604,14 +602,14 @@ public sealed class UnionContractsTests
 
         string xml = XmlSerializer.Serialize(new ManualPetUnion(new ManualCat { Name = "Strict", Lives = 9 }), options);
         var back = XmlSerializer.Deserialize<ManualPetUnion>(xml, options);
-        Assert.Equal("Strict", Assert.IsType<ManualCat>(back.Value).Name);
+        back.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("Strict");
 
         // Actual unknown attribute still throws under Disallow
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<ManualPetUnion>("<Pet kind=\"ManualCat\" bogus=\"1\"><Name>Strict</Name><Lives>9</Lives></Pet>", options));
     }
 
-    [Fact]
+    [Test]
     public void ManualUnion_TaggedWithCustomClassifier_RejectsExtraSiblingElements()
     {
         var options = new XmlSerializerOptions
@@ -621,16 +619,16 @@ public sealed class UnionContractsTests
                 classifier: (_, _) => typeof(ManualCat)),
         };
 
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<ManualPetUnion>(
                 "<Pet><ManualCat><Name>A</Name><Lives>1</Lives></ManualCat><ManualDog><Breed>B</Breed><GoodBoy>true</GoodBoy></ManualDog></Pet>",
                 options));
     }
 
-    [Fact]
+    [Test]
     public void CreateUnion_RejectsNullCaseEntry()
     {
-        Assert.Throws<ArgumentNullException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() =>
             XmlTypeInfo.CreateUnion<ManualPetUnion>(
                 "Pet",
                 [new XmlUnionCaseInfo(typeof(ManualCat), "ManualCat"), null!],
@@ -638,7 +636,7 @@ public sealed class UnionContractsTests
                 static u => (u.CaseType, u.Value)));
     }
 
-    [Fact]
+    [Test]
     public async Task AsyncDeserialize_ColdCache_DeepNested_ListWrapper_ClassUnion_AndMaxCharactersLongMax()
     {
         // Fresh cold-cache options per read to verify GraphContainsUnion traverses deep graphs, collections, and class unions.
@@ -656,7 +654,7 @@ public sealed class UnionContractsTests
                 MaxCharactersInDocument = long.MaxValue,
             };
             var fromStream = await XmlSerializer.DeserializeAsync<OuterWrapper>(ms, coldOptions);
-            Assert.Equal("Deep", Assert.IsType<ManualCat>(fromStream!.Inner.Pet.Value).Name);
+            fromStream!.Inner.Pet.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("Deep");
         }
 
         // List<ManualPetContainer> via cold-cache PipeReader with MaxCharactersInDocument = long.MaxValue
@@ -672,8 +670,8 @@ public sealed class UnionContractsTests
         };
         var listBack = await XmlSerializer.DeserializeAsync<List<ManualPetContainer>>(pipe.Reader, coldListOptions);
         await pipe.Reader.CompleteAsync();
-        Assert.NotNull(listBack);
-        Assert.Equal("Deep", Assert.IsType<ManualCat>(listBack![0].Pet.Value).Name);
+        listBack.ShouldNotBeNull();
+        listBack![0].Pet.Value.ShouldBeOfType<ManualCat>().Name.ShouldBe("Deep");
 
         // Resolver-registered class union on cold cache
         var holder = new ClassUnionHolder { Union = new ManualClassUnion(new ManualDog { Breed = "Boxer", GoodBoy = true }) };
@@ -682,6 +680,6 @@ public sealed class UnionContractsTests
         var holderBack = await XmlSerializer.DeserializeAsync<ClassUnionHolder>(
             holderStream,
             new XmlSerializerOptions { TypeInfoResolver = new ManualPetResolver() });
-        Assert.Equal("Boxer", Assert.IsType<ManualDog>(holderBack!.Union!.Value).Breed);
+        holderBack!.Union!.Value.ShouldBeOfType<ManualDog>().Breed.ShouldBe("Boxer");
     }
 }

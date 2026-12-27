@@ -5,8 +5,10 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -22,114 +24,114 @@ public sealed class ZeroPrefixInitTests
 
     internal static void Metadata(XmlTypeInfo info)
     {
-        Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-        Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
-        Assert.Equal(new object?[] { false, 0, null }, info.ConstructorParameterDefaults);
-        Assert.Empty(info.RequiredConstructorParameters);
-        Assert.All(info.ConstructorParameters, p => { Assert.Contains(info.Properties, q => ReferenceEquals(p, q)); Assert.Null(p.Set); });
-        Assert.Equal(2, info.Properties.Count(p => p.Set is not null));
-        Assert.Throws<NotSupportedException>(() => ((IList<XmlPropertyInfo>)info.ConstructorParameters)[0] = info.Properties[0]);
-        Assert.Throws<NotSupportedException>(() => ((IList<object?>)info.ConstructorParameterDefaults)[0] = true);
+        info.CreateObject.ShouldBeNull(); info.CreateObjectWithArgs.ShouldNotBeNull();
+        NUnit.Framework.Assert.That(info.ConstructorParameters.Select(p => p.Name), Is.EqualTo(new[] { "Alpha", "z", "wire_event" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        info.ConstructorParameterDefaults.ShouldBe(new object?[] { false, 0, null });
+        info.RequiredConstructorParameters.ShouldBeEmpty();
+        info.ConstructorParameters.ShouldAllMatch(p => { info.Properties.Any(q => ReferenceEquals(p, q)).ShouldBeTrue(); p.Set.ShouldBeNull(); });
+        info.Properties.Count(p => p.Set is not null).ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IList<XmlPropertyInfo>)info.ConstructorParameters)[0] = info.Properties[0]);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IList<object?>)info.ConstructorParameterDefaults)[0] = true);
     }
 
     internal static void Packet(ZeroInitPacket p)
     {
-        Assert.False(p.Alpha); Assert.Equal(4, p.Zeta); Assert.Equal("A&B", p.@event);
-        Assert.Equal(2, p.Ordinary); Assert.Equal(3, p.Tail);
-        Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }, p.Trace, StringComparer.Ordinal);
+        p.Alpha.ShouldBeFalse(); p.Zeta.ShouldBe(4); p.@event.ShouldBe("A&B");
+        p.Ordinary.ShouldBe(2); p.Tail.ShouldBe(3);
+        NUnit.Framework.Assert.That(p.Trace, Is.EqualTo(new[] { "ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
-    [Fact]
+    [Test]
     public void Unmarked_public_zero_selection_and_bounded_init_admission_preserve_legacy_plans()
     {
-        Assert.Equal(5, S.Deserialize<InitOnlyZero>("<InitOnlyZero><Value>5</Value></InitOnlyZero>")!.Value);
-        Assert.Equal(0, S.Deserialize<InitOnlyZero>("<InitOnlyZero/>")!.Value);
-        Assert.Equal(0, S.Deserialize<ZeroInitOverloads>("<ZeroInitOverloads/>")!.Value);
-        Assert.Equal(7, S.Deserialize<ZeroInitMarkedArgument>("<ZeroInitMarkedArgument/>")!.Value);
-        Assert.Equal(8, S.Deserialize<ZeroInitMarkedArgument>("<ZeroInitMarkedArgument><Value>8</Value></ZeroInitMarkedArgument>")!.Value);
+        S.Deserialize<InitOnlyZero>("<InitOnlyZero><Value>5</Value></InitOnlyZero>")!.Value.ShouldBe(5);
+        S.Deserialize<InitOnlyZero>("<InitOnlyZero/>")!.Value.ShouldBe(0);
+        S.Deserialize<ZeroInitOverloads>("<ZeroInitOverloads/>")!.Value.ShouldBe(0);
+        S.Deserialize<ZeroInitMarkedArgument>("<ZeroInitMarkedArgument/>")!.Value.ShouldBe(7);
+        S.Deserialize<ZeroInitMarkedArgument>("<ZeroInitMarkedArgument><Value>8</Value></ZeroInitMarkedArgument>")!.Value.ShouldBe(8);
         foreach (Type t in new[] { typeof(InitOnlyMarkedZero), typeof(InitOnlyZeroPrivate), typeof(ZeroInitGetOnly),
             typeof(ZeroInitPrivateSet), typeof(ZeroInitRequired), typeof(ZeroInitRequiredField), typeof(ZeroInitByRef), typeof(ZeroInitHidden), typeof(ZeroInitAbstract) })
-            Assert.Throws<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(t));
-        Assert.Equal(new[] { 1, 2 }, S.Deserialize<ZeroInitCollection>("<ZeroInitCollection><Value>3</Value><Extra><Item>1</Item><Item>2</Item></Extra></ZeroInitCollection>")!.Extra);
-        Assert.Equal(4, S.Deserialize<ZeroInitDerivedGeneric>("<ZeroInitDerivedGeneric><Value>4</Value></ZeroInitDerivedGeneric>")!.Value);
-        Assert.Equal(5, S.Deserialize<ZeroInitGeneric<int>>("<ZeroInitGeneric_x0060_1><Value>5</Value></ZeroInitGeneric_x0060_1>")!.Value);
-        Assert.Equal(6, S.Deserialize<Nested>("<Nested><Value>6</Value></Nested>")!.Value);
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(t));
+        S.Deserialize<ZeroInitCollection>("<ZeroInitCollection><Value>3</Value><Extra><Item>1</Item><Item>2</Item></Extra></ZeroInitCollection>")!.Extra.ShouldBe(new[] { 1, 2 });
+        S.Deserialize<ZeroInitDerivedGeneric>("<ZeroInitDerivedGeneric><Value>4</Value></ZeroInitDerivedGeneric>")!.Value.ShouldBe(4);
+        S.Deserialize<ZeroInitGeneric<int>>("<ZeroInitGeneric_x0060_1><Value>5</Value></ZeroInitGeneric_x0060_1>")!.Value.ShouldBe(5);
+        S.Deserialize<Nested>("<Nested><Value>6</Value></Nested>")!.Value.ShouldBe(6);
         var legacy = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroInitLegacy));
-        Assert.NotNull(legacy.CreateObject); Assert.Null(legacy.CreateObjectWithArgs); Assert.Empty(legacy.ConstructorParameters);
+        legacy.CreateObject.ShouldNotBeNull(); legacy.CreateObjectWithArgs.ShouldBeNull(); legacy.ConstructorParameters.ShouldBeEmpty();
         var old = S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy><Value>3</Value></ZeroInitLegacy>")!;
-        Assert.Equal(new[] { "ctor", "before", "set", "after" }, old.Trace, StringComparer.Ordinal); Assert.Equal(3, old.Value);
-        Assert.Equal(99, S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy/>")!.Value);
+        NUnit.Framework.Assert.That(old.Trace, Is.EqualTo(new[] { "ctor", "before", "set", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal)); old.Value.ShouldBe(3);
+        S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy/>")!.Value.ShouldBe(99);
     }
 
-    [Fact]
+    [Test]
     public void Zero_real_prefix_metadata_defaults_and_lifecycle_use_existing_creator()
     {
         var source = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroInitPacket)); Metadata(source);
         var info = Typed<ZeroInitPacket>(source); var options = new XmlSerializerOptions(); var context = new DefinitionContext(options, info);
         DirectionalIgnoreTests.AssertReadRoutes<ZeroInitPacket>(Wire, options, info, context, Packet);
         var empty = S.Deserialize<ZeroInitPacket>("<zero/>")!;
-        Assert.False(empty.Alpha); Assert.Equal(0, empty.Zeta); Assert.Null(empty.@event); Assert.Equal(111, empty.Ordinary); Assert.Equal(99, empty.Tail);
-        Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, empty.Trace, StringComparer.Ordinal);
-        Assert.Equal("", S.Deserialize<ZeroInitText>("<ZeroInitText/>")!.Value);
+        empty.Alpha.ShouldBeFalse(); empty.Zeta.ShouldBe(0); empty.@event.ShouldBeNull(); empty.Ordinary.ShouldBe(111); empty.Tail.ShouldBe(99);
+        NUnit.Framework.Assert.That(empty.Trace, Is.EqualTo(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        S.Deserialize<ZeroInitText>("<ZeroInitText/>")!.Value.ShouldBe("");
         var zero = S.Deserialize<ZeroInitDefaults>("<ZeroInitDefaults/>")!;
-        Assert.Equal(default, zero.Kind); Assert.Null(zero.Optional); Assert.Equal(0m, zero.Money);
-        Assert.Equal(0, BitConverter.DoubleToInt64Bits(zero.Number)); Assert.Equal(default, zero.Memory);
-        Assert.Null(zero.Bytes); Assert.Equal(Guid.Empty, zero.Id); Assert.Null(zero.Version);
-        Assert.Equal("", S.Deserialize<ZeroInitPacket>("<zero><wire_event/></zero>")!.@event);
-        Assert.Null(S.Deserialize<ZeroInitPacket>("<zero><wire_event xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></zero>")!.@event);
+        zero.Kind.ShouldBe(default); zero.Optional.ShouldBeNull(); zero.Money.ShouldBe(0m);
+        BitConverter.DoubleToInt64Bits(zero.Number).ShouldBe(0); zero.Memory.ShouldBe(default);
+        zero.Bytes.ShouldBeNull(); zero.Id.ShouldBe(Guid.Empty); zero.Version.ShouldBeNull();
+        S.Deserialize<ZeroInitPacket>("<zero><wire_event/></zero>")!.@event.ShouldBe("");
+        S.Deserialize<ZeroInitPacket>("<zero><wire_event xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></zero>")!.@event.ShouldBeNull();
         var xml = System.Xml.Linq.XElement.Parse(S.Serialize(empty));
-        Assert.Equal(new[] { "z", "Alpha", "wire_event", "Tail" }, xml.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(xml.Elements().Select(e => e.Name.LocalName), Is.EqualTo(new[] { "z", "Alpha", "wire_event", "Tail" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
-    [Fact]
+    [Test]
     public void Required_nullable_and_directional_ignore_respect_actual_options_before_activation()
     {
         using var scope = new ZeroInitObservation();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml/>")); Assert.Equal(0, scope.Constructors);
-        Assert.Null(S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitRequiredXml>")!.Value);
-        Assert.Equal(1, scope.Constructors);
-        Assert.Null(S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable/>", new XmlSerializerOptions { RespectNullableAnnotations = true })!.Value);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
-        Assert.Null(S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", new XmlSerializerOptions { RespectNullableAnnotations = false })!.Value);
-        Assert.Equal(0, S.Deserialize<InitOnlyZero>("<InitOnlyZero/>", new XmlSerializerOptions { RespectRequiredConstructorParameters = true })!.Value);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml/>")); scope.Constructors.ShouldBe(0);
+        S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitRequiredXml>")!.Value.ShouldBeNull();
+        scope.Constructors.ShouldBe(1);
+        S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable/>", new XmlSerializerOptions { RespectNullableAnnotations = true })!.Value.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
+        S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", new XmlSerializerOptions { RespectNullableAnnotations = false })!.Value.ShouldBeNull();
+        S.Deserialize<InitOnlyZero>("<InitOnlyZero/>", new XmlSerializerOptions { RespectRequiredConstructorParameters = true })!.Value.ShouldBe(0);
         foreach (Type t in new[] { typeof(ZeroInitReadIgnored), typeof(ZeroInitReadIgnoredSecond) })
-            Assert.Throws<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(t));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(t));
         var writeIgnored = S.Deserialize<ZeroInitWriteIgnored>("<ZeroInitWriteIgnored><Value>5</Value></ZeroInitWriteIgnored>")!;
-        Assert.Equal(5, writeIgnored.Value); Assert.Equal("<ZeroInitWriteIgnored />", S.Serialize(writeIgnored));
+        writeIgnored.Value.ShouldBe(5); S.Serialize(writeIgnored).ShouldBe("<ZeroInitWriteIgnored />");
         int before = scope.Constructors;
         foreach (string bad in new[] { "<!DOCTYPE zero><zero/>", "<zero><Alpha>true</Alpha><Alpha>false</Alpha></zero>", "<zero><wire_event>unfinished", "<zero><Alpha><x/></Alpha></zero>" })
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(bad));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><unknown/></zero>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 10 }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><x><y/></x></zero>", new XmlSerializerOptions { MaxDepth = 1 }));
-        Assert.Equal(before, scope.Constructors);
-        Assert.Equal(0, S.Deserialize<ZeroInitPacket>("<zero><z>9</z></zero>")!.Zeta); // wrong namespace is unknown, not a slot occurrence
-        Assert.True(S.Deserialize<ZeroInitPacket>("<zero><alpha>true</alpha></zero>", new XmlSerializerOptions { PropertyNameCaseInsensitive = true })!.Alpha);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(bad));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><unknown/></zero>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 10 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><x><y/></x></zero>", new XmlSerializerOptions { MaxDepth = 1 }));
+        scope.Constructors.ShouldBe(before);
+        S.Deserialize<ZeroInitPacket>("<zero><z>9</z></zero>")!.Zeta.ShouldBe(0); // wrong namespace is unknown, not a slot occurrence
+        S.Deserialize<ZeroInitPacket>("<zero><alpha>true</alpha></zero>", new XmlSerializerOptions { PropertyNameCaseInsensitive = true })!.Alpha.ShouldBeTrue();
         var definition = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroInitPacket));
         var actual = new XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, NewLine = "\r\n" };
         string formatted = S.Serialize(new ZeroInitPacket(), actual, definition);
-        Assert.Contains("\r\n\t", formatted); Assert.DoesNotContain("\r\n", S.Serialize(new ZeroInitPacket(), new XmlSerializerOptions(), definition));
+        formatted.ShouldContain("\r\n\t",Shouldly.Case.Sensitive); S.Serialize(new ZeroInitPacket(), new XmlSerializerOptions(), definition).ShouldNotContain("\r\n",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Constructor_initializer_callback_and_setter_faults_retain_prior_effects()
     {
         foreach (string phase in new[] { "ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" })
         {
             using var scope = new ZeroInitObservation(phase);
-            Exception error = Assert.ThrowsAny<Exception>(() => S.Deserialize<ZeroInitPacket>(Wire));
-            if (phase is "Alpha" or "Zeta" or "event" or "ordinary" or "tail") Assert.Same(scope.Failure, Assert.IsType<TargetInvocationException>(error).InnerException);
-            else Assert.Same(scope.Failure, error);
-            var p = Assert.IsType<ZeroInitPacket>(scope.Last); Assert.Equal(1, scope.Constructors); Assert.False(p.Disposed);
+            Exception error = Should.Throw<Exception>(() => S.Deserialize<ZeroInitPacket>(Wire));
+            if (phase is "Alpha" or "Zeta" or "event" or "ordinary" or "tail") error.ShouldBeOfType<TargetInvocationException>().InnerException.ShouldBeSameAs(scope.Failure);
+            else error.ShouldBeSameAs(scope.Failure);
+            var p = scope.Last.ShouldBeOfType<ZeroInitPacket>(); scope.Constructors.ShouldBe(1); p.Disposed.ShouldBeFalse();
             string[] all = ["ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after"];
-            Assert.Equal(all.Take(Array.IndexOf(all, phase) + 1), p.Trace, StringComparer.Ordinal);
-            Assert.Equal(phase is "tail" or "after" ? 2 : string.Equals(phase, "ordinary", StringComparison.Ordinal) ? 111 : 99, p.Ordinary);
-            if (string.Equals(phase, "Zeta", StringComparison.Ordinal)) { Assert.False(p.Alpha); Assert.Equal(99, p.Zeta); }
-            if (string.Equals(phase, "after", StringComparison.Ordinal)) Assert.Equal(3, p.Tail);
+            NUnit.Framework.Assert.That(p.Trace, Is.EqualTo(all.Take(Array.IndexOf(all, phase) + 1)).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            p.Ordinary.ShouldBe(phase is "tail" or "after" ? 2 : string.Equals(phase, "ordinary", StringComparison.Ordinal) ? 111 : 99);
+            if (string.Equals(phase, "Zeta", StringComparison.Ordinal)) { p.Alpha.ShouldBeFalse(); p.Zeta.ShouldBe(99); }
+            if (string.Equals(phase, "after", StringComparison.Ordinal)) p.Tail.ShouldBe(3);
         }
     }
 
-    [Fact]
+    [Test]
     public void Explicit_metadata_nil_nested_boundaries_and_owned_arguments_remain_authoritative()
     {
         var source = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroInitPacket));
@@ -137,139 +139,139 @@ public sealed class ZeroPrefixInitTests
         var info = Typed(source, a => { arrays.Add(a); return (ZeroInitPacket)source.CreateObjectWithArgs!(a); });
         var options = new XmlSerializerOptions(); options.MakeReadOnly();
         Parallel.For(0, 16, _ => { var p = S.Deserialize(Wire, options, info)!; Packet(p); values.Add(p); });
-        Assert.Equal(16, arrays.Count); Assert.Equal(16, arrays.Distinct(ReferenceEqualityComparer.Instance).Count());
-        Assert.All(arrays, a => Assert.Equal(new object?[] { false, 4, "A&B" }, a));
-        Assert.Equal(16, values.Distinct(ReferenceEqualityComparer.Instance).Count());
-        Assert.Equal(16, values.Select(p => p.Trace).Distinct(ReferenceEqualityComparer.Instance).Count());
+        arrays.Count.ShouldBe(16); arrays.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16);
+        arrays.ShouldAllMatch(a => a.ShouldBe(new object?[] { false, 4, "A&B" }));
+        values.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16);
+        values.Select(p => p.Trace).Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16);
         using var scope = new ZeroInitObservation("event"); object?[]? escaped = null;
         var failing = Typed(source, a => { escaped = a; return (ZeroInitPacket)source.CreateObjectWithArgs!(a); });
-        Assert.Same(scope.Failure, Assert.Throws<TargetInvocationException>(() => S.Deserialize(Wire, new XmlSerializerOptions(), failing)).InnerException);
-        Assert.Equal(new object?[] { false, 4, "A&B" }, escaped); Assert.All(arrays, a => Assert.NotSame(a, escaped));
-        scope.Phase = null; Packet(S.Deserialize(Wire, new XmlSerializerOptions(), info)!); Assert.Equal(new object?[] { false, 4, "A&B" }, escaped);
+        ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Deserialize(Wire, new XmlSerializerOptions(), failing)).InnerException.ShouldBeSameAs(scope.Failure);
+        escaped.ShouldBe(new object?[] { false, 4, "A&B" }); arrays.ShouldAllMatch(a => escaped.ShouldNotBeSameAs(a));
+        scope.Phase = null; Packet(S.Deserialize(Wire, new XmlSerializerOptions(), info)!); escaped.ShouldBe(new object?[] { false, 4, "A&B" });
         int before = scope.Constructors;
-        Assert.Null(S.Deserialize<ZeroInitPacket>("<zero xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", new(), info)); Assert.Equal(before, scope.Constructors);
-        var nestedParent = S.Deserialize<ZeroInitParent>("<ZeroInitParent><Child/></ZeroInitParent>")!; Assert.NotNull(nestedParent.Child); Assert.Equal(before + 1, scope.Constructors);
+        S.Deserialize<ZeroInitPacket>("<zero xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", new(), info).ShouldBeNull(); scope.Constructors.ShouldBe(before);
+        var nestedParent = S.Deserialize<ZeroInitParent>("<ZeroInitParent><Child/></ZeroInitParent>")!; nestedParent.Child.ShouldNotBeNull(); scope.Constructors.ShouldBe(before + 1);
         var manual = new XmlTypeInfo<InitOnlyMarkedZero>("manual", () => new() { Value = 9 }, []);
-        Assert.Equal(9, S.Deserialize("<manual/>", new XmlSerializerOptions(), manual)!.Value);
+        S.Deserialize("<manual/>", new XmlSerializerOptions(), manual)!.Value.ShouldBe(9);
         var replacement = new XmlTypeInfo<ZeroInitPacket>("replacement", () => new() { Zeta = 8 }, []);
-        Assert.Equal(8, S.Deserialize("<replacement/>", new XmlSerializerOptions(), replacement)!.Zeta);
+        S.Deserialize("<replacement/>", new XmlSerializerOptions(), replacement)!.Zeta.ShouldBe(8);
         var converted = new XmlSerializerOptions(); var converter = new PacketConverter(); converted.Converters.Add(converter);
-        Assert.Same(converter.Value, S.Deserialize<ZeroInitPacket>("<ZeroInitPacket><opaque/></ZeroInitPacket>", converted)); Assert.Equal(1, converter.Reads);
-        Assert.Throws<ArgumentException>(() => new XmlTypeInfo<InitOnlyZero>("empty", null, [], "", null, null, null, null, null, _ => new(), [], []));
+        S.Deserialize<ZeroInitPacket>("<ZeroInitPacket><opaque/></ZeroInitPacket>", converted).ShouldBeSameAs(converter.Value); converter.Reads.ShouldBe(1);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlTypeInfo<InitOnlyZero>("empty", null, [], "", null, null, null, null, null, _ => new(), [], []));
     }
 
-    [Fact]
+    [Test]
     public void Hierarchy_zero_roots_retain_old_model_and_base_only_root_only_and_multilevel_init()
     {
-        Assert.Equal(6, S.Deserialize<ZeroInitDerived>("<ZeroInitDerived><Value>6</Value></ZeroInitDerived>")!.Value);
-        Assert.Equal(0, S.Deserialize<ZeroInitDerived>("<ZeroInitDerived/>")!.Value);
-        Assert.Equal(6, S.Deserialize<ZeroHierarchyBaseOnly>("<ZeroHierarchyBaseOnly><Zeta>6</Zeta></ZeroHierarchyBaseOnly>")!.Zeta);
-        Assert.Equal(0, S.Deserialize<ZeroHierarchyBaseOnly>("<ZeroHierarchyBaseOnly/>")!.Zeta);
-        Assert.Equal(6, S.Deserialize<ZeroHierarchyRootOnly>("<ZeroHierarchyRootOnly><Value>6</Value></ZeroHierarchyRootOnly>")!.Value);
-        Assert.Equal(0, S.Deserialize<ZeroHierarchyRootOnly>("<ZeroHierarchyRootOnly/>")!.Value);
+        S.Deserialize<ZeroInitDerived>("<ZeroInitDerived><Value>6</Value></ZeroInitDerived>")!.Value.ShouldBe(6);
+        S.Deserialize<ZeroInitDerived>("<ZeroInitDerived/>")!.Value.ShouldBe(0);
+        S.Deserialize<ZeroHierarchyBaseOnly>("<ZeroHierarchyBaseOnly><Zeta>6</Zeta></ZeroHierarchyBaseOnly>")!.Zeta.ShouldBe(6);
+        S.Deserialize<ZeroHierarchyBaseOnly>("<ZeroHierarchyBaseOnly/>")!.Zeta.ShouldBe(0);
+        S.Deserialize<ZeroHierarchyRootOnly>("<ZeroHierarchyRootOnly><Value>6</Value></ZeroHierarchyRootOnly>")!.Value.ShouldBe(6);
+        S.Deserialize<ZeroHierarchyRootOnly>("<ZeroHierarchyRootOnly/>")!.Value.ShouldBe(0);
         using var scope = new ZeroHierarchyObservation();
         var source = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyPacket));
-        Assert.Null(scope.Last); Assert.Null(source.CreateObject); Assert.NotNull(source.CreateObjectWithArgs);
-        Assert.Equal(new[] { "a", "z" }, source.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
-        Assert.Equal(new object?[] { 0, null }, source.ConstructorParameterDefaults);
-        Assert.Empty(source.RequiredConstructorParameters);
-        Assert.All(source.ConstructorParameters, p => { Assert.Null(p.Set); Assert.Contains(source.Properties, q => ReferenceEquals(p, q)); });
-        Assert.Equal(2, source.Properties.Count(p => p.Set is not null));
+        scope.Last.ShouldBeNull(); source.CreateObject.ShouldBeNull(); source.CreateObjectWithArgs.ShouldNotBeNull();
+        NUnit.Framework.Assert.That(source.ConstructorParameters.Select(p => p.Name), Is.EqualTo(new[] { "a", "z" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        source.ConstructorParameterDefaults.ShouldBe(new object?[] { 0, null });
+        source.RequiredConstructorParameters.ShouldBeEmpty();
+        source.ConstructorParameters.ShouldAllMatch(p => { p.Set.ShouldBeNull(); source.Properties.Any(q => ReferenceEquals(p, q)).ShouldBeTrue(); });
+        source.Properties.Count(p => p.Set is not null).ShouldBe(2);
         var info = Typed<ZeroHierarchyPacket>(source); var options = new XmlSerializerOptions();
         DirectionalIgnoreTests.AssertReadRoutes<ZeroHierarchyPacket>(ZeroHierarchyWire, options, info, new DefinitionContext(options, info), p =>
         {
-            Assert.Equal(4, p.Alpha); Assert.Equal("A&B", p.Zeta); Assert.Equal(2, p.Ordinary); Assert.Equal(3, p.Tail);
-            Assert.Equal(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "tail", "ordinary", "after" }, p.Trace, StringComparer.Ordinal);
+            p.Alpha.ShouldBe(4); p.Zeta.ShouldBe("A&B"); p.Ordinary.ShouldBe(2); p.Tail.ShouldBe(3);
+            NUnit.Framework.Assert.That(p.Trace, Is.EqualTo(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "tail", "ordinary", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         });
         var empty = S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket/>", new XmlSerializerOptions { RespectRequiredConstructorParameters = true })!;
-        Assert.Equal(0, empty.Alpha); Assert.Null(empty.Zeta); Assert.Equal(111, empty.Ordinary); Assert.Equal(99, empty.Tail);
-        Assert.Equal(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "after" }, empty.Trace, StringComparer.Ordinal);
+        empty.Alpha.ShouldBe(0); empty.Zeta.ShouldBeNull(); empty.Ordinary.ShouldBe(111); empty.Tail.ShouldBe(99);
+        NUnit.Framework.Assert.That(empty.Trace, Is.EqualTo(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var xml = System.Xml.Linq.XElement.Parse(S.Serialize(empty));
-        Assert.Equal(new[] { "z", "a", "Tail", "Ordinary" }, xml.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(xml.Elements().Select(e => e.Name.LocalName), Is.EqualTo(new[] { "z", "a", "Tail", "Ordinary" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
     private const string ZeroHierarchyWire = "<ZeroHierarchyPacket><Tail>3</Tail><z xmlns='urn:z'>A&amp;B</z><Ordinary>2</Ordinary><a>4</a></ZeroHierarchyPacket>";
 
-    [Fact]
+    [Test]
     public void Hierarchy_gather_failures_precede_activation_and_inherited_occurrence_rules_apply()
     {
         using var scope = new ZeroHierarchyObservation();
-        Assert.Throws<FormatException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><a>bad</a></ZeroHierarchyPacket>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><a>bad</a></ZeroHierarchyPacket>"));
         foreach (string bad in new[] { "<!DOCTYPE ZeroHierarchyPacket><ZeroHierarchyPacket/>",
             "<ZeroHierarchyPacket><a>1</a><a>2</a></ZeroHierarchyPacket>", "<ZeroHierarchyPacket><a><x/></a></ZeroHierarchyPacket>", "<ZeroHierarchyPacket><a>unfinished" })
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>(bad));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><unknown/></ZeroHierarchyPacket>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Null(scope.Last);
-        Assert.Null(S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>")); Assert.Null(scope.Last);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyRequiredLeaf>("<ZeroHierarchyRequiredLeaf/>"));
-        Assert.Null(scope.Last);
-        Assert.Null(S.Deserialize<ZeroHierarchyRequiredLeaf>("<ZeroHierarchyRequiredLeaf><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroHierarchyRequiredLeaf>")!.Value);
-        Assert.Null(S.Deserialize<ZeroHierarchyNonNullableLeaf>("<ZeroHierarchyNonNullableLeaf/>", new XmlSerializerOptions { RespectNullableAnnotations = true })!.Value);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyNonNullableLeaf>("<ZeroHierarchyNonNullableLeaf><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroHierarchyNonNullableLeaf>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
-        Assert.Equal("", S.Deserialize<ZeroHierarchyTextLeaf>("<ZeroHierarchyTextLeaf/>")!.Value);
-        Assert.Null(S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><z>wrong namespace</z></ZeroHierarchyPacket>")!.Zeta);
-        Assert.Equal(5, S.Deserialize<ZeroHierarchyWriteLeaf>("<ZeroHierarchyWriteLeaf><Value>5</Value></ZeroHierarchyWriteLeaf>")!.Value);
-        Assert.Equal("<ZeroHierarchyWriteLeaf />", S.Serialize(new ZeroHierarchyWriteLeaf()));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>(bad));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><unknown/></ZeroHierarchyPacket>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        scope.Last.ShouldBeNull();
+        S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>").ShouldBeNull(); scope.Last.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyRequiredLeaf>("<ZeroHierarchyRequiredLeaf/>"));
+        scope.Last.ShouldBeNull();
+        S.Deserialize<ZeroHierarchyRequiredLeaf>("<ZeroHierarchyRequiredLeaf><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroHierarchyRequiredLeaf>")!.Value.ShouldBeNull();
+        S.Deserialize<ZeroHierarchyNonNullableLeaf>("<ZeroHierarchyNonNullableLeaf/>", new XmlSerializerOptions { RespectNullableAnnotations = true })!.Value.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyNonNullableLeaf>("<ZeroHierarchyNonNullableLeaf><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroHierarchyNonNullableLeaf>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
+        S.Deserialize<ZeroHierarchyTextLeaf>("<ZeroHierarchyTextLeaf/>")!.Value.ShouldBe("");
+        S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><z>wrong namespace</z></ZeroHierarchyPacket>")!.Zeta.ShouldBeNull();
+        S.Deserialize<ZeroHierarchyWriteLeaf>("<ZeroHierarchyWriteLeaf><Value>5</Value></ZeroHierarchyWriteLeaf>")!.Value.ShouldBe(5);
+        S.Serialize(new ZeroHierarchyWriteLeaf()).ShouldBe("<ZeroHierarchyWriteLeaf />");
     }
 
-    [Fact]
+    [Test]
     public void Hierarchy_faults_stop_at_exact_phase_without_replay_rollback_or_disposal()
     {
         string[] phases = ["base:31", "middle", "root", "Alpha", "Zeta", "before", "tail", "ordinary", "after"];
         foreach (string phase in phases)
         {
             using var scope = new ZeroHierarchyObservation(phase);
-            var error = Assert.ThrowsAny<Exception>(() => S.Deserialize<ZeroHierarchyPacket>(ZeroHierarchyWire));
-            if (phase is "Alpha" or "Zeta" or "tail" or "ordinary") Assert.Same(scope.Failure, Assert.IsType<TargetInvocationException>(error).InnerException);
-            else Assert.Same(scope.Failure, error);
-            var p = Assert.IsType<ZeroHierarchyPacket>(scope.Last); Assert.False(p.Disposed);
-            Assert.Equal(phases.Take(Array.IndexOf(phases, phase) + 1), p.Trace, StringComparer.Ordinal);
-            Assert.Equal(phase is "Zeta" or "before" or "tail" or "ordinary" or "after" ? 4 : 31, p.Alpha);
-            Assert.Equal(string.Equals(phase, "after", StringComparison.Ordinal) ? 2 : string.Equals(phase, "ordinary", StringComparison.Ordinal) ? 111 : string.Equals(phase, "tail", StringComparison.Ordinal) ? 111 : 99, p.Ordinary);
+            var error = Should.Throw<Exception>(() => S.Deserialize<ZeroHierarchyPacket>(ZeroHierarchyWire));
+            if (phase is "Alpha" or "Zeta" or "tail" or "ordinary") error.ShouldBeOfType<TargetInvocationException>().InnerException.ShouldBeSameAs(scope.Failure);
+            else error.ShouldBeSameAs(scope.Failure);
+            var p = scope.Last.ShouldBeOfType<ZeroHierarchyPacket>(); p.Disposed.ShouldBeFalse();
+            NUnit.Framework.Assert.That(p.Trace, Is.EqualTo(phases.Take(Array.IndexOf(phases, phase) + 1)).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            p.Alpha.ShouldBe(phase is "Zeta" or "before" or "tail" or "ordinary" or "after" ? 4 : 31);
+            p.Ordinary.ShouldBe(string.Equals(phase, "after", StringComparison.Ordinal) ? 2 : string.Equals(phase, "ordinary", StringComparison.Ordinal) ? 111 : string.Equals(phase, "tail", StringComparison.Ordinal) ? 111 : 99);
         }
     }
 
-    [Fact]
+    [Test]
     public void Hierarchy_typed_defaults_conversions_and_owned_vectors_are_operation_local()
     {
         var empty = S.Deserialize<ZeroHierarchyDefaultsLeaf>("<ZeroHierarchyDefaultsLeaf/>")!;
-        Assert.Equal(0m, empty.Money); Assert.Equal(default, empty.When); Assert.Null(empty.Optional);
-        Assert.Equal(default, empty.Memory); Assert.Equal(0L, BitConverter.DoubleToInt64Bits(empty.Number));
+        empty.Money.ShouldBe(0m); empty.When.ShouldBe(default); empty.Optional.ShouldBeNull();
+        empty.Memory.ShouldBe(default); BitConverter.DoubleToInt64Bits(empty.Number).ShouldBe(0L);
         var value = S.Deserialize<ZeroHierarchyDefaultsLeaf>("<ZeroHierarchyDefaultsLeaf Optional='One'><Money>12.5</Money><Memory>AQI=</Memory><Number>-2.5</Number><When>2020-01-02T00:00:00</When></ZeroHierarchyDefaultsLeaf>")!;
-        Assert.Equal(InitOnlyKind.One, value.Optional); Assert.Equal(12.5m, value.Money); Assert.Equal(new byte[] { 1, 2 }, value.Memory.ToArray());
-        Assert.Equal(-2.5, value.Number); Assert.Equal(new DateTime(2020, 1, 2), value.When);
+        value.Optional.ShouldBe(InitOnlyKind.One); value.Money.ShouldBe(12.5m); value.Memory.ToArray().ShouldBe(new byte[] { 1, 2 });
+        value.Number.ShouldBe(-2.5); value.When.ShouldBe(new DateTime(2020, 1, 2));
         var source = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyPacket));
         var arrays = new ConcurrentBag<object?[]>(); var results = new ConcurrentBag<ZeroHierarchyPacket>();
         var info = Typed(source, a => { arrays.Add(a); return (ZeroHierarchyPacket)source.CreateObjectWithArgs!(a); });
         var options = new XmlSerializerOptions(); options.MakeReadOnly();
         Parallel.For(0, 16, _ => results.Add(S.Deserialize(ZeroHierarchyWire, options, info)!));
-        Assert.Equal(16, arrays.Count); Assert.Equal(16, arrays.Distinct(ReferenceEqualityComparer.Instance).Count());
-        Assert.All(arrays, a => Assert.Equal(new object?[] { 4, "A&B" }, a));
-        Assert.Equal(16, results.Distinct(ReferenceEqualityComparer.Instance).Count());
-        Assert.Equal(16, results.Select(p => p.Trace).Distinct(ReferenceEqualityComparer.Instance).Count());
+        arrays.Count.ShouldBe(16); arrays.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16);
+        arrays.ShouldAllMatch(a => a.ShouldBe(new object?[] { 4, "A&B" }));
+        results.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16);
+        results.Select(p => p.Trace).Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(16);
         using var scope = new ZeroHierarchyObservation("Zeta"); object?[]? escaped = null;
         var failing = Typed(source, a => { escaped = a; return (ZeroHierarchyPacket)source.CreateObjectWithArgs!(a); });
-        Assert.Same(scope.Failure, Assert.Throws<TargetInvocationException>(() => S.Deserialize(ZeroHierarchyWire, new XmlSerializerOptions(), failing)).InnerException);
-        Assert.Equal(new object?[] { 4, "A&B" }, escaped);
+        ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Deserialize(ZeroHierarchyWire, new XmlSerializerOptions(), failing)).InnerException.ShouldBeSameAs(scope.Failure);
+        escaped.ShouldBe(new object?[] { 4, "A&B" });
         using (new ZeroHierarchyObservation()) S.Deserialize("<ZeroHierarchyPacket/>", new XmlSerializerOptions(), info);
-        Assert.Equal(new object?[] { 4, "A&B" }, escaped);
+        escaped.ShouldBe(new object?[] { 4, "A&B" });
     }
 
-    [Fact]
+    [Test]
     public void Hierarchy_exclusions_include_hidden_facts_required_members_and_every_read_ignored_slot()
     {
         foreach (Type type in new[] { typeof(ZeroHierarchyOverride), typeof(ZeroHierarchyPrivateHide),
             typeof(ZeroHierarchyStaticHide), typeof(ZeroHierarchyIgnoredHide), typeof(ZeroHierarchyRequiredPropertyLeaf), typeof(ZeroHierarchyRequiredFieldLeaf),
             typeof(ZeroHierarchyReadLeaf), typeof(ZeroHierarchyReadSecondLeaf), typeof(ZeroHierarchyGetOnlyLeaf), typeof(ZeroHierarchyPrivateInitLeaf),
             typeof(ZeroHierarchyNestedLeaf), typeof(ZeroHierarchyMarkedZero) })
-            Assert.Throws<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(type));
-        Assert.Equal(32, new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyLimit32)).Properties.Count);
-        Assert.Equal(0, S.Deserialize<ZeroHierarchyLimit32>("<ZeroHierarchyLimit32/>")!.P00);
-        Assert.Throws<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyLimit33)));
-        Assert.Equal(7, S.Deserialize<ZeroHierarchyMarkedArgument>("<ZeroHierarchyMarkedArgument/>")!.Value);
-        Assert.Equal(new[] { 8 }, S.Deserialize<ZeroHierarchyCollectionLeaf>("<ZeroHierarchyCollectionLeaf><Zeta>2</Zeta><Extra><Item>8</Item></Extra></ZeroHierarchyCollectionLeaf>")!.Extra);
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(type));
+        new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyLimit32)).Properties.Count.ShouldBe(32);
+        S.Deserialize<ZeroHierarchyLimit32>("<ZeroHierarchyLimit32/>")!.P00.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyLimit33)));
+        S.Deserialize<ZeroHierarchyMarkedArgument>("<ZeroHierarchyMarkedArgument/>")!.Value.ShouldBe(7);
+        S.Deserialize<ZeroHierarchyCollectionLeaf>("<ZeroHierarchyCollectionLeaf><Zeta>2</Zeta><Extra><Item>8</Item></Extra></ZeroHierarchyCollectionLeaf>")!.Extra.ShouldBe(new[] { 8 });
         var hierParent = S.Deserialize<ZeroHierarchyParent>("<ZeroHierarchyParent><Child/></ZeroHierarchyParent>")!;
-        Assert.NotNull(hierParent.Child); Assert.Equal(0, hierParent.Child.Alpha);
+        hierParent.Child.ShouldNotBeNull(); hierParent.Child.Alpha.ShouldBe(0);
     }
 
     public sealed class Nested { public int Value { get; init; } }

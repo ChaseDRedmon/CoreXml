@@ -7,8 +7,10 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -24,24 +26,24 @@ public sealed class FastPathInvalidCharacterTests
 {
     private static ArgumentException RejectFast(XmlSerializerContext context, object value, string message)
     {
-        var ex = Assert.Throws<ArgumentException>(() => context.TrySerialize(value.GetType(), value, out _));
-        Assert.Equal(message + " (Parameter 'value')", ex.Message);
-        Assert.Equal("value", ex.ParamName);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => context.TrySerialize(value.GetType(), value, out _));
+        ex.Message.ShouldBe(message + " (Parameter 'value')");
+        ex.ParamName.ShouldBe("value");
         return ex;
     }
 
     private static ArgumentException RejectReflection<T>(T value, string message)
     {
-        var ex = Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes(value));
-        Assert.Equal(message + " (Parameter 'value')", ex.Message);
-        Assert.Equal("value", ex.ParamName);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => S.SerializeToUtf8Bytes(value));
+        ex.Message.ShouldBe(message + " (Parameter 'value')");
+        ex.ParamName.ShouldBe("value");
         return ex;
     }
 
     private const string InvalidChar = "An invalid XML character was supplied.";
     private const string UnpairedSurrogate = "Unpaired UTF-16 surrogate.";
 
-    [Fact]
+    [Test]
     public void ControlCharacterInElementTextRejectsWithReflectionParity()
     {
         var instance = new InvalidCharModel { T = "a\u0001b" };
@@ -50,11 +52,11 @@ public sealed class FastPathInvalidCharacterTests
 
         // Control: ordinary text still engages and matches reflection byte-for-byte.
         var ok = new InvalidCharModel { T = "a&<z" };
-        Assert.True(new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), ok, out var bytes));
-        Assert.Equal(S.SerializeToUtf8Bytes(ok), bytes);
+        new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), ok, out var bytes).ShouldBeTrue();
+        bytes.ShouldBe(S.SerializeToUtf8Bytes(ok));
     }
 
-    [Fact]
+    [Test]
     public void ControlCharacterInAttributeValueRejectsWithReflectionParity()
     {
         var instance = new InvalidCharAttrModel { K = "q\u001Fr" };
@@ -62,7 +64,7 @@ public sealed class FastPathInvalidCharacterTests
         RejectReflection(instance, InvalidChar);
     }
 
-    [Fact]
+    [Test]
     public void InvalidCharacterInCollectionItemRejectsWithReflectionParity()
     {
         var instance = new InvalidCharItemsModel { L = new List<string> { "ok", "\u0002" } };
@@ -70,7 +72,7 @@ public sealed class FastPathInvalidCharacterTests
         RejectReflection(instance, InvalidChar);
     }
 
-    [Fact]
+    [Test]
     public void LoneSurrogatesRejectWithUnpairedParityOnBothSides()
     {
         // A low surrogate as the first unit and a high surrogate at the end both reject.
@@ -83,7 +85,7 @@ public sealed class FastPathInvalidCharacterTests
         RejectReflection(trailing, UnpairedSurrogate);
     }
 
-    [Fact]
+    [Test]
     public void CharacterLegalityBoundariesMatchReflectionOnBothSides()
     {
         // (character, throws?) pins the exact legal set: controls other than 9/A/D, surrogates and
@@ -98,33 +100,33 @@ public sealed class FastPathInvalidCharacterTests
             }
             else
             {
-                Assert.True(new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), instance, out var bytes));
-                Assert.Equal(S.SerializeToUtf8Bytes(instance), bytes);
+                new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), instance, out var bytes).ShouldBeTrue();
+                bytes.ShouldBe(S.SerializeToUtf8Bytes(instance));
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void LegalControlCharactersEscapeAsBefore()
     {
         var instance = new InvalidCharModel { T = "\t\u000A\r" };
-        Assert.True(new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), instance, out var bytes));
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), bytes);
+        new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), instance, out var bytes).ShouldBeTrue();
+        bytes.ShouldBe(S.SerializeToUtf8Bytes(instance));
         // Literal pin: the pre-fix escaping (CR becomes an entity in text) is unchanged.
-        Assert.Equal("<InvalidCharModel><T>\t\n&#xD;</T></InvalidCharModel>", Encoding.UTF8.GetString(bytes!));
+        Encoding.UTF8.GetString(bytes!).ShouldBe("<InvalidCharModel><T>\t\n&#xD;</T></InvalidCharModel>");
     }
 
-    [Fact]
+    [Test]
     public void AstralPairsPassThroughUnchanged()
     {
         // The paired-surrogate branch appends both units and skips the low half; bytes must not move.
         var instance = new InvalidCharModel { T = "\U0001F600x" };
-        Assert.True(new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), instance, out var bytes));
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), bytes);
-        Assert.Equal("<InvalidCharModel><T>\U0001F600x</T></InvalidCharModel>", Encoding.UTF8.GetString(bytes!));
+        new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), instance, out var bytes).ShouldBeTrue();
+        bytes.ShouldBe(S.SerializeToUtf8Bytes(instance));
+        Encoding.UTF8.GetString(bytes!).ShouldBe("<InvalidCharModel><T>\U0001F600x</T></InvalidCharModel>");
     }
 
-    [Fact]
+    [Test]
     public void LegalityValidation_EmitsLibraryGuardCall_WithoutNumericCasts()
     {
         // Issue #385 moved legality enforcement out of the emitted per-character tail into the
@@ -143,23 +145,61 @@ public sealed class FastPathInvalidCharacterTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var generatorDiagnostics);
-        Assert.Empty(generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning));
-        string generated = string.Concat(driver.GetRunResult().Results.SelectMany(r => r.GeneratedSources).Select(x => x.SourceText.ToString()));
-        Assert.Contains("AppendEscaped", generated);
-        Assert.Contains("AppendEscapedAttr", generated);
-        Assert.DoesNotContain("(uint)", generated);
-        Assert.DoesNotContain("checked(", generated);
-        Assert.Contains("global::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);", generated);
-        Assert.Contains("global::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);", generated);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
+        generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeEmpty();
         // Both the text and the attribute helper carry the fused library guard+escape call
-        // directly after the null check (issues #385 / #1203).
-        string normalized = string.Join("\n", generated.Replace("\r\n", "\n").Split('\n').Select(static l => l.TrimStart()));
-        Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);"));
-        Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);"));
+        // directly after the null check (issues #385 / #1203), with no numeric casts or checked blocks.
+        var generatedTrees = driver.GetRunResult().GeneratedTrees;
+        generatedTrees.ShouldNotBeEmpty();
+        var escapeHelpers = new List<(Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax Method, SemanticModel Semantic)>();
+        foreach (SyntaxTree tree in generatedTrees)
+        {
+            SemanticModel semantic = output.GetSemanticModel(tree);
+            SyntaxNode root = tree.GetRoot();
+            root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.CastExpressionSyntax>()
+                .Any(c =>
+                    semantic.GetTypeInfo(c.Type).Type?.SpecialType == SpecialType.System_UInt32 ||
+                    string.Equals(c.Type.ToString(), "uint", StringComparison.Ordinal))
+                .ShouldBeFalse();
+            root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.CheckedExpressionSyntax>().ShouldBeEmpty();
+            root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.CheckedStatementSyntax>().ShouldBeEmpty();
+            foreach (var method in root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>())
+            {
+                if (method.Identifier.ValueText is "AppendEscaped" or "AppendEscapedAttr")
+                    escapeHelpers.Add((method, semantic));
+            }
+        }
+
+        AssertGuardedHelper(escapeHelpers, "AppendEscaped", "CoreXml.Internal.FastXmlEscape.WriteValidatedText");
+        AssertGuardedHelper(escapeHelpers, "AppendEscapedAttr", "CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute");
     }
 
-    [Fact]
+    private static void AssertGuardedHelper(
+        List<(Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax Method, SemanticModel Semantic)> helpers,
+        string methodName,
+        string expectedCallee)
+    {
+        var (method, semantic) = helpers.Where(h => string.Equals(h.Method.Identifier.ValueText, methodName, StringComparison.Ordinal)).ShouldHaveSingleItem();
+        method.Body.ShouldNotBeNull();
+        method.Body!.Statements.Count.ShouldBe(2);
+        var guard = method.Body.Statements[0].ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax>();
+        var isNullPattern = guard.Condition.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IsPatternExpressionSyntax>();
+        isNullPattern.Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>().Identifier.ValueText.ShouldBe("value");
+        isNullPattern.Pattern.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.ConstantPatternSyntax>().Expression.IsKind(SyntaxKind.NullLiteralExpression).ShouldBeTrue();
+        guard.Statement.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.ReturnStatementSyntax>().Expression.ShouldBeNull();
+
+        var callStmt = method.Body.Statements[1].ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.ExpressionStatementSyntax>();
+        var call = callStmt.Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>();
+        var callee = semantic.GetSymbolInfo(call).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        $"{callee.ContainingType.ToDisplayString()}.{callee.Name}".ShouldBe(expectedCallee);
+        call.ArgumentList.Arguments.Count.ShouldBe(2);
+        call.ArgumentList.Arguments[0].RefKindKeyword.IsKind(SyntaxKind.RefKeyword).ShouldBeTrue();
+        call.ArgumentList.Arguments[0].Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>().Identifier.ValueText.ShouldBe("sb");
+        call.ArgumentList.Arguments[1].RefKindKeyword.IsKind(SyntaxKind.None).ShouldBeTrue();
+        call.ArgumentList.Arguments[1].Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.IdentifierNameSyntax>().Identifier.ValueText.ShouldBe("value");
+    }
+
+    [Test]
     public void EveryCodeUnit_MatchesTheReflectionValidatorContract()
     {
         // The vector band pre-scan must never let an illegal unit through: for every code unit in a
@@ -169,12 +209,10 @@ public sealed class FastPathInvalidCharacterTests
         foreach (var s in new[] { "\U0001F600", "a\U0001F600b", "\uD83D\uDE00x", "\uFFFD", "\uFFFE", "\t\n\r", "" })
             AssertValidationParity(s);
     }
-
-    [Theory]
-    [InlineData(4)]
-    [InlineData(8)]
-    [InlineData(16)]
-    [InlineData(32)]
+    [TestCase(4)]
+    [TestCase(8)]
+    [TestCase(16)]
+    [TestCase(32)]
     public void PairBoundaries_PreserveFirstErrorAcrossVectorWidths(int width)
     {
         // Exercise every dispatch boundary even on hosts where a wider vector isn't accelerated.
@@ -201,38 +239,31 @@ public sealed class FastPathInvalidCharacterTests
         }
     }
 
-    private static int CountOccurrences(string haystack, string needle)
-    {
-        int count = 0, i = 0;
-        while ((i = haystack.IndexOf(needle, i, StringComparison.Ordinal)) >= 0) { count++; i += needle.Length; }
-        return count;
-    }
-
     private static void AssertValidationParity(string value)
     {
         Exception? shim = null, oracle = null;
         try { CoreXml.Internal.FastWriteValidation.Validate(value); } catch (Exception e) { shim = e; }
         try { Utf8XmlWriter.ValidateCharacters(value); } catch (Exception e) { oracle = e; }
-        Assert.Equal(oracle?.GetType(), shim?.GetType());
-        Assert.Equal(oracle?.Message, shim?.Message);
-        Assert.Equal((oracle as ArgumentException)?.ParamName, (shim as ArgumentException)?.ParamName);
+        (shim?.GetType()).ShouldBe(oracle?.GetType());
+        (shim?.Message).ShouldBe(oracle?.Message);
+        ((shim as ArgumentException)?.ParamName).ShouldBe((oracle as ArgumentException)?.ParamName);
     }
 
-    [Fact]
+    [Test]
     public void CharMembersEncodeDecimalCodeUnitOnFastWriterWithReflectionParity()
     {
         // XML encodes char as its decimal UTF-16 code unit (e.g. '\u0001' -> "1"), so control code
         // points in a char member are valid ASCII digits on the wire and engage the fast writer directly.
         var instance = new InvalidCharCharModel { C = '\u0001' };
         var ctx = new InvalidCharModelCtx();
-        Assert.True(ctx.TrySerialize(typeof(InvalidCharCharModel), instance, out byte[]? fastBytes));
+        ctx.TrySerialize(typeof(InvalidCharCharModel), instance, out byte[]? fastBytes).ShouldBeTrue();
         byte[] reflectionBytes = S.SerializeToUtf8Bytes(instance, ctx.Options);
-        Assert.Equal(reflectionBytes, fastBytes);
-        Assert.Equal("<InvalidCharCharModel><C>1</C></InvalidCharCharModel>", Encoding.UTF8.GetString(fastBytes!));
-        Assert.Equal(reflectionBytes, S.SerializeToUtf8Bytes(instance, ctx));
+        fastBytes.ShouldBe(reflectionBytes);
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe("<InvalidCharCharModel><C>1</C></InvalidCharCharModel>");
+        S.SerializeToUtf8Bytes(instance, ctx).ShouldBe(reflectionBytes);
     }
 
-    [Fact]
+    [Test]
     public void HighSurrogateFollowedByNonLowUnitRejectsWithUnpairedParity()
     {
         // A high surrogate whose next unit is ordinary text (or absent at the end) rejects; this is the
@@ -246,7 +277,7 @@ public sealed class FastPathInvalidCharacterTests
         RejectReflection(end, UnpairedSurrogate);
     }
 
-    [Fact]
+    [Test]
     public void InvalidCharacterInTextOnlyContentRejectsWithReflectionParity()
     {
         var instance = new InvalidCharTextModel { Text = "ok\u0000bad" };
@@ -255,19 +286,19 @@ public sealed class FastPathInvalidCharacterTests
 
         // Control: legal text content engages and matches reflection.
         var ok = new InvalidCharTextModel { Text = "&<>\t" };
-        Assert.True(new InvalidCharTextCtx().TrySerialize(typeof(InvalidCharTextModel), ok, out var bytes));
-        Assert.Equal(S.SerializeToUtf8Bytes(ok), bytes);
+        new InvalidCharTextCtx().TrySerialize(typeof(InvalidCharTextModel), ok, out var bytes).ShouldBeTrue();
+        bytes.ShouldBe(S.SerializeToUtf8Bytes(ok));
     }
 
-    [Fact]
+    [Test]
     public void LegalAttributeControlsEscapeAsBefore()
     {
         var instance = new InvalidCharAttrModel { K = "\t\n\r\"&<>z" };
-        Assert.True(new InvalidCharAttrCtx().TrySerialize(typeof(InvalidCharAttrModel), instance, out var bytes));
-        Assert.Equal(S.SerializeToUtf8Bytes(instance), bytes);
+        new InvalidCharAttrCtx().TrySerialize(typeof(InvalidCharAttrModel), instance, out var bytes).ShouldBeTrue();
+        bytes.ShouldBe(S.SerializeToUtf8Bytes(instance));
         string xml = Encoding.UTF8.GetString(bytes!);
         foreach (string entity in new[] { "&#x9;", "&#xA;", "&#xD;", "&quot;", "&amp;", "&lt;", "&gt;" })
-            Assert.Contains(entity, xml);
+            xml.ShouldContain(entity,Shouldly.Case.Sensitive);
     }
 
 }

@@ -6,7 +6,9 @@ using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -125,7 +127,7 @@ public partial class FastPathCollectionsMetadataContext : XmlSerializerContext;
 
 public sealed class FastPathCollectionsAndRootsTests
 {
-    [Fact]
+    [Test]
     public void MemberCollections_AllInterfacesAndBclCollections_UseCompiledFastWriteAndFastRead_AndMatchGeneralOracle()
     {
         var g1 = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -171,38 +173,38 @@ public sealed class FastPathCollectionsAndRootsTests
         // Warm twice to trigger DynamicMethod compilation on both ReflectionFastWrite and ReflectionFastRead.
         for (int pass = 0; pass < 3; pass++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(dto, typeof(FastCollectionsMemberDto), fastOptions, rootInfo: null, out byte[]? fastBytes));
+            ReflectionFastWrite.TrySerializeToBytes(dto, typeof(FastCollectionsMemberDto), fastOptions, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue();
             byte[] oracleBytes = XmlSerializer.SerializeToUtf8Bytes(dto, oracleOptions);
-            Assert.Equal(Encoding.UTF8.GetString(oracleBytes), Encoding.UTF8.GetString(fastBytes!));
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(Encoding.UTF8.GetString(oracleBytes));
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(FastCollectionsMemberDto), fastOptions, rootInfo: null, out object? fastObj));
-            var parsed = Assert.IsType<FastCollectionsMemberDto>(fastObj);
-            Assert.Equal([10, 20, 30], parsed.ReadOnlyNumbers);
-            Assert.Equal(["alpha", null, string.Empty, "Ω & <beta>"], parsed.MutableLabels);
-            Assert.Equal([g1, g2], parsed.GuidBag);
-            Assert.Equal(2, parsed.ItemsSeq!.Count());
-            Assert.Single(parsed.ReadOnlyItems!);
-            Assert.Equal([100L, 200L, 300L], parsed.ObjectModelLongs);
-            Assert.True(parsed.UniqueIds!.SetEquals([5, 10, 15]));
-            Assert.True(parsed.InterfaceSet!.SetEquals(["s1", "s2"]));
-            Assert.Equal(2, parsed.ReadOnlySet!.Count);
-            Assert.Equal([1, 2, 3, 4], parsed.ImmutableScores.AsSpan().ToArray());
-            Assert.Single(parsed.ImmutableChildren);
-            Assert.Equal("IMM1", parsed.ImmutableChildren[0].Code);
-            Assert.Equal(["t1", "t2"], parsed.UnwrappedImmutableTags.AsSpan().ToArray());
-            Assert.True(parsed.UnwrappedSet!.SetEquals([77, 88]));
-            Assert.Single(parsed.UnwrappedReadOnlyChildren!);
-            Assert.Equal("UW1", parsed.UnwrappedReadOnlyChildren![0].Code);
+            ReflectionFastRead.TryDeserializeSpan(fastBytes!, typeof(FastCollectionsMemberDto), fastOptions, rootInfo: null, out object? fastObj).ShouldBeTrue();
+            var parsed = fastObj.ShouldBeOfType<FastCollectionsMemberDto>();
+            parsed.ReadOnlyNumbers.ShouldBe([10, 20, 30]);
+            parsed.MutableLabels.ShouldBe(["alpha", null, string.Empty, "Ω & <beta>"]);
+            parsed.GuidBag.ShouldBe([g1, g2]);
+            parsed.ItemsSeq!.Count().ShouldBe(2);
+            (parsed.ReadOnlyItems!).ShouldHaveSingleItem();
+            parsed.ObjectModelLongs.ShouldBe([100L, 200L, 300L]);
+            parsed.UniqueIds!.SetEquals([5, 10, 15]).ShouldBeTrue();
+            parsed.InterfaceSet!.SetEquals(["s1", "s2"]).ShouldBeTrue();
+            parsed.ReadOnlySet!.Count.ShouldBe(2);
+            parsed.ImmutableScores.AsSpan().ToArray().ShouldBe([1, 2, 3, 4]);
+            parsed.ImmutableChildren.ShouldHaveSingleItem();
+            parsed.ImmutableChildren[0].Code.ShouldBe("IMM1");
+            parsed.UnwrappedImmutableTags.AsSpan().ToArray().ShouldBe(["t1", "t2"]);
+            parsed.UnwrappedSet!.SetEquals([77, 88]).ShouldBeTrue();
+            (parsed.UnwrappedReadOnlyChildren!).ShouldHaveSingleItem();
+            parsed.UnwrappedReadOnlyChildren![0].Code.ShouldBe("UW1");
         }
 
         // Also verify Metadata-mode source-gen context and CoreXmlWriter / CoreXmlReader routes.
         byte[] metaBytes = XmlSerializer.SerializeToUtf8Bytes(dto, FastPathCollectionsMetadataContext.Default);
         var metaParsed = XmlSerializer.Deserialize<FastCollectionsMemberDto>(metaBytes.AsSpan(), FastPathCollectionsMetadataContext.Default);
-        Assert.NotNull(metaParsed);
-        Assert.Equal([1, 2, 3, 4], metaParsed!.ImmutableScores.AsSpan().ToArray());
+        metaParsed.ShouldNotBeNull();
+        metaParsed!.ImmutableScores.AsSpan().ToArray().ShouldBe([1, 2, 3, 4]);
     }
 
-    [Fact]
+    [Test]
     public void MemberCollections_ImmutableArrayEdgeCases_DefaultInstanceNilAndWhenWritingDefault_PreserveGeneralContracts()
     {
         var uninitializedDto = new FastCollectionsMemberDto
@@ -211,33 +213,33 @@ public sealed class FastPathCollectionsAndRootsTests
         };
 
         // Cold (interpreted) and warmed (compiled DynamicMethod + root compact writers) must throw InvalidOperationException, not NullReferenceException.
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(uninitializedDto));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(uninitializedDto));
         for (int i = 0; i < 4; i++)
             _ = XmlSerializer.SerializeToUtf8Bytes(new FastCollectionsMemberDto { ImmutableScores = [1, 2] });
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(uninitializedDto));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(uninitializedDto));
 
         ImmutableArray<int> defaultIntRoot = default;
         ImmutableArray<string?> defaultStrRoot = default;
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(defaultIntRoot));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(defaultStrRoot));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(defaultIntRoot));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(defaultStrRoot));
 
         var whenWritingDefaultOpts = new XmlSerializerOptions
         {
             DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault,
         };
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new FastCollectionsMemberDto(), whenWritingDefaultOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new FastCollectionsMemberDto(), whenWritingDefaultOpts));
 
         byte[] nilImmutableXml = "<FastCollectionsMemberDto><ImmutableScores xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></FastCollectionsMemberDto>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FastCollectionsMemberDto>(nilImmutableXml));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FastCollectionsMemberDto>(nilImmutableXml));
     }
 
-    [Fact]
+    [Test]
     public async Task RootCaches_IsolateDataContractResolverOptions_CustomResolvers_AndInvalidXmlSpace()
     {
         // Invalid xml:space on root scalar must decline FastXmlReader and surface XmlProcessingException.
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<string>("<String xml:space='invalid'>a</String>"u8));
-        Assert.Equal("a", XmlSerializer.Deserialize<string>("<String xml:space='preserve'>a</String>"u8));
+        XmlSerializer.Deserialize<string>("<String xml:space='preserve'>a</String>"u8).ShouldBe("a");
 
         // Two DataContractXmlTypeInfoResolver instances with distinct KnownTypes must not share root collection cache entries.
         var dcNoKnown = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -250,9 +252,9 @@ public sealed class FastPathCollectionsAndRootsTests
             new List<DcBaseKnownItem> { new DcDerivedKnownItem { Id = 2, Extra = "ok" } },
             dcWithKnown);
         List<DcBaseKnownItem>? roundTripped = XmlSerializer.Deserialize<List<DcBaseKnownItem>>(polyBytes.AsSpan(), dcWithKnown);
-        Assert.NotNull(roundTripped);
-        var derived = Assert.IsType<DcDerivedKnownItem>(Assert.Single(roundTripped!));
-        Assert.Equal("ok", derived.Extra);
+        roundTripped.ShouldNotBeNull();
+        var derived = (roundTripped!).ShouldHaveSingleItem().ShouldBeOfType<DcDerivedKnownItem>();
+        derived.Extra.ShouldBe("ok");
 
         // Caching a scalar root under default options must not bypass a later custom converter,
         // and rejecting under XmlEdition.Fourth must not poison later XmlEdition.Fifth calls.
@@ -262,27 +264,27 @@ public sealed class FastPathCollectionsAndRootsTests
             Converters = { new UpperPrefixEnumConverter() },
         };
         string customXml = XmlSerializer.Serialize(FastRootCacheEnum.Alpha, modifiedOpts);
-        Assert.Contains("CUSTOM:Alpha", customXml, StringComparison.Ordinal);
-        Assert.Equal(FastRootCacheEnum.Alpha, XmlSerializer.Deserialize<FastRootCacheEnum>(customXml, modifiedOpts));
+        customXml.ShouldContain("CUSTOM:Alpha",Shouldly.Case.Sensitive);
+        XmlSerializer.Deserialize<FastRootCacheEnum>(customXml, modifiedOpts).ShouldBe(FastRootCacheEnum.Alpha);
 
         var fourthOpts = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         var fifthItems = new List<FifthEditionPropChild> { new() { X = 7 } };
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(fifthItems, fourthOpts));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<List<FifthEditionPropChild>>("<List><Item><Fifth\u037FProp>7</Fifth\u037FProp></Item></List>"u8, fourthOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(fifthItems, fourthOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<List<FifthEditionPropChild>>("<List><Item><Fifth\u037FProp>7</Fifth\u037FProp></Item></List>"u8, fourthOpts));
         List<FifthEditionPropChild>? fifthRoundTripped = XmlSerializer.Deserialize<List<FifthEditionPropChild>>(XmlSerializer.Serialize(fifthItems));
-        Assert.NotNull(fifthRoundTripped);
-        Assert.Equal(7, Assert.Single(fifthRoundTripped!).X);
+        fifthRoundTripped.ShouldNotBeNull();
+        (fifthRoundTripped!).ShouldHaveSingleItem().X.ShouldBe(7);
 
         // Collection<T> wrapping a caller-supplied IList<T> must enumerate once rather than double-enumerating for budget estimation.
         var backing = new CountingBackingList<long>([10L, 20L, 30L]);
         var wrappedCol = new Collection<long>(backing);
         using var asyncStream = new MemoryStream();
         await XmlSerializer.SerializeAsync(asyncStream, new FastCollectionsMemberDto { ObjectModelLongs = wrappedCol });
-        Assert.Equal(1, backing.EnumerationCount);
-        Assert.Equal(0, backing.IndexerReads);
+        backing.EnumerationCount.ShouldBe(1);
+        backing.IndexerReads.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void RootScalars_AcrossBytesBufferWriterStringSpanAndStream_MatchGeneralOracleByteForByte()
     {
         CheckRootRoundTrip(42);
@@ -305,7 +307,7 @@ public sealed class FastPathCollectionsAndRootsTests
         CheckRootRoundTrip("dc-root-string", dcOpts);
     }
 
-    [Fact]
+    [Test]
     public void RootCollections_ArraysListsInterfacesSetsCollectionsImmutableAndDataContract_MatchGeneralOracleByteForByte()
     {
         var items = new List<FastCollectionChildItem>
@@ -344,18 +346,18 @@ public sealed class FastPathCollectionsAndRootsTests
         string oracleString = XmlSerializer.Serialize(value, oracleOpts);
 
         byte[] fastBytes = XmlSerializer.SerializeToUtf8Bytes(value, fastOpts);
-        Assert.Equal(Encoding.UTF8.GetString(oracleBytes), Encoding.UTF8.GetString(fastBytes));
+        Encoding.UTF8.GetString(fastBytes).ShouldBe(Encoding.UTF8.GetString(oracleBytes));
 
         string fastString = XmlSerializer.Serialize(value, fastOpts);
-        Assert.Equal(oracleString, fastString);
+        fastString.ShouldBe(oracleString);
 
         var abw = new ArrayBufferWriter<byte>();
         XmlSerializer.Serialize(abw, value, fastOpts);
-        Assert.Equal(oracleBytes, abw.WrittenSpan.ToArray());
+        abw.WrittenSpan.ToArray().ShouldBe(oracleBytes);
 
         using var ms = new MemoryStream();
         XmlSerializer.Serialize(ms, value, fastOpts);
-        Assert.Equal(oracleBytes, ms.ToArray());
+        ms.ToArray().ShouldBe(oracleBytes);
 
         T? fromBytes = XmlSerializer.Deserialize<T>(fastBytes.AsSpan(), fastOpts);
         T? fromString = XmlSerializer.Deserialize<T>(fastString, fastOpts);
@@ -363,10 +365,10 @@ public sealed class FastPathCollectionsAndRootsTests
         ms.Position = 0;
         T? fromStream = XmlSerializer.Deserialize<T>(ms, fastOpts);
 
-        Assert.Equal(value, fromBytes);
-        Assert.Equal(value, fromString);
-        Assert.Equal(value, fromChars);
-        Assert.Equal(value, fromStream);
+        fromBytes.ShouldBe(value);
+        fromString.ShouldBe(value);
+        fromChars.ShouldBe(value);
+        fromStream.ShouldBe(value);
     }
 
     private static void CheckRootCollectionRoundTrip<T>(T value, XmlSerializerOptions? options = null)
@@ -378,21 +380,21 @@ public sealed class FastPathCollectionsAndRootsTests
         string oracleString = XmlSerializer.Serialize(value, oracleOpts);
 
         byte[] fastBytes = XmlSerializer.SerializeToUtf8Bytes(value, fastOpts);
-        Assert.Equal(Encoding.UTF8.GetString(oracleBytes), Encoding.UTF8.GetString(fastBytes));
+        Encoding.UTF8.GetString(fastBytes).ShouldBe(Encoding.UTF8.GetString(oracleBytes));
 
         string fastString = XmlSerializer.Serialize(value, fastOpts);
-        Assert.Equal(oracleString, fastString);
+        fastString.ShouldBe(oracleString);
 
         if (!fastOpts.WriteIndented)
         {
             var abw = new ArrayBufferWriter<byte>();
             XmlSerializer.Serialize(abw, value, fastOpts);
-            Assert.Equal(oracleBytes, abw.WrittenSpan.ToArray());
+            abw.WrittenSpan.ToArray().ShouldBe(oracleBytes);
         }
 
         using var ms = new MemoryStream();
         XmlSerializer.Serialize(ms, value, fastOpts);
-        Assert.Equal(oracleBytes, ms.ToArray());
+        ms.ToArray().ShouldBe(oracleBytes);
 
         T? fromBytes = XmlSerializer.Deserialize<T>(fastBytes.AsSpan(), fastOpts);
         T? fromString = XmlSerializer.Deserialize<T>(fastString, fastOpts);
@@ -401,10 +403,10 @@ public sealed class FastPathCollectionsAndRootsTests
         T? fromStream = XmlSerializer.Deserialize<T>(ms, fastOpts);
 
         // Verify re-serializing each deserialized result produces identical canonical XML!
-        Assert.Equal(oracleString, XmlSerializer.Serialize(fromBytes, oracleOpts));
-        Assert.Equal(oracleString, XmlSerializer.Serialize(fromString, oracleOpts));
-        Assert.Equal(oracleString, XmlSerializer.Serialize(fromChars, oracleOpts));
-        Assert.Equal(oracleString, XmlSerializer.Serialize(fromStream, oracleOpts));
+        XmlSerializer.Serialize(fromBytes, oracleOpts).ShouldBe(oracleString);
+        XmlSerializer.Serialize(fromString, oracleOpts).ShouldBe(oracleString);
+        XmlSerializer.Serialize(fromChars, oracleOpts).ShouldBe(oracleString);
+        XmlSerializer.Serialize(fromStream, oracleOpts).ShouldBe(oracleString);
     }
 
     private static XmlSerializerOptions CloneWithGeneralOracle(XmlSerializerOptions src)

@@ -5,124 +5,128 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+// Mutates and asserts static constructor-invocation counters (AutoScalarRoot.Created, AutoParent.Created, etc.).
+[NonParallelizable]
 public sealed class AutomaticConstructorTests
 {
     private const string Wire = "<s:sample xmlns:s='urn:root' count='7'><v:wire-label xmlns:v='urn:values'>A&amp;B</v:wire-label></s:sample>";
-    private static void Value(AutoScalarRoot? v) { Assert.NotNull(v); Assert.Equal(7, v.Count); Assert.Equal("A&B", v.Label); Assert.Equal(new[] { "ctor", "before", "after" }, v.Trace, StringComparer.Ordinal); Assert.Same(v, v.Receiver); }
+    private static void Value(AutoScalarRoot? v) { v.ShouldNotBeNull(); v.Count.ShouldBe(7); v.Label.ShouldBe("A&B"); NUnit.Framework.Assert.That(v.Trace, Is.EqualTo(new[] { "ctor", "before", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal)); v.Receiver.ShouldBeSameAs(v); }
     private static void Inspect(string wire)
     {
-        var r = XElement.Parse(wire); Assert.Equal(XName.Get("sample", "urn:root"), r.Name); Assert.Equal("7", (string?)r.Attribute("count"));
-        var value = Assert.Single(r.Elements()); Assert.Equal(XName.Get("wire-label", "urn:values"), value.Name); Assert.Equal("A&B", value.Value);
+        var r = XElement.Parse(wire); r.Name.ShouldBe(XName.Get("sample", "urn:root")); ((string?)r.Attribute("count")).ShouldBe("7");
+        var value = r.Elements().ShouldHaveSingleItem(); value.Name.ShouldBe(XName.Get("wire-label", "urn:values")); value.Value.ShouldBe("A&B");
     }
-    [Fact]
+    [Test]
     public void Reflection_definition_retains_CLR_association_not_wire_names_or_output_sort_and_does_not_probe_models()
     {
         int before = AutoScalarRoot.Created; var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AutoScalarRoot))!;
-        Assert.Equal(before, AutoScalarRoot.Created); Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-        Assert.Equal(new[] { "wire-label", "count" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new object?[] { null, 0 }, info.ConstructorParameterDefaults);
-        Assert.All(info.Properties, p => Assert.Null(p.Set)); Assert.Same(info.Properties[0], info.ConstructorParameters[0]);
-        Value(S.Deserialize<AutoScalarRoot>(Wire)); Assert.Equal(before + 1, AutoScalarRoot.Created);
+        AutoScalarRoot.Created.ShouldBe(before); info.CreateObject.ShouldBeNull(); info.CreateObjectWithArgs.ShouldNotBeNull();
+        NUnit.Framework.Assert.That(info.ConstructorParameters.Select(p => p.Name), Is.EqualTo(new[] { "wire-label", "count" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal)); info.ConstructorParameterDefaults.ShouldBe(new object?[] { null, 0 });
+        info.Properties.ShouldAllMatch(p => p.Set.ShouldBeNull()); info.ConstructorParameters[0].ShouldBeSameAs(info.Properties[0]);
+        Value(S.Deserialize<AutoScalarRoot>(Wire)); AutoScalarRoot.Created.ShouldBe(before + 1);
     }
-    [Fact]
+    [Test]
     public void Normal_and_explicit_typed_untyped_transports_share_the_selected_root_and_borrowed_IO()
     {
         var options = new XmlSerializerOptions(); var bytes = Encoding.UTF8.GetBytes(Wire); var info = options.GetTypeInfo(typeof(AutoScalarRoot));
-        Value(S.Deserialize<AutoScalarRoot>(Wire, options)); Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(Wire, typeof(AutoScalarRoot), options)));
-        Value(S.Deserialize<AutoScalarRoot>(Wire.AsSpan(), options)); Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(Wire.AsSpan(), typeof(AutoScalarRoot), options)));
-        Value(S.Deserialize<AutoScalarRoot>(bytes.AsSpan(), options)); Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(bytes.AsSpan(), typeof(AutoScalarRoot), options)));
-        using var input = new MemoryStream(bytes); Value(S.Deserialize<AutoScalarRoot>(input, options)); Assert.True(input.CanRead);
-        using var typedInput = new MemoryStream(bytes); Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(typedInput, typeof(AutoScalarRoot), options))); Assert.True(typedInput.CanRead);
-        Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(Wire, options, info))); Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(Wire.AsSpan(), options, info)));
-        Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(bytes.AsSpan(), options, info)));
-        using var explicitInput = new MemoryStream(bytes); Value(Assert.IsType<AutoScalarRoot>(S.Deserialize(explicitInput, options, info))); Assert.True(explicitInput.CanRead);
+        Value(S.Deserialize<AutoScalarRoot>(Wire, options)); Value(S.Deserialize(Wire, typeof(AutoScalarRoot), options).ShouldBeOfType<AutoScalarRoot>());
+        Value(S.Deserialize<AutoScalarRoot>(Wire.AsSpan(), options)); Value(S.Deserialize(Wire.AsSpan(), typeof(AutoScalarRoot), options).ShouldBeOfType<AutoScalarRoot>());
+        Value(S.Deserialize<AutoScalarRoot>(bytes.AsSpan(), options)); Value(S.Deserialize(bytes.AsSpan(), typeof(AutoScalarRoot), options).ShouldBeOfType<AutoScalarRoot>());
+        using var input = new MemoryStream(bytes); Value(S.Deserialize<AutoScalarRoot>(input, options)); input.CanRead.ShouldBeTrue();
+        using var typedInput = new MemoryStream(bytes); Value(S.Deserialize(typedInput, typeof(AutoScalarRoot), options).ShouldBeOfType<AutoScalarRoot>()); typedInput.CanRead.ShouldBeTrue();
+        Value(S.Deserialize(Wire, options, info).ShouldBeOfType<AutoScalarRoot>()); Value(S.Deserialize(Wire.AsSpan(), options, info).ShouldBeOfType<AutoScalarRoot>());
+        Value(S.Deserialize(bytes.AsSpan(), options, info).ShouldBeOfType<AutoScalarRoot>());
+        using var explicitInput = new MemoryStream(bytes); Value(S.Deserialize(explicitInput, options, info).ShouldBeOfType<AutoScalarRoot>()); explicitInput.CanRead.ShouldBeTrue();
         var v = S.Deserialize<AutoScalarRoot>(Wire, options)!; int count = AutoScalarRoot.Created;
         Inspect(S.Serialize(v, options)); Inspect(Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(v, options)));
-        using var sink = new MemoryStream(); S.Serialize(sink, v, options); Assert.True(sink.CanWrite); Inspect(Encoding.UTF8.GetString(sink.ToArray())); Assert.Equal(count, AutoScalarRoot.Created);
+        using var sink = new MemoryStream(); S.Serialize(sink, v, options); sink.CanWrite.ShouldBeTrue(); Inspect(Encoding.UTF8.GetString(sink.ToArray())); AutoScalarRoot.Created.ShouldBe(count);
     }
-    [Fact]
+    [Test]
     public void Record_init_properties_defaults_nil_empty_text_and_case_option_retain_independent_presence()
     {
-        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AutoRecord))!; Assert.NotNull(info.CreateObjectWithArgs); Assert.All(info.Properties, p => Assert.Null(p.Set));
-        var row = S.Deserialize<AutoRecord>("<AutoRecord n='3'><name>x</name></AutoRecord>")!; Assert.Equal(3, row.Count); Assert.Equal("x", row.Name);
-        var empty = S.Deserialize<AutoDefaults>("<AutoDefaults/>")!; Assert.Equal(0, empty.N); Assert.False(empty.B); Assert.Null(empty.M); Assert.Equal(AutoState.None, empty.Mode); Assert.True(empty.Buffer.IsEmpty); Assert.True(empty.ReadOnly.IsEmpty); Assert.Null(empty.Label);
-        Assert.Null(S.Deserialize<AutoRecord>("<AutoRecord xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>"));
-        Assert.Equal("", S.Deserialize<AutoText>("<AutoText/>")!.Value);
-        var nil = S.Deserialize<AutoRecord>("<AutoRecord n='0'><name xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></AutoRecord>")!; Assert.Null(nil.Name);
+        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AutoRecord))!; info.CreateObjectWithArgs.ShouldNotBeNull(); info.Properties.ShouldAllMatch(p => p.Set.ShouldBeNull());
+        var row = S.Deserialize<AutoRecord>("<AutoRecord n='3'><name>x</name></AutoRecord>")!; row.Count.ShouldBe(3); row.Name.ShouldBe("x");
+        var empty = S.Deserialize<AutoDefaults>("<AutoDefaults/>")!; empty.N.ShouldBe(0); empty.B.ShouldBeFalse(); empty.M.ShouldBeNull(); empty.Mode.ShouldBe(AutoState.None); empty.Buffer.IsEmpty.ShouldBeTrue(); empty.ReadOnly.IsEmpty.ShouldBeTrue(); empty.Label.ShouldBeNull();
+        S.Deserialize<AutoRecord>("<AutoRecord xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>").ShouldBeNull();
+        S.Deserialize<AutoText>("<AutoText/>")!.Value.ShouldBe("");
+        var nil = S.Deserialize<AutoRecord>("<AutoRecord n='0'><name xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></AutoRecord>")!; nil.Name.ShouldBeNull();
         Value(S.Deserialize<AutoScalarRoot>(Wire.Replace("wire-label", "WIRE-LABEL", StringComparison.Ordinal), new XmlSerializerOptions { PropertyNameCaseInsensitive = true }));
     }
-    [Fact]
+    [Test]
     public void Required_duplicate_converter_malformed_security_and_tail_failure_phases_are_explicit()
     {
         int before = AutoScalarRoot.Created; var converter = new AutoTextConverter(); var options = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }; options.Converters.Add(converter);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root'/>", options)); Assert.Equal(before, AutoScalarRoot.Created);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root'/>", options)); AutoScalarRoot.Created.ShouldBe(before);
         const string duplicate = "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>a</wire-label><wire-label xmlns='urn:values'>b</wire-label></sample>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(duplicate, options)); Assert.Equal(1, converter.Reads); Assert.Equal(before, AutoScalarRoot.Created);
-        var owned = new ApplicationException("owned scalar"); converter.Failure = owned; Assert.Same(owned, Assert.Throws<ApplicationException>(() => S.Deserialize<AutoScalarRoot>(Wire, options))); Assert.Equal(before, AutoScalarRoot.Created);
-        foreach (string xml in new[] { "<sample xmlns='urn:root' count='7'><unknown/></sample>", "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>unfinished", "<!DOCTYPE sample [<!ENTITY x 'x'>]><sample xmlns='urn:root' count='7'/>" }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 16 })); Assert.Equal(before, AutoScalarRoot.Created);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root' count='7'/><!--ok--><extra/>")); Assert.Equal(before + 1, AutoScalarRoot.Created);
-        using var fault = new FailedRead(); Assert.Same(fault.Failure, Assert.Throws<IOException>(() => S.Deserialize<AutoScalarRoot>(fault))); Assert.False(fault.Disposed);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(duplicate, options)); converter.Reads.ShouldBe(1); AutoScalarRoot.Created.ShouldBe(before);
+        var owned = new ApplicationException("owned scalar"); converter.Failure = owned; ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Deserialize<AutoScalarRoot>(Wire, options)).ShouldBeSameAs(owned); AutoScalarRoot.Created.ShouldBe(before);
+        foreach (string xml in new[] { "<sample xmlns='urn:root' count='7'><unknown/></sample>", "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>unfinished", "<!DOCTYPE sample [<!ENTITY x 'x'>]><sample xmlns='urn:root' count='7'/>" }) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 16 })); AutoScalarRoot.Created.ShouldBe(before);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root' count='7'/><!--ok--><extra/>")); AutoScalarRoot.Created.ShouldBe(before + 1);
+        using var fault = new FailedRead(); ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => S.Deserialize<AutoScalarRoot>(fault)).ShouldBeSameAs(fault.Failure); fault.Disposed.ShouldBeFalse();
     }
-    [Fact]
+    [Test]
     public void Parameterized_constructor_and_hook_faults_are_unwrapped_but_legacy_zero_arg_wrapping_is_unchanged()
     {
-        Assert.Same(AutoThrowing.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<AutoThrowing>("<AutoThrowing><Value>7</Value></AutoThrowing>")));
-        Assert.Same(AutoHookFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<AutoHookFault>("<AutoHookFault><Value>7</Value></AutoHookFault>"))); Assert.Equal(0, AutoHookFault.After);
-        Assert.Same(AutoZeroFault.Failure, Assert.Throws<TargetInvocationException>(() => S.Deserialize<AutoZeroFault>("<AutoZeroFault/>" )).InnerException);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Deserialize<AutoThrowing>("<AutoThrowing><Value>7</Value></AutoThrowing>")).ShouldBeSameAs(AutoThrowing.Failure);
+        ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => S.Deserialize<AutoHookFault>("<AutoHookFault><Value>7</Value></AutoHookFault>")).ShouldBeSameAs(AutoHookFault.Failure); AutoHookFault.After.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<TargetInvocationException>(() => S.Deserialize<AutoZeroFault>("<AutoZeroFault/>" )).InnerException.ShouldBeSameAs(AutoZeroFault.Failure);
     }
-    [Fact]
+    [Test]
     public void Public_zero_argument_precedence_and_unadmitted_get_only_write_capability_remain()
     {
-        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AutoPreferZero))!; Assert.NotNull(info.CreateObject); Assert.Null(info.CreateObjectWithArgs);
-        Assert.True(S.Deserialize<AutoPreferZero>("<AutoPreferZero><Value>7</Value></AutoPreferZero>")!.UsedZero);
+        var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AutoPreferZero))!; info.CreateObject.ShouldNotBeNull(); info.CreateObjectWithArgs.ShouldBeNull();
+        S.Deserialize<AutoPreferZero>("<AutoPreferZero><Value>7</Value></AutoPreferZero>")!.UsedZero.ShouldBeTrue();
         var unbound = new AutoMismatch(12); InspectUnbound(S.Serialize(unbound));
-        static void InspectUnbound(string xml) { var r = XElement.Parse(xml); Assert.Equal("12", r.Element("Value")!.Value); }
+        static void InspectUnbound(string xml) { var r = XElement.Parse(xml); r.Element("Value")!.Value.ShouldBe("12"); }
     }
-    [Fact]
+    [Test]
     public void Unsupported_automatic_shapes_do_not_probe_or_choose_a_different_constructor()
     {
         foreach (var type in new[] { typeof(AutoOptionalMissing), typeof(AutoMismatch), typeof(AutoMany), typeof(AutoComputed), typeof(AutoCaseCollision), typeof(AutoWireAlias) })
         {
-            var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; Assert.Null(info.CreateObjectWithArgs); Assert.Null(info.CreateObject);
-            Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
+            var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; info.CreateObjectWithArgs.ShouldBeNull(); info.CreateObject.ShouldBeNull();
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
         }
-        Assert.Equal(5, S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value);
-        Assert.Equal(0, AutoOptional.Created); Assert.Equal(0, AutoMany.Created);
-        Assert.Equal(8, S.Deserialize<AutoOptional>("<AutoOptional/>")!.Value); Assert.Equal(1, AutoOptional.Created);
-        Assert.Equal(42, S.Deserialize<AutoRef>("<AutoRef><Value>42</Value></AutoRef>")!.Value); Assert.Equal(1, AutoRef.Created);
+        S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value.ShouldBe(5);
+        AutoOptional.Created.ShouldBe(0); AutoMany.Created.ShouldBe(0);
+        S.Deserialize<AutoOptional>("<AutoOptional/>")!.Value.ShouldBe(8); AutoOptional.Created.ShouldBe(1);
+        S.Deserialize<AutoRef>("<AutoRef><Value>42</Value></AutoRef>")!.Value.ShouldBe(42); AutoRef.Created.ShouldBe(1);
     }
-    [Fact]
+    [Test]
     public void Nested_parameterized_plans_construct_children_under_both_reflection_and_manual_parents()
     {
         int before = AutoScalarRoot.Created; AutoParent.Created = 0;
         const string xml = "<AutoParent><Child count='7'><wire-label xmlns='urn:values'>A&amp;B</wire-label></Child></AutoParent>";
-        var parent = S.Deserialize<AutoParent>(xml)!; Assert.Equal(1, AutoParent.Created); Assert.Equal(before + 1, AutoScalarRoot.Created); Value(parent.Child);
+        var parent = S.Deserialize<AutoParent>(xml)!; AutoParent.Created.ShouldBe(1); AutoScalarRoot.Created.ShouldBe(before + 1); Value(parent.Child);
         var p = new XmlPropertyInfo("Child", typeof(AutoScalarRoot), o => ((AutoParent)o).Child, (o, v) => ((AutoParent)o).Child = (AutoScalarRoot?)v); int creates = 0;
         var manual = new XmlTypeInfo<AutoParent>("parent", () => { creates++; return new AutoParent(); }, [p]);
         var manualParent = S.Deserialize<AutoParent>(xml.Replace("AutoParent", "parent", StringComparison.Ordinal), new(), manual)!;
-        Assert.Equal(1, creates); Assert.Equal(before + 2, AutoScalarRoot.Created); Value(manualParent.Child);
+        creates.ShouldBe(1); AutoScalarRoot.Created.ShouldBe(before + 2); Value(manualParent.Child);
     }
-    [Fact]
+    [Test]
     public void Explicit_replacement_stays_authoritative_and_opaque_converters_do_not_discover_unselected_constructors()
     {
         var source = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AutoRecord))!;
         var replacement = new XmlTypeInfo<AutoRecord>("replacement", null, source.Properties, "", null, null, null, null, null,
             _ => new AutoRecord(99, "factory"), source.ConstructorParameters, source.ConstructorParameterDefaults);
         var options = new XmlSerializerOptions { TypeInfoResolver = new PoisonResolver() };
-        var value = S.Deserialize<AutoRecord>("<replacement/>", options, replacement)!; Assert.Equal(99, value.Count); Assert.Equal("factory", value.Name);
+        var value = S.Deserialize<AutoRecord>("<replacement/>", options, replacement)!; value.Count.ShouldBe(99); value.Name.ShouldBe("factory");
         var opaque = new XmlSerializerOptions { TypeInfoResolver = new PoisonResolver() }; opaque.Converters.Add(new Opaque());
-        Assert.Equal(9, S.Deserialize<AutoMismatch>("<AutoMismatch/>", opaque)!.Value);
+        S.Deserialize<AutoMismatch>("<AutoMismatch/>", opaque)!.Value.ShouldBe(9);
     }
-    [Fact]
+    [Test]
     public void Cached_definitions_allow_concurrent_operations_without_sharing_model_state()
     {
         var options = new XmlSerializerOptions(); options.MakeReadOnly(); var info = options.GetTypeInfo(typeof(AutoScalarRoot));
-        Parallel.For(0, 16, _ => { Value(S.Deserialize<AutoScalarRoot>(Wire, options)); Assert.Same(info, options.GetTypeInfo(typeof(AutoScalarRoot))); });
+        Parallel.For(0, 16, _ => { Value(S.Deserialize<AutoScalarRoot>(Wire, options)); options.GetTypeInfo(typeof(AutoScalarRoot)).ShouldBeSameAs(info); });
     }
     private sealed class PoisonResolver : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type type) => throw new Exception("unselected resolver"); }
     private sealed class Opaque : XmlConverter<AutoMismatch> { public override AutoMismatch Read(global::CoreXml.CoreXmlReader r, XmlSerializerOptions o) { r.ReadElementContentAsString(); return new(9); } public override void Write(global::CoreXml.CoreXmlWriter w, AutoMismatch v, XmlSerializerOptions o) => w.WriteString("opaque"); }

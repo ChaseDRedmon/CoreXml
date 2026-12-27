@@ -9,8 +9,9 @@ using CoreXml.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.TestSupport;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -34,11 +35,11 @@ public sealed partial class RuntimeAsyncVerificationTests
 {
     private const int RuntimeAsyncFlagBits = 0x2000;
 
-    [Fact]
+    [Test]
     public void Compiled_assembly_metadata_matches_expected_async_lowering_for_target_framework()
     {
         string assemblyPath = typeof(Serializer).Assembly.Location;
-        Assert.False(string.IsNullOrWhiteSpace(assemblyPath));
+        string.IsNullOrWhiteSpace(assemblyPath).ShouldBeFalse();
 
         using FileStream fs = File.OpenRead(assemblyPath);
         using var peReader = new PEReader(fs);
@@ -82,16 +83,16 @@ public sealed partial class RuntimeAsyncVerificationTests
             runtimeAsyncMethodNames);
     }
 
-    [Fact]
+    [Test]
     public void Task_awaits_use_ConfigureAwaitOptions_and_never_bool_ConfigureAwait()
     {
         var summary = AsyncMetadataInspector.InspectFile(typeof(Serializer).Assembly.Location);
-        Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.");
-        Assert.Equal(0, summary.BoolTaskConfigureAwaitCount);
-        Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
+        (summary.OptionsTaskConfigureAwaitCount > 0).ShouldBeTrue("Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.");
+        summary.BoolTaskConfigureAwaitCount.ShouldBe(0);
+        summary.BoolTaskConfigureAwaitEntries.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void AsyncMetadataInspector_detects_bool_Task_ConfigureAwait_and_allows_ConfigureAwaitOptions_and_ValueTask()
     {
         const string badSource = """
@@ -130,19 +131,19 @@ public sealed partial class RuntimeAsyncVerificationTests
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             using var pe = new MemoryStream();
             var emit = compilation.Emit(pe);
-            Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
+            emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
             return pe.ToArray();
         }
 
         var bad = AsyncMetadataInspector.InspectBytes(CompileProbe("BadConfigureAwaitProbe", badSource, references));
-        Assert.Equal(2, bad.BoolTaskConfigureAwaitCount);
-        Assert.Equal(0, bad.OptionsTaskConfigureAwaitCount);
-        Assert.Contains(bad.BoolTaskConfigureAwaitEntries, e => e.StartsWith("System.Threading.Tasks.Task::ConfigureAwait(", StringComparison.Ordinal));
-        Assert.Contains(bad.BoolTaskConfigureAwaitEntries, e => e.StartsWith("System.Threading.Tasks.Task`1<", StringComparison.Ordinal));
+        bad.BoolTaskConfigureAwaitCount.ShouldBe(2);
+        bad.OptionsTaskConfigureAwaitCount.ShouldBe(0);
+        bad.BoolTaskConfigureAwaitEntries.Any(e => e.StartsWith("System.Threading.Tasks.Task::ConfigureAwait(", StringComparison.Ordinal)).ShouldBeTrue();
+        bad.BoolTaskConfigureAwaitEntries.Any(e => e.StartsWith("System.Threading.Tasks.Task`1<", StringComparison.Ordinal)).ShouldBeTrue();
 
         var good = AsyncMetadataInspector.InspectBytes(CompileProbe("GoodConfigureAwaitProbe", goodSource, references));
-        Assert.Equal(0, good.BoolTaskConfigureAwaitCount);
-        Assert.Equal(2, good.OptionsTaskConfigureAwaitCount);
+        good.BoolTaskConfigureAwaitCount.ShouldBe(0);
+        good.OptionsTaskConfigureAwaitCount.ShouldBe(2);
     }
 
     private static partial void AssertCompiledAssemblyAsyncLowering(
@@ -150,10 +151,8 @@ public sealed partial class RuntimeAsyncVerificationTests
         int compilerAsyncStateMachineCount,
         int asyncIteratorStateMachineCount,
         HashSet<string> runtimeAsyncMethodNames);
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task SerializeAsync_and_DeserializeAsync_Stream_suspend_resume_and_preserve_ownership(bool useSourceGen)
     {
         var original = new RuntimeAsyncOrder
@@ -175,8 +174,8 @@ public sealed partial class RuntimeAsyncVerificationTests
             await Serializer.SerializeAsync(writeStream, original);
         }
 
-        Assert.False(writeStream.Disposed, "SerializeAsync must not dispose caller-owned Stream.");
-        Assert.True(writeStream.AsyncWriteCount >= 1, "Expected async write suspension.");
+        writeStream.Disposed.ShouldBeFalse("SerializeAsync must not dispose caller-owned Stream.");
+        (writeStream.AsyncWriteCount >= 1).ShouldBeTrue("Expected async write suspension.");
 
         backing.Position = 0;
         using var readStream = new YieldingReadStream(backing.ToArray(), maxChunkSize: 7);
@@ -185,17 +184,15 @@ public sealed partial class RuntimeAsyncVerificationTests
             ? await Serializer.DeserializeAsync<RuntimeAsyncOrder>(readStream, RuntimeAsyncOrderContext.Default)
             : await Serializer.DeserializeAsync<RuntimeAsyncOrder>(readStream);
 
-        Assert.False(readStream.Disposed, "DeserializeAsync must not dispose caller-owned Stream.");
-        Assert.True(readStream.AsyncReadCount > 5, "Expected multiple suspended chunk reads across UTF-8/tag boundaries.");
-        Assert.NotNull(roundTrip);
-        Assert.Equal(original.Id, roundTrip.Id);
-        Assert.Equal(original.Customer, roundTrip.Customer);
-        Assert.Equal(original.Items, roundTrip.Items);
+        readStream.Disposed.ShouldBeFalse("DeserializeAsync must not dispose caller-owned Stream.");
+        (readStream.AsyncReadCount > 5).ShouldBeTrue("Expected multiple suspended chunk reads across UTF-8/tag boundaries.");
+        roundTrip.ShouldNotBeNull();
+        roundTrip.Id.ShouldBe(original.Id);
+        roundTrip.Customer.ShouldBe(original.Customer);
+        roundTrip.Items.ShouldBe(original.Items);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task SerializeAsync_and_DeserializeAsync_Pipe_handle_backpressure_suspension(bool useSourceGen)
     {
         var original = new RuntimeAsyncOrder
@@ -230,13 +227,13 @@ public sealed partial class RuntimeAsyncVerificationTests
         await writeTask;
         await pipe.Reader.CompleteAsync();
 
-        Assert.NotNull(result);
-        Assert.Equal(original.Id, result.Id);
-        Assert.Equal(original.Customer, result.Customer);
-        Assert.Equal(original.Items, result.Items);
+        result.ShouldNotBeNull();
+        result.Id.ShouldBe(original.Id);
+        result.Customer.ShouldBe(original.Customer);
+        result.Items.ShouldBe(original.Items);
     }
 
-    [Fact]
+    [Test]
     public async Task Async_stream_paths_propagate_cancellation_and_exceptions_across_awaits()
     {
         var payload = new RuntimeAsyncOrder { Id = 1, Customer = "CancelTest", Items = ["a", "b", "c"] };
@@ -246,7 +243,7 @@ public sealed partial class RuntimeAsyncVerificationTests
         using var canceledCts = new CancellationTokenSource();
         await canceledCts.CancelAsync();
         using var sink = new YieldingWriteStream(new MemoryStream(), maxChunkSize: 8);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await Serializer.SerializeAsync(sink, payload, RuntimeAsyncOrderContext.Default, canceledCts.Token));
 
         // Mid-stream cancellation on read
@@ -258,22 +255,22 @@ public sealed partial class RuntimeAsyncVerificationTests
                 midCts.Cancel();
             }
         });
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await Serializer.DeserializeAsync<RuntimeAsyncOrder>(cancelAfterTwoReads, RuntimeAsyncOrderContext.Default, midCts.Token));
 
         // IOException propagation mid-stream
         using var faultReadStream = new YieldingReadStream(bytes, maxChunkSize: 5, failOnRead: 3);
-        await Assert.ThrowsAsync<IOException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(async () =>
             await Serializer.DeserializeAsync<RuntimeAsyncOrder>(faultReadStream, RuntimeAsyncOrderContext.Default));
 
         // Malformed XML across suspended reads
         byte[] malformed = Encoding.UTF8.GetBytes("<async-order xmlns=\"urn:p7a\" id=\"1\"><customer>unclosed");
         using var malformedStream = new YieldingReadStream(malformed, maxChunkSize: 6);
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await Serializer.DeserializeAsync<RuntimeAsyncOrder>(malformedStream, RuntimeAsyncOrderContext.Default));
     }
 
-    [Fact]
+    [Test]
     public async Task DeserializeAsyncEnumerable_suspends_enumerates_and_disposes_cleanly_on_early_exit()
     {
         byte[] xml = Encoding.UTF8.GetBytes("<List><Item>10</Item><Item>20</Item><Item>30</Item><Item>40</Item></List>");
@@ -289,12 +286,12 @@ public sealed partial class RuntimeAsyncVerificationTests
             }
         }
 
-        Assert.Equal([10, 20], collected);
-        Assert.False(stream.Disposed, "DeserializeAsyncEnumerable must not dispose caller-owned Stream.");
-        Assert.True(stream.AsyncReadCount >= 2);
+        collected.ShouldBe([10, 20]);
+        stream.Disposed.ShouldBeFalse("DeserializeAsyncEnumerable must not dispose caller-owned Stream.");
+        (stream.AsyncReadCount >= 2).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Synchronous_completion_fast_paths_succeed_on_prebuffered_inputs()
     {
         var original = new RuntimeAsyncOrder { Id = 7, Customer = "SyncFastPath", Items = ["x", "y"] };
@@ -303,10 +300,10 @@ public sealed partial class RuntimeAsyncVerificationTests
 
         ms.Position = 0;
         RuntimeAsyncOrder? decoded = await Serializer.DeserializeAsync<RuntimeAsyncOrder>(ms, RuntimeAsyncOrderContext.Default);
-        Assert.NotNull(decoded);
-        Assert.Equal(original.Id, decoded.Id);
-        Assert.Equal(original.Customer, decoded.Customer);
-        Assert.Equal(original.Items, decoded.Items);
+        decoded.ShouldNotBeNull();
+        decoded.Id.ShouldBe(original.Id);
+        decoded.Customer.ShouldBe(original.Customer);
+        decoded.Items.ShouldBe(original.Items);
     }
 
     private static string? GetCustomAttributeTypeName(MetadataReader reader, CustomAttribute attr)

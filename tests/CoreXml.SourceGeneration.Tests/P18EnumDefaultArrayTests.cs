@@ -4,11 +4,13 @@ using CoreXml.Serialization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using System.Text;
-using Xunit;
 using BclXmlArrayAttribute = System.Xml.Serialization.XmlArrayAttribute;
 using BclXmlArrayItemAttribute = System.Xml.Serialization.XmlArrayItemAttribute;
 using BclXmlEnumAttribute = System.Xml.Serialization.XmlEnumAttribute;
 using BclXmlSerializer = System.Xml.Serialization.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -182,9 +184,8 @@ public sealed partial class P18DefaultOptionsContext : XmlSerializerContext;
 
 public sealed class P18EnumDefaultArrayTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task XmlEnum_CustomWireNamesAndFlags_RoundTripAndMatchBclParity(bool useContext)
     {
         var model = new P18EnumEnvelope
@@ -198,25 +199,25 @@ public sealed class P18EnumDefaultArrayTests
             ? XmlSerializer.Serialize(model, P18Part2Context.Default)
             : XmlSerializer.Serialize(model);
 
-        Assert.Contains("status=\"in-progress\"", xml, StringComparison.Ordinal);
-        Assert.Contains("<BclStatus>on-hold</BclStatus>", xml, StringComparison.Ordinal);
-        Assert.Contains("<Flags>read-only exec.bin</Flags>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("status=\"in-progress\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<BclStatus>on-hold</BclStatus>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Flags>read-only exec.bin</Flags>",Shouldly.Case.Sensitive);
 
         // Verify exact wire token parity with BCL System.Xml.Serialization.XmlSerializer for BCL-attributed enum
         using (var sw = new StringWriter())
         {
             new BclXmlSerializer(typeof(P18BclWireStatus)).Serialize(sw, P18BclWireStatus.OnHold);
-            Assert.Contains(">on-hold<", sw.ToString(), StringComparison.Ordinal);
+            sw.ToString().ShouldContain(">on-hold<",Shouldly.Case.Sensitive);
         }
 
         // Sync round-trip
         P18EnumEnvelope? syncBack = useContext
             ? XmlSerializer.Deserialize<P18EnumEnvelope>(xml, P18Part2Context.Default)
             : XmlSerializer.Deserialize<P18EnumEnvelope>(xml);
-        Assert.NotNull(syncBack);
-        Assert.Equal(P18FhirStatus.InProgress, syncBack.Status);
-        Assert.Equal(P18BclWireStatus.OnHold, syncBack.BclStatus);
-        Assert.Equal(P18AccessFlags.Read | P18AccessFlags.Execute, syncBack.Flags);
+        syncBack.ShouldNotBeNull();
+        syncBack.Status.ShouldBe(P18FhirStatus.InProgress);
+        syncBack.BclStatus.ShouldBe(P18BclWireStatus.OnHold);
+        syncBack.Flags.ShouldBe(P18AccessFlags.Read | P18AccessFlags.Execute);
 
         // Async PipeReader round-trip (exercises UTF-8 enum fast path)
         var pipe = new Pipe();
@@ -226,10 +227,10 @@ public sealed class P18EnumDefaultArrayTests
         P18EnumEnvelope? pipeBack = useContext
             ? await XmlSerializer.DeserializeAsync<P18EnumEnvelope>(pipe.Reader, P18Part2Context.Default)
             : await XmlSerializer.DeserializeAsync<P18EnumEnvelope>(pipe.Reader);
-        Assert.NotNull(pipeBack);
-        Assert.Equal(model.Status, pipeBack.Status);
-        Assert.Equal(model.BclStatus, pipeBack.BclStatus);
-        Assert.Equal(model.Flags, pipeBack.Flags);
+        pipeBack.ShouldNotBeNull();
+        pipeBack.Status.ShouldBe(model.Status);
+        pipeBack.BclStatus.ShouldBe(model.BclStatus);
+        pipeBack.Flags.ShouldBe(model.Flags);
 
         // Special characters (&), dots (1.0), URNs
         foreach (P18FhirStatus val in new[] { P18FhirStatus.VersionOne, P18FhirStatus.Active, P18FhirStatus.Ampersand, P18FhirStatus.DefaultName })
@@ -237,21 +238,21 @@ public sealed class P18EnumDefaultArrayTests
             var m2 = new P18EnumEnvelope { Status = val, BclStatus = P18BclWireStatus.Completed, Flags = P18AccessFlags.None };
             string x2 = useContext ? XmlSerializer.Serialize(m2, P18Part2Context.Default) : XmlSerializer.Serialize(m2);
             P18EnumEnvelope? b2 = useContext ? XmlSerializer.Deserialize<P18EnumEnvelope>(x2, P18Part2Context.Default) : XmlSerializer.Deserialize<P18EnumEnvelope>(x2);
-            Assert.Equal(val, b2!.Status);
+            b2!.Status.ShouldBe(val);
         }
 
         // Unmapped CLR member name is rejected when overridden by [XmlEnum]
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Deserialize<P18EnumEnvelope>("<P18EnumEnvelope status=\"InProgress\"><BclStatus>on-hold</BclStatus><Flags>none</Flags></P18EnumEnvelope>"));
     }
 
-    [Fact]
+    [Test]
     public void XmlEnum_InvalidContracts_FailDeterministicallyAtRuntimeAndSourceGeneration()
     {
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(P18DuplicateWireEnum.First));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(P18InvalidCharEnum.Bad));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(P18BadFlagsEnum.HasSpace));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(P18DualAttrEnum.Both));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(P18DuplicateWireEnum.First));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(P18InvalidCharEnum.Bad));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(P18BadFlagsEnum.HasSpace));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(P18DualAttrEnum.Both));
 
         // Verify Roslyn source generator emits CXMLG010 for duplicate & invalid [XmlEnum] wire names
         const string source = """
@@ -269,12 +270,10 @@ public sealed class P18EnumDefaultArrayTests
         var generator = new CoreXml.SourceGeneration.XmlSerializerGenerator();
         var driver = CSharpGeneratorDriver.Create(generator).RunGenerators(compilation);
         var diagnostics = driver.GetRunResult().Diagnostics;
-        Assert.Contains(diagnostics, d => string.Equals(d.Id, "CXMLG010", StringComparison.Ordinal));
+        diagnostics.Any(d => string.Equals(d.Id, "CXMLG010", StringComparison.Ordinal)).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task DefaultValue_WhenWritingDefault_And_ApplyDefaultValuesOnRead_RoundTrip(bool useContext)
     {
         var allDefaults = new P18DefaultValueDto
@@ -297,7 +296,7 @@ public sealed class P18EnumDefaultArrayTests
             : XmlSerializer.Serialize(allDefaults, options);
 
         // Every member matching its [DefaultValue] must be omitted!
-        Assert.Equal("<P18DefaultValueDto />", omittedXml);
+        omittedXml.ShouldBe("<P18DefaultValueDto />");
 
         // Non-default CLR zeros (e.g., Count = 0 when [DefaultValue(42)]) MUST be emitted!
         var nonDefaults = new P18DefaultValueDto
@@ -311,11 +310,11 @@ public sealed class P18EnumDefaultArrayTests
         string fullXml = useContext
             ? XmlSerializer.Serialize(nonDefaults, P18DefaultOptionsContext.Default)
             : XmlSerializer.Serialize(nonDefaults, options);
-        Assert.Contains("enabled=\"false\"", fullXml, StringComparison.Ordinal);
-        Assert.Contains("<Count>0</Count>", fullXml, StringComparison.Ordinal);
-        Assert.Contains("<Mode>custom</Mode>", fullXml, StringComparison.Ordinal);
-        Assert.Contains("<Status>in-progress</Status>", fullXml, StringComparison.Ordinal);
-        Assert.Contains("<Price>0</Price>", fullXml, StringComparison.Ordinal);
+        fullXml.ShouldContain("enabled=\"false\"",Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<Count>0</Count>",Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<Mode>custom</Mode>",Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<Status>in-progress</Status>",Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<Price>0</Price>",Shouldly.Case.Sensitive);
 
         // Reading <P18DefaultValueDto /> with ApplyDefaultValuesOnRead = true initializes all [DefaultValue] members
         P18DefaultValueDto? syncHydrated = useContext
@@ -331,24 +330,22 @@ public sealed class P18EnumDefaultArrayTests
 
         // Without ApplyDefaultValuesOnRead, omitted members remain CLR defaults
         P18DefaultValueDto? defaultOff = XmlSerializer.Deserialize<P18DefaultValueDto>(omittedXml);
-        Assert.NotNull(defaultOff);
-        Assert.Equal(0, defaultOff.Count);
-        Assert.Null(defaultOff.Mode);
+        defaultOff.ShouldNotBeNull();
+        defaultOff.Count.ShouldBe(0);
+        defaultOff.Mode.ShouldBeNull();
 
         static void AssertDefaults(P18DefaultValueDto? dto)
         {
-            Assert.NotNull(dto);
-            Assert.Equal(42, dto.Count);
-            Assert.Equal("standard", dto.Mode);
-            Assert.Equal(P18FhirStatus.Active, dto.Status);
-            Assert.True(dto.Enabled);
-            Assert.Equal(9.95m, dto.Price);
+            dto.ShouldNotBeNull();
+            dto.Count.ShouldBe(42);
+            dto.Mode.ShouldBe("standard");
+            dto.Status.ShouldBe(P18FhirStatus.Active);
+            dto.Enabled.ShouldBeTrue();
+            dto.Price.ShouldBe(9.95m);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task XmlArray_And_XmlArrayItem_IsNullable_Jagged_And_Typed_RoundTripSyncAndAsync(bool useContext)
     {
         var dto = new P18ArrayCompatDto
@@ -368,16 +365,16 @@ public sealed class P18EnumDefaultArrayTests
             : XmlSerializer.Serialize(dto);
 
         // Orders: IsNullable = false on item omits null item ("A", "B" only)
-        Assert.Contains("NonNullableOrders", xml, StringComparison.Ordinal);
-        Assert.Contains("xmlns=\"urn:orders\"", xml, StringComparison.Ordinal);
-        Assert.DoesNotContain("xsi:nil", xml, StringComparison.Ordinal);
+        xml.ShouldContain("NonNullableOrders",Shouldly.Case.Sensitive);
+        xml.ShouldContain("xmlns=\"urn:orders\"",Shouldly.Case.Sensitive);
+        xml.ShouldNotContain("xsi:nil",Shouldly.Case.Sensitive);
         // BclTags is null with BCL [XmlArray] (IsNullable = false default) -> omitted
-        Assert.DoesNotContain("BclTags", xml, StringComparison.Ordinal);
+        xml.ShouldNotContain("BclTags",Shouldly.Case.Sensitive);
         // Jagged 2D matrix uses <Row> and <Cell>
-        Assert.Contains("<Matrix><Row><Cell>1</Cell><Cell>2</Cell></Row><Row><Cell>3</Cell></Row></Matrix>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<Matrix><Row><Cell>1</Cell><Cell>2</Cell></Row><Row><Cell>3</Cell></Row></Matrix>",Shouldly.Case.Sensitive);
         // Typed [XmlArrayItem] uses <Dog> and <Cat>
-        Assert.Contains("<Dog><GoodBoy>true</GoodBoy><Name>Rex</Name></Dog>", xml, StringComparison.Ordinal);
-        Assert.Contains("<Cat><Lives>9</Lives><Name>Mittens</Name></Cat>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("<Dog><GoodBoy>true</GoodBoy><Name>Rex</Name></Dog>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Cat><Lives>9</Lives><Name>Mittens</Name></Cat>",Shouldly.Case.Sensitive);
 
         // Sync round-trip
         P18ArrayCompatDto? syncBack = useContext
@@ -397,42 +394,42 @@ public sealed class P18EnumDefaultArrayTests
 
         // Non-nullable container rejects xsi:nil="true" on read
         const string nilContainer = "<P18ArrayCompatDto xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><NonNullableOrders xmlns=\"urn:orders\" xsi:nil=\"true\" /></P18ArrayCompatDto>";
-        Assert.Throws<XmlProcessingException>(() =>
-            useContext
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+            _ = useContext
                 ? XmlSerializer.Deserialize<P18ArrayCompatDto>(nilContainer, P18Part2Context.Default)
                 : XmlSerializer.Deserialize<P18ArrayCompatDto>(nilContainer));
 
         // Non-nullable item rejects xsi:nil="true" on read
         const string nilItem = "<P18ArrayCompatDto xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><NonNullableOrders xmlns=\"urn:orders\"><Order xsi:nil=\"true\" /></NonNullableOrders></P18ArrayCompatDto>";
-        Assert.Throws<XmlProcessingException>(() =>
-            useContext
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+            _ = useContext
                 ? XmlSerializer.Deserialize<P18ArrayCompatDto>(nilItem, P18Part2Context.Default)
                 : XmlSerializer.Deserialize<P18ArrayCompatDto>(nilItem));
 
         // Undeclared derived type in typed [XmlArrayItem] collection is rejected (strict allowlist)
         var badPets = new P18ArrayCompatDto { Pets = [new P18UnregisteredBird { Name = "Tweety", Wingspan = 10 }] };
-        Assert.Throws<NotSupportedException>(() =>
-            useContext
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() =>
+            _ = useContext
                 ? XmlSerializer.Serialize(badPets, P18Part2Context.Default)
                 : XmlSerializer.Serialize(badPets));
 
         static void AssertArrayDto(P18ArrayCompatDto? actual)
         {
-            Assert.NotNull(actual);
-            Assert.Equal(["A", "B"], actual.Orders);
-            Assert.Null(actual.BclTags);
-            Assert.NotNull(actual.Matrix);
-            Assert.Equal(2, actual.Matrix.Length);
-            Assert.Equal([1, 2], actual.Matrix[0]);
-            Assert.Equal([3], actual.Matrix[1]);
-            Assert.NotNull(actual.Pets);
-            Assert.Equal(2, actual.Pets.Length);
-            var dog = Assert.IsType<P18Dog>(actual.Pets[0]);
-            Assert.Equal("Rex", dog.Name);
-            Assert.True(dog.GoodBoy);
-            var cat = Assert.IsType<P18Cat>(actual.Pets[1]);
-            Assert.Equal("Mittens", cat.Name);
-            Assert.Equal(9, cat.Lives);
+            actual.ShouldNotBeNull();
+            actual.Orders.ShouldBe(["A", "B"]);
+            actual.BclTags.ShouldBeNull();
+            actual.Matrix.ShouldNotBeNull();
+            actual.Matrix.Length.ShouldBe(2);
+            actual.Matrix[0].ShouldBe([1, 2]);
+            actual.Matrix[1].ShouldBe([3]);
+            actual.Pets.ShouldNotBeNull();
+            actual.Pets.Length.ShouldBe(2);
+            var dog = actual.Pets[0].ShouldBeOfType<P18Dog>();
+            dog.Name.ShouldBe("Rex");
+            dog.GoodBoy.ShouldBeTrue();
+            var cat = actual.Pets[1].ShouldBeOfType<P18Cat>();
+            cat.Name.ShouldBe("Mittens");
+            cat.Lives.ShouldBe(9);
         }
     }
 
@@ -448,15 +445,15 @@ public sealed class P18EnumDefaultArrayTests
         public int Opt { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void ApplyDefaultValuesOnRead_DoesNotBypassXmlRequired()
     {
         var opts = new XmlSerializerOptions { ApplyDefaultValuesOnRead = true };
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<RequiredWithDefaultModel>("<RequiredWithDefaultModel />", opts));
     }
 
-    [Fact]
+    [Test]
     public async Task TypedArrayItems_NullItem_RoundTrips_SyncAndAsync()
     {
         var model = new P18ArrayCompatDto
@@ -466,29 +463,29 @@ public sealed class P18EnumDefaultArrayTests
 
         string xml = XmlSerializer.Serialize(model);
         var sync = XmlSerializer.Deserialize<P18ArrayCompatDto>(xml);
-        Assert.NotNull(sync?.Pets);
-        Assert.Equal(3, sync.Pets.Length);
-        Assert.IsType<P18Dog>(sync.Pets[0]);
-        Assert.Null(sync.Pets[1]);
-        Assert.IsType<P18Cat>(sync.Pets[2]);
+        (sync?.Pets).ShouldNotBeNull();
+        sync.Pets.Length.ShouldBe(3);
+        sync.Pets[0].ShouldBeOfType<P18Dog>();
+        sync.Pets[1].ShouldBeNull();
+        sync.Pets[2].ShouldBeOfType<P18Cat>();
 
         await using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         var asyncRes = await XmlSerializer.DeserializeAsync<P18ArrayCompatDto>(ms);
-        Assert.NotNull(asyncRes?.Pets);
-        Assert.Equal(3, asyncRes.Pets.Length);
-        Assert.IsType<P18Dog>(asyncRes.Pets[0]);
-        Assert.Null(asyncRes.Pets[1]);
-        Assert.IsType<P18Cat>(asyncRes.Pets[2]);
+        (asyncRes?.Pets).ShouldNotBeNull();
+        asyncRes.Pets.Length.ShouldBe(3);
+        asyncRes.Pets[0].ShouldBeOfType<P18Dog>();
+        asyncRes.Pets[1].ShouldBeNull();
+        asyncRes.Pets[2].ShouldBeOfType<P18Cat>();
     }
 
-    [Fact]
+    [Test]
     public void L13_NegativeSignedEnumDefaultValue_CompilesAndAppliesOnRead()
     {
         P18SignedNegDefaultDto? parsed = XmlSerializer.Deserialize<P18SignedNegDefaultDto>(
             "<P18SignedNegDefaultDto />",
             P18SignedNegContext.Default);
-        Assert.NotNull(parsed);
-        Assert.Equal(P18SignedNegEnum.Negative, parsed!.State);
-        Assert.Equal(P18SignedNegEnum.MinNeg, parsed.Min);
+        parsed.ShouldNotBeNull();
+        parsed!.State.ShouldBe(P18SignedNegEnum.Negative);
+        parsed.Min.ShouldBe(P18SignedNegEnum.MinNeg);
     }
 }

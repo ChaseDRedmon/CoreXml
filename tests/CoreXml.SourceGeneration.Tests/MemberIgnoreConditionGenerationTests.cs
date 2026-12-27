@@ -14,8 +14,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Emit;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 namespace CoreXml.Tests;
 
 public sealed class MemberIgnoreConditionGenerationTests
@@ -40,7 +41,7 @@ public sealed class MemberIgnoreConditionGenerationTests
             using (var f = new FileStream(Path.Combine(dir, "image.dll"), FileMode.CreateNew)) pe.WriteTo(f);
             using (var f = new FileStream(Path.Combine(dir, "image.pdb"), FileMode.CreateNew)) pdb.WriteTo(f);
         }
-        Assert.True(result.Success, string.Join("\n", result.Diagnostics)); Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        result.Success.ShouldBeTrue(string.Join("\n", result.Diagnostics)); result.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
         return pe.ToArray(); // Disk PE/PDB/source are retained when STX_XML_ARCHIVE_TEST_IMAGES=1.
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
@@ -54,23 +55,23 @@ public sealed class MemberIgnoreConditionGenerationTests
             foreach (var pair in run.Results.SelectMany(r => r.GeneratedSources).Select((source, i) => (source, i))) File.WriteAllText(Path.Combine(dir, "generator-output-" + pair.i + ".cs"), pair.source.SourceText.ToString());
             File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics));
         }
-        Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
+        run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); return (output, run);
     }
 
-    [Fact]
+    [Test]
     public void Conditional_metadata_executes_source_and_PE_in_both_modes_and_keeps_reads_constructor_and_old11_siblings()
     {
         var models = Emit(Input([Models]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
             var refs = imported ? Refs.Append(MetadataReference.CreateFromImage(models)) : Refs;
-            var (output, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [Models, Registration(mode), Healthy], refs)); Assert.Empty(run.Diagnostics);
-            Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
-            foreach (var generated in Assert.Single(run.Results).GeneratedSources)
+            var (output, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [Models, Registration(mode), Healthy], refs)); run.Diagnostics.ShouldBeEmpty();
+            run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(2);
+            foreach (var generated in run.Results.ShouldHaveSingleItem().GeneratedSources)
             {
-                var text = generated.SourceText.ToString(); Assert.DoesNotContain("XmlPropertyInfo.Create", text);
+                var text = generated.SourceText.ToString(); text.ShouldNotContain("XmlPropertyInfo.Create",Shouldly.Case.Sensitive);
                 foreach (var node in generated.SyntaxTree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Where(n => string.Equals(n.Type.ToString(), "global::CoreXml.Serialization.Metadata.XmlPropertyInfo", StringComparison.Ordinal)))
-                { var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(generated.SyntaxTree).GetSymbolInfo(node).Symbol); Assert.Equal(text.Contains("partial class H", StringComparison.Ordinal) ? 11 : 12, method.Parameters.Length); }
+                { var method = output.GetSemanticModel(generated.SyntaxTree).GetSymbolInfo(node).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!; method.Parameters.Length.ShouldBe(text.Contains("partial class H", StringComparison.Ordinal) ? 11 : 12); }
             }
             var image = Emit(output); var load = new AssemblyLoadContext("member-conditions", true);
             try
@@ -78,19 +79,19 @@ public sealed class MemberIgnoreConditionGenerationTests
                 Assembly? modelAssembly = imported ? load.LoadFromStream(new MemoryStream(models)) : null; var assembly = load.LoadFromStream(new MemoryStream(image)); modelAssembly ??= assembly;
                 var options = new XmlSerializerOptions { IgnoreNullValues = true, RespectRequiredConstructorParameters = true };
                 var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!, [options])!; var model = modelAssembly.GetType("Model", true)!;
-                var info = context.GetTypeInfo(model)!; Assert.Equal(4, info.Properties.Count); Assert.All(info.Properties, p => Assert.NotNull(p.IgnoreCondition)); Assert.All(info.Properties, p => Assert.Null(p.ShouldSerialize));
-                Assert.Equal("<n><Never xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Required>0</Required></n>", S.Serialize(Activator.CreateInstance(model), model, context));
+                var info = context.GetTypeInfo(model)!; info.Properties.Count.ShouldBe(4); info.Properties.ShouldAllMatch(p => p.IgnoreCondition.ShouldNotBeNull()); info.Properties.ShouldAllMatch(p => p.ShouldSerialize.ShouldBeNull());
+                S.Serialize(Activator.CreateInstance(model), model, context).ShouldBe("<n><Never xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Required>0</Required></n>");
                 var read = S.Deserialize("<n><Default>7</Default><Null xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/><Required>0</Required></n>", model, context)!;
-                Assert.Equal(7, model.GetProperty("Default")!.GetValue(read)); Assert.Null(model.GetProperty("Null")!.GetValue(read));
-                Assert.Throws<CoreXml.XmlProcessingException>(() => S.Deserialize("<n/>", model, context));
-                var args = modelAssembly.GetType("Args", true)!; Assert.Throws<CoreXml.XmlProcessingException>(() => S.Deserialize("<c/>", args, context));
-                Assert.Equal("<c />", S.Serialize(S.Deserialize("<c><Value>0</Value></c>", args, context), args, context));
+                model.GetProperty("Default")!.GetValue(read).ShouldBe(7); model.GetProperty("Null")!.GetValue(read).ShouldBeNull();
+                ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => S.Deserialize("<n/>", model, context));
+                var args = modelAssembly.GetType("Args", true)!; ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => S.Deserialize("<c/>", args, context));
+                S.Serialize(S.Deserialize("<c><Value>0</Value></c>", args, context), args, context).ShouldBe("<c />");
             }
             finally { load.Unload(); }
         }
     }
 
-    [Fact]
+    [Test]
     public void Invalid_conditions_and_existing_mapping_or_owner_exclusions_keep_STXG002_and_healthy_siblings()
     {
         string[] bodies = [
@@ -109,16 +110,16 @@ public sealed class MemberIgnoreConditionGenerationTests
             {
                 string registration = "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")][XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}";
                 var (_, run) = Generate(Input(imported ? [registration, Healthy] : [body, registration, Healthy], imported ? Refs.Append(MetadataReference.CreateFromImage(models)) : Refs));
-                Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+                run.Diagnostics.ShouldNotBeEmpty(); run.Diagnostics.ShouldAllMatch(d => d.Id.ShouldBe("CXMLG002")); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Conditional_enum_and_constructor_binding_are_proved_without_poisoning_unrelated_healthy_contexts()
     {
         var models = Emit(Input([Models])); var originalCore = File.ReadAllBytes(typeof(XmlPropertyInfo).Assembly.Location); var hidden = (byte[])originalCore.Clone();
-        int token = Assert.Single(typeof(XmlPropertyInfo).GetConstructors(), c => c.GetParameters().Length == 12).MetadataToken;
+        int token = typeof(XmlPropertyInfo).GetConstructors().Where(c => c.GetParameters().Length == 12).ShouldHaveSingleItem().MetadataToken;
         using (var reader = new PEReader(new MemoryStream(hidden)))
         {
             var metadata = reader.GetMetadataReader(); int offset = reader.PEHeaders.MetadataStartOffset + metadata.GetTableMetadataOffset(TableIndex.MethodDef) + ((token & 0xffffff) - 1) * metadata.GetTableRowSize(TableIndex.MethodDef) + 6;
@@ -138,12 +139,12 @@ public sealed class MemberIgnoreConditionGenerationTests
             if (string.Equals(variant, "unusedDelegates", StringComparison.Ordinal))
             {
                 var (_, rejected) = Generate(Input([registration, Healthy, extra], refs)); // Existing C0 Func2 identity denial stays intact.
-                Assert.NotEmpty(rejected.Diagnostics); Assert.All(rejected.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); Assert.Contains("partial class H", Assert.Single(Assert.Single(rejected.Results).GeneratedSources).SourceText.ToString());
+                rejected.Diagnostics.ShouldNotBeEmpty(); rejected.Diagnostics.ShouldAllMatch(d => d.Id.ShouldBe("CXMLG002")); rejected.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive);
                 registration = registration.Replace("[XmlSerializable(typeof(Args))]", "", StringComparison.Ordinal);
             }
             var (output, run) = Generate(Input([registration, Healthy, extra], refs));
-            if (variant is "enumShadow" or "private12") { Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); }
-            else { Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length); Emit(output); }
+            if (variant is "enumShadow" or "private12") { run.Diagnostics.ShouldNotBeEmpty(); run.Diagnostics.ShouldAllMatch(d => d.Id.ShouldBe("CXMLG002")); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class H",Shouldly.Case.Sensitive); }
+            else { run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(2); Emit(output); }
         }
     }
 
@@ -154,7 +155,7 @@ public sealed class MemberIgnoreConditionGenerationTests
         return Path.Combine(root, "tests/CoreXml.MemberIgnoreConditionDeployment", name);
     }
 
-    [Fact]
+    [Test]
     public void Actual_all_model_source_and_PE_consumers_execute_both_modes_and_baseline_compiled_old_metadata_ABI()
     {
         var imported = Emit(Input([File.ReadAllText(FixturePath("ImportedModels.cs"))]));
@@ -165,22 +166,22 @@ public sealed class MemberIgnoreConditionGenerationTests
             var refs = Refs.Append(MetadataReference.CreateFromImage(imported)).Append(MetadataReference.CreateFromImage(legacy)); if (pe) refs = refs.Append(MetadataReference.CreateFromImage(models));
             string program = File.ReadAllText(FixturePath("Program.cs"));
             var (output, run) = Generate(Input(pe ? [program] : [File.ReadAllText(FixturePath("Models.cs")), program], refs));
-            Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
-            Assert.All(Assert.Single(run.Results).GeneratedSources, s => { Assert.DoesNotContain("XmlPropertyInfo.Create", s.SourceText.ToString()); Assert.Contains("XmlIgnoreCondition", s.SourceText.ToString()); });
+            run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(2);
+            run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldAllMatch(s => { s.SourceText.ToString().ShouldNotContain("XmlPropertyInfo.Create",Shouldly.Case.Sensitive); s.SourceText.ToString().ShouldContain("XmlIgnoreCondition",Shouldly.Case.Sensitive); });
             var image = Emit(output); var load = new AssemblyLoadContext("all-member-conditions", true);
-            try { load.LoadFromStream(new MemoryStream(imported)); load.LoadFromStream(new MemoryStream(legacy)); if (pe) load.LoadFromStream(new MemoryStream(models)); var a = load.LoadFromStream(new MemoryStream(image)); Assert.True((int)a.GetType("Witness", true)!.GetMethod("Run")!.Invoke(null, null)! > 100); }
+            try { load.LoadFromStream(new MemoryStream(imported)); load.LoadFromStream(new MemoryStream(legacy)); if (pe) load.LoadFromStream(new MemoryStream(models)); var a = load.LoadFromStream(new MemoryStream(image)); ((int)a.GetType("Witness", true)!.GetMethod("Run")!.Invoke(null, null)! > 100).ShouldBeTrue(); }
             finally { load.Unload(); }
         }
     }
 
-    [Fact]
+    [Test]
     public void Bare_Always_and_unused_conditional_declarations_preserve_whole_healthy_generated_bytes()
     {
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             string registration = "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")][XmlSerializable(typeof(Healthy))]public partial class C:XmlSerializerContext{}public class Healthy{public int Value{get;set;}[XmlIgnore]public object Hidden=>throw new Exception();}";
-            var (a, ar) = Generate(Input([registration])); var (b, br) = Generate(Input([registration, Models])); Assert.Empty(ar.Diagnostics); Assert.Empty(br.Diagnostics);
-            Assert.Equal(Assert.Single(Assert.Single(ar.Results).GeneratedSources).SourceText.ToString(), Assert.Single(Assert.Single(br.Results).GeneratedSources).SourceText.ToString()); Emit(a); Emit(b);
+            var (a, ar) = Generate(Input([registration])); var (b, br) = Generate(Input([registration, Models])); ar.Diagnostics.ShouldBeEmpty(); br.Diagnostics.ShouldBeEmpty();
+            br.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldBe(ar.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString()); Emit(a); Emit(b);
         }
     }
 }

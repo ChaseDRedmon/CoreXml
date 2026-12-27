@@ -9,7 +9,9 @@ using System.Text;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests.P7FModels
 {
@@ -409,28 +411,28 @@ namespace CoreXml.Tests
 
     public sealed partial class P7FContractsTests
     {
-        [Fact]
+        [Test]
         public void PascalCase_NamingPolicy_And_TypeMember_Precedence_Reflection_And_SourceGen()
         {
-            Assert.Same(XmlNamingPolicy.PascalCase, XmlNamingPolicy.PascalCase);
-            Assert.Equal("PascalCase", XmlNamingPolicy.PascalCase.ConvertName("pascalCase"));
-            Assert.Equal("XmlHttpRequest", XmlNamingPolicy.PascalCase.ConvertName("XMLHttpRequest"));
-            Assert.Equal("HelloWorld", XmlNamingPolicy.PascalCase.ConvertName("hello world"));
-            Assert.Equal("Foo_Bar", XmlNamingPolicy.PascalCase.ConvertName("foo_bar"));
-            Assert.Equal("A1b", XmlNamingPolicy.PascalCase.ConvertName("a1b"));
-            Assert.Throws<ArgumentNullException>(() => XmlNamingPolicy.PascalCase.ConvertName(null!));
-            Assert.Throws<ArgumentOutOfRangeException>(() => new XmlNamingPolicyAttribute(XmlKnownNamingPolicy.Unspecified));
+            XmlNamingPolicy.PascalCase.ShouldBeSameAs(XmlNamingPolicy.PascalCase);
+            XmlNamingPolicy.PascalCase.ConvertName("pascalCase").ShouldBe("PascalCase");
+            XmlNamingPolicy.PascalCase.ConvertName("XMLHttpRequest").ShouldBe("XmlHttpRequest");
+            XmlNamingPolicy.PascalCase.ConvertName("hello world").ShouldBe("HelloWorld");
+            XmlNamingPolicy.PascalCase.ConvertName("foo_bar").ShouldBe("Foo_Bar");
+            XmlNamingPolicy.PascalCase.ConvertName("a1b").ShouldBe("A1b");
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlNamingPolicy.PascalCase.ConvertName(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XmlNamingPolicyAttribute(XmlKnownNamingPolicy.Unspecified));
 
             var reflOpts = new XmlSerializerOptions { PropertyNamingPolicy = XmlNamingPolicy.KebabCaseLower };
             var optModel = new OptionsNamingModel { FirstName = "Ada", TotalCount = 9 };
             string reflOptXml = XmlSerializer.Serialize(optModel, reflOpts);
             string genOptXml = XmlSerializer.Serialize(optModel, P7FNamingContext.Default);
-            Assert.Equal(reflOptXml, genOptXml);
-            Assert.Contains("<first-name>Ada</first-name>", genOptXml);
-            Assert.Contains("<total-count>9</total-count>", genOptXml);
+            genOptXml.ShouldBe(reflOptXml);
+            genOptXml.ShouldContain("<first-name>Ada</first-name>",Shouldly.Case.Sensitive);
+            genOptXml.ShouldContain("<total-count>9</total-count>",Shouldly.Case.Sensitive);
             var genOptBack = XmlSerializer.Deserialize<OptionsNamingModel>(genOptXml, P7FNamingContext.Default)!;
-            Assert.Equal("Ada", genOptBack.FirstName);
-            Assert.Equal(9, genOptBack.TotalCount);
+            genOptBack.FirstName.ShouldBe("Ada");
+            genOptBack.TotalCount.ShouldBe(9);
 
             var prec = new NamingPrecedenceModel
             {
@@ -443,30 +445,30 @@ namespace CoreXml.Tests
             prec.WriteSecretField("hidden");
             string reflPrecXml = XmlSerializer.Serialize(prec, reflOpts);
             string genPrecXml = XmlSerializer.Serialize(prec, P7FNamingContext.Default);
-            Assert.Equal(reflPrecXml, genPrecXml);
-            Assert.Contains("explicitAttr=\"42\"", genPrecXml);
-            Assert.Contains("<release_version>11.0</release_version>", genPrecXml);
-            Assert.Contains("<eventName>launch</eventName>", genPrecXml);
-            Assert.Contains("<Camel_Input>val</Camel_Input>", genPrecXml);
-            Assert.Contains("<ExplicitName xmlns=\"urn:explicit\">exp</ExplicitName>", genPrecXml);
-            Assert.Contains("<_secret_field>hidden</_secret_field>", genPrecXml);
+            genPrecXml.ShouldBe(reflPrecXml);
+            genPrecXml.ShouldContain("explicitAttr=\"42\"",Shouldly.Case.Sensitive);
+            genPrecXml.ShouldContain("<release_version>11.0</release_version>",Shouldly.Case.Sensitive);
+            genPrecXml.ShouldContain("<eventName>launch</eventName>",Shouldly.Case.Sensitive);
+            genPrecXml.ShouldContain("<Camel_Input>val</Camel_Input>",Shouldly.Case.Sensitive);
+            genPrecXml.ShouldContain("<ExplicitName xmlns=\"urn:explicit\">exp</ExplicitName>",Shouldly.Case.Sensitive);
+            genPrecXml.ShouldContain("<_secret_field>hidden</_secret_field>",Shouldly.Case.Sensitive);
 
             var precBack = XmlSerializer.Deserialize<NamingPrecedenceModel>(genPrecXml, P7FNamingContext.Default)!;
-            Assert.Equal("11.0", precBack.ReleaseVersion);
-            Assert.Equal("launch", precBack.EventName);
-            Assert.Equal("val", precBack.camel_input);
-            Assert.Equal("exp", precBack.IgnoredPolicyProp);
-            Assert.Equal(42, precBack.ExplicitAttr);
-            Assert.Equal("hidden", precBack.ReadSecretField());
+            precBack.ReleaseVersion.ShouldBe("11.0");
+            precBack.EventName.ShouldBe("launch");
+            precBack.camel_input.ShouldBe("val");
+            precBack.IgnoredPolicyProp.ShouldBe("exp");
+            precBack.ExplicitAttr.ShouldBe(42);
+            precBack.ReadSecretField().ShouldBe("hidden");
 
             // Reflection supports custom XmlNamingPolicyAttribute subclasses
             var custom = new CustomPolicyReflectionModel { Label = "hi" };
             string customXml = XmlSerializer.Serialize(custom);
-            Assert.Contains("<x_Label>hi</x_Label>", customXml);
-            Assert.Equal("hi", XmlSerializer.Deserialize<CustomPolicyReflectionModel>(customXml)!.Label);
+            customXml.ShouldContain("<x_Label>hi</x_Label>",Shouldly.Case.Sensitive);
+            XmlSerializer.Deserialize<CustomPolicyReflectionModel>(customXml)!.Label.ShouldBe("hi");
         }
 
-        [Fact]
+        [Test]
         public void TypeLevel_XmlIgnore_And_Member_Overrides_Reflection_And_SourceGen()
         {
             var m = new TypeLevelIgnoreNullModel
@@ -479,37 +481,37 @@ namespace CoreXml.Tests
             };
             string reflXml = XmlSerializer.Serialize(m);
             string genXml = XmlSerializer.Serialize(m, P7FContractsContext.Default);
-            Assert.Equal(reflXml, genXml);
-            Assert.Contains("<Id>0</Id>", genXml);
-            Assert.DoesNotContain("OptionalNote", genXml);
-            Assert.Contains("<AlwaysWriteEvenNull", genXml);
-            Assert.DoesNotContain("AlwaysExcluded", genXml);
-            Assert.DoesNotContain("DefaultOmittedCount", genXml);
+            genXml.ShouldBe(reflXml);
+            genXml.ShouldContain("<Id>0</Id>",Shouldly.Case.Sensitive);
+            genXml.ShouldNotContain("OptionalNote",Shouldly.Case.Sensitive);
+            genXml.ShouldContain("<AlwaysWriteEvenNull",Shouldly.Case.Sensitive);
+            genXml.ShouldNotContain("AlwaysExcluded",Shouldly.Case.Sensitive);
+            genXml.ShouldNotContain("DefaultOmittedCount",Shouldly.Case.Sensitive);
 
             var mDef = new TypeLevelIgnoreDefaultModel { Count = 0, Name = null, AlwaysWrittenCount = 0 };
             string reflDefXml = XmlSerializer.Serialize(mDef);
             string genDefXml = XmlSerializer.Serialize(mDef, P7FContractsContext.Default);
-            Assert.Equal(reflDefXml, genDefXml);
-            Assert.DoesNotContain("<Count>", genDefXml);
-            Assert.DoesNotContain("<Name", genDefXml);
-            Assert.Contains("<AlwaysWrittenCount>0</AlwaysWrittenCount>", genDefXml);
+            genDefXml.ShouldBe(reflDefXml);
+            genDefXml.ShouldNotContain("<Count>",Shouldly.Case.Sensitive);
+            genDefXml.ShouldNotContain("<Name",Shouldly.Case.Sensitive);
+            genDefXml.ShouldContain("<AlwaysWrittenCount>0</AlwaysWrittenCount>",Shouldly.Case.Sensitive);
 
             // Type-level [XmlIgnore(Condition = Always)] is invalid
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new InvalidTypeAlwaysIgnoreModel()));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new InvalidTypeAlwaysIgnoreModel()));
         }
 
-        [Fact]
+        [Test]
         public void OpenGeneric_XmlConverterAttribute_And_Precedence_Reflection_And_SourceGen()
         {
             // Direct root closed generic with open generic [XmlConverter(typeof(OptionBoxConverter<>))]
             var box = new OptionBox<int>(42, hasValue: true);
             string reflBox = XmlSerializer.Serialize(box);
             string genBox = XmlSerializer.Serialize(box, P7FContractsContext.Default);
-            Assert.Equal(reflBox, genBox);
-            Assert.Equal("<OptionBox>some:42</OptionBox>", genBox);
+            genBox.ShouldBe(reflBox);
+            genBox.ShouldBe("<OptionBox>some:42</OptionBox>");
             var genBoxBack = XmlSerializer.Deserialize<OptionBox<int>>(genBox, P7FContractsContext.Default)!;
-            Assert.True(genBoxBack.HasValue);
-            Assert.Equal(42, genBoxBack.Value);
+            genBoxBack.HasValue.ShouldBeTrue();
+            genBoxBack.Value.ShouldBe(42);
 
             // Host with type-level open generic converter, member-level override, and multi-arity open generic member converter
             var host = new ConverterHostModel
@@ -520,51 +522,51 @@ namespace CoreXml.Tests
             };
             string reflHost = XmlSerializer.Serialize(host);
             string genHost = XmlSerializer.Serialize(host, P7FContractsContext.Default);
-            Assert.Equal(reflHost, genHost);
-            Assert.Contains("<TypeAttrBox>some:7</TypeAttrBox>", genHost);
-            Assert.Contains("<MemberAttrBox>member:8</MemberAttrBox>", genHost);
-            Assert.Contains("<OpenGenericMemberPair>score=100</OpenGenericMemberPair>", genHost);
+            genHost.ShouldBe(reflHost);
+            genHost.ShouldContain("<TypeAttrBox>some:7</TypeAttrBox>",Shouldly.Case.Sensitive);
+            genHost.ShouldContain("<MemberAttrBox>member:8</MemberAttrBox>",Shouldly.Case.Sensitive);
+            genHost.ShouldContain("<OpenGenericMemberPair>score=100</OpenGenericMemberPair>",Shouldly.Case.Sensitive);
             var hostBack = XmlSerializer.Deserialize<ConverterHostModel>(genHost, P7FContractsContext.Default)!;
-            Assert.Equal(7, hostBack.TypeAttrBox!.Value);
-            Assert.Equal(8, hostBack.MemberAttrBox!.Value);
-            Assert.Equal("score", hostBack.OpenGenericMemberPair!.Key);
-            Assert.Equal(100, hostBack.OpenGenericMemberPair!.Val);
+            hostBack.TypeAttrBox!.Value.ShouldBe(7);
+            hostBack.MemberAttrBox!.Value.ShouldBe(8);
+            hostBack.OpenGenericMemberPair!.Key.ShouldBe("score");
+            hostBack.OpenGenericMemberPair!.Val.ShouldBe(100);
 
             // Precedence: Member [XmlConverter] > Options.Converters > Type [XmlConverter]
             var overrideOpts = new XmlSerializerOptions();
             overrideOpts.Converters.Add(new OverrideOptionIntConverter());
             string precXml = XmlSerializer.Serialize(host, overrideOpts);
-            Assert.Contains("<TypeAttrBox>override:7</TypeAttrBox>", precXml);
-            Assert.Contains("<MemberAttrBox>member:8</MemberAttrBox>", precXml);
+            precXml.ShouldContain("<TypeAttrBox>override:7</TypeAttrBox>",Shouldly.Case.Sensitive);
+            precXml.ShouldContain("<MemberAttrBox>member:8</MemberAttrBox>",Shouldly.Case.Sensitive);
             var precBack = XmlSerializer.Deserialize<ConverterHostModel>(precXml, overrideOpts)!;
-            Assert.Equal(7, precBack.TypeAttrBox!.Value);
-            Assert.Equal(8, precBack.MemberAttrBox!.Value);
+            precBack.TypeAttrBox!.Value.ShouldBe(7);
+            precBack.MemberAttrBox!.Value.ShouldBe(8);
         }
 
-        [Fact]
+        [Test]
         public void OpenGeneric_Converters_Close_Containing_Types_Outer_First()
         {
             var context = P7FContractsContext.Default;
             var tagged = new TaggedNumber<object, NumberTag>(17);
             const string rootXml = "<TaggedNumber>17</TaggedNumber>";
-            Assert.IsType<ConverterFamily<object>.NumberConverter<NumberTag>>(context.TaggedNumber.Converter);
-            Assert.Equal(rootXml, XmlSerializer.Serialize(tagged));
-            Assert.Equal(rootXml, XmlSerializer.Serialize(tagged, context));
-            Assert.Equal(tagged, XmlSerializer.Deserialize<TaggedNumber<object, NumberTag>>(rootXml));
-            Assert.Equal(tagged, XmlSerializer.Deserialize<TaggedNumber<object, NumberTag>>(rootXml, context));
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new TaggedNumber<int, int>(1)));
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new TaggedNumber<string, int>(1)));
+            context.TaggedNumber.Converter.ShouldBeOfType<ConverterFamily<object>.NumberConverter<NumberTag>>();
+            XmlSerializer.Serialize(tagged).ShouldBe(rootXml);
+            XmlSerializer.Serialize(tagged, context).ShouldBe(rootXml);
+            XmlSerializer.Deserialize<TaggedNumber<object, NumberTag>>(rootXml).ShouldBe(tagged);
+            XmlSerializer.Deserialize<TaggedNumber<object, NumberTag>>(rootXml, context).ShouldBe(tagged);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new TaggedNumber<int, int>(1)));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new TaggedNumber<string, int>(1)));
 
             var host = new NestedConverterHost { Number = new Numbers<string>.Entry(23) };
             const string memberXml = "<NestedConverterHost><Number>23</Number></NestedConverterHost>";
-            Assert.IsType<ConverterFamily<string>.NumberConverter>(Assert.Single(context.NestedConverterHost.Properties).Converter);
-            Assert.Equal(memberXml, XmlSerializer.Serialize(host));
-            Assert.Equal(memberXml, XmlSerializer.Serialize(host, context));
-            Assert.Equal(host.Number, XmlSerializer.Deserialize<NestedConverterHost>(memberXml)!.Number);
-            Assert.Equal(host.Number, XmlSerializer.Deserialize<NestedConverterHost>(memberXml, context)!.Number);
+            context.NestedConverterHost.Properties.ShouldHaveSingleItem().Converter.ShouldBeOfType<ConverterFamily<string>.NumberConverter>();
+            XmlSerializer.Serialize(host).ShouldBe(memberXml);
+            XmlSerializer.Serialize(host, context).ShouldBe(memberXml);
+            XmlSerializer.Deserialize<NestedConverterHost>(memberXml)!.Number.ShouldBe(host.Number);
+            XmlSerializer.Deserialize<NestedConverterHost>(memberXml, context)!.Number.ShouldBe(host.Number);
         }
 
-        [Fact]
+        [Test]
         public async Task IReadOnlySet_Reflection_SourceGen_And_AsyncPipe_RoundTrip()
         {
             var model = new ReadOnlySetModel
@@ -574,86 +576,86 @@ namespace CoreXml.Tests
             };
             string reflXml = XmlSerializer.Serialize(model);
             string genXml = XmlSerializer.Serialize(model, P7FContractsContext.Default);
-            Assert.Equal(reflXml, genXml);
+            genXml.ShouldBe(reflXml);
 
             var reflBack = XmlSerializer.Deserialize<ReadOnlySetModel>(reflXml)!;
             var genBack = XmlSerializer.Deserialize<ReadOnlySetModel>(genXml, P7FContractsContext.Default)!;
-            Assert.IsType<HashSet<string>>(reflBack.Tags);
-            Assert.IsType<HashSet<string>>(genBack.Tags);
-            Assert.True(genBack.Tags!.SetEquals(["xml", "net11"]));
-            Assert.True(genBack.Codes!.SetEquals([10, 20]));
+            reflBack.Tags.ShouldBeOfType<HashSet<string>>();
+            genBack.Tags.ShouldBeOfType<HashSet<string>>();
+            genBack.Tags!.SetEquals(["xml", "net11"]).ShouldBeTrue();
+            genBack.Codes!.SetEquals([10, 20]).ShouldBeTrue();
 
             var pipe = new Pipe();
             await XmlSerializer.SerializeAsync(pipe.Writer, model, P7FContractsContext.Default);
             await pipe.Writer.CompleteAsync();
             var pipeBack = await XmlSerializer.DeserializeAsync<ReadOnlySetModel>(pipe.Reader, P7FContractsContext.Default);
             await pipe.Reader.CompleteAsync();
-            Assert.NotNull(pipeBack);
-            Assert.True(pipeBack!.Tags!.SetEquals(["xml", "net11"]));
-            Assert.True(pipeBack.Codes!.SetEquals([10, 20]));
+            pipeBack.ShouldNotBeNull();
+            (pipeBack!.Tags!.SetEquals(["xml", "net11"])).ShouldBeTrue();
+            (pipeBack.Codes!.SetEquals([10, 20])).ShouldBeTrue();
         }
 
-        [Fact]
+        [Test]
         public async Task ExtensionData_ReadOnlyDictionary_And_XmlDom_Preserves_Namespaces_Collisions_And_UnknownContent()
         {
             // 1. IReadOnlyDictionary<string, object?> with namespaced & nested unknown content
             const string dictXml = "<ReadOnlyDictExtensionModel><Id>5</Id><ExtraText>hello</ExtraText><ns:ExtraChild xmlns:ns=\"urn:ext\" attr=\"v\"><Inner>1</Inner></ns:ExtraChild></ReadOnlyDictExtensionModel>";
             var reflDict = XmlSerializer.Deserialize<ReadOnlyDictExtensionModel>(dictXml)!;
             var genDict = XmlSerializer.Deserialize<ReadOnlyDictExtensionModel>(dictXml, P7FContractsContext.Default)!;
-            Assert.Equal(5, reflDict.Id);
-            Assert.Equal(5, genDict.Id);
-            Assert.Equal("hello", genDict.Extra!["ExtraText"]);
-            var nestedEl = Assert.IsType<XElement>(genDict.Extra["{urn:ext}ExtraChild"]);
-            Assert.Equal("v", nestedEl.Attribute("attr")!.Value);
-            Assert.Equal("1", nestedEl.Element("Inner")!.Value);
+            reflDict.Id.ShouldBe(5);
+            genDict.Id.ShouldBe(5);
+            genDict.Extra!["ExtraText"].ShouldBe("hello");
+            var nestedEl = genDict.Extra["{urn:ext}ExtraChild"].ShouldBeOfType<XElement>();
+            nestedEl.Attribute("attr")!.Value.ShouldBe("v");
+            nestedEl.Element("Inner")!.Value.ShouldBe("1");
 
             string dictWritten = XmlSerializer.Serialize(genDict, P7FContractsContext.Default);
-            Assert.Equal(XmlSerializer.Serialize(reflDict), dictWritten);
+            dictWritten.ShouldBe(XmlSerializer.Serialize(reflDict));
             var dictReRead = XmlSerializer.Deserialize<ReadOnlyDictExtensionModel>(dictWritten, P7FContractsContext.Default)!;
-            Assert.Equal("hello", dictReRead.Extra!["ExtraText"]);
-            Assert.Equal("1", Assert.IsType<XElement>(dictReRead.Extra["{urn:ext}ExtraChild"]).Element("Inner")!.Value);
+            dictReRead.Extra!["ExtraText"].ShouldBe("hello");
+            dictReRead.Extra["{urn:ext}ExtraChild"].ShouldBeOfType<XElement>().Element("Inner")!.Value.ShouldBe("1");
 
             // 2. Pre-populated IReadOnlyDictionary copies existing entries and replaces matching incoming keys
             const string seededXml = "<PreSeededReadOnlyDictExtensionModel><Id>3</Id><ReplaceMe>from-xml</ReplaceMe><Added>new-val</Added></PreSeededReadOnlyDictExtensionModel>";
             var seeded = XmlSerializer.Deserialize<PreSeededReadOnlyDictExtensionModel>(seededXml, P7FContractsContext.Default)!;
-            Assert.Equal("seed-keep", seeded.Extra["KeepMe"]);
-            Assert.Equal("from-xml", seeded.Extra["ReplaceMe"]);
-            Assert.Equal("new-val", seeded.Extra["Added"]);
+            seeded.Extra["KeepMe"].ShouldBe("seed-keep");
+            seeded.Extra["ReplaceMe"].ShouldBe("from-xml");
+            seeded.Extra["Added"].ShouldBe("new-val");
 
             // 3. XElement DOM container: preserves unknown attributes, namespaces, AND duplicate sibling element collisions!
             const string domXml = "<XElementDomExtensionModel id=\"9\" custom=\"a1\" p:nsAttr=\"a2\" xmlns:p=\"urn:p\"><Name>Alice</Name><Dup>first</Dup><Dup>second</Dup><p:Custom><Child>ok</Child></p:Custom></XElementDomExtensionModel>";
             var domRefl = XmlSerializer.Deserialize<XElementDomExtensionModel>(domXml)!;
             var domGen = XmlSerializer.Deserialize<XElementDomExtensionModel>(domXml, P7FContractsContext.Default)!;
-            Assert.Equal(9, domGen.Id);
-            Assert.Equal("Alice", domGen.Name);
-            Assert.NotNull(domGen.Overflow);
-            Assert.Equal("a1", domGen.Overflow!.Attribute("custom")!.Value);
-            Assert.Equal("a2", domGen.Overflow.Attribute(XNamespace.Get("urn:p") + "nsAttr")!.Value);
+            domGen.Id.ShouldBe(9);
+            domGen.Name.ShouldBe("Alice");
+            domGen.Overflow.ShouldNotBeNull();
+            domGen.Overflow!.Attribute("custom")!.Value.ShouldBe("a1");
+            domGen.Overflow.Attribute(XNamespace.Get("urn:p") + "nsAttr")!.Value.ShouldBe("a2");
             var dups = domGen.Overflow.Elements("Dup").Select(e => e.Value).ToArray();
-            Assert.Equal(["first", "second"], dups);
-            Assert.Equal("ok", domGen.Overflow.Element(XNamespace.Get("urn:p") + "Custom")!.Element("Child")!.Value);
+            dups.ShouldBe(["first", "second"]);
+            domGen.Overflow.Element(XNamespace.Get("urn:p") + "Custom")!.Element("Child")!.Value.ShouldBe("ok");
 
             string domOut = XmlSerializer.Serialize(domGen, P7FContractsContext.Default);
-            Assert.Equal(XmlSerializer.Serialize(domRefl), domOut);
+            domOut.ShouldBe(XmlSerializer.Serialize(domRefl));
             var domPipe = new Pipe();
             await XmlSerializer.SerializeAsync(domPipe.Writer, domGen, P7FContractsContext.Default);
             await domPipe.Writer.CompleteAsync();
             var domPipeBack = await XmlSerializer.DeserializeAsync<XElementDomExtensionModel>(domPipe.Reader, P7FContractsContext.Default);
             await domPipe.Reader.CompleteAsync();
-            Assert.Equal(["first", "second"], domPipeBack!.Overflow!.Elements("Dup").Select(e => e.Value).ToArray());
+            domPipeBack!.Overflow!.Elements("Dup").Select(e => e.Value).ToArray().ShouldBe(["first", "second"]);
 
             // 4. IReadOnlyList<XElement> preserves duplicate siblings & namespaces
             const string listXml = "<XElementListExtensionModel><Id>1</Id><Tag xmlns=\"urn:t\">x</Tag><Tag xmlns=\"urn:t\">y</Tag></XElementListExtensionModel>";
             var listGen = XmlSerializer.Deserialize<XElementListExtensionModel>(listXml, P7FContractsContext.Default)!;
-            Assert.Equal(2, listGen.ExtraElements!.Count);
-            Assert.Equal("urn:t", listGen.ExtraElements[0].Name.NamespaceName);
-            Assert.Equal(["x", "y"], listGen.ExtraElements.Select(e => e.Value).ToArray());
+            listGen.ExtraElements!.Count.ShouldBe(2);
+            listGen.ExtraElements[0].Name.NamespaceName.ShouldBe("urn:t");
+            listGen.ExtraElements.Select(e => e.Value).ToArray().ShouldBe(["x", "y"]);
 
             // 5. IReadOnlyDictionary<XName, XElement> preserves namespaces via XName keys
             const string xnameXml = "<XNameDictExtensionModel><Id>2</Id><Item xmlns=\"urn:one\">1</Item><Item xmlns=\"urn:two\">2</Item></XNameDictExtensionModel>";
             var xnameGen = XmlSerializer.Deserialize<XNameDictExtensionModel>(xnameXml, P7FContractsContext.Default)!;
-            Assert.Equal("1", xnameGen.ExtraByName![XNamespace.Get("urn:one") + "Item"].Value);
-            Assert.Equal("2", xnameGen.ExtraByName[XNamespace.Get("urn:two") + "Item"].Value);
+            xnameGen.ExtraByName![XNamespace.Get("urn:one") + "Item"].Value.ShouldBe("1");
+            xnameGen.ExtraByName[XNamespace.Get("urn:two") + "Item"].Value.ShouldBe("2");
 
             // 6. Collision against declared property on write throws InvalidOperationException
             var collidingAttr = new XElementDomExtensionModel
@@ -662,22 +664,22 @@ namespace CoreXml.Tests
                 Name = "N",
                 Overflow = new XElement("Overflow", new XAttribute("id", "99"))
             };
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(collidingAttr, P7FContractsContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(collidingAttr, P7FContractsContext.Default));
 
             var collidingElem = new ReadOnlyDictExtensionModel
             {
                 Id = 1,
                 Extra = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = "99" }
             };
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(collidingElem, P7FContractsContext.Default));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(collidingElem, P7FContractsContext.Default));
 
             // 7. Combining [XmlExtensionData] with UnmappedMemberHandling.Disallow throws InvalidOperationException
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<ExtensionConflictDisallowModel>("<ExtensionConflictDisallowModel><Id>1</Id></ExtensionConflictDisallowModel>"));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<ExtensionConflictDisallowModel>("<ExtensionConflictDisallowModel><Id>1</Id></ExtensionConflictDisallowModel>"));
             var disallowOpts = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-            Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<ReadOnlyDictExtensionModel>("<ReadOnlyDictExtensionModel><Id>1</Id></ReadOnlyDictExtensionModel>", disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<ReadOnlyDictExtensionModel>("<ReadOnlyDictExtensionModel><Id>1</Id></ReadOnlyDictExtensionModel>", disallowOpts));
         }
 
-        [Fact]
+        [Test]
         public void SourceGen_P7F_CompileTime_Diagnostics_And_ImportedPe_Verification()
         {
             var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
@@ -824,14 +826,14 @@ namespace CoreXml.Tests
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
                 GeneratorDriver driver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()], parseOptions: parseOptions);
                 driver = driver.RunGeneratorsAndUpdateCompilation(comp, out _, out var diags);
-                Assert.Contains(diags, d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
+                diags.Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeTrue();
                 foreach (string reason in expectedReasons)
-                    Assert.Contains(diags, d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal) &&
-                        d.GetMessage(CultureInfo.InvariantCulture).Contains(reason, StringComparison.Ordinal));
+                    diags.Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal) &&
+                        d.GetMessage(CultureInfo.InvariantCulture).Contains(reason, StringComparison.Ordinal)).ShouldBeTrue();
                 var run = driver.GetRunResult();
-                var generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
-                Assert.Contains("partial class GoodCtx", generated);
-                Assert.DoesNotContain("partial class BadCtx", generated);
+                var generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+                generated.ShouldContain("partial class GoodCtx",Shouldly.Case.Sensitive);
+                generated.ShouldNotContain("partial class BadCtx",Shouldly.Case.Sensitive);
             }
 
             // Imported PE metadata test across assembly boundary
@@ -912,7 +914,7 @@ namespace CoreXml.Tests
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             using var importedStream = new MemoryStream();
             var importedEmit = importedComp.Emit(importedStream);
-            Assert.True(importedEmit.Success, string.Join("\n", importedEmit.Diagnostics));
+            importedEmit.Success.ShouldBeTrue(string.Join("\n", importedEmit.Diagnostics));
             byte[] importedBytes = importedStream.ToArray();
 
             var consumerComp = CSharpCompilation.Create("ConsumerP7FAsm", [CSharpSyntaxTree.ParseText(consumerSource, parseOptions)],
@@ -920,17 +922,17 @@ namespace CoreXml.Tests
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             GeneratorDriver peDriver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()], parseOptions: parseOptions);
             peDriver.RunGeneratorsAndUpdateCompilation(consumerComp, out Compilation updatedComp, out var peDiags);
-            Assert.Empty(peDiags);
+            peDiags.ShouldBeEmpty();
             using var consumerStream = new MemoryStream();
             var consumerEmit = updatedComp.Emit(consumerStream);
-            Assert.True(consumerEmit.Success, string.Join("\n", consumerEmit.Diagnostics));
+            consumerEmit.Success.ShouldBeTrue(string.Join("\n", consumerEmit.Diagnostics));
 
             var alc = new AssemblyLoadContext("P7FImportedPe", isCollectible: true);
             try
             {
                 alc.LoadFromStream(new MemoryStream(importedBytes));
                 Assembly asm = alc.LoadFromStream(new MemoryStream(consumerStream.ToArray()));
-                Assert.Equal("ok", asm.GetType("ConsumerP7F.Runner", throwOnError: true)!.GetMethod("Run")!.Invoke(null, null));
+                asm.GetType("ConsumerP7F.Runner", throwOnError: true)!.GetMethod("Run")!.Invoke(null, null).ShouldBe("ok");
             }
             finally
             {
@@ -938,20 +940,20 @@ namespace CoreXml.Tests
             }
         }
 
-        [Fact]
+        [Test]
         public async Task Review_Regressions_AsyncConverters_NestedTypeConverters_PolymorphicNaming_And_CustomResolver()
         {
             // 1. Async read rejects member-level [XmlConverter] and explicit root XmlTypeInfo.WithConverter
             using var memberConvStream = new MemoryStream(Encoding.UTF8.GetBytes("<ConverterHostModel><MemberAttrBox>member:5</MemberAttrBox></ConverterHostModel>"));
-            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                 await XmlSerializer.DeserializeAsync<ConverterHostModel>(memberConvStream, P7FContractsContext.Default));
 
             var explicitListInfo = new XmlTypeInfo<List<int>>("Nums", () => [], []).WithConverter(new CustomIntListConverter());
             using var listPipe = new MemoryStream();
             await XmlSerializer.SerializeAsync(listPipe, new List<int> { 1, 2, 3 }, new XmlSerializerOptions(), explicitListInfo);
-            Assert.Equal("<Nums>1,2,3</Nums>", Encoding.UTF8.GetString(listPipe.ToArray()));
+            Encoding.UTF8.GetString(listPipe.ToArray()).ShouldBe("<Nums>1,2,3</Nums>");
             listPipe.Position = 0;
-            await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                 await XmlSerializer.DeserializeAsync(listPipe, new XmlSerializerOptions(), explicitListInfo));
 
             // 2. Source-gen nested enum?, struct?, List<enum>, and parameterized record with type-level [XmlConverter]
@@ -964,37 +966,37 @@ namespace CoreXml.Tests
             };
             string reflNested = XmlSerializer.Serialize(nestedHost);
             string genNested = XmlSerializer.Serialize(nestedHost, P7FContractsContext.Default);
-            Assert.Equal(reflNested, genNested);
-            Assert.Contains("<Status>ACTIVE</Status>", genNested);
-            Assert.Contains("<Point>3,4</Point>", genNested);
-            Assert.Contains("<Item>DRAFT</Item><Item>ACTIVE</Item>", genNested);
-            Assert.Contains("<Price>$19.95</Price>", genNested);
+            genNested.ShouldBe(reflNested);
+            genNested.ShouldContain("<Status>ACTIVE</Status>",Shouldly.Case.Sensitive);
+            genNested.ShouldContain("<Point>3,4</Point>",Shouldly.Case.Sensitive);
+            genNested.ShouldContain("<Item>DRAFT</Item><Item>ACTIVE</Item>",Shouldly.Case.Sensitive);
+            genNested.ShouldContain("<Price>$19.95</Price>",Shouldly.Case.Sensitive);
             var genNestedBack = XmlSerializer.Deserialize<NestedConvertedMembersHost>(genNested, P7FContractsContext.Default)!;
-            Assert.Equal(ConvertedStatus.Active, genNestedBack.Status);
-            Assert.Equal(3, genNestedBack.Point!.Value.X);
-            Assert.Equal(4, genNestedBack.Point.Value.Y);
-            Assert.Equal([ConvertedStatus.Draft, ConvertedStatus.Active], genNestedBack.History);
-            Assert.Equal(19.95m, genNestedBack.Price!.Amount);
+            genNestedBack.Status.ShouldBe(ConvertedStatus.Active);
+            genNestedBack.Point!.Value.X.ShouldBe(3);
+            genNestedBack.Point.Value.Y.ShouldBe(4);
+            genNestedBack.History.ShouldBe([ConvertedStatus.Draft, ConvertedStatus.Active]);
+            genNestedBack.Price!.Amount.ShouldBe(19.95m);
 
             // 3. Polymorphic derived type inherits PropertyNamingPolicy in reflection & source gen
             BaseNamedModel derived = new DerivedNamedModel { BaseLabel = "b", DerivedLabel = "d" };
             var kebabOpts = new XmlSerializerOptions { PropertyNamingPolicy = XmlNamingPolicy.KebabCaseLower };
             string reflPoly = XmlSerializer.Serialize(derived, kebabOpts);
             string genPoly = XmlSerializer.Serialize(derived, P7FNamingContext.Default);
-            Assert.Equal(reflPoly, genPoly);
-            Assert.Contains("<base-label>b</base-label>", genPoly);
-            Assert.Contains("<derived-label>d</derived-label>", genPoly);
+            genPoly.ShouldBe(reflPoly);
+            genPoly.ShouldContain("<base-label>b</base-label>",Shouldly.Case.Sensitive);
+            genPoly.ShouldContain("<derived-label>d</derived-label>",Shouldly.Case.Sensitive);
 
             // 4. Custom IXmlTypeInfoResolver returning XmlTypeInfo.WithConverter works on the VERY FIRST call
             var customOpts = new XmlSerializerOptions { TypeInfoResolver = new CustomNestedConverterResolver() };
             var parent = new CustomResolverNestedParent { Child = new CustomResolverNestedChild { Value = 77 } };
             string firstCall = XmlSerializer.Serialize(parent, customOpts);
             string secondCall = XmlSerializer.Serialize(parent, customOpts);
-            Assert.Equal("<CustomResolverNestedParent><Child>custom:77</Child></CustomResolverNestedParent>", firstCall);
-            Assert.Equal(firstCall, secondCall);
+            firstCall.ShouldBe("<CustomResolverNestedParent><Child>custom:77</Child></CustomResolverNestedParent>");
+            secondCall.ShouldBe(firstCall);
 
             // 5. XmlConverterAttribute(null!) throws ArgumentNullException
-            Assert.Throws<ArgumentNullException>(() => new XmlConverterAttribute(null!));
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new XmlConverterAttribute(null!));
         }
 
         private sealed class CustomNestedConverterResolver : IXmlTypeInfoResolver

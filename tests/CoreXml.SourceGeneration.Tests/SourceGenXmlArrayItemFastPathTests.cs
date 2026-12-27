@@ -2,8 +2,10 @@ using System.Buffers;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -124,10 +126,8 @@ public sealed class SourceGenXmlArrayItemFastPathTests
         ],
         Unbound = ["one", "two"]
     };
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void XmlArrayItem_unnamespaced_and_mixed_namespaces_execute_fast_path_read_and_write(bool indented)
     {
         var opts = new XmlSerializerOptions { WriteIndented = indented, NewLine = "\n" };
@@ -140,46 +140,44 @@ public sealed class SourceGenXmlArrayItemFastPathTests
 
         // Verify source-gen fast-path TrySerialize & TrySerializeToString actually execute
         var writer = new ArrayBufferWriter<byte>();
-        Assert.True(ctx.TrySerialize(typeof(FastArrayItemOrder), order, writer));
-        Assert.Equal(expectedBytes, writer.WrittenSpan.ToArray());
+        ctx.TrySerialize(typeof(FastArrayItemOrder), order, writer).ShouldBeTrue();
+        writer.WrittenSpan.ToArray().ShouldBe(expectedBytes);
 
-        Assert.True(ctx.TrySerializeToString(typeof(FastArrayItemOrder), order, out string? fastXml));
-        Assert.Equal(expectedXml, fastXml);
+        ctx.TrySerializeToString(typeof(FastArrayItemOrder), order, out string? fastXml).ShouldBeTrue();
+        fastXml.ShouldBe(expectedXml);
 
         // Verify expected wire tags and namespace reset on child of namespaced item
         if (!indented)
         {
-            Assert.Contains("<Line><Sku>SKU-1</Sku>", expectedXml, StringComparison.Ordinal);
-            Assert.Contains("<Tag xmlns=\"urn:item\"><Sku xmlns=\"\">NS-1</Sku>", expectedXml, StringComparison.Ordinal);
+            expectedXml.ShouldContain("<Line><Sku>SKU-1</Sku>",Shouldly.Case.Sensitive);
+            expectedXml.ShouldContain("<Tag xmlns=\"urn:item\"><Sku xmlns=\"\">NS-1</Sku>",Shouldly.Case.Sensitive);
         }
         else
         {
-            Assert.Contains("<Line>\n", expectedXml, StringComparison.Ordinal);
-            Assert.Contains("<Tag xmlns=\"urn:item\">\n", expectedXml, StringComparison.Ordinal);
-            Assert.Contains("<Sku xmlns=\"\">NS-1</Sku>", expectedXml, StringComparison.Ordinal);
+            expectedXml.ShouldContain("<Line>\n",Shouldly.Case.Sensitive);
+            expectedXml.ShouldContain("<Tag xmlns=\"urn:item\">\n",Shouldly.Case.Sensitive);
+            expectedXml.ShouldContain("<Sku xmlns=\"\">NS-1</Sku>",Shouldly.Case.Sensitive);
         }
-        Assert.Contains("<Num>10</Num>", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("<Item xmlns=\"urn:only-ns\">alpha</Item>", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("<Item xmlns=\"urn:only-ns\" />", expectedXml, StringComparison.Ordinal);
+        expectedXml.ShouldContain("<Num>10</Num>",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("<Item xmlns=\"urn:only-ns\">alpha</Item>",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("<Item xmlns=\"urn:only-ns\" />",Shouldly.Case.Sensitive);
 
         // Verify source-gen fast-path TryDeserialize actually executes and round-trips identically
-        Assert.True(ctx.TryDeserialize(typeof(FastArrayItemOrder), expectedBytes, out object? raw));
-        var roundTrip = Assert.IsType<FastArrayItemOrder>(raw);
-        Assert.Equal(order.OrderId, roundTrip.OrderId);
-        Assert.Equal(order.Numbers, roundTrip.Numbers);
-        Assert.Equal(order.OnlyNsStrings, roundTrip.OnlyNsStrings);
-        Assert.Equal(2, roundTrip.Lines.Count);
-        Assert.Equal("SKU-1", roundTrip.Lines[0].Sku);
-        Assert.Equal(9.95m, roundTrip.Lines[0].UnitPrice);
-        Assert.Equal("SKU-2", roundTrip.Lines[1].Sku);
-        Assert.Single(roundTrip.NamespacedLines);
-        Assert.Equal("NS-1", roundTrip.NamespacedLines[0].Sku);
-        Assert.Equal(4.25m, roundTrip.NamespacedLines[0].UnitPrice);
+        ctx.TryDeserialize(typeof(FastArrayItemOrder), expectedBytes, out object? raw).ShouldBeTrue();
+        var roundTrip = raw.ShouldBeOfType<FastArrayItemOrder>();
+        roundTrip.OrderId.ShouldBe(order.OrderId);
+        roundTrip.Numbers.ShouldBe(order.Numbers);
+        roundTrip.OnlyNsStrings.ShouldBe(order.OnlyNsStrings);
+        roundTrip.Lines.Count.ShouldBe(2);
+        roundTrip.Lines[0].Sku.ShouldBe("SKU-1");
+        roundTrip.Lines[0].UnitPrice.ShouldBe(9.95m);
+        roundTrip.Lines[1].Sku.ShouldBe("SKU-2");
+        roundTrip.NamespacedLines.ShouldHaveSingleItem();
+        roundTrip.NamespacedLines[0].Sku.ShouldBe("NS-1");
+        roundTrip.NamespacedLines[0].UnitPrice.ShouldBe(4.25m);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void XmlArrayItem_soap_same_namespace_and_explicit_empty_unbind_execute_fast_path(bool indented)
     {
         var opts = new XmlSerializerOptions { WriteIndented = indented, NewLine = "\n" };
@@ -191,46 +189,46 @@ public sealed class SourceGenXmlArrayItemFastPathTests
         string expectedXml = S.Serialize(soap, reflectionOpts);
 
         var writer = new ArrayBufferWriter<byte>();
-        Assert.True(ctx.TrySerialize(typeof(FastSoapArrayOrder), soap, writer));
-        Assert.Equal(expectedBytes, writer.WrittenSpan.ToArray());
+        ctx.TrySerialize(typeof(FastSoapArrayOrder), soap, writer).ShouldBeTrue();
+        writer.WrittenSpan.ToArray().ShouldBe(expectedBytes);
 
         // Same-namespace item suppresses redundant xmlns; explicit Namespace="" emits xmlns=""
         if (!indented)
-            Assert.Contains("<Lines><Line><Sku>SOAP-A</Sku>", expectedXml, StringComparison.Ordinal);
+            expectedXml.ShouldContain("<Lines><Line><Sku>SOAP-A</Sku>",Shouldly.Case.Sensitive);
         else
-            Assert.Contains("<Lines>\n    <Line>\n      <Sku>SOAP-A</Sku>", expectedXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("<Line xmlns=", expectedXml, StringComparison.Ordinal);
-        Assert.Contains("<Entry xmlns=\"\">one</Entry>", expectedXml, StringComparison.Ordinal);
+            expectedXml.ShouldContain("<Lines>\n    <Line>\n      <Sku>SOAP-A</Sku>",Shouldly.Case.Sensitive);
+        expectedXml.ShouldNotContain("<Line xmlns=",Shouldly.Case.Sensitive);
+        expectedXml.ShouldContain("<Entry xmlns=\"\">one</Entry>",Shouldly.Case.Sensitive);
 
-        Assert.True(ctx.TryDeserialize(typeof(FastSoapArrayOrder), expectedBytes, out object? raw));
-        var roundTrip = Assert.IsType<FastSoapArrayOrder>(raw);
-        Assert.Equal(soap.OrderId, roundTrip.OrderId);
-        Assert.Equal(2, roundTrip.Lines.Count);
-        Assert.Equal("SOAP-A", roundTrip.Lines[0].Sku);
-        Assert.Equal(3, roundTrip.Lines[0].Quantity);
-        Assert.Equal("SOAP-B", roundTrip.Lines[1].Sku);
-        Assert.Equal(7, roundTrip.Lines[1].Quantity);
-        Assert.Equal(soap.Unbound, roundTrip.Unbound);
+        ctx.TryDeserialize(typeof(FastSoapArrayOrder), expectedBytes, out object? raw).ShouldBeTrue();
+        var roundTrip = raw.ShouldBeOfType<FastSoapArrayOrder>();
+        roundTrip.OrderId.ShouldBe(soap.OrderId);
+        roundTrip.Lines.Count.ShouldBe(2);
+        roundTrip.Lines[0].Sku.ShouldBe("SOAP-A");
+        roundTrip.Lines[0].Quantity.ShouldBe(3);
+        roundTrip.Lines[1].Sku.ShouldBe("SOAP-B");
+        roundTrip.Lines[1].Quantity.ShouldBe(7);
+        roundTrip.Unbound.ShouldBe(soap.Unbound);
     }
 
-    [Fact]
+    [Test]
     public void XmlArrayItem_fourth_edition_and_option_guards_remain_strict()
     {
         var fifth = new FastFifthEditionArrayItemModel { Values = [1, 2] };
         var fifthCtx = new FastArrayItemContext(new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth });
         var writer = new ArrayBufferWriter<byte>();
-        Assert.True(fifthCtx.TrySerialize(typeof(FastFifthEditionArrayItemModel), fifth, writer));
+        fifthCtx.TrySerialize(typeof(FastFifthEditionArrayItemModel), fifth, writer).ShouldBeTrue();
         byte[] fifthBytes = writer.WrittenSpan.ToArray();
-        Assert.Contains("<elem\u037F>1</elem\u037F>", Encoding.UTF8.GetString(fifthBytes), StringComparison.Ordinal);
-        Assert.True(fifthCtx.TryDeserialize(typeof(FastFifthEditionArrayItemModel), fifthBytes, out object? decoded));
-        Assert.Equal([1, 2], Assert.IsType<FastFifthEditionArrayItemModel>(decoded).Values);
+        Encoding.UTF8.GetString(fifthBytes).ShouldContain("<elem\u037F>1</elem\u037F>",Shouldly.Case.Sensitive);
+        fifthCtx.TryDeserialize(typeof(FastFifthEditionArrayItemModel), fifthBytes, out object? decoded).ShouldBeTrue();
+        decoded.ShouldBeOfType<FastFifthEditionArrayItemModel>().Values.ShouldBe([1, 2]);
 
         // Fourth edition must decline fast path and throw XmlProcessingException
         var fourthCtx = new FastArrayItemContext(new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth });
-        Assert.False(fourthCtx.TrySerialize(typeof(FastFifthEditionArrayItemModel), fifth, new ArrayBufferWriter<byte>()));
-        Assert.False(fourthCtx.TryDeserialize(typeof(FastFifthEditionArrayItemModel), fifthBytes, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(fifth, fourthCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FastFifthEditionArrayItemModel>(fifthBytes, fourthCtx));
+        fourthCtx.TrySerialize(typeof(FastFifthEditionArrayItemModel), fifth, new ArrayBufferWriter<byte>()).ShouldBeFalse();
+        fourthCtx.TryDeserialize(typeof(FastFifthEditionArrayItemModel), fifthBytes, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(fifth, fourthCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FastFifthEditionArrayItemModel>(fifthBytes, fourthCtx));
 
         // UseCollectionPropertyNameAsItemName engages fast path with exact reflection parity
         var interopOpts = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
@@ -238,13 +236,13 @@ public sealed class SourceGenXmlArrayItemFastPathTests
         var interopOrder = CreateOrder();
         byte[] expectedInteropBytes = S.SerializeToUtf8Bytes(interopOrder, interopOpts);
         var interopWriter = new ArrayBufferWriter<byte>();
-        Assert.True(interopCtx.TrySerialize(typeof(FastArrayItemOrder), interopOrder, interopWriter));
-        Assert.Equal(expectedInteropBytes, interopWriter.WrittenSpan.ToArray());
-        Assert.True(interopCtx.TryDeserialize(typeof(FastArrayItemOrder), expectedInteropBytes, out object? interopDecoded));
-        var interopRoundTrip = Assert.IsType<FastArrayItemOrder>(interopDecoded);
-        Assert.Equal(interopOrder.OrderId, interopRoundTrip.OrderId);
-        Assert.Equal(interopOrder.Numbers, interopRoundTrip.Numbers);
-        Assert.Equal(interopOrder.OnlyNsStrings, interopRoundTrip.OnlyNsStrings);
+        interopCtx.TrySerialize(typeof(FastArrayItemOrder), interopOrder, interopWriter).ShouldBeTrue();
+        interopWriter.WrittenSpan.ToArray().ShouldBe(expectedInteropBytes);
+        interopCtx.TryDeserialize(typeof(FastArrayItemOrder), expectedInteropBytes, out object? interopDecoded).ShouldBeTrue();
+        var interopRoundTrip = interopDecoded.ShouldBeOfType<FastArrayItemOrder>();
+        interopRoundTrip.OrderId.ShouldBe(interopOrder.OrderId);
+        interopRoundTrip.Numbers.ShouldBe(interopOrder.Numbers);
+        interopRoundTrip.OnlyNsStrings.ShouldBe(interopOrder.OnlyNsStrings);
 
         // Attribute-bearing item model, self-closing empty item, nil item, and ElementName=null reset
         var edgeModel = new FastArrayItemEdgeModel
@@ -260,12 +258,12 @@ public sealed class SourceGenXmlArrayItemFastPathTests
         var defaultCtx = new FastArrayItemContext(new XmlSerializerOptions());
         byte[] expectedEdge = S.SerializeToUtf8Bytes(edgeModel);
         var edgeWriter = new ArrayBufferWriter<byte>();
-        Assert.True(defaultCtx.TrySerialize(typeof(FastArrayItemEdgeModel), edgeModel, edgeWriter));
-        Assert.Equal(expectedEdge, edgeWriter.WrittenSpan.ToArray());
+        defaultCtx.TrySerialize(typeof(FastArrayItemEdgeModel), edgeModel, edgeWriter).ShouldBeTrue();
+        edgeWriter.WrittenSpan.ToArray().ShouldBe(expectedEdge);
         string edgeXml = Encoding.UTF8.GetString(expectedEdge);
-        Assert.Contains("<Row id=\"r1\" xmlns=\"urn:row\"><Value xmlns=\"\">42</Value></Row>", edgeXml, StringComparison.Ordinal);
-        Assert.Contains("<Row xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"urn:row\" />", edgeXml, StringComparison.Ordinal);
-        Assert.Contains("<Item>7</Item><Item>8</Item>", edgeXml, StringComparison.Ordinal);
+        edgeXml.ShouldContain("<Row id=\"r1\" xmlns=\"urn:row\"><Value xmlns=\"\">42</Value></Row>",Shouldly.Case.Sensitive);
+        edgeXml.ShouldContain("<Row xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns=\"urn:row\" />",Shouldly.Case.Sensitive);
+        edgeXml.ShouldContain("<Item>7</Item><Item>8</Item>",Shouldly.Case.Sensitive);
 
         // Non-nil subset round-trips via fast-path TryDeserialize (including self-closing empty attributed row)
         var nonNilEdge = new FastArrayItemEdgeModel
@@ -274,19 +272,19 @@ public sealed class SourceGenXmlArrayItemFastPathTests
             ResetToDefaultItem = [7, 8]
         };
         byte[] nonNilBytes = S.SerializeToUtf8Bytes(nonNilEdge, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
-        Assert.Contains("<Row id=\"r2\" xmlns=\"urn:row\" />", Encoding.UTF8.GetString(nonNilBytes), StringComparison.Ordinal);
-        Assert.True(defaultCtx.TryDeserialize(typeof(FastArrayItemEdgeModel), nonNilBytes, out object? edgeDecoded));
-        var decodedEdge = Assert.IsType<FastArrayItemEdgeModel>(edgeDecoded);
-        Assert.Equal(2, decodedEdge.Rows.Count);
-        Assert.Equal("r1", decodedEdge.Rows[0]!.Id);
-        Assert.Equal(42, decodedEdge.Rows[0]!.Value);
-        Assert.Equal("r2", decodedEdge.Rows[1]!.Id);
-        Assert.Equal(0, decodedEdge.Rows[1]!.Value);
-        Assert.Equal([7, 8], decodedEdge.ResetToDefaultItem);
+        Encoding.UTF8.GetString(nonNilBytes).ShouldContain("<Row id=\"r2\" xmlns=\"urn:row\" />",Shouldly.Case.Sensitive);
+        defaultCtx.TryDeserialize(typeof(FastArrayItemEdgeModel), nonNilBytes, out object? edgeDecoded).ShouldBeTrue();
+        var decodedEdge = edgeDecoded.ShouldBeOfType<FastArrayItemEdgeModel>();
+        decodedEdge.Rows.Count.ShouldBe(2);
+        decodedEdge.Rows[0]!.Id.ShouldBe("r1");
+        decodedEdge.Rows[0]!.Value.ShouldBe(42);
+        decodedEdge.Rows[1]!.Id.ShouldBe("r2");
+        decodedEdge.Rows[1]!.Value.ShouldBe(0);
+        decodedEdge.ResetToDefaultItem.ShouldBe([7, 8]);
 
         // [XmlText] + [XmlArrayItem] must NOT be admitted to fast-path read or write
         var badText = new InvalidTextArrayItemModel { Body = "hi" };
-        Assert.False(defaultCtx.TrySerialize(typeof(InvalidTextArrayItemModel), badText, new ArrayBufferWriter<byte>()));
-        Assert.False(defaultCtx.TryDeserialize(typeof(InvalidTextArrayItemModel), "<InvalidTextArrayItemModel>hi</InvalidTextArrayItemModel>"u8, out _));
+        defaultCtx.TrySerialize(typeof(InvalidTextArrayItemModel), badText, new ArrayBufferWriter<byte>()).ShouldBeFalse();
+        defaultCtx.TryDeserialize(typeof(InvalidTextArrayItemModel), "<InvalidTextArrayItemModel>hi</InvalidTextArrayItemModel>"u8, out _).ShouldBeFalse();
     }
 }

@@ -5,7 +5,9 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -392,31 +394,31 @@ public sealed class SourceGenEnumFastPathTests
         string expectedXml = XmlSerializer.Serialize(instance);
 
         // 2. FastWrite: byte[], IBufferWriter<byte>, Stream, ToString
-        Assert.True(context.TrySerialize(typeof(T), instance, out byte[]? fastBytes));
-        Assert.NotNull(fastBytes);
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(fastBytes));
+        context.TrySerialize(typeof(T), instance, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldNotBeNull();
+        Encoding.UTF8.GetString(fastBytes).ShouldBe(expectedXml);
 
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(context.TrySerialize(typeof(T), instance, abw));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(abw.WrittenSpan));
+        context.TrySerialize(typeof(T), instance, abw).ShouldBeTrue();
+        Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(expectedXml);
 
         using (var ms = new MemoryStream())
         {
-            Assert.True(context.TrySerialize(typeof(T), instance, ms));
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(ms.ToArray()));
+            context.TrySerialize(typeof(T), instance, ms).ShouldBeTrue();
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedXml);
         }
 
-        Assert.True(context.TrySerializeToString(typeof(T), instance, out string? fastStr));
-        Assert.Equal(expectedXml, fastStr);
+        context.TrySerializeToString(typeof(T), instance, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(expectedXml);
 
         // 3. Direct CoreXmlWriter fast path
         using (var cwStream = new MemoryStream())
         {
             using (var cw = context.Options.CreateCandidateWriter(cwStream))
             {
-                Assert.True(context.TrySerialize(typeof(T), instance, cw));
+                context.TrySerialize(typeof(T), instance, cw).ShouldBeTrue();
             }
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(cwStream.ToArray()));
+            Encoding.UTF8.GetString(cwStream.ToArray()).ShouldBe(expectedXml);
         }
 
         // 4. PipeWriter streaming path (end-to-end)
@@ -435,42 +437,42 @@ public sealed class SourceGenEnumFastPathTests
                     break;
             }
             await pipe.Reader.CompleteAsync();
-            Assert.Equal(expectedXml, sb.ToString());
+            sb.ToString().ShouldBe(expectedXml);
         }
 
         // 5. FastRead: ReadOnlySpan<byte>
         bool fastReadHit = context.TryDeserialize(typeof(T), fastBytes, out object? fastObj);
-        Assert.Equal(expectFastRead, fastReadHit);
+        fastReadHit.ShouldBe(expectFastRead);
         T roundTripped;
         if (expectFastRead)
         {
-            roundTripped = Assert.IsType<T>(fastObj);
-            Assert.Equal(expectedXml, XmlSerializer.Serialize(roundTripped, context));
+            roundTripped = fastObj.ShouldBeOfType<T>();
+            XmlSerializer.Serialize(roundTripped, context).ShouldBe(expectedXml);
         }
         else
         {
             roundTripped = XmlSerializer.Deserialize<T>(fastBytes, context)!;
-            Assert.Equal(expectedXml, XmlSerializer.Serialize(roundTripped, context));
+            XmlSerializer.Serialize(roundTripped, context).ShouldBe(expectedXml);
         }
 
         // 6. CoreXmlReader fast path
         using (var crStream = new MemoryStream(fastBytes))
         using (var cr = context.Options.CreateCandidateReader(crStream))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
             bool coreReadHit = context.TryDeserialize(typeof(T), cr, out object? coreObj);
-            Assert.Equal(expectCoreReader, coreReadHit);
+            coreReadHit.ShouldBe(expectCoreReader);
             if (expectCoreReader)
             {
-                T coreCopy = Assert.IsType<T>(coreObj);
-                Assert.Equal(expectedXml, XmlSerializer.Serialize(coreCopy, context));
+                T coreCopy = coreObj.ShouldBeOfType<T>();
+                XmlSerializer.Serialize(coreCopy, context).ShouldBe(expectedXml);
             }
         }
 
         return (expectedXml, roundTripped);
     }
 
-    [Fact]
+    [Test]
     public async Task EnumWireContract_ParityAcrossReflectionMetadataAndSourceGen()
     {
         var ctx = SgEnumFastPathContext.Default;
@@ -482,42 +484,42 @@ public sealed class SourceGenEnumFastPathTests
 
         // [Flags]: None, single, multi-bit, declaration order, composites, aliases, reversed aliases, zero without zero member, signed
         var (permXml, permCopy) = await VerifyAllFastPathsAsync(ctx, new PermHolder { P = WirePerm.Execute | WirePerm.Read | WirePerm.Write });
-        Assert.Equal("<PermHolder><P>Read Write Execute</P></PermHolder>", permXml);
-        Assert.Equal(WirePerm.Read | WirePerm.Write | WirePerm.Execute, permCopy.P);
+        permXml.ShouldBe("<PermHolder><P>Read Write Execute</P></PermHolder>");
+        permCopy.P.ShouldBe(WirePerm.Read | WirePerm.Write | WirePerm.Execute);
 
         var (noneXml, _) = await VerifyAllFastPathsAsync(ctx, new PermHolder { P = WirePerm.None });
-        Assert.Equal("<PermHolder><P>None</P></PermHolder>", noneXml);
+        noneXml.ShouldBe("<PermHolder><P>None</P></PermHolder>");
 
         var (bigXml, bigCopy) = await VerifyAllFastPathsAsync(ctx, new BigFlagHolder { P = (BigPerm)15 });
-        Assert.Equal("<BigFlagHolder><P>Z A M S</P></BigFlagHolder>", bigXml);
-        Assert.Equal((BigPerm)15, bigCopy.P);
+        bigXml.ShouldBe("<BigFlagHolder><P>Z A M S</P></BigFlagHolder>");
+        bigCopy.P.ShouldBe((BigPerm)15);
 
         var (compExactXml, _) = await VerifyAllFastPathsAsync(ctx, new CompHolderW { E = WireComp.AB });
-        Assert.Equal("<CompHolderW><E>AB</E></CompHolderW>", compExactXml);
+        compExactXml.ShouldBe("<CompHolderW><E>AB</E></CompHolderW>");
         var (compDecompXml, _) = await VerifyAllFastPathsAsync(ctx, new CompHolderW { E = (WireComp)7 });
-        Assert.Equal("<CompHolderW><E>AB C</E></CompHolderW>", compDecompXml);
+        compDecompXml.ShouldBe("<CompHolderW><E>AB C</E></CompHolderW>");
 
         var (rwXml, _) = await VerifyAllFastPathsAsync(ctx, new RwHolder { P = RwPerm.ReadWrite });
-        Assert.Equal("<RwHolder><P>ReadWrite</P></RwHolder>", rwXml);
+        rwXml.ShouldBe("<RwHolder><P>ReadWrite</P></RwHolder>");
 
         var (alias1Xml, _) = await VerifyAllFastPathsAsync(ctx, new AliasHolder { P = (AliasPerm)1 });
-        Assert.Equal("<AliasHolder><P>A</P></AliasHolder>", alias1Xml);
+        alias1Xml.ShouldBe("<AliasHolder><P>A</P></AliasHolder>");
         var (alias3Xml, _) = await VerifyAllFastPathsAsync(ctx, new AliasHolder { P = (AliasPerm)3 });
-        Assert.Equal("<AliasHolder><P>A B C</P></AliasHolder>", alias3Xml);
+        alias3Xml.ShouldBe("<AliasHolder><P>A B C</P></AliasHolder>");
 
         var (aliasRev1Xml, _) = await VerifyAllFastPathsAsync(ctx, new AliasRevHolder { P = (AliasRev)1 });
-        Assert.Equal("<AliasRevHolder><P>B</P></AliasRevHolder>", aliasRev1Xml);
+        aliasRev1Xml.ShouldBe("<AliasRevHolder><P>B</P></AliasRevHolder>");
         var (aliasRev3Xml, _) = await VerifyAllFastPathsAsync(ctx, new AliasRevHolder { P = (AliasRev)3 });
-        Assert.Equal("<AliasRevHolder><P>B A C</P></AliasRevHolder>", aliasRev3Xml);
+        aliasRev3Xml.ShouldBe("<AliasRevHolder><P>B A C</P></AliasRevHolder>");
 
         // Zero without zero member MUST self-close <P /> and round-trip on FastRead & CoreReader
         var (noZeroXml, noZeroCopy) = await VerifyAllFastPathsAsync(ctx, new NoZeroHolder());
-        Assert.Equal("<NoZeroHolder><P /></NoZeroHolder>", noZeroXml);
-        Assert.Equal((NoZeroPerm)0, noZeroCopy.P);
+        noZeroXml.ShouldBe("<NoZeroHolder><P /></NoZeroHolder>");
+        noZeroCopy.P.ShouldBe((NoZeroPerm)0);
 
         var (signedXml, signedCopy) = await VerifyAllFastPathsAsync(ctx, new SignedHolder { P = (SignedPerm)(-1) });
-        Assert.Equal("<SignedHolder><P>Neg One</P></SignedHolder>", signedXml);
-        Assert.Equal((SignedPerm)(-1), signedCopy.P);
+        signedXml.ShouldBe("<SignedHolder><P>Neg One</P></SignedHolder>");
+        signedCopy.P.ShouldBe((SignedPerm)(-1));
 
         // Narrow & safe ulong & nested & attribute
         await VerifyAllFastPathsAsync(ctx, new ByteHolderW { B = TinyByte.Max });
@@ -544,10 +546,10 @@ public sealed class SourceGenEnumFastPathTests
             string reflXml = XmlSerializer.Serialize(sample, type);
             string metaXml = XmlSerializer.Serialize(sample, metaOpts, info);
             string sgXml = XmlSerializer.Serialize(sample, type, ctx);
-            Assert.Equal(reflXml, metaXml);
-            Assert.Equal(reflXml, sgXml);
+            metaXml.ShouldBe(reflXml);
+            sgXml.ShouldBe(reflXml);
             object? metaObj = XmlSerializer.Deserialize(metaXml, metaOpts, info);
-            Assert.Equal(reflXml, XmlSerializer.Serialize(metaObj, type));
+            XmlSerializer.Serialize(metaObj, type).ShouldBe(reflXml);
         }
 
         // Indented self-closing flags parity
@@ -555,13 +557,13 @@ public sealed class SourceGenEnumFastPathTests
         var indentCtx = new SgEnumFastPathContext(indentOpts);
         var indentedFlags = new SgFlagsFullModel { Primary = (NoZeroPerm)0, WrappedList = [(NoZeroPerm)0, NoZeroPerm.Read] };
         string expectedIndented = XmlSerializer.Serialize(indentedFlags, indentOpts);
-        Assert.True(indentCtx.TrySerializeToString(typeof(SgFlagsFullModel), indentedFlags, out string? actualIndented));
-        Assert.Equal(expectedIndented, actualIndented);
-        Assert.Contains("<Primary />", actualIndented);
-        Assert.Contains("<Item />", actualIndented);
+        indentCtx.TrySerializeToString(typeof(SgFlagsFullModel), indentedFlags, out string? actualIndented).ShouldBeTrue();
+        actualIndented.ShouldBe(expectedIndented);
+        actualIndented!.ShouldContain("<Primary />",Shouldly.Case.Sensitive);
+        actualIndented!.ShouldContain("<Item />",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Flags_Attributes_XmlText_Collections_Whitespace_And_Errors_MatchReflection()
     {
         var ctx = SgEnumFastPathContext.Default;
@@ -579,46 +581,46 @@ public sealed class SourceGenEnumFastPathTests
             UnwrappedList = [(NoZeroPerm)0, NoZeroPerm.Read | NoZeroPerm.Write],
         };
         var (fullXml, fullCopy) = await VerifyAllFastPathsAsync(ctx, fullModel);
-        Assert.Contains("attr=\"\"", fullXml);
-        Assert.Contains("optAttr=\"Read Execute\"", fullXml);
-        Assert.Contains("<Primary />", fullXml);
-        Assert.Contains("<NullableFlags />", fullXml);
-        Assert.Contains("<Item />", fullXml);
-        Assert.Contains("<Flag />", fullXml);
-        Assert.Equal((NoZeroPerm)0, fullCopy.Attr);
-        Assert.Equal(WirePerm.Read | WirePerm.Execute, fullCopy.OptAttr);
-        Assert.Equal((NoZeroPerm)0, fullCopy.Primary);
-        Assert.Equal((NoZeroPerm)0, fullCopy.NullableFlags);
-        Assert.Equal(fullModel.WrappedList, fullCopy.WrappedList);
-        Assert.Equal(fullModel.WrappedArray, fullCopy.WrappedArray);
-        Assert.Equal(fullModel.UnwrappedList, fullCopy.UnwrappedList);
+        fullXml.ShouldContain("attr=\"\"", Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("optAttr=\"Read Execute\"", Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<Primary />", Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<NullableFlags />", Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<Item />", Shouldly.Case.Sensitive);
+        fullXml.ShouldContain("<Flag />", Shouldly.Case.Sensitive);
+        fullCopy.Attr.ShouldBe((NoZeroPerm)0);
+        fullCopy.OptAttr.ShouldBe(WirePerm.Read | WirePerm.Execute);
+        fullCopy.Primary.ShouldBe((NoZeroPerm)0);
+        fullCopy.NullableFlags.ShouldBe((NoZeroPerm)0);
+        fullCopy.WrappedList.ShouldBe(fullModel.WrappedList);
+        fullCopy.WrappedArray.ShouldBe(fullModel.WrappedArray);
+        fullCopy.UnwrappedList.ShouldBe(fullModel.UnwrappedList);
 
         // Nullable flags = null writes xsi:nil="true" and reads back null
         var nullModel = new SgFlagsFullModel { NullableFlags = null };
         var (_, nullCopy) = await VerifyAllFastPathsAsync(ctx, nullModel);
-        Assert.Null(nullCopy.NullableFlags);
+        nullCopy.NullableFlags.ShouldBeNull();
 
         // Unicode whitespace, duplicates, padding, empty open/close tags on FastRead and CoreReader
         byte[] wsXml = Encoding.UTF8.GetBytes("<PermHolder><P> \t\r\nWrite\u00A0Read\u2000Write  </P></PermHolder>");
-        Assert.True(ctx.TryDeserialize(typeof(PermHolder), wsXml, out object? wsFastObj));
-        Assert.Equal(WirePerm.Read | WirePerm.Write, Assert.IsType<PermHolder>(wsFastObj).P);
+        ctx.TryDeserialize(typeof(PermHolder), wsXml, out object? wsFastObj).ShouldBeTrue();
+        wsFastObj.ShouldBeOfType<PermHolder>().P.ShouldBe(WirePerm.Read | WirePerm.Write);
         using (var ms = new MemoryStream(wsXml))
         using (var cr = ctx.Options.CreateCandidateReader(ms))
         {
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            Assert.True(ctx.TryDeserialize(typeof(PermHolder), cr, out object? wsCoreObj));
-            Assert.Equal(WirePerm.Read | WirePerm.Write, Assert.IsType<PermHolder>(wsCoreObj).P);
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            ctx.TryDeserialize(typeof(PermHolder), cr, out object? wsCoreObj).ShouldBeTrue();
+            wsCoreObj.ShouldBeOfType<PermHolder>().P.ShouldBe(WirePerm.Read | WirePerm.Write);
         }
 
         byte[] emptyFlagsXml = Encoding.UTF8.GetBytes("<NoZeroHolder><P>   \t\n  </P></NoZeroHolder>");
-        Assert.True(ctx.TryDeserialize(typeof(NoZeroHolder), emptyFlagsXml, out object? emptyFastObj));
-        Assert.Equal((NoZeroPerm)0, Assert.IsType<NoZeroHolder>(emptyFastObj).P);
+        ctx.TryDeserialize(typeof(NoZeroHolder), emptyFlagsXml, out object? emptyFastObj).ShouldBeTrue();
+        emptyFastObj.ShouldBeOfType<NoZeroHolder>().P.ShouldBe((NoZeroPerm)0);
 
         // [XmlText] non-nullable flags with 0 -> <SgNoZeroFlagsTextModel id="1"></SgNoZeroFlagsTextModel>
         var textZero = new SgNoZeroFlagsTextModel { Id = 1, Flags = (NoZeroPerm)0 };
         var (textZeroXml, textZeroCopy) = await VerifyAllFastPathsAsync(ctx, textZero);
-        Assert.Equal("<SgNoZeroFlagsTextModel id=\"1\"></SgNoZeroFlagsTextModel>", textZeroXml);
-        Assert.Equal((NoZeroPerm)0, textZeroCopy.Flags);
+        textZeroXml.ShouldBe("<SgNoZeroFlagsTextModel id=\"1\"></SgNoZeroFlagsTextModel>");
+        textZeroCopy.Flags.ShouldBe((NoZeroPerm)0);
 
         var textCombo = new SgNoZeroFlagsTextModel { Id = 2, Flags = NoZeroPerm.Read | NoZeroPerm.Write };
         await VerifyAllFastPathsAsync(ctx, textCombo);
@@ -626,18 +628,18 @@ public sealed class SourceGenEnumFastPathTests
         // [XmlText] nullable flags: non-empty round-trips, null self-closes, 0 throws XmlProcessingException matching Reflection!
         await VerifyAllFastPathsAsync(ctx, new SgNullableFlagsTextModel { Id = 3, Flags = NoZeroPerm.Read | NoZeroPerm.Write });
         var (nullTextXml, nullTextCopy) = await VerifyAllFastPathsAsync(ctx, new SgNullableFlagsTextModel { Id = 4, Flags = null }, expectFastRead: false);
-        Assert.Equal("<SgNullableFlagsTextModel id=\"4\" />", nullTextXml);
-        Assert.Null(nullTextCopy.Flags);
+        nullTextXml.ShouldBe("<SgNullableFlagsTextModel id=\"4\" />");
+        nullTextCopy.Flags.ShouldBeNull();
 
         var emptyNullableText = new SgNullableFlagsTextModel { Id = 5, Flags = (NoZeroPerm)0 };
-        var reflEmptyTextEx = Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(emptyNullableText));
-        var fastEmptyTextEx = Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgNullableFlagsTextModel), emptyNullableText, out _));
-        Assert.Equal(reflEmptyTextEx.Message, fastEmptyTextEx.Message);
+        var reflEmptyTextEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(emptyNullableText));
+        var fastEmptyTextEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgNullableFlagsTextModel), emptyNullableText, out _));
+        fastEmptyTextEx.Message.ShouldBe(reflEmptyTextEx.Message);
         using (var ms = new MemoryStream())
         using (var cw = ctx.Options.CreateCandidateWriter(ms))
         {
-            var coreEmptyTextEx = Assert.Throws<XmlProcessingException>(() => { _ = ctx.TrySerialize(typeof(SgNullableFlagsTextModel), emptyNullableText, cw); });
-            Assert.Equal(reflEmptyTextEx.Message, coreEmptyTextEx.Message);
+            var coreEmptyTextEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TrySerialize(typeof(SgNullableFlagsTextModel), emptyNullableText, cw); });
+            coreEmptyTextEx.Message.ShouldBe(reflEmptyTextEx.Message);
         }
 
         // Write error parity for uncovered bits (ordinary & flags & nested)
@@ -650,13 +652,13 @@ public sealed class SourceGenEnumFastPathTests
             new NestedFlHolderW { F = (WireOuter.IF)4 },
         })
         {
-            var reflEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(badModel, badModel.GetType()));
-            var fastEx = Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(badModel.GetType(), badModel, out _));
-            Assert.Equal(reflEx.Message, fastEx.Message);
+            var reflEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(badModel, badModel.GetType()));
+            var fastEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(badModel.GetType(), badModel, out _));
+            fastEx.Message.ShouldBe(reflEx.Message);
             using var ms = new MemoryStream();
             using var cw = ctx.Options.CreateCandidateWriter(ms);
-            var coreEx = Assert.Throws<InvalidOperationException>(() => { _ = ctx.TrySerialize(badModel.GetType(), badModel, cw); });
-            Assert.Equal(reflEx.Message, coreEx.Message);
+            var coreEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { _ = ctx.TrySerialize(badModel.GetType(), badModel, cw); });
+            coreEx.Message.ShouldBe(reflEx.Message);
         }
 
         // Read error parity: flags error uses global::WriteDisplay; ordinary uses bare ShortName; inner is XmlProcessingException
@@ -672,18 +674,18 @@ public sealed class SourceGenEnumFastPathTests
         })
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.False(ctx.TryDeserialize(type, utf8, out _));
-            var reflEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize(utf8, type));
-            var sgEx = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize(utf8, type, ctx));
-            Assert.Equal(reflEx.Message, sgEx.Message);
-            Assert.IsType<XmlProcessingException>(sgEx.InnerException);
+            ctx.TryDeserialize(type, utf8, out _).ShouldBeFalse();
+            var reflEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize(utf8, type));
+            var sgEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize(utf8, type, ctx));
+            sgEx.Message.ShouldBe(reflEx.Message);
+            sgEx.InnerException.ShouldBeOfType<XmlProcessingException>();
 
             using var ms = new MemoryStream(utf8);
             using var cr = ctx.Options.CreateCandidateReader(ms);
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            var coreEx = Assert.Throws<InvalidOperationException>(() => { _ = ctx.TryDeserialize(type, cr, out _); });
-            Assert.Equal(reflEx.Message, coreEx.Message);
-            Assert.IsType<XmlProcessingException>(coreEx.InnerException);
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            var coreEx = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => { _ = ctx.TryDeserialize(type, cr, out _); });
+            coreEx.Message.ShouldBe(reflEx.Message);
+            coreEx.InnerException.ShouldBeOfType<XmlProcessingException>();
         }
 
         // WhenWritingDefault omits default (0) flags & ordinary elements and attributes
@@ -691,20 +693,20 @@ public sealed class SourceGenEnumFastPathTests
         var omitCtx = new SgEnumFastPathContext(omitOpts);
         var defaultNoZero = new NoZeroHolder { P = default };
         string expectedOmit = XmlSerializer.Serialize(defaultNoZero, omitOpts);
-        Assert.True(omitCtx.TrySerializeToString(typeof(NoZeroHolder), defaultNoZero, out string? actualOmit));
-        Assert.Equal(expectedOmit, actualOmit);
-        Assert.Equal("<NoZeroHolder />", actualOmit);
+        omitCtx.TrySerializeToString(typeof(NoZeroHolder), defaultNoZero, out string? actualOmit).ShouldBeTrue();
+        actualOmit.ShouldBe(expectedOmit);
+        actualOmit.ShouldBe("<NoZeroHolder />");
 
         // Empty enums (0 members)
         var emptyFlags = new SgEmptyFlagsHolder { Flags = default };
         var (efXml, efCopy) = await VerifyAllFastPathsAsync(ctx, emptyFlags);
-        Assert.Equal("<SgEmptyFlagsHolder><Flags /></SgEmptyFlagsHolder>", efXml);
-        Assert.Equal(default, efCopy.Flags);
-        Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgEmptyFlagsHolder), new SgEmptyFlagsHolder { Flags = (SgEmptyFlagsEnum)1 }, out _));
-        Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgEmptyEnumHolder), new SgEmptyEnumHolder { Empty = default }, out _));
+        efXml.ShouldBe("<SgEmptyFlagsHolder><Flags /></SgEmptyFlagsHolder>");
+        efCopy.Flags.ShouldBe(default);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgEmptyFlagsHolder), new SgEmptyFlagsHolder { Flags = (SgEmptyFlagsEnum)1 }, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgEmptyEnumHolder), new SgEmptyEnumHolder { Empty = default }, out _));
     }
 
-    [Fact]
+    [Test]
     public async Task AllUnderlyingIntegerTypes_And_UlongBoundaries_And_OversizedWholesaleRejection()
     {
         var ctx = SgEnumFastPathContext.Default;
@@ -721,13 +723,13 @@ public sealed class SourceGenEnumFastPathTests
             UL = SgSafeUlongFlags.Bit0 | SgSafeUlongFlags.Bit62,
         };
         var (_, allCopy) = await VerifyAllFastPathsAsync(ctx, allUnderlying);
-        Assert.Equal(allUnderlying.SB, allCopy.SB);
-        Assert.Equal(allUnderlying.B, allCopy.B);
-        Assert.Equal(allUnderlying.S, allCopy.S);
-        Assert.Equal(allUnderlying.US, allCopy.US);
-        Assert.Equal(allUnderlying.UI, allCopy.UI);
-        Assert.Equal(allUnderlying.L, allCopy.L);
-        Assert.Equal(allUnderlying.UL, allCopy.UL);
+        allCopy.SB.ShouldBe(allUnderlying.SB);
+        allCopy.B.ShouldBe(allUnderlying.B);
+        allCopy.S.ShouldBe(allUnderlying.S);
+        allCopy.US.ShouldBe(allUnderlying.US);
+        allCopy.UI.ShouldBe(allUnderlying.UI);
+        allCopy.L.ShouldBe(allUnderlying.L);
+        allCopy.UL.ShouldBe(allUnderlying.UL);
 
         // Safe ulong ordinary & flags including 0x7FFF_FFFF_FFFF_FFFFUL (long.MaxValue)
         var safeUlong = new SgSafeUlongModel
@@ -737,25 +739,25 @@ public sealed class SourceGenEnumFastPathTests
             Flags = SgSafeUlongFlags.Bit0 | SgSafeUlongFlags.Bit1 | SgSafeUlongFlags.Bit62,
         };
         var (_, safeCopy) = await VerifyAllFastPathsAsync(ctx, safeUlong);
-        Assert.Equal(SgSafeUlongEnum.MaxSafe, safeCopy.Attr);
-        Assert.Equal(SgSafeUlongEnum.MaxSafe, safeCopy.Elem);
-        Assert.Equal(safeUlong.Flags, safeCopy.Flags);
+        safeCopy.Attr.ShouldBe(SgSafeUlongEnum.MaxSafe);
+        safeCopy.Elem.ShouldBe(SgSafeUlongEnum.MaxSafe);
+        safeCopy.Flags.ShouldBe(safeUlong.Flags);
 
         // Safe ulong exact composite wins before decomposition
         var exactCompUlong = new SgSafeUlongModel { Attr = SgSafeUlongEnum.Zero, Elem = SgSafeUlongEnum.Small, Flags = SgSafeUlongFlags.ExactComposite };
         var (exactCompXml, _) = await VerifyAllFastPathsAsync(ctx, exactCompUlong);
-        Assert.Contains("<Flags>ExactComposite</Flags>", exactCompXml);
+        exactCompXml.ShouldContain("<Flags>ExactComposite</Flags>", Shouldly.Case.Sensitive);
 
         // Unrepresented ulong <= long.MaxValue throws InvalidOperationException matching Reflection
         var unrepSafe = new SgSafeUlongModel { Elem = (SgSafeUlongEnum)999UL };
-        var reflUnrep = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(unrepSafe));
-        var fastUnrep = Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgSafeUlongModel), unrepSafe, out _));
-        Assert.Equal(reflUnrep.Message, fastUnrep.Message);
+        var reflUnrep = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(unrepSafe));
+        var fastUnrep = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgSafeUlongModel), unrepSafe, out _));
+        fastUnrep.Message.ShouldBe(reflUnrep.Message);
 
         var unrepSafeFlags = new SgSafeUlongModel { Flags = (SgSafeUlongFlags)4UL };
-        var reflUnrepFlags = Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(unrepSafeFlags));
-        var fastUnrepFlags = Assert.Throws<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgSafeUlongModel), unrepSafeFlags, out _));
-        Assert.Equal(reflUnrepFlags.Message, fastUnrepFlags.Message);
+        var reflUnrepFlags = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(unrepSafeFlags));
+        var fastUnrepFlags = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ctx.TrySerialize(typeof(SgSafeUlongModel), unrepSafeFlags, out _));
+        fastUnrepFlags.Message.ShouldBe(reflUnrepFlags.Message);
 
         // Runtime ulong > long.MaxValue on normal ulong enum throws OverflowException matching Reflection & BCL XmlSerializer
         const string overflowMsg = "Value was either too large or too small for an Int64.";
@@ -766,13 +768,13 @@ public sealed class SourceGenEnumFastPathTests
             new SgSafeUlongModel { Flags = (SgSafeUlongFlags)ulong.MaxValue },
         })
         {
-            Assert.Throws<OverflowException>(() => XmlSerializer.Serialize(overflowModel));
-            var fastOvf = Assert.Throws<OverflowException>(() => ctx.TrySerialize(typeof(SgSafeUlongModel), overflowModel, out _));
-            Assert.Equal(overflowMsg, fastOvf.Message);
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => XmlSerializer.Serialize(overflowModel));
+            var fastOvf = ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => ctx.TrySerialize(typeof(SgSafeUlongModel), overflowModel, out _));
+            fastOvf.Message.ShouldBe(overflowMsg);
             using var ms = new MemoryStream();
             using var cw = ctx.Options.CreateCandidateWriter(ms);
-            var coreOvf = Assert.Throws<OverflowException>(() => { _ = ctx.TrySerialize(typeof(SgSafeUlongModel), overflowModel, cw); });
-            Assert.Equal(overflowMsg, coreOvf.Message);
+            var coreOvf = ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => { _ = ctx.TrySerialize(typeof(SgSafeUlongModel), overflowModel, cw); });
+            coreOvf.Message.ShouldBe(overflowMsg);
         }
 
         // Oversized ulong enums (ordinary HugeValue and [Flags] SgOversizedUlongFlags) rejected wholesale with exact OverflowException
@@ -787,11 +789,11 @@ public sealed class SourceGenEnumFastPathTests
             new SgOversizedUlongFlagsHolder { F = SgOversizedUlongFlags.Hi },
         })
         {
-            Assert.Equal(overflowMsg, Assert.Throws<OverflowException>(() => XmlSerializer.Serialize(badHuge, badHuge.GetType())).Message);
-            Assert.Equal(overflowMsg, Assert.Throws<OverflowException>(() => ctx.TrySerialize(badHuge.GetType(), badHuge, out _)).Message);
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => XmlSerializer.Serialize(badHuge, badHuge.GetType())).Message.ShouldBe(overflowMsg);
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => ctx.TrySerialize(badHuge.GetType(), badHuge, out _)).Message.ShouldBe(overflowMsg);
             using var ms = new MemoryStream();
             using var cw = ctx.Options.CreateCandidateWriter(ms);
-            Assert.Equal(overflowMsg, Assert.Throws<OverflowException>(() => { _ = ctx.TrySerialize(badHuge.GetType(), badHuge, cw); }).Message);
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => { _ = ctx.TrySerialize(badHuge.GetType(), badHuge, cw); }).Message.ShouldBe(overflowMsg);
         }
 
         foreach (var (type, xml) in new (Type, string)[]
@@ -803,21 +805,21 @@ public sealed class SourceGenEnumFastPathTests
         })
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.False(ctx.TryDeserialize(type, utf8, out _));
-            Assert.Equal(overflowMsg, Assert.Throws<OverflowException>(() => XmlSerializer.Deserialize(utf8, type)).Message);
-            Assert.Equal(overflowMsg, Assert.Throws<OverflowException>(() => XmlSerializer.Deserialize(utf8, type, ctx)).Message);
+            ctx.TryDeserialize(type, utf8, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => XmlSerializer.Deserialize(utf8, type)).Message.ShouldBe(overflowMsg);
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => XmlSerializer.Deserialize(utf8, type, ctx)).Message.ShouldBe(overflowMsg);
             using var ms = new MemoryStream(utf8);
             using var cr = ctx.Options.CreateCandidateReader(ms);
-            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
-            Assert.Equal(overflowMsg, Assert.Throws<OverflowException>(() => { _ = ctx.TryDeserialize(type, cr, out _); }).Message);
+            cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => { _ = ctx.TryDeserialize(type, cr, out _); }).Message.ShouldBe(overflowMsg);
         }
 
         // Nullable oversized ulong enum with null value still round-trips xsi:nil="true" cleanly!
         var (_, nilHugeCopy) = await VerifyAllFastPathsAsync(ctx, new SgNullableHugeHolder { H = null });
-        Assert.Null(nilHugeCopy.H);
+        nilHugeCopy.H.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public async Task NonAscii_XmlEscaped_Long_And_EmptyXmlEnum_HitFastPathsWithExactParity()
     {
         var ctx = SgEnumFastPathContext.Default;
@@ -845,66 +847,66 @@ public sealed class SourceGenEnumFastPathTests
                 UnwrappedFlags = [(SgSpecialFlagsEnum)0, SgSpecialFlagsEnum.CjkQuote | SgSpecialFlagsEnum.FireTag],
             };
             var (xml, copy) = await VerifyAllFastPathsAsync(ctx, model);
-            Assert.Equal(val, copy.Attr);
-            Assert.Equal(val, copy.Elem);
-            Assert.Equal(val, copy.OptElem);
-            Assert.Equal(model.FlagsAttr, copy.FlagsAttr);
-            Assert.Equal(model.FlagsElem, copy.FlagsElem);
-            Assert.Equal(model.Items, copy.Items);
-            Assert.Equal(model.UnwrappedFlags, copy.UnwrappedFlags);
+            copy.Attr.ShouldBe(val);
+            copy.Elem.ShouldBe(val);
+            copy.OptElem.ShouldBe(val);
+            copy.FlagsAttr.ShouldBe(model.FlagsAttr);
+            copy.FlagsElem.ShouldBe(model.FlagsElem);
+            copy.Items.ShouldBe(model.Items);
+            copy.UnwrappedFlags.ShouldBe(model.UnwrappedFlags);
 
             if (val == SgSpecialWireEnum.EmptyNonZero)
             {
                 // EmptyNonZero has underlying value 5, NOT 0 — self-closing <Elem /> and <Item /> MUST resolve to 5!
-                Assert.Contains("attr=\"\"", xml);
-                Assert.Contains("<Elem />", xml);
-                Assert.Contains("<OptElem />", xml);
-                Assert.Contains("<Item />", xml);
-                Assert.Equal(SgSpecialWireEnum.EmptyNonZero, copy.Elem);
-                Assert.Equal(SgSpecialWireEnum.EmptyNonZero, copy.OptElem);
-                Assert.Equal(SgSpecialWireEnum.EmptyNonZero, copy.Items[0]);
+                xml.ShouldContain("attr=\"\"", Shouldly.Case.Sensitive);
+                xml.ShouldContain("<Elem />", Shouldly.Case.Sensitive);
+                xml.ShouldContain("<OptElem />", Shouldly.Case.Sensitive);
+                xml.ShouldContain("<Item />", Shouldly.Case.Sensitive);
+                copy.Elem.ShouldBe(SgSpecialWireEnum.EmptyNonZero);
+                copy.OptElem.ShouldBe(SgSpecialWireEnum.EmptyNonZero);
+                copy.Items[0].ShouldBe(SgSpecialWireEnum.EmptyNonZero);
             }
             else if (val == SgSpecialWireEnum.Controls)
             {
                 // Attribute escapes \r, \n, \t; element text escapes \r only!
-                Assert.Contains("attr=\"line1&#xD;&#xA;line2&#x9;tab\"", xml);
-                Assert.Contains("<Elem>line1&#xD;\nline2\ttab</Elem>", xml);
+                xml.ShouldContain("attr=\"line1&#xD;&#xA;line2&#x9;tab\"", Shouldly.Case.Sensitive);
+                xml.ShouldContain("<Elem>line1&#xD;\nline2\ttab</Elem>", Shouldly.Case.Sensitive);
             }
             else if (val == SgSpecialWireEnum.XmlSpecial)
             {
                 // Attribute escapes '"' as &quot;; element text keeps '"' literal!
-                Assert.Contains("attr=\"a&amp;b&lt;c&gt;d&quot;e'f\\g\"", xml);
-                Assert.Contains("<Elem>a&amp;b&lt;c&gt;d\"e'f\\g</Elem>", xml);
-                Assert.Contains("flagsAttr=\"café&amp;tea 日本語&quot;quoted&quot; 🔥&lt;tag&gt; plain&gt;end\"", xml);
-                Assert.Contains("<FlagsElem>café&amp;tea 日本語\"quoted\" 🔥&lt;tag&gt;</FlagsElem>", xml);
+                xml.ShouldContain("attr=\"a&amp;b&lt;c&gt;d&quot;e'f\\g\"", Shouldly.Case.Sensitive);
+                xml.ShouldContain("<Elem>a&amp;b&lt;c&gt;d\"e'f\\g</Elem>", Shouldly.Case.Sensitive);
+                xml.ShouldContain("flagsAttr=\"café&amp;tea 日本語&quot;quoted&quot; 🔥&lt;tag&gt; plain&gt;end\"", Shouldly.Case.Sensitive);
+                xml.ShouldContain("<FlagsElem>café&amp;tea 日本語\"quoted\" 🔥&lt;tag&gt;</FlagsElem>", Shouldly.Case.Sensitive);
             }
             else if (val == SgSpecialWireEnum.PaddedSpace)
             {
-                Assert.Contains("attr=\" padded space \"", xml);
-                Assert.Contains("<Elem> padded space </Elem>", xml);
+                xml.ShouldContain("attr=\" padded space \"", Shouldly.Case.Sensitive);
+                xml.ShouldContain("<Elem> padded space </Elem>", Shouldly.Case.Sensitive);
             }
         }
 
         // [XmlText] with [XmlEnum("")] (non-zero underlying value 5)
         var nonNullEmptyText = new SgEmptyWireTextModel { Value = SgSpecialWireEnum.EmptyNonZero };
         var (emptyTextXml, emptyTextCopy) = await VerifyAllFastPathsAsync(ctx, nonNullEmptyText);
-        Assert.Equal("<SgEmptyWireTextModel></SgEmptyWireTextModel>", emptyTextXml);
-        Assert.Equal(SgSpecialWireEnum.EmptyNonZero, emptyTextCopy.Value);
+        emptyTextXml.ShouldBe("<SgEmptyWireTextModel></SgEmptyWireTextModel>");
+        emptyTextCopy.Value.ShouldBe(SgSpecialWireEnum.EmptyNonZero);
 
         // Nullable [XmlText] with [XmlEnum("")] throws XmlProcessingException matching Reflection
         var nullEmptyText = new SgNullableEmptyWireTextModel { Value = SgSpecialWireEnum.EmptyNonZero };
-        var reflEx = Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(nullEmptyText));
-        var fastEx = Assert.Throws<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgNullableEmptyWireTextModel), nullEmptyText, out _));
-        Assert.Equal(reflEx.Message, fastEx.Message);
+        var reflEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(nullEmptyText));
+        var fastEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TrySerialize(typeof(SgNullableEmptyWireTextModel), nullEmptyText, out _));
+        fastEx.Message.ShouldBe(reflEx.Message);
         using (var ms = new MemoryStream())
         using (var cw = ctx.Options.CreateCandidateWriter(ms))
         {
-            var coreEx = Assert.Throws<XmlProcessingException>(() => { _ = ctx.TrySerialize(typeof(SgNullableEmptyWireTextModel), nullEmptyText, cw); });
-            Assert.Equal(reflEx.Message, coreEx.Message);
+            var coreEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { _ = ctx.TrySerialize(typeof(SgNullableEmptyWireTextModel), nullEmptyText, cw); });
+            coreEx.Message.ShouldBe(reflEx.Message);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task WideEnums_Over256Members_OrdinaryAndFlags_HitFastPathsAndPipeStreamingSafely()
     {
         var ctx = SgEnumFastPathContext.Default;
@@ -928,15 +930,15 @@ public sealed class SourceGenEnumFastPathTests
         };
 
         var (wideXml, wideCopy) = await VerifyAllFastPathsAsync(ctx, wideModel);
-        Assert.Contains("ordAttr=\"M299\"", wideXml);
-        Assert.Contains("<Ord>M257</Ord>", wideXml);
-        Assert.Contains("<Item />", wideXml);
-        Assert.Contains("<Item>C059</Item>", wideXml);
-        Assert.Equal(SgWideOrdinaryEnum.M299, wideCopy.OrdAttr);
-        Assert.Equal(SgWideOrdinaryEnum.M257, wideCopy.Ord);
-        Assert.Equal((SgWideFlagsEnum)all60Bits, wideCopy.Flags);
-        Assert.Equal(wideModel.OrdList, wideCopy.OrdList);
-        Assert.Equal(wideModel.FlagsList, wideCopy.FlagsList);
+        wideXml.ShouldContain("ordAttr=\"M299\"", Shouldly.Case.Sensitive);
+        wideXml.ShouldContain("<Ord>M257</Ord>", Shouldly.Case.Sensitive);
+        wideXml.ShouldContain("<Item />", Shouldly.Case.Sensitive);
+        wideXml.ShouldContain("<Item>C059</Item>", Shouldly.Case.Sensitive);
+        wideCopy.OrdAttr.ShouldBe(SgWideOrdinaryEnum.M299);
+        wideCopy.Ord.ShouldBe(SgWideOrdinaryEnum.M257);
+        wideCopy.Flags.ShouldBe((SgWideFlagsEnum)all60Bits);
+        wideCopy.OrdList.ShouldBe(wideModel.OrdList);
+        wideCopy.FlagsList.ShouldBe(wideModel.FlagsList);
 
         // Flat model with wide flags (>1400 bytes) + very long wire name (>256 bytes) — verifies PipeWriter & FastWrite never under-allocate
         var wideFlat = new SgWideFlatModel
@@ -945,11 +947,11 @@ public sealed class SourceGenEnumFastPathTests
             LongWire = SgSpecialWireEnum.VeryLongName,
         };
         var (_, wideFlatCopy) = await VerifyAllFastPathsAsync(ctx, wideFlat);
-        Assert.Equal(wideFlat.Flags, wideFlatCopy.Flags);
-        Assert.Equal(wideFlat.LongWire, wideFlatCopy.LongWire);
+        wideFlatCopy.Flags.ShouldBe(wideFlat.Flags);
+        wideFlatCopy.LongWire.ShouldBe(wideFlat.LongWire);
     }
 
-    [Fact]
+    [Test]
     public void GeneratorSnapshot_ZeroReflection_CleanEmit_CSharp11AndCSharp10()
     {
         var src = new StringBuilder();
@@ -998,31 +1000,31 @@ public sealed class SourceGenEnumFastPathTests
                 parseOptions: parseOpts);
             driver = driver.RunGeneratorsAndUpdateCompilation(comp, out var outComp, out _);
             var run = driver.GetRunResult();
-            Assert.Empty(run.Diagnostics);
-            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
+            run.Diagnostics.ShouldBeEmpty();
+            string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
 
-            Assert.Contains("__WriteEnumUtf8_", generated, StringComparison.Ordinal);
-            Assert.Contains("__WriteEnumAttrUtf8_", generated, StringComparison.Ordinal);
-            Assert.Contains("__FormatEnum_", generated, StringComparison.Ordinal);
-            Assert.Contains("__TryParseEnum_", generated, StringComparison.Ordinal);
-            Assert.Contains("__ParseEnum_", generated, StringComparison.Ordinal);
-            Assert.Contains("__EnumFlagVals_", generated, StringComparison.Ordinal);
+            generated.ShouldContain("__WriteEnumUtf8_",Shouldly.Case.Sensitive);
+            generated.ShouldContain("__WriteEnumAttrUtf8_",Shouldly.Case.Sensitive);
+            generated.ShouldContain("__FormatEnum_",Shouldly.Case.Sensitive);
+            generated.ShouldContain("__TryParseEnum_",Shouldly.Case.Sensitive);
+            generated.ShouldContain("__ParseEnum_",Shouldly.Case.Sensitive);
+            generated.ShouldContain("__EnumFlagVals_",Shouldly.Case.Sensitive);
 
             // Strict NativeAOT / zero-reflection invariants
-            Assert.DoesNotContain("Enum.Parse", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("Enum.ToObject", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("Scalar.FormatEnum", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("Scalar.ParseEnum", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedElement", generated, StringComparison.Ordinal);
-            Assert.DoesNotContain("CoreXmlFastHelper.ParseScalar", generated, StringComparison.Ordinal);
+            generated.ShouldNotContain("Enum.Parse",Shouldly.Case.Sensitive);
+            generated.ShouldNotContain("Enum.ToObject",Shouldly.Case.Sensitive);
+            generated.ShouldNotContain("Scalar.FormatEnum",Shouldly.Case.Sensitive);
+            generated.ShouldNotContain("Scalar.ParseEnum",Shouldly.Case.Sensitive);
+            generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedElement",Shouldly.Case.Sensitive);
+            generated.ShouldNotContain("CoreXmlFastHelper.ParseScalar",Shouldly.Case.Sensitive);
 
             using var pe = new MemoryStream();
             var emit = outComp.Emit(pe);
-            Assert.True(emit.Success, $"Emit failed for {langVersion}:\n" + string.Join('\n', emit.Diagnostics));
+            emit.Success.ShouldBeTrue($"Emit failed for {langVersion}:\n" + string.Join('\n', emit.Diagnostics));
         }
     }
 
-    [Fact]
+    [Test]
     public void FastWrite_FlagsWideAndNonAsciiEnums_ZeroHeapAllocations()
     {
         var ctx = SgEnumFastPathContext.Default;
@@ -1046,31 +1048,31 @@ public sealed class SourceGenEnumFastPathTests
         };
 
         // Warm up static constructors & JIT
-        Assert.True(ctx.TrySerialize(typeof(BigFlagHolder), flagsModel, abw));
+        ctx.TrySerialize(typeof(BigFlagHolder), flagsModel, abw).ShouldBeTrue();
         abw.ResetWrittenCount();
-        Assert.True(ctx.TrySerialize(typeof(SgSpecialWireModel), specialModel, abw));
+        ctx.TrySerialize(typeof(SgSpecialWireModel), specialModel, abw).ShouldBeTrue();
         abw.ResetWrittenCount();
-        Assert.True(ctx.TrySerialize(typeof(SgWideFlatModel), wideFlat, abw));
+        ctx.TrySerialize(typeof(SgWideFlatModel), wideFlat, abw).ShouldBeTrue();
         abw.ResetWrittenCount();
 
         long beforeFlags = GC.GetAllocatedBytesForCurrentThread();
         bool ok1 = ctx.TrySerialize(typeof(BigFlagHolder), flagsModel, abw);
         long afterFlags = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(ok1);
-        Assert.Equal(0L, afterFlags - beforeFlags);
+        ok1.ShouldBeTrue();
+        (afterFlags - beforeFlags).ShouldBe(0L);
         abw.ResetWrittenCount();
 
         long beforeSpecial = GC.GetAllocatedBytesForCurrentThread();
         bool ok2 = ctx.TrySerialize(typeof(SgSpecialWireModel), specialModel, abw);
         long afterSpecial = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(ok2);
-        Assert.Equal(0L, afterSpecial - beforeSpecial);
+        ok2.ShouldBeTrue();
+        (afterSpecial - beforeSpecial).ShouldBe(0L);
         abw.ResetWrittenCount();
 
         long beforeWide = GC.GetAllocatedBytesForCurrentThread();
         bool ok3 = ctx.TrySerialize(typeof(SgWideFlatModel), wideFlat, abw);
         long afterWide = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(ok3);
-        Assert.Equal(0L, afterWide - beforeWide);
+        ok3.ShouldBeTrue();
+        (afterWide - beforeWide).ShouldBe(0L);
     }
 }

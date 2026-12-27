@@ -2,8 +2,10 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -14,83 +16,79 @@ public sealed class IgnoreRequiredTests
     private static void Reset() => Factories = Gets = Sets = ConverterReads = ConverterWrites = 0;
     private static string? Get() { Gets++; throw new InvalidOperationException("getter must not run"); }
     private static void Set() { Sets++; throw new InvalidOperationException("setter must not run"); }
-
-    [Theory]
-    [InlineData(typeof(Direct))] [InlineData(typeof(Inherited))] [InlineData(typeof(Override))]
-    [InlineData(typeof(RequiredOverride))] [InlineData(typeof(IgnoreOverride))]
-    [InlineData(typeof(DerivedMarkers))] [InlineData(typeof(Unsupported))] [InlineData(typeof(GetterOnly))]
+    [TestCase(typeof(Direct))] [TestCase(typeof(Inherited))] [TestCase(typeof(Override))]
+    [TestCase(typeof(RequiredOverride))] [TestCase(typeof(IgnoreOverride))]
+    [TestCase(typeof(DerivedMarkers))] [TestCase(typeof(Unsupported))] [TestCase(typeof(GetterOnly))]
     public void Admitted_effective_conflict_fails_before_factory_accessors_or_member_converter(Type type)
     {
         Reset();
-        Assert.Equal(Conflict, Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)).Message);
-        Assert.Equal(0, Factories);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)).Message.ShouldBe(Conflict);
+        Factories.ShouldBe(0);
         object value = Activator.CreateInstance(type)!; Reset(); // caller construction is outside serializer admission.
         var options = new XmlSerializerOptions(); options.Converters.Add(new MemberConverter());
-        var read = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize("<" + type.Name + "/>", type, options));
-        var write = Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(value, type, options));
-        Assert.Equal(Conflict, read.Message); Assert.Same(read, write); Assert.True(options.IsReadOnly);
-        Assert.Equal(0, Factories); Assert.Equal(0, Gets); Assert.Equal(0, Sets);
-        Assert.Equal(0, ConverterReads); Assert.Equal(0, ConverterWrites);
-        var fresh = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize("<" + type.Name + "/>", type, new XmlSerializerOptions()));
-        Assert.NotSame(read, fresh); Assert.Equal(Conflict, fresh.Message);
+        var read = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Deserialize("<" + type.Name + "/>", type, options));
+        var write = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Serialize(value, type, options));
+        read.Message.ShouldBe(Conflict); write.ShouldBeSameAs(read); options.IsReadOnly.ShouldBeTrue();
+        Factories.ShouldBe(0); Gets.ShouldBe(0); Sets.ShouldBe(0);
+        ConverterReads.ShouldBe(0); ConverterWrites.ShouldBe(0);
+        var fresh = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Deserialize("<" + type.Name + "/>", type, new XmlSerializerOptions()));
+        fresh.ShouldNotBeSameAs(read); fresh.Message.ShouldBe(Conflict);
     }
-
-    [Theory]
-    [InlineData(typeof(Good))] [InlineData(typeof(InheritedGood))]
-    [InlineData(typeof(HidingGood))] [InlineData(typeof(ExcludedShapes))]
+    [TestCase(typeof(Good))] [TestCase(typeof(InheritedGood))]
+    [TestCase(typeof(HidingGood))] [TestCase(typeof(ExcludedShapes))]
     public void Ordinary_ignore_keeps_unsupported_members_excluded_and_required_presence_nil(Type type)
     {
         Reset();
         var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!;
-        var property = Assert.Single(info.Properties); Assert.True(property.IsRequired);
-        Assert.Equal("required", property.Name); Assert.Equal("urn:member", property.NamespaceUri); Assert.Equal(0, Factories);
-        object value = info.CreateObject!(); Assert.Equal(1, Factories);
+        var property = info.Properties.ShouldHaveSingleItem(); property.IsRequired.ShouldBeTrue();
+        property.Name.ShouldBe("required"); property.NamespaceUri.ShouldBe("urn:member"); Factories.ShouldBe(0);
+        object value = info.CreateObject!(); Factories.ShouldBe(1);
         var options = new XmlSerializerOptions { IgnoreNullValues = true };
         string xml = Serializer.Serialize(value, type, options);
-        Assert.Contains("nil=\"true\"", xml);
-        Assert.NotNull(Serializer.Deserialize(xml, type, options));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'/>", type, options));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>a</required><required xmlns='urn:member'>b</required></wire>", type, options));
+        xml.ShouldContain("nil=\"true\"",Shouldly.Case.Sensitive);
+        Serializer.Deserialize(xml, type, options).ShouldNotBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'/>", type, options));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>a</required><required xmlns='urn:member'>b</required></wire>", type, options));
         var populated = Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>ok</required></wire>", type, options)!;
-        Assert.Equal("ok", type.GetProperty("Value")!.GetValue(populated));
-        Assert.Equal(0, Gets); Assert.Equal(0, Sets); // only ignored/nonadmitted throwing accessors use these counters.
+        type.GetProperty("Value")!.GetValue(populated).ShouldBe("ok");
+        Gets.ShouldBe(0); Sets.ShouldBe(0); // only ignored/nonadmitted throwing accessors use these counters.
     }
 
-    [Fact]
+    [Test]
     public void CSharp_required_keeps_earlier_distinct_rejection_even_when_ignored()
     {
-        var failure = Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LanguageRequired)));
-        Assert.Contains("C# required members", failure.Message); Assert.DoesNotContain("Conflicting XmlIgnore", failure.Message);
+        var failure = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LanguageRequired)));
+        failure.Message.ShouldContain("C# required members",Shouldly.Case.Sensitive); failure.Message.ShouldNotContain("Conflicting XmlIgnore",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Nested_runtime_validation_is_local_prior_parent_effects_and_null_bypass_are_not_changed()
     {
         Reset();
         var parentInfo = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(Parent))!;
-        Assert.Single(parentInfo.Properties); Assert.Equal(0, Factories);
+        parentInfo.Properties.ShouldHaveSingleItem(); Factories.ShouldBe(0);
         var options = new XmlSerializerOptions();
-        Assert.Equal(Conflict, Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<Parent>("<Parent><Child/></Parent>", options)).Message);
-        Assert.Equal(1, Factories); // parent constructed before the nested contract was reached.
-        Assert.Equal(0, Gets); Assert.Equal(0, Sets);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Deserialize<Parent>("<Parent><Child/></Parent>", options)).Message.ShouldBe(Conflict);
+        Factories.ShouldBe(1); // parent constructed before the nested contract was reached.
+        Gets.ShouldBe(0); Sets.ShouldBe(0);
         var missing = Serializer.Deserialize<Parent>("<Parent/>", new XmlSerializerOptions());
-        Assert.NotNull(missing); Assert.Null(missing.Child);
+        missing.ShouldNotBeNull(); missing.Child.ShouldBeNull();
         var nil = Serializer.Deserialize<Parent>("<Parent><Child xmlns:p='http://www.w3.org/2001/XMLSchema-instance' p:nil='true'/></Parent>", new XmlSerializerOptions());
-        Assert.NotNull(nil); Assert.Null(nil.Child);
-        Assert.Contains("nil=\"true\"", Serializer.Serialize(new Parent(), new XmlSerializerOptions()));
+        nil.ShouldNotBeNull(); nil.Child.ShouldBeNull();
+        Serializer.Serialize(new Parent(), new XmlSerializerOptions()).ShouldContain("nil=\"true\"",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Root_converters_and_explicit_metadata_still_own_their_contracts()
     {
         Reset(); var converter = new RootConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var value = Serializer.Deserialize<Direct>("<Direct>handled</Direct>", options);
-        Assert.NotNull(value); Assert.Contains("handled", Serializer.Serialize(value, options));
-        Assert.Equal(1, converter.Reads); Assert.Equal(1, converter.Writes); Assert.Equal(0, Gets); Assert.Equal(0, Sets);
+        value.ShouldNotBeNull(); Serializer.Serialize(value, options).ShouldContain("handled",Shouldly.Case.Sensitive);
+        converter.Reads.ShouldBe(1); converter.Writes.ShouldBe(1); Gets.ShouldBe(0); Sets.ShouldBe(0);
         var manual = new XmlSerializerOptions { TypeInfoResolver = new ManualResolver() };
-        Assert.NotNull(Serializer.Deserialize<Direct>("<Manual/>", manual));
-        Assert.Contains("Manual", Serializer.Serialize(new Direct(), manual));
-        Assert.Equal(0, Gets); Assert.Equal(0, Sets);
+        Serializer.Deserialize<Direct>("<Manual/>", manual).ShouldNotBeNull();
+        Serializer.Serialize(new Direct(), manual).ShouldContain("Manual",Shouldly.Case.Sensitive);
+        Gets.ShouldBe(0); Sets.ShouldBe(0);
     }
 
     public class Effects { public Effects() => Factories++; }
@@ -136,7 +134,7 @@ public sealed class IgnoreRequiredTests
     private sealed class RootConverter : XmlConverter<Direct>
     {
         internal int Reads, Writes;
-        public override Direct Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("handled", reader.ReadElementContentAsString()); return new Direct(); }
+        public override Direct Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadElementContentAsString().ShouldBe("handled"); return new Direct(); }
         public override void Write(global::CoreXml.CoreXmlWriter writer, Direct value, XmlSerializerOptions options) { Writes++; writer.WriteString("handled"); }
     }
     private sealed class ManualResolver : IXmlTypeInfoResolver

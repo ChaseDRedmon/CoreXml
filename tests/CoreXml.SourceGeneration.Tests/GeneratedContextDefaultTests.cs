@@ -5,7 +5,9 @@ using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,127 +15,117 @@ public sealed class GeneratedContextDefaultTests
 {
     private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
 
-    [Fact]
+    [Test]
     public void Concurrent_first_access_publishes_one_context_not_models()
     {
         var contexts = new CountingDefaultContext[64];
         Parallel.For(0, contexts.Length, i => contexts[i] = CountingDefaultContext.Default);
-        Assert.All(contexts, c => Assert.Same(contexts[0], c)); Assert.Equal(1, DefaultContextCounter.Count);
-        Assert.Same(contexts[0].Entry, contexts[0].GetTypeInfo(typeof(DefaultUnconstructedModel)));
-        Assert.Equal(0, DefaultUnconstructedModel.Constructed);
+        contexts.ShouldAllMatch(c => c.ShouldBeSameAs(contexts[0])); DefaultContextCounter.Count.ShouldBe(1);
+        contexts[0].GetTypeInfo(typeof(DefaultUnconstructedModel)).ShouldBeSameAs(contexts[0].Entry);
+        DefaultUnconstructedModel.Constructed.ShouldBe(0);
         var property = typeof(CountingDefaultContext).GetProperty("Default", BindingFlags.Public | BindingFlags.Static)!;
-        Assert.Equal(typeof(CountingDefaultContext), property.PropertyType); Assert.False(property.CanWrite);
+        property.PropertyType.ShouldBe(typeof(CountingDefaultContext)); property.CanWrite.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Typeof_manual_construction_and_metadata_access_do_not_create_the_default()
     {
-        Assert.Equal(0, LazyDefaultCounter.Count);
-        Assert.Equal(nameof(LazyDefaultContext), typeof(LazyDefaultContext).Name); Assert.Equal(0, LazyDefaultCounter.Count);
-        var manual = new LazyDefaultContext(); Assert.Equal(1, LazyDefaultCounter.Count);
-        Assert.Same(manual.Entry, manual.GetTypeInfo(typeof(DefaultUnconstructedModel))); Assert.Equal(1, LazyDefaultCounter.Count);
-        var singleton = LazyDefaultContext.Default; Assert.NotSame(manual, singleton); Assert.Equal(2, LazyDefaultCounter.Count);
-        Assert.Same(manual.Entry, singleton.Entry); Assert.Same(singleton, LazyDefaultContext.Default); Assert.Equal(2, LazyDefaultCounter.Count);
-        Assert.Equal(0, DefaultUnconstructedModel.Constructed);
+        LazyDefaultCounter.Count.ShouldBe(0);
+        typeof(LazyDefaultContext).Name.ShouldBe(nameof(LazyDefaultContext)); LazyDefaultCounter.Count.ShouldBe(0);
+        var manual = new LazyDefaultContext(); LazyDefaultCounter.Count.ShouldBe(1);
+        manual.GetTypeInfo(typeof(DefaultUnconstructedModel)).ShouldBeSameAs(manual.Entry); LazyDefaultCounter.Count.ShouldBe(1);
+        var singleton = LazyDefaultContext.Default; singleton.ShouldNotBeSameAs(manual); LazyDefaultCounter.Count.ShouldBe(2);
+        singleton.Entry.ShouldBeSameAs(manual.Entry); LazyDefaultContext.Default.ShouldBeSameAs(singleton); LazyDefaultCounter.Count.ShouldBe(2);
+        DefaultUnconstructedModel.Constructed.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Different_context_types_have_separate_singletons_and_metadata()
     {
-        Assert.NotSame((XmlSerializerContext)FirstDefaultContext.Default, SecondDefaultContext.Default);
-        Assert.NotSame(FirstDefaultContext.Default.Entry, SecondDefaultContext.Default.Entry);
-        Assert.Same(new FirstDefaultContext().Entry, FirstDefaultContext.Default.Entry);
-        Assert.Null(FirstDefaultContext.Default.GetTypeInfo(typeof(string)));
+        SecondDefaultContext.Default.ShouldNotBeSameAs((XmlSerializerContext)FirstDefaultContext.Default);
+        SecondDefaultContext.Default.Entry.ShouldNotBeSameAs(FirstDefaultContext.Default.Entry);
+        FirstDefaultContext.Default.Entry.ShouldBeSameAs(new FirstDefaultContext().Entry);
+        FirstDefaultContext.Default.GetTypeInfo(typeof(string)).ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Constructor_failure_is_cached_with_original_exception_identity_during_parallel_access()
     {
         var failures = new Exception?[64];
-        Parallel.For(0, failures.Length, i => failures[i] = Xunit.Record.Exception(() => _ = ThrowingDefaultContext.Default));
-        Assert.All(failures, failure => Assert.Same(DefaultFailureCounter.Error, failure)); Assert.Equal(1, DefaultFailureCounter.Count);
-        Assert.Same(DefaultFailureCounter.Error, Xunit.Record.Exception(() => _ = ThrowingDefaultContext.Default));
+        Parallel.For(0, failures.Length, i => failures[i] = TestRecord.Exception(() => _ = ThrowingDefaultContext.Default));
+        failures.ShouldAllMatch(failure => failure.ShouldBeSameAs(DefaultFailureCounter.Error)); DefaultFailureCounter.Count.ShouldBe(1);
+        TestRecord.Exception(() => _ = ThrowingDefaultContext.Default).ShouldBeSameAs(DefaultFailureCounter.Error);
     }
 
-    [Fact]
+    [Test]
     public void Uncaught_constructor_reentry_uses_standard_lazy_failure_and_caches_it()
     {
-        var first = Assert.Throws<InvalidOperationException>(() => _ = RecursiveDefaultContext.Default);
-        Assert.Same(first, Assert.Throws<InvalidOperationException>(() => _ = RecursiveDefaultContext.Default));
-        Assert.Equal(1, RecursiveDefaultCounter.Count);
+        var first = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _ = RecursiveDefaultContext.Default);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => _ = RecursiveDefaultContext.Default).ShouldBeSameAs(first);
+        RecursiveDefaultCounter.Count.ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData("")] [InlineData("public Context() {}")]
-    [InlineData("private Context() {}")]
-    [InlineData("protected Context() {}")]
-    [InlineData("internal Context() {}")]
-    [InlineData("protected internal Context() {}")]
-    [InlineData("private protected Context() {}")]
-    [InlineData("private Context() {} public Context(int value=1) {} public Context(string value=\"\") {}")]
+    [TestCase("")] [TestCase("public Context() {}")]
+    [TestCase("private Context() {}")]
+    [TestCase("protected Context() {}")]
+    [TestCase("internal Context() {}")]
+    [TestCase("protected internal Context() {}")]
+    [TestCase("private protected Context() {}")]
+    [TestCase("private Context() {} public Context(int value=1) {} public Context(string value=\"\") {}")]
     public void Actual_zero_parameter_context_constructor_is_called_from_inside_generated_class(string constructor)
     {
-        Assert.Equal("ok", Execute("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext { " + constructor + " }\n" + Consumer("return object.ReferenceEquals(Context.Default, Context.Default) && Context.Default.Model.Type == typeof(Model) ? \"ok\" : \"wrong\";")));
+        Execute("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext { " + constructor + " }\n" + Consumer("return object.ReferenceEquals(Context.Default, Context.Default) && Context.Default.Model.Type == typeof(Model) ? \"ok\" : \"wrong\";")).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("public abstract partial class Context : XmlSerializerContext {}")]
-    [InlineData("public partial class Context : XmlSerializerContext { public Context(int value) {} }")]
-    [InlineData("public partial class Context : XmlSerializerContext { public Context(int value=1) {} }")]
-    [InlineData("public partial class Context : XmlSerializerContext { public Context(params object[] values) {} }")]
-    [InlineData("public partial class Context : XmlSerializerContext { public Context() {} public Context() {} }")]
-    [InlineData("public partial class Context : XmlSerializerContext { public required string State {get;set;} }")]
-    [InlineData("public partial class Context : XmlSerializerContext { public required int State; }")]
-    [InlineData("public partial class Context : XmlSerializerContext { [Obsolete(\"not callable\",true)] public Context() {} }")]
+    [TestCase("public abstract partial class Context : XmlSerializerContext {}")]
+    [TestCase("public partial class Context : XmlSerializerContext { public Context(int value) {} }")]
+    [TestCase("public partial class Context : XmlSerializerContext { public Context(int value=1) {} }")]
+    [TestCase("public partial class Context : XmlSerializerContext { public Context(params object[] values) {} }")]
+    [TestCase("public partial class Context : XmlSerializerContext { public Context() {} public Context() {} }")]
+    [TestCase("public partial class Context : XmlSerializerContext { public required string State {get;set;} }")]
+    [TestCase("public partial class Context : XmlSerializerContext { public required int State; }")]
+    [TestCase("public partial class Context : XmlSerializerContext { [Obsolete(\"not callable\",true)] public Context() {} }")]
     public void Unsupported_default_construction_reports_STXG001_without_generator_crash(string declaration)
     {
         Invalid("public class Model {}\n[XmlSerializable(typeof(Model))] " + declaration, "CXMLG001");
     }
 
-    [Fact]
+    [Test]
     public void SetsRequiredMembers_keeps_the_users_constructor_and_assignments()
     {
-        Assert.Equal("ready", Execute("""
+        Execute("""
             public class Model {}
             [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {
                 public required string State {get;set;}
                 [System.Diagnostics.CodeAnalysis.SetsRequiredMembers] private Context() { State="ready"; }
             }
-            """ + Consumer("return Context.Default.State;")));
+            """ + Consumer("return Context.Default.State;")).ShouldBe("ready");
     }
-
-    [Theory]
-    [InlineData("public const int Default = 1;")]
-    [InlineData("public object Default(int value) => new();")]
-    [InlineData("public object get_Default() => new();")]
-    [InlineData("public object get_Default(int value) => new();")]
-    [InlineData("private int __xmlInfoDefault;")]
-    [InlineData("public int Default {get;set;}")]
+    [TestCase("public const int Default = 1;")]
+    [TestCase("public object Default(int value) => new();")]
+    [TestCase("public object get_Default() => new();")]
+    [TestCase("public object get_Default(int value) => new();")]
+    [TestCase("private int __xmlInfoDefault;")]
+    [TestCase("public int Default {get;set;}")]
     public void Default_property_getter_and_cache_names_are_reserved_across_partial_declarations(string members)
     {
         Invalid("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}\npublic partial class Context { " + members + " }", "CXMLG003");
     }
-
-    [Theory]
-    [InlineData("Default")] [InlineData("get_Default")] [InlineData("__xmlInfoDefault")]
+    [TestCase("Default")] [TestCase("get_Default")] [TestCase("__xmlInfoDefault")]
     public void Context_name_cannot_equal_its_generated_default_footprint(string name)
     {
         Invalid("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class " + name + " : XmlSerializerContext {}", "CXMLG003");
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Default_access_from_user_static_initializer_survives_partial_tree_order(bool reverse)
     {
         string first = "public class Model {} public static class Counter {public static int Count;}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public Context(){System.Threading.Interlocked.Increment(ref Counter.Count);}}";
         string second = "public partial class Context {public static Context Captured = Default;}\n" + Consumer("var captured=Context.Captured; if(Counter.Count!=1 || !object.ReferenceEquals(captured,Context.Default)) throw new Exception(\"static ordering\"); return Context.Default.Model.Type==typeof(Model) ? \"ok\" : \"wrong\";");
-        Assert.Equal("ok", Execute(reverse ? [second, first] : [first, second]));
+        Execute(reverse ? [second, first] : [first, second]).ShouldBe("ok");
     }
 
-    [Fact]
+    [Test]
     public void Public_default_consumer_with_escaped_context_namespace_and_named_typed_metadata_roundtrips()
     {
-        Assert.Equal("<wire><Value>9</Value></wire>", Execute("""
+        Execute("""
             [XmlRoot("wire")] public class Model {public int Value {get;set;}}
             namespace @namespace {
                 [XmlSerializable(typeof(global::Model),TypeInfoPropertyName="Entry")]
@@ -150,13 +142,13 @@ public sealed class GeneratedContextDefaultTests
                     return xml;
                 }
             }
-            """));
+            """).ShouldBe("<wire><Value>9</Value></wire>");
     }
 
-    [Fact]
+    [Test]
     public void Default_resolver_options_keep_wire_null_converter_and_no_fallback_behavior()
     {
-        Assert.Equal("ok", Execute("""
+        Execute("""
             [XmlRoot("wire")] public class Model {public int Value {get;set;} public string? Label{get;set;}}
             public class Missing {public int Value{get;set;}}
             [XmlSerializable(typeof(Model),TypeInfoPropertyName="Entry")] public partial class Context : XmlSerializerContext {}
@@ -176,44 +168,42 @@ public sealed class GeneratedContextDefaultTests
                     return "ok";
                 }
             }
-            """));
+            """).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("public abstract partial class Bad : XmlSerializerContext {}", "CXMLG001")]
-    [InlineData("public partial class Bad : XmlSerializerContext {public int Default;}", "CXMLG003")]
+    [TestCase("public abstract partial class Bad : XmlSerializerContext {}","CXMLG001")]
+    [TestCase("public partial class Bad : XmlSerializerContext {public int Default;}","CXMLG003")]
     public void Invalid_default_context_does_not_suppress_valid_sibling(string declaration, string code)
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model))] " + declaration + "\n[XmlSerializable(typeof(Model))] public partial class Good : XmlSerializerContext {}");
-        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, code, StringComparison.Ordinal) && d.Location.IsInSource);
-        Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
+        run.Diagnostics.Any(d => string.Equals(d.Id, code, StringComparison.Ordinal) && d.Location.IsInSource).ShouldBeTrue();
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().HintName.ShouldBe("0047006F006F0064.XmlSerializer.g.cs");
     }
 
-    [Fact]
+    [Test]
     public void Default_cache_has_no_initializer_while_existing_metadata_cache_remains_readonly_lazy()
     {
         var (output, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}"); Valid(output, run);
-        var tree = CSharpSyntaxTree.ParseText(Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText);
+        var tree = CSharpSyntaxTree.ParseText(run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText);
         var fields = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>().ToArray();
-        var singleton = Assert.Single(fields, f => string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfoDefault", StringComparison.Ordinal));
-        Assert.Null(Assert.Single(singleton.Declaration.Variables).Initializer); Assert.DoesNotContain(singleton.Modifiers, m => m.IsKind(SyntaxKind.ReadOnlyKeyword));
-        var metadata = Assert.Single(fields, f => string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfo0", StringComparison.Ordinal));
-        Assert.NotNull(Assert.Single(metadata.Declaration.Variables).Initializer); Assert.Contains(metadata.Modifiers, m => m.IsKind(SyntaxKind.ReadOnlyKeyword));
-        var type = output.GetTypeByMetadataName("Context")!; var property = Assert.Single(type.GetMembers("Default").OfType<IPropertySymbol>());
-        Assert.True(property.IsStatic); Assert.Equal(Accessibility.Public, property.DeclaredAccessibility); Assert.Null(property.SetMethod);
-        Assert.True(SymbolEqualityComparer.Default.Equals(type, property.Type));
+        var singleton = fields.Where(f => string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfoDefault", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        singleton.Declaration.Variables.ShouldHaveSingleItem().Initializer.ShouldBeNull(); singleton.Modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword)).ShouldBeFalse();
+        var metadata = fields.Where(f => string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfo0", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        metadata.Declaration.Variables.ShouldHaveSingleItem().Initializer.ShouldNotBeNull(); metadata.Modifiers.Any(m => m.IsKind(SyntaxKind.ReadOnlyKeyword)).ShouldBeTrue();
+        var type = output.GetTypeByMetadataName("Context")!; var property = type.GetMembers("Default").OfType<IPropertySymbol>().ShouldHaveSingleItem();
+        property.IsStatic.ShouldBeTrue(); property.DeclaredAccessibility.ShouldBe(Accessibility.Public); property.SetMethod.ShouldBeNull();
+        SymbolEqualityComparer.Default.Equals(type, property.Type).ShouldBeTrue();
     }
 
     private static string Consumer(string body) => "public static class Consumer {public static string Run(){" + body + "}}";
     private static string Execute(params string[] sources)
     {
         var (output, run) = Generate(sources); Valid(output, run);
-        using var bytes = new MemoryStream(); var emitted = output.Emit(bytes); Assert.True(emitted.Success, string.Join('\n', emitted.Diagnostics)); bytes.Position = 0;
+        using var bytes = new MemoryStream(); var emitted = output.Emit(bytes); emitted.Success.ShouldBeTrue(string.Join('\n', emitted.Diagnostics)); bytes.Position = 0;
         var load = new AssemblyLoadContext("stx-default-consumer-" + Guid.NewGuid().ToString("N"), isCollectible: true);
         try
         {
             var method = load.LoadFromStream(bytes).GetType("Consumer", throwOnError: true)!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
-            return Assert.IsType<string>(method.Invoke(null, null));
+            return method.Invoke(null, null).ShouldBeOfType<string>();
         }
         finally { load.Unload(); }
     }
@@ -230,13 +220,13 @@ public sealed class GeneratedContextDefaultTests
     }
     private static void Valid(Compilation output, GeneratorDriverRunResult run)
     {
-        Assert.Empty(run.Diagnostics); Assert.Empty(output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        run.Diagnostics.ShouldBeEmpty(); output.GetDiagnostics().Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
     }
     private static void Invalid(string source, string code)
     {
         var (_, run) = Generate(source);
-        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, code, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource);
-        Assert.DoesNotContain(run.Diagnostics, d => string.Equals(d.Id, "CS8785", StringComparison.Ordinal)); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        run.Diagnostics.Any(d => string.Equals(d.Id, code, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource).ShouldBeTrue();
+        run.Diagnostics.Any(d => string.Equals(d.Id, "CS8785", StringComparison.Ordinal)).ShouldBeFalse(); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
 }
 

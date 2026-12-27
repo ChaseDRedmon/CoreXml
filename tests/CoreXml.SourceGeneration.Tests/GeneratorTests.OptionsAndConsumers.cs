@@ -5,22 +5,23 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.SourceGeneration;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed partial class GeneratorTests
 {
-    [Theory]
-    [InlineData("public class Model { [XmlIgnore,XmlRequired] public string? Value {get;set;} }", "Model")]
-    [InlineData("public class Base { [XmlIgnore,XmlRequired] public string? Value {get;set;} } public class Model:Base {}", "Model")]
-    [InlineData("public class Base { [XmlIgnore,XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { public override string? Value {get;set;} }", "Model")]
-    [InlineData("public class Base { [XmlIgnore] public virtual string? Value {get;set;} } public class Model:Base { [XmlRequired] public override string? Value {get;set;} }", "Model")]
-    [InlineData("public class Base { [XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { [XmlIgnore] public override string? Value {get;set;} }", "Model")]
-    [InlineData("public class Base { [XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { [XmlIgnore,XmlRequired] public override string? Value {get;set;} }", "Model")]
-    [InlineData("public class Model { [XmlIgnore,XmlRequired] public object? Value {get;init;} }", "Model")]
-    [InlineData("public class Model { [XmlIgnore,XmlRequired] public string? Value => throw new Exception(\"getter\"); }", "Model")]
-    [InlineData("public class Model { public Bad? Child {get;set;} } public class Bad { [XmlIgnore,XmlRequired] public string? Value {get;set;} }", "Bad")]
+    [TestCase("public class Model { [XmlIgnore,XmlRequired] public string? Value {get;set;} }","Model")]
+    [TestCase("public class Base { [XmlIgnore,XmlRequired] public string? Value {get;set;} } public class Model:Base {}","Model")]
+    [TestCase("public class Base { [XmlIgnore,XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { public override string? Value {get;set;} }","Model")]
+    [TestCase("public class Base { [XmlIgnore] public virtual string? Value {get;set;} } public class Model:Base { [XmlRequired] public override string? Value {get;set;} }","Model")]
+    [TestCase("public class Base { [XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { [XmlIgnore] public override string? Value {get;set;} }","Model")]
+    [TestCase("public class Base { [XmlRequired] public virtual string? Value {get;set;} } public class Model:Base { [XmlIgnore,XmlRequired] public override string? Value {get;set;} }","Model")]
+    [TestCase("public class Model { [XmlIgnore,XmlRequired] public object? Value {get;init;} }","Model")]
+    [TestCase("public class Model { [XmlIgnore,XmlRequired] public string? Value => throw new Exception(\"getter\"); }","Model")]
+    [TestCase("public class Model { public Bad? Child {get;set;} } public class Bad { [XmlIgnore,XmlRequired] public string? Value {get;set;} }","Bad")]
     public void Ignore_required_conflicts_diagnose_before_filtering_and_good_sibling_executes(string model, string badType)
     {
         model = "#nullable enable\nusing System; using CoreXml.Serialization; " + model.Replace("public class Model", "public partial class Model", StringComparison.Ordinal) +
@@ -32,19 +33,17 @@ public sealed partial class GeneratorTests
         {
             string[] sources = [model, badContext, goodContext, consumer];
             var (output, run) = GenerateSources(reverse ? sources.Reverse().ToArray() : sources);
-            Assert.Null(Assert.Single(run.Results).Exception);
-            Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.GetMessage(CultureInfo.InvariantCulture).Contains("property 'Value' has conflicting XmlIgnore and XmlRequired attributes", StringComparison.Ordinal));
-            Assert.DoesNotContain(run.Diagnostics, d => !string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal));
-            Assert.Contains("partial class GoodContext", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
-            Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal)); // rejected BadContext has no generated abstract-method implementation.
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            run.Diagnostics.Any(d => string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.GetMessage(CultureInfo.InvariantCulture).Contains("property 'Value' has conflicting XmlIgnore and XmlRequired attributes", StringComparison.Ordinal)).ShouldBeTrue();
+            run.Diagnostics.Any(d => !string.Equals(d.Id, "CXMLG002", StringComparison.Ordinal)).ShouldBeFalse();
+            run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString().ShouldContain("partial class GoodContext",Shouldly.Case.Sensitive);
+            output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue(); // rejected BadContext has no generated abstract-method implementation.
             // Assert the negative project first. Only remove its rejected declaration to execute the independently emitted sibling.
             var sibling = output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => string.Equals(t.ToString(), badContext, StringComparison.Ordinal)));
-            Assert.Equal("ok", EmitHintConsumer(sibling));
+            EmitHintConsumer(sibling).ShouldBe("ok");
         }
     }
-
-    [Theory]
-    [InlineData("direct")] [InlineData("inherited")] [InlineData("hiding")] [InlineData("excluded")]
+    [TestCase("direct")] [TestCase("inherited")] [TestCase("hiding")] [TestCase("excluded")]
     public void Ordinary_ignore_required_and_effective_admission_execute_in_public_generated_consumers(string shape)
     {
         const string required = "[XmlElement(\"required\",Namespace=\"urn:member\"),XmlRequired] public virtual string? Value {get;set;}";
@@ -69,24 +68,24 @@ public sealed partial class GeneratorTests
         {
             string[] sources = [model, context, IgnoreRequiredConsumer];
             var (output, run) = GenerateSources(reverse ? sources.Reverse().ToArray() : sources);
-            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
-            string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
-            Assert.DoesNotContain("BadDictionary", source); Assert.DoesNotContain("BadMapping", source); Assert.DoesNotContain("Unsupported", source);
-            Assert.Equal("ok", EmitHintConsumer(output));
+            run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            string source = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+            source.ShouldNotContain("BadDictionary",Shouldly.Case.Sensitive); source.ShouldNotContain("BadMapping",Shouldly.Case.Sensitive); source.ShouldNotContain("Unsupported",Shouldly.Case.Sensitive);
+            EmitHintConsumer(output).ShouldBe("ok");
         }
     }
 
-    [Fact]
+    [Test]
     public void CSharp_required_rejection_precedes_XML_ignore_required_conflict()
     {
         var (_, run) = Generate("public class Model { [XmlIgnore,XmlRequired] public required string Value {get;set;} }");
-        var diagnostic = Assert.Single(run.Diagnostics);
-        Assert.Equal("CXMLG002", diagnostic.Id); Assert.Contains("required member 'Value'", diagnostic.GetMessage(CultureInfo.InvariantCulture));
-        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity); Assert.Equal("CoreXml", diagnostic.Descriptor.Category);
-        Assert.Equal("Type 'Model' is unsupported: required member 'Value' prevents generated construction", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
-        Assert.True(diagnostic.Location.IsInSource); Assert.Equal("Model", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
-        Assert.Null(Assert.Single(run.Results).Exception);
-        Assert.DoesNotContain("conflicting XmlIgnore", diagnostic.GetMessage(CultureInfo.InvariantCulture)); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        var diagnostic = run.Diagnostics.ShouldHaveSingleItem();
+        diagnostic.Id.ShouldBe("CXMLG002"); diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldContain("required member 'Value'",Shouldly.Case.Sensitive);
+        diagnostic.Severity.ShouldBe(DiagnosticSeverity.Error); diagnostic.Descriptor.Category.ShouldBe("CoreXml");
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldBe("Type 'Model' is unsupported: required member 'Value' prevents generated construction");
+        diagnostic.Location.IsInSource.ShouldBeTrue(); diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan).ShouldBe("Model");
+        run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+        diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldNotContain("conflicting XmlIgnore",Shouldly.Case.Sensitive); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
     }
 
     private const string IgnoreRequiredConsumer = """
@@ -120,9 +119,7 @@ public sealed partial class GeneratorTests
             private static void Check(Model? value,string? expected){if(value is null || value.Value!=expected) throw new Exception("roundtrip");}
         }
         """;
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Manual_default_factory_works_in_generated_partials_without_settings_and_with_mode_only(bool modeAttribute)
     {
         const string model = "#nullable enable\n[CoreXml.Serialization.XmlRoot(\"wire\")] public class Model {public int Value{get;set;} public string? Label{get;set;}}";
@@ -144,15 +141,13 @@ public sealed partial class GeneratorTests
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [model, declaration, implementation, DefaultFactoryConsumer];
             var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
-            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
-            Assert.DoesNotContain("CreateGeneratedOptions", generated); Assert.DoesNotContain("ReflectionXmlTypeInfoResolver", generated);
-            Assert.Equal("ok", EmitHintConsumer(output));
+            run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+            generated.ShouldNotContain("CreateGeneratedOptions",Shouldly.Case.Sensitive); generated.ShouldNotContain("ReflectionXmlTypeInfoResolver",Shouldly.Case.Sensitive);
+            EmitHintConsumer(output).ShouldBe("ok");
         }
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Factory_method_name_is_reserved_for_metadata_by_existing_inherited_member_checks(bool implicitName)
     {
         string name = implicitName ? "CreateGeneratedOptions" : "Model";
@@ -161,45 +156,43 @@ public sealed partial class GeneratorTests
         string good = "using CoreXml.Serialization; [XmlSerializable(typeof(" + name + "),TypeInfoPropertyName=\"Entry\")] public partial class Good:XmlSerializerContext {} public static class Consumer {public static string Run()=>Good.Default.Entry.RootName.Name;}";
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [model, bad, good]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("CXMLG003", diagnostic.Id); Assert.True(diagnostic.Location.IsInSource);
-            Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity); Assert.Equal("CoreXml", diagnostic.Descriptor.Category);
-            Assert.Equal("Generated property 'CreateGeneratedOptions' or its getter conflicts with another context member. Set TypeInfoPropertyName explicitly.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
-            Assert.Equal("Bad", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan)); Assert.Equal(bad, diagnostic.Location.SourceTree!.ToString());
-            Assert.Null(Assert.Single(run.Results).Exception);
-            Assert.Contains("CreateGeneratedOptions", diagnostic.GetMessage(CultureInfo.InvariantCulture)); Assert.Single(Assert.Single(run.Results).GeneratedSources);
-            Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error);
+            var diagnostic = run.Diagnostics.ShouldHaveSingleItem(); diagnostic.Id.ShouldBe("CXMLG003"); diagnostic.Location.IsInSource.ShouldBeTrue();
+            diagnostic.Severity.ShouldBe(DiagnosticSeverity.Error); diagnostic.Descriptor.Category.ShouldBe("CoreXml");
+            diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldBe("Generated property 'CreateGeneratedOptions' or its getter conflicts with another context member. Set TypeInfoPropertyName explicitly.");
+            diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan).ShouldBe("Bad"); diagnostic.Location.SourceTree!.ToString().ShouldBe(bad);
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+            diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldContain("CreateGeneratedOptions",Shouldly.Case.Sensitive); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
+            output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
             var sibling = output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => string.Equals(t.ToString(), bad, StringComparison.Ordinal)));
-            Assert.Equal("wire", EmitHintConsumer(sibling));
+            EmitHintConsumer(sibling).ShouldBe("wire");
         }
     }
-
-    [Theory]
-    [InlineData("")] [InlineData("new ")]
+    [TestCase("")] [TestCase("new ")]
     public void Existing_hidden_factory_method_needs_explicit_new_and_is_not_an_override(string modifier)
     {
         string context = "#nullable enable\nusing CoreXml; using CoreXml.Serialization; [XmlSerializable(typeof(Model))] public partial class Context:XmlSerializerContext {protected " + modifier + "XmlSerializerOptions? CreateGeneratedOptions()=>throw new System.Exception(\"hidden must not run\");}";
         const string model = "public class Model {} public static class Consumer {public static string Run()=>Context.Default.Options.WriteIndented?\"wrong\":\"ok\";}";
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [model, context]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            Assert.Empty(run.Diagnostics);
-            if (modifier.Length != 0) Assert.Equal("ok", EmitHintConsumer(output));
+            run.Diagnostics.ShouldBeEmpty();
+            if (modifier.Length != 0) EmitHintConsumer(output).ShouldBe("ok");
             else {
-                Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0114", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning);
+                output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0114", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Warning).ShouldBeTrue();
                 var strict = ((CSharpCompilation)output).WithOptions(((CSharpCompilationOptions)output.Options).WithGeneralDiagnosticOption(ReportDiagnostic.Error));
-                using var bytes = new MemoryStream(); var emit = strict.Emit(bytes); Assert.False(emit.Success);
-                Assert.Contains(emit.Diagnostics, d => string.Equals(d.Id, "CS0114", StringComparison.Ordinal) && d.IsWarningAsError);
+                using var bytes = new MemoryStream(); var emit = strict.Emit(bytes); emit.Success.ShouldBeFalse();
+                emit.Diagnostics.Any(d => string.Equals(d.Id, "CS0114", StringComparison.Ordinal) && d.IsWarningAsError).ShouldBeTrue();
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Context_named_factory_and_metadata_named_get_prefix_are_not_falsely_reserved()
     {
         const string context = "using CoreXml.Serialization; [XmlSerializable(typeof(Model),TypeInfoPropertyName=\"get_CreateGeneratedOptions\")] public partial class CreateGeneratedOptions:XmlSerializerContext {}";
         const string model = "[CoreXml.Serialization.XmlRoot(\"wire\")] public class Model {} public static class Consumer {public static string Run(){var context=CreateGeneratedOptions.Default; if(!object.ReferenceEquals(context,context.Options.TypeInfoResolver)) throw new System.Exception();return context.get_CreateGeneratedOptions.RootName.Name;}}";
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [model, context]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            Assert.Empty(run.Diagnostics); Assert.Equal("wire", EmitHintConsumer(output));
+            run.Diagnostics.ShouldBeEmpty(); EmitHintConsumer(output).ShouldBe("wire");
         }
     }
 
@@ -230,31 +223,29 @@ public sealed partial class GeneratorTests
             private static void Check(Model? model){if(model is null||model.Value!=7||model.Label is not null)throw new Exception("roundtrip");}
         }
         """;
-
-    [Theory]
-    [InlineData("", "")]
-    [InlineData("GenerationMode=XmlSourceGenerationMode.Metadata", "")]
-    [InlineData("WriteIndented=true", "WriteIndented = true")]
-    [InlineData("WriteIndented=false", "WriteIndented = false")]
-    [InlineData("IgnoreNullValues=true", "IgnoreNullValues = true")]
-    [InlineData("IgnoreNullValues=false", "IgnoreNullValues = false")]
-    [InlineData("AllowDtd=true", "AllowDtd = true")]
-    [InlineData("AllowDtd=false", "AllowDtd = false")]
-    [InlineData("PropertyNameCaseInsensitive=true", "PropertyNameCaseInsensitive = true")]
-    [InlineData("PropertyNameCaseInsensitive=false", "PropertyNameCaseInsensitive = false")]
-    [InlineData("MaxDepth=1", "MaxDepth = 1")]
-    [InlineData("MaxDepth=64", "MaxDepth = 64")]
-    [InlineData("MaxDepth=1024", "MaxDepth = 1024")]
-    [InlineData("MaxCharactersInDocument=1", "MaxCharactersInDocument = 1L")]
-    [InlineData("MaxCharactersInDocument=16777216", "MaxCharactersInDocument = 16777216L")]
-    [InlineData("MaxCharactersInDocument=long.MaxValue", "MaxCharactersInDocument = 9223372036854775807L")]
-    [InlineData("MaxCharactersFromEntities=1", "MaxCharactersFromEntities = 1L")]
-    [InlineData("MaxCharactersFromEntities=1048576", "MaxCharactersFromEntities = 1048576L")]
-    [InlineData("MaxCharactersFromEntities=long.MaxValue", "MaxCharactersFromEntities = 9223372036854775807L")]
-    [InlineData("UnmappedMemberHandling=XmlUnmappedMemberHandling.Skip", "UnmappedMemberHandling = global::CoreXml.XmlUnmappedMemberHandling.Skip")]
-    [InlineData("UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow", "UnmappedMemberHandling = global::CoreXml.XmlUnmappedMemberHandling.Disallow")]
-    [InlineData("WriteIndented=true,IgnoreNullValues=true,AllowDtd=true,MaxDepth=8,MaxCharactersInDocument=4096,MaxCharactersFromEntities=64,UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow", "WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096L, MaxCharactersFromEntities = 64L, UnmappedMemberHandling = global::CoreXml.XmlUnmappedMemberHandling.Disallow")]
-    [InlineData("PropertyNameCaseInsensitive=true,WriteIndented=true", "WriteIndented = true, PropertyNameCaseInsensitive = true")]
+    [TestCase("","")]
+    [TestCase("GenerationMode=XmlSourceGenerationMode.Metadata","")]
+    [TestCase("WriteIndented=true","WriteIndented = true")]
+    [TestCase("WriteIndented=false","WriteIndented = false")]
+    [TestCase("IgnoreNullValues=true","IgnoreNullValues = true")]
+    [TestCase("IgnoreNullValues=false","IgnoreNullValues = false")]
+    [TestCase("AllowDtd=true","AllowDtd = true")]
+    [TestCase("AllowDtd=false","AllowDtd = false")]
+    [TestCase("PropertyNameCaseInsensitive=true","PropertyNameCaseInsensitive = true")]
+    [TestCase("PropertyNameCaseInsensitive=false","PropertyNameCaseInsensitive = false")]
+    [TestCase("MaxDepth=1","MaxDepth = 1")]
+    [TestCase("MaxDepth=64","MaxDepth = 64")]
+    [TestCase("MaxDepth=1024","MaxDepth = 1024")]
+    [TestCase("MaxCharactersInDocument=1","MaxCharactersInDocument = 1L")]
+    [TestCase("MaxCharactersInDocument=16777216","MaxCharactersInDocument = 16777216L")]
+    [TestCase("MaxCharactersInDocument=long.MaxValue","MaxCharactersInDocument = 9223372036854775807L")]
+    [TestCase("MaxCharactersFromEntities=1","MaxCharactersFromEntities = 1L")]
+    [TestCase("MaxCharactersFromEntities=1048576","MaxCharactersFromEntities = 1048576L")]
+    [TestCase("MaxCharactersFromEntities=long.MaxValue","MaxCharactersFromEntities = 9223372036854775807L")]
+    [TestCase("UnmappedMemberHandling=XmlUnmappedMemberHandling.Skip","UnmappedMemberHandling = global::CoreXml.XmlUnmappedMemberHandling.Skip")]
+    [TestCase("UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow","UnmappedMemberHandling = global::CoreXml.XmlUnmappedMemberHandling.Disallow")]
+    [TestCase("WriteIndented=true,IgnoreNullValues=true,AllowDtd=true,MaxDepth=8,MaxCharactersInDocument=4096,MaxCharactersFromEntities=64,UnmappedMemberHandling=XmlUnmappedMemberHandling.Disallow","WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096L, MaxCharactersFromEntities = 64L, UnmappedMemberHandling = global::CoreXml.XmlUnmappedMemberHandling.Disallow")]
+    [TestCase("PropertyNameCaseInsensitive=true,WriteIndented=true","WriteIndented = true, PropertyNameCaseInsensitive = true")]
     public void Explicit_runtime_settings_are_present_only_canonical_invariant_fresh_and_bypassed_by_supplied_options(string arguments, string assignments)
     {
         string? baseline = null; var culture = System.Globalization.CultureInfo.CurrentCulture;
@@ -267,22 +258,35 @@ public sealed partial class GeneratorTests
                 string consumer = SettingsValuesConsumer.Replace("__EXPECTED__", runtime, StringComparison.Ordinal).Replace("__HAS__", assignments.Length != 0 ? "true" : "false", StringComparison.Ordinal);
                 string[] inputs = [SettingsModel, SettingsContext(requested, members: body), consumer];
                 var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-                Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
-                string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
-                if (baseline is null) baseline = generated; else Assert.Equal(baseline, generated);
-                if (assignments.Length == 0) Assert.DoesNotContain("CreateGeneratedOptions", generated);
-                else Assert.Contains("CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { " + assignments + " };", generated);
-                Assert.Equal("ok", EmitHintConsumer(output));
+                run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull();
+                string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem().SourceText.ToString();
+                if (baseline is null) baseline = generated; else generated.ShouldBe(baseline);
+                if (assignments.Length == 0) generated.ShouldNotContain("CreateGeneratedOptions",Shouldly.Case.Sensitive);
+                else
+                {
+                    var optionsMethod = CSharpSyntaxTree.ParseText(generated).GetRoot()
+                        .DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+                        .Where(m => string.Equals(m.Identifier.ValueText, "CreateGeneratedOptions", StringComparison.Ordinal) && m.ParameterList.Parameters.Count == 0)
+                        .ShouldHaveSingleItem();
+                    var optionsCreation = optionsMethod.ExpressionBody!.Expression.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>();
+                    optionsCreation.Type.ToString().ShouldBe("global::CoreXml.XmlSerializerOptions");
+                    optionsCreation.Initializer.ShouldNotBeNull();
+                    string actualAssignments = string.Join(", ", optionsCreation.Initializer!.Expressions.Select(e =>
+                    {
+                        var assign = e.ShouldBeOfType<Microsoft.CodeAnalysis.CSharp.Syntax.AssignmentExpressionSyntax>();
+                        return $"{assign.Left} = {assign.Right}";
+                    }));
+                    actualAssignments.ShouldBe(assignments);
+                }
+                EmitHintConsumer(output).ShouldBe("ok");
             }
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
     }
-
-    [Theory]
-    [InlineData("MaxDepth=0")] [InlineData("MaxDepth=-1")] [InlineData("MaxDepth=1025")] [InlineData("MaxDepth=int.MinValue")] [InlineData("MaxDepth=int.MaxValue")]
-    [InlineData("MaxCharactersInDocument=0")] [InlineData("MaxCharactersInDocument=-1")] [InlineData("MaxCharactersInDocument=long.MinValue")]
-    [InlineData("MaxCharactersFromEntities=0")] [InlineData("MaxCharactersFromEntities=-1")] [InlineData("MaxCharactersFromEntities=long.MinValue")]
-    [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)(-1)")] [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)2")] [InlineData("UnmappedMemberHandling=(XmlUnmappedMemberHandling)int.MinValue")]
+    [TestCase("MaxDepth=0")] [TestCase("MaxDepth=-1")] [TestCase("MaxDepth=1025")] [TestCase("MaxDepth=int.MinValue")] [TestCase("MaxDepth=int.MaxValue")]
+    [TestCase("MaxCharactersInDocument=0")] [TestCase("MaxCharactersInDocument=-1")] [TestCase("MaxCharactersInDocument=long.MinValue")]
+    [TestCase("MaxCharactersFromEntities=0")] [TestCase("MaxCharactersFromEntities=-1")] [TestCase("MaxCharactersFromEntities=long.MinValue")]
+    [TestCase("UnmappedMemberHandling=(XmlUnmappedMemberHandling)(-1)")] [TestCase("UnmappedMemberHandling=(XmlUnmappedMemberHandling)2")] [TestCase("UnmappedMemberHandling=(XmlUnmappedMemberHandling)int.MinValue")]
     public void Invalid_runtime_settings_diagnose_the_argument_with_or_without_roots_and_preserve_a_valid_sibling(string setting)
     {
         string message = setting[..setting.IndexOf('=')] switch {
@@ -296,77 +300,71 @@ public sealed partial class GeneratorTests
             string bad = SettingsContext(setting, "Bad"), plain = SettingsContext(setting, "Plain", roots: false);
             string[] inputs = [SettingsModel, bad, plain, SettingsGood];
             var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(2, run.Diagnostics.Length);
-            Assert.All(run.Diagnostics, d => { Assert.Equal("CXMLG005", d.Id); Assert.Equal(DiagnosticSeverity.Error, d.Severity); Assert.True(d.Location.IsInSource); Assert.Equal(setting, d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan));
-                Assert.Equal("CoreXml", d.Descriptor.Category); Assert.Equal(message, d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)); });
-            Assert.Equal(new[] { bad, plain }.Order(StringComparer.Ordinal), run.Diagnostics.Select(d => d.Location.SourceTree!.ToString()).Order(StringComparer.Ordinal));
-            Assert.Single(Assert.Single(run.Results).GeneratedSources); Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); run.Diagnostics.Length.ShouldBe(2);
+            run.Diagnostics.ShouldAllMatch(d => { d.Id.ShouldBe("CXMLG005"); d.Severity.ShouldBe(DiagnosticSeverity.Error); d.Location.IsInSource.ShouldBeTrue(); d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan).ShouldBe(setting);
+                d.Descriptor.Category.ShouldBe("CoreXml"); d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldBe(message); });
+            run.Diagnostics.Select(d => d.Location.SourceTree!.ToString()).Order(StringComparer.Ordinal).ShouldBe(new[] { bad, plain }.Order(StringComparer.Ordinal));
+            run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem(); output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue();
             var rejected = output.SyntaxTrees.Where(t => string.Equals(t.ToString(), bad, StringComparison.Ordinal) || string.Equals(t.ToString(), plain, StringComparison.Ordinal)).ToArray();
-            Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(rejected)));
+            EmitHintConsumer(output.RemoveSyntaxTrees(rejected)).ShouldBe("wire");
         }
     }
 
-    [Fact]
+    [Test]
     public void Duplicate_settings_and_bad_modes_do_not_mask_any_runtime_errors_before_structural_checks()
     {
         const string bad = "using CoreXml; using CoreXml.Serialization; [XmlSerializable(typeof(Model),GenerationMode=(XmlSourceGenerationMode)3)] [XmlSourceGenerationOptions(GenerationMode=(XmlSourceGenerationMode)2,MaxDepth=0,MaxCharactersInDocument=0,MaxCharactersFromEntities=0,UnmappedMemberHandling=(XmlUnmappedMemberHandling)2)] public class Broken {}";
         const string later = "using CoreXml.Serialization; [XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata,MaxDepth=64)] public partial class Broken {}";
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [SettingsModel, bad, later, SettingsGood]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            Assert.Null(Assert.Single(run.Results).Exception); Assert.Equal(7, run.Diagnostics.Length);
-            Assert.Equal(3, run.Diagnostics.Count(d => string.Equals(d.Id, "CXMLG004", StringComparison.Ordinal))); Assert.Equal(4, run.Diagnostics.Count(d => string.Equals(d.Id, "CXMLG005", StringComparison.Ordinal)));
-            Assert.Single(Assert.Single(run.Results).GeneratedSources);
-            Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), bad, StringComparison.Ordinal) || string.Equals(t.ToString(), later, StringComparison.Ordinal)).ToArray())));
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); run.Diagnostics.Length.ShouldBe(7);
+            run.Diagnostics.Count(d => string.Equals(d.Id, "CXMLG004", StringComparison.Ordinal)).ShouldBe(3); run.Diagnostics.Count(d => string.Equals(d.Id, "CXMLG005", StringComparison.Ordinal)).ShouldBe(4);
+            run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
+            EmitHintConsumer(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), bad, StringComparison.Ordinal) || string.Equals(t.ToString(), later, StringComparison.Ordinal)).ToArray())).ShouldBe("wire");
         }
     }
-
-    [Theory]
-    [InlineData("null")] [InlineData("new int[]{1}")] [InlineData("typeof(string)")] [InlineData("Missing")]
+    [TestCase("null")] [TestCase("new int[]{1}")] [TestCase("typeof(string)")] [TestCase("Missing")]
     public void Malformed_runtime_values_and_unknown_properties_never_crash_or_successfully_emit(string expression)
     {
         foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive" }) {
             var (output, run) = GenerateSources(SettingsModel, SettingsContext(name + "=" + expression));
-            Assert.Null(Assert.Single(run.Results).Exception); Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
-            using var bytes = new MemoryStream(); Assert.False(output.Emit(bytes).Success);
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue();
+            using var bytes = new MemoryStream(); output.Emit(bytes).Success.ShouldBeFalse();
         }
         var (unknown, result) = GenerateSources(SettingsModel, SettingsContext("WriteIndented=true,DefinitelyUnknown=true"));
-        Assert.Null(Assert.Single(result.Results).Exception); Assert.Contains(unknown.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
-        using var pe = new MemoryStream(); Assert.False(unknown.Emit(pe).Success);
+        result.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); unknown.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue();
+        using var pe = new MemoryStream(); unknown.Emit(pe).Success.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("protected override XmlSerializerOptions? CreateGeneratedOptions()=>null;")]
-    [InlineData("protected new XmlSerializerOptions? CreateGeneratedOptions()=>null;")]
-    [InlineData("private int CreateGeneratedOptions;")]
-    [InlineData("public object CreateGeneratedOptions(int value)=>new();")]
-    [InlineData("public new object CreateGeneratedOptions=>new();")]
-    [InlineData("public new class CreateGeneratedOptions {}")]
+    [TestCase("protected override XmlSerializerOptions? CreateGeneratedOptions()=>null;")]
+    [TestCase("protected new XmlSerializerOptions? CreateGeneratedOptions()=>null;")]
+    [TestCase("private int CreateGeneratedOptions;")]
+    [TestCase("public object CreateGeneratedOptions(int value)=>new();")]
+    [TestCase("public new object CreateGeneratedOptions=>new();")]
+    [TestCase("public new class CreateGeneratedOptions {}")]
     public void Runtime_settings_reject_own_factory_members_across_partials_instead_of_ignoring_requests(string member)
     {
         string declaration = SettingsContext("WriteIndented=false", "Bad");
         string implementation = "#nullable enable\nusing CoreXml; public partial class Bad {" + member + "}";
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [SettingsModel, declaration, implementation, SettingsGood]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("CXMLG003", diagnostic.Id); Assert.Contains("CreateGeneratedOptions", diagnostic.GetMessage(CultureInfo.InvariantCulture));
-            Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal)); Assert.Single(Assert.Single(run.Results).GeneratedSources);
-            Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), declaration, StringComparison.Ordinal) || string.Equals(t.ToString(), implementation, StringComparison.Ordinal)).ToArray())));
+            var diagnostic = run.Diagnostics.ShouldHaveSingleItem(); diagnostic.Id.ShouldBe("CXMLG003"); diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldContain("CreateGeneratedOptions",Shouldly.Case.Sensitive);
+            output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue(); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem();
+            EmitHintConsumer(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), declaration, StringComparison.Ordinal) || string.Equals(t.ToString(), implementation, StringComparison.Ordinal)).ToArray())).ShouldBe("wire");
         }
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Factory_context_name_is_rejected_only_when_an_override_would_be_emitted(bool explicitSetting)
     {
         string declaration = SettingsContext(explicitSetting ? "WriteIndented=false" : "", "CreateGeneratedOptions");
         string consumer = "public static class Consumer {public static string Run()=>CreateGeneratedOptions.Default.Entry.RootName.Name;}";
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [SettingsModel, declaration, consumer]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            if (explicitSetting) { Assert.Equal("CXMLG003", Assert.Single(run.Diagnostics).Id); Assert.Empty(Assert.Single(run.Results).GeneratedSources); }
-            else { Assert.Empty(run.Diagnostics); Assert.Equal("wire", EmitHintConsumer(output)); }
+            if (explicitSetting) { run.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG003"); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty(); }
+            else { run.Diagnostics.ShouldBeEmpty(); EmitHintConsumer(output).ShouldBe("wire"); }
         }
     }
 
-    [Fact]
+    [Test]
     public void Generated_factory_has_no_getter_reservation_and_settings_alone_do_not_register_types()
     {
         string declaration = SettingsContext("WriteIndented=true", members: "public int get_CreateGeneratedOptions()=>42;");
@@ -374,13 +372,13 @@ public sealed partial class GeneratorTests
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [SettingsModel, declaration, consumer, SettingsContext("AllowDtd=true", "Plain", roots: false)];
             var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            Assert.Empty(run.Diagnostics); Assert.Single(Assert.Single(run.Results).GeneratedSources); Assert.Equal("wire", EmitHintConsumer(output));
+            run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldHaveSingleItem(); EmitHintConsumer(output).ShouldBe("wire");
         }
         var (inherited, result) = GenerateSources("using CoreXml.Serialization; [XmlSourceGenerationOptions(WriteIndented=true)] public class Base {} public class Derived:Base {} public static class Consumer {public static string Run()=>typeof(Derived).GetCustomAttributes(typeof(XmlSourceGenerationOptionsAttribute),true).Length.ToString();}");
-        Assert.Empty(result.Diagnostics); Assert.Empty(Assert.Single(result.Results).GeneratedSources); Assert.Equal("0", EmitHintConsumer(inherited));
+        result.Diagnostics.ShouldBeEmpty(); result.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty(); EmitHintConsumer(inherited).ShouldBe("0");
     }
 
-    [Fact]
+    [Test]
     public void Generated_settings_preserve_primary_and_user_owned_constructor_authority()
     {
         const string contexts = """
@@ -403,17 +401,17 @@ public sealed partial class GeneratorTests
             """;
         foreach (bool reverse in new[] { false, true }) {
             string[] inputs = [SettingsModel, contexts]; var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
-            Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length); Assert.Equal("ok", EmitHintConsumer(output));
+            run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(2); EmitHintConsumer(output).ShouldBe("ok");
         }
     }
 
-    [Fact]
+    [Test]
     public void Explicit_false_case_setting_still_participates_in_factory_name_collision_checks()
     {
         var (output, run) = GenerateSources(SettingsModel, SettingsContext("PropertyNameCaseInsensitive=false", "CreateGeneratedOptions"));
-        Assert.Equal("CXMLG003", Assert.Single(run.Diagnostics).Id);
-        Assert.Empty(Assert.Single(run.Results).GeneratedSources);
-        Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
+        run.Diagnostics.ShouldHaveSingleItem().Id.ShouldBe("CXMLG003");
+        run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldBeEmpty();
+        output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
     private const string SettingsModel = "#nullable enable\n[CoreXml.Serialization.XmlRoot(\"wire\")] public class Model {public static int Created;public Model(){Created++;}public int Value{get;set;}public string? Label{get;set;}}";
@@ -443,9 +441,7 @@ public sealed partial class GeneratorTests
             private static void Check(XmlSerializerOptions e,XmlSerializerOptions a){if(e.WriteIndented!=a.WriteIndented||e.IgnoreNullValues!=a.IgnoreNullValues||e.AllowDtd!=a.AllowDtd||e.PropertyNameCaseInsensitive!=a.PropertyNameCaseInsensitive||e.MaxDepth!=a.MaxDepth||e.MaxCharactersInDocument!=a.MaxCharactersInDocument||e.MaxCharactersFromEntities!=a.MaxCharactersFromEntities||e.UnmappedMemberHandling!=a.UnmappedMemberHandling||a.Converters.Count!=0)throw new Exception("settings");}
         }
         """;
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Typed_string_consumers_use_explicit_options_not_metadata_context_ownership(bool reverse)
     {
         const string models = """
@@ -497,72 +493,66 @@ public sealed partial class GeneratorTests
             }
             """;
         var (output, run) = GenerateSources(reverse ? new[] { consumer, models } : new[] { models, consumer });
-        Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
-        Assert.Equal("ok", EmitHintConsumer(output));
+        run.Diagnostics.ShouldBeEmpty(); run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(2);
+        EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.Serialize(model, info)")]
-    [InlineData("S.Deserialize<Model>(\"<wire/>\", info)")]
-    [InlineData("S.Serialize(model, info, options)")]
-    [InlineData("S.Deserialize<Model>(\"<wire/>\", info, options)")]
-    [InlineData("S.Serialize(model, options, wrong)")]
-    [InlineData("S.Deserialize<Model>(\"<wire/>\", options, wrong)")]
+    [TestCase("S.Serialize(model, info)")]
+    [TestCase("S.Deserialize<Model>(\"<wire/>\", info)")]
+    [TestCase("S.Serialize(model, info, options)")]
+    [TestCase("S.Deserialize<Model>(\"<wire/>\", info, options)")]
+    [TestCase("S.Serialize(model, options, wrong)")]
+    [TestCase("S.Deserialize<Model>(\"<wire/>\", options, wrong)")]
     public void Typed_string_metadata_requires_correct_definition_and_explicit_options(string expression)
     {
         var (output, run) = GenerateSources(TypedStringProbe(expression));
-        Assert.Empty(run.Diagnostics);
+        run.Diagnostics.ShouldBeEmpty();
         // Preserve the original call: base metadata now admits it, with value compatibility checked at runtime.
         if (string.Equals(expression, "S.Serialize(model, options, wrong)", StringComparison.Ordinal)) {
-            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-            var call = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
-            var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol);
-            Assert.False(method.IsGenericMethod); Assert.Equal("XmlTypeInfo", method.Parameters[^1].Type.Name);
-            Assert.Equal("ok", EmitHintConsumer(output)); return;
+            output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
+            var call = output.SyntaxTrees.ShouldHaveSingleItem().GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+            var method = output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+            method.IsGenericMethod.ShouldBeFalse(); method.Parameters[^1].Type.Name.ShouldBe("XmlTypeInfo");
+            EmitHintConsumer(output).ShouldBe("ok"); return;
         }
-        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+        output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("S.Serialize(model, options, info)", true)]
-    [InlineData("S.Deserialize(\"<wire/>\", options, info)", true)]
-    [InlineData("S.Serialize(value:model, typeInfo:info, options:options)", true)]
-    [InlineData("S.Deserialize<Model>(typeInfo:info, options:options, xml:\"<wire/>\")", true)]
-    [InlineData("S.Serialize(model, null, options)", false)]
-    [InlineData("S.Serialize(model, (System.Type)null, options)", false)]
-    [InlineData("S.Serialize<object>(stream, null, options)", false)]
-    [InlineData("S.Serialize<System.IO.Stream>(stream, null, options)", false)]
-    [InlineData("S.Serialize(stream, options, (XmlSerializerOptions)null)", false)]
-    [InlineData("S.Deserialize(\"<wire/>\", (System.Type)null, options)", false)]
+    [TestCase("S.Serialize(model, options, info)",true)]
+    [TestCase("S.Deserialize(\"<wire/>\", options, info)",true)]
+    [TestCase("S.Serialize(value:model, typeInfo:info, options:options)",true)]
+    [TestCase("S.Deserialize<Model>(typeInfo:info, options:options, xml:\"<wire/>\")",true)]
+    [TestCase("S.Serialize(model, null, options)",false)]
+    [TestCase("S.Serialize(model, (System.Type)null, options)",false)]
+    [TestCase("S.Serialize<object>(stream, null, options)",false)]
+    [TestCase("S.Serialize<System.IO.Stream>(stream, null, options)",false)]
+    [TestCase("S.Serialize(stream, options, (XmlSerializerOptions)null)",false)]
+    [TestCase("S.Deserialize(\"<wire/>\", (System.Type)null, options)",false)]
     public void Typed_string_and_legacy_consumer_symbols_are_explicit(string expression, bool typed)
     {
-        var (output, run) = GenerateSources(TypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        var syntax = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
-        var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(syntax.SyntaxTree).GetSymbolInfo(syntax).Symbol);
-        Assert.Equal(typed, string.Equals(method.Parameters[^1].Name, "typeInfo", StringComparison.Ordinal));
-        if (typed) { Assert.Equal("options", method.Parameters[1].Name); Assert.All(method.Parameters, p => Assert.False(p.IsOptional)); }
-        Assert.Equal("ok", EmitHintConsumer(output));
+        var (output, run) = GenerateSources(TypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        var syntax = output.SyntaxTrees.ShouldHaveSingleItem().GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var method = output.GetSemanticModel(syntax.SyntaxTree).GetSymbolInfo(syntax).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        string.Equals(method.Parameters[^1].Name, "typeInfo", StringComparison.Ordinal).ShouldBe(typed);
+        if (typed) { method.Parameters[1].Name.ShouldBe("options"); method.Parameters.ShouldAllMatch(p => p.IsOptional.ShouldBeFalse()); }
+        EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.Serialize(model, null, info)")]
-    [InlineData("S.Serialize(model, options, null)")]
-    [InlineData("S.Deserialize<Model>(\"<wire/>\", null, info)")]
-    [InlineData("S.Deserialize<Model>(\"<wire/>\", options, null)")]
-    [InlineData("S.Deserialize<Model>(null, options, info)")]
+    [TestCase("S.Serialize(model, null, info)")]
+    [TestCase("S.Serialize(model, options, null)")]
+    [TestCase("S.Deserialize<Model>(\"<wire/>\", null, info)")]
+    [TestCase("S.Deserialize<Model>(\"<wire/>\", options, null)")]
+    [TestCase("S.Deserialize<Model>(null, options, info)")]
     public void Typed_string_required_reference_arguments_expose_nullable_warnings(string expression)
     {
         var (output, run) = GenerateSources("#nullable enable\n" + TypedStringProbe(expression).Replace("#nullable disable", ""));
-        Assert.Empty(run.Diagnostics);
+        run.Diagnostics.ShouldBeEmpty();
         // Keep the original null-input row: string/Stream typed routes now require an explicit source type.
         if (string.Equals(expression, "S.Deserialize<Model>(null, options, info)", StringComparison.Ordinal)) {
-            Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal));
-            using var failed = new MemoryStream(); Assert.False(output.Emit(failed).Success); return;
+            output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal)).ShouldBeTrue();
+            using var failed = new MemoryStream(); output.Emit(failed).Success.ShouldBeFalse(); return;
         }
-        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS8625", StringComparison.Ordinal));
-        using var pe = new MemoryStream(); Assert.True(output.Emit(pe).Success);
+        output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
+        output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS8625", StringComparison.Ordinal)).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeTrue();
     }
 
     private static string TypedStringProbe(string expression) => """
@@ -575,9 +565,7 @@ public sealed partial class GeneratorTests
             public static string Run()=>"ok";
             public static void CompileOnly(Model model,System.IO.Stream stream,XmlSerializerOptions options,XmlTypeInfo<Model> info,XmlTypeInfo<string> wrong) {
         """ + expression + ";}}";
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Generated_typed_IO_consumers_keep_actual_options_and_root_authority(bool reverse)
     {
         const string models = """
@@ -630,75 +618,65 @@ public sealed partial class GeneratorTests
             }
             """;
         var (output, run) = GenerateSources(reverse ? new[] { consumer, models } : new[] { models, consumer });
-        Assert.Empty(run.Diagnostics); Assert.Equal("ok", EmitHintConsumer(output));
+        run.Diagnostics.ShouldBeEmpty(); EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.SerializeToUtf8Bytes(model, options, info)")]
-    [InlineData("S.Serialize(stream, model, options, info)")]
-    [InlineData("S.Deserialize(stream, options, info)")]
-    [InlineData("S.Deserialize(default(System.ReadOnlySpan<byte>), options, info)")]
-    [InlineData("S.SerializeToUtf8Bytes(value:model, typeInfo:info, options:options)")]
-    [InlineData("S.Serialize(utf8Xml:stream, value:model, typeInfo:info, options:options)")]
-    [InlineData("S.Deserialize<Model>(xml:stream, typeInfo:info, options:options)")]
-    [InlineData("S.Deserialize<Model>(utf8Xml:default(System.ReadOnlySpan<byte>), typeInfo:info, options:options)")]
+    [TestCase("S.SerializeToUtf8Bytes(model, options, info)")]
+    [TestCase("S.Serialize(stream, model, options, info)")]
+    [TestCase("S.Deserialize(stream, options, info)")]
+    [TestCase("S.Deserialize(default(System.ReadOnlySpan<byte>), options, info)")]
+    [TestCase("S.SerializeToUtf8Bytes(value:model, typeInfo:info, options:options)")]
+    [TestCase("S.Serialize(utf8Xml:stream, value:model, typeInfo:info, options:options)")]
+    [TestCase("S.Deserialize<Model>(xml:stream, typeInfo:info, options:options)")]
+    [TestCase("S.Deserialize<Model>(utf8Xml:default(System.ReadOnlySpan<byte>), typeInfo:info, options:options)")]
     public void Typed_IO_compile_only_probes_select_required_metadata_last_methods(string expression)
     {
-        var (output, run) = GenerateSources(TypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        var syntax = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
-        var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(syntax.SyntaxTree).GetSymbolInfo(syntax).Symbol);
-        Assert.Equal("typeInfo", method.Parameters[^1].Name); Assert.Equal("options", method.Parameters[^2].Name); Assert.All(method.Parameters, p => Assert.False(p.IsOptional));
-        Assert.Equal("ok", EmitHintConsumer(output));
+        var (output, run) = GenerateSources(TypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        var syntax = output.SyntaxTrees.ShouldHaveSingleItem().GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var method = output.GetSemanticModel(syntax.SyntaxTree).GetSymbolInfo(syntax).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        method.Parameters[^1].Name.ShouldBe("typeInfo"); method.Parameters[^2].Name.ShouldBe("options"); method.Parameters.ShouldAllMatch(p => p.IsOptional.ShouldBeFalse());
+        EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.SerializeToUtf8Bytes(model, info)")]
-    [InlineData("S.Serialize(stream, model, info)")]
-    [InlineData("S.Deserialize<Model>(stream, info)")]
-    [InlineData("S.Deserialize<Model>(default(System.ReadOnlySpan<byte>), info)")]
-    [InlineData("S.SerializeToUtf8Bytes(model, options, wrong)")]
-    [InlineData("S.Serialize(stream, model, options, wrong)")]
-    [InlineData("S.Deserialize<Model>(stream, options, wrong)")]
-    [InlineData("S.Deserialize<Model>(default(System.ReadOnlySpan<byte>), options, wrong)")]
+    [TestCase("S.SerializeToUtf8Bytes(model, info)")]
+    [TestCase("S.Serialize(stream, model, info)")]
+    [TestCase("S.Deserialize<Model>(stream, info)")]
+    [TestCase("S.Deserialize<Model>(default(System.ReadOnlySpan<byte>), info)")]
+    [TestCase("S.SerializeToUtf8Bytes(model, options, wrong)")]
+    [TestCase("S.Serialize(stream, model, options, wrong)")]
+    [TestCase("S.Deserialize<Model>(stream, options, wrong)")]
+    [TestCase("S.Deserialize<Model>(default(System.ReadOnlySpan<byte>), options, wrong)")]
     public void Typed_IO_requires_options_and_matching_typed_metadata(string expression)
     {
-        var (output, run) = GenerateSources(TypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
+        var (output, run) = GenerateSources(TypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
         // Keep both original wrong-write rows: base metadata now binds, with runtime value checks.
         if (expression is "S.SerializeToUtf8Bytes(model, options, wrong)" or "S.Serialize(stream, model, options, wrong)") {
-            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-            var call = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
-            var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol);
-            Assert.False(method.IsGenericMethod); Assert.Equal("XmlTypeInfo", method.Parameters[^1].Type.Name);
-            Assert.Equal("ok", EmitHintConsumer(output)); return;
+            output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
+            var call = output.SyntaxTrees.ShouldHaveSingleItem().GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+            var method = output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+            method.IsGenericMethod.ShouldBeFalse(); method.Parameters[^1].Type.Name.ShouldBe("XmlTypeInfo");
+            EmitHintConsumer(output).ShouldBe("ok"); return;
         }
-        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+        output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("S.Deserialize<Model>(null, options, info)")]
-    [InlineData("S.Deserialize<Model>(default, options, info)")]
-    [InlineData("S.Deserialize<Model>(xml:null, options:options, typeInfo:info)")]
+    [TestCase("S.Deserialize<Model>(null, options, info)")]
+    [TestCase("S.Deserialize<Model>(default, options, info)")]
+    [TestCase("S.Deserialize<Model>(xml:null, options:options, typeInfo:info)")]
     public void Typed_IO_exposes_null_input_overload_migration_without_rewriting_old_calls(string expression)
     {
-        var (output, run) = GenerateSources(TypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal));
-        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+        var (output, run) = GenerateSources(TypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal)).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("S.Deserialize<Model>((string?)null, options, info)")]
-    [InlineData("S.Deserialize<Model>((System.IO.Stream?)null, options, info)")]
+    [TestCase("S.Deserialize<Model>((string?)null, options, info)")]
+    [TestCase("S.Deserialize<Model>((System.IO.Stream?)null, options, info)")]
     public void Typed_IO_typed_null_migration_still_reports_nonnull_source_warning(string expression)
     {
         var (output, run) = GenerateSources("#nullable enable\n" + TypedStringProbe(expression).Replace("#nullable disable", ""));
-        Assert.Empty(run.Diagnostics); Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS8625", StringComparison.Ordinal));
-        using var pe = new MemoryStream(); Assert.True(output.Emit(pe).Success);
+        run.Diagnostics.ShouldBeEmpty(); output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
+        output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS8625", StringComparison.Ordinal)).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Generated_base_metadata_strings_keep_actual_owner_and_definition(bool reverse)
     {
         const string models = """
@@ -729,51 +707,47 @@ public sealed partial class GeneratorTests
             }}
             """;
         var (output, run) = GenerateSources(reverse ? new[] { consumer, models } : new[] { models, consumer });
-        Assert.Empty(run.Diagnostics); Assert.Equal("ok", EmitHintConsumer(output));
+        run.Diagnostics.ShouldBeEmpty(); EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.Serialize(boxed, options, info)", false, "String")]
-    [InlineData("S.Serialize(model, options, info)", false, "String")]
-    [InlineData("S.Deserialize(\"<m/>\", options, info)", false, "Object")]
-    [InlineData("S.Serialize(value:boxed, typeInfo:info, options:options)", false, "String")]
-    [InlineData("S.Deserialize(xml:\"<m/>\", typeInfo:info, options:options)", false, "Object")]
-    [InlineData("S.Serialize(model, options, typed)", true, "String")]
-    [InlineData("S.Deserialize(\"<m/>\", options, typed)", true, "Model")]
-    [InlineData("S.Serialize(boxed, options, typed)", false, "String")]
-    [InlineData("S.Serialize(model, options, (XmlTypeInfo)null)", false, "String")]
-    [InlineData("S.Deserialize(\"<m/>\", options, (XmlTypeInfo)null)", false, "Object")]
-    [InlineData("S.Serialize(model, options, (XmlTypeInfo<Model>)null)", true, "String")]
-    [InlineData("S.Deserialize(\"<m/>\", options, (XmlTypeInfo<Model>)null)", true, "Model")]
-    [InlineData("S.Serialize(model, options, null)", true, "String")]
-    [InlineData("S.Serialize(model, options, wrong)", false, "String")]
+    [TestCase("S.Serialize(boxed, options, info)",false,"String")]
+    [TestCase("S.Serialize(model, options, info)",false,"String")]
+    [TestCase("S.Deserialize(\"<m/>\", options, info)",false,"Object")]
+    [TestCase("S.Serialize(value:boxed, typeInfo:info, options:options)",false,"String")]
+    [TestCase("S.Deserialize(xml:\"<m/>\", typeInfo:info, options:options)",false,"Object")]
+    [TestCase("S.Serialize(model, options, typed)",true,"String")]
+    [TestCase("S.Deserialize(\"<m/>\", options, typed)",true,"Model")]
+    [TestCase("S.Serialize(boxed, options, typed)",false,"String")]
+    [TestCase("S.Serialize(model, options, (XmlTypeInfo)null)",false,"String")]
+    [TestCase("S.Deserialize(\"<m/>\", options, (XmlTypeInfo)null)",false,"Object")]
+    [TestCase("S.Serialize(model, options, (XmlTypeInfo<Model>)null)",true,"String")]
+    [TestCase("S.Deserialize(\"<m/>\", options, (XmlTypeInfo<Model>)null)",true,"Model")]
+    [TestCase("S.Serialize(model, options, null)",true,"String")]
+    [TestCase("S.Serialize(model, options, wrong)",false,"String")]
     public void Base_metadata_compile_only_symbols_distinguish_generic_and_runtime_roots(string expression, bool generic, string result)
     {
-        var (output, run) = GenerateSources(UntypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        var call = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
-        var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol);
-        Assert.Equal(generic, method.IsGenericMethod); Assert.Equal(result, method.ReturnType.Name);
-        Assert.Equal("options", method.Parameters[1].Name); Assert.Equal("typeInfo", method.Parameters[2].Name);
-        Assert.Equal("CoreXml.XmlSerializerOptions", method.Parameters[1].Type.ToDisplayString());
-        Assert.Equal(generic, ((INamedTypeSymbol)method.Parameters[2].Type).IsGenericType); Assert.All(method.Parameters, p => Assert.False(p.IsOptional));
-        Assert.Equal("ok", EmitHintConsumer(output));
+        var (output, run) = GenerateSources(UntypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        var call = output.SyntaxTrees.ShouldHaveSingleItem().GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var method = output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        method.IsGenericMethod.ShouldBe(generic); method.ReturnType.Name.ShouldBe(result);
+        method.Parameters[1].Name.ShouldBe("options"); method.Parameters[2].Name.ShouldBe("typeInfo");
+        method.Parameters[1].Type.ToDisplayString().ShouldBe("CoreXml.XmlSerializerOptions");
+        ((INamedTypeSymbol)method.Parameters[2].Type).IsGenericType.ShouldBe(generic); method.Parameters.ShouldAllMatch(p => p.IsOptional.ShouldBeFalse());
+        EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.Serialize(boxed, info)")]
-    [InlineData("S.Deserialize(\"<m/>\", info)")]
-    [InlineData("S.Serialize(boxed, info, options)")]
-    [InlineData("S.Deserialize(\"<m/>\", info, options)")]
-    [InlineData("S.Serialize<Model>(model, options, wrong)")]
-    [InlineData("S.Deserialize<Model>(\"<m/>\", options, info)")]
+    [TestCase("S.Serialize(boxed, info)")]
+    [TestCase("S.Deserialize(\"<m/>\", info)")]
+    [TestCase("S.Serialize(boxed, info, options)")]
+    [TestCase("S.Deserialize(\"<m/>\", info, options)")]
+    [TestCase("S.Serialize<Model>(model, options, wrong)")]
+    [TestCase("S.Deserialize<Model>(\"<m/>\", options, info)")]
     public void Base_metadata_does_not_invent_owner_or_erase_explicit_generic_type_checks(string expression)
     {
-        var (output, run) = GenerateSources(UntypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+        var (output, run) = GenerateSources(UntypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Function_pointer_root_is_rejected_before_nil_or_preparation()
     {
         const string source = """
@@ -785,9 +759,9 @@ public sealed partial class GeneratorTests
                 return "ok";
             }}
             """;
-        var (output, run) = GenerateSources(source); Assert.Empty(run.Diagnostics);
+        var (output, run) = GenerateSources(source); run.Diagnostics.ShouldBeEmpty();
         output = output.WithOptions(((CSharpCompilationOptions)output.Options).WithAllowUnsafe(true));
-        Assert.Equal("ok", EmitHintConsumer(output));
+        EmitHintConsumer(output).ShouldBe("ok");
     }
 
     private static string UntypedStringProbe(string expression) => """
@@ -797,9 +771,7 @@ public sealed partial class GeneratorTests
         public static class Consumer{public static string Run()=>"ok";
         public static void CompileOnly(object boxed,Model model,System.IO.Stream stream,XmlSerializerOptions options,XmlTypeInfo info,XmlTypeInfo<Model> typed,XmlTypeInfo<string> wrong){
         """ + expression + ";}}";
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Generated_base_metadata_IO_keeps_actual_owner_and_operation_local_roots(bool reverse)
     {
         const string models = """
@@ -829,61 +801,55 @@ public sealed partial class GeneratorTests
             static void Check(Model? m){if(m is null||m.Value!=7||m.Next?.Value!=8||m.Items?[0].Value!=9||m.Map?["k"].Value!=10)throw new Exception("root/self/owner");}}
             """;
         var (output, run) = GenerateSources(reverse ? new[] { consumer, models } : new[] { models, consumer });
-        Assert.Empty(run.Diagnostics); Assert.Equal("ok", EmitHintConsumer(output));
+        run.Diagnostics.ShouldBeEmpty(); EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.SerializeToUtf8Bytes(boxed,options,info)", false)]
-    [InlineData("S.Serialize(stream,boxed,options,info)", false)]
-    [InlineData("S.Deserialize(stream,options,info)", false)]
-    [InlineData("S.Deserialize(default(System.ReadOnlySpan<byte>),options,info)", false)]
-    [InlineData("S.SerializeToUtf8Bytes(value:boxed,typeInfo:info,options:options)", false)]
-    [InlineData("S.Serialize(utf8Xml:stream,value:boxed,typeInfo:info,options:options)", false)]
-    [InlineData("S.Deserialize(xml:stream,typeInfo:info,options:options)", false)]
-    [InlineData("S.Deserialize(utf8Xml:default(System.ReadOnlySpan<byte>),typeInfo:info,options:options)", false)]
-    [InlineData("S.SerializeToUtf8Bytes(model,options,typed)", true)]
-    [InlineData("S.Serialize(stream,model,options,typed)", true)]
-    [InlineData("S.Deserialize(stream,options,typed)", true)]
-    [InlineData("S.Deserialize(default(System.ReadOnlySpan<byte>),options,typed)", true)]
+    [TestCase("S.SerializeToUtf8Bytes(boxed,options,info)",false)]
+    [TestCase("S.Serialize(stream,boxed,options,info)",false)]
+    [TestCase("S.Deserialize(stream,options,info)",false)]
+    [TestCase("S.Deserialize(default(System.ReadOnlySpan<byte>),options,info)",false)]
+    [TestCase("S.SerializeToUtf8Bytes(value:boxed,typeInfo:info,options:options)",false)]
+    [TestCase("S.Serialize(utf8Xml:stream,value:boxed,typeInfo:info,options:options)",false)]
+    [TestCase("S.Deserialize(xml:stream,typeInfo:info,options:options)",false)]
+    [TestCase("S.Deserialize(utf8Xml:default(System.ReadOnlySpan<byte>),typeInfo:info,options:options)",false)]
+    [TestCase("S.SerializeToUtf8Bytes(model,options,typed)",true)]
+    [TestCase("S.Serialize(stream,model,options,typed)",true)]
+    [TestCase("S.Deserialize(stream,options,typed)",true)]
+    [TestCase("S.Deserialize(default(System.ReadOnlySpan<byte>),options,typed)",true)]
     public void Base_IO_compile_only_symbols_distinguish_generic_and_runtime_metadata(string expression, bool generic)
     {
-        var (output, run) = GenerateSources(UntypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        var call = Assert.Single(output.SyntaxTrees).GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
-        var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol);
-        Assert.Equal(generic, method.IsGenericMethod); Assert.Equal(generic, ((INamedTypeSymbol)method.Parameters[^1].Type).IsGenericType);
-        Assert.Equal("typeInfo", method.Parameters[^1].Name); Assert.Equal("options", method.Parameters[^2].Name); Assert.All(method.Parameters, p => Assert.False(p.IsOptional));
-        if (string.Equals(method.Name, "SerializeToUtf8Bytes", StringComparison.Ordinal)) Assert.Equal(SpecialType.System_Byte, Assert.IsAssignableFrom<IArrayTypeSymbol>(method.ReturnType).ElementType.SpecialType);
-        else if (string.Equals(method.Name, "Serialize", StringComparison.Ordinal)) Assert.True(method.ReturnsVoid);
-        else Assert.Equal(generic ? "Model" : "Object", method.ReturnType.Name);
-        Assert.Equal("ok", EmitHintConsumer(output));
+        var (output, run) = GenerateSources(UntypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        var call = output.SyntaxTrees.ShouldHaveSingleItem().GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Single();
+        var method = output.GetSemanticModel(call.SyntaxTree).GetSymbolInfo(call).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+        method.IsGenericMethod.ShouldBe(generic); ((INamedTypeSymbol)method.Parameters[^1].Type).IsGenericType.ShouldBe(generic);
+        method.Parameters[^1].Name.ShouldBe("typeInfo"); method.Parameters[^2].Name.ShouldBe("options"); method.Parameters.ShouldAllMatch(p => p.IsOptional.ShouldBeFalse());
+        if (string.Equals(method.Name, "SerializeToUtf8Bytes", StringComparison.Ordinal)) method.ReturnType.ShouldBeAssignableTo<IArrayTypeSymbol>()!.ElementType.SpecialType.ShouldBe(SpecialType.System_Byte);
+        else if (string.Equals(method.Name, "Serialize", StringComparison.Ordinal)) method.ReturnsVoid.ShouldBeTrue();
+        else method.ReturnType.Name.ShouldBe(generic ? "Model" : "Object");
+        EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData("S.SerializeToUtf8Bytes<Model>(model, options, wrong)")]
-    [InlineData("S.Serialize<Model>(stream, model, options, wrong)")]
-    [InlineData("S.SerializeToUtf8Bytes(boxed, info)")]
-    [InlineData("S.Serialize(stream, boxed, info)")]
-    [InlineData("S.Deserialize(stream, info)")]
-    [InlineData("S.Deserialize(default(System.ReadOnlySpan<byte>), info)")]
+    [TestCase("S.SerializeToUtf8Bytes<Model>(model, options, wrong)")]
+    [TestCase("S.Serialize<Model>(stream, model, options, wrong)")]
+    [TestCase("S.SerializeToUtf8Bytes(boxed, info)")]
+    [TestCase("S.Serialize(stream, boxed, info)")]
+    [TestCase("S.Deserialize(stream, info)")]
+    [TestCase("S.Deserialize(default(System.ReadOnlySpan<byte>), info)")]
     public void Base_IO_does_not_guess_owner_or_erase_explicit_generic_checks(string expression)
     {
-        var (output, run) = GenerateSources(UntypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
-        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+        var (output, run) = GenerateSources(UntypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        output.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("S.Deserialize(null, options, info)")]
-    [InlineData("S.Deserialize(default, options, info)")]
-    [InlineData("S.Deserialize(xml:null, options:options, typeInfo:info)")]
+    [TestCase("S.Deserialize(null, options, info)")]
+    [TestCase("S.Deserialize(default, options, info)")]
+    [TestCase("S.Deserialize(xml:null, options:options, typeInfo:info)")]
     public void Base_IO_preserves_original_null_default_calls_as_explicit_source_migrations(string expression)
     {
-        var (output, run) = GenerateSources(UntypedStringProbe(expression)); Assert.Empty(run.Diagnostics);
-        Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal));
-        using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success);
+        var (output, run) = GenerateSources(UntypedStringProbe(expression)); run.Diagnostics.ShouldBeEmpty();
+        output.GetDiagnostics().Any(d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal)).ShouldBeTrue();
+        using var pe = new MemoryStream(); output.Emit(pe).Success.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Function_pointer_root_cannot_enter_IO_or_nil_bypasses()
     {
         const string source = """
@@ -896,13 +862,11 @@ public sealed partial class GeneratorTests
                 return "ok";
             }}
             """;
-        var (output, run) = GenerateSources(source); Assert.Empty(run.Diagnostics);
+        var (output, run) = GenerateSources(source); run.Diagnostics.ShouldBeEmpty();
         output = output.WithOptions(((CSharpCompilationOptions)output.Options).WithAllowUnsafe(true));
-        Assert.Equal("ok", EmitHintConsumer(output));
+        EmitHintConsumer(output).ShouldBe("ok");
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Runtime_function_pointer_root_precedes_generated_context_options(bool reverse)
     {
         const string model = "public class Model { public int Value { get; set; } }";
@@ -924,17 +888,17 @@ public sealed partial class GeneratorTests
                 return "ok";
             }}
             """;
-        var (output, run) = GenerateSources(reverse ? [model, source] : [source, model]); Assert.Empty(run.Diagnostics);
+        var (output, run) = GenerateSources(reverse ? [model, source] : [source, model]); run.Diagnostics.ShouldBeEmpty();
         output = output.WithOptions(((CSharpCompilationOptions)output.Options).WithAllowUnsafe(true));
         var tree = output.SyntaxTrees.Single(t => string.Equals(t.GetText().ToString(), source, StringComparison.Ordinal));
         var calls = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
             .Where(n => n.Expression.ToString() is "S.Serialize" or "S.Deserialize").ToArray();
-        Assert.Equal(6, calls.Length);
+        calls.Length.ShouldBe(6);
         foreach (var call in calls)
         {
-            var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(tree).GetSymbolInfo(call).Symbol);
-            Assert.False(method.IsGenericMethod); Assert.Equal("System.Type", method.Parameters[1].Type.ToDisplayString());
+            var method = output.GetSemanticModel(tree).GetSymbolInfo(call).Symbol.ShouldBeAssignableTo<IMethodSymbol>()!;
+            method.IsGenericMethod.ShouldBeFalse(); method.Parameters[1].Type.ToDisplayString().ShouldBe("System.Type");
         }
-        Assert.Equal("ok", EmitHintConsumer(output));
+        EmitHintConsumer(output).ShouldBe("ok");
     }
 }

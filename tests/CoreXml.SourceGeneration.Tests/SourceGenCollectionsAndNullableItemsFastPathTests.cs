@@ -9,8 +9,10 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 #if NET11_0_OR_GREATER
 using System.Numerics;
 #endif
@@ -298,22 +300,22 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation output, out var genDiags);
-        Assert.Empty(genDiags.Where(d => d.Severity >= DiagnosticSeverity.Warning));
+        genDiags.Where(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeEmpty();
 
-        var result = Assert.Single(driver.GetRunResult().Results);
-        Assert.Null(result.Exception);
+        var result = driver.GetRunResult().Results.ShouldHaveSingleItem();
+        result.Exception.ShouldBeNull();
         string generated = string.Concat(result.GeneratedSources.Select(s => s.SourceText.ToString()));
 
         var compileErrors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-        Assert.Empty(compileErrors);
+        compileErrors.ShouldBeEmpty();
         using var pe = new MemoryStream();
         var emit = output.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.DoesNotContain(emit.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
         return (output, generated);
     }
 
-    [Fact]
+    [Test]
     public void Snapshot_AllNewContainersAndNullableItems_EmitDirectUtf8FastPath_WithoutFallbacksOrEnumIdentityCoupling()
     {
         const string source = """
@@ -357,23 +359,23 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
 
         (_, string generated) = RunGenerator(source, LanguageVersion.Latest);
 
-        Assert.Contains("public override bool TrySerialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("public override bool TryDeserialize(", generated, StringComparison.Ordinal);
-        Assert.Contains("public override bool TrySerializeAsync(", generated, StringComparison.Ordinal);
-        Assert.Contains("__ToCollection<T>", generated, StringComparison.Ordinal);
-        Assert.Contains("__ToHashSet<T>", generated, StringComparison.Ordinal);
-        Assert.Contains("__ToImmutableArray<T>", generated, StringComparison.Ordinal);
-        Assert.Contains("__AsImmutableArray<T>", generated, StringComparison.Ordinal);
-        Assert.Contains("ImmutableCollectionsMarshal.AsImmutableArray", generated, StringComparison.Ordinal);
-        Assert.Contains(".IsDefault", generated, StringComparison.Ordinal);
-        Assert.Contains("(int)Options.DefaultIgnoreCondition", generated, StringComparison.Ordinal);
+        generated.ShouldContain("public override bool TrySerialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("public override bool TryDeserialize(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("public override bool TrySerializeAsync(",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__ToCollection<T>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__ToHashSet<T>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__ToImmutableArray<T>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("__AsImmutableArray<T>",Shouldly.Case.Sensitive);
+        generated.ShouldContain("ImmutableCollectionsMarshal.AsImmutableArray",Shouldly.Case.Sensitive);
+        generated.ShouldContain(".IsDefault",Shouldly.Case.Sensitive);
+        generated.ShouldContain("(int)Options.DefaultIgnoreCondition",Shouldly.Case.Sensitive);
 
-        Assert.DoesNotContain("global::CoreXml.Serialization.XmlIgnoreCondition.", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedElement", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteFormattedAttribute", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.WriteTextFormatted", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.ReadElementScalar", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("CoreXmlFastHelper.ParseScalar", generated, StringComparison.Ordinal);
+        generated.ShouldNotContain("global::CoreXml.Serialization.XmlIgnoreCondition.",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedElement",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteFormattedAttribute",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.WriteTextFormatted",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.ReadElementScalar",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("CoreXmlFastHelper.ParseScalar",Shouldly.Case.Sensitive);
 
         // Verify C# 10 consumer compiles cleanly without warnings or errors too.
         RunGenerator(source, LanguageVersion.CSharp10);
@@ -381,8 +383,8 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         // Verify shadowed ImmutableCollectionsMarshal still compiles cleanly via CreateRange fallback.
         const string shadowMarshal = source + "\nnamespace System.Runtime.InteropServices { public static class ImmutableCollectionsMarshal { } }";
         (_, string shadowGen) = RunGenerator(shadowMarshal, LanguageVersion.Latest);
-        Assert.Contains("ImmutableArray.CreateRange", shadowGen, StringComparison.Ordinal);
-        Assert.DoesNotContain("ImmutableCollectionsMarshal.AsImmutableArray", shadowGen, StringComparison.Ordinal);
+        shadowGen.ShouldContain("ImmutableArray.CreateRange",Shouldly.Case.Sensitive);
+        shadowGen.ShouldNotContain("ImmutableCollectionsMarshal.AsImmutableArray",Shouldly.Case.Sensitive);
     }
 
     private static SgColAllContainersModel CreateAllContainersSample() => new()
@@ -406,12 +408,10 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         UnwrappedObjModelChildren = new Collection<SgColChild>([new SgColChild { Id = "uo1", Qty = 9 }]),
         UnwrappedReadOnlyChildren = [new SgColChild { Id = "ur1", Qty = 10 }],
     };
-
-    [Theory]
-    [InlineData(XmlIgnoreCondition.Never, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, false)]
-    [InlineData(XmlIgnoreCondition.Never, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, true)]
+    [TestCase(XmlIgnoreCondition.Never,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,false)]
+    [TestCase(XmlIgnoreCondition.Never,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,true)]
     public async Task AllSixNewContainers_WrappedAndUnwrapped_FullParityAcrossAllFastPaths(XmlIgnoreCondition ignoreCondition, bool indented)
     {
         var opts = new XmlSerializerOptions { DefaultIgnoreCondition = ignoreCondition, WriteIndented = indented };
@@ -420,32 +420,32 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
 
         SgColAllContainersModel sample = CreateAllContainersSample();
         string expectedXml = S.Serialize(sample, opts);
-        Assert.Equal(expectedXml, S.Serialize(sample, metaCtx));
+        S.Serialize(sample, metaCtx).ShouldBe(expectedXml);
 
         // 1. FastWrite: byte[], IBufferWriter<byte>, Stream, ToString
-        Assert.True(fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, out byte[]? fastBytes));
-        Assert.NotNull(fastBytes);
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(fastBytes));
+        fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldNotBeNull();
+        Encoding.UTF8.GetString(fastBytes).ShouldBe(expectedXml);
 
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, abw));
-        Assert.Equal(fastBytes, abw.WrittenSpan.ToArray());
+        fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, abw).ShouldBeTrue();
+        abw.WrittenSpan.ToArray().ShouldBe(fastBytes);
 
         using (var ms = new MemoryStream())
         {
-            Assert.True(fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, ms));
-            Assert.Equal(fastBytes, ms.ToArray());
+            fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, ms).ShouldBeTrue();
+            ms.ToArray().ShouldBe(fastBytes);
         }
 
-        Assert.True(fastCtx.TrySerializeToString(typeof(SgColAllContainersModel), sample, out string? fastStr));
-        Assert.Equal(expectedXml, fastStr);
+        fastCtx.TrySerializeToString(typeof(SgColAllContainersModel), sample, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(expectedXml);
 
         // 2. PipeWriter fast path (both small and chunked)
-        Assert.Equal(expectedXml, await SerializeViaFastPipeAsync(fastCtx, sample));
+        (await SerializeViaFastPipeAsync(fastCtx, sample)).ShouldBe(expectedXml);
 
         // 3. FastRead (UTF-8 ReadOnlySpan<byte>)
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColAllContainersModel), fastBytes, out object? fastObj));
-        AssertAllContainersEqual(sample, Assert.IsType<SgColAllContainersModel>(fastObj));
+        fastCtx.TryDeserialize(typeof(SgColAllContainersModel), fastBytes, out object? fastObj).ShouldBeTrue();
+        AssertAllContainersEqual(sample, fastObj.ShouldBeOfType<SgColAllContainersModel>());
 
         // 4. CoreWriter & CoreReader (non-indented)
         if (!indented)
@@ -453,64 +453,62 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
             using var cwStream = new MemoryStream();
             using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
             {
-                Assert.True(fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, cw));
+                fastCtx.TrySerialize(typeof(SgColAllContainersModel), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
             string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-            Assert.Equal(expectedXml, cwXml);
+            cwXml.ShouldBe(expectedXml);
 
             using var cr = fastCtx.Options.CreateReader(new StringReader(cwXml));
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgColAllContainersModel), cr, out object? coreObj));
-            AssertAllContainersEqual(sample, Assert.IsType<SgColAllContainersModel>(coreObj));
+            fastCtx.TryDeserialize(typeof(SgColAllContainersModel), cr, out object? coreObj).ShouldBeTrue();
+            AssertAllContainersEqual(sample, coreObj.ShouldBeOfType<SgColAllContainersModel>());
         }
     }
 
     private static void AssertAllContainersEqual(SgColAllContainersModel expected, SgColAllContainersModel actual)
     {
-        Assert.Equal(expected.ReadOnlyInts, actual.ReadOnlyInts);
-        Assert.IsType<Collection<long>>(actual.ObjModelLongs);
-        Assert.Equal(expected.ObjModelLongs, actual.ObjModelLongs);
-        Assert.IsType<HashSet<int>>(actual.UniqueIds);
-        Assert.True(actual.UniqueIds!.SetEquals(expected.UniqueIds!));
-        Assert.IsType<HashSet<string>>(actual.InterfaceSet);
-        Assert.True(actual.InterfaceSet!.SetEquals(expected.InterfaceSet!));
-        Assert.IsType<HashSet<int>>(actual.ReadOnlySet);
-        Assert.Equal(expected.ReadOnlySet!.Order(), actual.ReadOnlySet!.Order());
-        Assert.False(actual.ImmScores.IsDefault);
-        Assert.Equal(expected.ImmScores.ToArray(), actual.ImmScores.ToArray());
-        Assert.True(actual.NullableImmScores.HasValue && !actual.NullableImmScores.Value.IsDefault);
-        Assert.Equal(expected.NullableImmScores!.Value.ToArray(), actual.NullableImmScores.Value.ToArray());
+        actual.ReadOnlyInts.ShouldBe(expected.ReadOnlyInts);
+        actual.ObjModelLongs.ShouldBeOfType<Collection<long>>();
+        actual.ObjModelLongs.ShouldBe(expected.ObjModelLongs);
+        actual.UniqueIds.ShouldBeOfType<HashSet<int>>();
+        actual.UniqueIds!.SetEquals(expected.UniqueIds!).ShouldBeTrue();
+        actual.InterfaceSet.ShouldBeOfType<HashSet<string>>();
+        actual.InterfaceSet!.SetEquals(expected.InterfaceSet!).ShouldBeTrue();
+        actual.ReadOnlySet.ShouldBeOfType<HashSet<int>>();
+        actual.ReadOnlySet!.Order().ShouldBe(expected.ReadOnlySet!.Order());
+        actual.ImmScores.IsDefault.ShouldBeFalse();
+        actual.ImmScores.ToArray().ShouldBe(expected.ImmScores.ToArray());
+        (actual.NullableImmScores.HasValue && !actual.NullableImmScores.Value.IsDefault).ShouldBeTrue();
+        actual.NullableImmScores.Value.ToArray().ShouldBe(expected.NullableImmScores!.Value.ToArray());
 
-        Assert.Single(actual.ReadOnlyChildren!);
-        Assert.Equal("r1", actual.ReadOnlyChildren!.First().Id);
-        Assert.Equal(2, actual.ObjModelChildren!.Count);
-        Assert.Equal("o2", actual.ObjModelChildren[1].Id);
-        Assert.Single(actual.SetChildren!);
-        Assert.Equal("s1", actual.SetChildren!.Single().Id);
-        Assert.False(actual.ImmChildren.IsDefault);
-        Assert.Equal("i1", Assert.Single(actual.ImmChildren).Id);
-        Assert.True(actual.NullableImmChildren.HasValue && !actual.NullableImmChildren.Value.IsDefault);
-        Assert.Equal("ni1", Assert.Single(actual.NullableImmChildren.Value).Id);
-        Assert.True(actual.NullableImmBigChildren.HasValue && !actual.NullableImmBigChildren.Value.IsDefault);
-        Assert.Equal(29, Assert.Single(actual.NullableImmBigChildren.Value).F17);
+        (actual.ReadOnlyChildren!).ShouldHaveSingleItem();
+        actual.ReadOnlyChildren!.First().Id.ShouldBe("r1");
+        actual.ObjModelChildren!.Count.ShouldBe(2);
+        actual.ObjModelChildren[1].Id.ShouldBe("o2");
+        (actual.SetChildren!).ShouldHaveSingleItem();
+        actual.SetChildren!.Single().Id.ShouldBe("s1");
+        actual.ImmChildren.IsDefault.ShouldBeFalse();
+        actual.ImmChildren.ShouldHaveSingleItem().Id.ShouldBe("i1");
+        (actual.NullableImmChildren.HasValue && !actual.NullableImmChildren.Value.IsDefault).ShouldBeTrue();
+        actual.NullableImmChildren.Value.ShouldHaveSingleItem().Id.ShouldBe("ni1");
+        (actual.NullableImmBigChildren.HasValue && !actual.NullableImmBigChildren.Value.IsDefault).ShouldBeTrue();
+        actual.NullableImmBigChildren.Value.ShouldHaveSingleItem().F17.ShouldBe(29);
 
-        Assert.False(actual.UnwrappedImmTags.IsDefault);
-        Assert.Equal(expected.UnwrappedImmTags.ToArray(), actual.UnwrappedImmTags.ToArray());
-        Assert.True(actual.UnwrappedNullableImm.HasValue);
-        Assert.Equal(expected.UnwrappedNullableImm!.Value.ToArray(), actual.UnwrappedNullableImm.Value.ToArray());
-        Assert.True(actual.UnwrappedSet!.SetEquals(expected.UnwrappedSet!));
-        Assert.Equal("uo1", Assert.Single(actual.UnwrappedObjModelChildren!).Id);
-        Assert.Equal("ur1", Assert.Single(actual.UnwrappedReadOnlyChildren!).Id);
+        actual.UnwrappedImmTags.IsDefault.ShouldBeFalse();
+        actual.UnwrappedImmTags.ToArray().ShouldBe(expected.UnwrappedImmTags.ToArray());
+        actual.UnwrappedNullableImm.HasValue.ShouldBeTrue();
+        actual.UnwrappedNullableImm.Value.ToArray().ShouldBe(expected.UnwrappedNullableImm!.Value.ToArray());
+        actual.UnwrappedSet!.SetEquals(expected.UnwrappedSet!).ShouldBeTrue();
+        (actual.UnwrappedObjModelChildren!).ShouldHaveSingleItem().Id.ShouldBe("uo1");
+        (actual.UnwrappedReadOnlyChildren!).ShouldHaveSingleItem().Id.ShouldBe("ur1");
     }
-
-    [Theory]
-    [InlineData(XmlIgnoreCondition.Never, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, false)]
-    [InlineData(XmlIgnoreCondition.Never, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, true)]
+    [TestCase(XmlIgnoreCondition.Never,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,false)]
+    [TestCase(XmlIgnoreCondition.Never,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,true)]
     public async Task NullableValueTypeAndReferenceScalarCollectionItems_FullParityAcrossAllFastPaths(XmlIgnoreCondition ignoreCondition, bool indented)
     {
         var g1 = Guid.Parse("11111111-2222-3333-4444-555555555555");
@@ -544,25 +542,25 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         var metaCtx = new SgColMetadataContext(new XmlSerializerOptions { DefaultIgnoreCondition = ignoreCondition, WriteIndented = indented });
 
         string expectedXml = S.Serialize(sample, opts);
-        Assert.Equal(expectedXml, S.Serialize(sample, metaCtx));
+        S.Serialize(sample, metaCtx).ShouldBe(expectedXml);
 
         // FastWrite (byte[], IBufferWriter, Stream, ToString)
-        Assert.True(fastCtx.TrySerialize(typeof(SgColNullableItemsModel), sample, out byte[]? fastBytes));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(fastBytes!));
+        fastCtx.TrySerialize(typeof(SgColNullableItemsModel), sample, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(expectedXml);
 
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(fastCtx.TrySerialize(typeof(SgColNullableItemsModel), sample, abw));
-        Assert.Equal(fastBytes, abw.WrittenSpan.ToArray());
+        fastCtx.TrySerialize(typeof(SgColNullableItemsModel), sample, abw).ShouldBeTrue();
+        abw.WrittenSpan.ToArray().ShouldBe(fastBytes);
 
-        Assert.True(fastCtx.TrySerializeToString(typeof(SgColNullableItemsModel), sample, out string? fastStr));
-        Assert.Equal(expectedXml, fastStr);
+        fastCtx.TrySerializeToString(typeof(SgColNullableItemsModel), sample, out string? fastStr).ShouldBeTrue();
+        fastStr.ShouldBe(expectedXml);
 
         // PipeWriter fast path
-        Assert.Equal(expectedXml, await SerializeViaFastPipeAsync(fastCtx, sample));
+        (await SerializeViaFastPipeAsync(fastCtx, sample)).ShouldBe(expectedXml);
 
         // FastRead
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNullableItemsModel), fastBytes!, out object? fastObj));
-        AssertNullableItemsEqual(sample, Assert.IsType<SgColNullableItemsModel>(fastObj));
+        fastCtx.TryDeserialize(typeof(SgColNullableItemsModel), fastBytes!, out object? fastObj).ShouldBeTrue();
+        AssertNullableItemsEqual(sample, fastObj.ShouldBeOfType<SgColNullableItemsModel>());
 
         // CoreWriter + CoreReader (non-indented)
         if (!indented)
@@ -570,72 +568,70 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
             using var cwStream = new MemoryStream();
             using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
             {
-                Assert.True(fastCtx.TrySerialize(typeof(SgColNullableItemsModel), sample, cw));
+                fastCtx.TrySerialize(typeof(SgColNullableItemsModel), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
             string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-            Assert.Equal(expectedXml, cwXml);
+            cwXml.ShouldBe(expectedXml);
 
             using var cr = fastCtx.Options.CreateReader(new StringReader(cwXml));
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgColNullableItemsModel), cr, out object? coreObj));
-            AssertNullableItemsEqual(sample, Assert.IsType<SgColNullableItemsModel>(coreObj));
+            fastCtx.TryDeserialize(typeof(SgColNullableItemsModel), cr, out object? coreObj).ShouldBeTrue();
+            AssertNullableItemsEqual(sample, coreObj.ShouldBeOfType<SgColNullableItemsModel>());
         }
     }
 
     private static void AssertNullableItemsEqual(SgColNullableItemsModel expected, SgColNullableItemsModel actual)
     {
-        Assert.Equal(expected.NullableIntArray, actual.NullableIntArray);
-        Assert.Equal(expected.NullableDateList, actual.NullableDateList);
-        Assert.True(actual.NullableGuidSet!.SetEquals(expected.NullableGuidSet!));
-        Assert.True(actual.NullableLongISet!.SetEquals(expected.NullableLongISet!));
-        Assert.Equal(expected.NullableStatusRoSet!.Count, actual.NullableStatusRoSet!.Count);
-        foreach (var st in expected.NullableStatusRoSet!) Assert.Contains(st, actual.NullableStatusRoSet!);
-        Assert.Equal(expected.NullableHalfCollection, actual.NullableHalfCollection);
-        Assert.Equal(expected.NullableTimeRoCollection, actual.NullableTimeRoCollection);
-        Assert.Equal(expected.NullableImmFlags!.Value.ToArray(), actual.NullableImmFlags!.Value.ToArray());
+        actual.NullableIntArray.ShouldBe(expected.NullableIntArray);
+        actual.NullableDateList.ShouldBe(expected.NullableDateList);
+        actual.NullableGuidSet!.SetEquals(expected.NullableGuidSet!).ShouldBeTrue();
+        actual.NullableLongISet!.SetEquals(expected.NullableLongISet!).ShouldBeTrue();
+        actual.NullableStatusRoSet!.Count.ShouldBe(expected.NullableStatusRoSet!.Count);
+        foreach (var st in expected.NullableStatusRoSet!) (actual.NullableStatusRoSet!).ShouldContain(st);
+        actual.NullableHalfCollection.ShouldBe(expected.NullableHalfCollection);
+        actual.NullableTimeRoCollection.ShouldBe(expected.NullableTimeRoCollection);
+        actual.NullableImmFlags!.Value.ToArray().ShouldBe(expected.NullableImmFlags!.Value.ToArray());
 
-        Assert.Equal(3, actual.NullableHexList!.Count);
-        Assert.Equal(expected.NullableHexList![0], actual.NullableHexList[0]);
-        Assert.Null(actual.NullableHexList[1]);
-        Assert.True(actual.NullableHexList[2].HasValue && actual.NullableHexList[2]!.Value.Bytes.IsEmpty);
+        actual.NullableHexList!.Count.ShouldBe(3);
+        actual.NullableHexList[0].ShouldBe(expected.NullableHexList![0]);
+        actual.NullableHexList[1].ShouldBeNull();
+        (actual.NullableHexList[2].HasValue && actual.NullableHexList[2]!.Value.Bytes.IsEmpty).ShouldBeTrue();
 
-        Assert.Equal(3, actual.NullableMemList!.Count);
-        Assert.Equal(expected.NullableMemList![0]!.Value.ToArray(), actual.NullableMemList[0]!.Value.ToArray());
-        Assert.Null(actual.NullableMemList[1]);
-        Assert.True(actual.NullableMemList[2].HasValue && actual.NullableMemList[2]!.Value.IsEmpty);
+        actual.NullableMemList!.Count.ShouldBe(3);
+        actual.NullableMemList[0]!.Value.ToArray().ShouldBe(expected.NullableMemList![0]!.Value.ToArray());
+        actual.NullableMemList[1].ShouldBeNull();
+        (actual.NullableMemList[2].HasValue && actual.NullableMemList[2]!.Value.IsEmpty).ShouldBeTrue();
 
-        Assert.Equal(3, actual.NullableRomList!.Count);
-        Assert.Equal(expected.NullableRomList![0]!.Value.ToArray(), actual.NullableRomList[0]!.Value.ToArray());
-        Assert.Null(actual.NullableRomList[1]);
-        Assert.True(actual.NullableRomList[2].HasValue && actual.NullableRomList[2]!.Value.IsEmpty);
+        actual.NullableRomList!.Count.ShouldBe(3);
+        actual.NullableRomList[0]!.Value.ToArray().ShouldBe(expected.NullableRomList![0]!.Value.ToArray());
+        actual.NullableRomList[1].ShouldBeNull();
+        (actual.NullableRomList[2].HasValue && actual.NullableRomList[2]!.Value.IsEmpty).ShouldBeTrue();
 
-        Assert.Equal(expected.NullableStringList, actual.NullableStringList);
-        Assert.Equal(expected.NullableUriList, actual.NullableUriList);
-        Assert.Equal(expected.NullableVersionList, actual.NullableVersionList);
+        actual.NullableStringList.ShouldBe(expected.NullableStringList);
+        actual.NullableUriList.ShouldBe(expected.NullableUriList);
+        actual.NullableVersionList.ShouldBe(expected.NullableVersionList);
 
-        Assert.Equal(3, actual.NullableByteArrayList!.Count);
-        Assert.Equal(expected.NullableByteArrayList![0], actual.NullableByteArrayList[0]);
-        Assert.Null(actual.NullableByteArrayList[1]);
-        Assert.Empty(actual.NullableByteArrayList[2]!);
+        actual.NullableByteArrayList!.Count.ShouldBe(3);
+        actual.NullableByteArrayList[0].ShouldBe(expected.NullableByteArrayList![0]);
+        actual.NullableByteArrayList[1].ShouldBeNull();
+        (actual.NullableByteArrayList[2]!).ShouldBeEmpty();
 
-        Assert.Equal(3, actual.NullableByteArrayArray!.Length);
-        Assert.Equal(expected.NullableByteArrayArray![0], actual.NullableByteArrayArray[0]);
-        Assert.Null(actual.NullableByteArrayArray[1]);
-        Assert.Empty(actual.NullableByteArrayArray[2]!);
+        actual.NullableByteArrayArray!.Length.ShouldBe(3);
+        actual.NullableByteArrayArray[0].ShouldBe(expected.NullableByteArrayArray![0]);
+        actual.NullableByteArrayArray[1].ShouldBeNull();
+        (actual.NullableByteArrayArray[2]!).ShouldBeEmpty();
 
-        Assert.Equal(expected.UnwrappedNullableInts, actual.UnwrappedNullableInts);
-        Assert.Equal(expected.UnwrappedNullableStrings, actual.UnwrappedNullableStrings);
-        Assert.Equal(3, actual.UnwrappedNullableBins!.Count);
-        Assert.Equal(expected.UnwrappedNullableBins![0], actual.UnwrappedNullableBins[0]);
-        Assert.Null(actual.UnwrappedNullableBins[1]);
-        Assert.Empty(actual.UnwrappedNullableBins[2]!);
-        Assert.Equal(expected.UnwrappedNullableFlags!.Value.ToArray(), actual.UnwrappedNullableFlags!.Value.ToArray());
+        actual.UnwrappedNullableInts.ShouldBe(expected.UnwrappedNullableInts);
+        actual.UnwrappedNullableStrings.ShouldBe(expected.UnwrappedNullableStrings);
+        actual.UnwrappedNullableBins!.Count.ShouldBe(3);
+        actual.UnwrappedNullableBins[0].ShouldBe(expected.UnwrappedNullableBins![0]);
+        actual.UnwrappedNullableBins[1].ShouldBeNull();
+        (actual.UnwrappedNullableBins[2]!).ShouldBeEmpty();
+        actual.UnwrappedNullableFlags!.Value.ToArray().ShouldBe(expected.UnwrappedNullableFlags!.Value.ToArray());
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task CustomXmlArrayAndXmlArrayItemNamesAndNamespaces_WithNewContainersAndNullableItems_ExecuteFastPath(bool indented)
     {
         var sample = new SgColCustomNamesAndNsModel
@@ -652,42 +648,42 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         var metaCtx = new SgColMetadataContext(new XmlSerializerOptions { WriteIndented = indented });
 
         string expectedXml = S.Serialize(sample, opts);
-        Assert.Equal(expectedXml, S.Serialize(sample, metaCtx));
+        S.Serialize(sample, metaCtx).ShouldBe(expectedXml);
 
-        Assert.True(fastCtx.TrySerialize(typeof(SgColCustomNamesAndNsModel), sample, out byte[]? fastBytes));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(fastBytes!));
+        fastCtx.TrySerialize(typeof(SgColCustomNamesAndNsModel), sample, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(expectedXml);
 
-        Assert.Equal(expectedXml, await SerializeViaFastPipeAsync(fastCtx, sample));
+        (await SerializeViaFastPipeAsync(fastCtx, sample)).ShouldBe(expectedXml);
 
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColCustomNamesAndNsModel), fastBytes!, out object? fastObj));
-        var parsed = Assert.IsType<SgColCustomNamesAndNsModel>(fastObj);
-        Assert.Equal([1, null, 2], parsed.CustomImmNullableInts.ToArray());
-        Assert.True(parsed.SameNsSetDates.SetEquals([new DateOnly(2026, 5, 1), null]));
-        Assert.Equal([null, "", "val"], parsed.UnboundItems);
-        Assert.Equal([SgColFlags.Read, null, SgColFlags.Write | SgColFlags.Execute], parsed.UnwrappedNsFlags!.Value.ToArray());
-        Assert.Equal("c1", Assert.Single(parsed.UnwrappedNsChildren!).Id);
+        fastCtx.TryDeserialize(typeof(SgColCustomNamesAndNsModel), fastBytes!, out object? fastObj).ShouldBeTrue();
+        var parsed = fastObj.ShouldBeOfType<SgColCustomNamesAndNsModel>();
+        parsed.CustomImmNullableInts.ToArray().ShouldBe([1, null, 2]);
+        parsed.SameNsSetDates.SetEquals([new DateOnly(2026, 5, 1), null]).ShouldBeTrue();
+        parsed.UnboundItems.ShouldBe([null, "", "val"]);
+        parsed.UnwrappedNsFlags!.Value.ToArray().ShouldBe([SgColFlags.Read, null, SgColFlags.Write | SgColFlags.Execute]);
+        (parsed.UnwrappedNsChildren!).ShouldHaveSingleItem().Id.ShouldBe("c1");
 
         if (!indented)
         {
             using var cwStream = new MemoryStream();
             using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
             {
-                Assert.True(fastCtx.TrySerialize(typeof(SgColCustomNamesAndNsModel), sample, cw));
+                fastCtx.TrySerialize(typeof(SgColCustomNamesAndNsModel), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
             string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-            Assert.Equal(expectedXml, cwXml);
+            cwXml.ShouldBe(expectedXml);
 
             using var cr = fastCtx.Options.CreateReader(new StringReader(cwXml));
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgColCustomNamesAndNsModel), cr, out object? coreObj));
-            var coreParsed = Assert.IsType<SgColCustomNamesAndNsModel>(coreObj);
-            Assert.Equal([1, null, 2], coreParsed.CustomImmNullableInts.ToArray());
-            Assert.Equal([null, "", "val"], coreParsed.UnboundItems);
+            fastCtx.TryDeserialize(typeof(SgColCustomNamesAndNsModel), cr, out object? coreObj).ShouldBeTrue();
+            var coreParsed = coreObj.ShouldBeOfType<SgColCustomNamesAndNsModel>();
+            coreParsed.CustomImmNullableInts.ToArray().ShouldBe([1, null, 2]);
+            coreParsed.UnboundItems.ShouldBe([null, "", "val"]);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ImmutableArray_EmptyVsAbsentVsNilVsDefaultThrow_AndOwnershipIsolation()
     {
         var fastCtx = SgColFastContext.Default;
@@ -700,99 +696,99 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         })
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(emptyXml);
-            Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), utf8, out object? raw));
-            var parsed = Assert.IsType<SgColNonNullableImmModel>(raw);
-            Assert.False(parsed.Scores.IsDefault);
-            Assert.Empty(parsed.Scores);
-            Assert.True(parsed.MaybeScores.HasValue && !parsed.MaybeScores.Value.IsDefault && parsed.MaybeScores.Value.IsEmpty);
-            Assert.False(parsed.Children.IsDefault);
-            Assert.Empty(parsed.Children);
-            Assert.True(parsed.MaybeChildren.HasValue && !parsed.MaybeChildren.Value.IsDefault && parsed.MaybeChildren.Value.IsEmpty);
+            fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), utf8, out object? raw).ShouldBeTrue();
+            var parsed = raw.ShouldBeOfType<SgColNonNullableImmModel>();
+            parsed.Scores.IsDefault.ShouldBeFalse();
+            parsed.Scores.ShouldBeEmpty();
+            (parsed.MaybeScores.HasValue && !parsed.MaybeScores.Value.IsDefault && parsed.MaybeScores.Value.IsEmpty).ShouldBeTrue();
+            parsed.Children.IsDefault.ShouldBeFalse();
+            parsed.Children.ShouldBeEmpty();
+            (parsed.MaybeChildren.HasValue && !parsed.MaybeChildren.Value.IsDefault && parsed.MaybeChildren.Value.IsEmpty).ShouldBeTrue();
 
             using var cr = fastCtx.Options.CreateReader(new StringReader(emptyXml));
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), cr, out object? coreRaw));
-            var coreParsed = Assert.IsType<SgColNonNullableImmModel>(coreRaw);
-            Assert.False(coreParsed.Scores.IsDefault);
-            Assert.True(coreParsed.MaybeScores.HasValue && !coreParsed.MaybeScores.Value.IsDefault);
-            Assert.False(coreParsed.Children.IsDefault);
-            Assert.True(coreParsed.MaybeChildren.HasValue && !coreParsed.MaybeChildren.Value.IsDefault);
+            fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), cr, out object? coreRaw).ShouldBeTrue();
+            var coreParsed = coreRaw.ShouldBeOfType<SgColNonNullableImmModel>();
+            coreParsed.Scores.IsDefault.ShouldBeFalse();
+            (coreParsed.MaybeScores.HasValue && !coreParsed.MaybeScores.Value.IsDefault).ShouldBeTrue();
+            coreParsed.Children.IsDefault.ShouldBeFalse();
+            (coreParsed.MaybeChildren.HasValue && !coreParsed.MaybeChildren.Value.IsDefault).ShouldBeTrue();
         }
 
         // 2. Absent elements preserve property initializers
         byte[] absentXml = "<SgColNonNullableImmModel></SgColNonNullableImmModel>"u8.ToArray();
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), absentXml, out object? absentObj));
-        var absent = Assert.IsType<SgColNonNullableImmModel>(absentObj);
-        Assert.Equal([42], absent.Scores.ToArray());
-        Assert.Equal([43], absent.MaybeScores!.Value.ToArray());
+        fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), absentXml, out object? absentObj).ShouldBeTrue();
+        var absent = absentObj.ShouldBeOfType<SgColNonNullableImmModel>();
+        absent.Scores.ToArray().ShouldBe([42]);
+        absent.MaybeScores!.Value.ToArray().ShouldBe([43]);
 
         // 3. xsi:nil="true" on nullable ImmutableArray<T>? (scalar AND PendingBuffer struct child AND class child) -> null on FastRead & CoreReader
         const string nilNullableXml =
             "<SgColAllContainersModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
             "<NullableImmScores xsi:nil=\"true\" /><NullableImmChildren xsi:nil=\"true\" /><NullableImmBigChildren xsi:nil=\"true\" />" +
             "</SgColAllContainersModel>";
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColAllContainersModel), Encoding.UTF8.GetBytes(nilNullableXml), out object? nilNullableObj));
-        var nilNullable = Assert.IsType<SgColAllContainersModel>(nilNullableObj);
-        Assert.Null(nilNullable.NullableImmScores);
-        Assert.Null(nilNullable.NullableImmChildren);
-        Assert.Null(nilNullable.NullableImmBigChildren);
+        fastCtx.TryDeserialize(typeof(SgColAllContainersModel), Encoding.UTF8.GetBytes(nilNullableXml), out object? nilNullableObj).ShouldBeTrue();
+        var nilNullable = nilNullableObj.ShouldBeOfType<SgColAllContainersModel>();
+        nilNullable.NullableImmScores.ShouldBeNull();
+        nilNullable.NullableImmChildren.ShouldBeNull();
+        nilNullable.NullableImmBigChildren.ShouldBeNull();
 
         using (var cr = fastCtx.Options.CreateReader(new StringReader(nilNullableXml)))
         {
             cr.MoveToContent();
-            Assert.True(fastCtx.TryDeserialize(typeof(SgColAllContainersModel), cr, out object? coreNilObj));
-            var coreNil = Assert.IsType<SgColAllContainersModel>(coreNilObj);
-            Assert.Null(coreNil.NullableImmScores);
-            Assert.Null(coreNil.NullableImmChildren);
-            Assert.Null(coreNil.NullableImmBigChildren);
+            fastCtx.TryDeserialize(typeof(SgColAllContainersModel), cr, out object? coreNilObj).ShouldBeTrue();
+            var coreNil = coreNilObj.ShouldBeOfType<SgColAllContainersModel>();
+            coreNil.NullableImmScores.ShouldBeNull();
+            coreNil.NullableImmChildren.ShouldBeNull();
+            coreNil.NullableImmBigChildren.ShouldBeNull();
         }
 
         // 4. xsi:nil="true" on non-nullable ImmutableArray<T> -> FastRead declines, public Deserialize & CoreReader throw XmlProcessingException
         const string nilNonNullableXml =
             "<SgColNonNullableImmModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><Scores xsi:nil=\"true\" /></SgColNonNullableImmModel>";
         byte[] nilNonNullableUtf8 = Encoding.UTF8.GetBytes(nilNonNullableXml);
-        Assert.False(fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), nilNonNullableUtf8, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgColNonNullableImmModel>(nilNonNullableUtf8, fastCtx));
+        fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), nilNonNullableUtf8, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgColNonNullableImmModel>(nilNonNullableUtf8, fastCtx));
         using (var cr = fastCtx.Options.CreateReader(new StringReader(nilNonNullableXml)))
         {
             cr.MoveToContent();
-            Assert.Throws<XmlProcessingException>(() => fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), cr, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), cr, out _));
         }
 
         // 5. default(ImmutableArray<T>) throws InvalidOperationException (NEVER NullReferenceException!) on FastWrite, CoreWriter, PipeStream (wrapped & unwrapped, nullable & non-nullable)
         var defaultNonNullable = new SgColNonNullableImmModel { Scores = default };
-        Assert.Throws<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColNonNullableImmModel), defaultNonNullable, out byte[]? _));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColNonNullableImmModel), defaultNonNullable, out byte[]? _));
         using (var cwStream = new MemoryStream())
         using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
-            Assert.Throws<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColNonNullableImmModel), defaultNonNullable, cw));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(fastCtx, defaultNonNullable));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColNonNullableImmModel), defaultNonNullable, cw));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(fastCtx, defaultNonNullable));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(
             new SgColFastContext(new XmlSerializerOptions { DefaultBufferSize = 128 }), defaultNonNullable));
 
         var defaultInsideNullable = new SgColOnlyNullableImmModel { MaybeScores = default(ImmutableArray<int>) };
-        Assert.Throws<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColOnlyNullableImmModel), defaultInsideNullable, out byte[]? _));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColOnlyNullableImmModel), defaultInsideNullable, out byte[]? _));
         using (var cwStream = new MemoryStream())
         using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
-            Assert.Throws<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColOnlyNullableImmModel), defaultInsideNullable, cw));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(fastCtx, defaultInsideNullable));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColOnlyNullableImmModel), defaultInsideNullable, cw));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(fastCtx, defaultInsideNullable));
 
         var defaultUnwrapped = new SgColUnwrappedDefaultImmModel { UnwrappedImm = default };
-        Assert.Throws<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColUnwrappedDefaultImmModel), defaultUnwrapped, out byte[]? _));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColUnwrappedDefaultImmModel), defaultUnwrapped, out byte[]? _));
         using (var cwStream = new MemoryStream())
         using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
-            Assert.Throws<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColUnwrappedDefaultImmModel), defaultUnwrapped, cw));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(fastCtx, defaultUnwrapped));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => fastCtx.TrySerialize(typeof(SgColUnwrappedDefaultImmModel), defaultUnwrapped, cw));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => SerializeViaFastPipeAsync(fastCtx, defaultUnwrapped));
 
         // 6. Ownership isolation: two deserializations produce distinct underlying arrays
         byte[] scoresXml = "<SgColNonNullableImmModel><Scores><Item>1</Item><Item>2</Item></Scores></SgColNonNullableImmModel>"u8.ToArray();
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), scoresXml, out object? aObj));
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), scoresXml, out object? bObj));
+        fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), scoresXml, out object? aObj).ShouldBeTrue();
+        fastCtx.TryDeserialize(typeof(SgColNonNullableImmModel), scoresXml, out object? bObj).ShouldBeTrue();
         var aArr = ((SgColNonNullableImmModel)aObj!).Scores;
         var bArr = ((SgColNonNullableImmModel)bObj!).Scores;
-        Assert.NotSame(ImmutableCollectionsMarshal.AsArray(aArr), ImmutableCollectionsMarshal.AsArray(bArr));
+        ImmutableCollectionsMarshal.AsArray(bArr).ShouldNotBeSameAs(ImmutableCollectionsMarshal.AsArray(aArr));
     }
 
-    [Fact]
+    [Test]
     public async Task ImmutableArray_WhenWritingDefault_BailsOutForReachableNonNullable_AndKeepsSiblingsAndNullableOnlyOnFastPath()
     {
         var wwdOpts = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
@@ -800,41 +796,41 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
 
         // 1. Direct non-nullable ImmutableArray model bails out on FastWrite, CoreWriter, PipeStream -> XmlSerializer throws NotSupportedException
         var nonNullModel = new SgColNonNullableImmModel { Scores = [1, 2] };
-        Assert.False(wwdCtx.TrySerialize(typeof(SgColNonNullableImmModel), nonNullModel, out byte[]? _));
-        Assert.False(wwdCtx.TrySerialize(typeof(SgColNonNullableImmModel), nonNullModel, new ArrayBufferWriter<byte>()));
+        wwdCtx.TrySerialize(typeof(SgColNonNullableImmModel), nonNullModel, out byte[]? _).ShouldBeFalse();
+        wwdCtx.TrySerialize(typeof(SgColNonNullableImmModel), nonNullModel, new ArrayBufferWriter<byte>()).ShouldBeFalse();
         using (var cwStream = new MemoryStream())
         using (CoreXmlWriter cw = wwdCtx.Options.CreateCandidateWriter(cwStream))
-            Assert.False(wwdCtx.TrySerialize(typeof(SgColNonNullableImmModel), nonNullModel, cw));
-        Assert.False(wwdCtx.TrySerializeAsync(typeof(SgColNonNullableImmModel), nonNullModel, new Pipe().Writer, CancellationToken.None, out _));
+            wwdCtx.TrySerialize(typeof(SgColNonNullableImmModel), nonNullModel, cw).ShouldBeFalse();
+        wwdCtx.TrySerializeAsync(typeof(SgColNonNullableImmModel), nonNullModel, new Pipe().Writer, CancellationToken.None, out _).ShouldBeFalse();
 
-        Assert.Throws<NotSupportedException>(() => S.Serialize(nonNullModel, wwdOpts));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(nonNullModel, wwdCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(nonNullModel, wwdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(nonNullModel, wwdCtx));
 
         // 2. Parent reaching non-nullable ImmutableArray child also bails out -> throws NotSupportedException when child is non-null
         var parentModel = new SgColParentOfNonNullableImmModel { Id = 1, Inner = nonNullModel };
-        Assert.False(wwdCtx.TrySerialize(typeof(SgColParentOfNonNullableImmModel), parentModel, out byte[]? _));
-        Assert.False(wwdCtx.TrySerializeAsync(typeof(SgColParentOfNonNullableImmModel), parentModel, new Pipe().Writer, CancellationToken.None, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(parentModel, wwdOpts));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(parentModel, wwdCtx));
+        wwdCtx.TrySerialize(typeof(SgColParentOfNonNullableImmModel), parentModel, out byte[]? _).ShouldBeFalse();
+        wwdCtx.TrySerializeAsync(typeof(SgColParentOfNonNullableImmModel), parentModel, new Pipe().Writer, CancellationToken.None, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(parentModel, wwdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(parentModel, wwdCtx));
 
         // 3. Model with ONLY nullable ImmutableArray<T>? STILL hits fast path under WhenWritingDefault!
         var nullableOnly = new SgColOnlyNullableImmModel { Zero = 0, MaybeScores = null, Tags = new(["a"], StringComparer.Ordinal), Values = [1, null] };
         string expectedNullableOnly = S.Serialize(nullableOnly, wwdOpts);
-        Assert.True(wwdCtx.TrySerialize(typeof(SgColOnlyNullableImmModel), nullableOnly, out byte[]? noBytes));
-        Assert.Equal(expectedNullableOnly, Encoding.UTF8.GetString(noBytes!));
-        Assert.DoesNotContain("MaybeScores", expectedNullableOnly, StringComparison.Ordinal);
-        Assert.DoesNotContain("Zero", expectedNullableOnly, StringComparison.Ordinal);
-        Assert.Equal(expectedNullableOnly, await SerializeViaFastPipeAsync(wwdCtx, nullableOnly));
+        wwdCtx.TrySerialize(typeof(SgColOnlyNullableImmModel), nullableOnly, out byte[]? noBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(noBytes!).ShouldBe(expectedNullableOnly);
+        expectedNullableOnly.ShouldNotContain("MaybeScores",Shouldly.Case.Sensitive);
+        expectedNullableOnly.ShouldNotContain("Zero",Shouldly.Case.Sensitive);
+        (await SerializeViaFastPipeAsync(wwdCtx, nullableOnly)).ShouldBe(expectedNullableOnly);
 
         // 4. Plain sibling model in the SAME context STILL hits fast path under WhenWritingDefault!
         var sibling = new SgColPlainSiblingModel { Count = 0, Ids = [1, 2] };
         string expectedSibling = S.Serialize(sibling, wwdOpts);
-        Assert.True(wwdCtx.TrySerialize(typeof(SgColPlainSiblingModel), sibling, out byte[]? sibBytes));
-        Assert.Equal(expectedSibling, Encoding.UTF8.GetString(sibBytes!));
-        Assert.Equal(expectedSibling, await SerializeViaFastPipeAsync(wwdCtx, sibling));
+        wwdCtx.TrySerialize(typeof(SgColPlainSiblingModel), sibling, out byte[]? sibBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(sibBytes!).ShouldBe(expectedSibling);
+        (await SerializeViaFastPipeAsync(wwdCtx, sibling)).ShouldBe(expectedSibling);
     }
 
-    [Fact]
+    [Test]
     public async Task LargeChunkedPipeStreaming_HashSetImmutableArrayCollectionAndReadOnlyCollection_MatchReflectionAndEnumerateOnce()
     {
         var large = new SgColLargeStreamingModel
@@ -849,16 +845,16 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         var fastCtx = new SgColFastContext(new XmlSerializerOptions { DefaultBufferSize = 128 });
         string expected = S.Serialize(large);
         string streamed = await SerializeViaFastPipeAsync(fastCtx, large);
-        Assert.Equal(expected, streamed);
+        streamed.ShouldBe(expected);
 
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColLargeStreamingModel), Encoding.UTF8.GetBytes(streamed), out object? backObj));
-        var back = Assert.IsType<SgColLargeStreamingModel>(backObj);
-        Assert.Equal(500, back.BigSet!.Count);
-        Assert.True(back.BigSet.SetEquals(large.BigSet));
-        Assert.Equal(400, back.BigImm.Length);
-        Assert.Equal(large.BigImm.ToArray(), back.BigImm.ToArray());
-        Assert.Equal(large.BigObjModel, back.BigObjModel);
-        Assert.Equal(large.BigRoNullable, back.BigRoNullable);
+        fastCtx.TryDeserialize(typeof(SgColLargeStreamingModel), Encoding.UTF8.GetBytes(streamed), out object? backObj).ShouldBeTrue();
+        var back = backObj.ShouldBeOfType<SgColLargeStreamingModel>();
+        back.BigSet!.Count.ShouldBe(500);
+        back.BigSet.SetEquals(large.BigSet).ShouldBeTrue();
+        back.BigImm.Length.ShouldBe(400);
+        back.BigImm.ToArray().ShouldBe(large.BigImm.ToArray());
+        back.BigObjModel.ShouldBe(large.BigObjModel);
+        back.BigRoNullable.ShouldBe(large.BigRoNullable);
 
         // Verify Collection<T> wrapping custom IList<T> enumerates once with zero indexer reads over PipeWriter
         var backing = new CountingBackingList<long>([10L, 20L, 30L]);
@@ -870,23 +866,23 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
             BigRoNullable = [3],
         };
         _ = await SerializeViaFastPipeAsync(SgColFastContext.Default, wrapped);
-        Assert.Equal(1, backing.EnumerationCount);
-        Assert.Equal(0, backing.IndexerReads);
+        backing.EnumerationCount.ShouldBe(1);
+        backing.IndexerReads.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void StrictNilRejection_NonSelfClosingWhitespaceNil_Deduplication_IsNullableFalse_AndInitOnly()
     {
         var fastCtx = SgColFastContext.Default;
 
         // 1. Non-nullable value-type items reject xsi:nil="true" cleanly
         const string badIntNil = "<SgColStrictValueItemsModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><Ints><Item xsi:nil=\"true\" /></Ints></SgColStrictValueItemsModel>";
-        Assert.False(fastCtx.TryDeserialize(typeof(SgColStrictValueItemsModel), Encoding.UTF8.GetBytes(badIntNil), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgColStrictValueItemsModel>(badIntNil, fastCtx));
+        fastCtx.TryDeserialize(typeof(SgColStrictValueItemsModel), Encoding.UTF8.GetBytes(badIntNil), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgColStrictValueItemsModel>(badIntNil, fastCtx));
 
         const string badDateNil = "<SgColStrictValueItemsModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><Dates><Item xsi:nil=\"true\" /></Dates></SgColStrictValueItemsModel>";
-        Assert.False(fastCtx.TryDeserialize(typeof(SgColStrictValueItemsModel), Encoding.UTF8.GetBytes(badDateNil), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgColStrictValueItemsModel>(badDateNil, fastCtx));
+        fastCtx.TryDeserialize(typeof(SgColStrictValueItemsModel), Encoding.UTF8.GetBytes(badDateNil), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgColStrictValueItemsModel>(badDateNil, fastCtx));
 
         // 2. Non-self-closing xsi:nil="true" with whitespace inside nullable item + HashSet deduplication
         const string wsNilAndDupXml =
@@ -894,31 +890,31 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
             "<NullableIntArray><Item>1</Item><Item xsi:nil=\"true\">   </Item><Item>2</Item></NullableIntArray>" +
             "<NullableLongISet><Item>5</Item><Item>5</Item><Item xsi:nil=\"true\" /><Item xsi:nil=\"true\" /></NullableLongISet>" +
             "</SgColNullableItemsModel>";
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNullableItemsModel), Encoding.UTF8.GetBytes(wsNilAndDupXml), out object? wsObj));
-        var wsParsed = Assert.IsType<SgColNullableItemsModel>(wsObj);
-        Assert.Equal([1, null, 2], wsParsed.NullableIntArray);
-        Assert.Equal(2, wsParsed.NullableLongISet!.Count);
-        Assert.True(wsParsed.NullableLongISet.SetEquals([5L, null]));
+        fastCtx.TryDeserialize(typeof(SgColNullableItemsModel), Encoding.UTF8.GetBytes(wsNilAndDupXml), out object? wsObj).ShouldBeTrue();
+        var wsParsed = wsObj.ShouldBeOfType<SgColNullableItemsModel>();
+        wsParsed.NullableIntArray.ShouldBe([1, null, 2]);
+        wsParsed.NullableLongISet!.Count.ShouldBe(2);
+        wsParsed.NullableLongISet.SetEquals([5L, null]).ShouldBeTrue();
 
         // 3. [XmlArrayItem(IsNullable = false)] and [XmlArray(IsNullable = false)] engage the direct fast path and match reflection
         var nonNullItemAttr = new SgColNonNullableArrayItemAttrModel { Values = [1, null, 2] };
-        Assert.True(fastCtx.TrySerialize(typeof(SgColNonNullableArrayItemAttrModel), nonNullItemAttr, out byte[]? nonNullItemBytes));
+        fastCtx.TrySerialize(typeof(SgColNonNullableArrayItemAttrModel), nonNullItemAttr, out byte[]? nonNullItemBytes).ShouldBeTrue();
         string expectedNoNilItems = S.Serialize(nonNullItemAttr);
-        Assert.Equal(expectedNoNilItems, Encoding.UTF8.GetString(nonNullItemBytes!));
-        Assert.Equal(expectedNoNilItems, S.Serialize(nonNullItemAttr, fastCtx));
-        Assert.DoesNotContain("xsi:nil", expectedNoNilItems, StringComparison.Ordinal);
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableArrayItemAttrModel), nonNullItemBytes!, out object? nonNullItemBackObj));
-        var nonNullItemBack = Assert.IsType<SgColNonNullableArrayItemAttrModel>(nonNullItemBackObj);
-        Assert.Equal([1, 2], nonNullItemBack.Values);
+        Encoding.UTF8.GetString(nonNullItemBytes!).ShouldBe(expectedNoNilItems);
+        S.Serialize(nonNullItemAttr, fastCtx).ShouldBe(expectedNoNilItems);
+        expectedNoNilItems.ShouldNotContain("xsi:nil",Shouldly.Case.Sensitive);
+        fastCtx.TryDeserialize(typeof(SgColNonNullableArrayItemAttrModel), nonNullItemBytes!, out object? nonNullItemBackObj).ShouldBeTrue();
+        var nonNullItemBack = nonNullItemBackObj.ShouldBeOfType<SgColNonNullableArrayItemAttrModel>();
+        nonNullItemBack.Values.ShouldBe([1, 2]);
 
         var nonNullArrayAttr = new SgColNonNullableArrayAttrModel { Nums = null };
-        Assert.True(fastCtx.TrySerialize(typeof(SgColNonNullableArrayAttrModel), nonNullArrayAttr, out byte[]? nonNullArrayBytes));
+        fastCtx.TrySerialize(typeof(SgColNonNullableArrayAttrModel), nonNullArrayAttr, out byte[]? nonNullArrayBytes).ShouldBeTrue();
         string expectedNoNilArray = S.Serialize(nonNullArrayAttr);
-        Assert.Equal(expectedNoNilArray, Encoding.UTF8.GetString(nonNullArrayBytes!));
-        Assert.Equal(expectedNoNilArray, S.Serialize(nonNullArrayAttr, fastCtx));
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableArrayAttrModel), nonNullArrayBytes!, out object? nonNullArrayBackObj));
-        var nonNullArrayBack = Assert.IsType<SgColNonNullableArrayAttrModel>(nonNullArrayBackObj);
-        Assert.Null(nonNullArrayBack.Nums);
+        Encoding.UTF8.GetString(nonNullArrayBytes!).ShouldBe(expectedNoNilArray);
+        S.Serialize(nonNullArrayAttr, fastCtx).ShouldBe(expectedNoNilArray);
+        fastCtx.TryDeserialize(typeof(SgColNonNullableArrayAttrModel), nonNullArrayBytes!, out object? nonNullArrayBackObj).ShouldBeTrue();
+        var nonNullArrayBack = nonNullArrayBackObj.ShouldBeOfType<SgColNonNullableArrayAttrModel>();
+        nonNullArrayBack.Nums.ShouldBeNull();
 
         // 4. PreserveInitOnlyPropertyDefaults with ImmutableArray, HashSet, Collection
         var initCtx = SgColInitOnlyFastContext.Default;
@@ -928,25 +924,25 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
             Tags = new(["a", null], StringComparer.Ordinal),
             Numbers = [1, null, 3],
         };
-        Assert.True(initCtx.TrySerialize(typeof(SgColInitOnlyModel), initSample, out byte[]? initBytes));
-        Assert.Equal(S.Serialize(initSample, initCtx.Options), Encoding.UTF8.GetString(initBytes!));
-        Assert.True(initCtx.TryDeserialize(typeof(SgColInitOnlyModel), initBytes!, out object? initObj));
-        var initBack = Assert.IsType<SgColInitOnlyModel>(initObj);
-        Assert.Equal([10, 20], initBack.RequiredImm.ToArray());
-        Assert.True(initBack.Tags.SetEquals(["a", null]));
-        Assert.Equal([1, null, 3], initBack.Numbers);
+        initCtx.TrySerialize(typeof(SgColInitOnlyModel), initSample, out byte[]? initBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(initBytes!).ShouldBe(S.Serialize(initSample, initCtx.Options));
+        initCtx.TryDeserialize(typeof(SgColInitOnlyModel), initBytes!, out object? initObj).ShouldBeTrue();
+        var initBack = initObj.ShouldBeOfType<SgColInitOnlyModel>();
+        initBack.RequiredImm.ToArray().ShouldBe([10, 20]);
+        initBack.Tags.SetEquals(["a", null]).ShouldBeTrue();
+        initBack.Numbers.ShouldBe([1, null, 3]);
 
         // Omitting optional init-only HashSet/Collection preserves their initializer defaults
         byte[] minimalInitXml = "<SgColInitOnlyModel><RequiredImm><Item>5</Item></RequiredImm></SgColInitOnlyModel>"u8.ToArray();
-        Assert.True(initCtx.TryDeserialize(typeof(SgColInitOnlyModel), minimalInitXml, out object? minInitObj));
-        var minInit = Assert.IsType<SgColInitOnlyModel>(minInitObj);
-        Assert.Equal([5], minInit.RequiredImm.ToArray());
-        Assert.True(minInit.Tags.SetEquals(["default-tag"]));
-        Assert.Equal([99], minInit.Numbers);
+        initCtx.TryDeserialize(typeof(SgColInitOnlyModel), minimalInitXml, out object? minInitObj).ShouldBeTrue();
+        var minInit = minInitObj.ShouldBeOfType<SgColInitOnlyModel>();
+        minInit.RequiredImm.ToArray().ShouldBe([5]);
+        minInit.Tags.SetEquals(["default-tag"]).ShouldBeTrue();
+        minInit.Numbers.ShouldBe([99]);
     }
 
 #if NET11_0_OR_GREATER
-    [Fact]
+    [Test]
     public async Task Net11_NullableExtendedNumericItemsInAllNewContainers_ExecuteFastPathWithFullParity()
     {
         var sample = new SgColNet11NullableNumericItemsModel
@@ -961,43 +957,43 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         var fastCtx = SgColNet11FastContext.Default;
         var metaCtx = SgColNet11MetadataContext.Default;
         string expected = S.Serialize(sample);
-        Assert.Equal(expected, S.Serialize(sample, metaCtx));
+        S.Serialize(sample, metaCtx).ShouldBe(expected);
 
-        Assert.True(fastCtx.TrySerialize(typeof(SgColNet11NullableNumericItemsModel), sample, out byte[]? fastBytes));
-        Assert.Equal(expected, Encoding.UTF8.GetString(fastBytes!));
+        fastCtx.TrySerialize(typeof(SgColNet11NullableNumericItemsModel), sample, out byte[]? fastBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastBytes!).ShouldBe(expected);
 
-        Assert.Equal(expected, await SerializeViaFastPipeAsync(fastCtx, sample));
+        (await SerializeViaFastPipeAsync(fastCtx, sample)).ShouldBe(expected);
 
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNet11NullableNumericItemsModel), fastBytes!, out object? fastObj));
-        var back = Assert.IsType<SgColNet11NullableNumericItemsModel>(fastObj);
-        Assert.Equal(sample.Dec64s, back.Dec64s);
-        Assert.Equal(sample.Bf16s!.Value.ToArray(), back.Bf16s!.Value.ToArray());
-        Assert.True(back.Dec32Set!.SetEquals(sample.Dec32Set!));
-        Assert.Equal(sample.Dec128Col, back.Dec128Col);
-        Assert.Equal(sample.UnwrappedDec64s, back.UnwrappedDec64s);
+        fastCtx.TryDeserialize(typeof(SgColNet11NullableNumericItemsModel), fastBytes!, out object? fastObj).ShouldBeTrue();
+        var back = fastObj.ShouldBeOfType<SgColNet11NullableNumericItemsModel>();
+        back.Dec64s.ShouldBe(sample.Dec64s);
+        (back.Bf16s!.Value.ToArray()).ShouldBe(sample.Bf16s!.Value.ToArray());
+        (back.Dec32Set!.SetEquals(sample.Dec32Set!)).ShouldBeTrue();
+        back.Dec128Col.ShouldBe(sample.Dec128Col);
+        back.UnwrappedDec64s.ShouldBe(sample.UnwrappedDec64s);
 
         using var cwStream = new MemoryStream();
         using (CoreXmlWriter cw = fastCtx.Options.CreateCandidateWriter(cwStream))
         {
-            Assert.True(fastCtx.TrySerialize(typeof(SgColNet11NullableNumericItemsModel), sample, cw));
+            fastCtx.TrySerialize(typeof(SgColNet11NullableNumericItemsModel), sample, cw).ShouldBeTrue();
             cw.Flush();
         }
         string cwXml = Encoding.UTF8.GetString(cwStream.ToArray());
-        Assert.Equal(expected, cwXml);
+        cwXml.ShouldBe(expected);
 
         using var cr = fastCtx.Options.CreateReader(new StringReader(cwXml));
         cr.MoveToContent();
-        Assert.True(fastCtx.TryDeserialize(typeof(SgColNet11NullableNumericItemsModel), cr, out object? coreObj));
-        var coreBack = Assert.IsType<SgColNet11NullableNumericItemsModel>(coreObj);
-        Assert.Equal(sample.Dec64s, coreBack.Dec64s);
-        Assert.Equal(sample.Dec128Col, coreBack.Dec128Col);
+        fastCtx.TryDeserialize(typeof(SgColNet11NullableNumericItemsModel), cr, out object? coreObj).ShouldBeTrue();
+        var coreBack = coreObj.ShouldBeOfType<SgColNet11NullableNumericItemsModel>();
+        coreBack.Dec64s.ShouldBe(sample.Dec64s);
+        coreBack.Dec128Col.ShouldBe(sample.Dec128Col);
     }
 #endif
 
     private static async Task<string> SerializeViaFastPipeAsync<T>(XmlSerializerContext ctx, T value)
     {
         var pipe = new Pipe();
-        Assert.True(ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? task));
+        ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? task).ShouldBeTrue();
         await task!;
         await pipe.Writer.CompleteAsync();
         var sb = new StringBuilder();

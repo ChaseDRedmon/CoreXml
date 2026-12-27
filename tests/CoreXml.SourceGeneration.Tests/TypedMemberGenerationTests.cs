@@ -5,8 +5,10 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,9 +20,9 @@ public sealed class TypedMemberGenerationTests
     private const string Factory = "public static class Owner{public static XmlTypeInfo<Box> Create()=>new(\"n\",()=>new(),new[]{XmlPropertyInfo.Create<Token>(\"v\",o=>((Box)o).Value,(o,v)=>((Box)o).Value=v)});}";
     private static CSharpCompilation Input(string source, IEnumerable<MetadataReference>? refs = null) => CSharpCompilation.Create("TypedMember" + Guid.NewGuid().ToString("N"),
         [CSharpSyntaxTree.ParseText(source)], refs ?? References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-    private static byte[] Emit(Compilation c) { using var stream = new MemoryStream(); var r = c.Emit(stream); Assert.True(r.Success, string.Join("\n", r.Diagnostics)); Assert.DoesNotContain(r.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning); return stream.ToArray(); }
+    private static byte[] Emit(Compilation c) { using var stream = new MemoryStream(); var r = c.Emit(stream); r.Success.ShouldBeTrue(string.Join("\n", r.Diagnostics)); r.Diagnostics.Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse(); return stream.ToArray(); }
 
-    [Fact]
+    [Test]
     public void Actual_factory_binds_and_executes_for_source_and_PE_types_with_strict_generic_constraints()
     {
         byte[] model = Emit(Input(Header + Models));
@@ -34,23 +36,23 @@ public sealed class TypedMemberGenerationTests
                 var component = imported ? load.LoadFromStream(new MemoryStream(model)) : null; var assembly = load.LoadFromStream(new MemoryStream(image)); var types = component ?? assembly;
                 var box = types.GetType("Box", true)!; var token = types.GetType("Token", true)!;
                 var info = (XmlTypeInfo)assembly.GetType("Owner", true)!.GetMethod("Create")!.Invoke(null, null)!;
-                Assert.Equal(box, info.Type); Assert.Equal(token, Assert.Single(info.Properties).PropertyType); Assert.Equal(typeof(XmlPropertyInfo), info.Properties[0].GetType());
+                info.Type.ShouldBe(box); info.Properties.ShouldHaveSingleItem().PropertyType.ShouldBe(token); info.Properties[0].GetType().ShouldBe(typeof(XmlPropertyInfo));
                 var value = Activator.CreateInstance(box)!; object seven = Array.CreateInstance(token, 1).GetValue(0)!; token.GetField("N")!.SetValue(seven, 7); box.GetProperty("Value")!.SetValue(value, seven);
                 var equality = token.GetField("Equalities")!; equality.SetValue(null, 0);
-                Assert.Equal("<n />", S.Serialize(value, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }, info)); Assert.Equal(1, equality.GetValue(null));
+                S.Serialize(value, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }, info).ShouldBe("<n />"); equality.GetValue(null).ShouldBe(1);
                 // Retained unknown values still require their existing converter/contract; the factory is not struct model admission.
-                Assert.Throws<NotSupportedException>(() => S.Serialize(value, new XmlSerializerOptions(), info));
+                ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(value, new XmlSerializerOptions(), info));
                 foreach (var (type, expression, expected) in new[] { ("string", "\"x\"", "CS0453"), ("int?", "null", "CS0453"), ("Span<int>", "default", "CS9244") })
                 {
                     var bad = Input(Header + "public static class Bad{public static void Run(){XmlPropertyInfo.Create<" + type + ">(\"v\",_=>" + expression + ",null);}}", refs);
-                    Assert.Contains(bad.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && string.Equals(d.Id, expected, StringComparison.Ordinal));
+                    bad.GetDiagnostics().Any(d => d.Severity == DiagnosticSeverity.Error && string.Equals(d.Id, expected, StringComparison.Ordinal)).ShouldBeTrue();
                 }
             }
             finally { load.Unload(); }
         }
     }
 
-    [Fact]
+    [Test]
     public void Automatic_Default_and_Metadata_contexts_do_not_acquire_the_explicit_typed_plan()
     {
         byte[] model = Emit(Input(Header + Models));
@@ -60,11 +62,11 @@ public sealed class TypedMemberGenerationTests
             const string healthy = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class Healthy:XmlSerializerContext{}";
             var input = Input(Header + (imported ? "" : Models) + contexts + healthy, imported ? References.Append(MetadataReference.CreateFromImage(model)) : References);
             GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]); driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _); var run = driver.GetRunResult();
-            Assert.Null(Assert.Single(run.Results).Exception); Assert.Empty(run.Diagnostics);
-            Assert.Equal(3, Assert.Single(run.Results).GeneratedSources.Length);
-            string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources.Where(s => s.SourceText.ToString().Contains("partial class Healthy", StringComparison.Ordinal))).SourceText.ToString(); Assert.Contains("partial class Healthy", generated); Assert.DoesNotContain("XmlPropertyInfo.Create", generated);
-            Assert.All(Assert.Single(run.Results).GeneratedSources, s => Assert.DoesNotContain("XmlPropertyInfo.Create", s.SourceText.ToString()));
-            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity >= DiagnosticSeverity.Warning);
+            run.Results.ShouldHaveSingleItem().Exception.ShouldBeNull(); run.Diagnostics.ShouldBeEmpty();
+            run.Results.ShouldHaveSingleItem().GeneratedSources.Length.ShouldBe(3);
+            string generated = run.Results.ShouldHaveSingleItem().GeneratedSources.Where(s => s.SourceText.ToString().Contains("partial class Healthy", StringComparison.Ordinal)).ShouldHaveSingleItem().SourceText.ToString(); generated.ShouldContain("partial class Healthy",Shouldly.Case.Sensitive); generated.ShouldNotContain("XmlPropertyInfo.Create",Shouldly.Case.Sensitive);
+            run.Results.ShouldHaveSingleItem().GeneratedSources.ShouldAllMatch(s => s.SourceText.ToString().ShouldNotContain("XmlPropertyInfo.Create",Shouldly.Case.Sensitive));
+            output.GetDiagnostics().Any(d => d.Severity >= DiagnosticSeverity.Warning).ShouldBeFalse();
         }
     }
 }

@@ -4,7 +4,8 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests.UnionModelsNet11
 {
@@ -169,84 +170,84 @@ namespace CoreXml.Tests
 
     public sealed class CSharp15UnionContractsTests
     {
-        [Fact]
+        [Test]
         public void Reflection_CSharp15Union_Tagged_Scalar_Object_Record_And_Default_RoundTrip()
         {
             CSharpPet cat = new CSharpCat { Name = "Misty", Lives = 9 };
             string catXml = XmlSerializer.Serialize(cat);
-            Assert.Equal("<CSharpPet><CSharpCat><Name>Misty</Name><Lives>9</Lives></CSharpCat></CSharpPet>", catXml);
+            catXml.ShouldBe("<CSharpPet><CSharpCat><Name>Misty</Name><Lives>9</Lives></CSharpCat></CSharpPet>");
             CSharpPet catBack = XmlSerializer.Deserialize<CSharpPet>(catXml);
-            Assert.IsType<CSharpCat>(catBack.Value);
-            Assert.Equal("Misty", ((CSharpCat)catBack.Value!).Name);
+            catBack.Value.ShouldBeOfType<CSharpCat>();
+            ((CSharpCat)catBack.Value!).Name.ShouldBe("Misty");
 
             // Positional record case
             CSharpPet bird = new CSharpBird("Falcon");
             string birdXml = XmlSerializer.Serialize(bird);
-            Assert.Equal("<CSharpPet><CSharpBird><Species>Falcon</Species></CSharpBird></CSharpPet>", birdXml);
+            birdXml.ShouldBe("<CSharpPet><CSharpBird><Species>Falcon</Species></CSharpBird></CSharpPet>");
             CSharpPet birdBack = XmlSerializer.Deserialize<CSharpPet>(birdXml);
-            Assert.Equal("Falcon", Assert.IsType<CSharpBird>(birdBack.Value).Species);
+            birdBack.Value.ShouldBeOfType<CSharpBird>().Species.ShouldBe("Falcon");
 
             // Scalar + object union
             CSharpScalarOrObject num = 42;
             string numXml = XmlSerializer.Serialize(num);
-            Assert.Equal("<CSharpScalarOrObject><Int32>42</Int32></CSharpScalarOrObject>", numXml);
+            numXml.ShouldBe("<CSharpScalarOrObject><Int32>42</Int32></CSharpScalarOrObject>");
             CSharpScalarOrObject numBack = XmlSerializer.Deserialize<CSharpScalarOrObject>(numXml);
-            Assert.Equal(42, Assert.IsType<int>(numBack.Value));
+            numBack.Value.ShouldBeOfType<int>().ShouldBe(42);
 
             // default(CSharpPet) -> xsi:nil="true" -> default(CSharpPet)
             string defXml = XmlSerializer.Serialize(default(CSharpPet));
-            Assert.Contains("nil=\"true\"", defXml, StringComparison.Ordinal);
+            defXml.ShouldContain("nil=\"true\"",Shouldly.Case.Sensitive);
             CSharpPet defBack = XmlSerializer.Deserialize<CSharpPet>(defXml);
-            Assert.Null(defBack.Value);
+            defBack.Value.ShouldBeNull();
 
             // Nullable reference case (string?)
             CSharpNullablePayload nullStr = (string?)null;
             string nullXml = XmlSerializer.Serialize(nullStr);
-            Assert.Contains("nil=\"true\"", nullXml, StringComparison.Ordinal);
+            nullXml.ShouldContain("nil=\"true\"",Shouldly.Case.Sensitive);
             CSharpNullablePayload nullBack = XmlSerializer.Deserialize<CSharpNullablePayload>(nullXml);
-            Assert.Null(nullBack.Value);
+            nullBack.Value.ShouldBeNull();
         }
 
-        [Fact]
+        [Test]
         public void Reflection_CSharp15Union_Generic_Nested_Recursive_Discriminator_Structural_And_BoxingFree()
         {
             // Closed generic union
             CSharpGenericResult<CSharpCat, CSharpError> ok = new CSharpCat { Name = "OkCat", Lives = 5 };
             string okXml = XmlSerializer.Serialize(ok);
             var okBack = XmlSerializer.Deserialize<CSharpGenericResult<CSharpCat, CSharpError>>(okXml);
-            Assert.Equal("OkCat", Assert.IsType<CSharpCat>(okBack.Value).Name);
+            okBack.Value.ShouldBeOfType<CSharpCat>().Name.ShouldBe("OkCat");
 
             CSharpGenericResult<CSharpCat, CSharpError> err = new CSharpError { Code = "E1", Message = "Boom" };
             string errXml = XmlSerializer.Serialize(err);
             var errBack = XmlSerializer.Deserialize<CSharpGenericResult<CSharpCat, CSharpError>>(errXml);
-            Assert.Equal("E1", Assert.IsType<CSharpError>(errBack.Value).Code);
+            errBack.Value.ShouldBeOfType<CSharpError>().Code.ShouldBe("E1");
 
             // DiscriminatorAttribute
             CSharpDiscUnion disc = new CSharpDog { Breed = "Collie", GoodBoy = true };
             string discXml = XmlSerializer.Serialize(disc);
-            Assert.Contains("case=\"CSharpDog\"", discXml, StringComparison.Ordinal);
+            discXml.ShouldContain("case=\"CSharpDog\"",Shouldly.Case.Sensitive);
             var discBack = XmlSerializer.Deserialize<CSharpDiscUnion>(discXml);
-            Assert.Equal("Collie", Assert.IsType<CSharpDog>(discBack.Value).Breed);
+            discBack.Value.ShouldBeOfType<CSharpDog>().Breed.ShouldBe("Collie");
 
             // Structural unwrapped classifier
             CSharpStructuralUnion alpha = new CSharpAlpha { AlphaId = "A1", AlphaText = "hello" };
             string alphaXml = XmlSerializer.Serialize(alpha);
-            Assert.Equal("<CSharpStructuralUnion alphaId=\"A1\"><AlphaText>hello</AlphaText></CSharpStructuralUnion>", alphaXml);
+            alphaXml.ShouldBe("<CSharpStructuralUnion alphaId=\"A1\"><AlphaText>hello</AlphaText></CSharpStructuralUnion>");
             var alphaBack = XmlSerializer.Deserialize<CSharpStructuralUnion>(alphaXml);
-            Assert.Equal("A1", Assert.IsType<CSharpAlpha>(alphaBack.Value).AlphaId);
+            alphaBack.Value.ShouldBeOfType<CSharpAlpha>().AlphaId.ShouldBe("A1");
 
             CSharpStructuralUnion intCase = 123;
             string intXml = XmlSerializer.Serialize(intCase);
-            Assert.Equal("<CSharpStructuralUnion>123</CSharpStructuralUnion>", intXml);
+            intXml.ShouldBe("<CSharpStructuralUnion>123</CSharpStructuralUnion>");
             var intBack = XmlSerializer.Deserialize<CSharpStructuralUnion>(intXml);
-            Assert.Equal(123, Assert.IsType<int>(intBack.Value));
+            intBack.Value.ShouldBeOfType<int>().ShouldBe(123);
 
             // Nested union
             CSharpOuterUnion outer = (CSharpPet)new CSharpDog { Breed = "Poodle", GoodBoy = true };
             string outerXml = XmlSerializer.Serialize(outer);
             var outerBack = XmlSerializer.Deserialize<CSharpOuterUnion>(outerXml);
-            var innerPet = Assert.IsType<CSharpPet>(outerBack.Value);
-            Assert.Equal("Poodle", Assert.IsType<CSharpDog>(innerPet.Value).Breed);
+            var innerPet = outerBack.Value.ShouldBeOfType<CSharpPet>();
+            innerPet.Value.ShouldBeOfType<CSharpDog>().Breed.ShouldBe("Poodle");
 
             // Recursive union
             CSharpExpr expr = new CSharpBinary
@@ -262,32 +263,32 @@ namespace CoreXml.Tests
             };
             string exprXml = XmlSerializer.Serialize(expr);
             var exprBack = XmlSerializer.Deserialize<CSharpExpr>(exprXml);
-            var rootBin = Assert.IsType<CSharpBinary>(exprBack.Value);
-            Assert.Equal("+", rootBin.Op);
-            Assert.Equal(3, Assert.IsType<CSharpLiteral>(rootBin.Left.Value).Value);
-            var rightBin = Assert.IsType<CSharpBinary>(rootBin.Right.Value);
-            Assert.Equal(5, Assert.IsType<CSharpLiteral>(rightBin.Right.Value).Value);
+            var rootBin = exprBack.Value.ShouldBeOfType<CSharpBinary>();
+            rootBin.Op.ShouldBe("+");
+            rootBin.Left.Value.ShouldBeOfType<CSharpLiteral>().Value.ShouldBe(3);
+            var rightBin = rootBin.Right.Value.ShouldBeOfType<CSharpBinary>();
+            rightBin.Right.Value.ShouldBeOfType<CSharpLiteral>().Value.ShouldBe(5);
 
             // Boxing-free custom [Union] struct without IUnion
             var bfInt = new BoxingFreeValue(77);
             string bfIntXml = XmlSerializer.Serialize(bfInt);
             var bfIntBack = XmlSerializer.Deserialize<BoxingFreeValue>(bfIntXml);
-            Assert.True(bfIntBack.HasValue);
-            Assert.True(bfIntBack.TryGetValue(out int iv));
-            Assert.Equal(77, iv);
+            bfIntBack.HasValue.ShouldBeTrue();
+            bfIntBack.TryGetValue(out int iv).ShouldBeTrue();
+            iv.ShouldBe(77);
 
             var bfStr = new BoxingFreeValue("zero-box");
             string bfStrXml = XmlSerializer.Serialize(bfStr);
             var bfStrBack = XmlSerializer.Deserialize<BoxingFreeValue>(bfStrXml);
-            Assert.True(bfStrBack.TryGetValue(out string sv));
-            Assert.Equal("zero-box", sv);
+            bfStrBack.TryGetValue(out string sv).ShouldBeTrue();
+            sv.ShouldBe("zero-box");
 
             string bfDefXml = XmlSerializer.Serialize(default(BoxingFreeValue));
             var bfDefBack = XmlSerializer.Deserialize<BoxingFreeValue>(bfDefXml);
-            Assert.False(bfDefBack.HasValue);
+            bfDefBack.HasValue.ShouldBeFalse();
         }
 
-        [Fact]
+        [Test]
         public async Task SourceGenerated_CSharp15Unions_WorkWithReflectionDisabled_SyncAndAsync()
         {
             var context = CSharpUnionGenContext.Default;
@@ -303,37 +304,37 @@ namespace CoreXml.Tests
 
             string xml = XmlSerializer.Serialize(env, context);
             var back = XmlSerializer.Deserialize<CSharpUnionEnvelope>(xml, context);
-            Assert.NotNull(back);
-            Assert.Equal("Chase", back!.Owner);
-            Assert.Equal("Socks", Assert.IsType<CSharpCat>(back.Primary.Value).Name);
-            Assert.Equal("Owl", Assert.IsType<CSharpBird>(back.Backup!.Value.Value).Species);
-            Assert.Equal(2, back.Roster.Count);
-            Assert.Equal("Lab", Assert.IsType<CSharpDog>(back.Roster[0].Value).Breed);
+            back.ShouldNotBeNull();
+            back!.Owner.ShouldBe("Chase");
+            back.Primary.Value.ShouldBeOfType<CSharpCat>().Name.ShouldBe("Socks");
+            (back.Backup!.Value.Value).ShouldBeOfType<CSharpBird>().Species.ShouldBe("Owl");
+            back.Roster.Count.ShouldBe(2);
+            back.Roster[0].Value.ShouldBeOfType<CSharpDog>().Breed.ShouldBe("Lab");
 
             // Generic union via source-gen
             CSharpGenericResult<CSharpCat, CSharpError> res = new CSharpError { Code = "404", Message = "Missing" };
             string resXml = XmlSerializer.Serialize(res, context);
             var resBack = XmlSerializer.Deserialize<CSharpGenericResult<CSharpCat, CSharpError>>(resXml, context);
-            Assert.Equal("404", Assert.IsType<CSharpError>(resBack.Value).Code);
+            resBack.Value.ShouldBeOfType<CSharpError>().Code.ShouldBe("404");
 
             // Discriminator + Structural + Recursive + BoxingFree via source-gen
             string discXml = XmlSerializer.Serialize<CSharpDiscUnion>(new CSharpCat { Name = "Disc", Lives = 3 }, context);
             var discBack = XmlSerializer.Deserialize<CSharpDiscUnion>(discXml, context);
-            Assert.Equal("Disc", Assert.IsType<CSharpCat>(discBack.Value).Name);
+            discBack.Value.ShouldBeOfType<CSharpCat>().Name.ShouldBe("Disc");
 
             string structXml = XmlSerializer.Serialize<CSharpStructuralUnion>(new CSharpBeta { BetaScore = 99, BetaFlag = true }, context);
             var structBack = XmlSerializer.Deserialize<CSharpStructuralUnion>(structXml, context);
-            Assert.Equal(99, Assert.IsType<CSharpBeta>(structBack.Value).BetaScore);
+            structBack.Value.ShouldBeOfType<CSharpBeta>().BetaScore.ShouldBe(99);
 
             string bfXml = XmlSerializer.Serialize(new BoxingFreeValue("aot-safe"), context);
             var bfBack = XmlSerializer.Deserialize<BoxingFreeValue>(bfXml, context);
-            Assert.True(bfBack.TryGetValue(out string bfv));
-            Assert.Equal("aot-safe", bfv);
+            bfBack.TryGetValue(out string bfv).ShouldBeTrue();
+            bfv.ShouldBe("aot-safe");
 
             string bfnXml = XmlSerializer.Serialize(new BoxingFreeNullableNoHasValue("nullable-ok"), context);
             var bfnBack = XmlSerializer.Deserialize<BoxingFreeNullableNoHasValue>(bfnXml, context);
-            Assert.True(bfnBack.TryGetValue(out string? bfnVal));
-            Assert.Equal("nullable-ok", bfnVal);
+            bfnBack.TryGetValue(out string? bfnVal).ShouldBeTrue();
+            bfnVal.ShouldBe("nullable-ok");
 
             // Async PipeWriter / PipeReader with reflection disabled
             var pipe = new Pipe();
@@ -341,11 +342,11 @@ namespace CoreXml.Tests
             await pipe.Writer.CompleteAsync();
             var pipeBack = await XmlSerializer.DeserializeAsync<CSharpUnionEnvelope>(pipe.Reader, context);
             await pipe.Reader.CompleteAsync();
-            Assert.NotNull(pipeBack);
-            Assert.Equal("Socks", Assert.IsType<CSharpCat>(pipeBack!.Primary.Value).Name);
+            pipeBack.ShouldNotBeNull();
+            (pipeBack!.Primary.Value).ShouldBeOfType<CSharpCat>().Name.ShouldBe("Socks");
         }
 
-        [Fact]
+        [Test]
         public void SourceGenerator_ReportsSTXG006_ForAmbiguousUnionWithoutClassifier_AndSucceedsWithClassifier()
         {
             const string ambiguousSource = """
@@ -365,7 +366,7 @@ namespace CoreXml.Tests
                 """;
 
             var diagnostics = RunGenerator(ambiguousSource);
-            Assert.Contains(diagnostics, d => string.Equals(d.Id, "CXMLG006", StringComparison.Ordinal));
+            diagnostics.Any(d => string.Equals(d.Id, "CXMLG006", StringComparison.Ordinal)).ShouldBeTrue();
 
             const string resolvedSource = """
                 using CoreXml.Serialization;
@@ -385,7 +386,7 @@ namespace CoreXml.Tests
                 """;
 
             var resolvedDiagnostics = RunGenerator(resolvedSource);
-            Assert.DoesNotContain(resolvedDiagnostics, d => d.Severity == DiagnosticSeverity.Error);
+            resolvedDiagnostics.Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
         }
 
         private static IReadOnlyList<Diagnostic> RunGenerator(string source)

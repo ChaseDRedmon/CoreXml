@@ -11,7 +11,8 @@ using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -22,7 +23,7 @@ public sealed class WriteCostVerificationRegressionTests
             CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(CSharpCompilation).Assembly.Location),
             CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(Compilation).Assembly.Location));
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_omitting_Text_for_empty_string_self_closes_while_Text_empty_commits_start_tag()
     {
         var omitted = new ArrayBufferWriter<byte>();
@@ -32,7 +33,7 @@ public sealed class WriteCostVerificationRegressionTests
         w1.EndElement();
         w1.EndElement();
         w1.Complete();
-        Assert.Equal("<WriteCostSample><Name/></WriteCostSample>", Encoding.UTF8.GetString(omitted.WrittenSpan));
+        Encoding.UTF8.GetString(omitted.WrittenSpan).ShouldBe("<WriteCostSample><Name/></WriteCostSample>");
 
         var explicitText = new ArrayBufferWriter<byte>();
         var w2 = new Utf8XmlWriter(explicitText, maxDepth: 2, maxNameLength: 64, maxAttributes: 2, maxDocumentBytes: 1024, namespaceMode: true);
@@ -42,10 +43,10 @@ public sealed class WriteCostVerificationRegressionTests
         w2.EndElement();
         w2.EndElement();
         w2.Complete();
-        Assert.Equal("<WriteCostSample><Name></Name></WriteCostSample>", Encoding.UTF8.GetString(explicitText.WrittenSpan));
+        Encoding.UTF8.GetString(explicitText.WrittenSpan).ShouldBe("<WriteCostSample><Name></Name></WriteCostSample>");
     }
 
-    [Fact]
+    [Test]
     public void WriteCostGenerator_empty_string_omits_Text_and_WriteString_to_self_close()
     {
         string generatorSource = File.ReadAllText(Path.Combine(FindSourceRoot(),
@@ -66,7 +67,7 @@ public sealed class WriteCostVerificationRegressionTests
 
         using var generatorPe = new MemoryStream();
         var genEmit = generatorCompilation.Emit(generatorPe);
-        Assert.True(genEmit.Success, string.Join(Environment.NewLine, genEmit.Diagnostics));
+        genEmit.Success.ShouldBeTrue(string.Join(Environment.NewLine, genEmit.Diagnostics));
 
         var generatorLoad = new AssemblyLoadContext("write-cost-gen-" + Guid.NewGuid(), isCollectible: true);
         try
@@ -122,17 +123,23 @@ public sealed class WriteCostVerificationRegressionTests
                 parseOptions: parseOptions);
             driver = driver.RunGeneratorsAndUpdateCompilation(hostCompilation, out Compilation outputCompilation, out _);
             GeneratorDriverRunResult run = driver.GetRunResult();
-            Assert.Empty(run.Diagnostics);
+            run.Diagnostics.ShouldBeEmpty();
 
             string generatedHandler = run.Results
                 .SelectMany(r => r.GeneratedSources)
                 .Single(s => string.Equals(s.HintName, "GeneratedWriteCostHandler.g.cs", StringComparison.Ordinal))
                 .SourceText.ToString();
-            Assert.Contains("if (member1.Length > 0)", generatedHandler);
+            SyntaxNode handlerRoot = CSharpSyntaxTree.ParseText(generatedHandler).GetRoot();
+            handlerRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.IfStatementSyntax>()
+                .Any(ifs => ifs.Condition is Microsoft.CodeAnalysis.CSharp.Syntax.BinaryExpressionSyntax bin &&
+                            bin.IsKind(SyntaxKind.GreaterThanExpression) &&
+                            string.Equals(bin.Left.ToString(), "member1.Length", StringComparison.Ordinal) &&
+                            string.Equals(bin.Right.ToString(), "0", StringComparison.Ordinal))
+                .ShouldBeTrue();
 
             using var hostPe = new MemoryStream();
             var hostEmit = outputCompilation.Emit(hostPe);
-            Assert.True(hostEmit.Success, string.Join(Environment.NewLine, hostEmit.Diagnostics));
+            hostEmit.Success.ShouldBeTrue(string.Join(Environment.NewLine, hostEmit.Diagnostics));
 
             var hostLoad = new AssemblyLoadContext("write-cost-host-" + Guid.NewGuid(), isCollectible: true);
             try
@@ -144,22 +151,22 @@ public sealed class WriteCostVerificationRegressionTests
                 // Empty string: WriteUtf8 uses public Utf8XmlWriter (_spaceBeforeEmptyClose = false) -> <Name/>,
                 // while Serialize (BCL XmlWriter) and XmlSerializer.Serialize emit <Name />.
                 var empty = ((string Utf8, string DirectString, string MetadataString))runMethod.Invoke(null, [int.MinValue, "", false])!;
-                Assert.Equal("<WriteCostSample><Id>-2147483648</Id><Name/><Enabled>false</Enabled></WriteCostSample>", empty.Utf8);
-                Assert.Equal("<WriteCostSample><Id>-2147483648</Id><Name /><Enabled>false</Enabled></WriteCostSample>", empty.DirectString);
-                Assert.Equal("<WriteCostSample><Id>-2147483648</Id><Name /><Enabled>false</Enabled></WriteCostSample>", empty.MetadataString);
+                empty.Utf8.ShouldBe("<WriteCostSample><Id>-2147483648</Id><Name/><Enabled>false</Enabled></WriteCostSample>");
+                empty.DirectString.ShouldBe("<WriteCostSample><Id>-2147483648</Id><Name /><Enabled>false</Enabled></WriteCostSample>");
+                empty.MetadataString.ShouldBe("<WriteCostSample><Id>-2147483648</Id><Name /><Enabled>false</Enabled></WriteCostSample>");
 
                 // Null string: xsi:nil="true"
                 var nulled = ((string Utf8, string DirectString, string MetadataString))runMethod.Invoke(null, [int.MaxValue, null!, true])!;
-                Assert.Equal("<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/><Enabled>true</Enabled></WriteCostSample>", nulled.Utf8);
-                Assert.Equal("<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Enabled>true</Enabled></WriteCostSample>", nulled.DirectString);
-                Assert.Equal("<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Enabled>true</Enabled></WriteCostSample>", nulled.MetadataString);
+                nulled.Utf8.ShouldBe("<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/><Enabled>true</Enabled></WriteCostSample>");
+                nulled.DirectString.ShouldBe("<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Enabled>true</Enabled></WriteCostSample>");
+                nulled.MetadataString.ShouldBe("<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Enabled>true</Enabled></WriteCostSample>");
 
                 // Non-empty escaped string
                 var text = ((string Utf8, string DirectString, string MetadataString))runMethod.Invoke(null, [-42, "Ω😀 <&> \"'\r\n\t", true])!;
                 const string expectedText = "<WriteCostSample><Id>-42</Id><Name>Ω😀 &lt;&amp;&gt; \"'&#xD;\n\t</Name><Enabled>true</Enabled></WriteCostSample>";
-                Assert.Equal(expectedText, text.Utf8);
-                Assert.Equal(expectedText, text.DirectString);
-                Assert.Equal(expectedText, text.MetadataString);
+                text.Utf8.ShouldBe(expectedText);
+                text.DirectString.ShouldBe(expectedText);
+                text.MetadataString.ShouldBe(expectedText);
             }
             finally
             {

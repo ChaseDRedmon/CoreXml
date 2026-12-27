@@ -19,8 +19,10 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -435,8 +437,8 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             {
                 if (expectFastPipe)
                 {
-                    Assert.True(ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? fastTask));
-                    Assert.NotNull(fastTask);
+                    ctx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? fastTask).ShouldBeTrue();
+                    _ = fastTask.ShouldNotBeNull();
                     await fastTask!;
                 }
                 else
@@ -568,63 +570,57 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
 
     private static void AssertRichEnvelopeEqual(SgRichDictEnvelope expected, SgRichDictEnvelope actual)
     {
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.NotNull(actual.IntMap);
-        Assert.Same(EqualityComparer<string>.Default, actual.IntMap!.Comparer);
-        Assert.Equal(expected.IntMap, actual.IntMap);
-        Assert.Equal(expected.StringMap, actual.StringMap);
-        Assert.Equal(expected.NullableIntMap, actual.NullableIntMap);
-        Assert.Equal(expected.FrozenDecimalMap!.Count, actual.FrozenDecimalMap!.Count);
-        foreach (var kv in expected.FrozenDecimalMap) Assert.Equal(kv.Value, actual.FrozenDecimalMap[kv.Key]);
-        Assert.Equal(expected.ImmutableEnumMap!.Count, actual.ImmutableEnumMap!.Count);
-        foreach (var kv in expected.ImmutableEnumMap) Assert.Equal(kv.Value, actual.ImmutableEnumMap[kv.Key]);
-        Assert.Equal(expected.NullableFlagsMap, actual.NullableFlagsMap);
-        Assert.Equal(expected.BinaryMap!["raw"], actual.BinaryMap!["raw"]);
-        Assert.Equal(expected.BinaryMap["empty"], actual.BinaryMap["empty"]);
-        Assert.Null(actual.BinaryMap["nil"]);
-        Assert.Equal(expected.UriMap, actual.UriMap);
-        Assert.Equal(expected.VersionMap, actual.VersionMap);
+        actual.Id.ShouldBe(expected.Id);
+        actual.IntMap.ShouldNotBeNull();
+        actual.IntMap!.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+        actual.IntMap.ShouldBe(expected.IntMap);
+        actual.StringMap.ShouldBe(expected.StringMap);
+        actual.NullableIntMap.ShouldBe(expected.NullableIntMap);
+        actual.FrozenDecimalMap!.Count.ShouldBe(expected.FrozenDecimalMap!.Count);
+        foreach (var kv in expected.FrozenDecimalMap) actual.FrozenDecimalMap[kv.Key].ShouldBe(kv.Value);
+        actual.ImmutableEnumMap!.Count.ShouldBe(expected.ImmutableEnumMap!.Count);
+        foreach (var kv in expected.ImmutableEnumMap) actual.ImmutableEnumMap[kv.Key].ShouldBe(kv.Value);
+        actual.NullableFlagsMap.ShouldBe(expected.NullableFlagsMap);
+        actual.BinaryMap!["raw"].ShouldBe(expected.BinaryMap!["raw"]);
+        actual.BinaryMap["empty"].ShouldBe(expected.BinaryMap["empty"]);
+        actual.BinaryMap["nil"].ShouldBeNull();
+        actual.UriMap.ShouldBe(expected.UriMap);
+        actual.VersionMap.ShouldBe(expected.VersionMap);
 
-        Assert.Equal("A1", actual.ChildMap!["c1"]!.Code);
-        Assert.Equal(7, actual.ChildMap["c1"]!.Score);
-        Assert.Equal("ok", actual.ChildMap["c1"]!.Note);
-        Assert.NotNull(actual.ChildMap["empty"]);
-        Assert.Null(actual.ChildMap["nil"]);
+        actual.ChildMap!["c1"]!.Code.ShouldBe("A1");
+        actual.ChildMap["c1"]!.Score.ShouldBe(7);
+        actual.ChildMap["c1"]!.Note.ShouldBe("ok");
+        actual.ChildMap["empty"].ShouldNotBeNull();
+        actual.ChildMap["nil"].ShouldBeNull();
 
-        Assert.Equal("en", actual.TextChildMap!["t1"]!.Lang);
-        Assert.Equal("hello", actual.TextChildMap["t1"]!.Text);
-        Assert.Null(actual.TextChildMap["nil"]);
+        actual.TextChildMap!["t1"]!.Lang.ShouldBe("en");
+        actual.TextChildMap["t1"]!.Text.ShouldBe("hello");
+        actual.TextChildMap["nil"].ShouldBeNull();
 
-        Assert.Equal(expected.ListMap!["nums"], actual.ListMap!["nums"]);
-        Assert.Empty(actual.ListMap["empty"]);
-        Assert.True(actual.FrozenSetMap!["tags"].SetEquals(expected.FrozenSetMap!["tags"]));
-        Assert.Same(FrozenSet<string>.Empty, actual.FrozenSetMap["empty"]);
+        actual.ListMap!["nums"].ShouldBe(expected.ListMap!["nums"]);
+        actual.ListMap["empty"].ShouldBeEmpty();
+        actual.FrozenSetMap!["tags"].SetEquals(expected.FrozenSetMap!["tags"]).ShouldBeTrue();
+        actual.FrozenSetMap["empty"].ShouldBeSameAs(FrozenSet<string>.Empty);
 
-        Assert.Single(actual.ReadOnlyChildListMap!["rows"]);
-        Assert.Equal("R1", actual.ReadOnlyChildListMap["rows"][0].Code);
-        Assert.Same(ReadOnlyCollection<SgDictChild>.Empty, actual.ReadOnlyChildListMap["empty"]);
+        actual.ReadOnlyChildListMap!["rows"].ShouldHaveSingleItem();
+        actual.ReadOnlyChildListMap["rows"][0].Code.ShouldBe("R1");
+        actual.ReadOnlyChildListMap["empty"].ShouldBeSameAs(ReadOnlyCollection<SgDictChild>.Empty);
 
-        Assert.True(expected.ImmArrayMap!["arr"].SequenceEqual(actual.ImmArrayMap!["arr"]));
-        Assert.True(actual.ImmArrayMap["empty"].IsEmpty && !actual.ImmArrayMap["empty"].IsDefault);
-        Assert.True(expected.NullableImmArrayMap!["arr"]!.Value.SequenceEqual(actual.NullableImmArrayMap!["arr"]!.Value));
-        Assert.Null(actual.NullableImmArrayMap["nil"]);
+        expected.ImmArrayMap!["arr"].SequenceEqual(actual.ImmArrayMap!["arr"]).ShouldBeTrue();
+        (actual.ImmArrayMap["empty"].IsEmpty && !actual.ImmArrayMap["empty"].IsDefault).ShouldBeTrue();
+        expected.NullableImmArrayMap!["arr"]!.Value.SequenceEqual(actual.NullableImmArrayMap!["arr"]!.Value).ShouldBeTrue();
+        actual.NullableImmArrayMap["nil"].ShouldBeNull();
 
-        Assert.Equal(123, actual.NestedDictMap!["outer"]["inner"]);
-        Assert.Empty(actual.NestedDictMap["empty"]);
-        Assert.Equal(55, actual.FrozenNestedDictMap!["f-outer"]["k"]);
-        Assert.Same(FrozenDictionary<string, int>.Empty, actual.FrozenNestedDictMap["f-empty"]);
+        actual.NestedDictMap!["outer"]["inner"].ShouldBe(123);
+        actual.NestedDictMap["empty"].ShouldBeEmpty();
+        actual.FrozenNestedDictMap!["f-outer"]["k"].ShouldBe(55);
+        actual.FrozenNestedDictMap["f-empty"].ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
     }
-
-    // =========================================================================
-    // 1. Rich Dictionary Model — Direct Fast Path & Byte-for-Byte Parity
-    // =========================================================================
-
-    [Theory]
-    [InlineData(XmlIgnoreCondition.Never, false)]
-    [InlineData(XmlIgnoreCondition.Never, true)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, true)]
+    [TestCase(XmlIgnoreCondition.Never,false)]
+    [TestCase(XmlIgnoreCondition.Never,true)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,true)]
     public async Task RichDictionaryEnvelope_DirectFastPath_MatchesReflectionAndMetadata_AcrossAllIoPaths(
         XmlIgnoreCondition ignoreCondition,
         bool writeIndented)
@@ -644,27 +640,27 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         string expectedXml = S.Serialize(sample, reflOpts);
 
         // Metadata mode parity
-        Assert.False(metaCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, out _));
-        Assert.Equal(expectedXml, S.Serialize(sample, metaCtx));
+        metaCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, out _).ShouldBeFalse();
+        S.Serialize(sample, metaCtx).ShouldBe(expectedXml);
         AssertRichEnvelopeEqual(sample, S.Deserialize<SgRichDictEnvelope>(expectedXml, metaCtx)!);
 
         // Direct TrySerialize: byte[], IBufferWriter<byte>, Stream, string
-        Assert.True(defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, out byte[]? utf8));
-        Assert.NotNull(utf8);
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(utf8!));
+        defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, out byte[]? utf8).ShouldBeTrue();
+        utf8.ShouldNotBeNull();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expectedXml);
 
         var abw = new ArrayBufferWriter<byte>();
-        Assert.True(defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, abw));
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(abw.WrittenSpan));
+        defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, abw).ShouldBeTrue();
+        Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(expectedXml);
 
         using (var ms = new MemoryStream())
         {
-            Assert.True(defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, ms));
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(ms.ToArray()));
+            defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, ms).ShouldBeTrue();
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedXml);
         }
 
-        Assert.True(defaultCtx.TrySerializeToString(typeof(SgRichDictEnvelope), sample, out string? xmlStr));
-        Assert.Equal(expectedXml, xmlStr);
+        defaultCtx.TrySerializeToString(typeof(SgRichDictEnvelope), sample, out string? xmlStr).ShouldBeTrue();
+        xmlStr.ShouldBe(expectedXml);
 
         // Direct CoreXmlWriter (when !WriteIndented)
         if (!writeIndented)
@@ -672,30 +668,30 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             using var cwMs = new MemoryStream();
             using (CoreXmlWriter cw = defaultCtx.Options.CreateCandidateWriter(cwMs))
             {
-                Assert.True(defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, cw));
+                defaultCtx.TrySerialize(typeof(SgRichDictEnvelope), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(expectedXml, Encoding.UTF8.GetString(cwMs.ToArray()));
+            Encoding.UTF8.GetString(cwMs.ToArray()).ShouldBe(expectedXml);
         }
 
         // Direct PipeWriter
         (string pipeXml, _) = await SerializeSmallPipeAsync(sample, defaultCtx, expectFastPipe: true);
-        Assert.Equal(expectedXml, pipeXml);
+        pipeXml.ShouldBe(expectedXml);
 
         // Direct TryDeserialize (UTF-8 span)
-        Assert.True(defaultCtx.TryDeserialize(typeof(SgRichDictEnvelope), utf8!, out object? fastBack));
-        AssertRichEnvelopeEqual(sample, Assert.IsType<SgRichDictEnvelope>(fastBack));
+        defaultCtx.TryDeserialize(typeof(SgRichDictEnvelope), utf8!, out object? fastBack).ShouldBeTrue();
+        AssertRichEnvelopeEqual(sample, fastBack.ShouldBeOfType<SgRichDictEnvelope>());
 
         // Direct TryDeserialize (CoreXmlReader)
         using (CoreXmlReader cr = defaultCtx.Options.CreateReader(new StringReader(expectedXml)))
         {
             cr.MoveToContent();
-            Assert.True(defaultCtx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out object? coreBack));
-            AssertRichEnvelopeEqual(sample, Assert.IsType<SgRichDictEnvelope>(coreBack));
+            defaultCtx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out object? coreBack).ShouldBeTrue();
+            AssertRichEnvelopeEqual(sample, coreBack.ShouldBeOfType<SgRichDictEnvelope>());
         }
     }
 
-    [Fact]
+    [Test]
     public void EmptyAndNilDictionaries_PreserveEmptySingletons_AndRejectNilNonNullableValues()
     {
         var ctx = SgDictDefaultContext.Default;
@@ -709,42 +705,42 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         };
 
         string expected = S.Serialize(emptySample);
-        Assert.True(ctx.TrySerialize(typeof(SgRichDictEnvelope), emptySample, out byte[]? utf8));
-        Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
+        ctx.TrySerialize(typeof(SgRichDictEnvelope), emptySample, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
 
-        Assert.True(ctx.TryDeserialize(typeof(SgRichDictEnvelope), utf8!, out object? backObj));
-        var back = Assert.IsType<SgRichDictEnvelope>(backObj);
-        Assert.NotNull(back.IntMap);
-        Assert.Empty(back.IntMap!);
-        Assert.Same(FrozenDictionary<string, decimal>.Empty, back.FrozenDecimalMap);
-        Assert.Same(ImmutableDictionary<string, SgDictStatus>.Empty, back.ImmutableEnumMap);
-        Assert.Null(back.ChildMap);
+        ctx.TryDeserialize(typeof(SgRichDictEnvelope), utf8!, out object? backObj).ShouldBeTrue();
+        var back = backObj.ShouldBeOfType<SgRichDictEnvelope>();
+        back.IntMap.ShouldNotBeNull();
+        (back.IntMap!).ShouldBeEmpty();
+        back.FrozenDecimalMap.ShouldBeSameAs(FrozenDictionary<string, decimal>.Empty);
+        back.ImmutableEnumMap.ShouldBeSameAs(ImmutableDictionary<string, SgDictStatus>.Empty);
+        back.ChildMap.ShouldBeNull();
 
         using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(expected)))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out object? coreObj));
-            var coreBack = Assert.IsType<SgRichDictEnvelope>(coreObj);
-            Assert.Same(FrozenDictionary<string, decimal>.Empty, coreBack.FrozenDecimalMap);
-            Assert.Same(ImmutableDictionary<string, SgDictStatus>.Empty, coreBack.ImmutableEnumMap);
-            Assert.Null(coreBack.ChildMap);
+            ctx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out object? coreObj).ShouldBeTrue();
+            var coreBack = coreObj.ShouldBeOfType<SgRichDictEnvelope>();
+            coreBack.FrozenDecimalMap.ShouldBeSameAs(FrozenDictionary<string, decimal>.Empty);
+            coreBack.ImmutableEnumMap.ShouldBeSameAs(ImmutableDictionary<string, SgDictStatus>.Empty);
+            coreBack.ChildMap.ShouldBeNull();
         }
 
         // xsi:nil="true" on non-nullable int value or non-nullable ImmutableArray<int> must fail matching general engine.
         byte[] nilIntVal = Encoding.UTF8.GetBytes($"<SgRichDictEnvelope><IntMap><Entry key=\"a\"><Value xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" /></Entry></IntMap></SgRichDictEnvelope>");
-        Assert.False(ctx.TryDeserialize(typeof(SgRichDictEnvelope), nilIntVal, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(nilIntVal, ctx));
+        ctx.TryDeserialize(typeof(SgRichDictEnvelope), nilIntVal, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(nilIntVal, ctx));
 
         byte[] nilImmVal = Encoding.UTF8.GetBytes($"<SgRichDictEnvelope><ImmArrayMap><Entry key=\"a\"><Value xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" /></Entry></ImmArrayMap></SgRichDictEnvelope>");
-        Assert.False(ctx.TryDeserialize(typeof(SgRichDictEnvelope), nilImmVal, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(nilImmVal, ctx));
+        ctx.TryDeserialize(typeof(SgRichDictEnvelope), nilImmVal, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(nilImmVal, ctx));
     }
 
     // =========================================================================
     // 2. Modern BCL Scalars & Prefix-Aware QNames inside Dictionaries
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void ModernBclScalarsAndQNamesInDictionaries_EngageFastPath_AndPreservePrefixScope()
     {
         var ctx = SgDictDefaultContext.Default;
@@ -776,49 +772,49 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         };
 
         string expected = S.Serialize(sample);
-        Assert.Equal(expected, S.Serialize(sample, metaCtx));
+        S.Serialize(sample, metaCtx).ShouldBe(expected);
 
-        Assert.True(ctx.TrySerialize(typeof(SgModernScalarDictModel), sample, out byte[]? utf8));
-        Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
+        ctx.TrySerialize(typeof(SgModernScalarDictModel), sample, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
 
         using (var cwMs = new MemoryStream())
         {
             using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(cwMs))
             {
-                Assert.True(ctx.TrySerialize(typeof(SgModernScalarDictModel), sample, cw));
+                ctx.TrySerialize(typeof(SgModernScalarDictModel), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(expected, Encoding.UTF8.GetString(cwMs.ToArray()));
+            Encoding.UTF8.GetString(cwMs.ToArray()).ShouldBe(expected);
         }
 
         // Round-trip via CoreXmlReader (always engages even with inline xmlns:q1 on <Value>)
         using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(expected)))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgModernScalarDictModel), cr, out object? coreObj));
-            var coreBack = Assert.IsType<SgModernScalarDictModel>(coreObj);
-            Assert.Equal(sample.BigIntMap["b"], coreBack.BigIntMap!["b"]);
-            Assert.Equal(sample.RuneMap["r"], coreBack.RuneMap!["r"]);
-            Assert.Equal(sample.IpMap["ip"], coreBack.IpMap!["ip"]);
-            Assert.Equal(sample.QNameMap["q"], coreBack.QNameMap!["q"]);
-            Assert.Equal(sample.ENameMap["e"], coreBack.ENameMap!["e"]);
+            ctx.TryDeserialize(typeof(SgModernScalarDictModel), cr, out object? coreObj).ShouldBeTrue();
+            var coreBack = coreObj.ShouldBeOfType<SgModernScalarDictModel>();
+            coreBack.BigIntMap!["b"].ShouldBe(sample.BigIntMap["b"]);
+            coreBack.RuneMap!["r"].ShouldBe(sample.RuneMap["r"]);
+            coreBack.IpMap!["ip"].ShouldBe(sample.IpMap["ip"]);
+            coreBack.QNameMap!["q"].ShouldBe(sample.QNameMap["q"]);
+            coreBack.ENameMap!["e"].ShouldBe(sample.ENameMap["e"]);
         }
 
         // Prefix declared on <Entry> must stay in scope for <Value> on BOTH UTF-8 FastRead and CoreXmlReader!
         byte[] entryScopedQName =
             "<SgModernScalarDictModel><QNameMap><Entry key=\"k\" xmlns:p=\"urn:entry-scope\"><Value>p:Item</Value></Entry></QNameMap><ENameMap><Entry key=\"e\" xmlns:q=\"urn:entry-exp\"><Value>q:Node</Value></Entry></ENameMap></SgModernScalarDictModel>"u8.ToArray();
-        Assert.True(ctx.TryDeserialize(typeof(SgModernScalarDictModel), entryScopedQName, out object? fastQObj));
-        var fastQ = Assert.IsType<SgModernScalarDictModel>(fastQObj);
-        Assert.Equal(new XmlQualifiedName("Item", "urn:entry-scope"), fastQ.QNameMap!["k"]);
-        Assert.Equal(new XmlExpandedName("Node", "urn:entry-exp"), fastQ.ENameMap!["e"]);
+        ctx.TryDeserialize(typeof(SgModernScalarDictModel), entryScopedQName, out object? fastQObj).ShouldBeTrue();
+        var fastQ = fastQObj.ShouldBeOfType<SgModernScalarDictModel>();
+        fastQ.QNameMap!["k"].ShouldBe(new XmlQualifiedName("Item", "urn:entry-scope"));
+        fastQ.ENameMap!["e"].ShouldBe(new XmlExpandedName("Node", "urn:entry-exp"));
 
         using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(Encoding.UTF8.GetString(entryScopedQName))))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgModernScalarDictModel), cr, out object? crQObj));
-            var crQ = Assert.IsType<SgModernScalarDictModel>(crQObj);
-            Assert.Equal(new XmlQualifiedName("Item", "urn:entry-scope"), crQ.QNameMap!["k"]);
-            Assert.Equal(new XmlExpandedName("Node", "urn:entry-exp"), crQ.ENameMap!["e"]);
+            ctx.TryDeserialize(typeof(SgModernScalarDictModel), cr, out object? crQObj).ShouldBeTrue();
+            var crQ = crQObj.ShouldBeOfType<SgModernScalarDictModel>();
+            crQ.QNameMap!["k"].ShouldBe(new XmlQualifiedName("Item", "urn:entry-scope"));
+            crQ.ENameMap!["e"].ShouldBe(new XmlExpandedName("Node", "urn:entry-exp"));
         }
     }
 
@@ -826,7 +822,7 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
     // 3. Root Dictionaries & Root Modern Collections
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void RootDictionariesAndModernCollections_EngageFastPath_AndMatchReflectionAndMetadata()
     {
         var ctx = SgRootDictAndCollectionContext.Default;
@@ -835,84 +831,78 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         void VerifyRoot<T>(T value, Action<T> verify)
         {
             string expected = S.Serialize(value);
-            Assert.Equal(expected, S.Serialize(value, metaCtx));
+            S.Serialize(value, metaCtx).ShouldBe(expected);
 
-            Assert.True(ctx.TrySerialize(typeof(T), value, out byte[]? utf8));
-            Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
+            ctx.TrySerialize(typeof(T), value, out byte[]? utf8).ShouldBeTrue();
+            Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
 
             var abw = new ArrayBufferWriter<byte>();
-            Assert.True(ctx.TrySerialize(typeof(T), value, abw));
-            Assert.Equal(expected, Encoding.UTF8.GetString(abw.WrittenSpan));
+            ctx.TrySerialize(typeof(T), value, abw).ShouldBeTrue();
+            Encoding.UTF8.GetString(abw.WrittenSpan).ShouldBe(expected);
 
             using (var cwMs = new MemoryStream())
             {
                 using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(cwMs))
                 {
-                    Assert.True(ctx.TrySerialize(typeof(T), value, cw));
+                    ctx.TrySerialize(typeof(T), value, cw).ShouldBeTrue();
                     cw.Flush();
                 }
-                Assert.Equal(expected, Encoding.UTF8.GetString(cwMs.ToArray()));
+                Encoding.UTF8.GetString(cwMs.ToArray()).ShouldBe(expected);
             }
 
-            Assert.True(ctx.TryDeserialize(typeof(T), utf8!, out object? fastBack));
-            verify(Assert.IsType<T>(fastBack, exactMatch: false));
+            ctx.TryDeserialize(typeof(T), utf8!, out object? fastBack).ShouldBeTrue();
+            verify(fastBack.ShouldBeAssignableTo<T>()!);
 
             using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(expected)))
             {
                 cr.MoveToContent();
-                Assert.True(ctx.TryDeserialize(typeof(T), cr, out object? coreBack));
-                verify(Assert.IsType<T>(coreBack, exactMatch: false));
+                ctx.TryDeserialize(typeof(T), cr, out object? coreBack).ShouldBeTrue();
+                verify(coreBack.ShouldBeAssignableTo<T>()!);
             }
         }
 
         VerifyRoot(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 }, d =>
         {
-            Assert.Same(EqualityComparer<string>.Default, d.Comparer);
-            Assert.Equal(2, d["b"]);
+            d.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+            d["b"].ShouldBe(2);
         });
         VerifyRoot<IDictionary<string, string?>>(new Dictionary<string, string?> { ["k"] = "v", ["n"] = null }, d =>
         {
-            Assert.Equal("v", d["k"]);
-            Assert.Null(d["n"]);
+            d["k"].ShouldBe("v");
+            d["n"].ShouldBeNull();
         });
         VerifyRoot<IReadOnlyDictionary<string, SgDictChild?>>(
             new Dictionary<string, SgDictChild?> { ["c"] = new SgDictChild { Code = "X", Score = 9 }, ["n"] = null },
-            d => { Assert.Equal("X", d["c"]!.Code); Assert.Null(d["n"]); });
-        VerifyRoot(new Dictionary<string, decimal> { ["p"] = 3.14m }.ToFrozenDictionary(), d => Assert.Equal(3.14m, d["p"]));
-        VerifyRoot(FrozenDictionary<string, decimal>.Empty, d => Assert.Same(FrozenDictionary<string, decimal>.Empty, d));
-        VerifyRoot(ImmutableDictionary<string, SgDictStatus>.Empty.Add("s", SgDictStatus.Archived), d => Assert.Equal(SgDictStatus.Archived, d["s"]));
-        VerifyRoot(ImmutableDictionary<string, SgDictStatus>.Empty, d => Assert.Same(ImmutableDictionary<string, SgDictStatus>.Empty, d));
-        VerifyRoot(new Dictionary<string, Dictionary<string, int>> { ["o"] = new() { ["i"] = 7 } }, d => Assert.Equal(7, d["o"]["i"]));
+            d => { d["c"]!.Code.ShouldBe("X"); d["n"].ShouldBeNull(); });
+        VerifyRoot(new Dictionary<string, decimal> { ["p"] = 3.14m }.ToFrozenDictionary(), d => d["p"].ShouldBe(3.14m));
+        VerifyRoot(FrozenDictionary<string, decimal>.Empty, d => d.ShouldBeSameAs(FrozenDictionary<string, decimal>.Empty));
+        VerifyRoot(ImmutableDictionary<string, SgDictStatus>.Empty.Add("s", SgDictStatus.Archived), d => d["s"].ShouldBe(SgDictStatus.Archived));
+        VerifyRoot(ImmutableDictionary<string, SgDictStatus>.Empty, d => d.ShouldBeSameAs(ImmutableDictionary<string, SgDictStatus>.Empty));
+        VerifyRoot(new Dictionary<string, Dictionary<string, int>> { ["o"] = new() { ["i"] = 7 } }, d => d["o"]["i"].ShouldBe(7));
 
-        VerifyRoot(new[] { 10, 20, 30 }.ToFrozenSet(), s => Assert.True(s.SetEquals([10, 20, 30])));
-        VerifyRoot(FrozenSet<int>.Empty, s => Assert.Same(FrozenSet<int>.Empty, s));
-        VerifyRoot(new[] { new SgDictChild { Code = "F1", Score = 1 } }.ToFrozenSet(), s => Assert.Single(s));
-        VerifyRoot(new ReadOnlyCollection<int>([4, 5, 6]), r => Assert.Equal([4, 5, 6], r));
-        VerifyRoot(ReadOnlyCollection<int>.Empty, r => Assert.Same(ReadOnlyCollection<int>.Empty, r));
-        VerifyRoot(new ReadOnlyCollection<SgDictChild>([new SgDictChild { Code = "R1", Score = 2 }]), r => Assert.Equal("R1", Assert.Single(r).Code));
+        VerifyRoot(new[] { 10, 20, 30 }.ToFrozenSet(), s => s.SetEquals([10, 20, 30]).ShouldBeTrue());
+        VerifyRoot(FrozenSet<int>.Empty, s => s.ShouldBeSameAs(FrozenSet<int>.Empty));
+        VerifyRoot(new[] { new SgDictChild { Code = "F1", Score = 1 } }.ToFrozenSet(), s => s.ShouldHaveSingleItem());
+        VerifyRoot(new ReadOnlyCollection<int>([4, 5, 6]), r => r.ShouldBe([4, 5, 6]));
+        VerifyRoot(ReadOnlyCollection<int>.Empty, r => r.ShouldBeSameAs(ReadOnlyCollection<int>.Empty));
+        VerifyRoot(new ReadOnlyCollection<SgDictChild>([new SgDictChild { Code = "R1", Score = 2 }]), r => r.ShouldHaveSingleItem().Code.ShouldBe("R1"));
 
         // Root dictionary with DictionaryKeyPolicy
         var policyOpts = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
         var policyCtx = new SgRootDictAndCollectionContext(new XmlSerializerOptions(policyOpts));
         var rootMap = new Dictionary<string, int> { ["FirstKey"] = 1, ["SecondKey"] = 2 };
         string expectedPolicy = S.Serialize(rootMap, policyOpts);
-        Assert.True(policyCtx.TrySerialize(typeof(Dictionary<string, int>), rootMap, out byte[]? policyUtf8));
-        Assert.Equal(expectedPolicy, Encoding.UTF8.GetString(policyUtf8!));
+        policyCtx.TrySerialize(typeof(Dictionary<string, int>), rootMap, out byte[]? policyUtf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(policyUtf8!).ShouldBe(expectedPolicy);
         // Stream fast write declines when DictionaryKeyPolicy is set (partial-stream parity)
         using var streamCheck = new MemoryStream();
-        Assert.False(policyCtx.TrySerialize(typeof(Dictionary<string, int>), rootMap, streamCheck));
-        Assert.Equal(0, streamCheck.Length);
+        policyCtx.TrySerialize(typeof(Dictionary<string, int>), rootMap, streamCheck).ShouldBeFalse();
+        streamCheck.Length.ShouldBe(0);
         S.Serialize(streamCheck, rootMap, policyCtx);
-        Assert.Equal(expectedPolicy, Encoding.UTF8.GetString(streamCheck.ToArray()));
+        Encoding.UTF8.GetString(streamCheck.ToArray()).ShouldBe(expectedPolicy);
     }
-
-    // =========================================================================
-    // 4. Namespaced Dictionaries (<Entry key="..." xmlns="">)
-    // =========================================================================
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task NamespacedDictionaries_EmitEmptyXmlnsOnEntry_AndRoundTripOnFastPaths(bool writeIndented)
     {
         var opts = new XmlSerializerOptions { WriteIndented = writeIndented };
@@ -927,41 +917,41 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         };
 
         string expected = S.Serialize(sample, opts);
-        Assert.Equal(expected, S.Serialize(sample, metaCtx));
-        Assert.Contains("<Entry key=\"k1\" xmlns=\"\">", expected, StringComparison.Ordinal);
+        S.Serialize(sample, metaCtx).ShouldBe(expected);
+        expected.ShouldContain("<Entry key=\"k1\" xmlns=\"\">",Shouldly.Case.Sensitive);
 
-        Assert.True(ctx.TrySerialize(typeof(SgNamespacedDictModel), sample, out byte[]? utf8));
-        Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
+        ctx.TrySerialize(typeof(SgNamespacedDictModel), sample, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
 
         (string pipeXml, _) = await SerializeSmallPipeAsync(sample, ctx, expectFastPipe: true);
-        Assert.Equal(expected, pipeXml);
+        pipeXml.ShouldBe(expected);
 
         if (!writeIndented)
         {
             using var cwMs = new MemoryStream();
             using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(cwMs))
             {
-                Assert.True(ctx.TrySerialize(typeof(SgNamespacedDictModel), sample, cw));
+                ctx.TrySerialize(typeof(SgNamespacedDictModel), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(expected, Encoding.UTF8.GetString(cwMs.ToArray()));
+            Encoding.UTF8.GetString(cwMs.ToArray()).ShouldBe(expected);
         }
 
-        Assert.True(ctx.TryDeserialize(typeof(SgNamespacedDictModel), utf8!, out object? backObj));
-        var back = Assert.IsType<SgNamespacedDictModel>(backObj);
-        Assert.Equal("v1", back.DefaultNsMap!["k1"]);
-        Assert.Null(back.DefaultNsMap["k2"]);
-        Assert.Equal(7, back.CustomNsMap!["c"]);
-        Assert.Null(back.CustomNsMap["n"]);
-        Assert.Equal("E1", back.EmptyNsMap!["e"]!.Code);
+        ctx.TryDeserialize(typeof(SgNamespacedDictModel), utf8!, out object? backObj).ShouldBeTrue();
+        var back = backObj.ShouldBeOfType<SgNamespacedDictModel>();
+        back.DefaultNsMap!["k1"].ShouldBe("v1");
+        back.DefaultNsMap["k2"].ShouldBeNull();
+        back.CustomNsMap!["c"].ShouldBe(7);
+        back.CustomNsMap["n"].ShouldBeNull();
+        back.EmptyNsMap!["e"]!.Code.ShouldBe("E1");
 
         using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(expected)))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgNamespacedDictModel), cr, out object? coreObj));
-            var coreBack = Assert.IsType<SgNamespacedDictModel>(coreObj);
-            Assert.Equal("v1", coreBack.DefaultNsMap!["k1"]);
-            Assert.Equal("E1", coreBack.EmptyNsMap!["e"]!.Code);
+            ctx.TryDeserialize(typeof(SgNamespacedDictModel), cr, out object? coreObj).ShouldBeTrue();
+            var coreBack = coreObj.ShouldBeOfType<SgNamespacedDictModel>();
+            coreBack.DefaultNsMap!["k1"].ShouldBe("v1");
+            coreBack.EmptyNsMap!["e"]!.Code.ShouldBe("E1");
         }
     }
 
@@ -969,7 +959,7 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
     // 5. DictionaryKeyPolicy Transform, Collision, Null Return & Stream Parity
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task DictionaryKeyPolicy_TransformCollisionAndNullReturn_MatchGeneralEngineAcrossAllWriters()
     {
         var camelOpts = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
@@ -982,35 +972,35 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         };
 
         string expected = S.Serialize(model, camelOpts);
-        Assert.Contains("key=\"firstScore\"", expected, StringComparison.Ordinal);
-        Assert.Contains("key=\"taxAmount\"", expected, StringComparison.Ordinal);
+        expected.ShouldContain("key=\"firstScore\"",Shouldly.Case.Sensitive);
+        expected.ShouldContain("key=\"taxAmount\"",Shouldly.Case.Sensitive);
 
-        Assert.True(camelCtx.TrySerialize(typeof(SgStreamingDictModel), model, out byte[]? utf8));
-        Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
+        camelCtx.TrySerialize(typeof(SgStreamingDictModel), model, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
 
-        Assert.True(camelCtx.TrySerializeToString(typeof(SgStreamingDictModel), model, out string? xmlStr));
-        Assert.Equal(expected, xmlStr);
+        camelCtx.TrySerializeToString(typeof(SgStreamingDictModel), model, out string? xmlStr).ShouldBeTrue();
+        xmlStr.ShouldBe(expected);
 
         using (var cwMs = new MemoryStream())
         {
             using (CoreXmlWriter cw = camelCtx.Options.CreateCandidateWriter(cwMs))
             {
-                Assert.True(camelCtx.TrySerialize(typeof(SgStreamingDictModel), model, cw));
+                camelCtx.TrySerialize(typeof(SgStreamingDictModel), model, cw).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(expected, Encoding.UTF8.GetString(cwMs.ToArray()));
+            Encoding.UTF8.GetString(cwMs.ToArray()).ShouldBe(expected);
         }
 
         (string pipeXml, _) = await SerializeSmallPipeAsync(model, camelCtx, expectFastPipe: true);
-        Assert.Equal(expected, pipeXml);
+        pipeXml.ShouldBe(expected);
 
         // Stream fast write declines for dictionary-containing model when DictionaryKeyPolicy is active (partial-stream parity)
         using (var ms = new MemoryStream())
         {
-            Assert.False(camelCtx.TrySerialize(typeof(SgStreamingDictModel), model, ms));
-            Assert.Equal(0, ms.Length);
+            camelCtx.TrySerialize(typeof(SgStreamingDictModel), model, ms).ShouldBeFalse();
+            ms.Length.ShouldBe(0);
             S.Serialize(ms, model, camelCtx);
-            Assert.Equal(expected, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expected);
         }
 
         // Collision -> XmlProcessingException across General, FastWrite, CoreXmlWriter, and PipeWriter
@@ -1018,82 +1008,82 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         {
             IntMap = new() { ["Alpha"] = 1, ["alpha"] = 2 },
         };
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(collidingModel, camelOpts));
-        Assert.Throws<XmlProcessingException>(() => camelCtx.TrySerialize(typeof(SgStreamingDictModel), collidingModel, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(collidingModel, camelOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => camelCtx.TrySerialize(typeof(SgStreamingDictModel), collidingModel, out _));
         using (var cwMs = new MemoryStream())
         using (CoreXmlWriter cw = camelCtx.Options.CreateCandidateWriter(cwMs))
         {
-            Assert.Throws<XmlProcessingException>(() => camelCtx.TrySerialize(typeof(SgStreamingDictModel), collidingModel, cw));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => camelCtx.TrySerialize(typeof(SgStreamingDictModel), collidingModel, cw));
         }
-        await Assert.ThrowsAsync<XmlProcessingException>(() => SerializeSmallPipeAsync(collidingModel, camelCtx, expectFastPipe: true));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => SerializeSmallPipeAsync(collidingModel, camelCtx, expectFastPipe: true));
 
         // Null return from policy -> InvalidOperationException across General, FastWrite, CoreXmlWriter, and PipeWriter
         var nullPolicyOpts = new XmlSerializerOptions { DictionaryKeyPolicy = new DelegateKeyPolicy(_ => null!) };
         var nullPolicyCtx = new SgDictDefaultContext(new XmlSerializerOptions(nullPolicyOpts));
-        Assert.Throws<InvalidOperationException>(() => S.Serialize(model, nullPolicyOpts));
-        Assert.Throws<InvalidOperationException>(() => nullPolicyCtx.TrySerialize(typeof(SgStreamingDictModel), model, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => S.Serialize(model, nullPolicyOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => nullPolicyCtx.TrySerialize(typeof(SgStreamingDictModel), model, out _));
         using (var cwMs = new MemoryStream())
         using (CoreXmlWriter cw = nullPolicyCtx.Options.CreateCandidateWriter(cwMs))
         {
-            Assert.Throws<InvalidOperationException>(() => nullPolicyCtx.TrySerialize(typeof(SgStreamingDictModel), model, cw));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => nullPolicyCtx.TrySerialize(typeof(SgStreamingDictModel), model, cw));
         }
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SerializeSmallPipeAsync(model, nullPolicyCtx, expectFastPipe: true));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => SerializeSmallPipeAsync(model, nullPolicyCtx, expectFastPipe: true));
     }
 
     // =========================================================================
     // 6. Security, Options, Depth Bounds, Polymorphism & Fallback Purity
     // =========================================================================
 
-    [Fact]
+    [Test]
     public void DictionarySecurityAndOptions_DuplicatesXsiNilCaseSensitivityUnmappedNullableAndMaxDepth()
     {
         var ctx = SgDictDefaultContext.Default;
 
         // Duplicate keys: FastRead declines, CoreReader & S.Deserialize throw XmlProcessingException
         const string dupXml = "<SgRichDictEnvelope><IntMap><Entry key=\"dup\"><Value>1</Value></Entry><Entry key=\"dup\"><Value>2</Value></Entry></IntMap></SgRichDictEnvelope>";
-        Assert.False(ctx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(dupXml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(dupXml, ctx));
+        ctx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(dupXml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(dupXml, ctx));
         using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(dupXml)))
         {
             cr.MoveToContent();
-            Assert.Throws<XmlProcessingException>(() => ctx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out _));
         }
 
         // xsi:nil on <Entry> (even xsi:nil="false") is rejected
         string entryNilXml = $"<SgRichDictEnvelope><IntMap><Entry key=\"a\" xsi:nil=\"false\" xmlns:xsi=\"{Xsi}\"><Value>1</Value></Entry></IntMap></SgRichDictEnvelope>";
-        Assert.False(ctx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(entryNilXml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(entryNilXml, ctx));
+        ctx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(entryNilXml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(entryNilXml, ctx));
         using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(entryNilXml)))
         {
             cr.MoveToContent();
-            Assert.Throws<XmlProcessingException>(() => ctx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out _));
         }
 
         // PropertyNameCaseInsensitive = true matches property <iNtMaP>, while <Entry>/<Value> stay strictly Ordinal
         var ciCtx = new SgDictDefaultContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
         byte[] ciPropOk = "<SgRichDictEnvelope><iNtMaP><Entry key=\"k\"><Value>7</Value></Entry></iNtMaP></SgRichDictEnvelope>"u8.ToArray();
-        Assert.True(ciCtx.TryDeserialize(typeof(SgRichDictEnvelope), ciPropOk, out object? ciObj));
-        Assert.Equal(7, Assert.IsType<SgRichDictEnvelope>(ciObj).IntMap!["k"]);
+        ciCtx.TryDeserialize(typeof(SgRichDictEnvelope), ciPropOk, out object? ciObj).ShouldBeTrue();
+        ciObj.ShouldBeOfType<SgRichDictEnvelope>().IntMap!["k"].ShouldBe(7);
 
         byte[] ciBadEntry = "<SgRichDictEnvelope><IntMap><entry key=\"k\"><Value>7</Value></entry></IntMap></SgRichDictEnvelope>"u8.ToArray();
-        Assert.False(ciCtx.TryDeserialize(typeof(SgRichDictEnvelope), ciBadEntry, out _));
+        ciCtx.TryDeserialize(typeof(SgRichDictEnvelope), ciBadEntry, out _).ShouldBeFalse();
         // General engine skips unknown <entry> (leaving IntMap empty), matching Reflection!
         var ciGeneral = S.Deserialize<SgRichDictEnvelope>(ciBadEntry, ciCtx)!;
-        Assert.Empty(ciGeneral.IntMap!);
+        (ciGeneral.IntMap!).ShouldBeEmpty();
 
         byte[] ciBadValue = "<SgRichDictEnvelope><IntMap><Entry key=\"k\"><value>7</value></Entry></IntMap></SgRichDictEnvelope>"u8.ToArray();
-        Assert.False(ciCtx.TryDeserialize(typeof(SgRichDictEnvelope), ciBadValue, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(ciBadValue, ciCtx));
+        ciCtx.TryDeserialize(typeof(SgRichDictEnvelope), ciBadValue, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(ciBadValue, ciCtx));
 
         // UnmappedMemberHandling.Disallow rejects unknown attribute on <Entry>
         var disallowCtx = new SgDictDefaultContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
         const string unmappedAttrXml = "<SgRichDictEnvelope><IntMap><Entry key=\"k\" extra=\"1\"><Value>5</Value></Entry></IntMap></SgRichDictEnvelope>";
-        Assert.False(disallowCtx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(unmappedAttrXml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(unmappedAttrXml, disallowCtx));
+        disallowCtx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(unmappedAttrXml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(unmappedAttrXml, disallowCtx));
         using (CoreXmlReader cr = disallowCtx.Options.CreateReader(new StringReader(unmappedAttrXml)))
         {
             cr.MoveToContent();
-            Assert.Throws<XmlProcessingException>(() => disallowCtx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => disallowCtx.TryDeserialize(typeof(SgRichDictEnvelope), cr, out _));
         }
 
         // RespectNullableAnnotations & ApplyDefaultValuesOnRead
@@ -1103,46 +1093,46 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             ApplyDefaultValuesOnRead = true,
         });
         string nilRequiredMap = $"<SgNullableContractModel><RequiredMap xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" /></SgNullableContractModel>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgNullableContractModel>(nilRequiredMap, rnCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgNullableContractModel>(nilRequiredMap, rnCtx));
         using (CoreXmlReader cr = rnCtx.Options.CreateReader(new StringReader(nilRequiredMap)))
         {
             cr.MoveToContent();
-            Assert.Throws<XmlProcessingException>(() => rnCtx.TryDeserialize(typeof(SgNullableContractModel), cr, out _));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => rnCtx.TryDeserialize(typeof(SgNullableContractModel), cr, out _));
         }
         byte[] validNullable = "<SgNullableContractModel><RequiredMap><Entry key=\"x\"><Value>1</Value></Entry></RequiredMap><RequiredSet><Item>a</Item></RequiredSet><RequiredRoList><Item>2</Item></RequiredRoList></SgNullableContractModel>"u8.ToArray();
-        Assert.True(rnCtx.TryDeserialize(typeof(SgNullableContractModel), validNullable, out object? rnObj));
-        var rnModel = Assert.IsType<SgNullableContractModel>(rnObj);
-        Assert.Equal(1, rnModel.RequiredMap["x"]);
-        Assert.Equal("default-tag", rnModel.Tag);
+        rnCtx.TryDeserialize(typeof(SgNullableContractModel), validNullable, out object? rnObj).ShouldBeTrue();
+        var rnModel = rnObj.ShouldBeOfType<SgNullableContractModel>();
+        rnModel.RequiredMap["x"].ShouldBe(1);
+        rnModel.Tag.ShouldBe("default-tag");
 
         // MaxDepth enforcement on nested dictionary
         var shallowOpts = new XmlSerializerOptions { MaxDepth = 3 };
         var shallowCtx = new SgDictDefaultContext(new XmlSerializerOptions(shallowOpts));
         const string nestedXml = "<SgRichDictEnvelope><NestedDictMap><Entry key=\"a\"><Value><Entry key=\"b\"><Value>1</Value></Entry></Value></Entry></NestedDictMap></SgRichDictEnvelope>";
-        Assert.False(shallowCtx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(nestedXml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(nestedXml, shallowCtx));
+        shallowCtx.TryDeserialize(typeof(SgRichDictEnvelope), Encoding.UTF8.GetBytes(nestedXml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgRichDictEnvelope>(nestedXml, shallowCtx));
 
         // Depth > 4 dictionary gracefully declines fast paths and round-trips via Metadata/General engine
         var deepModel = new SgDeepNestedDictModel
         {
             Deep = new() { ["a"] = new() { ["b"] = new() { ["c"] = new() { ["d"] = new() { ["e"] = new() { ["f"] = 42 } } } } } },
         };
-        Assert.False(ctx.TrySerialize(typeof(SgDeepNestedDictModel), deepModel, out _));
+        ctx.TrySerialize(typeof(SgDeepNestedDictModel), deepModel, out _).ShouldBeFalse();
         string deepXml = S.Serialize(deepModel, ctx);
-        Assert.Equal(S.Serialize(deepModel), deepXml);
-        Assert.False(ctx.TryDeserialize(typeof(SgDeepNestedDictModel), Encoding.UTF8.GetBytes(deepXml), out _));
-        Assert.Equal(42, S.Deserialize<SgDeepNestedDictModel>(deepXml, ctx)!.Deep!["a"]["b"]["c"]["d"]["e"]["f"]);
+        deepXml.ShouldBe(S.Serialize(deepModel));
+        ctx.TryDeserialize(typeof(SgDeepNestedDictModel), Encoding.UTF8.GetBytes(deepXml), out _).ShouldBeFalse();
+        S.Deserialize<SgDeepNestedDictModel>(deepXml, ctx)!.Deep!["a"]["b"]["c"]["d"]["e"]["f"].ShouldBe(42);
 
         // Polymorphic runtime-type guard for dictionary values (no silent slicing)
         var polyHolder = new SgPolymorphicDictHolder
         {
             Items = new() { ["derived"] = new SgDictDerivedItem { Id = 1, Extra = "secret" } },
         };
-        Assert.Throws<NotSupportedException>(() => S.Serialize(polyHolder));
-        Assert.Throws<NotSupportedException>(() => ctx.TrySerialize(typeof(SgPolymorphicDictHolder), polyHolder, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(polyHolder));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ctx.TrySerialize(typeof(SgPolymorphicDictHolder), polyHolder, out _));
     }
 
-    [Fact]
+    [Test]
     public void FallbackPurity_MalformedTrailingXml_NeverMaterializesDictChildrenOrCallsFrozenSetHash()
     {
         var ctx = SgDictDefaultContext.Default;
@@ -1150,19 +1140,19 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         // Dictionary child constructor MUST NOT run when trailing XML is malformed
         Interlocked.Exchange(ref SgPurityDictChild.CtorCalls, 0);
         byte[] badDictXml = "<SgPurityDictEnvelope><Map><Entry key=\"a\"><Value><Name>one</Name></Value></Entry></Map><Trailing>1</Trailing></Wrong>"u8.ToArray();
-        Assert.False(ctx.TryDeserialize(typeof(SgPurityDictEnvelope), badDictXml, out _));
-        Assert.Equal(0, Volatile.Read(ref SgPurityDictChild.CtorCalls));
+        ctx.TryDeserialize(typeof(SgPurityDictEnvelope), badDictXml, out _).ShouldBeFalse();
+        Volatile.Read(ref SgPurityDictChild.CtorCalls).ShouldBe(0);
 
         // FrozenSet<T> GetHashCode/Equals MUST NOT run when trailing XML is malformed
         Interlocked.Exchange(ref SgCustomHashChild.HashCalls, 0);
         Interlocked.Exchange(ref SgCustomHashChild.EqualsCalls, 0);
         byte[] badSetXml = "<SgPurityFrozenSetEnvelope><Items><Item><Key>1</Key><Label>a</Label></Item><Item><Key>2</Key><Label>b</Label></Item></Items><Trailing>1</Trailing></Wrong>"u8.ToArray();
-        Assert.False(ctx.TryDeserialize(typeof(SgPurityFrozenSetEnvelope), badSetXml, out _));
-        Assert.Equal(0, Volatile.Read(ref SgCustomHashChild.HashCalls));
-        Assert.Equal(0, Volatile.Read(ref SgCustomHashChild.EqualsCalls));
+        ctx.TryDeserialize(typeof(SgPurityFrozenSetEnvelope), badSetXml, out _).ShouldBeFalse();
+        Volatile.Read(ref SgCustomHashChild.HashCalls).ShouldBe(0);
+        Volatile.Read(ref SgCustomHashChild.EqualsCalls).ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task LargeDictionary_StreamsAcrossMultiplePipeChunks_AndRoundTrips()
     {
         var opts = new XmlSerializerOptions { DefaultBufferSize = 512 };
@@ -1186,27 +1176,21 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
 
         string expected = S.Serialize(model);
         (string pipeXml, int chunks) = await SerializeSmallPipeAsync(model, ctx, expectFastPipe: true);
-        Assert.Equal(expected, pipeXml);
-        Assert.True(chunks > 1, $"Expected multi-chunk PipeWriter output, observed {chunks} chunk(s).");
+        pipeXml.ShouldBe(expected);
+        (chunks > 1).ShouldBeTrue($"Expected multi-chunk PipeWriter output, observed {chunks} chunk(s).");
 
         var readPipe = new Pipe();
         await readPipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(pipeXml));
         await readPipe.Writer.CompleteAsync();
         SgStreamingDictModel? back = await S.DeserializeAsync<SgStreamingDictModel>(readPipe.Reader, ctx);
         await readPipe.Reader.CompleteAsync();
-        Assert.NotNull(back);
-        Assert.Equal(400, back!.IntMap!.Count);
-        Assert.Equal(399 * 3, back.IntMap["key_399"]);
-        Assert.Equal(200, back.StringMap!.Count);
+        back.ShouldNotBeNull();
+        back!.IntMap!.Count.ShouldBe(400);
+        back.IntMap["key_399"].ShouldBe(399 * 3);
+        back.StringMap!.Count.ShouldBe(200);
     }
-
-    // =========================================================================
-    // 7. FrozenSet<T> & ReadOnlyCollection<T> Fast Paths + Single-Enumeration
-    // =========================================================================
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task FrozenSetAndReadOnlyCollection_ModelPropertiesAndUnwrapped_EngageFastPaths(bool writeIndented)
     {
         var opts = new XmlSerializerOptions { WriteIndented = writeIndented };
@@ -1233,55 +1217,55 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         };
 
         string expected = S.Serialize(sample, opts);
-        Assert.Equal(expected, S.Serialize(sample, metaCtx));
+        S.Serialize(sample, metaCtx).ShouldBe(expected);
 
-        Assert.True(ctx.TrySerialize(typeof(SgModernCollectionsModel), sample, out byte[]? utf8));
-        Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
+        ctx.TrySerialize(typeof(SgModernCollectionsModel), sample, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
 
         (string pipeXml, _) = await SerializeSmallPipeAsync(sample, ctx, expectFastPipe: true);
-        Assert.Equal(expected, pipeXml);
+        pipeXml.ShouldBe(expected);
 
         if (!writeIndented)
         {
             using var cwMs = new MemoryStream();
             using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(cwMs))
             {
-                Assert.True(ctx.TrySerialize(typeof(SgModernCollectionsModel), sample, cw));
+                ctx.TrySerialize(typeof(SgModernCollectionsModel), sample, cw).ShouldBeTrue();
                 cw.Flush();
             }
-            Assert.Equal(expected, Encoding.UTF8.GetString(cwMs.ToArray()));
+            Encoding.UTF8.GetString(cwMs.ToArray()).ShouldBe(expected);
         }
 
-        Assert.True(ctx.TryDeserialize(typeof(SgModernCollectionsModel), utf8!, out object? backObj));
-        var back = Assert.IsType<SgModernCollectionsModel>(backObj);
-        Assert.True(back.FrozenInts!.SetEquals([1, 2, 3]));
-        Assert.Equal([4, 5, 6], back.RoInts);
-        Assert.Equal(["x", null, "y"], back.RoStrings);
-        Assert.Equal([7, null, 8], back.RoNullableInts);
-        Assert.Equal("RC", Assert.Single(back.RoChildren!)!.Code);
-        Assert.Equal([100L, 200L], back.NamedRoLongs);
-        Assert.True(back.UnwrappedFrozen!.SetEquals(["u1", "u2"]));
-        Assert.Equal([11, 12], back.UnwrappedRo);
-        Assert.Equal("UW", Assert.Single(back.UnwrappedRoChildren!).Code);
+        ctx.TryDeserialize(typeof(SgModernCollectionsModel), utf8!, out object? backObj).ShouldBeTrue();
+        var back = backObj.ShouldBeOfType<SgModernCollectionsModel>();
+        back.FrozenInts!.SetEquals([1, 2, 3]).ShouldBeTrue();
+        back.RoInts.ShouldBe([4, 5, 6]);
+        back.RoStrings.ShouldBe(["x", null, "y"]);
+        back.RoNullableInts.ShouldBe([7, null, 8]);
+        (back.RoChildren!).ShouldHaveSingleItem()!.Code.ShouldBe("RC");
+        back.NamedRoLongs.ShouldBe([100L, 200L]);
+        back.UnwrappedFrozen!.SetEquals(["u1", "u2"]).ShouldBeTrue();
+        back.UnwrappedRo.ShouldBe([11, 12]);
+        (back.UnwrappedRoChildren!).ShouldHaveSingleItem().Code.ShouldBe("UW");
 
         // ReadOnlyCollection<SgDictChild?> containing an xsi:nil item round-trips cleanly via CoreXmlReader & fallback!
         var withNilChild = new SgModernCollectionsModel
         {
             RoChildren = new([new SgDictChild { Code = "RC1", Score = 8 }, null]),
         };
-        Assert.True(ctx.TrySerialize(typeof(SgModernCollectionsModel), withNilChild, out byte[]? nilChildUtf8));
-        Assert.Equal(S.Serialize(withNilChild, opts), Encoding.UTF8.GetString(nilChildUtf8!));
+        ctx.TrySerialize(typeof(SgModernCollectionsModel), withNilChild, out byte[]? nilChildUtf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(nilChildUtf8!).ShouldBe(S.Serialize(withNilChild, opts));
         var nilChildRt = S.Deserialize<SgModernCollectionsModel>(nilChildUtf8!, ctx)!;
-        Assert.Equal(2, nilChildRt.RoChildren!.Count);
-        Assert.Equal("RC1", nilChildRt.RoChildren[0]!.Code);
-        Assert.Null(nilChildRt.RoChildren[1]);
+        nilChildRt.RoChildren!.Count.ShouldBe(2);
+        nilChildRt.RoChildren[0]!.Code.ShouldBe("RC1");
+        nilChildRt.RoChildren[1].ShouldBeNull();
         using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(Encoding.UTF8.GetString(nilChildUtf8!))))
         {
             cr.MoveToContent();
-            Assert.True(ctx.TryDeserialize(typeof(SgModernCollectionsModel), cr, out object? coreNilObj));
-            var coreNil = Assert.IsType<SgModernCollectionsModel>(coreNilObj);
-            Assert.Equal(2, coreNil.RoChildren!.Count);
-            Assert.Null(coreNil.RoChildren[1]);
+            ctx.TryDeserialize(typeof(SgModernCollectionsModel), cr, out object? coreNilObj).ShouldBeTrue();
+            var coreNil = coreNilObj.ShouldBeOfType<SgModernCollectionsModel>();
+            coreNil.RoChildren!.Count.ShouldBe(2);
+            coreNil.RoChildren[1].ShouldBeNull();
         }
 
         // Empty singletons preserved on read
@@ -1290,14 +1274,14 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             FrozenInts = FrozenSet<int>.Empty,
             RoInts = ReadOnlyCollection<int>.Empty,
         };
-        Assert.True(ctx.TrySerialize(typeof(SgModernCollectionsModel), emptySample, out byte[]? emptyUtf8));
-        Assert.True(ctx.TryDeserialize(typeof(SgModernCollectionsModel), emptyUtf8!, out object? emptyBackObj));
-        var emptyBack = Assert.IsType<SgModernCollectionsModel>(emptyBackObj);
-        Assert.Same(FrozenSet<int>.Empty, emptyBack.FrozenInts);
-        Assert.Same(ReadOnlyCollection<int>.Empty, emptyBack.RoInts);
+        ctx.TrySerialize(typeof(SgModernCollectionsModel), emptySample, out byte[]? emptyUtf8).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(SgModernCollectionsModel), emptyUtf8!, out object? emptyBackObj).ShouldBeTrue();
+        var emptyBack = emptyBackObj.ShouldBeOfType<SgModernCollectionsModel>();
+        emptyBack.FrozenInts.ShouldBeSameAs(FrozenSet<int>.Empty);
+        emptyBack.RoInts.ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
     }
 
-    [Fact]
+    [Test]
     public async Task ReadOnlyCollection_SingleEnumerationPreservedAcrossAllWriters()
     {
         var ctx = SgDictDefaultContext.Default;
@@ -1305,9 +1289,9 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         // FastWrite (byte[])
         var list1 = new CountingList<string>(["a", "b", "c"]);
         var m1 = new SgSingleEnumRoModel { Items = new ReadOnlyCollection<string>(list1) };
-        Assert.True(ctx.TrySerialize(typeof(SgSingleEnumRoModel), m1, out _));
-        Assert.Equal(1, list1.GetEnumeratorCalls);
-        Assert.Equal(0, list1.IndexerCalls);
+        ctx.TrySerialize(typeof(SgSingleEnumRoModel), m1, out _).ShouldBeTrue();
+        list1.GetEnumeratorCalls.ShouldBe(1);
+        list1.IndexerCalls.ShouldBe(0);
 
         // CoreXmlWriter
         var list2 = new CountingList<string>(["a", "b", "c"]);
@@ -1315,25 +1299,25 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         using (var cwMs = new MemoryStream())
         using (CoreXmlWriter cw = ctx.Options.CreateCandidateWriter(cwMs))
         {
-            Assert.True(ctx.TrySerialize(typeof(SgSingleEnumRoModel), m2, cw));
+            ctx.TrySerialize(typeof(SgSingleEnumRoModel), m2, cw).ShouldBeTrue();
             cw.Flush();
         }
-        Assert.Equal(1, list2.GetEnumeratorCalls);
-        Assert.Equal(0, list2.IndexerCalls);
+        list2.GetEnumeratorCalls.ShouldBe(1);
+        list2.IndexerCalls.ShouldBe(0);
 
         // PipeWriter
         var list3 = new CountingList<string>(["a", "b", "c"]);
         var m3 = new SgSingleEnumRoModel { Items = new ReadOnlyCollection<string>(list3) };
         await SerializeSmallPipeAsync(m3, ctx, expectFastPipe: true);
-        Assert.Equal(1, list3.GetEnumeratorCalls);
-        Assert.Equal(0, list3.IndexerCalls);
+        list3.GetEnumeratorCalls.ShouldBe(1);
+        list3.IndexerCalls.ShouldBe(0);
     }
 
     // =========================================================================
     // 8. DataContract Dictionaries + FrozenSet<T> + ReadOnlyCollection<T>
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task DataContractDictionariesAndModernCollections_DirectFastPath_MatchesMetadataAndReflection()
     {
         var defaultCtx = SgDcDictAndModernDefaultContext.Default;
@@ -1367,8 +1351,8 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         };
 
         string expected = S.Serialize(sample, metaCtx);
-        Assert.DoesNotContain("<OptionalMeta", expected, StringComparison.Ordinal);
-        Assert.Contains("http://schemas.microsoft.com/2003/10/Serialization/Arrays", expected, StringComparison.Ordinal);
+        expected.ShouldNotContain("<OptionalMeta",Shouldly.Case.Sensitive);
+        expected.ShouldContain("http://schemas.microsoft.com/2003/10/Serialization/Arrays",Shouldly.Case.Sensitive);
 
         // Reflection parity for standard DC dictionary types (Scores/IndexedLabels/Children/Statuses/Codes/OrderedChildren)
         var reflCompatible = new SgDcDictAndModernEnvelope
@@ -1381,57 +1365,57 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             OrderedChildren = sample.OrderedChildren,
         };
         string reflXml = S.Serialize(reflCompatible, reflOpts);
-        Assert.True(defaultCtx.TrySerialize(typeof(SgDcDictAndModernEnvelope), reflCompatible, out byte[]? reflCompatFast));
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(reflCompatFast!));
+        defaultCtx.TrySerialize(typeof(SgDcDictAndModernEnvelope), reflCompatible, out byte[]? reflCompatFast).ShouldBeTrue();
+        Encoding.UTF8.GetString(reflCompatFast!).ShouldBe(reflXml);
 
         // Direct fast-path engagement on full sample (including FrozenDictionary & ImmutableDictionary!)
-        Assert.True(defaultCtx.TrySerialize(typeof(SgDcDictAndModernEnvelope), sample, out byte[]? utf8));
-        Assert.Equal(expected, Encoding.UTF8.GetString(utf8!));
+        defaultCtx.TrySerialize(typeof(SgDcDictAndModernEnvelope), sample, out byte[]? utf8).ShouldBeTrue();
+        Encoding.UTF8.GetString(utf8!).ShouldBe(expected);
 
         (string pipeXml, _) = await SerializeSmallPipeAsync(sample, defaultCtx, expectFastPipe: true);
-        Assert.Equal(expected, pipeXml);
+        pipeXml.ShouldBe(expected);
 
         // Direct fast-path read round-trip
-        Assert.True(defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), utf8!, out object? backObj));
-        var back = Assert.IsType<SgDcDictAndModernEnvelope>(backObj);
-        Assert.Equal(10, back.Scores!["alice"]);
-        Assert.Equal("one", back.IndexedLabels![1]);
-        Assert.Null(back.IndexedLabels[2]);
-        Assert.Equal("C1", back.Children!["first"]!.Code);
-        Assert.Null(back.Children["empty"]);
-        Assert.Equal(SgDcDictStatus.Live, back.Statuses!["s2"]);
-        Assert.Equal(sample.Timestamps!["t1"], back.Timestamps!["t1"]);
-        Assert.Equal(1.25m, back.Adjustments!["a"]);
-        Assert.Null(back.Adjustments["b"]);
-        Assert.True(back.Codes!.SetEquals([100, 200]));
-        Assert.Equal("O1", Assert.Single(back.OrderedChildren!).Code);
+        defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), utf8!, out object? backObj).ShouldBeTrue();
+        var back = backObj.ShouldBeOfType<SgDcDictAndModernEnvelope>();
+        back.Scores!["alice"].ShouldBe(10);
+        back.IndexedLabels![1].ShouldBe("one");
+        back.IndexedLabels[2].ShouldBeNull();
+        back.Children!["first"]!.Code.ShouldBe("C1");
+        back.Children["empty"].ShouldBeNull();
+        back.Statuses!["s2"].ShouldBe(SgDcDictStatus.Live);
+        back.Timestamps!["t1"].ShouldBe(sample.Timestamps!["t1"]);
+        back.Adjustments!["a"].ShouldBe(1.25m);
+        back.Adjustments["b"].ShouldBeNull();
+        back.Codes!.SetEquals([100, 200]).ShouldBeTrue();
+        (back.OrderedChildren!).ShouldHaveSingleItem().Code.ShouldBe("O1");
 
         // Out-of-order <Value> before <Key> inside <KeyValueOf...> must engage fast read and match metadata!
         const string outOfOrderXml =
             "<SgDcDictAndModernEnvelope xmlns=\"urn:sg:dc:1356\" xmlns:a=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\">" +
             "<Scores><a:KeyValueOfstringint><a:Value>77</a:Value><a:Key>rev</a:Key></a:KeyValueOfstringint></Scores>" +
             "</SgDcDictAndModernEnvelope>";
-        Assert.True(defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), Encoding.UTF8.GetBytes(outOfOrderXml), out object? revObj));
-        Assert.Equal(77, Assert.IsType<SgDcDictAndModernEnvelope>(revObj).Scores!["rev"]);
+        defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), Encoding.UTF8.GetBytes(outOfOrderXml), out object? revObj).ShouldBeTrue();
+        revObj.ShouldBeOfType<SgDcDictAndModernEnvelope>().Scores!["rev"].ShouldBe(77);
 
         // Duplicate key in DC dictionary declines fast read and throws via general engine
         const string dcDupXml =
             "<SgDcDictAndModernEnvelope xmlns=\"urn:sg:dc:1356\" xmlns:a=\"http://schemas.microsoft.com/2003/10/Serialization/Arrays\">" +
             "<Scores><a:KeyValueOfstringint><a:Key>d</a:Key><a:Value>1</a:Value></a:KeyValueOfstringint><a:KeyValueOfstringint><a:Key>d</a:Key><a:Value>2</a:Value></a:KeyValueOfstringint></Scores>" +
             "</SgDcDictAndModernEnvelope>";
-        Assert.False(defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), Encoding.UTF8.GetBytes(dcDupXml), out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcDictAndModernEnvelope>(dcDupXml, defaultCtx));
+        defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), Encoding.UTF8.GetBytes(dcDupXml), out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcDictAndModernEnvelope>(dcDupXml, defaultCtx));
 
         // WriteIndented = true gracefully declines DC dict fast write to preserve exact metadata indented layout parity
         var indentOpts1 = new XmlSerializerOptions(defaultCtx.Options) { TypeInfoResolver = null, WriteIndented = true };
         var indentOpts2 = new XmlSerializerOptions(metaCtx.Options) { TypeInfoResolver = null, WriteIndented = true };
         var indentDcCtx = new SgDcDictAndModernDefaultContext(indentOpts1);
         var indentMetaCtx = new SgDcDictAndModernMetadataContext(indentOpts2);
-        Assert.False(indentDcCtx.TrySerialize(typeof(SgDcDictAndModernEnvelope), sample, out _));
-        Assert.Equal(S.Serialize(sample, indentMetaCtx), S.Serialize(sample, indentDcCtx));
+        indentDcCtx.TrySerialize(typeof(SgDcDictAndModernEnvelope), sample, out _).ShouldBeFalse();
+        S.Serialize(sample, indentDcCtx).ShouldBe(S.Serialize(sample, indentMetaCtx));
     }
 
-    [Fact]
+    [Test]
     public void DataContractDictionary_MidEntryFailuresWithBufferedChildValues_CleanUpWithoutLeaks()
     {
         var defaultCtx = SgDcDictAndModernDefaultContext.Default;
@@ -1444,17 +1428,17 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             "<ById><a:KeyValueOfintSgDcChildWithBuffer><a:Value><Label>id-ok</Label><SubItems><SgDcChild><Code>I1</Code><Amount>9</Amount></SgDcChild></SubItems></a:Value><a:Key>42</a:Key></a:KeyValueOfintSgDcChildWithBuffer></ById>" +
             "</SgDcDictWithBufferedChildEnvelope>";
 
-        Assert.True(defaultCtx.TryDeserialize(typeof(SgDcDictWithBufferedChildEnvelope), Encoding.UTF8.GetBytes(validOutOfOrder), out object? validObj));
-        var valid = Assert.IsType<SgDcDictWithBufferedChildEnvelope>(validObj);
-        Assert.Equal("buf-ok", valid.ByName!["k1"]!.Label);
-        Assert.Equal(2, valid.ByName["k1"]!.SubItems!.Count);
-        Assert.Equal("S2", valid.ByName["k1"]!.SubItems![1].Code);
-        Assert.Equal("id-ok", valid.ById![42]!.Label);
-        Assert.Equal("I1", Assert.Single(valid.ById[42]!.SubItems!).Code);
+        defaultCtx.TryDeserialize(typeof(SgDcDictWithBufferedChildEnvelope), Encoding.UTF8.GetBytes(validOutOfOrder), out object? validObj).ShouldBeTrue();
+        var valid = validObj.ShouldBeOfType<SgDcDictWithBufferedChildEnvelope>();
+        valid.ByName!["k1"]!.Label.ShouldBe("buf-ok");
+        valid.ByName["k1"]!.SubItems!.Count.ShouldBe(2);
+        valid.ByName["k1"]!.SubItems![1].Code.ShouldBe("S2");
+        valid.ById![42]!.Label.ShouldBe("id-ok");
+        (valid.ById[42]!.SubItems!).ShouldHaveSingleItem().Code.ShouldBe("I1");
 
         // Matches Metadata mode round-trip
         var metaValid = S.Deserialize<SgDcDictWithBufferedChildEnvelope>(validOutOfOrder, metaCtx)!;
-        Assert.Equal(valid.ByName["k1"]!.SubItems!.Count, metaValid.ByName!["k1"]!.SubItems!.Count);
+        metaValid.ByName!["k1"]!.SubItems!.Count.ShouldBe(valid.ByName["k1"]!.SubItems!.Count);
 
         // Mid-entry failures AFTER <Value> has populated a rented PendingBuffer MUST dispose __dv cleanly!
         string[] malformedMidEntryDocs =
@@ -1499,16 +1483,16 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         {
             foreach (string badDoc in malformedMidEntryDocs)
             {
-                Assert.False(defaultCtx.TryDeserialize(typeof(SgDcDictWithBufferedChildEnvelope), Encoding.UTF8.GetBytes(badDoc), out _));
+                defaultCtx.TryDeserialize(typeof(SgDcDictWithBufferedChildEnvelope), Encoding.UTF8.GetBytes(badDoc), out _).ShouldBeFalse();
             }
         }
 
         // Verify valid deserialization still works cleanly after repeated mid-entry failures
-        Assert.True(defaultCtx.TryDeserialize(typeof(SgDcDictWithBufferedChildEnvelope), Encoding.UTF8.GetBytes(validOutOfOrder), out object? postStressObj));
-        Assert.Equal("buf-ok", Assert.IsType<SgDcDictWithBufferedChildEnvelope>(postStressObj).ByName!["k1"]!.Label);
+        defaultCtx.TryDeserialize(typeof(SgDcDictWithBufferedChildEnvelope), Encoding.UTF8.GetBytes(validOutOfOrder), out object? postStressObj).ShouldBeTrue();
+        postStressObj.ShouldBeOfType<SgDcDictWithBufferedChildEnvelope>().ByName!["k1"]!.Label.ShouldBe("buf-ok");
     }
 
-    [Fact]
+    [Test]
     public void DataContractDictionary_TruncatedAndTextOrCDataInterleavedEntries_DeclineCleanly()
     {
         var defaultCtx = SgDcDictAndModernDefaultContext.Default;
@@ -1546,12 +1530,12 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
 
         foreach (string doc in malformedDocs)
         {
-            Assert.False(defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), Encoding.UTF8.GetBytes(doc), out _));
+            defaultCtx.TryDeserialize(typeof(SgDcDictAndModernEnvelope), Encoding.UTF8.GetBytes(doc), out _).ShouldBeFalse();
         }
 
         // Truncated documents must also throw XmlProcessingException through the full Deserialize pipeline
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcDictAndModernEnvelope>(malformedDocs[0], defaultCtx));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SgDcDictAndModernEnvelope>(malformedDocs[1], defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcDictAndModernEnvelope>(malformedDocs[0], defaultCtx));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<SgDcDictAndModernEnvelope>(malformedDocs[1], defaultCtx));
     }
 
     private sealed class DuplicateEntryKeyCoreXmlReader(CoreXmlReader inner) : CoreXmlReader
@@ -1626,7 +1610,7 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void CoreReader_DuplicateKeyAttributeOnCustomReader_ThrowsXmlProcessingException()
     {
         var ctx = SgRootDictAndCollectionContext.Default;
@@ -1634,11 +1618,11 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
         using CoreXmlReader inner = ctx.Options.CreateReader(new StringReader(xml));
         using var dupReader = new DuplicateEntryKeyCoreXmlReader(inner);
         dupReader.MoveToContent();
-        var ex = Assert.Throws<XmlProcessingException>(() => ctx.TryDeserialize(typeof(Dictionary<string, int>), dupReader, out _));
-        Assert.Contains("Duplicate 'key' attribute", ex.Message, StringComparison.Ordinal);
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ctx.TryDeserialize(typeof(Dictionary<string, int>), dupReader, out _));
+        ex.Message.ShouldContain("Duplicate 'key' attribute",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void DataContractDictionary_AnnotatedGenericValueTypes_CompileZeroWarnings()
     {
         const string source = """
@@ -1684,22 +1668,16 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
     }
-
-    // =========================================================================
-    // 9. Roslyn SourceGen Compilation (Latest, C# 10, No ImplicitUsings, Down-level CoreXml)
-    // =========================================================================
-
-    [Theory]
-    [InlineData(LanguageVersion.Latest, true)]
-    [InlineData(LanguageVersion.CSharp10, true)]
-    [InlineData(LanguageVersion.CSharp10, false)]
+    [TestCase(LanguageVersion.Latest,true)]
+    [TestCase(LanguageVersion.CSharp10,true)]
+    [TestCase(LanguageVersion.CSharp10,false)]
     public void SourceGenerator_EmitsZeroWarnings_AcrossLanguageVersionsAndNullableModes(
         LanguageVersion langVersion,
         bool nullableEnable)
@@ -1754,20 +1732,20 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
 
         string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()));
-        Assert.Contains("TryReadDictionaryEntryKey", generated, StringComparison.Ordinal);
-        Assert.Contains("ToFrozenSet", generated, StringComparison.Ordinal);
-        Assert.Contains("ToFrozenDictionary", generated, StringComparison.Ordinal);
+        generated.ShouldContain("TryReadDictionaryEntryKey",Shouldly.Case.Sensitive);
+        generated.ShouldContain("ToFrozenSet",Shouldly.Case.Sensitive);
+        generated.ShouldContain("ToFrozenDictionary",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void DownlevelCoreXml_WithoutTryReadDictionaryEntryKey_DegradesGracefullyWithoutWarnings()
     {
         // Minimal down-level CoreXml stub lacking FastXmlReader.TryReadDictionaryEntryKey and typed DictionaryKeyPolicy.
@@ -1880,7 +1858,7 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using var corePe = new MemoryStream();
         var coreEmit = coreComp.Emit(corePe);
-        Assert.True(coreEmit.Success, string.Join("\n", coreEmit.Diagnostics));
+        coreEmit.Success.ShouldBeTrue(string.Join("\n", coreEmit.Diagnostics));
         MetadataReference downlevelCoreRef = MetadataReference.CreateFromImage(corePe.ToArray());
 
         const string consumerSource = """
@@ -1914,16 +1892,16 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parseOptions);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out Compilation updated, out var genDiags);
-        Assert.Empty(genDiags);
+        genDiags.ShouldBeEmpty();
 
         using var pe = new MemoryStream();
         var emit = updated.Emit(pe);
-        Assert.True(emit.Success, string.Join("\n", emit.Diagnostics));
-        Assert.Empty(emit.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+        emit.Success.ShouldBeTrue(string.Join("\n", emit.Diagnostics));
+        emit.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
 
         string generated = string.Join("\n", driver.GetRunResult().GeneratedTrees.Select(t => t.ToString()));
-        Assert.Contains("GetTypeInfo", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("TryReadDictionaryEntryKey", generated, StringComparison.Ordinal);
-        Assert.DoesNotContain("TryDeserialize(", generated, StringComparison.Ordinal);
+        generated.ShouldContain("GetTypeInfo",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("TryReadDictionaryEntryKey",Shouldly.Case.Sensitive);
+        generated.ShouldNotContain("TryDeserialize(",Shouldly.Case.Sensitive);
     }
 }

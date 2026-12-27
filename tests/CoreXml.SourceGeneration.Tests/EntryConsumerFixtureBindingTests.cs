@@ -2,7 +2,9 @@ using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,20 +15,20 @@ public class EntryConsumerFixtureBindingTests
         .WithAliases(["global", "core"]);
     private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.WithCore(Core);
 
-    [Fact]
+    [Test]
     public void Maintained_consumer_fixtures_bind_to_the_expected_owners()
     {
         using var manifest = JsonDocument.Parse(Resource("EntryIdentity.expected.json"));
         var cases = manifest.RootElement.GetProperty("cases").EnumerateArray().ToArray();
-        Assert.Equal(21, cases.Length);
-        Assert.Equal(cases.Length, cases.Select(item => item.GetProperty("name").GetString()).Distinct(StringComparer.Ordinal).Count());
+        cases.Length.ShouldBe(21);
+        cases.Select(item => item.GetProperty("name").GetString()).Distinct(StringComparer.Ordinal).Count().ShouldBe(cases.Length);
 
         var selected = cases.Where(item => new[] {
             "source-registration", "foreign-registration", "source-settings", "foreign-settings",
             "source-base", "foreign-base", "source-mixed-settings", "foreign-mixed-settings",
             "genuine-alias", "genuine-fqn"
         }.Contains(item.GetProperty("name").GetString(), StringComparer.Ordinal)).ToArray();
-        Assert.Equal(10, selected.Length);
+        selected.Length.ShouldBe(10);
 
         var syntax = new[] { "EntryIdentity.Consumer.cs", "EntryIdentity.Lookalikes.cs" }
             .Select(name => (name, text: Resource(name))).ToArray();
@@ -48,8 +50,8 @@ public class EntryConsumerFixtureBindingTests
                     new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
                 using var pe = new MemoryStream();
                 var emitted = foreignCompilation.Emit(pe);
-                Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
-                Assert.Empty(emitted.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning));
+                emitted.Success.ShouldBeTrue(string.Join(Environment.NewLine, emitted.Diagnostics));
+                emitted.Diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning).ShouldBeEmpty();
                 foreignReference = MetadataReference.CreateFromImage(pe.ToArray(),
                     MetadataReferenceProperties.Assembly.WithAliases(["foreign"]));
                 refs = refs.Append(foreignReference);
@@ -58,11 +60,11 @@ public class EntryConsumerFixtureBindingTests
             var compilation = CSharpCompilation.Create("Consumer", trees, refs,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
             var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).ToArray();
-            Assert.Equal(name.Contains("mixed-settings", StringComparison.Ordinal) || name is "genuine-alias" or "genuine-fqn" ? new[] { "CS0534" } : [], errors);
+            errors.ShouldBe(name.Contains("mixed-settings", StringComparison.Ordinal) || name is "genuine-alias" or "genuine-fqn" ? new[] { "CS0534" } : []);
             int expectedWarnings = name.StartsWith("source-", StringComparison.Ordinal) ? 1 : 0;
             var warnings = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
-            Assert.Equal(expectedWarnings, warnings.Length);
-            Assert.All(warnings, diagnostic => Assert.Equal("CS0436", diagnostic.Id));
+            warnings.Length.ShouldBe(expectedWarnings);
+            warnings.ShouldAllMatch(diagnostic => diagnostic.Id.ShouldBe("CS0436"));
 
             var coreAssembly = (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(Core)!;
             bool sourceOwned = name.StartsWith("source-", StringComparison.Ordinal);
@@ -76,37 +78,37 @@ public class EntryConsumerFixtureBindingTests
                 AssertContract(AttributeClass(context, "XmlSourceGenerationOptionsAttribute"), expectedOwner);
                 if (name.Contains("mixed-settings", StringComparison.Ordinal))
                 {
-                    Assert.True(SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSerializableAttribute").ContainingAssembly));
-                    Assert.True(SymbolEqualityComparer.Default.Equals(coreAssembly, context.BaseType!.ContainingAssembly));
+                    SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSerializableAttribute").ContainingAssembly).ShouldBeTrue();
+                    SymbolEqualityComparer.Default.Equals(coreAssembly, context.BaseType!.ContainingAssembly).ShouldBeTrue();
                 }
             }
             else
             {
                 var context = compilation.GetTypeByMetadataName("Context")!;
                 AssertContract(context.BaseType!, expectedOwner);
-                Assert.True(SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSerializableAttribute").ContainingAssembly));
+                SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSerializableAttribute").ContainingAssembly).ShouldBeTrue();
             }
 
             void AssertContract(INamedTypeSymbol actual, IAssemblySymbol owner)
             {
                 var genuineContract = coreAssembly.GetTypeByMetadataName("CoreXml.Serialization." + actual.Name)!;
-                Assert.NotNull(genuineContract); Assert.Equal(genuineContract.ToDisplayString(), actual.ToDisplayString());
-                Assert.True(SymbolEqualityComparer.Default.Equals(owner, actual.ContainingAssembly));
-                Assert.Equal(SymbolEqualityComparer.Default.Equals(owner, coreAssembly), SymbolEqualityComparer.Default.Equals(actual, genuineContract));
+                genuineContract.ShouldNotBeNull(); actual.ToDisplayString().ShouldBe(genuineContract.ToDisplayString());
+                SymbolEqualityComparer.Default.Equals(owner, actual.ContainingAssembly).ShouldBeTrue();
+                SymbolEqualityComparer.Default.Equals(actual, genuineContract).ShouldBe(SymbolEqualityComparer.Default.Equals(owner, coreAssembly));
             }
 
             if (name is "genuine-alias" or "genuine-fqn")
             {
                 var context = compilation.GetTypeByMetadataName("Context")!;
-                Assert.True(SymbolEqualityComparer.Default.Equals(coreAssembly, context.BaseType!.ContainingAssembly));
-                Assert.True(SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSerializableAttribute").ContainingAssembly));
-                Assert.True(SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSourceGenerationOptionsAttribute").ContainingAssembly));
+                SymbolEqualityComparer.Default.Equals(coreAssembly, context.BaseType!.ContainingAssembly).ShouldBeTrue();
+                SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSerializableAttribute").ContainingAssembly).ShouldBeTrue();
+                SymbolEqualityComparer.Default.Equals(coreAssembly, AttributeClass(context, "XmlSourceGenerationOptionsAttribute").ContainingAssembly).ShouldBeTrue();
             }
         }
     }
 
     private static INamedTypeSymbol AttributeClass(INamedTypeSymbol type, string name) =>
-        Assert.Single(type.GetAttributes().Where(attribute => string.Equals(attribute.AttributeClass?.Name, name, StringComparison.Ordinal))).AttributeClass!;
+        type.GetAttributes().Where(attribute => string.Equals(attribute.AttributeClass?.Name, name, StringComparison.Ordinal)).ShouldHaveSingleItem().AttributeClass!;
 
     private static string Resource(string name)
     {

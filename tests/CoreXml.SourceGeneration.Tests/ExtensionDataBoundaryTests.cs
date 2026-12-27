@@ -6,80 +6,80 @@ using CoreXml.Schema;
 using CoreXml.Serialization.Metadata;
 using CoreXml.Tests.P7FModels;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class ExtensionDataBoundaryTests
 {
-    [Fact]
+    [Test]
     public async Task Dictionary_extra_survives_every_write_route()
     {
         const string xml = "<ReadOnlyDictExtensionModel><Id>9</Id><Extra>kept</Extra></ReadOnlyDictExtensionModel>";
         var model = XmlSerializer.Deserialize<ReadOnlyDictExtensionModel>(xml)!;
-        Assert.Equal("kept", model.Extra!["Extra"]);
+        model.Extra!["Extra"].ShouldBe("kept");
         var root = await AssertWriteRoutes(model);
-        Assert.Equal("9", root.Element("Id")!.Value);
-        Assert.Equal("kept", Assert.Single(root.Elements("Extra")).Value);
+        root.Element("Id")!.Value.ShouldBe("9");
+        root.Elements("Extra").ShouldHaveSingleItem().Value.ShouldBe("kept");
     }
 
-    [Fact]
+    [Test]
     public async Task Dom_extra_retains_attributes_and_repeated_elements()
     {
         const string xml = """
             <XElementDomExtensionModel id="9" custom="yes"><Name>Alice</Name><Other>1</Other><Other>2</Other></XElementDomExtensionModel>
             """;
         var root = await AssertWriteRoutes(XmlSerializer.Deserialize<XElementDomExtensionModel>(xml)!);
-        Assert.Equal("9", root.Attribute("id")!.Value);
-        Assert.Equal("Alice", root.Element("Name")!.Value);
-        Assert.Equal("yes", root.Attribute("custom")!.Value);
-        Assert.Equal(["1", "2"], root.Elements("Other").Select(e => e.Value).ToArray());
+        root.Attribute("id")!.Value.ShouldBe("9");
+        root.Element("Name")!.Value.ShouldBe("Alice");
+        root.Attribute("custom")!.Value.ShouldBe("yes");
+        root.Elements("Other").Select(e => e.Value).ToArray().ShouldBe(["1", "2"]);
     }
-
-    [Theory]
-    [InlineData(typeof(ReadOnlyDictExtensionModel))]
-    [InlineData(typeof(XElementDomExtensionModel))]
-    [InlineData(typeof(XElementListExtensionModel))]
-    [InlineData(typeof(XNameDictExtensionModel))]
+    [TestCase(typeof(ReadOnlyDictExtensionModel))]
+    [TestCase(typeof(XElementDomExtensionModel))]
+    [TestCase(typeof(XElementListExtensionModel))]
+    [TestCase(typeof(XNameDictExtensionModel))]
     public void Finite_projection_declines_open_contracts_even_with_only_scalar_declared_properties(Type type)
     {
         var reflected = XmlSerializerOptions.Default.GetTypeInfo(type);
         var generated = P7FContractsContext.Default.GetTypeInfo(type)!;
-        Assert.Throws<NotSupportedException>(() => XmlSchemaProjection.Export(reflected, new()));
-        Assert.Throws<NotSupportedException>(() => XmlSchemaProjection.Export(generated, new()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSchemaProjection.Export(reflected, new()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSchemaProjection.Export(generated, new()));
     }
 
-    [Fact]
+    [Test]
     public async Task Only_open_contracts_leave_the_flat_route()
     {
         var prepare = typeof(XmlSerializer).GetMethod("PrepareAsyncWrite", BindingFlags.NonPublic | BindingFlags.Static)!;
         object? Plan(Type type) => prepare.Invoke(null, [type, XmlSerializerOptions.Default, null]);
-        Assert.Null(Plan(typeof(ReadOnlyDictExtensionModel)));
-        Assert.Null(Plan(typeof(XElementDomExtensionModel)));
-        var info = Assert.IsAssignableFrom<XmlTypeInfo>(Plan(typeof(Plain)));
-        Assert.Contains("name=\"Id\"", XmlSchemaProjection.Export(info, new()), StringComparison.Ordinal);
+        Plan(typeof(ReadOnlyDictExtensionModel)).ShouldBeNull();
+        Plan(typeof(XElementDomExtensionModel)).ShouldBeNull();
+        var info = Plan(typeof(Plain)).ShouldBeAssignableTo<XmlTypeInfo>()!;
+        XmlSchemaProjection.Export(info, new()).ShouldContain("name=\"Id\"",Shouldly.Case.Sensitive);
         using var stream = new MemoryStream();
         await XmlSerializer.SerializeAsync(stream, new Plain { Id = 9 });
-        Assert.Equal("<Plain><Id>9</Id></Plain>", Encoding.UTF8.GetString(stream.ToArray()));
+        Encoding.UTF8.GetString(stream.ToArray()).ShouldBe("<Plain><Id>9</Id></Plain>");
     }
 
     private static async Task<XElement> AssertWriteRoutes<T>(T model) where T : class
     {
         var options = new XmlSerializerOptions();
         var context = new P7FContractsContext(new XmlSerializerOptions());
-        var info = Assert.IsType<XmlTypeInfo<T>>(context.GetTypeInfo(typeof(T)));
+        var info = context.GetTypeInfo(typeof(T)).ShouldBeOfType<XmlTypeInfo<T>>();
         var expected = XmlSerializer.SerializeToUtf8Bytes(model, options);
-        Assert.Equal(expected, XmlSerializer.SerializeToUtf8Bytes(model, context));
+        XmlSerializer.SerializeToUtf8Bytes(model, context).ShouldBe(expected);
 
         using var stream = new MemoryStream();
         await XmlSerializer.SerializeAsync(stream, model, options);
-        Assert.Equal(expected, stream.ToArray());
+        stream.ToArray().ShouldBe(expected);
         using var supplied = new MemoryStream();
         await XmlSerializer.SerializeAsync(supplied, model, context.Options, info);
-        Assert.Equal(expected, supplied.ToArray());
+        supplied.ToArray().ShouldBe(expected);
         using var generated = new MemoryStream();
         await XmlSerializer.SerializeAsync(generated, model, context);
-        Assert.Equal(expected, generated.ToArray());
+        generated.ToArray().ShouldBe(expected);
 
         foreach (bool useContext in new[] { false, true })
         {
@@ -91,7 +91,7 @@ public sealed class ExtensionDataBoundaryTests
                 else await XmlSerializer.SerializeAsync(writer, model, options);
             }
             finally { await writer.CompleteAsync(); }
-            Assert.Equal(expected, buffer.ToArray());
+            buffer.ToArray().ShouldBe(expected);
         }
         return XElement.Parse(Encoding.UTF8.GetString(expected));
     }
