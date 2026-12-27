@@ -108,7 +108,7 @@ public readonly struct XmlXPathValue : IEquatable<XmlXPathValue>
                 "CXML_XPATH_EXPECTED_NODESET",
                 $"Expected an XPath node-set value, but got {_kind}.");
         }
-        return _nodeSet ?? Array.Empty<XmlXPathNode>();
+        return _nodeSet ?? [];
     }
 
     internal static double StringToNumber(ReadOnlySpan<char> text)

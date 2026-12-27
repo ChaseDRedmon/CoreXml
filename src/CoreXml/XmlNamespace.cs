@@ -1,5 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace CoreXml;
 
 /// <summary>
@@ -48,12 +46,10 @@ public readonly struct XmlNamespace : IEquatable<XmlNamespace>
     }
 
     /// <summary>Implicitly converts a namespace URI string (or <see langword="null"/>) to an <see cref="XmlNamespace"/>.</summary>
-    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate XmlNamespace.Get(string) is provided.")]
     public static implicit operator XmlNamespace(string? namespaceName) =>
         string.IsNullOrEmpty(namespaceName) ? None : Get(namespaceName);
 
     /// <summary>Combines an <see cref="XmlNamespace"/> and a local name into an <see cref="XmlExpandedName"/>.</summary>
-    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate XmlNamespace.GetName(string) is provided.")]
     public static XmlExpandedName operator +(XmlNamespace ns, string localName) => ns.GetName(localName);
 
     /// <inheritdoc/>

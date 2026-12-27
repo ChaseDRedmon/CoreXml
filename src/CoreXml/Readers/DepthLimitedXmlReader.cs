@@ -158,9 +158,9 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             !candidate.ChildrenContentEvidenceIncomplete && content is { IsComplete: true } &&
             attributes is { IsComplete: true };
         return new XmlDtdValidationResult(eof, complete, documentTypeName, candidate.Standalone, first,
-            DtdMetadata, attributes?.EntityUses ?? Array.Empty<XmlDtdEntityUse>(),
+            DtdMetadata, attributes?.EntityUses ?? [],
             complete && first is null && attributes is { IsEntityUseComplete: true },
-            content?.ElementContentWhitespace ?? Array.Empty<XmlDtdWhitespace>(),
+            content?.ElementContentWhitespace ?? [],
             complete && first is null && content is { IsWhitespaceComplete: true });
 
         void RetainDiagnostics()

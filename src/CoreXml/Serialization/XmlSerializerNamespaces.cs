@@ -195,7 +195,7 @@ public sealed class XmlSerializerNamespaces : IReadOnlyCollection<KeyValuePair<s
         if (_isReadOnly && _frozenEntries is not null) return this;
         ReadOnlySpan<KeyValuePair<string, string>> entries = AsSpan();
 #pragma warning disable IDE0028 // Preserve explicit private freezing constructor call for readability
-        if (entries.Length == 0) return new XmlSerializerNamespaces(Array.Empty<KeyValuePair<string, string>>());
+        if (entries.Length == 0) return new XmlSerializerNamespaces([]);
         return new XmlSerializerNamespaces(entries.ToArray());
 #pragma warning restore IDE0028
     }

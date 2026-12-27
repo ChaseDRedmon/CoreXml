@@ -493,7 +493,7 @@ internal struct XPathEvaluator
             {
                 if (hasTrailing)
                     ReturnScratchList(buf);
-                return XmlXPathValue.FromNodeSet(Array.Empty<XmlXPathNode>());
+                return XmlXPathValue.FromNodeSet([]);
             }
 
             if (hasTrailing)
@@ -590,7 +590,7 @@ internal struct XPathEvaluator
             {
                 if (ownedScratch is not null)
                     ReturnScratchList(ownedScratch);
-                return Array.Empty<XmlXPathNode>();
+                return [];
             }
         }
         return current;
@@ -1543,7 +1543,7 @@ internal struct XPathEvaluator
         }
 
         if (matches.Count == 0)
-            return XmlXPathValue.FromNodeSet(Array.Empty<XmlXPathNode>());
+            return XmlXPathValue.FromNodeSet([]);
         if (matches.Count > 1)
             DeduplicateAndSortInPlace(matches);
         return XmlXPathValue.FromNodeSet(matches);
