@@ -238,12 +238,12 @@ public static partial class XmlSerializer
 
         if (actualType == typeof(Stream))
         {
-            if (!xop!.TryOpenAttachment(contentId, out Stream? attachmentStream))
+            if (!xop.TryOpenAttachment(contentId, out Stream? attachmentStream))
                 ThrowError(reader, $"XOP attachment '{contentId}' was not found.");
-            return attachmentStream!;
+            return attachmentStream;
         }
 
-        if (xop!.TryReadAttachmentBytes(contentId, out ReadOnlyMemory<byte> directBytes))
+        if (xop.TryReadAttachmentBytes(contentId, out ReadOnlyMemory<byte> directBytes))
         {
             byte[] copy = directBytes.ToArray();
             return WrapBinaryResult(copy, actualType);
@@ -252,7 +252,7 @@ public static partial class XmlSerializer
         if (!xop.TryOpenAttachment(contentId, out Stream? stream))
             ThrowError(reader, $"XOP attachment '{contentId}' was not found.");
 
-        using (stream!)
+        using (stream)
         {
             if (stream.CanSeek)
             {

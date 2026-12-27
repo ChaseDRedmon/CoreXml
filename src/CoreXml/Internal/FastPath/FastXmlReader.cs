@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -13,7 +12,7 @@ namespace CoreXml.Internal;
 /// machine and per-char byte-to-char decoding. It is used by generated one-pass deserializers.
 /// When the reader encounters malformed structure, invalid XML 1.0 characters/references, or
 /// features the generated deserializer does not handle, it latches <see cref="StructuralError"/> or
-/// returns <c>false</c> so the deserializer declines cleanly to the reflection-based path.
+/// returns <see langword="false"/> so the deserializer declines cleanly to the reflection-based path.
 /// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public ref partial struct FastXmlReader
@@ -289,7 +288,7 @@ public ref partial struct FastXmlReader
         }
 
         if (StructuralError) return "";
-        if (!sawSegments) return DecodeLiteral(_bytes.Slice(start, end - start));
+        if (!sawSegments) return DecodeLiteral(_bytes[start..end]);
 
         var text = new StringBuilder(end - start);
         int i = start;
@@ -303,27 +302,27 @@ public ref partial struct FastXmlReader
                     int contentStart = i + 9;
                     int close = IndexOfCdataEnd(contentStart);
                     int contentEnd = (close < 0 || close > end) ? end : close;
-                    text.Append(DecodeCdata(_bytes.Slice(contentStart, contentEnd - contentStart)));
+                    text.Append(DecodeCdata(_bytes[contentStart..contentEnd]));
                     if (StructuralError) return "";
                     i = (close < 0 || close + 3 > end) ? end : close + 3;
                     continue;
                 }
                 if (b2 == (byte)'!' && IsCommentAt(i, end))
                 {
-                    int dd = _bytes.Slice(i + 4, end - (i + 4)).IndexOf("--"u8);
+                    int dd = _bytes[(i + 4)..end].IndexOf("--"u8);
                     i = (dd < 0 || i + 4 + dd + 3 > end) ? end : i + 4 + dd + 3;
                     continue;
                 }
                 if (b2 == (byte)'?')
                 {
-                    int piEnd = _bytes.Slice(i + 2, end - (i + 2)).IndexOf("?>"u8);
+                    int piEnd = _bytes[(i + 2)..end].IndexOf("?>"u8);
                     i = (piEnd < 0 || i + 2 + piEnd + 2 > end) ? end : i + 2 + piEnd + 2;
                     continue;
                 }
             }
             int nextSpecial = FindNextMarkupInText(i, end);
             int segEnd = nextSpecial < 0 ? end : nextSpecial;
-            text.Append(DecodeLiteral(_bytes.Slice(i, segEnd - i)));
+            text.Append(DecodeLiteral(_bytes[i..segEnd]));
             if (StructuralError) return "";
             i = segEnd;
         }
@@ -335,7 +334,7 @@ public ref partial struct FastXmlReader
         int i = from;
         while (i < limit)
         {
-            int lt = _bytes.Slice(i, limit - i).IndexOf((byte)'<');
+            int lt = _bytes[i..limit].IndexOf((byte)'<');
             if (lt < 0) return -1;
             i += lt;
             if (i + 1 < limit)
@@ -369,7 +368,7 @@ public ref partial struct FastXmlReader
             return false;
         }
         int bodyStart = _i + 4;
-        int dd = _bytes.Slice(bodyStart).IndexOf("--"u8);
+        int dd = _bytes[bodyStart..].IndexOf("--"u8);
         if (dd < 0 || bodyStart + dd + 2 >= _bytes.Length || _bytes[bodyStart + dd + 2] != (byte)'>' ||
             !IsValidXmlUtf8(_bytes.Slice(bodyStart, dd)))
         {
@@ -399,7 +398,7 @@ public ref partial struct FastXmlReader
             _i = _bytes.Length;
             return false;
         }
-        ReadOnlySpan<byte> target = _bytes.Slice(pos, targetEnd - pos);
+        ReadOnlySpan<byte> target = _bytes[pos..targetEnd];
         if (target.Length > MaxNameBytes || Ascii.EqualsIgnoreCase(target, "xml"u8) || !IsValidFourthEditionUtf8NCName(target))
         {
             StructuralError = true;
@@ -418,7 +417,7 @@ public ref partial struct FastXmlReader
             return true;
         }
         int bodyStart = targetEnd + 1;
-        int piEnd = _bytes.Slice(bodyStart).IndexOf("?>"u8);
+        int piEnd = _bytes[bodyStart..].IndexOf("?>"u8);
         if (piEnd < 0 || !IsValidXmlUtf8(_bytes.Slice(bodyStart, piEnd)))
         {
             StructuralError = true;
@@ -432,7 +431,7 @@ public ref partial struct FastXmlReader
     /// <summary>Finds the ']]&gt;' terminator at or after <paramref name="from"/>, returning its first byte's index or -1.</summary>
     private readonly int IndexOfCdataEnd(int from)
     {
-        int offset = _bytes.Slice(from).IndexOf("]]>"u8);
+        int offset = _bytes[from..].IndexOf("]]>"u8);
         return offset < 0 ? -1 : from + offset;
     }
 
@@ -463,7 +462,7 @@ public ref partial struct FastXmlReader
         {
             Span<byte> scratch = rented is not null ? rented.AsSpan(0, raw.Length) : scratchStorage.AsSpan(raw.Length);
             int len = Utf8XmlPrimitives.UnescapeToUtf8(raw, expandEntities: false, isAttribute: false, scratch);
-            return TryDecodeValue(scratch.Slice(0, len), out var decoded) ? decoded : "";
+            return TryDecodeValue(scratch[..len], out var decoded) ? decoded : "";
         }
         finally
         {
@@ -499,7 +498,7 @@ public ref partial struct FastXmlReader
     }
 
     private readonly ReadOnlySpan<byte> CloseName(int nameStart, int nameEnd) =>
-        Utf8XmlPrimitives.TrimEndXmlSpace(_bytes.Slice(nameStart, nameEnd - nameStart));
+        Utf8XmlPrimitives.TrimEndXmlSpace(_bytes[nameStart..nameEnd]);
 
     private void PushName(int start, int length)
     {
@@ -509,13 +508,13 @@ public ref partial struct FastXmlReader
         }
         else
         {
-            (_overflowNames ??= new()).Add((start, length));
+            (_overflowNames ??= []).Add((start, length));
             _nameCount++;
         }
     }
 
     private readonly (int Start, int Length) PeekName() =>
-        _nameCount <= 16 ? _inlineNames[_nameCount - 1] : _overflowNames![_overflowNames.Count - 1];
+        _nameCount <= 16 ? _inlineNames[_nameCount - 1] : _overflowNames![^1];
 
     private void PopName()
     {
@@ -527,8 +526,8 @@ public ref partial struct FastXmlReader
     private readonly bool NameMatchesTop(scoped ReadOnlySpan<byte> name)
     {
         if (name.Length == 0 || _nameCount == 0) return false;
-        var top = PeekName();
-        return top.Length > 0 && _bytes.Slice(top.Start, top.Length).SequenceEqual(name);
+        var (Start, Length) = PeekName();
+        return Length > 0 && _bytes.Slice(Start, Length).SequenceEqual(name);
     }
 
     /// <summary>Consumes the body of a nil element, accepting self-closing tags and empty or whitespace/comment/PI-only element bodies.</summary>
@@ -609,7 +608,7 @@ public ref partial struct FastXmlReader
                     string pfx = Encoding.UTF8.GetString(e.PrefixUtf8);
                     if (seenPrefixes is null)
                     {
-                        seenPrefixes = new HashSet<string>(StringComparer.Ordinal) { pfx };
+                        seenPrefixes = [with(StringComparer.Ordinal), pfx];
                     }
                     else if (!seenPrefixes.Add(pfx))
                     {
@@ -620,7 +619,7 @@ public ref partial struct FastXmlReader
                 }
             }
             if (list is { Count: > 0 })
-                nsSnapshot = list.ToArray();
+                nsSnapshot = [.. list];
         }
 
         if (!TrySkipElementCore(_bytes.Slice(_lastNameStart, _lastNameLength), validateTopName: true))
@@ -677,7 +676,7 @@ public ref partial struct FastXmlReader
             }
             if (lt > _i)
             {
-                ReadOnlySpan<byte> textSpan = _bytes.Slice(_i, lt - _i);
+                ReadOnlySpan<byte> textSpan = _bytes[_i..lt];
                 if (textSpan.IndexOf("]]>"u8) >= 0 || !IsValidXmlUtf8(textSpan) ||
                     (textSpan.IndexOf((byte)'&') >= 0 && !AreAttributeReferencesValid(textSpan)))
                 {
@@ -719,7 +718,7 @@ public ref partial struct FastXmlReader
                 {
                     int contentStart = _i + 9;
                     int close = IndexOfCdataEnd(contentStart);
-                    if (close < 0 || !IsValidXmlUtf8(_bytes.Slice(contentStart, close - contentStart)))
+                    if (close < 0 || !IsValidXmlUtf8(_bytes[contentStart..close]))
                     {
                         StructuralError = true;
                         _i = _bytes.Length;
@@ -768,7 +767,7 @@ public ref partial struct FastXmlReader
     {
         if (!XmlNameCharacters.TryValidateUtf8QName(name, fourthEdition: true, out int colon)) return false;
         if (colon < 0) return true;
-        ReadOnlySpan<byte> prefix = name.Slice(0, colon);
+        ReadOnlySpan<byte> prefix = name[..colon];
         if (prefix.SequenceEqual("xmlns"u8) || prefix.SequenceEqual("xml"u8)) return false;
         return IsPrefixInScope(prefix);
     }
@@ -788,7 +787,7 @@ public ref partial struct FastXmlReader
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly int IndexOf(byte b, int from)
     {
-        int offset = _bytes.Slice(from).IndexOf(b);
+        int offset = _bytes[from..].IndexOf(b);
         return offset < 0 ? -1 : from + offset;
     }
 
@@ -797,7 +796,7 @@ public ref partial struct FastXmlReader
         int i = from;
         while (i < _bytes.Length)
         {
-            int offset = _bytes.Slice(i).IndexOfAny(b, (byte)'\'', (byte)'"');
+            int offset = _bytes[i..].IndexOfAny(b, (byte)'\'', (byte)'"');
             if (offset < 0) return -1;
             i += offset;
             byte c = _bytes[i];

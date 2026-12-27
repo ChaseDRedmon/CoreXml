@@ -249,8 +249,8 @@ public static partial class XmlSerializer
                     continue;
                 }
                 int toCopy = Math.Min(seg.Length, buffer.Length);
-                seg.Slice(0, toCopy).CopyTo(buffer);
-                buffer = buffer.Slice(toCopy);
+                seg[..toCopy].CopyTo(buffer);
+                buffer = buffer[toCopy..];
                 _remaining = _remaining.Slice(toCopy);
                 total += toCopy;
             }

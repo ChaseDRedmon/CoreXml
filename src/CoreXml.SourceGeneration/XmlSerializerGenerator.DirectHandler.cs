@@ -171,7 +171,7 @@ public sealed partial class XmlSerializerGenerator
                 constructor is not { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, IsVararg: false } ||
                 IsErrorObsolete(constructor) || !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, failure) ||
                 !constructor.Parameters.All(p => p.RefKind == RefKind.None && !p.IsParams) ||
-                !constructor.Parameters.Select(p => p.Type).SequenceEqual(new ITypeSymbol[] { text, exception, integer, integer, text }, SymbolEqualityComparer.Default))
+                !constructor.Parameters.Select(p => p.Type).SequenceEqual([text, exception, integer, integer, text], SymbolEqualityComparer.Default))
                 return null;
         }
         const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
@@ -239,13 +239,13 @@ public sealed partial class XmlSerializerGenerator
         string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string writerName = writer.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         bool needsAttribute = defaultNamespace || properties.Any(p => p.Type.SpecialType == SpecialType.System_String || NullableScalar(p) || string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal));
-        foreach (string name in needsAttribute ? new[] { "StartElement", "Text", "EndElement", "Attribute" } : new[] { "StartElement", "Text", "EndElement" })
+        foreach (string name in needsAttribute ? new[] { "StartElement", "Text", "EndElement", "Attribute" } : ["StartElement", "Text", "EndElement"])
         {
             var call = SyntaxFactory.ParseExpression("default(" + writerName + ")!." + name +
                 (string.Equals(name, "EndElement", StringComparison.Ordinal) ? "()" : string.Equals(name, "Attribute", StringComparison.Ordinal) ? "(\"\", \"\")" : "(\"\")"));
             if (Bound(call) is not { } method || !Ordinary(method) || method.MethodKind != MethodKind.Ordinary || method.IsStatic || !method.ReturnsVoid ||
                 !SymbolEqualityComparer.Default.Equals(method.ContainingType, writer) ||
-                !method.Parameters.Select(p => p.Type).SequenceEqual(string.Equals(name, "EndElement", StringComparison.Ordinal) ? Array.Empty<ITypeSymbol>() : string.Equals(name, "Attribute", StringComparison.Ordinal) ? new ITypeSymbol[] { text, text } : new ITypeSymbol[] { text }, SymbolEqualityComparer.Default))
+                !method.Parameters.Select(p => p.Type).SequenceEqual(string.Equals(name, "EndElement", StringComparison.Ordinal) ? [] : string.Equals(name, "Attribute", StringComparison.Ordinal) ? new ITypeSymbol[] { text, text } : [text], SymbolEqualityComparer.Default))
                 return null;
         }
         var b = new StringBuilder("static (" + writerName + " writer, " + full + " value) => { writer.StartElement(");

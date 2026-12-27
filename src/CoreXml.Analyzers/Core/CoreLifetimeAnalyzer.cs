@@ -247,13 +247,13 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         if (trackedDisposableTypes.Contains(lookupType) && IsOwningCreationOrFactory(initVal, lookupType))
                         {
                             bool isUsing = IsDeclaredInUsing(decl);
-                            ownedLocals ??= new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type, bool IsUsing)>(SymbolEqualityComparer.Default);
+                            ownedLocals ??= [with(SymbolEqualityComparer.Default)];
                             ownedLocals[decl.Symbol] = (decl, localType, isUsing);
                             if (isUsing
                                 && (SymbolEqualityComparer.Default.Equals(localType, symbols.StxDomXmlDocument)
                                     || (dtdInfosetDocType is not null && SymbolEqualityComparer.Default.Equals(localType, dtdInfosetDocType))))
                             {
-                                usingDomDocs ??= new Dictionary<ILocalSymbol, SyntaxNode>(SymbolEqualityComparer.Default);
+                                usingDomDocs ??= [with(SymbolEqualityComparer.Default)];
                                 usingDomDocs[decl.Symbol] = GetUsingScope(decl);
                             }
                         }
@@ -271,7 +271,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                                 viewDerivedFromDoc,
                                 out ILocalSymbol? sourceDoc))
                         {
-                            viewDerivedFromDoc ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                            viewDerivedFromDoc ??= [with(SymbolEqualityComparer.Default)];
                             viewDerivedFromDoc[decl.Symbol] = sourceDoc!;
                         }
                     }
@@ -280,7 +280,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         && SymbolEqualityComparer.Default.Equals(initCall.TargetMethod.ContainingType, symbols.StxXmlSerializer)
                         && string.Equals(initCall.TargetMethod.Name, "DeserializeAsyncEnumerable", StringComparison.Ordinal))
                     {
-                        asyncSeqLocals ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+                        asyncSeqLocals ??= [with(SymbolEqualityComparer.Default)];
                         asyncSeqLocals.Add(decl.Symbol);
                     }
                     break;
@@ -289,12 +289,12 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     // Handle `using (existingLocal) { ... }`
                     if (usingOp.Resources is ILocalReferenceOperation usingLocal && ownedLocals.ContainsKey(usingLocal.Local))
                     {
-                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(usingLocal.Local);
+                        (disposedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(usingLocal.Local);
                     }
                     else if (usingOp.Resources is IExpressionStatementOperation { Operation: ILocalReferenceOperation exprLocal }
                         && ownedLocals.ContainsKey(exprLocal.Local))
                     {
-                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(exprLocal.Local);
+                        (disposedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(exprLocal.Local);
                     }
                     break;
 
@@ -304,10 +304,10 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     {
                         if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal && ownedLocals.ContainsKey(argLocal.Local))
                         {
-                            (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
+                            (disposedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(argLocal.Local);
                             if (arg.Parameter is not null && SymbolEqualityComparer.Default.Equals(arg.Parameter.Type, argLocal.Type))
                             {
-                                (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
+                                (completedOrPassed ??= [with(SymbolEqualityComparer.Default)]).Add(argLocal.Local);
                             }
                         }
                     }
@@ -322,7 +322,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                             if (string.Equals(name, "Dispose", StringComparison.Ordinal)
                                 || string.Equals(name, "DisposeAsync", StringComparison.Ordinal))
                             {
-                                (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
+                                (disposedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(instLocal.Local);
                             }
 
                             INamedTypeSymbol instLookup = localInfo.Type.IsGenericType ? localInfo.Type.OriginalDefinition : localInfo.Type;
@@ -330,7 +330,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                                 && ((expectedCompletion.SyncMethod is not null && string.Equals(name, expectedCompletion.SyncMethod, StringComparison.Ordinal))
                                     || (expectedCompletion.AsyncMethod is not null && string.Equals(name, expectedCompletion.AsyncMethod, StringComparison.Ordinal))))
                             {
-                                (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
+                                (completedOrPassed ??= [with(SymbolEqualityComparer.Default)]).Add(instLocal.Local);
                             }
                         }
 
@@ -338,7 +338,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                             && string.Equals(name, "GetAsyncEnumerator", StringComparison.Ordinal)
                             && asyncSeqLocals.Contains(instLocal.Local))
                         {
-                            asyncSeqEnumerations ??= new Dictionary<ILocalSymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
+                            asyncSeqEnumerations ??= [with(SymbolEqualityComparer.Default)];
                             RecordEnumeration(asyncSeqEnumerations, instLocal.Local, invocation.Syntax);
                         }
                     }
@@ -362,14 +362,14 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                                 && outDeclLocal.Local.Type is INamedTypeSymbol outDeclType
                                 && borrowedViewTypes.Contains(outDeclType))
                             {
-                                viewDerivedFromDoc ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                                viewDerivedFromDoc ??= [with(SymbolEqualityComparer.Default)];
                                 viewDerivedFromDoc[outDeclLocal.Local] = outSourceDoc!;
                             }
                             else if (outTarget is ILocalReferenceOperation outLocal
                                 && outLocal.Local.Type is INamedTypeSymbol outType
                                 && borrowedViewTypes.Contains(outType))
                             {
-                                viewDerivedFromDoc ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                                viewDerivedFromDoc ??= [with(SymbolEqualityComparer.Default)];
                                 viewDerivedFromDoc[outLocal.Local] = outSourceDoc!;
                                 if (outLocal.Local.DeclaringSyntaxReferences.Length > 0
                                     && usingDomDocs.TryGetValue(outSourceDoc!, out SyntaxNode? docScope))
@@ -394,12 +394,12 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         {
                             if (UnwrapConversion(arg.Value) is ILocalReferenceOperation argLocal && ownedLocals.ContainsKey(argLocal.Local))
                             {
-                                (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
+                                (disposedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(argLocal.Local);
                                 // Only treat passing as potentially completing if parameter accepts the concrete writer type
                                 // (e.g., passing XmlTranscodingWriteStream as Stream to XmlSerializer.Serialize does NOT call Finish())
                                 if (arg.Parameter is not null && SymbolEqualityComparer.Default.Equals(arg.Parameter.Type, argLocal.Type))
                                 {
-                                    (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
+                                    (completedOrPassed ??= [with(SymbolEqualityComparer.Default)]).Add(argLocal.Local);
                                 }
                             }
                         }
@@ -410,8 +410,8 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                     IOperation retVal = UnwrapConversion(ret.ReturnedValue);
                     if (ownedLocals is not null && retVal is ILocalReferenceOperation retLocal && ownedLocals.ContainsKey(retLocal.Local))
                     {
-                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(retLocal.Local);
-                        (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(retLocal.Local);
+                        (disposedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(retLocal.Local);
+                        (completedOrPassed ??= [with(SymbolEqualityComparer.Default)]).Add(retLocal.Local);
                     }
 
                     // CXML1008: Returning a DOM view, fragment/GML index, or DtdInfosetDocument.Document derived from a using document
@@ -442,7 +442,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         && assign.Target is ILocalReferenceOperation reassignedLocal
                         && asyncSeqLocals.Contains(reassignedLocal.Local))
                     {
-                        asyncSeqReassignments ??= new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+                        asyncSeqReassignments ??= [with(SymbolEqualityComparer.Default)];
                         if (!asyncSeqReassignments.TryGetValue(reassignedLocal.Local, out List<int>? rlist))
                         {
                             rlist = [];
@@ -458,11 +458,11 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         && assign.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation
                         && ownedLocals.ContainsKey(assignedLocal.Local))
                     {
-                        (disposedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(assignedLocal.Local);
+                        (disposedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(assignedLocal.Local);
                         // Only treat field/property assignment as potentially completing if target holds the concrete writer type
                         if (SymbolEqualityComparer.Default.Equals(assign.Target.Type, assignedLocal.Type))
                         {
-                            (completedOrPassed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(assignedLocal.Local);
+                            (completedOrPassed ??= [with(SymbolEqualityComparer.Default)]).Add(assignedLocal.Local);
                         }
                     }
 
@@ -507,7 +507,7 @@ public sealed class CoreLifetimeAnalyzer : DiagnosticAnalyzer
                         && UnwrapConversion(foreachLoop.Collection) is ILocalReferenceOperation seqLocal
                         && asyncSeqLocals.Contains(seqLocal.Local))
                     {
-                        asyncSeqEnumerations ??= new Dictionary<ILocalSymbol, List<SyntaxNode>>(SymbolEqualityComparer.Default);
+                        asyncSeqEnumerations ??= [with(SymbolEqualityComparer.Default)];
                         RecordEnumeration(asyncSeqEnumerations, seqLocal.Local, foreachLoop.Collection.Syntax);
                     }
                     break;

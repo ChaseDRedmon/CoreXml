@@ -644,7 +644,7 @@ public sealed class CatalogsLinkingDtdAnalyzer : DiagnosticAnalyzer
                     context.ReportDiagnostic(Diagnostic.Create(
                         s_resolutionBypassRule,
                         arg.Syntax.GetLocation(),
-                        $"Passing '{owner!.Name}.{methodRef.Method.Name}' as XmlCatalog.Parse externalCatalogLoader bypasses root-directory confinement; use XmlCatalog.LoadFromDirectory instead"));
+                        $"Passing '{owner.Name}.{methodRef.Method.Name}' as XmlCatalog.Parse externalCatalogLoader bypasses root-directory confinement; use XmlCatalog.LoadFromDirectory instead"));
                 }
             }
             else if (loader is IAnonymousFunctionOperation anon)

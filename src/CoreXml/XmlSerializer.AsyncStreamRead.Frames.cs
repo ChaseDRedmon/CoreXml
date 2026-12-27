@@ -311,7 +311,7 @@ public static partial class XmlSerializer
                     if (info.ConstructorParameterIndices is not null)
                     {
                         gathered = new object?[info.PropertyArray.Length];
-                        assignmentOrder = new List<int>(info.PropertyArray.Length);
+                        assignmentOrder = [with(info.PropertyArray.Length)];
                     }
                     else
                     {
@@ -376,14 +376,14 @@ public static partial class XmlSerializer
                             string declUri = attr.ValLen == 0
                                 ? string.Empty
                                 : Encoding.UTF8.GetString(scratch.Slice(attr.ValOff, attr.ValLen));
-                            (frame.CapturedNamespaces ??= new List<KeyValuePair<string, string>>(4))
+                            (frame.CapturedNamespaces ??= [with(4)])
                                 .Add(new KeyValuePair<string, string>(declPrefix, declUri));
                         }
                     }
                     continue;
                 }
                 ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
-                    ? ReadOnlySpan<byte>.Empty
+                    ? []
                     : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
                 ReadOnlySpan<byte> attrLocal = scratch.Slice(attr.LocalOff, attr.LocalLen);
 

@@ -1,9 +1,7 @@
 using System.Buffers;
 using System.Collections;
 using System.Collections.Concurrent;
-using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Reflection;
@@ -103,9 +101,9 @@ internal static partial class ReflectionFastWrite
     }
 
     private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums, bool UseDcDto), FastRootWriteEntry?> s_rootScalarWriteCache = new();
-    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_contextRootCollectionWriteCache = new();
-    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_dcRootCollectionWriteCache = new();
-    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_optionsScopedRootCollectionWriteCache = new();
+    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_contextRootCollectionWriteCache = [];
+    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_dcRootCollectionWriteCache = [];
+    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_optionsScopedRootCollectionWriteCache = [];
     private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object> s_globalRootCollectionWriteCache = new();
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -452,9 +450,7 @@ internal static partial class ReflectionFastWrite
             return false;
 
         bool isDictionary = false;
-        FastCollectionKind colKind;
-        Type elemType;
-        if (!ReflectionFastCommon.TryClassifyCollectionType(type, out colKind, out elemType))
+        if (!ReflectionFastCommon.TryClassifyCollectionType(type, out FastCollectionKind colKind, out Type elemType))
         {
             if (!ReflectionFastCommon.TryClassifyDictionaryType(type, out colKind, out elemType))
                 return false;

@@ -8,7 +8,7 @@ namespace CoreXml.Serialization.Metadata;
 internal sealed class XmlUnionMetadata
 {
     // A shared union contract can outlive the options used for an individual operation.
-    private readonly ConditionalWeakTable<XmlSerializerOptions, ResolvedUnionContract> _resolvedByOptions = new();
+    private readonly ConditionalWeakTable<XmlSerializerOptions, ResolvedUnionContract> _resolvedByOptions = [];
 
     internal XmlUnionMetadata(
         Type unionType,
@@ -236,9 +236,9 @@ internal sealed class XmlUnionMetadata
             Representation,
             activeClassifier: null,
             firstNullableCase: null,
-            byType: new Dictionary<Type, XmlUnionCaseInfo>(),
-            byExpandedName: new Dictionary<(string, string), XmlUnionCaseInfo>(),
-            byToken: new Dictionary<string, XmlUnionCaseInfo>(StringComparer.Ordinal),
+            byType: [],
+            byExpandedName: [],
+            byToken: [with(StringComparer.Ordinal)],
             discAttr, discNs, useXsiType, byTag, byName);
     }
 

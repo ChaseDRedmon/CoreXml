@@ -29,7 +29,7 @@ internal static partial class ReflectionFastWrite
             return null;
 
         if (ignoreMode == FastMemberIgnoreMode.AlwaysOmit)
-            return static (object _, byte[] _, ref FastUtf8Buffer _, bool _) => { };
+            return static (_, _, ref _, _) => { };
 
         if (memberType == typeof(string))
         {
@@ -79,7 +79,7 @@ internal static partial class ReflectionFastWrite
 
         if (ignoreMode == FastMemberIgnoreMode.AlwaysOmit)
         {
-            return static (object _, ref FastUtf8Buffer output) =>
+            return static (_, ref output) =>
             {
                 output.Write(" />"u8);
                 return false;
@@ -143,7 +143,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class
     {
         Func<TOwner, string?> read = CreateDirectMemberReader<TOwner, string?>(autoProp, clrField);
-        return (object instance, byte[] prefix, ref FastUtf8Buffer output, bool _) =>
+        return (instance, prefix, ref output, _) =>
         {
             string? s = read((TOwner)instance);
             if (s is null) return;
@@ -158,7 +158,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T?> read = CreateDirectMemberReader<TOwner, T?>(autoProp, clrField);
-        return (object instance, byte[] prefix, ref FastUtf8Buffer output, bool _) =>
+        return (instance, prefix, ref output, _) =>
         {
             T? nullable = read((TOwner)instance);
             if (!nullable.HasValue) return;
@@ -172,7 +172,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T> read = CreateDirectMemberReader<TOwner, T>(autoProp, clrField);
-        return (object instance, byte[] prefix, ref FastUtf8Buffer output, bool optIgnoreDefault) =>
+        return (instance, prefix, ref output, optIgnoreDefault) =>
         {
             T value = read((TOwner)instance);
             bool effIgnoreDefault = ignoreMode switch
@@ -194,7 +194,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class
     {
         Func<TOwner, string?> read = CreateDirectMemberReader<TOwner, string?>(autoProp, clrField);
-        return (object instance, ref FastUtf8Buffer output) =>
+        return (instance, ref output) =>
         {
             string? s = read((TOwner)instance);
             if (s is null)
@@ -210,7 +210,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T> read = CreateDirectMemberReader<TOwner, T>(autoProp, clrField);
-        return (object instance, ref FastUtf8Buffer output) =>
+        return (instance, ref output) =>
         {
             T value = read((TOwner)instance);
             output.WriteByte((byte)'>');
@@ -223,7 +223,7 @@ internal static partial class ReflectionFastWrite
         where TOwner : class where T : struct
     {
         Func<TOwner, T?> read = CreateDirectMemberReader<TOwner, T?>(autoProp, clrField);
-        return (object instance, ref FastUtf8Buffer output) =>
+        return (instance, ref output) =>
         {
             T? nullable = read((TOwner)instance);
             if (!nullable.HasValue)
@@ -246,7 +246,7 @@ internal static partial class ReflectionFastWrite
     private static bool IsDefaultUnboxedValue<T>(T value) where T : struct
     {
         if (typeof(T) == typeof(Half))
-            return (Half)(object)value == default(Half);
+            return (Half)(object)value == default;
         if (typeof(T) == typeof(BigInteger))
             return ((BigInteger)(object)value).IsZero;
         if (typeof(T) == typeof(Rune))

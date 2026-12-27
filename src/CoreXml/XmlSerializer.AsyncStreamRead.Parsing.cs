@@ -3,7 +3,6 @@ using System.Buffers.Binary;
 using System.Buffers.Text;
 using System.Runtime.CompilerServices;
 using CoreXml.Internal;
-using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Text;
 
@@ -453,7 +452,7 @@ public static partial class XmlSerializer
                 PendingAttrSlice attr = _pendingAttrs[i];
                 if (attr.IsXmlns) continue;
                 ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
-                    ? ReadOnlySpan<byte>.Empty
+                    ? []
                     : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
                 ReadOnlySpan<byte> attrLocal = scratch.Slice(attr.LocalOff, attr.LocalLen);
                 if (attrNs.Length == s_xsiUtf8.Length && attrNs.SequenceEqual(s_xsiUtf8) && attrLocal.SequenceEqual("nil"u8))
@@ -517,7 +516,7 @@ public static partial class XmlSerializer
                 return;
             }
 
-            HashSet<(string Ns, string Local)> dupSet = _workspace.DuplicateAttributeSet ??= new HashSet<(string Ns, string Local)>();
+            HashSet<(string Ns, string Local)> dupSet = _workspace.DuplicateAttributeSet ??= [];
             dupSet.Clear();
             for (int i = 0; i < ordinaryCount; i++)
             {
@@ -541,7 +540,7 @@ public static partial class XmlSerializer
                     scratch.Slice(attr.LocalOff, attr.LocalLen).SequenceEqual(localNameUtf8))
                 {
                     ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
-                        ? ReadOnlySpan<byte>.Empty
+                        ? []
                         : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
                     if (attrNs.SequenceEqual(nsUriUtf8))
                     {

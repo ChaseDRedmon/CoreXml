@@ -1,4 +1,3 @@
-using System.Text;
 using CoreXml.Internal;
 using Microsoft.CodeAnalysis;
 
@@ -95,7 +94,7 @@ public sealed partial class XmlSerializerGenerator
             PruneUnreferenced();
             cyclicWriteModels.IntersectWith(supported);
         }
-        return models.Where(m => supported.Contains(m)).ToList();
+        return [.. models.Where(m => supported.Contains(m))];
     }
 
     private static bool AreAllWriteReferencedModelsEligible(
@@ -3161,7 +3160,7 @@ public sealed partial class XmlSerializerGenerator
     private static void EmitWriteScalarValue(SourceWriter w, IAssemblySymbol coreAssembly, ITypeSymbol type, string valueExpr, bool supportsUtf8Literals, bool isAttribute = false, INamedTypeSymbol? contextType = null)
     {
         var t = UnwrapNullable(coreAssembly, type);
-        if (!(t is INamedTypeSymbol named)) throw new InvalidOperationException("Unsupported scalar type in fast serializer.");
+        if (t is not INamedTypeSymbol named) throw new InvalidOperationException("Unsupported scalar type in fast serializer.");
         var expr = (!SymbolEqualityComparer.Default.Equals(t, type) && t.IsValueType) ? valueExpr + ".Value" : valueExpr;
         if (named.TypeKind == TypeKind.Enum)
         {
@@ -3254,7 +3253,7 @@ public sealed partial class XmlSerializerGenerator
     private static string EmitScalarParse(IAssemblySymbol coreAssembly, ITypeSymbol type, string textExpr = "r.ReadText()")
     {
         var t = UnwrapNullable(coreAssembly, type);
-        if (!(t is INamedTypeSymbol named)) throw new InvalidOperationException("Unsupported scalar type in fast deserializer.");
+        if (t is not INamedTypeSymbol named) throw new InvalidOperationException("Unsupported scalar type in fast deserializer.");
         var text = textExpr;
         switch (named.SpecialType)
         {
@@ -3841,7 +3840,7 @@ public sealed partial class XmlSerializerGenerator
 
     private sealed class DictWritePlanTable
     {
-        private readonly Dictionary<(string Key, bool InQNameScope), DictWritePlan> _byKey = new();
+        private readonly Dictionary<(string Key, bool InQNameScope), DictWritePlan> _byKey = [];
         public List<DictWritePlan> Plans { get; } = [];
 
         private static string KeyFor(ITypeSymbol dictType) =>

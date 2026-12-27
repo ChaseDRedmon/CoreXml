@@ -52,8 +52,8 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_matchElemIgnoreCase = typeof(ReflectionFastRead).GetMethod(nameof(MatchElementIndexIgnoreCase), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_tryCaptureLeafConverter = typeof(ReflectionFastRead).GetMethod(nameof(TryCaptureLeafConverterElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_applyDefaultsHelper = typeof(ReflectionFastRead).GetMethod(nameof(ApplyDefaultsHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
-    private static readonly MethodInfo s_spanIsEmpty = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<byte>.IsEmpty))!.GetMethod!;
-    private static readonly MethodInfo s_spanLength = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<byte>.Length))!.GetMethod!;
+    private static readonly MethodInfo s_spanIsEmpty = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<>.IsEmpty))!.GetMethod!;
+    private static readonly MethodInfo s_spanLength = typeof(ReadOnlySpan<byte>).GetProperty(nameof(ReadOnlySpan<>.Length))!.GetMethod!;
     private static readonly MethodInfo s_nsEquals = typeof(ReflectionFastRead).GetMethod(nameof(NamespaceEquals), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseStringAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseStringAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseByteArrayAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseByteArrayAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -1639,10 +1639,10 @@ internal static partial class ReflectionFastRead
     }
 
     private static Collection<T>? WrapObjectModelCollectionOrNull<T>(List<T>? list) =>
-        list is null ? null : new Collection<T>(list);
+        list is null ? null : [with(list)];
 
     private static HashSet<T>? WrapHashSetOrNull<T>(List<T>? list) =>
-        list is null ? null : new HashSet<T>(list);
+        list is null ? null : [.. list];
 
     private static ImmutableArray<T> WrapImmutableArray<T>(List<T> list) =>
         ImmutableCollectionsMarshal.AsImmutableArray(list.Count == 0 ? [] : list.ToArray());
@@ -1725,7 +1725,7 @@ internal static partial class ReflectionFastRead
         else if (targetType == typeof(ushort) && defaultValue is ushort u16)
         {
             if (u16 == 0 && underlying is null) return;
-            il.Emit(OpCodes.Ldc_I4, (int)u16);
+            il.Emit(OpCodes.Ldc_I4, u16);
         }
         else if (targetType == typeof(uint) && defaultValue is uint u32)
         {
@@ -2525,7 +2525,7 @@ internal static partial class ReflectionFastRead
                 // Decode non-empty Base64 via UTF-16 string path below (handles internal spaces identically to Convert.FromBase64String).
                 if (trimmed.IsEmpty)
                 {
-                    value = (T)(object)new Memory<byte>(Array.Empty<byte>());
+                    value = (T)(object)new Memory<byte>([]);
                     return true;
                 }
             }
@@ -2533,7 +2533,7 @@ internal static partial class ReflectionFastRead
             {
                 if (trimmed.IsEmpty)
                 {
-                    value = (T)(object)new ReadOnlyMemory<byte>(Array.Empty<byte>());
+                    value = (T)(object)new ReadOnlyMemory<byte>([]);
                     return true;
                 }
             }
@@ -2696,7 +2696,7 @@ internal static partial class ReflectionFastRead
             return !r.StructuralError && r.TryConsumeNilElementBody();
         }
         if (r.StructuralError) { value = null; return false; }
-        if (r.IsSelfClosing) { value = Array.Empty<byte>(); return true; }
+        if (r.IsSelfClosing) { value = []; return true; }
         if (r.TryReadBase64(out byte[] bytes))
         {
             value = bytes;
@@ -3007,7 +3007,7 @@ internal static partial class ReflectionFastRead
         }
         if (r.IsSelfClosing)
         {
-            value = new Memory<byte>(Array.Empty<byte>());
+            value = new Memory<byte>([]);
             return true;
         }
         return r.TryReadMemoryByte(out value);
@@ -3023,7 +3023,7 @@ internal static partial class ReflectionFastRead
         }
         if (r.IsSelfClosing)
         {
-            value = new ReadOnlyMemory<byte>(Array.Empty<byte>());
+            value = new ReadOnlyMemory<byte>([]);
             return true;
         }
         return r.TryReadReadOnlyMemoryByte(out value);
@@ -3366,7 +3366,7 @@ internal static partial class ReflectionFastRead
             return !r.StructuralError && r.TryConsumeNilElementBody();
         }
         if (r.StructuralError) { result = null; return false; }
-        if (r.IsSelfClosing) { result = Array.Empty<string?>(); return true; }
+        if (r.IsSelfClosing) { result = []; return true; }
 
         var buf = new PendingBuffer<string?>();
         try
@@ -3389,7 +3389,7 @@ internal static partial class ReflectionFastRead
                 if (!TryReadStringElem(ref r, out string? s)) { result = null; return false; }
                 buf.AddSlot() = s;
             }
-            result = buf.Count == 0 ? Array.Empty<string?>() : buf.Span.ToArray();
+            result = buf.Count == 0 ? [] : buf.Span.ToArray();
             return true;
         }
         finally
@@ -3486,9 +3486,7 @@ internal static partial class ReflectionFastRead
             bool ok = isSpecial
                 ? ReadObjectDispatch(childPlan, ref r, out itemObj)
                 : compiled is not null
-                    ? (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()
-                        ? false
-                        : compiled(childPlan, ref r, out itemObj))
+                    ? ((r.DiscriminatorMode != FastDiscriminatorMode.XsiType || !r.HasAttributes || !r.HasXsiTypeAttribute()) && compiled(childPlan, ref r, out itemObj))
                     : ReadObjectDispatch(childPlan, ref r, out itemObj);
             if (!ok) { result = null; return false; }
             list.Add((TItem)itemObj!);
@@ -3634,35 +3632,35 @@ internal static partial class ReflectionFastRead
             result = null;
             return false;
         }
-        result = list is null ? null : list.Count == 0 ? [] : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
     private static bool TryReadUnwrappedStringItem(ref FastXmlReader r, ref List<string?>? list)
     {
         if (!TryReadStringElem(ref r, out string? s)) return false;
-        (list ??= new List<string?>()).Add(s);
+        (list ??= []).Add(s);
         return true;
     }
 
     private static bool TryReadUnwrappedByteArrayItem(ref FastXmlReader r, ref List<byte[]?>? list)
     {
         if (!TryReadByteArrayElem(ref r, out byte[]? b)) return false;
-        (list ??= new List<byte[]?>()).Add(b);
+        (list ??= []).Add(b);
         return true;
     }
 
     private static bool TryReadUnwrappedUriItem(ref FastXmlReader r, ref List<Uri?>? list)
     {
         if (!TryReadUriElem(ref r, out Uri? u)) return false;
-        (list ??= new List<Uri?>()).Add(u);
+        (list ??= []).Add(u);
         return true;
     }
 
     private static bool TryReadUnwrappedVersionItem(ref FastXmlReader r, ref List<Version?>? list)
     {
         if (!TryReadVersionElem(ref r, out Version? v)) return false;
-        (list ??= new List<Version?>()).Add(v);
+        (list ??= []).Add(v);
         return true;
     }
 
@@ -3670,7 +3668,7 @@ internal static partial class ReflectionFastRead
         where T : class
     {
         if (!TryReadRefScalarElem(ref r, out T? item)) return false;
-        (list ??= new List<T?>()).Add(item);
+        (list ??= []).Add(item);
         return true;
     }
 
@@ -3678,7 +3676,7 @@ internal static partial class ReflectionFastRead
         where T : class
     {
         if (!TryReadRefScalarListElem<T>(p, ref r, out List<T?>? list)) { result = null; return false; }
-        result = list is null ? null : list.Count == 0 ? Array.Empty<T?>() : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -3739,7 +3737,7 @@ internal static partial class ReflectionFastRead
         where T : struct
     {
         if (!TryReadScalarValue(ref r, out T v)) return false;
-        (list ??= new List<T>()).Add(v);
+        (list ??= []).Add(v);
         return true;
     }
 
@@ -3747,7 +3745,7 @@ internal static partial class ReflectionFastRead
         where T : struct
     {
         if (!TryReadDataContractEnumElem(ref r, out T v)) return false;
-        (list ??= new List<T>()).Add(v);
+        (list ??= []).Add(v);
         return true;
     }
 
@@ -3758,11 +3756,11 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || !r.TryConsumeNilElementBody()) return false;
-            (list ??= new List<T?>()).Add(null);
+            (list ??= []).Add(null);
             return true;
         }
         if (r.StructuralError || !TryReadScalarValue(ref r, out T v)) return false;
-        (list ??= new List<T?>()).Add(v);
+        (list ??= []).Add(v);
         return true;
     }
 
@@ -3770,28 +3768,28 @@ internal static partial class ReflectionFastRead
         where T : struct
     {
         if (!TryReadNullableDataContractEnumElem(ref r, out T? v)) return false;
-        (list ??= new List<T?>()).Add(v);
+        (list ??= []).Add(v);
         return true;
     }
 
     private static bool TryReadUnwrappedDataContractDateTimeOffsetItem(ref FastXmlReader r, ref List<DateTimeOffset>? list)
     {
         if (!TryReadDataContractDateTimeOffsetElem(ref r, out DateTimeOffset v)) return false;
-        (list ??= new List<DateTimeOffset>()).Add(v);
+        (list ??= []).Add(v);
         return true;
     }
 
     private static bool TryReadUnwrappedNullableDataContractDateTimeOffsetItem(ref FastXmlReader r, ref List<DateTimeOffset?>? list)
     {
         if (!TryReadNullableDataContractDateTimeOffsetElem(ref r, out DateTimeOffset? v)) return false;
-        (list ??= new List<DateTimeOffset?>()).Add(v);
+        (list ??= []).Add(v);
         return true;
     }
 
     private static bool TryReadUriArrayElem(FastReadProp p, ref FastXmlReader r, out Uri?[]? result)
     {
         if (!TryReadUriListElem(p, ref r, out List<Uri?>? list)) { result = null; return false; }
-        result = list is null ? null : list.Count == 0 ? Array.Empty<Uri?>() : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -3836,7 +3834,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadVersionArrayElem(FastReadProp p, ref FastXmlReader r, out Version?[]? result)
     {
         if (!TryReadVersionListElem(p, ref r, out List<Version?>? list)) { result = null; return false; }
-        result = list is null ? null : list.Count == 0 ? Array.Empty<Version?>() : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -3882,7 +3880,7 @@ internal static partial class ReflectionFastRead
         where T : struct
     {
         if (!TryReadDataContractEnumListElem<T>(p, ref r, out List<T>? list)) { result = null; return false; }
-        result = list is null ? null : list.Count == 0 ? Array.Empty<T>() : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -3929,7 +3927,7 @@ internal static partial class ReflectionFastRead
         where T : struct
     {
         if (!TryReadNullableDataContractEnumListElem<T>(p, ref r, out List<T?>? list)) { result = null; return false; }
-        result = list is null ? null : list.Count == 0 ? Array.Empty<T?>() : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -3975,7 +3973,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadDataContractDateTimeOffsetArrayElem(FastReadProp p, ref FastXmlReader r, out DateTimeOffset[]? result)
     {
         if (!TryReadDataContractDateTimeOffsetListElem(p, ref r, out List<DateTimeOffset>? list)) { result = null; return false; }
-        result = list is null ? null : list.Count == 0 ? Array.Empty<DateTimeOffset>() : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -4020,7 +4018,7 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNullableDataContractDateTimeOffsetArrayElem(FastReadProp p, ref FastXmlReader r, out DateTimeOffset?[]? result)
     {
         if (!TryReadNullableDataContractDateTimeOffsetListElem(p, ref r, out List<DateTimeOffset?>? list)) { result = null; return false; }
-        result = list is null ? null : list.Count == 0 ? Array.Empty<DateTimeOffset?>() : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -4075,7 +4073,7 @@ internal static partial class ReflectionFastRead
             return !r.StructuralError && r.TryConsumeNilElementBody();
         }
         if (r.StructuralError) { result = null; return false; }
-        if (r.IsSelfClosing) { result = Array.Empty<byte[]?>(); return true; }
+        if (r.IsSelfClosing) { result = []; return true; }
 
         var buf = new PendingBuffer<byte[]?>();
         try
@@ -4098,7 +4096,7 @@ internal static partial class ReflectionFastRead
                 if (!TryReadByteArrayElem(ref r, out byte[]? b)) { result = null; return false; }
                 buf.AddSlot() = b;
             }
-            result = buf.Count == 0 ? Array.Empty<byte[]?>() : buf.Span.ToArray();
+            result = buf.Count == 0 ? [] : buf.Span.ToArray();
             return true;
         }
         finally
@@ -4159,7 +4157,7 @@ internal static partial class ReflectionFastRead
             return !r.StructuralError && r.TryConsumeNilElementBody();
         }
         if (r.StructuralError) { result = null; return false; }
-        if (r.IsSelfClosing) { result = Array.Empty<T>(); return true; }
+        if (r.IsSelfClosing) { result = []; return true; }
 
         var buf = new PendingBuffer<T>();
         try
@@ -4182,7 +4180,7 @@ internal static partial class ReflectionFastRead
                 if (!TryReadScalarValue(ref r, out T item)) { result = null; return false; }
                 buf.AddSlot() = item;
             }
-            result = buf.Count == 0 ? Array.Empty<T>() : buf.Span.ToArray();
+            result = buf.Count == 0 ? [] : buf.Span.ToArray();
             return true;
         }
         finally
@@ -4244,7 +4242,7 @@ internal static partial class ReflectionFastRead
             return !r.StructuralError && r.TryConsumeNilElementBody();
         }
         if (r.StructuralError) { result = null; return false; }
-        if (r.IsSelfClosing) { result = Array.Empty<T?>(); return true; }
+        if (r.IsSelfClosing) { result = []; return true; }
 
         var buf = new PendingBuffer<T?>();
         try
@@ -4278,7 +4276,7 @@ internal static partial class ReflectionFastRead
                 if (r.StructuralError || !TryReadScalarValue(ref r, out T item)) { result = null; return false; }
                 buf.AddSlot() = item;
             }
-            result = buf.Count == 0 ? Array.Empty<T?>() : buf.Span.ToArray();
+            result = buf.Count == 0 ? [] : buf.Span.ToArray();
             return true;
         }
         finally
@@ -4387,16 +4385,16 @@ internal static partial class ReflectionFastRead
             {
                 if (!TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) || !r.TryConsumeNilElementBody())
                     return false;
-                (list ??= new List<TItem>()).Add((TItem)nilUnion!);
+                (list ??= []).Add((TItem)nilUnion!);
                 return true;
             }
             if (!r.TryConsumeNilElementBody()) return false;
-            (list ??= new List<TItem>()).Add(null!);
+            (list ??= []).Add(null!);
             return true;
         }
         if (r.StructuralError) return false;
         if (!ReadObjectDispatch(childPlan, ref r, out object? itemObj)) return false;
-        (list ??= new List<TItem>()).Add((TItem)itemObj!);
+        (list ??= []).Add((TItem)itemObj!);
         return true;
     }
 
@@ -4627,7 +4625,7 @@ internal static partial class ReflectionFastRead
             result = null;
             return false;
         }
-        result = list is null ? null : list.Count == 0 ? [] : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -4639,7 +4637,7 @@ internal static partial class ReflectionFastRead
             result = null;
             return false;
         }
-        result = list is null ? null : list.Count == 0 ? [] : list.ToArray();
+        result = list is null ? null : list.Count == 0 ? [] : [.. list];
         return true;
     }
 
@@ -4652,7 +4650,7 @@ internal static partial class ReflectionFastRead
                 TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) &&
                 r.TryConsumeNilElementBody())
             {
-                (list ??= new List<TItem>()).Add((TItem)nilUnion!);
+                (list ??= []).Add((TItem)nilUnion!);
                 return true;
             }
             return false;
@@ -4662,18 +4660,18 @@ internal static partial class ReflectionFastRead
         if (childPlan.UnionTable is not null)
         {
             if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) return false;
-            (list ??= new List<TItem>()).Add((TItem)unionObj!);
+            (list ??= []).Add((TItem)unionObj!);
             return true;
         }
         CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
         if (compiled is not null)
         {
             if (!compiled(childPlan, ref r, out TItem item)) return false;
-            (list ??= new List<TItem>()).Add(item);
+            (list ??= []).Add(item);
             return true;
         }
         if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) return false;
-        (list ??= new List<TItem>()).Add((TItem)itemObj!);
+        (list ??= []).Add((TItem)itemObj!);
         return true;
     }
 
@@ -4683,7 +4681,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
-            (list ??= new List<TItem?>()).Add(null);
+            (list ??= []).Add(null);
             return true;
         }
         if (r.StructuralError ||
@@ -4691,18 +4689,18 @@ internal static partial class ReflectionFastRead
         if (childPlan.UnionTable is not null)
         {
             if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) return false;
-            (list ??= new List<TItem?>()).Add((TItem)unionObj!);
+            (list ??= []).Add((TItem)unionObj!);
             return true;
         }
         CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
         if (compiled is not null)
         {
             if (!compiled(childPlan, ref r, out TItem item)) return false;
-            (list ??= new List<TItem?>()).Add(item);
+            (list ??= []).Add(item);
             return true;
         }
         if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) return false;
-        (list ??= new List<TItem?>()).Add((TItem)itemObj!);
+        (list ??= []).Add((TItem)itemObj!);
         return true;
     }
 }

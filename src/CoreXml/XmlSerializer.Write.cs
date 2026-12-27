@@ -154,7 +154,7 @@ public static partial class XmlSerializer
                     if (!omitStartEndElement) writer.WriteEndElement();
                     return;
                 }
-                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                active ??= [with(ReferenceEqualityComparer.Instance)];
                 addedConverterToActive = active.Add(value);
             }
             var prevCtx = s_converterWriteContext;
@@ -204,7 +204,7 @@ public static partial class XmlSerializer
                 {
                     if (!Scalar.IsSupported(shape.ItemType))
                     {
-                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        active ??= [with(ReferenceEqualityComparer.Instance)];
                         addedToActive = active.Add(value);
                     }
                     layoutContent = options.WriteIndented;
@@ -364,7 +364,7 @@ public static partial class XmlSerializer
                     {
                         if (!info.Type.IsValueType)
                         {
-                            active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                            active ??= [with(ReferenceEqualityComparer.Instance)];
                             addedToActive = active.Add(value);
                         }
                         WriteUnionContent(writer, value, info, options, active, depth, ref layoutContent, ref wroteChild, defaultElementNamespace, refResolver);
@@ -373,7 +373,7 @@ public static partial class XmlSerializer
                     {
                     if (!info.Type.IsValueType && (info.HasNonScalarElement || info.HasMixedContent))
                     {
-                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        active ??= [with(ReferenceEqualityComparer.Instance)];
                         addedToActive = active.Add(value);
                     }
                     if (participatingRoot) rootInfo = null;
@@ -552,14 +552,13 @@ public static partial class XmlSerializer
                     }
                     if (!p.PropertyType.IsInstanceOfType(member))
                         ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
-                    bool addedMember = false;
                     if (active is not null && active.Contains(member))
                     {
                         if (options.EffectiveIgnoreReferenceCycles) continue;
                         ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                     }
-                    active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-                    addedMember = active.Add(member);
+                    active ??= [with(ReferenceEqualityComparer.Instance)];
+                    bool addedMember = active.Add(member);
                     try
                     {
                         List<object>? idValues = choice.Identifier is { } idInfo ? XmlChoiceInfo.ReadIdentifierValues(idInfo.Get(value)) : null;
@@ -635,7 +634,7 @@ public static partial class XmlSerializer
                         if (options.EffectiveIgnoreReferenceCycles) continue;
                         ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                     }
-                    active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                    active ??= [with(ReferenceEqualityComparer.Instance)];
                     addedMember = active.Add(member);
                 }
                 try

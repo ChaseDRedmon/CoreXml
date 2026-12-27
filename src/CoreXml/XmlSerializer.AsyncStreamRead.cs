@@ -382,7 +382,7 @@ public static partial class XmlSerializer
             stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value);
     }
 
-    private static readonly ConditionalWeakTable<XmlTypeInfo, object> s_asyncCustomConverterCache = new();
+    private static readonly ConditionalWeakTable<XmlTypeInfo, object> s_asyncCustomConverterCache = [];
     private static readonly object s_hasAsyncCustomConverter = new();
     private static readonly object s_noAsyncCustomConverter = new();
 
@@ -1022,7 +1022,7 @@ public static partial class XmlSerializer
         // unclosed 0x4C 0x6F 0xA7 0x94 prefix fails closed in O(1) without rescanning across drips.
         ReadOnlySequence<byte> ebcdicWindow = buffer.Length > 257 ? buffer.Slice(0, 257) : buffer;
         var ebcdicCursor = new SequenceReader<byte>(ebcdicWindow);
-        if (!ebcdicCursor.TryReadTo(out ReadOnlySequence<byte> ebcdicDecl, (byte)0x6E))
+        if (!ebcdicCursor.TryReadTo(out ReadOnlySequence<byte> ebcdicDecl, 0x6E))
         {
             if (buffer.Length > 256)
                 ThrowHelper.ThrowXmlProcessingException("Invalid XML declaration.");

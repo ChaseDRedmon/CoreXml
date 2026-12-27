@@ -1,14 +1,11 @@
 using System.Collections;
 using System.Collections.Frozen;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Xml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -64,7 +61,7 @@ internal static partial class ReflectionFastWrite
 #pragma warning restore MA0015
         string converted = keyPolicy.ConvertName(rawKey)
             ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-        seenKeys ??= new HashSet<string>(StringComparer.Ordinal);
+        seenKeys ??= [with(StringComparer.Ordinal)];
         if (!seenKeys.Add(converted))
             ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{converted}'.");
         return converted;

@@ -1,8 +1,4 @@
 using System.Buffers;
-using System.Diagnostics.CodeAnalysis;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace CoreXml;
 
@@ -544,7 +540,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         public Stage(int capacity)
         {
             _capacity = capacity;
-            _bytes = Array.Empty<byte>();
+            _bytes = [];
         }
         public int Capacity => _capacity;
         public int Count { get; private set; }
@@ -585,7 +581,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             if (_pooled)
             {
                 byte[] bytes = _bytes;
-                _bytes = Array.Empty<byte>();
+                _bytes = [];
                 _pooled = false;
                 Count = 0;
                 ArrayPool<byte>.Shared.Return(bytes, clearArray: true);

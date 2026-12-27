@@ -585,7 +585,7 @@ internal sealed partial class StandardXmlReader
             string attributeName = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName(BufferedQNameContinuation));
             if (Encoding.UTF8.GetByteCount(attributeName) > _maxNameLength)
                 _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", location);
-            if (!(lexicalNames ??= new(StringComparer.Ordinal)).Add(attributeName)) Error("Duplicate attribute name.");
+            if (!(lexicalNames ??= [with(StringComparer.Ordinal)]).Add(attributeName)) Error("Duplicate attribute name.");
             if (string.Equals(attributeName, "xmlns", StringComparison.Ordinal) || attributeName.StartsWith("xmlns:", StringComparison.Ordinal))
             {
                 if (Namespaces.ExplicitDeclarationCount + (++xmlnsAttrCount) > ReaderNamespaceContext.DefaultMaxActiveBindings)
@@ -610,7 +610,7 @@ internal sealed partial class StandardXmlReader
         }
         if (_defaults is not null)
             foreach (var declaration in _defaults[name])
-                if (declaration.DefaultValue is not null && (lexicalNames ??= new(StringComparer.Ordinal)).Add(declaration.Name))
+                if (declaration.DefaultValue is not null && (lexicalNames ??= [with(StringComparer.Ordinal)]).Add(declaration.Name))
                 {
                     if (Encoding.UTF8.GetByteCount(declaration.Name) > _maxNameLength)
                         _input.Throw(ParserErrorCode.NameLengthLimit, "XML name length quota exceeded.", declaration.Origin.Location);
@@ -655,7 +655,7 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
                 : attribute.Prefix.Length == 0 ? "" : ResolvePrefix(attribute.Prefix);
             attribute = attribute with { NamespaceUri = Atom(uri) };
             visibleAttributes[i] = attribute;
-            if (!(expandedNames ??= new()).Add((attribute.LocalName, uri))) Error("Duplicate expanded attribute name.");
+            if (!(expandedNames ??= []).Add((attribute.LocalName, uri))) Error("Duplicate expanded attribute name.");
             if (string.Equals(uri, XmlUri, StringComparison.Ordinal) && string.Equals(attribute.LocalName, "lang", StringComparison.Ordinal)) lang = attribute.Value;
             if (string.Equals(uri, XmlUri, StringComparison.Ordinal) && string.Equals(attribute.LocalName, "space", StringComparison.Ordinal))
                 space = attribute.Value.AsSpan().Trim(" \t\r\n") switch
@@ -707,7 +707,7 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
     {
         string? uri = Namespaces.LookupNamespace(prefix);
         if (uri is null || (prefix.Length != 0 && uri.Length == 0)) Error("Undeclared namespace prefix.");
-        return uri!;
+        return uri;
     }
 
     private async ValueTask ReadDoctypeAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
@@ -786,10 +786,10 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
                 publicId: externalPublicId,
                 systemId: externalSystemId!,
                 baseUri: _input.Location.BaseUri);
-            var loaded = asynchronous
+            var (Text, ResolvedUri) = asynchronous
                 ? await _externalResourceLoader!.LoadAsync(request, _input, cancellationToken).ConfigureAwait(false)
                 : _externalResourceLoader!.Load(request, _input);
-            _input.PushExternalSubset(loaded.Text, loaded.ResolvedUri);
+            _input.PushExternalSubset(Text, ResolvedUri);
             model = asynchronous
                 ? await _lexer.ReadExternalSubsetAsync(retainEntityValueReferences: Standalone == true, cancellationToken: cancellationToken).ConfigureAwait(false)
                 : _lexer.ReadExternalSubset(retainEntityValueReferences: Standalone == true);
@@ -821,7 +821,7 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
         if (Standalone == true && model is not null) _lexer.RequireDeclaredEntityValueReferences();
         // A header without '[' still supplies a complete, empty declaration set.
         // Keep ordinary readers' historical evidence-free model unchanged.
-        Dtd = model ?? new DtdModel(new(), new(), new(StringComparer.Ordinal), new(StringComparer.Ordinal), false,
+        Dtd = model ?? new DtdModel([], [], [with(StringComparer.Ordinal)], [with(StringComparer.Ordinal)], false,
             _observeDtdValidation ? new DtdValidationEvidence() : null);
         _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
         _doctypeSeen = true;

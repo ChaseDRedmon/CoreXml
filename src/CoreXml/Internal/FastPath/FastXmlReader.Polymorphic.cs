@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using CoreXml.Serialization.Metadata;
@@ -78,8 +77,8 @@ public ref partial struct FastXmlReader
             i = next;
             if (equals < 0) continue;
             if (name.Length > 5 &&
-                name.Slice(name.Length - 5).SequenceEqual(":type"u8) &&
-                IsXsiPrefix(prefixLookup, name.Slice(0, name.Length - 5)))
+                name[^5..].SequenceEqual(":type"u8) &&
+                IsXsiPrefix(prefixLookup, name[..^5]))
             {
                 return true;
             }
@@ -141,8 +140,8 @@ public ref partial struct FastXmlReader
             }
             if (colon > 0)
             {
-                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
-                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                ReadOnlySpan<byte> pfx = name[..colon];
+                ReadOnlySpan<byte> loc = name[(colon + 1)..];
                 if (checkXsiType && prefixLookup is { } lookup && loc.SequenceEqual("type"u8) && IsXsiPrefix(lookup, pfx))
                     return true;
                 if (checkStxType && loc.SequenceEqual("type"u8) &&
@@ -198,8 +197,8 @@ public ref partial struct FastXmlReader
             }
             if (colon > 0)
             {
-                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
-                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                ReadOnlySpan<byte> pfx = name[..colon];
+                ReadOnlySpan<byte> loc = name[(colon + 1)..];
                 if ((allowXsiNil || allowXsiType) && prefixLookup is { } lookup && IsXsiPrefix(lookup, pfx))
                 {
                     if (allowXsiNil && loc.SequenceEqual("nil"u8))
@@ -272,8 +271,8 @@ public ref partial struct FastXmlReader
             }
             if (colon > 0)
             {
-                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
-                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                ReadOnlySpan<byte> pfx = name[..colon];
+                ReadOnlySpan<byte> loc = name[(colon + 1)..];
                 if (allowXmlLang && pfx.SequenceEqual("xml"u8) && loc.SequenceEqual("lang"u8))
                     continue;
                 if (allowXsiType && prefixLookup is { } lookup && loc.SequenceEqual("type"u8) && IsXsiPrefix(lookup, pfx))
@@ -317,8 +316,8 @@ public ref partial struct FastXmlReader
             i = next;
             if (equals < 0) continue;
             if (name.Length > 5 &&
-                name.Slice(name.Length - 5).SequenceEqual(":type"u8) &&
-                IsXsiPrefix(prefixLookup, name.Slice(0, name.Length - 5)))
+                name[^5..].SequenceEqual(":type"u8) &&
+                IsXsiPrefix(prefixLookup, name[..^5]))
             {
                 if (found)
                 {
@@ -428,8 +427,8 @@ public ref partial struct FastXmlReader
             }
             else if (colon > 0)
             {
-                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
-                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                ReadOnlySpan<byte> pfx = name[..colon];
+                ReadOnlySpan<byte> loc = name[(colon + 1)..];
                 if (rejectAlternativeDiscriminators)
                 {
                     if (prefixLookup is { } lookup && loc.SequenceEqual("type"u8) && IsXsiPrefix(lookup, pfx))
@@ -526,8 +525,8 @@ public ref partial struct FastXmlReader
             {
                 if (colon > 0)
                 {
-                    ReadOnlySpan<byte> pfx = name.Slice(0, colon);
-                    ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                    ReadOnlySpan<byte> pfx = name[..colon];
+                    ReadOnlySpan<byte> loc = name[(colon + 1)..];
                     if (loc.SequenceEqual("type"u8) && IsXsiPrefix(prefixLookup!.Value, pfx))
                         matched = true;
                 }
@@ -538,8 +537,8 @@ public ref partial struct FastXmlReader
             }
             else if (colon > 0)
             {
-                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
-                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                ReadOnlySpan<byte> pfx = name[..colon];
+                ReadOnlySpan<byte> loc = name[(colon + 1)..];
                 if (loc.SequenceEqual(localNameUtf8) &&
                     TryLookupPrefix(pfx, out string? attrUri) &&
                     string.Equals(attrUri, namespaceUri, StringComparison.Ordinal))

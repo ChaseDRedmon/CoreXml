@@ -1,9 +1,6 @@
 using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Runtime.CompilerServices;
-using System.Text;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -77,8 +74,8 @@ internal static partial class ReflectionFastWrite
                 if (identifierValue is null || !ByIdentifierValue.TryGetValue(identifierValue, out idBranch))
                     ThrowHelper.ThrowInvalidOperationException($"Choice identifier value '{identifierValue ?? "(null)"}' does not match any declared choice branch.");
                 if (value is not null)
-                    VerifyAllowedRuntimeType(idBranch!, value, options);
-                return idBranch!;
+                    VerifyAllowedRuntimeType(idBranch, value, options);
+                return idBranch;
             }
 
             if (value is null)
@@ -88,7 +85,7 @@ internal static partial class ReflectionFastWrite
                 ThrowHelper.ThrowInvalidOperationException("Cannot determine XML choice element name for a null item without [XmlChoiceIdentifier].");
             }
 
-            Type runtimeType = value!.GetType();
+            Type runtimeType = value.GetType();
             if (ByRuntimeType is not null && ByRuntimeType.TryGetValue(runtimeType, out FastWriteChoiceBranch? direct))
                 return direct;
 
@@ -106,7 +103,7 @@ internal static partial class ReflectionFastWrite
             }
 
             ThrowHelper.ThrowNotSupportedException($"Runtime type '{runtimeType}' is not an allowlisted XML choice branch.");
-            return null!;
+            return null;
         }
 
         internal bool TryResolveWriteBranchNoThrow(object? value, object? identifierValue, XmlSerializerOptions? options, out FastWriteChoiceBranch? resolved)

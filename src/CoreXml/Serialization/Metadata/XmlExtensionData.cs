@@ -37,7 +37,7 @@ internal sealed class XmlExtensionDataInfo
         Kind = kind;
     }
 
-    private static readonly ConditionalWeakTable<ExtensionDataObject, List<XElement>> s_dataContractExtensionData = new();
+    private static readonly ConditionalWeakTable<ExtensionDataObject, List<XElement>> s_dataContractExtensionData = [];
 
     internal Type MemberType { get; }
     internal Func<object, object?> Get { get; }
@@ -139,7 +139,7 @@ internal sealed class XmlExtensionDataInfo
             XmlExtensionDataKind.XNameXElementReadOnlyDictionary => CopyOrCreateReadOnlyDict<XName, XElement>(existing as IReadOnlyDictionary<XName, XElement>, comparer: null),
             XmlExtensionDataKind.XElementContainer => existing as XElement ?? CreateAndAssign(instance, new XElement("ExtensionData")),
             XmlExtensionDataKind.XElementList => existing as IList<XElement> ?? CreateAndAssign(instance, new List<XElement>()),
-            XmlExtensionDataKind.XElementReadOnlyList => existing is IReadOnlyList<XElement> roList ? new List<XElement>(roList) : new List<XElement>(),
+            XmlExtensionDataKind.XElementReadOnlyList => existing is IReadOnlyList<XElement> roList ? [.. roList] : new List<XElement>(),
             XmlExtensionDataKind.ExtensionDataObject => BeginDataContractExtensionDataRead(instance, existing),
             _ => throw new InvalidOperationException()
         };

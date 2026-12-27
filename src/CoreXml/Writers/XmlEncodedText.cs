@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Unicode;
 using CoreXml.Internal;
@@ -44,7 +43,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     /// <summary>Gets the UTF-16 representation of the encoded value.</summary>
     public string Value => _value ?? string.Empty;
 
-    internal byte[] RawUtf8Bytes => _utf8Value ?? Array.Empty<byte>();
+    internal byte[] RawUtf8Bytes => _utf8Value ?? [];
     internal int ColonIndex => _colonIndex;
     internal int Utf16Length => _utf16Length;
     internal bool IsAscii => (_flags & FlagIsAscii) != 0;
@@ -212,7 +211,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         FastWriteValidation.ValidateSpan(value);
         if (value.IsEmpty)
         {
-            return new XmlEncodedText(Array.Empty<byte>(), string.Empty, -1, 0,
+            return new XmlEncodedText([], string.Empty, -1, 0,
                 FlagEscapedText | FlagEscapedAttribute | FlagIsAscii);
         }
         // Attribute escapes are a superset of text escapes. One scan can prove
@@ -250,7 +249,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         Utf8XmlWriter.ValidateUtf8XmlCharacters(utf8Value);
         if (utf8Value.IsEmpty)
         {
-            return new XmlEncodedText(Array.Empty<byte>(), string.Empty, -1, 0,
+            return new XmlEncodedText([], string.Empty, -1, 0,
                 FlagEscapedText | FlagEscapedAttribute | FlagIsAscii);
         }
         int first = XmlEscapeScan.IndexOf(utf8Value, attribute: true);

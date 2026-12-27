@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace CoreXml.SourceGeneration;
@@ -187,18 +186,18 @@ public sealed partial class XmlSerializerGenerator
         bool hasUnionWrite = activeUnionWritePlans is { Count: > 0 };
         bool hasChoiceOrArrayCol = choiceOrArrayColModels is { Count: > 0 };
         bool hasPolyOrUnionOrChoice = hasPolyWrite || hasUnionWrite || hasChoiceOrArrayCol;
-        var polyPlansNonNull = activePolyWritePlans ?? new Dictionary<INamedTypeSymbol, PolymorphicPlan>(SymbolEqualityComparer.Default);
+        var polyPlansNonNull = activePolyWritePlans ?? [with(SymbolEqualityComparer.Default)];
         var nonReadOnlyStructs = ComputeModelsWithNonReadOnlyStructGetter(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, activePolyWritePlans, activeUnionWritePlans);
         var streamable = ComputeStreamableModels(coreAssembly, module, writeModels, qNameScopeModels, nonReadOnlyStructs, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var flatModels = canBufferWriter
             ? writeModels.Where(m => !IsAbstractOrInterface(m) && !IsCSharpUnion(module, m) && !streamable.Contains(m) && !nonReadOnlyStructs.Contains(m) && !(hasPolyOrUnionOrChoice && qNameScopeModels.Contains(m)) &&
-                CanEmitFlatSmallPipeCheck(coreAssembly, module, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy, contextType)).ToList()
+                CanEmitFlatSmallPipeCheck(coreAssembly, module, m, writeSet, streamable, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy, contextType)).ToList()
             : [];
         var flatSet = new HashSet<INamedTypeSymbol>(flatModels, SymbolEqualityComparer.Default);
         var polyPipeModels = canBufferWriter
             ? writeModels.Where(m => !streamable.Contains(m) && !flatSet.Contains(m) && !nonReadOnlyStructs.Contains(m) &&
-                CanEmitPolySmallPipeCheck(coreAssembly, module, m, writeSet, polyPlansNonNull, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activeUnionWritePlans)).ToList()
+                CanEmitPolySmallPipeCheck(coreAssembly, module, m, writeSet, polyPlansNonNull, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activeUnionWritePlans)).ToList()
             : [];
         if (streamable.Count == 0 && flatModels.Count == 0 && polyPipeModels.Count == 0)
             return;
@@ -235,7 +234,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in flatModels)
         {
-            if (HasFlatRuntimeCheck(coreAssembly, module, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy))
+            if (HasFlatRuntimeCheck(coreAssembly, module, m, writeSet, streamable, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy))
                 EmitFlatSmallPipeHelper(w, coreAssembly, module, m, writeSet, streamable, contextPreserveInitOnly, contextPropertyNamingPolicy);
         }
 
@@ -336,7 +335,7 @@ public sealed partial class XmlSerializerGenerator
                 var simple = FastMethodName(m);
                 bool isStruct = m.TypeKind == TypeKind.Struct;
                 bool emitNullableStruct = isStruct && !IsExplicitMetadataNullableRoot(coreAssembly, rootRequests, m);
-                bool hasCheck = HasFlatRuntimeCheck(coreAssembly, module, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy);
+                bool hasCheck = HasFlatRuntimeCheck(coreAssembly, module, m, writeSet, streamable, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy);
                 string typeCheck = emitNullableStruct ? $"type == typeof({full}) || type == typeof({full}?)" : $"type == typeof({full})";
                 using (w.If(typeCheck))
                 {
@@ -718,7 +717,7 @@ public sealed partial class XmlSerializerGenerator
                     EmitPipeVariableLengthGuard(w, coreAssembly, member.Type, propAccess, propIdx++);
                 }
                 else if (t is INamedTypeSymbol rawNested && writeSet.Contains(NormalizeTupleNamedType(rawNested)) && !streamable.Contains(NormalizeTupleNamedType(rawNested)) &&
-                    HasFlatRuntimeCheck(coreAssembly, module, NormalizeTupleNamedType(rawNested), writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy))
+                    HasFlatRuntimeCheck(coreAssembly, module, NormalizeTupleNamedType(rawNested), writeSet, streamable, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     var nested = NormalizeTupleNamedType(rawNested);
                     var nestedSimple = FastMethodName(nested);
@@ -747,7 +746,7 @@ public sealed partial class XmlSerializerGenerator
     {
         if (GetTextMember(coreAssembly, m) is not null)
             return false;
-        if (ContainsLargeFastEnum(coreAssembly, module, m, writeSet, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy, contextType))
+        if (ContainsLargeFastEnum(coreAssembly, module, m, writeSet, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy, contextType))
             return false;
         foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
         {
@@ -961,22 +960,22 @@ public sealed partial class XmlSerializerGenerator
         // Emit synchronous slice helpers for non-streaming element runs, and batch helpers for collection/dictionary members.
         for (int segIdx = 0; segIdx < segments.Count; segIdx++)
         {
-            var seg = segments[segIdx];
-            if (!seg.IsStreaming)
+            var (IsStreaming, StartIdx, EndIdx) = segments[segIdx];
+            if (!IsStreaming)
             {
-                EmitPipeNonStreamingSliceHelper(w, coreAssembly, module, m, writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, elemMembers, seg.StartIdx, seg.EndIdx, segIdx, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitPipeNonStreamingSliceHelper(w, coreAssembly, module, m, writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, elemMembers, StartIdx, EndIdx, segIdx, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
             else
             {
-                var elem = elemMembers[seg.StartIdx];
+                var elem = elemMembers[StartIdx];
                 if (IsPipeStreamableCollection(coreAssembly, module, elem.Type))
                 {
-                    EmitPipeCollectionBatchHelper(w, coreAssembly, module, m, elem, seg.StartIdx, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeCollectionBatchHelper(w, coreAssembly, module, m, elem, StartIdx, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
                 else if (IsPipeStreamableDictionary(coreAssembly, module, elem.Type) &&
                          dictWritePlans.TryGet(elem.Type, inQNameScope: false, out var dictPlan) && dictPlan is not null)
                 {
-                    EmitPipeDictionaryBatchHelper(w, coreAssembly, module, m, elem, seg.StartIdx, dictPlan, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeDictionaryBatchHelper(w, coreAssembly, module, m, elem, StartIdx, dictPlan, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
             }
         }
@@ -1041,39 +1040,39 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine("bool __opened = false;");
                 for (int segIdx = 0; segIdx < segments.Count; segIdx++)
                 {
-                    var seg = segments[segIdx];
-                    if (!seg.IsStreaming)
+                    var (IsStreaming, StartIdx, _) = segments[segIdx];
+                    if (!IsStreaming)
                     {
                         string oArg = isModelStruct ? "in o" : "o";
                         w.WriteLine($"__WritePipeSlice_{simple}_{segIdx.ToString(CultureInfo.InvariantCulture)}(writer, {oArg}, ref __opened{(supportIndentation ? ", depth" : "")}{(modelHasNs ? ", parentNs" : "")}, ignoreNull, ignoreDefault);");
                         continue;
                     }
 
-                    var elem = elemMembers[seg.StartIdx];
+                    var elem = elemMembers[StartIdx];
                     var t = UnwrapNullable(coreAssembly, elem.Type);
                     if (IsPipeStreamableCollection(coreAssembly, module, elem.Type))
                     {
-                        EmitPipeCollectionPropertyAsyncCalls(w, coreAssembly, module, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeCollectionPropertyAsyncCalls(w, coreAssembly, module, m, elem, StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
                     }
                     else if (IsPipeStreamableDictionary(coreAssembly, module, elem.Type))
                     {
-                        EmitPipeDictionaryPropertyAsyncCalls(w, coreAssembly, module, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy);
+                        EmitPipeDictionaryPropertyAsyncCalls(w, coreAssembly, module, m, elem, StartIdx, nsModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy);
                     }
                     else if (IsPipeByteArrayType(coreAssembly, elem.Type))
                     {
-                        EmitPipeByteArrayPropertyAsyncCalls(w, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeByteArrayPropertyAsyncCalls(w, m, elem, StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
                     }
                     else if (IsPipeArraySegmentByteType(coreAssembly, elem.Type))
                     {
-                        EmitPipeArraySegmentBytePropertyAsyncCalls(w, coreAssembly, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeArraySegmentBytePropertyAsyncCalls(w, coreAssembly, m, elem, StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
                     }
                     else if (IsPipeBigIntegerType(coreAssembly, elem.Type))
                     {
-                        EmitPipeBigIntegerPropertyAsyncCalls(w, coreAssembly, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeBigIntegerPropertyAsyncCalls(w, coreAssembly, m, elem, StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
                     }
                     else if (t is INamedTypeSymbol rawNested && streamable.Contains(NormalizeTupleNamedType(rawNested)))
                     {
-                        EmitPipeNestedStreamablePropertyAsyncCalls(w, coreAssembly, m, elem, NormalizeTupleNamedType(rawNested), seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
+                        EmitPipeNestedStreamablePropertyAsyncCalls(w, coreAssembly, m, elem, NormalizeTupleNamedType(rawNested), StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
                     }
                 }
 

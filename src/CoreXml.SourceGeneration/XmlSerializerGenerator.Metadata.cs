@@ -67,7 +67,7 @@ public sealed partial class XmlSerializerGenerator
         bool hasPolyOrUnionWrite = hasPolyWrite || hasUnionWrite;
         var cyclicWriteModels = hasPolyOrUnionWrite
             ? FilterCyclesAndComputeCyclicWriteModels(coreAssembly, module, new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default), activePolyWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionWritePlans)
-            : new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            : [with(SymbolEqualityComparer.Default)];
         var choiceOrArrayColModels = ComputeModelsWithChoiceOrComplexArrayCollection(coreAssembly, module, writeModels, activePolyWritePlans, activeUnionWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var unionCiCollisionWriteModels = ComputeUnionCiCollisionWriteModels(coreAssembly, module, writeModels, activePolyWritePlans, activeUnionWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
@@ -1562,8 +1562,8 @@ public sealed partial class XmlSerializerGenerator
                 return (Name: name, Implemented: model.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, contract)));
             }).ToArray();
             if (constructor is not null || callbacks.Any(c => c.Implemented) || unmapped is not null)
-                foreach (var callback in callbacks)
-                    w.Append($", {(callback.Implemented ? "static o => ((global::CoreXml.Serialization.IXmlOn" + callback.Name + ")o).On" + callback.Name + "()" : "null")}");
+                foreach (var (Name, Implemented) in callbacks)
+                    w.Append($", {(Implemented ? "static o => ((global::CoreXml.Serialization.IXmlOn" + Name + ")o).On" + Name + "()" : "null")}");
         }
         if (unmapped is not null)
             w.Append($", global::CoreXml.XmlUnmappedMemberHandling.{((int)unmapped.ConstructorArguments[0].Value! == 0 ? "Skip" : "Disallow")}");
@@ -1838,7 +1838,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return models.Where(m => allowed.Contains(m)).ToList();
+        return [.. models.Where(m => allowed.Contains(m))];
     }
 
     private static int FindTopLevelComma(string text, int startIndex)
@@ -1945,7 +1945,7 @@ public sealed partial class XmlSerializerGenerator
                 int argLen = collection.Length - argStart;
                 var args = collection.AsSpan(argStart, argLen);
                 int comma = FindTopLevelComma(collection, argStart);
-                string keyType = comma > argStart ? collection.Substring(argStart, comma - argStart).Trim() : "string";
+                string keyType = comma > argStart ? collection[argStart..comma].Trim() : "string";
                 w.WriteLine($"_ = {collection}.Empty;");
                 w.WriteLine($"foreach (var __p in (global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<{args}>)global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary<{args}(new global::System.Collections.Generic.Dictionary<{args}(), default(global::System.Collections.Generic.IEqualityComparer<{keyType}>))) {{ _ = __p.Key; _ = __p.Value; }}");
                 continue;
@@ -2140,7 +2140,7 @@ public sealed partial class XmlSerializerGenerator
         if (constraints.Length == 0)
             return false;
 
-        visited ??= new HashSet<ITypeParameterSymbol>(SymbolEqualityComparer.Default);
+        visited ??= [with(SymbolEqualityComparer.Default)];
         if (!visited.Add(tp))
             return false;
 

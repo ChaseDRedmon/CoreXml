@@ -409,7 +409,7 @@ internal static class ReflectionFastCommon
 
     private static readonly object s_boxTrue = true;
     private static readonly object s_boxFalse = false;
-    private static readonly ConditionalWeakTable<Type, object> s_supportedStructCache = new();
+    private static readonly ConditionalWeakTable<Type, object> s_supportedStructCache = [];
 
     internal static bool IsSupportedStructTypeCached(Type type)
     {

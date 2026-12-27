@@ -1123,7 +1123,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
                     && SymbolEqualityComparer.Default.Equals(decl.Symbol.Type, symbols.StxXmlElementView)
                     && ReferencesAnyDoc(initVal, usingDocs, out string? elemDocName))
                 {
-                    borrowedElementViewLocals ??= new Dictionary<ILocalSymbol, string>(SymbolEqualityComparer.Default);
+                    borrowedElementViewLocals ??= [with(SymbolEqualityComparer.Default)];
                     borrowedElementViewLocals[decl.Symbol] = elemDocName!;
                 }
             }
@@ -1585,7 +1585,7 @@ public sealed class XPathSchemaSchematronAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(Diagnostic.Create(
                 s_invalidXPathExprOrPrefixRule,
                 location,
-                balanceError!));
+                balanceError));
             return;
         }
 

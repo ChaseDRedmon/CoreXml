@@ -53,35 +53,35 @@ internal static class XmlSingleByteDecoder
         {
             for (; i <= source.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
             {
-                var block = Vector256.Create(source.Slice(i));
+                var block = Vector256.Create(source[i..]);
                 var words = Avx512BW.ConvertToVector512Int16(block).AsUInt16();
-                MapWindows(words).CopyTo(target.Slice(i));
+                MapWindows(words).CopyTo(target[i..]);
             }
         }
         else if (Vector256.IsHardwareAccelerated)
         {
             for (; i <= source.Length - Vector256<byte>.Count; i += Vector256<byte>.Count)
             {
-                var block = Vector256.Create(source.Slice(i));
+                var block = Vector256.Create(source[i..]);
                 // CP1252 differs from Latin-1 only in 80..9F. Use lane-local
                 // lookups only when the block actually contains such bytes.
                 if (Vector256.EqualsAny(block & Vector256.Create((byte)0xE0), Vector256.Create((byte)0x80)))
                 {
                     if (Avx2.IsSupported)
                     {
-                        MapWindows256(block, target.Slice(i));
+                        MapWindows256(block, target[i..]);
                     }
                     else
                     {
-                        MapWindows(block.GetLower(), target.Slice(i));
-                        MapWindows(block.GetUpper(), target.Slice(i + 16));
+                        MapWindows(block.GetLower(), target[i..]);
+                        MapWindows(block.GetUpper(), target[(i + 16)..]);
                     }
                 }
                 else
                 {
                     var (lo, hi) = Vector256.Widen(block);
-                    lo.CopyTo(target.Slice(i));
-                    hi.CopyTo(target.Slice(i + 16));
+                    lo.CopyTo(target[i..]);
+                    hi.CopyTo(target[(i + 16)..]);
                 }
             }
         }
@@ -91,8 +91,8 @@ internal static class XmlSingleByteDecoder
         while (i < source.Length)
         {
             i = Math.Min(i, source.Length - Vector128<byte>.Count);
-            var block = Vector128.Create(source.Slice(i));
-            MapWindows(block, target.Slice(i));
+            var block = Vector128.Create(source[i..]);
+            MapWindows(block, target[i..]);
             i += Vector128<byte>.Count;
         }
         return source.Length;
@@ -122,7 +122,7 @@ internal static class XmlSingleByteDecoder
         var unpackLo = Avx2.UnpackLow(low, high).AsUInt16();
         var unpackHi = Avx2.UnpackHigh(low, high).AsUInt16();
         Avx2.Permute2x128(unpackLo, unpackHi, 0x20).CopyTo(target);
-        Avx2.Permute2x128(unpackLo, unpackHi, 0x31).CopyTo(target.Slice(16));
+        Avx2.Permute2x128(unpackLo, unpackHi, 0x31).CopyTo(target[16..]);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -138,12 +138,12 @@ internal static class XmlSingleByteDecoder
         if (Sse2.IsSupported)
         {
             Sse2.UnpackLow(low, high).AsUInt16().CopyTo(target);
-            Sse2.UnpackHigh(low, high).AsUInt16().CopyTo(target.Slice(8));
+            Sse2.UnpackHigh(low, high).AsUInt16().CopyTo(target[8..]);
         }
         else
         {
             AdvSimd.Arm64.ZipLow(low, high).AsUInt16().CopyTo(target);
-            AdvSimd.Arm64.ZipHigh(low, high).AsUInt16().CopyTo(target.Slice(8));
+            AdvSimd.Arm64.ZipHigh(low, high).AsUInt16().CopyTo(target[8..]);
         }
     }
 

@@ -88,9 +88,9 @@ internal sealed class DtdValidationEvidence
     // UTF-16 units before the ceiling is detected; no further losing value is retained.
     internal const int Limit = 4096;
     private int _used;
-    private readonly List<DtdElementContentEvidence> _elements = new();
-    private readonly List<DtdAttributeDeclarationEvidence> _attributes = new();
-    private readonly List<(string Name, SourceLocation Location)> _losingNotationReferences = new();
+    private readonly List<DtdElementContentEvidence> _elements = [];
+    private readonly List<DtdAttributeDeclarationEvidence> _attributes = [];
+    private readonly List<(string Name, SourceLocation Location)> _losingNotationReferences = [];
     internal DtdValidationEvidence()
     {
         Elements = _elements.AsReadOnly();

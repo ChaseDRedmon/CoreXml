@@ -385,7 +385,7 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
                             && writerLocals.ContainsKey(instLocal.Local)
                             && inv.TargetMethod.Name is "CompleteAsync" or "Complete")
                         {
-                            (completedWriters ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
+                            (completedWriters ??= [with(SymbolEqualityComparer.Default)]).Add(instLocal.Local);
                             continue;
                         }
 
@@ -441,7 +441,7 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
 
                         if (isWriter)
                         {
-                            writerLocals ??= new Dictionary<ILocalSymbol, LocalDeclarationStatementSyntax>(SymbolEqualityComparer.Default);
+                            writerLocals ??= [with(SymbolEqualityComparer.Default)];
                             writerLocals[declarator.Symbol] = localDecl;
                         }
 

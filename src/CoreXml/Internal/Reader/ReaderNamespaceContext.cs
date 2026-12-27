@@ -8,7 +8,7 @@ namespace CoreXml.Internal.Reader;
 // Atoms belong to one reader, including after its namespace context is cleared.
 internal sealed class ReaderAtomTable : CoreXmlNameTable
 {
-    private readonly HashSet<string> _atoms = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _atoms = [with(StringComparer.Ordinal)];
     public override string Add(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -38,7 +38,7 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
             int len = System.Text.Ascii.ToUtf16(utf8, buf, out int written) == System.Buffers.OperationStatus.Done
                 ? written
                 : System.Text.Encoding.UTF8.GetChars(utf8, buf);
-            return Add(buf.Slice(0, len));
+            return Add(buf[..len]);
         }
         char[] rented = System.Buffers.ArrayPool<char>.Shared.Rent(utf8.Length);
         try
@@ -99,7 +99,7 @@ internal sealed class ReaderNamespaceContext
     private readonly record struct Declaration(string Prefix, string Uri, int Previous);
     private readonly CoreXmlNameTable _atoms;
     private readonly List<Declaration> _declarations = [];
-    private readonly Dictionary<string, int> _active = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _active = [with(StringComparer.Ordinal)];
     private readonly Stack<int> _scopes = new();
 
     internal int ExplicitDeclarationCount => Math.Max(0, _declarations.Count - ImplicitDeclarationCount);

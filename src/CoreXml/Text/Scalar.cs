@@ -59,7 +59,7 @@ internal static class Scalar
         if (type == typeof(char)) return value is '\0';
         if (type == typeof(Int128)) return value is Int128 i128 && i128 == Int128.Zero;
         if (type == typeof(UInt128)) return value is UInt128 u128 && u128 == UInt128.Zero;
-        if (type == typeof(Half)) return value is Half h && h == default(Half);
+        if (type == typeof(Half)) return value is Half h && h == default;
         if (NumericCompat.IsExtendedNumeric(type)) return NumericCompat.IsDefault(value, type);
         if (type == typeof(DateTime)) return value is DateTime dt && dt == default;
         if (type == typeof(DateTimeOffset)) return value is DateTimeOffset dto && dto == default;
@@ -983,11 +983,11 @@ internal static class Scalar
                     boxedValues.Add(Enum.ToObject(enumType, 0));
                 }
             }
-            Names = names.ToArray();
-            Values = values.ToArray();
-            BoxedValues = boxedValues.ToArray();
-            Utf8Names = utf8Names.ToArray();
-            SafeAsciiUtf8Names = safeAsciiUtf8Names.ToArray();
+            Names = [.. names];
+            Values = [.. values];
+            BoxedValues = [.. boxedValues];
+            Utf8Names = [.. utf8Names];
+            SafeAsciiUtf8Names = [.. safeAsciiUtf8Names];
             IsFlags = isFlags;
             // Stock message type displays (oracle runs 4-5): writes use the dot-separated full name
             // ("Ns.Plain"; nested "Outer.Inner"); flags reads prepend C# symbol display "global::";
@@ -1194,7 +1194,7 @@ internal static class Scalar
         catch (FormatException)
         {
             ThrowHelper.ThrowFormatException("The XML value is not a valid Version.");
-            return null!;
+            return null;
         }
     }
 

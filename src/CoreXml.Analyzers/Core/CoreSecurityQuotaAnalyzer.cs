@@ -163,7 +163,7 @@ public sealed class CoreSecurityQuotaAnalyzer : DiagnosticAnalyzer
                     createdType.Name));
             }
             else if (hasQuotaRules
-                && ctorRules!.TryGetValue(paramName, out QuotaRule rule)
+                && ctorRules.TryGetValue(paramName, out QuotaRule rule)
                 && TryGetConstantInt64(arg.Value, out long value))
             {
                 EvaluateQuota(context, arg.Syntax.GetLocation(), $"{createdType.Name}({paramName})", value, rule);

@@ -4,7 +4,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Unicode;
 using CoreXml.Internal;
 
 namespace CoreXml;
@@ -663,7 +662,7 @@ public sealed class Utf8XmlStartTag : IDisposable
                     {
                         if (prefixLen == 0)
                         {
-                            _ = resolver.DeclareAttributeValue(ReadOnlySpan<byte>.Empty, ref reader);
+                            _ = resolver.DeclareAttributeValue([], ref reader);
                         }
                         else
                         {
@@ -820,7 +819,7 @@ public sealed class Utf8XmlStartTag : IDisposable
 
         int nextLen = current is null
             ? Math.Min(_maxBytes, Math.Max(512, (int)required))
-            : (int)Math.Min(_maxBytes, Math.Max((long)current.Length * 2L, required));
+            : (int)Math.Min(_maxBytes, Math.Max(current.Length * 2L, required));
         byte[] grown = ArrayPool<byte>.Shared.Rent(nextLen);
         if (current is not null)
         {

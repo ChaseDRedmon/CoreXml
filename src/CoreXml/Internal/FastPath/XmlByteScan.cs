@@ -20,9 +20,9 @@ internal static class XmlByteScan
                 while (remaining.Length > Vector512<byte>.Count)
                 {
                     if (!IsValidBlock(Vector512.Create(remaining))) return false;
-                    remaining = remaining.Slice(Vector512<byte>.Count - 2);
+                    remaining = remaining[(Vector512<byte>.Count - 2)..];
                 }
-                return IsValidBlock(Vector512.Create(bytes.Slice(bytes.Length - Vector512<byte>.Count)));
+                return IsValidBlock(Vector512.Create(bytes[^Vector512<byte>.Count..]));
             }
             return HasNoForbiddenXmlBytesScalar(bytes);
         }
@@ -34,9 +34,9 @@ internal static class XmlByteScan
                 while (remaining.Length > Vector256<byte>.Count)
                 {
                     if (!IsValidBlock(Vector256.Create(remaining))) return false;
-                    remaining = remaining.Slice(Vector256<byte>.Count - 2);
+                    remaining = remaining[(Vector256<byte>.Count - 2)..];
                 }
-                return IsValidBlock(Vector256.Create(bytes.Slice(bytes.Length - Vector256<byte>.Count)));
+                return IsValidBlock(Vector256.Create(bytes[^Vector256<byte>.Count..]));
             }
             return HasNoForbiddenXmlBytesScalar(bytes);
         }
@@ -48,9 +48,9 @@ internal static class XmlByteScan
                 while (remaining.Length > Vector128<byte>.Count)
                 {
                     if (!IsValidBlock(Vector128.Create(remaining))) return false;
-                    remaining = remaining.Slice(Vector128<byte>.Count - 2);
+                    remaining = remaining[(Vector128<byte>.Count - 2)..];
                 }
-                return IsValidBlock(Vector128.Create(bytes.Slice(bytes.Length - Vector128<byte>.Count)));
+                return IsValidBlock(Vector128.Create(bytes[^Vector128<byte>.Count..]));
             }
             return HasNoForbiddenXmlBytesScalar(bytes);
         }
@@ -62,9 +62,9 @@ internal static class XmlByteScan
                 while (remaining.Length > Vector64<byte>.Count)
                 {
                     if (!IsValidBlock(Vector64.Create(remaining))) return false;
-                    remaining = remaining.Slice(Vector64<byte>.Count - 2);
+                    remaining = remaining[(Vector64<byte>.Count - 2)..];
                 }
-                return IsValidBlock(Vector64.Create(bytes.Slice(bytes.Length - Vector64<byte>.Count)));
+                return IsValidBlock(Vector64.Create(bytes[^Vector64<byte>.Count..]));
             }
             return HasNoForbiddenXmlBytesScalar(bytes);
         }

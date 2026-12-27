@@ -34,8 +34,8 @@ public ref partial struct FastXmlReader
             {
                 // xsi:nil (even xsi:nil="false") is never allowed on <Entry>, regardless of UnmappedMemberHandling.
                 if (colon > 0 && prefixLookup is { } lookup &&
-                    name.Slice(colon + 1).SequenceEqual("nil"u8) &&
-                    IsXsiPrefix(lookup, name.Slice(0, colon)))
+                    name[(colon + 1)..].SequenceEqual("nil"u8) &&
+                    IsXsiPrefix(lookup, name[..colon]))
                 {
                     return false;
                 }

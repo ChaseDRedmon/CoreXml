@@ -28,7 +28,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         _normalizeParserFailures = normalizeParserFailures;
         if (trustedDtdSubset)
             candidate.ObserveDtdProcessingInstructions((target, data, location) =>
-                (_dtdInstructions ??= new()).Add(new(target, data, location.BaseUri, location.Line, location.Column)));
+                (_dtdInstructions ??= []).Add(new(target, data, location.BaseUri, location.Line, location.Column)));
         _candidateSettings = new CoreXmlReaderSettings(options.XmlEdition, options.AllowDtd,
             options.MaxDepth, options.MaxCharactersInDocument, options.MaxCharactersFromEntities,
             maxEntityDepth: 64, maxContentModelDepth: 64, eventObservation: candidate.EventObservation,

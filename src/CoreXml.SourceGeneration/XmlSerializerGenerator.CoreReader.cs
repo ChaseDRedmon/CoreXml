@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace CoreXml.SourceGeneration;
@@ -162,7 +161,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return readModels.Where(m => eligible.Contains(m)).ToList();
+        return [.. readModels.Where(m => eligible.Contains(m))];
     }
 
     private static List<ITypeSymbol> ComputeCoreReadRootEntries(
@@ -2577,7 +2576,7 @@ public sealed partial class XmlSerializerGenerator
 
     private sealed class DictCoreReadPlanTable
     {
-        private readonly Dictionary<string, DictCoreReadPlan> _byKey = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DictCoreReadPlan> _byKey = [with(StringComparer.Ordinal)];
         public List<DictCoreReadPlan> Plans { get; } = [];
 
         private static string KeyFor(ITypeSymbol dictType) =>

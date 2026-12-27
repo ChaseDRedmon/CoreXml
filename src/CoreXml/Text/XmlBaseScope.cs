@@ -64,7 +64,7 @@ public sealed class XmlBaseScope : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_entryCount == 0 || _bytes is null)
-                return ReadOnlySpan<byte>.Empty;
+                return [];
             ref readonly Entry top = ref _entries![_entryCount - 1];
             return _bytes.AsSpan(top.Offset, top.Length);
         }

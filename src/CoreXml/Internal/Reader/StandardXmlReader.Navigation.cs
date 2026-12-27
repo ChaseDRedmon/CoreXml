@@ -94,7 +94,7 @@ internal sealed partial class StandardXmlReader : global::CoreXml.CoreXmlReader
     private XmlExpandedName ParseQName(ReadOnlySpan<char> name, string value, ICoreXmlNamespaceResolver? namespaceResolver)
     {
         int colon = name.IndexOf(':');
-        ReadOnlySpan<char> prefixSpan = colon < 0 ? ReadOnlySpan<char>.Empty : name[..colon];
+        ReadOnlySpan<char> prefixSpan = colon < 0 ? [] : name[..colon];
         ReadOnlySpan<char> localSpan = name[(colon + 1)..];
         // IsNCName also rejects extra colons and malformed surrogate pairs.
         if (!XmlNameCharacters.IsNCName(localSpan, _input.FourthEdition) ||
@@ -311,7 +311,7 @@ internal sealed partial class StandardXmlReader : global::CoreXml.CoreXmlReader
             foreach (KeyValuePair<string, string> binding in namespaces)
             {
                 if (binding.Key.Length != 0 && binding.Value.Length == 0)
-                    (toRemove ??= new List<string>()).Add(binding.Key);
+                    (toRemove ??= []).Add(binding.Key);
             }
             if (toRemove is not null)
             {

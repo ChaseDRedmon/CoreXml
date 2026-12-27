@@ -160,10 +160,10 @@ internal sealed partial class InternalSubsetReader
     internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts,
         out bool? tokenizedNormalizationChanged, bool retain = true)
     {
-        var result = ParserInput.Complete(ReadAttributeLiteralCoreAsync(tokenized, context, retain, false, default));
-        parts = result.Parts;
-        tokenizedNormalizationChanged = result.TokenizedNormalizationChanged;
-        return result.Value;
+        var (Value, Parts, TokenizedNormalizationChanged) = ParserInput.Complete(ReadAttributeLiteralCoreAsync(tokenized, context, retain, false, default));
+        parts = Parts;
+        tokenizedNormalizationChanged = TokenizedNormalizationChanged;
+        return Value;
     }
 
     internal async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts, bool? TokenizedNormalizationChanged)> ReadAttributeLiteralAsync(
@@ -224,12 +224,12 @@ internal sealed partial class InternalSubsetReader
                     {
                         var segments = new List<AttributeValuePart>();
                         int start = 0;
-                        foreach (var reference in references)
+                        foreach (var (Offset, Reference) in references)
                         {
-                            if (reference.Offset > start) segments.Add(new(result[start..reference.Offset]));
-                            string spelling = "&" + reference.Reference.Name + ";";
-                            segments.Add(new(spelling, reference.Reference));
-                            start = reference.Offset + spelling.Length;
+                            if (Offset > start) segments.Add(new(result[start..Offset]));
+                            string spelling = "&" + Reference.Name + ";";
+                            segments.Add(new(spelling, Reference));
+                            start = Offset + spelling.Length;
                         }
                         if (start < result.Length) segments.Add(new(result[start..]));
                         parts = segments.AsReadOnly();
@@ -302,8 +302,8 @@ internal sealed partial class InternalSubsetReader
         {
             if (references is not null && referenceIndex < references.Count && references[referenceIndex].Offset == offset)
             {
-                var reference = references[referenceIndex];
-                references[referenceIndex++] = (normalized.Length + (space ? 1 : 0), reference.Reference);
+                var (Offset, Reference) = references[referenceIndex];
+                references[referenceIndex++] = (normalized.Length + (space ? 1 : 0), Reference);
             }
             offset++;
             if (ch == ' ') { space = normalized.Length > 0; continue; }

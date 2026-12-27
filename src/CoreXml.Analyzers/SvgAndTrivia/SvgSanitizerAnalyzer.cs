@@ -402,7 +402,7 @@ public sealed class SvgSanitizerAnalyzer : DiagnosticAnalyzer
             && localRef.SemanticModel is { } model)
         {
             IOperation? initOp = model.GetOperation(declarator.Initializer.Value, cancellationToken);
-            if (initOp is not null && initOp is not ILocalReferenceOperation)
+            if (initOp is not null and not ILocalReferenceOperation)
             {
                 return ResolveAllowlistKind(initOp, svgOptionsType, cancellationToken);
             }

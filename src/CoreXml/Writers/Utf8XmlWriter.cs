@@ -1,11 +1,9 @@
 using System.Buffers;
 using System.Buffers.Text;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Unicode;
 using CoreXml.Internal;
 
 namespace CoreXml;
@@ -146,7 +144,7 @@ public sealed class Utf8XmlWriter : IDisposable
                 _inline[_inlineCount++] = entry;
                 return;
             }
-            (_overflow ??= new List<ElementEntry>(16)).Add(entry);
+            (_overflow ??= [with(16)]).Add(entry);
         }
 
         public readonly ElementEntry Peek()
@@ -1069,7 +1067,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (!_startOpen || _automaticDeclarations is null ||
                 !_automaticDeclarations.Remove(name, out index))
                 ThrowHelper.ThrowInvalidOperationException("No automatic declaration is pending.");
-            (_explicitAttributeOrder ??= new List<int>()).Add(index);
+            (_explicitAttributeOrder ??= []).Add(index);
         }
         catch { _faulted = true; throw; }
     }
@@ -1108,7 +1106,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private void StagePendingAttribute(in PendingAttribute attr, long wireBytes, bool automaticDeclaration = false)
     {
-        var pending = _pendingAttributes ??= new List<PendingAttribute>();
+        var pending = _pendingAttributes ??= [];
         int index = pending.Count;
         pending.Add(attr);
         _pendingWireAttrBytes += wireBytes;
@@ -1116,8 +1114,8 @@ public sealed class Utf8XmlWriter : IDisposable
             _pendingHasPrefixedOrDeclAttr = true;
         if (_deferAutomaticDeclarations)
         {
-            if (automaticDeclaration) (_automaticDeclarations ??= new Dictionary<string, int>(StringComparer.Ordinal)).Add(attr.Name, index);
-            else (_explicitAttributeOrder ??= new List<int>()).Add(index);
+            if (automaticDeclaration) (_automaticDeclarations ??= [with(StringComparer.Ordinal)]).Add(attr.Name, index);
+            else (_explicitAttributeOrder ??= []).Add(index);
         }
     }
 
@@ -1533,7 +1531,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         if (totalCount < 8)
         {
-            (_smallAttributes ??= new List<string>(8)).Add(name);
+            (_smallAttributes ??= [with(8)]).Add(name);
             if (isAscii) _smallAttrBloom |= asciiMask;
             return;
         }
@@ -1818,7 +1816,7 @@ public sealed class Utf8XmlWriter : IDisposable
         catch { _faulted = true; throw; }
     }
 
-    /// <summary>Writes a formatted XML Schema boolean (<c>true</c> or <c>false</c>) directly as UTF-8 element text.</summary>
+    /// <summary>Writes a formatted XML Schema boolean (<c>true</c> or <see langword="false"/>) directly as UTF-8 element text.</summary>
     public void TextValue(bool value) => TextValidatedAscii(value ? "true"u8 : "false"u8);
 
     /// <summary>Writes a formatted double directly as XML Schema UTF-8 element text.</summary>
@@ -2432,7 +2430,7 @@ public sealed class Utf8XmlWriter : IDisposable
             return w;
         });
 
-    /// <summary>Writes an unprefixed XML Schema <see cref="bool"/> scalar element (<c>true</c> or <c>false</c>) in a single fused operation.</summary>
+    /// <summary>Writes an unprefixed XML Schema <see cref="bool"/> scalar element (<c>true</c> or <see langword="false"/>) in a single fused operation.</summary>
     public void WriteScalarElement(XmlScalarElement element, bool value)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -3407,7 +3405,7 @@ public sealed class Utf8XmlWriter : IDisposable
     private Span<byte> AcquireBufferedSpan(int required)
     {
         if (_chunkEnd - _chunkPos >= required)
-            return _chunkArray is { } arr ? arr.AsSpan(_chunkPos, _chunkEnd - _chunkPos) : _activeChunk.Span.Slice(_chunkPos);
+            return _chunkArray is { } arr ? arr.AsSpan(_chunkPos, _chunkEnd - _chunkPos) : _activeChunk.Span[_chunkPos..];
         return RefillBufferedChunk(required);
     }
 
@@ -3890,7 +3888,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private void WriteAttributeDirect(ReadOnlySpan<char> name, bool isAsciiName, ReadOnlySpan<char> value)
     {
-        long maxBytes = (isAsciiName ? (long)name.Length : (long)name.Length * 3) + (long)value.Length * 6 + 4;
+        long maxBytes = (isAsciiName ? name.Length : (long)name.Length * 3) + (long)value.Length * 6 + 4;
         if (!_xml11 && maxBytes <= 1024)
         {
             StackBuffer1024<byte> bufStorage = default;
@@ -3923,7 +3921,7 @@ public sealed class Utf8XmlWriter : IDisposable
 
     private void WriteAttributeDirectUtf8Name(ReadOnlySpan<byte> nameUtf8, ReadOnlySpan<char> value)
     {
-        long maxBytes = (long)nameUtf8.Length + (long)value.Length * 6 + 4;
+        long maxBytes = nameUtf8.Length + (long)value.Length * 6 + 4;
         if (!_xml11 && maxBytes <= 1024)
         {
             StackBuffer1024<byte> bufStorage = default;

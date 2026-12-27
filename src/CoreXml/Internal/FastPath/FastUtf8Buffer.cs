@@ -45,7 +45,7 @@ public ref struct FastUtf8Buffer
     public void Write(ReadOnlySpan<byte> utf8)
     {
         if (utf8.Length > _span.Length - _pos) Grow(utf8.Length);
-        utf8.CopyTo(_span.Slice(_pos));
+        utf8.CopyTo(_span[_pos..]);
         _pos += utf8.Length;
     }
 
@@ -54,7 +54,7 @@ public ref struct FastUtf8Buffer
     {
         int len = utf8.Length;
         if (len > _span.Length - _pos) Grow(len);
-        utf8.AsSpan().CopyTo(_span.Slice(_pos));
+        utf8.AsSpan().CopyTo(_span[_pos..]);
         _pos += len;
     }
 
@@ -69,7 +69,7 @@ public ref struct FastUtf8Buffer
     public Span<byte> GetSpan(int sizeHint)
     {
         if (sizeHint > _span.Length - _pos) Grow(sizeHint);
-        return _span.Slice(_pos);
+        return _span[_pos..];
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -151,10 +151,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(byte value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(8);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -162,10 +162,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(sbyte value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(8);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -173,10 +173,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(short value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(16);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -184,10 +184,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(ushort value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(16);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -195,10 +195,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(int value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(16);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -206,10 +206,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(uint value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(16);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -217,10 +217,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(long value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(24);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -228,10 +228,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(ulong value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(24);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -242,7 +242,7 @@ public ref struct FastUtf8Buffer
         if (float.IsPositiveInfinity(value)) { Write("INF"u8); return; }
         if (value == 0 && float.IsNegative(value)) { Write("-0"u8); return; }
         int written;
-        while (!value.TryFormat(_span.Slice(_pos), out written, "R", NumberFormatInfo.InvariantInfo))
+        while (!value.TryFormat(_span[_pos..], out written, "R", NumberFormatInfo.InvariantInfo))
             Grow(32);
         _pos += written;
     }
@@ -253,7 +253,7 @@ public ref struct FastUtf8Buffer
         if (double.IsPositiveInfinity(value)) { Write("INF"u8); return; }
         if (value == 0 && double.IsNegative(value)) { Write("-0"u8); return; }
         int written;
-        while (!value.TryFormat(_span.Slice(_pos), out written, "R", NumberFormatInfo.InvariantInfo))
+        while (!value.TryFormat(_span[_pos..], out written, "R", NumberFormatInfo.InvariantInfo))
             Grow(64);
         _pos += written;
     }
@@ -261,7 +261,7 @@ public ref struct FastUtf8Buffer
     public void WriteFormat(decimal value)
     {
         int written;
-        while (!value.TryFormat(_span.Slice(_pos), out written, default, NumberFormatInfo.InvariantInfo))
+        while (!value.TryFormat(_span[_pos..], out written, default, NumberFormatInfo.InvariantInfo))
             Grow(32);
         _pos += written;
     }
@@ -269,10 +269,10 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void WriteFormat(Guid value)
     {
-        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        if (!Utf8Formatter.TryFormat(value, _span[_pos..], out int written))
         {
             Grow(36);
-            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+            Utf8Formatter.TryFormat(value, _span[_pos..], out written);
         }
         _pos += written;
     }
@@ -307,7 +307,7 @@ public ref struct FastUtf8Buffer
         if (Half.IsNaN(value)) { Write("NaN"u8); return; }
         if (value == Half.Zero && Half.IsNegative(value)) { Write("-0"u8); return; }
         int written;
-        while (!value.TryFormat(_span.Slice(_pos), out written, "G", NumberFormatInfo.InvariantInfo))
+        while (!value.TryFormat(_span[_pos..], out written, "G", NumberFormatInfo.InvariantInfo))
             Grow(16);
         _pos += written;
     }
@@ -316,7 +316,7 @@ public ref struct FastUtf8Buffer
     public void WriteFormat(Int128 value)
     {
         int written;
-        while (!value.TryFormat(_span.Slice(_pos), out written, default, CultureInfo.InvariantCulture))
+        while (!value.TryFormat(_span[_pos..], out written, default, CultureInfo.InvariantCulture))
             Grow(48);
         _pos += written;
     }
@@ -325,7 +325,7 @@ public ref struct FastUtf8Buffer
     public void WriteFormat(UInt128 value)
     {
         int written;
-        while (!value.TryFormat(_span.Slice(_pos), out written, default, CultureInfo.InvariantCulture))
+        while (!value.TryFormat(_span[_pos..], out written, default, CultureInfo.InvariantCulture))
             Grow(48);
         _pos += written;
     }
@@ -391,7 +391,7 @@ public ref struct FastUtf8Buffer
     {
         ArgumentNullException.ThrowIfNull(value);
         int written;
-        while (!value.TryFormat(_span.Slice(_pos), out written))
+        while (!value.TryFormat(_span[_pos..], out written))
             Grow(48);
         _pos += written;
     }
@@ -449,7 +449,7 @@ public ref struct FastUtf8Buffer
         ArgumentNullException.ThrowIfNull(value);
         int hint = ScalarExtended.MaxIPAddressLength;
         int written;
-        while (!ScalarExtended.TryFormatIPAddressAsciiUtf8(value, _span.Slice(_pos), out written))
+        while (!ScalarExtended.TryFormatIPAddressAsciiUtf8(value, _span[_pos..], out written))
         {
             Grow(hint);
             hint = Math.Min(hint * 2, 1024);
@@ -462,7 +462,7 @@ public ref struct FastUtf8Buffer
     {
         int hint = ScalarExtended.MaxIPNetworkLength;
         int written;
-        while (!ScalarExtended.TryFormatIPNetworkAsciiUtf8(value, _span.Slice(_pos), out written))
+        while (!ScalarExtended.TryFormatIPNetworkAsciiUtf8(value, _span[_pos..], out written))
         {
             Grow(hint);
             hint = Math.Min(hint * 2, 1024);
@@ -476,7 +476,7 @@ public ref struct FastUtf8Buffer
         ArgumentNullException.ThrowIfNull(value);
         int hint = ScalarExtended.MaxIPEndPointLength;
         int written;
-        while (!ScalarExtended.TryFormatIPEndPointAsciiUtf8(value, _span.Slice(_pos), out written))
+        while (!ScalarExtended.TryFormatIPEndPointAsciiUtf8(value, _span[_pos..], out written))
         {
             Grow(hint);
             hint = Math.Min(hint * 2, 1024);
@@ -517,7 +517,7 @@ public ref struct FastUtf8Buffer
     {
         int hint = ScalarExtended.MaxComplexLength;
         int written;
-        while (!ScalarExtended.TryFormatComplexAsciiUtf8(value, _span.Slice(_pos), out written))
+        while (!ScalarExtended.TryFormatComplexAsciiUtf8(value, _span[_pos..], out written))
         {
             Grow(hint);
             hint = Math.Min(hint * 2, 1024);
@@ -715,7 +715,7 @@ public ref struct FastUtf8Buffer
                 dst[p++] = (byte)'Z';
                 break;
             case DateTimeKind.Local:
-                p += WriteOffset(dst.Slice(p), TimeZoneInfo.Local.GetUtcOffset(value));
+                p += WriteOffset(dst[p..], TimeZoneInfo.Local.GetUtcOffset(value));
                 break;
         }
         return p;
@@ -728,7 +728,7 @@ public ref struct FastUtf8Buffer
         if (offset == TimeSpan.Zero)
             dst[p++] = (byte)'Z';
         else
-            p += WriteOffset(dst.Slice(p), offset);
+            p += WriteOffset(dst[p..], offset);
         return p;
     }
 
@@ -739,41 +739,41 @@ public ref struct FastUtf8Buffer
         ulong magnitude = ticks < 0 ? (ulong)(-(ticks + 1)) + 1 : (ulong)ticks;
         if (ticks < 0) dst[p++] = (byte)'-';
         dst[p++] = (byte)'P';
-        ulong days = magnitude / (ulong)TimeSpan.TicksPerDay;
-        ulong remainder = magnitude % (ulong)TimeSpan.TicksPerDay;
+        ulong days = magnitude / TimeSpan.TicksPerDay;
+        ulong remainder = magnitude % TimeSpan.TicksPerDay;
         if (days != 0)
         {
-            Utf8Formatter.TryFormat(days, dst.Slice(p), out int w);
+            Utf8Formatter.TryFormat(days, dst[p..], out int w);
             p += w;
             dst[p++] = (byte)'D';
         }
         if (remainder != 0 || magnitude == 0)
         {
             dst[p++] = (byte)'T';
-            ulong hours = remainder / (ulong)TimeSpan.TicksPerHour;
-            remainder %= (ulong)TimeSpan.TicksPerHour;
-            ulong minutes = remainder / (ulong)TimeSpan.TicksPerMinute;
-            remainder %= (ulong)TimeSpan.TicksPerMinute;
-            ulong seconds = remainder / (ulong)TimeSpan.TicksPerSecond;
-            int fraction = (int)(remainder % (ulong)TimeSpan.TicksPerSecond);
+            ulong hours = remainder / TimeSpan.TicksPerHour;
+            remainder %= TimeSpan.TicksPerHour;
+            ulong minutes = remainder / TimeSpan.TicksPerMinute;
+            remainder %= TimeSpan.TicksPerMinute;
+            ulong seconds = remainder / TimeSpan.TicksPerSecond;
+            int fraction = (int)(remainder % TimeSpan.TicksPerSecond);
             if (hours != 0)
             {
-                Utf8Formatter.TryFormat(hours, dst.Slice(p), out int w);
+                Utf8Formatter.TryFormat(hours, dst[p..], out int w);
                 p += w;
                 dst[p++] = (byte)'H';
             }
             if (minutes != 0)
             {
-                Utf8Formatter.TryFormat(minutes, dst.Slice(p), out int w);
+                Utf8Formatter.TryFormat(minutes, dst[p..], out int w);
                 p += w;
                 dst[p++] = (byte)'M';
             }
             if (seconds != 0 || fraction != 0 || magnitude == 0)
             {
-                Utf8Formatter.TryFormat(seconds, dst.Slice(p), out int w);
+                Utf8Formatter.TryFormat(seconds, dst[p..], out int w);
                 p += w;
                 if (fraction != 0)
-                    p += WriteTrimmedFraction(dst.Slice(p), fraction);
+                    p += WriteTrimmedFraction(dst[p..], fraction);
                 dst[p++] = (byte)'S';
             }
         }
@@ -813,7 +813,7 @@ public ref struct FastUtf8Buffer
         dst[17] = (byte)('0' + second / 10);
         dst[18] = (byte)('0' + second % 10);
         if (fraction == 0) return 19;
-        return 19 + WriteTrimmedFraction(dst.Slice(19), fraction);
+        return 19 + WriteTrimmedFraction(dst[19..], fraction);
     }
 
     private static int WriteTrimmedFraction(Span<byte> dst, int fraction)
@@ -855,29 +855,29 @@ public ref struct FastUtf8Buffer
     public readonly ReadOnlySpan<byte> WrittenSpan
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _span.Slice(0, _pos);
+        get => _span[.._pos];
     }
 
     public readonly void CopyTo(IBufferWriter<byte> destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        ReadOnlySpan<byte> remaining = _span.Slice(0, _pos);
+        ReadOnlySpan<byte> remaining = _span[.._pos];
         while (!remaining.IsEmpty)
         {
             Span<byte> dst = destination.GetSpan(remaining.Length);
             if (dst.IsEmpty)
                 ThrowHelper.ThrowInvalidOperationException("The destination buffer writer returned an empty span.");
             int toCopy = Math.Min(remaining.Length, dst.Length);
-            remaining.Slice(0, toCopy).CopyTo(dst);
+            remaining[..toCopy].CopyTo(dst);
             destination.Advance(toCopy);
-            remaining = remaining.Slice(toCopy);
+            remaining = remaining[toCopy..];
         }
     }
 
     public readonly string ToUtf16String() =>
-        _pos == 0 ? string.Empty : Encoding.UTF8.GetString(_span.Slice(0, _pos));
+        _pos == 0 ? string.Empty : Encoding.UTF8.GetString(_span[.._pos]);
 
-    public readonly byte[] ToArray() => _span.Slice(0, _pos).ToArray();
+    public readonly byte[] ToArray() => _span[.._pos].ToArray();
 
     private const int LargePoolThreshold = 1024 * 1024;
     private static readonly ArrayPool<byte> s_largePool = ArrayPool<byte>.Create(maxArrayLength: 16 * 1024 * 1024, maxArraysPerBucket: 4);
@@ -899,7 +899,7 @@ public ref struct FastUtf8Buffer
         int next = _span.Length == 0 ? 512 : _span.Length * 2;
         if (next < required) next = required;
         byte[] nextArr = (next > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Rent(next);
-        _span.Slice(0, _pos).CopyTo(nextArr);
+        _span[.._pos].CopyTo(nextArr);
         if (_rented is not null)
             (_rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Return(_rented, clearArray: true);
         _rented = nextArr;

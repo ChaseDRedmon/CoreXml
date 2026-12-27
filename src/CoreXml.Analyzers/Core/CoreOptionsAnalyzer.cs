@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -617,14 +616,14 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                     {
                         if (targetSym is not null)
                         {
-                            statusChecks ??= new Dictionary<ISymbol, List<int>>(SymbolEqualityComparer.Default);
+                            statusChecks ??= [with(SymbolEqualityComparer.Default)];
                             AddPosition(statusChecks, targetSym, propRef.Syntax.SpanStart);
                         }
                     }
                     else if ((isConfinementResult && string.Equals(propName, "CanonicalPath", StringComparison.Ordinal))
                         || (isVirtualResult && string.Equals(propName, "NormalizedPath", StringComparison.Ordinal)))
                     {
-                        (pathReads ??= []).Add((propRef, targetSym, owner!.Name, propName));
+                        (pathReads ??= []).Add((propRef, targetSym, owner.Name, propName));
                     }
                 }
                 else if (op is IRecursivePatternOperation recPattern
@@ -640,7 +639,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                             && (string.Equals(subProp.Property.Name, "IsValid", StringComparison.Ordinal)
                                 || string.Equals(subProp.Property.Name, "Status", StringComparison.Ordinal)))
                         {
-                            statusChecks ??= new Dictionary<ISymbol, List<int>>(SymbolEqualityComparer.Default);
+                            statusChecks ??= [with(SymbolEqualityComparer.Default)];
                             AddPosition(statusChecks, testedSym, recPattern.Syntax.SpanStart);
                             break;
                         }
@@ -651,7 +650,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                     && ((pathConfinementResultType is not null && SymbolEqualityComparer.Default.Equals(GetTypeOrNull(reassignedSym), pathConfinementResultType))
                         || (virtualPathResultType is not null && SymbolEqualityComparer.Default.Equals(GetTypeOrNull(reassignedSym), virtualPathResultType))))
                 {
-                    reassignments ??= new Dictionary<ISymbol, List<int>>(SymbolEqualityComparer.Default);
+                    reassignments ??= [with(SymbolEqualityComparer.Default)];
                     AddPosition(reassignments, reassignedSym, assign.Syntax.SpanStart);
                 }
             }
@@ -748,7 +747,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                         && string.Equals(invocation.TargetMethod.Name, "MakeReadOnly", StringComparison.Ordinal)
                         && invocation.Instance is ILocalReferenceOperation frozenLocal)
                     {
-                        freezes ??= new Dictionary<ILocalSymbol, List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
+                        freezes ??= [with(SymbolEqualityComparer.Default)];
                         AddFreeze(freezes, frozenLocal.Local, invocation.Syntax);
                     }
 
@@ -759,7 +758,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                             if (UnwrapConversion(arg.Value) is ILocalReferenceOperation optLocal
                                 && SymbolEqualityComparer.Default.Equals(optLocal.Type, symbols.StxXmlSerializerOptions))
                             {
-                                freezes ??= new Dictionary<ILocalSymbol, List<(int End, BlockSyntax? Block, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
+                                freezes ??= [with(SymbolEqualityComparer.Default)];
                                 AddFreeze(freezes, optLocal.Local, invocation.Syntax);
                             }
                         }
@@ -772,7 +771,7 @@ public sealed class CoreOptionsAnalyzer : DiagnosticAnalyzer
                         && SymbolEqualityComparer.Default.Equals(targetLocal.Type, symbols.StxXmlSerializerOptions)
                         && freezes.ContainsKey(targetLocal.Local))
                     {
-                        reassignments ??= new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+                        reassignments ??= [with(SymbolEqualityComparer.Default)];
                         if (!reassignments.TryGetValue(targetLocal.Local, out List<int>? list))
                         {
                             list = [];

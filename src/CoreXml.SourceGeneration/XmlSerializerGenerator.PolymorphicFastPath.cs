@@ -464,7 +464,7 @@ public sealed partial class XmlSerializerGenerator
                         continue;
                     if (!propagated.TryGetValue(m, out var myAttrs))
                     {
-                        myAttrs = new HashSet<string>(StringComparer.Ordinal);
+                        myAttrs = [with(StringComparer.Ordinal)];
                         propagated[m] = myAttrs;
                     }
                     foreach (var name in childAttrs)
@@ -501,7 +501,7 @@ public sealed partial class XmlSerializerGenerator
             if (UnwrapNullable(coreAssembly, leaves[i]) is INamedTypeSymbol rawLeaf &&
                 polyAttrConflicts.TryGetValue(NormalizeTupleNamedType(rawLeaf), out var attrs))
             {
-                combined ??= new HashSet<string>(StringComparer.Ordinal);
+                combined ??= [with(StringComparer.Ordinal)];
                 for (int a = 0; a < attrs.Length; a++)
                     combined.Add(attrs[a]);
             }

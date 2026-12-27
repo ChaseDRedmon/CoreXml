@@ -860,7 +860,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
                                 && (init is IInvocationOperation
                                     || (resDesc.TrackPropertyInitializer && init is IPropertyReferenceOperation)))
                             {
-                                resultLocals ??= new Dictionary<ILocalSymbol, ResultLocalState>(SymbolEqualityComparer.Default);
+                                resultLocals ??= [with(SymbolEqualityComparer.Default)];
                                 resultLocals[decl.Symbol] = new ResultLocalState(decl.Syntax.GetLocation(), namedLocal, resDesc);
                             }
 
@@ -868,7 +868,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
                             if (active.BuildDocValidators.TryGetValue(namedLocal, out BuildDocumentValidationDescriptor? buildDesc)
                                 && init is IInvocationOperation { TargetMethod.Name: "Parse" or "ParseFile" })
                             {
-                                buildLocals ??= new Dictionary<ILocalSymbol, BuildDocState>(SymbolEqualityComparer.Default);
+                                buildLocals ??= [with(SymbolEqualityComparer.Default)];
                                 buildLocals[decl.Symbol] = new BuildDocState(buildDesc);
                             }
 
@@ -877,7 +877,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
                                 && SymbolEqualityComparer.Default.Equals(namedLocal, active.WsRmSequenceManager)
                                 && init is IObjectCreationOperation)
                             {
-                                wsRmLocals ??= new Dictionary<ILocalSymbol, WsRmManagerState>(SymbolEqualityComparer.Default);
+                                wsRmLocals ??= [with(SymbolEqualityComparer.Default)];
                                 wsRmLocals[decl.Symbol] = new WsRmManagerState(decl.Syntax.GetLocation(), IsInsideLoop(init));
                             }
                         }
@@ -888,7 +888,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
                         && loopVar.Symbol.Type is INamedTypeSymbol elemType
                         && active.ResultTypes.TryGetValue(elemType, out ResultDescriptor? elemDesc):
                     {
-                        resultLocals ??= new Dictionary<ILocalSymbol, ResultLocalState>(SymbolEqualityComparer.Default);
+                        resultLocals ??= [with(SymbolEqualityComparer.Default)];
                         resultLocals[loopVar.Symbol] = new ResultLocalState(loopVar.Syntax.GetLocation(), elemType, elemDesc);
                         break;
                     }
@@ -1935,18 +1935,18 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
 
     private sealed class ActiveVerticalSymbols
     {
-        public Dictionary<INamedTypeSymbol, ResultDescriptor> ResultTypes { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, Dictionary<string, string>> MustUseReturnMethods { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, Dictionary<string, BoolPropertyOptInDescriptor>> BoolOptIns { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, List<BoolParamOptInDescriptor>> BoolParamOptIns { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, HashSet<string>> LimitOptions { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, ExternalLinkPolicyCtorDescriptor> LinkPolicyCtors { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, Dictionary<string, string>> BuildContainmentParams { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, BuildDocumentValidationDescriptor> BuildDocValidators { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, Dictionary<string, LoopCompileMethodDescriptor>> LoopCompileMethods { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, HashSet<string>> Utf8SpanOverloads { get; } = new(SymbolEqualityComparer.Default);
-        public Dictionary<INamedTypeSymbol, Dictionary<string, Utf8WriteReplacementDescriptor>> Utf8WriteReplacements { get; } = new(SymbolEqualityComparer.Default);
-        public HashSet<INamedTypeSymbol> WsdlDocumentTypes { get; } = new(SymbolEqualityComparer.Default);
+        public Dictionary<INamedTypeSymbol, ResultDescriptor> ResultTypes { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, Dictionary<string, string>> MustUseReturnMethods { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, Dictionary<string, BoolPropertyOptInDescriptor>> BoolOptIns { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, List<BoolParamOptInDescriptor>> BoolParamOptIns { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, HashSet<string>> LimitOptions { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, ExternalLinkPolicyCtorDescriptor> LinkPolicyCtors { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, Dictionary<string, string>> BuildContainmentParams { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, BuildDocumentValidationDescriptor> BuildDocValidators { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, Dictionary<string, LoopCompileMethodDescriptor>> LoopCompileMethods { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, HashSet<string>> Utf8SpanOverloads { get; } = [with(SymbolEqualityComparer.Default)];
+        public Dictionary<INamedTypeSymbol, Dictionary<string, Utf8WriteReplacementDescriptor>> Utf8WriteReplacements { get; } = [with(SymbolEqualityComparer.Default)];
+        public HashSet<INamedTypeSymbol> WsdlDocumentTypes { get; } = [with(SymbolEqualityComparer.Default)];
 
         public INamedTypeSymbol? WsdlParseOptions { get; private set; }
         public INamedTypeSymbol? CatalogRestrictedResolver { get; private set; }
@@ -2215,7 +2215,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
         {
             if (!outer.TryGetValue(key, out Dictionary<string, TValue>? inner))
             {
-                inner = new Dictionary<string, TValue>(StringComparer.Ordinal);
+                inner = [with(StringComparer.Ordinal)];
                 outer[key] = inner;
             }
 
@@ -2228,7 +2228,7 @@ public sealed class IndustryVerticalsAnalyzer : DiagnosticAnalyzer
         {
             if (!outer.TryGetValue(key, out HashSet<string>? inner))
             {
-                inner = new HashSet<string>(StringComparer.Ordinal);
+                inner = [with(StringComparer.Ordinal)];
                 outer[key] = inner;
             }
 

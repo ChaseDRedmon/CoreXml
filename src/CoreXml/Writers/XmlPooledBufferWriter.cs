@@ -1,9 +1,6 @@
 using System.Buffers;
-using System.IO;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace CoreXml;
 
@@ -379,7 +376,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
 
         byte probeByte = 0;
-        Span<byte> probe = new Span<byte>(ref probeByte);
+        Span<byte> probe = new(ref probeByte);
         int extra = stream.Read(probe);
         if (_zeroBuffersOnDispose)
             ZeroMemory(probe);

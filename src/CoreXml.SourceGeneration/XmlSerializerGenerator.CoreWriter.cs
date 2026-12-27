@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace CoreXml.SourceGeneration;
@@ -51,9 +50,9 @@ public sealed partial class XmlSerializerGenerator
             var leafWriteModels = ComputeModelsWithLeafConverters(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans: activePolyWritePlans, unionPlans: activeUnionWritePlans);
             if (leafWriteModels.Count > 0)
             {
-                writeModels = writeModels.Where(m => !leafWriteModels.Contains(m)).ToList();
+                writeModels = [.. writeModels.Where(m => !leafWriteModels.Contains(m))];
                 var filteredSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
-                fastWriteRoots = fastWriteRoots.Where(rt =>
+                fastWriteRoots = [.. fastWriteRoots.Where(rt =>
                 {
                     var leaves = new List<ITypeSymbol>(1);
                     CollectNestedFastLeafTypes(coreAssembly, module, rt, leaves);
@@ -64,7 +63,7 @@ public sealed partial class XmlSerializerGenerator
                             return false;
                     }
                     return true;
-                }).ToList();
+                })];
                 if (writeModels.Count == 0 && fastWriteRoots.Count == 0)
                     return;
             }
@@ -74,8 +73,8 @@ public sealed partial class XmlSerializerGenerator
         bool hasPolyWrite = corePolyPlans.Count > 0;
         bool hasUnionWrite = coreUnionPlans.Count > 0;
         bool hasChoiceOrArrayCol = choiceOrArrayColModels is { Count: > 0 };
-        var coreCyclic = cyclicWriteModels ?? new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        var corePolyAttrConflicts = polyAttrConflicts ?? new Dictionary<INamedTypeSymbol, string[]>(SymbolEqualityComparer.Default);
+        var coreCyclic = cyclicWriteModels ?? [with(SymbolEqualityComparer.Default)];
+        var corePolyAttrConflicts = polyAttrConflicts ?? [with(SymbolEqualityComparer.Default)];
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var qNameWriteModels = ComputeModelsUsingAnyQName(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans: corePolyPlans, unionPlans: coreUnionPlans);
         bool anyQNameRoot = fastWriteRoots.Exists(rt => RootUsesAnyQName(coreAssembly, module, rt, qNameWriteModels));
@@ -1770,7 +1769,7 @@ public sealed partial class XmlSerializerGenerator
 
     private sealed class DictCoreWritePlanTable
     {
-        private readonly Dictionary<string, DictCoreWritePlan> _byKey = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DictCoreWritePlan> _byKey = [with(StringComparer.Ordinal)];
         public List<DictCoreWritePlan> Plans { get; } = [];
 
         private static string KeyFor(ITypeSymbol dictType) =>

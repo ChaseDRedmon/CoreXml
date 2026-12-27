@@ -160,7 +160,7 @@ internal sealed class XmlChoiceInfo
         XmlChoiceIdentifierInfo? identifier)
     {
         ArgumentNullException.ThrowIfNull(branches);
-        XmlChoiceBranch[] arr = branches.ToArray();
+        XmlChoiceBranch[] arr = [.. branches];
         if (arr.Length == 0)
             throw new ArgumentException("Choice metadata requires at least one branch.", nameof(branches));
 
@@ -174,7 +174,7 @@ internal sealed class XmlChoiceInfo
 
         var byName = new Dictionary<(string Name, string Ns), XmlChoiceBranch>(arr.Length);
         var byType = new Dictionary<Type, XmlChoiceBranch>(arr.Length);
-        Dictionary<object, XmlChoiceBranch>? byId = identifier is not null ? new Dictionary<object, XmlChoiceBranch>(arr.Length) : null;
+        Dictionary<object, XmlChoiceBranch>? byId = identifier is not null ? [with(arr.Length)] : null;
         bool hasDuplicateRuntimeType = false;
 
         for (int i = 0; i < arr.Length; i++)

@@ -23,7 +23,7 @@ public static partial class XmlSerializer
 
     private sealed record CapabilityCollectionInfo(CapabilityCollectionStatus Status, Type? ItemType);
 
-    private static readonly ConditionalWeakTable<Type, CapabilityCollectionInfo> s_capabilityCollections = new();
+    private static readonly ConditionalWeakTable<Type, CapabilityCollectionInfo> s_capabilityCollections = [];
 
     /// <summary>
     /// Determines whether <paramref name="type"/> can be serialized with the given <paramref name="options"/>.

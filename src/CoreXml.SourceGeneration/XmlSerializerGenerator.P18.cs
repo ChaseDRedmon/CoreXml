@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using CoreXml.Internal;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -390,12 +389,12 @@ public sealed partial class XmlSerializerGenerator
             var ac = attr.AttributeClass;
             if (ac is null) continue;
             if (stxItemType is not null && SymbolEqualityComparer.Default.Equals(ac, stxItemType))
-                (stxList ??= new List<GeneratedArrayItemRule>(2)).Add(PropertyFacts.ParseArrayItemAttribute(attr));
+                (stxList ??= [with(2)]).Add(PropertyFacts.ParseArrayItemAttribute(attr));
             else if (IsBclXmlAttr(ac, "XmlArrayItemAttribute"))
-                (bclList ??= new List<GeneratedArrayItemRule>(2)).Add(PropertyFacts.ParseArrayItemAttribute(attr));
+                (bclList ??= [with(2)]).Add(PropertyFacts.ParseArrayItemAttribute(attr));
         }
         var active = stxList ?? bclList;
-        return active is null ? [] : active.ToArray();
+        return active is null ? [] : [.. active];
     }
 
     private static bool TryGetFieldArrayInfo(
@@ -442,7 +441,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static bool GetFieldArrayNullability(IAssemblySymbol coreAssembly, IFieldSymbol field) =>
-        TryGetFieldArrayInfo(coreAssembly, field, out _, out _, out bool isNullable, out _) ? isNullable : true;
+        !TryGetFieldArrayInfo(coreAssembly, field, out _, out _, out bool isNullable, out _) || isNullable;
 
     private static string? ValidateFieldArrayAndItemRules(
         IAssemblySymbol coreAssembly,

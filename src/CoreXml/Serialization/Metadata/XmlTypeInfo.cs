@@ -491,7 +491,7 @@ public partial class XmlTypeInfo
             static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && string.Equals(x.NamespaceUri, y.NamespaceUri, StringComparison.Ordinal) && x.Kind == y.Kind,
             static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
 
-    internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
+    internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = [];
     private object? _caseInsensitiveCache;
     private Utf8MemberLookup? _utf8Lookup;
     private Utf8MemberLookup? _utf8LookupIgnoreCase;
@@ -534,7 +534,7 @@ public partial class XmlTypeInfo
         ArgumentNullException.ThrowIfNull(cases);
         ArgumentNullException.ThrowIfNull(constructor);
         ArgumentNullException.ThrowIfNull(deconstructor);
-        XmlUnionCaseInfo[] snapshot = cases.ToArray();
+        XmlUnionCaseInfo[] snapshot = [.. cases];
         if (snapshot.Length == 0)
             throw new ArgumentException("At least one union case is required.", nameof(cases));
         for (int i = 0; i < snapshot.Length; i++)
@@ -877,7 +877,7 @@ public partial class XmlTypeInfo
             if (!map.TryAdd(key, index))
             {
                 Interlocked.CompareExchange(ref _caseInsensitiveCache, key.Item1, null);
-                throw new InvalidOperationException($"Case-insensitive XML member name '{(string)Volatile.Read(ref _caseInsensitiveCache)!}' is ambiguous.");
+                throw new InvalidOperationException($"Case-insensitive XML member name '{(string)Volatile.Read(ref _caseInsensitiveCache)}' is ambiguous.");
             }
         }
         object? winner = Interlocked.CompareExchange(ref _caseInsensitiveCache, map, null);
@@ -1107,7 +1107,7 @@ public partial class XmlTypeInfo
         if (required.Length > 32 || required.Any(p => p is null || !ConstructorParameters.Contains(p) || !seen.Add(p)))
             throw new ArgumentException("Required constructor parameters must be distinct argument-member instances from this definition.", nameof(requiredConstructorParameters));
         RequiredConstructorParameters = Array.AsReadOnly(required);
-        RequiredConstructorParameterIndices = required.Select(p => Lookup[(p.Name, p.NamespaceUri, p.Kind)]).ToArray();
+        RequiredConstructorParameterIndices = [.. required.Select(p => Lookup[(p.Name, p.NamespaceUri, p.Kind)])];
     }
 
     /// <summary>Overrides options for unknown attributes/elements during ordinary object binding; null inherits options.</summary>

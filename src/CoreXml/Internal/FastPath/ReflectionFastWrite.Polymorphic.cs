@@ -1,5 +1,3 @@
-using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -391,7 +389,7 @@ internal static partial class ReflectionFastWrite
 
         static bool Walk(FastWritePlan current, bool underSyntheticScope, ref HashSet<(FastWritePlan Plan, bool UnderSyntheticScope)>? visited)
         {
-            visited ??= new HashSet<(FastWritePlan Plan, bool UnderSyntheticScope)>();
+            visited ??= [];
             if (!visited.Add((current, underSyntheticScope)))
                 return false;
 
@@ -535,9 +533,7 @@ internal static partial class ReflectionFastWrite
             derivedEntry = null;
             return;
         }
-        derivedEntry = table.FindDerived(runtimeType);
-        if (derivedEntry is null)
-            throw new NotSupportedException(isRoot ? "Runtime root type is not explicitly registered." : "Runtime type is not explicitly registered.");
+        derivedEntry = table.FindDerived(runtimeType) ?? throw new NotSupportedException(isRoot ? "Runtime root type is not explicitly registered." : "Runtime type is not explicitly registered.");
         selectedPlan = derivedEntry.DerivedPlan;
     }
 

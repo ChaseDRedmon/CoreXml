@@ -88,7 +88,7 @@ internal static class OpenGenericDerivedTypeBinder
                         $"Cannot bind open generic derived type '{candidate}' to '{baseType}': {reason}");
                 }
 
-                results.Add(closedDerived!);
+                results.Add(closedDerived);
             }
             else if (baseType.IsAssignableFrom(candidate))
             {

@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -883,7 +882,7 @@ internal static partial class ReflectionFastRead
             string? resolved = reader.LookupNamespace(prefix);
             if (string.IsNullOrEmpty(resolved))
                 CoreXmlFastHelper.ThrowError(reader, "Undeclared XML namespace prefix in qualified name.");
-            ns = resolved!;
+            ns = resolved;
             local = localSpan.ToString();
         }
         else
@@ -917,7 +916,7 @@ internal static partial class ReflectionFastRead
         if (DataContractFastEnum.TryParseBoxedText(text, enumType, out object? parsed))
             return parsed;
         CoreXmlFastHelper.ThrowError(reader, $"Invalid enum value for '{enumType}'.");
-        return null!;
+        return null;
     }
 
     private static object ParseDataContractEnumString(string text, Type targetType)

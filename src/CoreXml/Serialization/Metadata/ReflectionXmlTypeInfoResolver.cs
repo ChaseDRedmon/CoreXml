@@ -196,10 +196,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         // Marked zero and public zero without mapped INIT (or when PreserveInitOnlyPropertyDefaults is true) keep the direct factory and lifecycle.
         PropertyInfo[] effectiveMembers = excludedChoiceTargets.Count == 0
             ? members
-            : members.Where(p => !excludedChoiceTargets.Contains(GetMemberIdentity(p))).ToArray();
+            : [.. members.Where(p => !excludedChoiceTargets.Contains(GetMemberIdentity(p)))];
         List<FieldInfo> effectiveIncludedFields = excludedChoiceTargets.Count == 0
             ? includedFields
-            : includedFields.Where(f => !excludedChoiceTargets.Contains(GetMemberIdentity(f))).ToList();
+            : [.. includedFields.Where(f => !excludedChoiceTargets.Contains(GetMemberIdentity(f)))];
         bool hasUnsupportedParameterizedFeatures =
             extensionDataProperty is not null || extensionDataField is not null ||
             namespaceDeclarationsProperty is not null || namespaceDeclarationsField is not null ||
@@ -272,7 +272,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     ? (string.IsNullOrEmpty(bclArray.ElementName) ? null : bclArray.ElementName)
                     : null;
             string? arrayNamespace = stxArray is not null ? stxArray.Namespace : bclArray?.Namespace;
-            bool arrayIsNullable = stxArray is not null ? stxArray.IsNullable : (bclArray is not null ? bclArray.IsNullable : true);
+            bool arrayIsNullable = stxArray is not null ? stxArray.IsNullable : (bclArray is null || bclArray.IsNullable);
             var stxArrayItems = p.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
             var bclArrayItems = p.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
             bool hasArrayItems = stxArrayItems.Length > 0 || bclArrayItems.Length > 0;
@@ -312,11 +312,11 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             var parameter = constructorParameters.FirstOrDefault(a => GetParameterElementType(a) == p.PropertyType &&
                 string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase));
             var getInvoker = MethodInvoker.Create(p.GetMethod!);
-            Func<object, object?> get = o =>
+            object? get(object o)
             {
                 try { return getInvoker.Invoke(o); }
                 catch (Exception ex) { throw new TargetInvocationException(ex); }
-            };
+            }
             Action<object, object?>? set = null;
             if (creation != XmlObjectCreationHandling.Populate && !bound && hasWritableSet)
             {
@@ -342,8 +342,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 memberNs, required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
-                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation);
-            propertyInfo.ClrProperty = p;
+                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation)
+            {
+                ClrProperty = p
+            };
             if (isChoice)
             {
                 propertyInfo = ApplyChoiceMetadata(propertyInfo, p, p.PropertyType, choiceSpecs, choiceTarget);
@@ -453,8 +455,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 XmlMemberKind.Element, ns, false, 0, null,
                 fieldCanBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 fieldCanBeNull && nullable?.WriteState != NullabilityState.NotNull,
-                fieldIgnoreCondition);
-            fieldProp.ClrField = field;
+                fieldIgnoreCondition)
+            {
+                ClrField = field
+            };
             var fieldStxArrayItems = field.GetCustomAttributes<XmlArrayItemAttribute>().ToArray();
             var fieldBclArrayItems = field.GetCustomAttributes<System.Xml.Serialization.XmlArrayItemAttribute>().ToArray();
             if (fieldIsChoice)
@@ -589,11 +593,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         ParameterInfo[] allRawParams = parameterized?.GetParameters() ?? [];
         bool hasByRefParam = allRawParams.Any(p => p.ParameterType.IsByRef);
         ConstructorInvoker? invoker = parameterized is null || hasByRefParam ? null : ConstructorInvoker.Create(parameterized);
-        int[] inputParamRawPositions = allRawParams
+        int[] inputParamRawPositions = [.. allRawParams
             .Select((p, rawIdx) => (p, rawIdx))
             .Where(x => !IsOutParameter(x.p))
-            .Select(x => x.rawIdx)
-            .ToArray();
+            .Select(x => x.rawIdx)];
         var initInvokers = new MethodInvoker[initializers.Length];
         for (int i = 0; i < initializers.Length; i++)
             initInvokers[i] = MethodInvoker.Create(initializers[i].SetMethod!);
@@ -661,11 +664,11 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (extensionDataProperty.GetMethod is null)
                 throw new InvalidOperationException($"[XmlExtensionData] property '{extensionDataProperty.Name}' on '{type}' requires a getter.");
             var extGetInvoker = MethodInvoker.Create(extensionDataProperty.GetMethod);
-            Func<object, object?> extGet = o =>
+            object? extGet(object o)
             {
                 try { return extGetInvoker.Invoke(o); }
                 catch (Exception ex) { throw new TargetInvocationException(ex); }
-            };
+            }
             Action<object, object?>? extSet = null;
             if (extensionDataProperty.SetMethod is { } extSetMethod)
             {
@@ -780,9 +783,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             ?? optionsNamingPolicy;
         if (policy is null)
             return member.Name;
-        string? converted = policy.ConvertName(member.Name);
-        if (converted is null)
-            throw new InvalidOperationException($"Naming policy '{policy.GetType()}' returned null for member '{member.Name}'.");
+        string? converted = policy.ConvertName(member.Name) ?? throw new InvalidOperationException($"Naming policy '{policy.GetType()}' returned null for member '{member.Name}'.");
         return converted;
     }
 
@@ -888,7 +889,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     continue;
                 if (seenGetters is null)
                 {
-                    seenGetters = new HashSet<MethodInfo>();
+                    seenGetters = [];
                     foreach (PropertyInfo pub in publicProps)
                     {
                         if (pub.GetMethod is { } g)
@@ -897,12 +898,12 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 }
                 if (!seenGetters.Add(prop.GetMethod.GetBaseDefinition()))
                     continue;
-                extra ??= new List<PropertyInfo>(publicProps.Count + 4);
+                extra ??= [with(publicProps.Count + 4)];
                 extra.Add(prop);
             }
         }
         if (extra is null)
-            return publicProps.ToArray();
+            return [.. publicProps];
         var all = new PropertyInfo[publicProps.Count + extra.Count];
         publicProps.CopyTo(all, 0);
         extra.CopyTo(all, publicProps.Count);
@@ -1121,8 +1122,10 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 shouldSerialize: null,
                 isGetNullable: canBeNull && nullable.ReadState != NullabilityState.NotNull,
                 isSetNullable: canBeNull && nullable.WriteState != NullabilityState.NotNull,
-                ignoreCondition: null);
-            propInfo.ClrField = field;
+                ignoreCondition: null)
+            {
+                ClrField = field
+            };
             XmlConverter? memberConverter = XmlConverterResolver.ResolveForMember(field, field.FieldType, effectiveOptions);
             if (memberConverter is not null)
                 propInfo = propInfo.WithConverter(memberConverter);
@@ -1180,7 +1183,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || XmlTypeInfo.IsAsyncEnumerableType(type)) return null;
         var zero = selected is null ? type.GetConstructor(Type.EmptyTypes) : null;
         var constructors = zero is not null ? new[] { zero } : selected is null
-            ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
+            ? [.. type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2)] : [selected];
         bool implicitStructZero = type.IsValueType && !hasNonPublicParameterlessCtor && selected is null && zero is null && constructors.Length == 0;
         if (!implicitStructZero && (constructors.Length != 1 || IsUserErrorObsolete(constructors[0]) ||
             constructors[0].CallingConvention.HasFlag(CallingConventions.VarArgs))) return null;
@@ -1217,9 +1220,8 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (properties.Where((property, index) => !seen.Contains(index)).Any(p => !HasWritableSetter(p))) return null;
         initializers = preserveInitOnlyPropertyDefaults
             ? []
-            : properties.Where((property, index) => !seen.Contains(index) && IsInitOnly(property))
-                .OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
-        parameterIndices = indices.Concat(initializers.Select(p => Array.IndexOf(properties, p))).ToArray();
+            : [.. properties.Where((property, index) => !seen.Contains(index) && IsInitOnly(property)).OrderBy(p => p.Name, StringComparer.Ordinal)];
+        parameterIndices = [.. indices, .. initializers.Select(p => Array.IndexOf(properties, p))];
         if (implicitStructZero)
         {
             useImplicitStructInit = true;

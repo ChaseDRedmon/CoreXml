@@ -1,5 +1,3 @@
-using System.Collections;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -502,7 +500,7 @@ internal static partial class ReflectionFastRead
 
             if (!elemNamesByNsCI.TryGetValue(src.NamespaceUri, out HashSet<string>? nsSet))
             {
-                nsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                nsSet = [with(StringComparer.OrdinalIgnoreCase)];
                 elemNamesByNsCI[src.NamespaceUri] = nsSet;
             }
             if (!nsSet.Add(src.Name))
@@ -770,7 +768,7 @@ internal static partial class ReflectionFastRead
         if (typedList.Count > 0 || defaultBranch is not null)
         {
             return new FastReadArrayItemLevel(
-                shape, colKind, typedList.ToArray(), defaultBranch,
+                shape, colKind, [.. typedList], defaultBranch,
                 effectiveFallbackName, effectiveFallbackNs, fallbackValueProp: null);
         }
 

@@ -118,8 +118,8 @@ internal sealed partial class InternalSubsetReader
             int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch == ')')
             {
-                var closing = groups[^1];
-                if (_input.Location.EntityId != closing.OpenEntityId)
+                var (Separator, OpenEntityId) = groups[^1];
+                if (_input.Location.EntityId != OpenEntityId)
                     _validationEvidence?.Observe(DtdDeclarationRule.ProperGroupPeNesting, _input.Location);
                 await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append(')'); groups.RemoveAt(groups.Count - 1);
                 var occurrence = await ReadOccurrenceAsync(model, asynchronous, cancellationToken).ConfigureAwait(false);

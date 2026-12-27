@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
@@ -25,7 +24,7 @@ internal static partial class ReflectionFastRead
     private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
     private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
     private static readonly object s_ineligibleSentinel = new();
-    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<XmlTypeInfo, object>> s_optionsScopedReadPlans = new();
+    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<XmlTypeInfo, object>> s_optionsScopedReadPlans = [];
 
     // Internal test inspection helpers to verify bounded options-scoped caching without leaks.
     internal static int GetOptionsScopedPlanCacheCountForTest(XmlSerializerOptions options) =>
@@ -945,7 +944,7 @@ internal static partial class ReflectionFastRead
             value = default;
             return false;
         }
-        return TryDeserializeSpanWithTypedPlan(buf.Slice(0, written), plan, options, allowNil, out value);
+        return TryDeserializeSpanWithTypedPlan(buf[..written], plan, options, allowNil, out value);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -960,8 +959,8 @@ internal static partial class ReflectionFastRead
             return false;
         }
         return plan is not null
-            ? TryDeserializeSpanWithPlan(buf.Slice(0, written), plan, options, allowNil, out value)
-            : TryDeserializeSpanWithRootEntry(buf.Slice(0, written), rootEntry!, options, out value);
+            ? TryDeserializeSpanWithPlan(buf[..written], plan, options, allowNil, out value)
+            : TryDeserializeSpanWithRootEntry(buf[..written], rootEntry!, options, out value);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1166,7 +1165,7 @@ internal static partial class ReflectionFastRead
         int offset = 0;
         while (offset < utf8Xml.Length)
         {
-            int rel = utf8Xml.Slice(offset).IndexOf(colonLocalName);
+            int rel = utf8Xml[offset..].IndexOf(colonLocalName);
             if (rel < 0)
                 return false;
             int after = offset + rel + colonLocalName.Length;
@@ -1600,7 +1599,7 @@ internal static partial class ReflectionFastRead
                         }
                         if (hasNonPublicZeroCtor || hasOtherXmlCtor || hasSinglePublicOutOnlyCtor ||
                             !IsDirectConstructorDelegate(createDel, ctor, type) ||
-                            (ctor is not null && !IsPureConstructor(ctor, new HashSet<MethodBase>())))
+                            (ctor is not null && !IsPureConstructor(ctor, [])))
                         {
                             ctor = null;
                             requiresDeferredMaterialization = true;
@@ -1619,7 +1618,7 @@ internal static partial class ReflectionFastRead
                         if (candidate != ctor && candidate.IsDefined(typeof(XmlConstructorAttribute), inherit: false))
                             return null;
                     }
-                    if (!IsPureConstructor(ctor, new HashSet<MethodBase>())) return null;
+                    if (!IsPureConstructor(ctor, [])) return null;
                 }
             }
         }
@@ -1682,7 +1681,7 @@ internal static partial class ReflectionFastRead
             HashSet<string>? attrNamesCI = null;
             Dictionary<string, HashSet<string>>? elemNamesByNsCI = null;
             FastReadAttr? textProp = null;
-            HashSet<MemberInfo>? seenUnboundTargets = (isParameterized && !aotInterpreted && !requiresDeferredMaterialization) ? new HashSet<MemberInfo>() : null;
+            HashSet<MemberInfo>? seenUnboundTargets = (isParameterized && !aotInterpreted && !requiresDeferredMaterialization) ? [] : null;
 
             for (int i = 0; i < props.Length; i++)
             {
@@ -1710,7 +1709,7 @@ internal static partial class ReflectionFastRead
                         if (p.NamespaceUri.Length != 0) return null;
                         if (!ReflectionFastCommon.IsSafeName(p.Name, out bool ignoreAttr4e)) return null;
                         valid4e &= ignoreAttr4e;
-                        if (!(attrNamesCI ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(p.Name))
+                        if (!(attrNamesCI ??= [with(StringComparer.OrdinalIgnoreCase)]).Add(p.Name))
                             hasCaseInsensitiveCollision = true;
                         attrs.Add(new FastReadAttr(p.Name, FastScalarKind.None, false, p.ActualType, p.PropertyType, null, null, null, i, paramSlot: -1,
                             isSetNullable: true, hasDefaultValue: false, defaultValue: null, isIgnoredWhenReading: true));
@@ -1718,7 +1717,7 @@ internal static partial class ReflectionFastRead
                     }
                     if (p.Kind == XmlMemberKind.Element)
                     {
-                        elemNamesByNsCI ??= new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                        elemNamesByNsCI ??= [with(StringComparer.Ordinal)];
                         if (p.ChoiceInfo is { } ignoredChoice)
                         {
                             XmlChoiceBranch[] ignoredBranches = ignoredChoice.Branches;
@@ -1729,7 +1728,7 @@ internal static partial class ReflectionFastRead
                                 valid4e &= ib4e;
                                 if (!elemNamesByNsCI.TryGetValue(ib.NamespaceUri, out HashSet<string>? ibSet))
                                 {
-                                    ibSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                    ibSet = [with(StringComparer.OrdinalIgnoreCase)];
                                     elemNamesByNsCI[ib.NamespaceUri] = ibSet;
                                 }
                                 if (!ibSet.Add(ib.Name))
@@ -1744,7 +1743,7 @@ internal static partial class ReflectionFastRead
                         valid4e &= ignoreElem4e;
                         if (!elemNamesByNsCI.TryGetValue(p.NamespaceUri, out HashSet<string>? ignoreNsSet))
                         {
-                            ignoreNsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            ignoreNsSet = [with(StringComparer.OrdinalIgnoreCase)];
                             elemNamesByNsCI[p.NamespaceUri] = ignoreNsSet;
                         }
                         if (!ignoreNsSet.Add(p.Name))
@@ -1795,7 +1794,7 @@ internal static partial class ReflectionFastRead
                     if (p.NamespaceUri.Length != 0) return null;
                     if (!ReflectionFastCommon.IsSafeName(p.Name, out bool attr4e)) return null;
                     valid4e &= attr4e;
-                    if (!(attrNamesCI ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(p.Name))
+                    if (!(attrNamesCI ??= [with(StringComparer.OrdinalIgnoreCase)]).Add(p.Name))
                         hasCaseInsensitiveCollision = true;
                     // XmlConverters (including DataContractEnumConverterFactory) apply only to XML elements;
                     // attributes and [XmlText] always use the standard Scalar codec.
@@ -1818,7 +1817,7 @@ internal static partial class ReflectionFastRead
 
                 if (p.Kind != XmlMemberKind.Element) return null;
 
-                elemNamesByNsCI ??= new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                elemNamesByNsCI ??= [with(StringComparer.Ordinal)];
                 if (p.ChoiceInfo is not null)
                 {
                     int choiceSlot = p.ChoiceInfo.IsCollection ? unwrappedSlotCount++ : -1;
@@ -1842,7 +1841,7 @@ internal static partial class ReflectionFastRead
 
                 if (!elemNamesByNsCI.TryGetValue(p.NamespaceUri, out HashSet<string>? nsSet))
                 {
-                    nsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    nsSet = [with(StringComparer.OrdinalIgnoreCase)];
                     elemNamesByNsCI[p.NamespaceUri] = nsSet;
                 }
                 if (!nsSet.Add(p.Name))
@@ -2031,7 +2030,7 @@ internal static partial class ReflectionFastRead
                 hasDisallowInGraph,
                 requiresDeferredMaterialization,
                 hasLeafConverters,
-                defaultValues is null ? [] : defaultValues.ToArray(),
+                defaultValues is null ? [] : [.. defaultValues],
                 hasCaseInsensitiveCollision,
                 valid4e,
                 requiredMaxDepth,
@@ -2050,8 +2049,8 @@ internal static partial class ReflectionFastRead
                 requiredMask,
                 requiredCtorParamMask,
                 textProp,
-                attrs.ToArray(),
-                elems.ToArray());
+                [.. attrs],
+                [.. elems]);
             if (registerInSession)
             {
                 session.Completed[type] = plan;

@@ -214,7 +214,7 @@ public sealed partial class XmlSerializerGenerator
 
         int clampedMaxBytes = (int)Math.Min(maxBytes, int.MaxValue / 2);
         string clrDisplay = BuildClrEnumWriteDisplay(enumType);
-        plan = new DcFastEnumPlan(enumIndex, enumType, underlyingSpecial, clrDisplay, isFlags, members.ToArray(), clampedMaxBytes);
+        plan = new DcFastEnumPlan(enumIndex, enumType, underlyingSpecial, clrDisplay, isFlags, [.. members], clampedMaxBytes);
         return true;
     }
 
@@ -411,11 +411,11 @@ public sealed partial class XmlSerializerGenerator
                 dcEnumPlans[enums[e]] = enumPlan;
         }
         var fastWriteIndices = providerShadowed
-            ? new List<int>()
+            ? []
             : ComputeDcFastWritePlans(coreAssembly, module, plans, planByType, requests, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans, out _, out _);
         var fastReadIndices = canResolveTag
             ? ComputeDcFastReadPlans(coreAssembly, module, plans, planByType, requests, canDcDto, dcEnumPlans, out _)
-            : new List<int>();
+            : [];
         var seen = new HashSet<int>();
         foreach (int idx in fastReadIndices)
             if (plans[idx].Type.TypeKind == TypeKind.Struct && seen.Add(idx)) result.Add(idx);
@@ -477,9 +477,9 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived;
         if (providerShadowed)
         {
-            fastWriteIndices = new List<int>();
-            cyclicWriteIndices = new HashSet<int>();
-            polyWriteDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
+            fastWriteIndices = [];
+            cyclicWriteIndices = [];
+            polyWriteDerived = [];
         }
         else
         {
@@ -494,8 +494,8 @@ public sealed partial class XmlSerializerGenerator
         }
         else
         {
-            fastReadIndices = new List<int>();
-            polyReadDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
+            fastReadIndices = [];
+            polyReadDerived = [];
         }
 
         if (fastWriteIndices.Count == 0 && fastReadIndices.Count == 0)
@@ -795,9 +795,9 @@ public sealed partial class XmlSerializerGenerator
         out HashSet<int> modelsUsingEnums,
         out HashSet<int> modelsUsingDicts)
     {
-        modelsUsingDto = new HashSet<int>();
-        modelsUsingEnums = new HashSet<int>();
-        modelsUsingDicts = new HashSet<int>();
+        modelsUsingDto = [];
+        modelsUsingEnums = [];
+        modelsUsingDicts = [];
 
         for (int i = 0; i < plans.Count; i++)
         {
@@ -1236,7 +1236,7 @@ public sealed partial class XmlSerializerGenerator
             fullEdges[idx] = edges;
         }
 
-        cyclicWriteIndices = new HashSet<int>();
+        cyclicWriteIndices = [];
         var fullState = new Dictionary<int, int>();
         bool DfsFull(int u, HashSet<int> cyclic)
         {
@@ -1334,7 +1334,7 @@ public sealed partial class XmlSerializerGenerator
             cyclicWriteIndices.IntersectWith(eligible);
         }
 
-        polyWriteDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
+        polyWriteDerived = [];
         var result = new List<int>();
         for (int i = 0; i < plans.Count; i++)
         {
@@ -1424,7 +1424,7 @@ public sealed partial class XmlSerializerGenerator
             }
         }
 
-        polyReadDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
+        polyReadDerived = [];
         var result = new List<int>();
         for (int i = 0; i < plans.Count; i++)
         {
@@ -1910,7 +1910,6 @@ public sealed partial class XmlSerializerGenerator
     {
         DcModelPlan plan = plans[idx];
         string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        bool isStruct = plan.Type.TypeKind == TypeKind.Struct;
         string paramMod = DcWriteUsesInParam(plan) ? "in " : "";
 
         if (!IsAbstractOrInterface(plan.Type))
@@ -2413,7 +2412,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (polyWriteScopeSet.Contains(idx))
                 {
-                    if (CanEmitDcPolySmallPipeCheck(coreAssembly, idx, plans, planByType, writeSet, polyWriteDerived, dcEnumPlans, new HashSet<int>()))
+                    if (CanEmitDcPolySmallPipeCheck(coreAssembly, idx, plans, planByType, writeSet, polyWriteDerived, dcEnumPlans, []))
                         polyPipeIndices.Add(idx);
                 }
                 else if (!DcPlanHasDeepCollectionsOrBytes(coreAssembly, plans[idx], planByType, hasNestedCollectionsOrBytes, dcEnumPlans))

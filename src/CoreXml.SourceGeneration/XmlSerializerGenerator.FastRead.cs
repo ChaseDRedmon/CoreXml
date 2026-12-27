@@ -63,7 +63,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return models.Where(m => supported.Contains(m)).ToList();
+        return [.. models.Where(m => supported.Contains(m))];
     }
 
     private static bool AreAllReadReferencedModelsEligible(
@@ -2145,7 +2145,7 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (plan.Kind == FastReadConstructionKind.ScalarCtorOrInitializer && plan.Constructor is not null)
             {
-                handledByCtorOrInit = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                handledByCtorOrInit = [with(SymbolEqualityComparer.Default)];
                 var ctorInputParams = GetInputParameters(plan.Constructor);
                 phase1Elems = new bool[elemMembers.Length];
                 bool anyPhase1 = false;
@@ -4125,7 +4125,7 @@ public sealed partial class XmlSerializerGenerator
 
     private sealed class DictReadPlanTable
     {
-        private readonly Dictionary<string, DictReadPlan> _byKey = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, DictReadPlan> _byKey = [with(StringComparer.Ordinal)];
         public List<DictReadPlan> Plans { get; } = [];
 
         private static string KeyFor(ITypeSymbol dictType) =>

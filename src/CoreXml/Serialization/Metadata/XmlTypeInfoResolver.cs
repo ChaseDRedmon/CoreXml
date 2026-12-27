@@ -25,7 +25,7 @@ public static class XmlTypeInfoResolver
         foreach (var resolver in resolvers)
             if (resolver is CombinedResolver combined) chain.AddRange(combined.Resolvers);
             else if (resolver is not null) chain.Add(resolver);
-        return new CombinedResolver(chain.ToArray());
+        return new CombinedResolver([.. chain]);
     }
 
     /// <summary>Transforms each resolved contract into a complete immutable replacement, in registration order.</summary>

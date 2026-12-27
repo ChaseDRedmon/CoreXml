@@ -198,8 +198,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
                 else
                 {
                     _prefixedBindingCount--;
-                    if (buckets is not null)
-                        buckets[b.PrefixHash & mask] = b.PrevInBucket;
+                    buckets?[b.PrefixHash & mask] = b.PrevInBucket;
                 }
             }
             _bindingCount = count;
@@ -583,7 +582,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (prefix.IsEmpty)
-            return TryLookupNamespaceCore(ReadOnlySpan<byte>.Empty, isAttribute, out namespaceUriUtf8);
+            return TryLookupNamespaceCore([], isAttribute, out namespaceUriUtf8);
 
         StackBuffer64<byte> prefixStorage = default;
         Span<byte> prefixStack = prefixStorage.AsSpan();
@@ -855,7 +854,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
     private static ReadOnlySpan<byte> EncodeUtf8(scoped ReadOnlySpan<char> source, Span<byte> stackBuffer, ref byte[]? rented)
     {
         if (source.IsEmpty)
-            return ReadOnlySpan<byte>.Empty;
+            return [];
 
         int maxBytes = Encoding.UTF8.GetMaxByteCount(source.Length);
         Span<byte> dest = maxBytes <= stackBuffer.Length
@@ -988,7 +987,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
     private void RebuildPrefixBuckets(int minEntries)
     {
-        long minCapacity = Math.Max(32L, (long)minEntries * 2L);
+        long minCapacity = Math.Max(32L, minEntries * 2L);
         int targetSize = 32;
         while (targetSize < minCapacity && targetSize < (1 << 30))
             targetSize <<= 1;
@@ -1064,7 +1063,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
     private void BuildAttributeBuckets(int minEntries)
     {
-        long minCapacity = (long)minEntries * 2L;
+        long minCapacity = minEntries * 2L;
         int targetSize = 128;
         while (targetSize < minCapacity)
             targetSize = checked(targetSize << 1);
@@ -1093,7 +1092,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
     private void EnsureAttrBucketCapacity(int requiredEntries)
     {
-        if (_attrBuckets is not null && (long)requiredEntries * 2L <= _attrBucketCapacity)
+        if (_attrBuckets is not null && requiredEntries * 2L <= _attrBucketCapacity)
             return;
         BuildAttributeBuckets(requiredEntries);
     }

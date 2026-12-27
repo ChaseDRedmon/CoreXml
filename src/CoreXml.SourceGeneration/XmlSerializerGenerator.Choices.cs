@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using CoreXml.Internal;
 using Microsoft.CodeAnalysis;
 
@@ -125,9 +124,9 @@ public sealed partial class XmlSerializerGenerator
             var ac = attr.AttributeClass;
             if (ac is null) continue;
             if (stxElemType is not null && SymbolEqualityComparer.Default.Equals(ac, stxElemType))
-                (stxElems ??= new List<AttributeData>(2)).Add(attr);
+                (stxElems ??= [with(2)]).Add(attr);
             else if (IsBclXmlAttr(ac, "XmlElementAttribute"))
-                (bclElems ??= new List<AttributeData>(2)).Add(attr);
+                (bclElems ??= [with(2)]).Add(attr);
         }
 
         List<AttributeData>? activeElems = stxElems ?? bclElems;

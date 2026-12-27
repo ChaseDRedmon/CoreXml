@@ -53,10 +53,10 @@ public sealed class XmlSerializerOptions
     private volatile ConcurrentDictionary<Type, bool>? _graphContainsUnionCache;
 
     internal ConcurrentDictionary<Type, object> StreamingReadPlans =>
-        _streamingReadPlans ?? Interlocked.CompareExchange(ref _streamingReadPlans, new ConcurrentDictionary<Type, object>(), null) ?? _streamingReadPlans!;
+        _streamingReadPlans ?? Interlocked.CompareExchange(ref _streamingReadPlans, new ConcurrentDictionary<Type, object>(), null) ?? _streamingReadPlans;
 
     internal ConcurrentDictionary<Type, bool> GraphContainsUnionCache =>
-        _graphContainsUnionCache ?? Interlocked.CompareExchange(ref _graphContainsUnionCache, new ConcurrentDictionary<Type, bool>(), null) ?? _graphContainsUnionCache!;
+        _graphContainsUnionCache ?? Interlocked.CompareExchange(ref _graphContainsUnionCache, new ConcurrentDictionary<Type, bool>(), null) ?? _graphContainsUnionCache;
     [ThreadStatic]
     private static HashSet<(XmlSerializerOptions Options, Type Type)>? s_resolvingConverters;
 
@@ -476,7 +476,7 @@ public sealed class XmlSerializerOptions
         }
         var frozen = _converters.Count == 0 ? Array.Empty<XmlConverter>() : [.. _converters];
         _frozenConverters = frozen;
-        _frozenUnionClassifiers = _unionClassifiers.Count == 0 ? Array.Empty<XmlUnionTypeClassifierFactory>() : [.. _unionClassifiers];
+        _frozenUnionClassifiers = _unionClassifiers.Count == 0 ? [] : [.. _unionClassifiers];
         for (int i = 0; i < frozen.Length; i++)
         {
             if (frozen[i] is XmlConverterFactory)
@@ -553,20 +553,20 @@ public sealed class XmlSerializerOptions
     {
         if (info is XmlTypeInfo<T> typed)
             return typed;
-        var cache = _typedContracts ?? Interlocked.CompareExchange(ref _typedContracts, new ConcurrentDictionary<Type, XmlTypeInfo>(), null) ?? _typedContracts!;
+        var cache = _typedContracts ?? Interlocked.CompareExchange(ref _typedContracts, new ConcurrentDictionary<Type, XmlTypeInfo>(), null) ?? _typedContracts;
         return (XmlTypeInfo<T>)cache.GetOrAdd(typeof(T), static (_, src) => new XmlTypeInfo<T>(src), info);
     }
 
     internal XmlTypeInfo GetTypeInfoCore(Type type)
     {
-        var result = GetContract(type);
-        return result.Info ?? throw result.Missing!;
+        var (Info, Missing) = GetContract(type);
+        return Info ?? throw Missing!;
     }
 
     internal bool TryGetTypeInfoCore(Type type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo? typeInfo)
     {
-        var result = GetContract(type);
-        typeInfo = result.Info;
+        var (Info, _) = GetContract(type);
+        typeInfo = Info;
         return typeInfo is not null;
     }
 
@@ -625,7 +625,7 @@ public sealed class XmlSerializerOptions
         if (IsBuiltInFrameworkTypeWithoutTypeConverter(actualType))
             return null;
 
-        if (!IsReflectionContractDiscoveryEnabled || (_resolver is not null && _resolver is not ReflectionXmlTypeInfoResolver))
+        if (!IsReflectionContractDiscoveryEnabled || (_resolver is not null and not ReflectionXmlTypeInfoResolver))
             return null;
 
         return ResolveTypeAttributeConverter(type);
@@ -706,11 +706,11 @@ public sealed class XmlSerializerOptions
     {
         var cache = _resolvedTypeAttributeConverters
             ?? Interlocked.CompareExchange(ref _resolvedTypeAttributeConverters, new ConcurrentDictionary<Type, XmlConverter?>(), null)
-            ?? _resolvedTypeAttributeConverters!;
+            ?? _resolvedTypeAttributeConverters;
         if (cache.TryGetValue(type, out XmlConverter? cached))
             return cached;
 
-        var active = s_resolvingConverters ??= new();
+        var active = s_resolvingConverters ??= [];
         var key = (this, type);
         if (!active.Add(key))
             throw new InvalidOperationException($"Recursive XML converter resolution for '{type}'.");
@@ -731,7 +731,7 @@ public sealed class XmlSerializerOptions
         var cache = _resolvedConverters!;
         if (cache.TryGetValue(type, out var cached)) return cached;
 
-        var active = s_resolvingConverters ??= new();
+        var active = s_resolvingConverters ??= [];
         var key = (this, type);
         if (!active.Add(key)) throw new InvalidOperationException($"Recursive XML converter resolution for '{type}'.");
         XmlConverter? result = null;

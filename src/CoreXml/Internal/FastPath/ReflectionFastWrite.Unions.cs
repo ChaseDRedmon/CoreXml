@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
@@ -446,9 +445,9 @@ internal static partial class ReflectionFastWrite
         bool isTagged = resolved.Representation == XmlUnionRepresentation.Tagged;
         var builtCases = new FastUnionWriteCase[srcCases.Count];
         Dictionary<string, HashSet<string>>? caseNamesByNsCI = isTagged
-            ? new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
+            ? [with(StringComparer.Ordinal)]
             : null;
-        HashSet<string>? caseTokensCI = !isTagged ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
+        HashSet<string>? caseTokensCI = !isTagged ? [with(StringComparer.OrdinalIgnoreCase)] : null;
 
         for (int i = 0; i < srcCases.Count; i++)
         {
@@ -460,7 +459,7 @@ internal static partial class ReflectionFastWrite
             {
                 if (!caseNamesByNsCI!.TryGetValue(c.NamespaceUri, out HashSet<string>? nsSet))
                 {
-                    nsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    nsSet = [with(StringComparer.OrdinalIgnoreCase)];
                     caseNamesByNsCI[c.NamespaceUri] = nsSet;
                 }
                 if (!nsSet.Add(c.Name))
@@ -677,8 +676,8 @@ internal static partial class ReflectionFastWrite
 
             builtCases[i] = new FastFSharpUnionWriteCase(
                 c.Tag, c.XmlName, c.NamespaceUri, casePrefix, c.Fields.Length, c.ReadFields,
-                attrFields.Count == 0 ? [] : attrFields.ToArray(),
-                elemFields.Count == 0 ? [] : elemFields.ToArray());
+                attrFields.Count == 0 ? [] : [.. attrFields],
+                elemFields.Count == 0 ? [] : [.. elemFields]);
         }
 
         if (isTagged && requiredMaxDepth < 2)

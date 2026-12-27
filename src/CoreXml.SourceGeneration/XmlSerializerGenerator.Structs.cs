@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -36,8 +34,7 @@ public sealed partial class XmlSerializerGenerator
                     continue;
                 }
             }
-            if (replaced is not null)
-                replaced[i] = arg;
+            replaced?[i] = arg;
         }
         return replaced is not null ? named.OriginalDefinition.Construct(replaced) : named;
     }
@@ -74,8 +71,7 @@ public sealed partial class XmlSerializerGenerator
                     replaced[i] = normArg;
                     continue;
                 }
-                if (replaced is not null)
-                    replaced[i] = args[i];
+                replaced?[i] = args[i];
             }
             return replaced is not null ? named.OriginalDefinition.Construct(replaced) : named;
         }

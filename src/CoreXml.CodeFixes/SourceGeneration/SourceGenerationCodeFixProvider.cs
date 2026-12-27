@@ -606,6 +606,6 @@ public sealed class SourceGenerationCodeFixProvider : CodeFixProvider
             }
         }
 
-        return chars.Count > 0 ? new string(chars.ToArray()) : "Model";
+        return chars.Count > 0 ? new string([.. chars]) : "Model";
     }
 }

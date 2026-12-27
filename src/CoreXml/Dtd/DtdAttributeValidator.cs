@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Collections.Generic;
 using System.Text;
 
 namespace CoreXml.Internal.Reader;
@@ -18,7 +17,7 @@ internal sealed class DtdAttributeValidator
     // Notification retention is separate from validity evidence: exhausting it does not
     // turn a complete validity verdict into an incomplete one.
     private const int EntityUseLimit = 4096;
-    private readonly List<XmlDtdEntityUse> _entityUses = new();
+    private readonly List<XmlDtdEntityUse> _entityUses = [];
     private int _entityUseUnits;
     internal bool IsEntityUseComplete { get; private set; } = true;
     internal IReadOnlyList<XmlDtdEntityUse> EntityUses => _entityUses.AsReadOnly();
@@ -26,10 +25,10 @@ internal sealed class DtdAttributeValidator
     private readonly bool _standalone;
     private readonly bool _standaloneEntityProvenanceIncomplete;
     private readonly bool _fourthEdition;
-    private readonly Dictionary<string, List<DtdAttributeDefinition>> _attributes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<DtdAttributeDefinition>> _attributes = [with(StringComparer.Ordinal)];
     private readonly Dictionary<string, EntityDefinition>? _unparsedEntities;
-    private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, SourceLocation> _references = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _ids = [with(StringComparer.Ordinal)];
+    private readonly Dictionary<string, SourceLocation> _references = [with(StringComparer.Ordinal)];
     private int _work;
     private int _storage;
     private bool _finished;
@@ -120,7 +119,7 @@ internal sealed class DtdAttributeValidator
             }
             if (!Store(1 + binding.ElementName.Length + binding.Name.Length)) return;
             if (!_attributes.TryGetValue(binding.ElementName, out var list))
-                _attributes.Add(binding.ElementName, list = new());
+                _attributes.Add(binding.ElementName, list = []);
             if (binding.Type is DtdAttributeType.Id or DtdAttributeType.Notation)
             {
                 foreach (var previous in list)
@@ -146,7 +145,7 @@ internal sealed class DtdAttributeValidator
                     !entity.IsParameter && !entity.IsExternal && !entity.IsUnparsed))
                 _standaloneEntityProvenanceIncomplete = true;
             if (!entity.IsParameter && entity.IsUnparsed)
-                (_unparsedEntities ??= new Dictionary<string, EntityDefinition>(StringComparer.Ordinal)).TryAdd(entity.Name, entity);
+                (_unparsedEntities ??= [with(StringComparer.Ordinal)]).TryAdd(entity.Name, entity);
             if (!entity.IsParameter && entity.NotationName is { } notation && !model.Notations.ContainsKey(notation))
                 Report("Notation Declared", "An unparsed entity names an undeclared notation.",
                     entity.Origin?.Location ?? new SourceLocation(entity.BaseUri, entity.Line, entity.Column, 0));
@@ -184,7 +183,7 @@ internal sealed class DtdAttributeValidator
                 if (!Work(1 + name.Length)) return;
                 if (name.Length + 1 > StorageLimit - seenUnits) { IsComplete = false; return; }
                 seenUnits += name.Length + 1;
-                (seen ??= new(StringComparer.Ordinal)).Add(name);
+                (seen ??= [with(StringComparer.Ordinal)]).Add(name);
                 bool isDefault = reader.IsDefault;
                 bool? tokenizedNormalizationChanged = candidate.CurrentAttributeTokenizedNormalizationChanged;
                 _model.Attributes.TryGetValue((elementName, name), out var binding);

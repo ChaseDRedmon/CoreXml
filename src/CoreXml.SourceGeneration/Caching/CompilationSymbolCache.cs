@@ -10,7 +10,7 @@ namespace CoreXml.SourceGeneration;
 /// </summary>
 internal sealed class CompilationSymbolCache
 {
-    private static readonly ConditionalWeakTable<Compilation, CompilationSymbolCache> s_byCompilation = new();
+    private static readonly ConditionalWeakTable<Compilation, CompilationSymbolCache> s_byCompilation = [];
 
     private readonly Compilation _compilation;
     private readonly Lazy<CoreContractsResolution> _coreContracts;
@@ -108,7 +108,7 @@ internal sealed class CompilationSymbolCache
 /// </summary>
 internal sealed class ModuleTypeCache
 {
-    private static readonly ConditionalWeakTable<IModuleSymbol, ModuleTypeCache> s_byModule = new();
+    private static readonly ConditionalWeakTable<IModuleSymbol, ModuleTypeCache> s_byModule = [];
 
     private readonly IModuleSymbol _module;
     private readonly ConcurrentDictionary<string, INamedTypeSymbol?> _uniqueFrameworkTypes = new(StringComparer.Ordinal);
@@ -179,7 +179,7 @@ internal sealed class ModuleTypeCache
 /// </summary>
 internal sealed class CoreAssemblyCache
 {
-    private static readonly ConditionalWeakTable<IAssemblySymbol, CoreAssemblyCache> s_byAssembly = new();
+    private static readonly ConditionalWeakTable<IAssemblySymbol, CoreAssemblyCache> s_byAssembly = [];
 
     private readonly IAssemblySymbol _coreAssembly;
     private readonly ConcurrentDictionary<string, INamedTypeSymbol?> _coreTypes = new(StringComparer.Ordinal);
@@ -1175,6 +1175,6 @@ internal sealed class CoreAssemblyCache
                     list.Add(referenced);
             }
         }
-        return list.ToArray();
+        return [.. list];
     }
 }
