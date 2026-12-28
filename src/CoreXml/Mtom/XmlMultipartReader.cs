@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Mtom;
 
@@ -327,7 +328,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             byte[]? buf = Interlocked.Exchange(ref _buffer, null);
             if (buf is not null)
             {
-                ArrayPool<byte>.Shared.Return(buf, clearArray: _options.ZeroBuffersOnDispose);
+                ZeroingArrayPool.Return(buf, zeroBuffersOnDispose: _options.ZeroBuffersOnDispose);
                 _pos = 0;
                 _filled = 0;
             }
@@ -939,7 +940,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         finally
         {
             if (foldBuf is not null)
-                ArrayPool<byte>.Shared.Return(foldBuf, clearArray: zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(foldBuf, zeroBuffersOnDispose: zeroBuffersOnDispose);
         }
 
         return headers;
@@ -948,7 +949,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         {
             byte[] next = ArrayPool<byte>.Shared.Rent(Math.Max(buf.Length * 2, needed));
             if (used > 0) buf.AsSpan(0, used).CopyTo(next);
-            ArrayPool<byte>.Shared.Return(buf, clearArray: zero);
+            ZeroingArrayPool.Return(buf, zeroBuffersOnDispose: zero);
             buf = next;
         }
 

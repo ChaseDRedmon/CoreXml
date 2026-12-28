@@ -431,7 +431,7 @@ public static partial class XmlEncryption
             {
                 extraction.ZeroOwnedSensitiveBuffers();
                 if (cekBuf is not null)
-                    ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
+                    ZeroingArrayPool.Return(cekBuf);
                 if (wrappedKeyBytes is not null)
                     CryptographicOperations.ZeroMemory(wrappedKeyBytes);
                 if (wireCipherBytes is not null)
@@ -439,9 +439,9 @@ public static partial class XmlEncryption
                 if (!transferredOwnership)
                 {
                     if (plaintextPooled is not null)
-                        ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
+                        ZeroingArrayPool.Return(plaintextPooled);
                     if (reconstructedPooled is not null)
-                        ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
+                        ZeroingArrayPool.Return(reconstructedPooled);
                 }
             }
         }
@@ -582,7 +582,7 @@ public static partial class XmlEncryption
             {
                 extraction.ZeroOwnedSensitiveBuffers();
                 if (cekBuf is not null)
-                    ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
+                    ZeroingArrayPool.Return(cekBuf);
                 if (wrappedKeyBytes is not null)
                     CryptographicOperations.ZeroMemory(wrappedKeyBytes);
                 if (wireCipherBytes is not null)
@@ -592,9 +592,9 @@ public static partial class XmlEncryption
                 if (!transferredOwnership)
                 {
                     if (plaintextPooled is not null)
-                        ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
+                        ZeroingArrayPool.Return(plaintextPooled);
                     if (reconstructedPooled is not null)
-                        ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
+                        ZeroingArrayPool.Return(reconstructedPooled);
                 }
             }
         }
@@ -829,7 +829,7 @@ public static partial class XmlEncryption
             {
                 extraction.ZeroOwnedSensitiveBuffers();
                 if (cekBuf is not null)
-                    ArrayPool<byte>.Shared.Return(cekBuf, clearArray: true);
+                    ZeroingArrayPool.Return(cekBuf);
                 if (wrappedKeyBytes is not null)
                     CryptographicOperations.ZeroMemory(wrappedKeyBytes);
                 if (wireCipherBytes is not null)
@@ -839,9 +839,9 @@ public static partial class XmlEncryption
                 if (!transferredOwnership)
                 {
                     if (plaintextPooled is not null)
-                        ArrayPool<byte>.Shared.Return(plaintextPooled, clearArray: true);
+                        ZeroingArrayPool.Return(plaintextPooled);
                     if (reconstructedPooled is not null)
-                        ArrayPool<byte>.Shared.Return(reconstructedPooled, clearArray: true);
+                        ZeroingArrayPool.Return(reconstructedPooled);
                 }
             }
         }
@@ -1658,9 +1658,9 @@ public static partial class XmlEncryption
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(cek, clearArray: true);
+            ZeroingArrayPool.Return(cek);
             if (rentedWireCipher is not null)
-                ArrayPool<byte>.Shared.Return(rentedWireCipher, clearArray: true);
+                ZeroingArrayPool.Return(rentedWireCipher);
             if (customCipherBytes is not null)
                 CryptographicOperations.ZeroMemory(customCipherBytes);
             if (wrappedKey is not null)
@@ -1743,7 +1743,7 @@ public static partial class XmlEncryption
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(combined, clearArray: true);
+                ZeroingArrayPool.Return(combined);
             }
         }
         else

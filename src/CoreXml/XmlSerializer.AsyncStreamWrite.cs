@@ -1560,7 +1560,7 @@ public static partial class XmlSerializer
             byte[] next = ArrayPool<byte>.Shared.Rent(target);
             buf.AsSpan(0, _written).CopyTo(next);
             _buffer = next;
-            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+            ZeroingArrayPool.Return(buf);
         }
 
         public override ValueTask FlushThresholdAsync(CancellationToken cancellationToken)
@@ -1619,7 +1619,7 @@ public static partial class XmlSerializer
             _buffer = null;
             _written = 0;
             if (buf is not null)
-                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+                ZeroingArrayPool.Return(buf);
             base.Dispose();
         }
     }

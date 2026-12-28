@@ -218,22 +218,22 @@ internal sealed class StreamingValidationState : IDisposable
         _namespaces.Dispose();
         if (_elemNameBuf is not null)
         {
-            ArrayPool<byte>.Shared.Return(_elemNameBuf, clearArray: true);
+            ZeroingArrayPool.Return(_elemNameBuf);
             _elemNameBuf = null;
         }
         if (_attrArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_attrArena, clearArray: true);
+            ZeroingArrayPool.Return(_attrArena);
             _attrArena = null;
         }
         if (_leafTextUtf8 is not null)
         {
-            ArrayPool<byte>.Shared.Return(_leafTextUtf8, clearArray: true);
+            ZeroingArrayPool.Return(_leafTextUtf8);
             _leafTextUtf8 = null;
         }
         if (_cachedNsUtf8 is not null)
         {
-            ArrayPool<byte>.Shared.Return(_cachedNsUtf8, clearArray: true);
+            ZeroingArrayPool.Return(_cachedNsUtf8);
             _cachedNsUtf8 = null;
         }
     }
@@ -434,7 +434,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1325,7 +1325,7 @@ internal sealed class StreamingValidationState : IDisposable
         {
             if (preserveBytes > 0)
                 buffer.AsSpan(0, preserveBytes).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            ZeroingArrayPool.Return(buffer);
         }
         buffer = grown;
     }

@@ -106,7 +106,7 @@ internal static partial class ReflectionFastWrite
             int next = (int)Math.Min(Math.Max(doubled, required), Array.MaxLength);
             byte[] rented = ArrayPool<byte>.Shared.Rent(next);
             Buffer.AsSpan(0, Pos).CopyTo(rented);
-            ArrayPool<byte>.Shared.Return(Buffer, clearArray: true);
+            ZeroingArrayPool.Return(Buffer);
             Buffer = rented;
         }
 
@@ -162,7 +162,7 @@ internal static partial class ReflectionFastWrite
             Buffer = [];
             Pos = 0;
             if (buf.Length > 0)
-                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+                ZeroingArrayPool.Return(buf);
             Sink.Dispose();
         }
     }

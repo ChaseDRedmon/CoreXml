@@ -9,7 +9,7 @@ namespace CoreXml.InternalAnalyzers;
 /// <summary>
 /// Repo-internal compile-time Roslyn analyzer enforcing CoreXml production library memory-safety invariants:
 /// <list type="bullet">
-///   <item><c>CXMS001</c>: Every <c>ArrayPool&lt;T&gt;.Return</c> call in <c>src/</c> must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option).</item>
+///   <item><c>CXMS001</c>: Every <c>ArrayPool&lt;T&gt;.Return</c> call in <c>src/</c> must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option), except the sole audited <c>CoreXml.Internal.ZeroingArrayPool</c> helper in assembly <c>CoreXml</c> which wipes <see cref="byte"/> arrays via <c>CryptographicOperations.ZeroMemory</c> immediately before returning them with <c>clearArray: false</c>.</item>
 ///   <item><c>CXMS002</c>: <c>stackalloc</c> expressions are forbidden in <c>src/</c>; use <c>StackBufferN&lt;T&gt;</c> inline-array <c>ref struct</c> buffers instead.</item>
 ///   <item><c>CXMS003</c>: Arguments to <c>bool zeroBuffersOnDispose</c> parameters in <c>src/</c> must not be constant <c>false</c>.</item>
 ///   <item><c>CXMS004</c>: <c>Regex</c> constructors and static <c>Regex</c> matching methods in <c>src/</c> must specify an explicit <c>TimeSpan</c> match timeout.</item>
@@ -32,7 +32,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         SecurityCategory,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Production libraries under src/ must not return arrays to ArrayPool<T> with omitted or constant-false clearArray.");
+        description: "Production libraries under src/ must not return arrays to ArrayPool<T> with omitted or constant-false clearArray, except CoreXml.Internal.ZeroingArrayPool in CoreXml after calling CryptographicOperations.ZeroMemory on byte[].");
 
     private static readonly DiagnosticDescriptor s_forbiddenStackAllocRule = new(
         ForbiddenStackAllocId,
@@ -81,11 +81,12 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
                 SyntaxKind.ImplicitStackAllocArrayCreationExpression);
 
             INamedTypeSymbol? arrayPoolType = startContext.Compilation.GetTypeByMetadataName("System.Buffers.ArrayPool`1");
+            INamedTypeSymbol? cryptoOpsType = startContext.Compilation.GetTypeByMetadataName("System.Security.Cryptography.CryptographicOperations");
             INamedTypeSymbol? regexType = startContext.Compilation.GetTypeByMetadataName("System.Text.RegularExpressions.Regex");
             INamedTypeSymbol? timeSpanType = startContext.Compilation.GetTypeByMetadataName("System.TimeSpan");
 
             startContext.RegisterOperationAction(
-                operationContext => AnalyzeInvocation(operationContext, arrayPoolType, regexType, timeSpanType),
+                operationContext => AnalyzeInvocation(operationContext, arrayPoolType, cryptoOpsType, regexType, timeSpanType),
                 OperationKind.Invocation);
 
             startContext.RegisterOperationAction(
@@ -102,6 +103,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         INamedTypeSymbol? arrayPoolType,
+        INamedTypeSymbol? cryptoOpsType,
         INamedTypeSymbol? regexType,
         INamedTypeSymbol? timeSpanType)
     {
@@ -146,11 +148,173 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
 
         if (IsConstantFalse(clearArg.Value))
         {
+            if (IsAuditedZeroingArrayPoolReturn(context, invocation, target, cryptoOpsType))
+                return;
+
             context.ReportDiagnostic(Diagnostic.Create(
                 s_arrayPoolReturnMustClearRule,
                 clearArg.Syntax.GetLocation(),
                 target.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat)));
         }
+    }
+
+    private static bool IsAuditedZeroingArrayPoolReturn(
+        OperationAnalysisContext context,
+        IInvocationOperation returnInvocation,
+        IMethodSymbol target,
+        INamedTypeSymbol? cryptoOpsType)
+    {
+        if (cryptoOpsType is null)
+            return false;
+
+        if (!string.Equals(context.Compilation.AssemblyName, "CoreXml", StringComparison.Ordinal))
+            return false;
+
+        if (context.ContainingSymbol is not IMethodSymbol { ContainingType: { Name: "ZeroingArrayPool", ContainingType: null } containingType })
+            return false;
+
+        if (!string.Equals(containingType.ContainingNamespace?.ToDisplayString(), "CoreXml.Internal", StringComparison.Ordinal))
+            return false;
+
+        if (target.Parameters[0].Type is not IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte })
+            return false;
+
+        IArgumentOperation? arrayArg = FindArgumentByOrdinal(returnInvocation, 0);
+        if (arrayArg is null || !TryGetDirectSymbol(arrayArg.Value, out ISymbol? returnedSymbol) || returnedSymbol is null)
+            return false;
+
+        // Require pool.Return(array, clearArray: false) to be a direct statement inside an IBlockOperation,
+        // and require the immediately preceding sibling statement in that same block to wipe the exact same
+        // array via CryptographicOperations.ZeroMemory (no goto/else/dead-branch/lambda/argument-mismatch bypasses).
+        if (returnInvocation.Parent is not IExpressionStatementOperation returnStmt ||
+            returnStmt.Parent is not IBlockOperation block)
+        {
+            return false;
+        }
+
+        // Also disallow labeled return statements so a goto cannot jump over the immediately preceding wipe.
+        if (returnStmt.Syntax.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.LabeledStatementSyntax)
+            return false;
+
+        int returnIndex = -1;
+        for (int i = 0; i < block.Operations.Length; i++)
+        {
+            if (ReferenceEquals(block.Operations[i], returnStmt))
+            {
+                returnIndex = i;
+                break;
+            }
+        }
+
+        if (returnIndex <= 0)
+            return false;
+
+        IOperation prevStmt = block.Operations[returnIndex - 1];
+        if (IsZeroMemoryStatementForSymbol(prevStmt, cryptoOpsType, returnedSymbol))
+            return true;
+
+        if (prevStmt is IConditionalOperation { WhenFalse: null } conditional &&
+            IsZeroMemoryStatementOrSingleBlock(conditional.WhenTrue, cryptoOpsType, returnedSymbol) &&
+            IsAllowedZeroMemoryGuard(conditional.Condition, returnedSymbol))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsZeroMemoryStatementOrSingleBlock(IOperation operation, INamedTypeSymbol cryptoOpsType, ISymbol targetSymbol)
+    {
+        if (operation is IBlockOperation singleBlock)
+            return singleBlock.Operations.Length == 1 && IsZeroMemoryStatementForSymbol(singleBlock.Operations[0], cryptoOpsType, targetSymbol);
+
+        return IsZeroMemoryStatementForSymbol(operation, cryptoOpsType, targetSymbol);
+    }
+
+    private static bool IsZeroMemoryStatementForSymbol(IOperation operation, INamedTypeSymbol cryptoOpsType, ISymbol targetSymbol)
+    {
+        if (operation is not IExpressionStatementOperation { Operation: IInvocationOperation inv })
+            return false;
+
+        if (!inv.TargetMethod.IsStatic ||
+            !string.Equals(inv.TargetMethod.Name, "ZeroMemory", StringComparison.Ordinal) ||
+            !SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, cryptoOpsType) ||
+            inv.Arguments.Length != 1)
+        {
+            return false;
+        }
+
+        return TryGetDirectSymbol(inv.Arguments[0].Value, out ISymbol? wipedSymbol) &&
+               SymbolEqualityComparer.Default.Equals(wipedSymbol, targetSymbol);
+    }
+
+    private static bool IsAllowedZeroMemoryGuard(IOperation condition, ISymbol targetSymbol)
+    {
+        if (IsArrayLengthPositive(condition, targetSymbol))
+            return true;
+
+        if (condition is IBinaryOperation { OperatorKind: BinaryOperatorKind.ConditionalAnd } andOp &&
+            IsZeroBuffersOnDisposeParameter(andOp.LeftOperand) &&
+            IsArrayLengthPositive(andOp.RightOperand, targetSymbol))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsZeroBuffersOnDisposeParameter(IOperation op) =>
+        TryGetDirectSymbol(op, out ISymbol? sym) &&
+        sym is IParameterSymbol { Type.SpecialType: SpecialType.System_Boolean, Name: "zeroBuffersOnDispose" };
+
+    private static bool IsArrayLengthPositive(IOperation op, ISymbol targetSymbol)
+    {
+        if (op is not IBinaryOperation { OperatorKind: BinaryOperatorKind.GreaterThan } gt)
+            return false;
+
+        if (gt.RightOperand.ConstantValue is not { HasValue: true, Value: 0 })
+            return false;
+
+        if (gt.LeftOperand is IPropertyReferenceOperation { Property.Name: "Length", Instance: { } instance })
+        {
+            return TryGetDirectSymbol(instance, out ISymbol? instSym) &&
+                   SymbolEqualityComparer.Default.Equals(instSym, targetSymbol);
+        }
+
+        return false;
+    }
+
+    private static bool TryGetDirectSymbol(IOperation operation, out ISymbol? symbol)
+    {
+        IOperation current = operation;
+        while (current is IConversionOperation { IsImplicit: true } conv)
+        {
+            current = conv.Operand;
+        }
+
+        switch (current)
+        {
+            case IParameterReferenceOperation paramRef:
+                symbol = paramRef.Parameter;
+                return true;
+            case ILocalReferenceOperation localRef:
+                symbol = localRef.Local;
+                return true;
+            default:
+                symbol = null;
+                return false;
+        }
+    }
+
+    private static IArgumentOperation? FindArgumentByOrdinal(IInvocationOperation invocation, int ordinal)
+    {
+        foreach (IArgumentOperation arg in invocation.Arguments)
+        {
+            if (arg.Parameter is { Ordinal: int paramOrdinal } && paramOrdinal == ordinal)
+                return arg;
+        }
+
+        return null;
     }
 
     private static void AnalyzeObjectCreation(

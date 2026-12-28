@@ -126,8 +126,7 @@ internal static class WsSecurityXmlHelpers
             {
                 if (localRented is not null)
                 {
-                    CryptographicOperations.ZeroMemory(localRented.AsSpan(0, len));
-                    ArrayPool<byte>.Shared.Return(localRented, clearArray: true);
+                    ZeroingArrayPool.Return(localRented);
                 }
                 else if (len > 0 && len <= stackBuffer.Length)
                 {
@@ -363,8 +362,7 @@ internal static class WsSecurityXmlHelpers
             overflowText?.Dispose();
             if (rentedBytes is not null)
             {
-                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, tsSpan.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+                ZeroingArrayPool.Return(rentedBytes);
             }
             else
             {
@@ -531,8 +529,7 @@ internal static class WsSecurityXmlHelpers
             overflowText?.Dispose();
             if (rentedBytes is not null)
             {
-                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, bytes.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+                ZeroingArrayPool.Return(rentedBytes);
             }
             else
             {

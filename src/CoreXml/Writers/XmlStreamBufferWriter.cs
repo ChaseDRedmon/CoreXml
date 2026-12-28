@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -472,6 +473,6 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
 
     private void ReturnBuffer(byte[] buf)
     {
-        ArrayPool<byte>.Shared.Return(buf, clearArray: _zeroBuffersOnDispose);
+        ZeroingArrayPool.Return(buf, zeroBuffersOnDispose: _zeroBuffersOnDispose);
     }
 }

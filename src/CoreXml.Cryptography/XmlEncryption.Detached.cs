@@ -513,7 +513,7 @@ public static partial class XmlEncryption
         finally
         {
             if (cek is not null)
-                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
+                ZeroingArrayPool.Return(cek);
             if (wrappedCek is not null)
                 CryptographicOperations.ZeroMemory(wrappedCek);
             if (originatorPub is not null)
@@ -621,7 +621,7 @@ public static partial class XmlEncryption
             if (resolved.OwnsKey)
                 resolved.PrivateKey.Dispose();
             if (cek is not null)
-                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
+                ZeroingArrayPool.Return(cek);
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
         }
@@ -710,7 +710,7 @@ public static partial class XmlEncryption
         finally
         {
             if (cek is not null)
-                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
+                ZeroingArrayPool.Return(cek);
             if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
         }
@@ -883,7 +883,7 @@ public static partial class XmlEncryption
         finally
         {
             if (cek is not null)
-                ArrayPool<byte>.Shared.Return(cek, clearArray: true);
+                ZeroingArrayPool.Return(cek);
             if (!transferredPlaintext && plaintextBuf is not null && maxPlaintextLen > 0)
             {
                 CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, Math.Min(maxPlaintextLen, plaintextBuf.Length)));
@@ -1806,7 +1806,7 @@ public static partial class XmlEncryption
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1846,7 +1846,7 @@ public static partial class XmlEncryption
         finally
         {
             if (rentedClean is not null)
-                ArrayPool<byte>.Shared.Return(rentedClean, clearArray: true);
+                ZeroingArrayPool.Return(rentedClean);
             else
                 CryptographicOperations.ZeroMemory(stackClean);
         }
