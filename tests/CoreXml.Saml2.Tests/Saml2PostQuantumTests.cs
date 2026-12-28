@@ -84,6 +84,7 @@ public sealed class Saml2PostQuantumTests
             TimeProvider = clock,
             ExpectedAudience = "https://sp-pq.example.invalid",
             SignatureProfile = Saml2SignatureProfiles.TransitionPostQuantumStrictClassicalV1,
+            ReplayCache = null,
         };
         Saml2VerifiedAssertion verPq = Saml2ProtocolVerifier.VerifyAssertion(signedAssertion, new PinnedCertificateTrustPolicy([idpCert], timeProvider: clock), transitionVerify);
         Saml2VerifiedAssertion verEc = Saml2ProtocolVerifier.VerifyAssertion(signedEc, new PinnedCertificateTrustPolicy([ecCert], timeProvider: clock), transitionVerify);

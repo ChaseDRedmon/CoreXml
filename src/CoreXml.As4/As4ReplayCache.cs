@@ -1,3 +1,5 @@
+using CoreXml.Cryptography;
+
 namespace CoreXml.As4;
 
 /// <summary>
@@ -10,6 +12,72 @@ public interface IAs4ReplayCache
     /// Returns <see langword="true"/> when accepted (first sighting); <see langword="false"/> on replay or cache saturation.
     /// </summary>
     bool TryAccept(string messageId, DateTimeOffset timestampUtc, DateTimeOffset expiresAtUtc);
+
+    /// <summary>
+    /// Asynchronously attempts to record <paramref name="messageId"/> until <paramref name="expiresAtUtc"/> without blocking.
+    /// Returns <see langword="true"/> when accepted (first sighting); <see langword="false"/> on replay or cache saturation.
+    /// </summary>
+    ValueTask<bool> TryAcceptAsync(
+        string messageId,
+        DateTimeOffset timestampUtc,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(TryAccept(messageId, timestampUtc, expiresAtUtc));
+    }
+}
+
+/// <summary>
+/// Bridges a unified <see cref="IXmlAsyncReplayCache"/> into <see cref="IAs4ReplayCache"/> without sync-over-async blocking.
+/// </summary>
+public sealed class AsyncAs4ReplayCacheAdapter : IAs4ReplayCache
+{
+    private readonly IXmlAsyncReplayCache _inner;
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>Initializes a new <see cref="AsyncAs4ReplayCacheAdapter"/>.</summary>
+    public AsyncAs4ReplayCacheAdapter(IXmlAsyncReplayCache innerCache, TimeProvider? timeProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(innerCache);
+        _inner = innerCache;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    internal static DateTimeOffset ResolveEffectiveExpiry(DateTimeOffset expiresAtUtc, DateTimeOffset now)
+    {
+        if (expiresAtUtc > now)
+            return expiresAtUtc;
+        TimeSpan fallback = TimeSpan.FromMinutes(5);
+        return DateTimeOffset.MaxValue - now <= fallback ? DateTimeOffset.MaxValue : now + fallback;
+    }
+
+    /// <inheritdoc />
+    public bool TryAccept(string messageId, DateTimeOffset timestampUtc, DateTimeOffset expiresAtUtc)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(messageId);
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        DateTimeOffset effectiveExpiry = ResolveEffectiveExpiry(expiresAtUtc, now);
+        string keyHash = BoundedXmlReplayCache.ComputeHashedKey("as4", messageId);
+        if (!_inner.TryCheckAndRecordSynchronously(keyHash, effectiveExpiry, now, out XmlReplayCheckOutcome outcome))
+            throw new InvalidOperationException("The configured IXmlAsyncReplayCache requires asynchronous execution; use As4MessageValidator.ValidateAsync instead.");
+        return outcome == XmlReplayCheckOutcome.Accepted;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<bool> TryAcceptAsync(
+        string messageId,
+        DateTimeOffset timestampUtc,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(messageId);
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        DateTimeOffset effectiveExpiry = ResolveEffectiveExpiry(expiresAtUtc, now);
+        string keyHash = BoundedXmlReplayCache.ComputeHashedKey("as4", messageId);
+        XmlReplayCheckOutcome outcome = await _inner.CheckAndRecordAsync(keyHash, effectiveExpiry, now, cancellationToken).ConfigureAwait(false);
+        return outcome == XmlReplayCheckOutcome.Accepted;
+    }
 }
 
 /// <summary>
@@ -52,7 +120,7 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(messageId);
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        DateTimeOffset effectiveExpiry = expiresAtUtc > now ? expiresAtUtc : now.AddMinutes(5);
+        DateTimeOffset effectiveExpiry = AsyncAs4ReplayCacheAdapter.ResolveEffectiveExpiry(expiresAtUtc, now);
 
         using (_sync.EnterScope())
         {
@@ -67,6 +135,17 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
             _expiryQueue.Enqueue(messageId, effectiveExpiry);
             return true;
         }
+    }
+
+    /// <inheritdoc />
+    public ValueTask<bool> TryAcceptAsync(
+        string messageId,
+        DateTimeOffset timestampUtc,
+        DateTimeOffset expiresAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(TryAccept(messageId, timestampUtc, expiresAtUtc));
     }
 
     private void PurgeExpired(DateTimeOffset now)

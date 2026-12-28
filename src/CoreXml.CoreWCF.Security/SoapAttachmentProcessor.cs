@@ -614,7 +614,7 @@ public static partial class SoapAttachmentProcessor
                 XmlReplayCheckResult replayResult;
                 try
                 {
-                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExp, nowUtc);
+                    replayResult = await options.ReplayCache.CheckAndRecordAsync(keyHash, replayExp, nowUtc, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {

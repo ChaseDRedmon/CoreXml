@@ -1,7 +1,4 @@
-using System.Buffers;
-using System.Security.Cryptography;
-using System.Text;
-using CoreXml.Internal;
+using CoreXml.Cryptography;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -28,124 +25,137 @@ public interface IXmlReplayCache
     /// Atomically checks whether <paramref name="replayKey"/> has already been observed and records it until <paramref name="expiresAtUtc"/> if unseen.
     /// </summary>
     XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc);
+
+    /// <summary>
+    /// Atomically checks whether <paramref name="replayKey"/> has already been observed and records it until <paramref name="expiresAtUtc"/> if unseen without blocking.
+    /// </summary>
+    ValueTask<XmlReplayCheckResult> CheckAndRecordAsync(
+        string replayKey,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(CheckAndRecord(replayKey, expiresAtUtc, nowUtc));
+    }
+}
+
+/// <summary>
+/// Bridges a unified <see cref="IXmlAsyncReplayCache"/> (such as a distributed Redis/SQL cache or shared <see cref="BoundedXmlReplayCache"/>)
+/// into <see cref="IXmlReplayCache"/> without sync-over-async blocking.
+/// </summary>
+public sealed class AsyncXmlReplayCacheAdapter : IXmlReplayCache, IXmlAsyncReplayCache
+{
+    private readonly IXmlAsyncReplayCache _inner;
+
+    /// <summary>Initializes a new <see cref="AsyncXmlReplayCacheAdapter"/>.</summary>
+    public AsyncXmlReplayCacheAdapter(IXmlAsyncReplayCache innerCache)
+    {
+        ArgumentNullException.ThrowIfNull(innerCache);
+        _inner = innerCache;
+    }
+
+    /// <inheritdoc />
+    public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc)
+    {
+        if (!TryCheckAndRecord(replayKey, expiresAtUtc, nowUtc, out XmlReplayCheckResult result))
+            throw new InvalidOperationException("The configured IXmlAsyncReplayCache requires asynchronous execution; call ValidateAsync instead.");
+        return result;
+    }
+
+    internal bool TryCheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc, out XmlReplayCheckResult result)
+    {
+        if (!_inner.TryCheckAndRecordSynchronously(replayKey, expiresAtUtc, nowUtc, out XmlReplayCheckOutcome outcome))
+        {
+            result = XmlReplayCheckResult.Unavailable;
+            return false;
+        }
+        result = MapOutcome(outcome);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async ValueTask<XmlReplayCheckResult> CheckAndRecordAsync(
+        string replayKey,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        XmlReplayCheckOutcome outcome = await _inner.CheckAndRecordAsync(replayKey, expiresAtUtc, nowUtc, cancellationToken).ConfigureAwait(false);
+        return MapOutcome(outcome);
+    }
+
+    ValueTask<XmlReplayCheckOutcome> IXmlAsyncReplayCache.CheckAndRecordAsync(
+        string replayKey,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken) =>
+        _inner.CheckAndRecordAsync(replayKey, expiresAtUtc, nowUtc, cancellationToken);
+
+    bool IXmlAsyncReplayCache.TryCheckAndRecordSynchronously(
+        string replayKey,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset nowUtc,
+        out XmlReplayCheckOutcome outcome) =>
+        _inner.TryCheckAndRecordSynchronously(replayKey, expiresAtUtc, nowUtc, out outcome);
+
+    internal static XmlReplayCheckResult MapOutcome(XmlReplayCheckOutcome outcome) => outcome switch
+    {
+        XmlReplayCheckOutcome.Accepted => XmlReplayCheckResult.Accepted,
+        XmlReplayCheckOutcome.Replayed => XmlReplayCheckResult.Replayed,
+        _ => XmlReplayCheckResult.Unavailable,
+    };
 }
 
 /// <summary>
 /// Thread-safe, bounded, expiry-aware in-memory <see cref="IXmlReplayCache"/>.
 /// Evicts expired entries before enforcing <see cref="MaxEntries"/>; if still at capacity, returns <see cref="XmlReplayCheckResult.Unavailable"/> (fail closed).
 /// </summary>
-public sealed class BoundedMemoryReplayCache : IXmlReplayCache
+public sealed class BoundedMemoryReplayCache : IXmlReplayCache, IXmlAsyncReplayCache
 {
-    private readonly Lock _sync = new();
-    private readonly Dictionary<string, DateTimeOffset> _entries;
-    private readonly PriorityQueue<string, DateTimeOffset> _expiryQueue;
+    private readonly BoundedXmlReplayCache _inner;
 
     /// <summary>Gets the maximum number of unexpired replay entries retained simultaneously.</summary>
-    public int MaxEntries { get; }
+    public int MaxEntries => _inner.MaxEntries;
 
     /// <summary>Gets the current number of tracked entries (for diagnostics).</summary>
-    public int Count
-    {
-        get
-        {
-            using (_sync.EnterScope())
-                return _entries.Count;
-        }
-    }
+    public int Count => _inner.Count;
 
     /// <summary>Initializes a bounded in-memory replay cache.</summary>
     public BoundedMemoryReplayCache(int maxEntries = 65_536)
     {
-        if (maxEntries <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxEntries), "MaxEntries must be positive.");
-        MaxEntries = maxEntries;
-        int initialCapacity = Math.Min(maxEntries, 1024);
-        _entries = new Dictionary<string, DateTimeOffset>(initialCapacity, StringComparer.Ordinal);
-        _expiryQueue = new PriorityQueue<string, DateTimeOffset>(initialCapacity);
+        _inner = new BoundedXmlReplayCache(maxEntries);
     }
 
     /// <inheritdoc />
-    public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc)
+    public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) =>
+        AsyncXmlReplayCacheAdapter.MapOutcome(_inner.CheckAndRecord(replayKey, expiresAtUtc, nowUtc));
+
+    /// <inheritdoc />
+    public ValueTask<XmlReplayCheckResult> CheckAndRecordAsync(
+        string replayKey,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(replayKey);
-
-        using (_sync.EnterScope())
-        {
-            if (_entries.TryGetValue(replayKey, out DateTimeOffset existingExpiry))
-            {
-                if (existingExpiry > nowUtc)
-                    return XmlReplayCheckResult.Replayed;
-
-                _entries.Remove(replayKey);
-            }
-
-            if (_entries.Count >= MaxEntries)
-            {
-                // O(1) fast-fail when the earliest expiry in the min-heap is still unexpired.
-                if (!_expiryQueue.TryPeek(out _, out DateTimeOffset earliest) || earliest > nowUtc)
-                    return XmlReplayCheckResult.Unavailable;
-
-                EvictExpiredLocked(nowUtc);
-                if (_entries.Count >= MaxEntries)
-                    return XmlReplayCheckResult.Unavailable;
-            }
-
-            _entries[replayKey] = expiresAtUtc;
-            _expiryQueue.Enqueue(replayKey, expiresAtUtc);
-            if (_expiryQueue.Count > Math.Max(MaxEntries * 2L, 64L))
-                RebuildExpiryQueueLocked();
-            return XmlReplayCheckResult.Accepted;
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(CheckAndRecord(replayKey, expiresAtUtc, nowUtc));
     }
 
-    private void EvictExpiredLocked(DateTimeOffset nowUtc)
-    {
-        while (_expiryQueue.TryPeek(out string? key, out DateTimeOffset queuedExpiry) && queuedExpiry <= nowUtc)
-        {
-            _expiryQueue.Dequeue();
-            if (_entries.TryGetValue(key, out DateTimeOffset currentExpiry) &&
-                currentExpiry <= nowUtc &&
-                currentExpiry == queuedExpiry)
-            {
-                _entries.Remove(key);
-            }
-        }
-    }
+    ValueTask<XmlReplayCheckOutcome> IXmlAsyncReplayCache.CheckAndRecordAsync(
+        string replayKey,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken) =>
+        _inner.CheckAndRecordAsync(replayKey, expiresAtUtc, nowUtc, cancellationToken);
 
-    private void RebuildExpiryQueueLocked()
-    {
-        _expiryQueue.Clear();
-        foreach (KeyValuePair<string, DateTimeOffset> kvp in _entries)
-            _expiryQueue.Enqueue(kvp.Key, kvp.Value);
-    }
+    bool IXmlAsyncReplayCache.TryCheckAndRecordSynchronously(
+        string replayKey,
+        DateTimeOffset expiresAtUtc,
+        DateTimeOffset nowUtc,
+        out XmlReplayCheckOutcome outcome) =>
+        _inner.TryCheckAndRecordSynchronously(replayKey, expiresAtUtc, nowUtc, out outcome);
 
-    internal static string ComputeHashedKey(string scope, string identifier)
-    {
-        int scopeMax = Encoding.UTF8.GetMaxByteCount(scope.Length);
-        int idMax = Encoding.UTF8.GetMaxByteCount(identifier.Length);
-        int maxTotal = checked(scopeMax + 1 + idMax);
-        byte[]? rented = maxTotal > 512 ? ArrayPool<byte>.Shared.Rent(maxTotal) : null;
-        StackBuffer512<byte> bufStorage = default;
-        Span<byte> buf = rented is not null ? rented.AsSpan(0, maxTotal) : bufStorage.AsSpan();
-        int written = 0;
-        try
-        {
-            int scopeLen = Encoding.UTF8.GetBytes(scope, buf);
-            buf[scopeLen] = 0;
-            written = scopeLen + 1;
-            int idLen = Encoding.UTF8.GetBytes(identifier, buf[written..]);
-            written += idLen;
-            StackBuffer32<byte> hashStorage = default;
-            Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
-            SHA256.HashData(buf[..written], hash);
-            return Convert.ToHexStringLower(hash);
-        }
-        finally
-        {
-            if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-            else
-                CryptographicOperations.ZeroMemory(buf[..written]);
-        }
-    }
+    internal static string ComputeHashedKey(string scope, string identifier) =>
+        BoundedXmlReplayCache.ComputeHashedKey(scope, identifier);
 }

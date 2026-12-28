@@ -1,3 +1,9 @@
 #nullable enable
 CoreXml.As4.As4Limits.StagingDirectory.get -> string?
 CoreXml.As4.As4Limits.StagingDirectory.init -> void
+CoreXml.As4.AsyncAs4ReplayCacheAdapter
+CoreXml.As4.AsyncAs4ReplayCacheAdapter.AsyncAs4ReplayCacheAdapter(CoreXml.Cryptography.IXmlAsyncReplayCache! innerCache, System.TimeProvider? timeProvider = null) -> void
+CoreXml.As4.AsyncAs4ReplayCacheAdapter.TryAccept(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc) -> bool
+CoreXml.As4.AsyncAs4ReplayCacheAdapter.TryAcceptAsync(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.As4.BoundedAs4ReplayCache.TryAcceptAsync(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.As4.IAs4ReplayCache.TryAcceptAsync(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>

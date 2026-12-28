@@ -922,7 +922,7 @@ public static class WsSecuritySoapProtector
                 XmlReplayCheckResult replayResult;
                 try
                 {
-                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExpiryUtc, nowUtc);
+                    replayResult = await options.ReplayCache.CheckAndRecordAsync(keyHash, replayExpiryUtc, nowUtc, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -958,8 +958,7 @@ public static class WsSecuritySoapProtector
                                 ? [plainLayout.DirectAssertionSamlId]
                                 : null,
                         };
-                        xuaContext = options.XuaValidator!.ValidateCore(rentedWithoutMsgSig.AsSpan(0, withoutMsgSigLen), proof, out string xuaStage, out _, cancellationToken);
-                        _ = xuaStage;
+                        xuaContext = await options.XuaValidator!.ValidateCoreAsync(rentedWithoutMsgSig.AsMemory(0, withoutMsgSigLen), proof, cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {

@@ -139,6 +139,11 @@ public sealed class TrustAndRegulatedAnalyzerTests
         {
             public interface IXmlSignerTrustPolicy { }
             public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy { }
+            public interface IXmlAsyncReplayCache { }
+            public sealed class BoundedXmlReplayCache : IXmlAsyncReplayCache
+            {
+                public BoundedXmlReplayCache(int maxEntries = 65536) { }
+            }
         }
         namespace CoreXml.Saml2
         {
@@ -156,6 +161,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
                 public bool ValidateLifetime { get; init; } = true;
                 public string? ExpectedAudience { get; init; }
                 public string? ExpectedRecipient { get; init; }
+                public IXmlAsyncReplayCache? ReplayCache { get; init; } = new BoundedXmlReplayCache();
                 public Saml2Limits Limits { get; init; } = Saml2Limits.Default;
             }
 
@@ -559,11 +565,14 @@ public sealed class TrustAndRegulatedAnalyzerTests
 
             public sealed class Saml2Cases
             {
+                private readonly IXmlAsyncReplayCache _sharedCache = new BoundedXmlReplayCache();
+
                 public void Bad(byte[] xml, string query, IXmlSignerTrustPolicy policy, Saml2TrustedEntity entity)
                 {
-                    _ = new Saml2VerificationOptions { ValidateLifetime = false, ExpectedAudience = "aud", ExpectedRecipient = "rec" };
-                    _ = new Saml2VerificationOptions { ExpectedAudience = "aud" };
-                    _ = new Saml2VerificationOptions();
+                    _ = new Saml2VerificationOptions { ValidateLifetime = false, ExpectedAudience = "aud", ExpectedRecipient = "rec", ReplayCache = _sharedCache };
+                    _ = new Saml2VerificationOptions { ExpectedAudience = "aud", ReplayCache = _sharedCache };
+                    _ = new Saml2VerificationOptions { ReplayCache = null };
+                    _ = new Saml2VerificationOptions { ExpectedAudience = "aud", ExpectedRecipient = "rec", ReplayCache = new BoundedXmlReplayCache() };
                     _ = Saml2HttpRedirectBinding.DecodeAndVerify(query, requireSignature: false);
                     _ = Saml2MetadataReader.ReadEntityDescriptor(xml);
                     _ = Saml2MetadataReader.ReadEntitiesDescriptor(xml, validateValidity: false);
@@ -577,6 +586,7 @@ public sealed class TrustAndRegulatedAnalyzerTests
                     {
                         ExpectedAudience = "https://sp.example.com",
                         ExpectedRecipient = "https://sp.example.com/acs",
+                        ReplayCache = _sharedCache,
                     };
                     _ = Saml2HttpPostBinding.DecodeAndVerifyResponse(b64, policy, opts);
                     _ = Saml2HttpRedirectBinding.DecodeAndVerify(query, policy, requireSignature: true);
@@ -593,6 +603,8 @@ public sealed class TrustAndRegulatedAnalyzerTests
                 new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "ValidateLifetime"),
                 new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "ExpectedRecipient"),
                 new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "ExpectedAudience"),
+                new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "ReplayCache = null"),
+                new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "BoundedXmlReplayCache"),
                 new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "requireSignature"),
                 new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "ReadEntityDescriptor"),
                 new ExpectedDiagnostic("CXML8102", Severity: DiagnosticSeverity.Warning, MessageContains: "ReadEntitiesDescriptor"),

@@ -65,13 +65,18 @@ public sealed class XuaSoapSecurityMiddleware
                 ? new XuaProofOfPossession { TlsClientCertificate = tlsClientCert }
                 : null;
 
-            authenticated = _validator.ValidateCoreForDispatch(
-                bodyBuffer.WrittenSpan,
+            byte[]? builtDispatchEnvelope;
+            (authenticated, stage, replayKeyHash, builtDispatchEnvelope) = await _validator.ValidateCoreForDispatchAsync(
+                bodyBuffer.WrittenMemory,
                 proof,
-                out stage,
-                out replayKeyHash,
-                out dispatchEnvelopeUtf8,
-                context.RequestAborted);
+                context.RequestAborted).ConfigureAwait(false);
+            dispatchEnvelopeUtf8 = builtDispatchEnvelope!;
+        }
+        catch (XuaSamlAssertionValidator.XuaStageException ex)
+        {
+            EmitAudit(false, ex.Stage, ex.SecurityException.FailureKind, ex.SecurityException.FailureCode, endpointPath, ex.ReplayKeyHash, null, startTs);
+            await Soap12FaultWriter.WriteSecurityFaultAsync(context.Response, ex.SecurityException.FailureKind, context.RequestAborted).ConfigureAwait(false);
+            return;
         }
         catch (XmlSecurityException ex)
         {

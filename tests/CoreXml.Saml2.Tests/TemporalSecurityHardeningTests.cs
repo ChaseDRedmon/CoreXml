@@ -125,7 +125,7 @@ public sealed class TemporalSecurityHardeningTests
         var maxClockOpts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(DateTimeOffset.MaxValue), ClockSkew = TimeSpan.FromHours(1) };
         var validMax = new Saml2Assertion(
             "_max_ok", BaseTime, new Saml2Issuer("https://idp.example.invalid"),
-            Conditions: new Saml2Conditions(DateTimeOffset.MinValue, DateTimeOffset.MaxValue),
+            Conditions: new Saml2Conditions(DateTimeOffset.MaxValue.AddMinutes(-10), DateTimeOffset.MaxValue),
             AuthnStatements:
             [
                 new Saml2AuthnStatement(

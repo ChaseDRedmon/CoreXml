@@ -63,7 +63,7 @@ public sealed class Saml2Tests
         byte[] signedPss = Saml2MetadataVerifier.SignEntityDescriptor(xml, XmlSigningCredentials.FromCertificate(idpSign1), XmlSignatureAlgorithm.RsaPssSha256);
         byte[] signedEc = Saml2MetadataVerifier.SignEntityDescriptor(xml, XmlSigningCredentials.FromCertificate(idpSign2), XmlSignatureAlgorithm.EcdsaSha256);
 
-        var opts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ValidateLifetime = true };
+        var opts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ValidateLifetime = true, ReplayCache = null };
         var rsaTrust = new PinnedCertificateTrustPolicy([idpSign1], enforceValidityWindow: false);
         var ecTrust = new PinnedCertificateTrustPolicy([idpSign2], enforceValidityWindow: false);
 
@@ -156,6 +156,7 @@ public sealed class Saml2Tests
             ExpectedAudience = "https://sp.example.invalid",
             ExpectedRecipient = "https://sp.example.invalid/acs",
             ExpectedInResponseTo = "_req1",
+            ReplayCache = null,
         };
 
         var authnReq = new Saml2AuthnRequest(
@@ -293,7 +294,7 @@ public sealed class Saml2Tests
         using X509Certificate2 spEcdhEnc = Saml2TestCerts.CreateEcdhCert("CN=sp-ecdh.example.invalid");
 
         var trust = new PinnedCertificateTrustPolicy([signCert], enforceValidityWindow: false);
-        var verifyOpts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime) };
+        var verifyOpts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ReplayCache = null };
 
         byte[] signedAssertion = Saml2ProtocolVerifier.SignAssertion(
             Saml2ProtocolSerializer.WriteAssertion(CreateSampleAssertion()),
@@ -577,7 +578,7 @@ public sealed class Saml2Tests
         using X509Certificate2 signCert = Saml2TestCerts.CreateRsaCert(notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
         using X509Certificate2 encCert = Saml2TestCerts.CreateRsaCert("CN=sp-enc.example.invalid", notBefore: BaseTime.AddDays(-1), notAfter: BaseTime.AddDays(30));
         var trust = new PinnedCertificateTrustPolicy([signCert], enforceValidityWindow: false);
-        var verifyOpts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime) };
+        var verifyOpts = new Saml2VerificationOptions { TimeProvider = new FixedTimeProvider(BaseTime), ReplayCache = null };
 
         // Comment injection inside encrypted signed assertion rejected after decryption
         // (Bypass EncryptAssertion's own sender-side guard using XmlEncryption.Encrypt directly to simulate a malicious IdP.)
