@@ -1,5 +1,7 @@
 # CoreXml.AspNetCore
 
+> **Package Tier:** **Core Tier** (pre-1.0) — primary general-purpose package prioritized for API stability, performance, and cross-stack parity. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 ASP.NET Core MVC input and output formatters backed by `CoreXml`, targeting `net10.0` and `net11.0` (`IsAotCompatible=true`; depends on `CoreXml` and `Microsoft.AspNetCore.App`), using Kestrel's `PipeReader` (`Request.BodyReader`) and `PipeWriter` (`Response.BodyWriter`) with `AllowSynchronousIO = false`.
 
 ## Usage

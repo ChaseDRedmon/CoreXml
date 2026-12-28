@@ -10,8 +10,8 @@
 - **Zero-allocation UTF-8 & streaming I/O:** SIMD-accelerated `Utf8XmlReader`/`Utf8XmlWriter` plus O(1) input route classification, Tier-1 XML 1.0 declaration prolog support, `Stream`, `PipeReader`/`PipeWriter`, `IAsyncEnumerable`, and MTOM/XOP ([UTF-8 Tokens](docs/FEATURES.md#utf-8-token-and-buffer-apis)).
 - **Security-focused defaults:** `AllowDtd = false`, zero `unsafe` blocks (`<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`), strong-name signed assemblies (`PublicKeyToken=cb1b1974a756f606`), default pooled-buffer zeroing, bounded depth/size/entity quotas, XML 1.0 (4e/5e) & XML 1.1, and fail-closed profiles ([Conformance](docs/CONFORMANCE.md), [Security](SECURITY.md)).
 - **DOM, query & validation:** Read-only `XmlDocument`, mutable `XmlElementNode`, lossless `Trivia`, plus XPath 1.0/2.0, XSD 1.0, ISO Schematron, and RELAX NG/NVDL.
-- **Modular ecosystem:** 51 NuGet packages covering HTTP, ASP.NET Core, CoreWCF SOAP, XML Cryptography (classical & post-quantum ML-DSA/ML-KEM), SAML 2.0, AS4, Zstandard, JSON/FHIR, and industry formats ([Package Catalog](docs/PACKAGES.md)).
-- **Migration tooling:** 145 Roslyn diagnostics (`CXML*`), 11 generator rules (`CXMLG*`), and 86 automated code fixes for `System.Xml` migration and AOT fast paths ([Analyzer Guide](docs/analyzers/README.md)).
+- **Modular ecosystem:** 51 NuGet packages organized into **10 Core Tier**, **19 Preview Platform/Protocol Companion**, and **22 Preview Domain Vertical Companion** packages covering HTTP, ASP.NET Core, CoreWCF SOAP, XML Cryptography (classical & post-quantum ML-DSA/ML-KEM), SAML 2.0, AS4, Zstandard, JSON/FHIR, and industry formats ([Package Catalog](docs/PACKAGES.md)).
+- **Migration tooling:** 145 Roslyn diagnostics (`CXML*`), 11 generator rules (`CXMLG*`), and 87 automated code fixes for `System.Xml` migration and AOT fast paths ([Migration Guide](docs/MIGRATION.md), [Analyzer Guide](docs/analyzers/README.md)).
 
 ## Quick Start
 
@@ -48,11 +48,17 @@ See [Getting Started](docs/GETTING-STARTED.md) for reflection usage, `PipeReader
 
 See [Benchmarks Overview](docs/BENCHMARKS.md), [PubMed Cross-Language Report](benchmarks/CoreXml.PubMedBenchmarks/results/summary.md), and [TechEmpower Benchmark](benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
 
-## Packages
+## Which Package Should I Install?
 
 52 `src/*` projects produce **51 packable NuGet packages** (`50` on `net10.0`, all `51` including `net11.0`-only `CoreXml.Compression` on `net11.0`). The core `CoreXml` package auto-bundles `CoreXml.Analyzers`.
 
-Browse the full list by domain in the **[Package Catalog (`docs/PACKAGES.md`)](docs/PACKAGES.md)**.
+| Tier | Need | Packages |
+| --- | --- | --- |
+| **Core Tier** (10) | Serialization, NativeAOT, analyzers, web/SOAP, crypto, JSON/FHIR, XSD 1.0, XPath 2.0 | `CoreXml`, `CoreXml.SourceGeneration`, `CoreXml.Analyzers`, `CoreXml.AspNetCore`, `CoreXml.Http`, `CoreXml.CoreWCF`, `CoreXml.Cryptography`, `CoreXml.Json`, `CoreXml.Schema`, `CoreXml.XPath2` |
+| **Preview Platform & Protocol Companions** (19) | XPath 1.0, Schematron, RELAX NG, ZIP/ASiC, Zstd (`net11.0`), SAML 2.0, AS4, WS-Security/XUA, WSDL, XAdES | Opt-in companion packages built on Core Tier primitives |
+| **Preview Domain Vertical Companions** (22) | Finance, gov/tax, publishing, aerospace, geospatial, media, MSBuild/XLIFF | Bounded industry-format packages verified with synthetic fixtures |
+
+Browse tiers, support expectations, and the full table in **[Package Catalog (`docs/PACKAGES.md`)](docs/PACKAGES.md#package-tiers)**, try runnable **[samples/](samples/README.md)**, or migrate off `System.Xml` with **[docs/MIGRATION.md](docs/MIGRATION.md)**.
 
 ## Build & Test
 
@@ -71,4 +77,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for W3C 20130923 corpus setup and full te
 
 ## Documentation & License
 
-[Documentation Hub](docs/README.md) · [Engineering Workflow](docs/ENGINEERING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE) · [Third-Party Notices](THIRD-PARTY-NOTICES.md) · [Tributes](TRIBUTES.md)
+[Documentation Hub](docs/README.md) · [Migration Guide](docs/MIGRATION.md) · [Samples](samples/README.md) · [Engineering Workflow](docs/ENGINEERING.md) · [Security Policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE) · [Third-Party Notices](THIRD-PARTY-NOTICES.md) · [Tributes](TRIBUTES.md)

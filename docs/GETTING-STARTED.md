@@ -1,6 +1,23 @@
 # Getting started with CoreXml
 
-Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `CoreXml.Compression` apply on `net11.0`). `CoreXml` auto-bundles `CoreXml.Analyzers` (**145 `CXML*` diagnostics**, **11 `CXMLG*` generator diagnostics**, and **86 automated code fixes**). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`). This independent library is currently at `0.3.0` (pre-1.0). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for open items.
+Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `CoreXml.Compression` apply on `net11.0`). `CoreXml` auto-bundles `CoreXml.Analyzers` (**145 `CXML*` diagnostics**, **11 `CXMLG*` generator diagnostics**, and **87 automated code fixes**). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`). This independent library is currently at `0.3.0` (pre-1.0). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for open items.
+
+## Which package should I install?
+
+Start with **Core Tier** packages (10 packages prioritized for stability, performance, and cross-stack parity):
+
+| If you are building... | Install |
+| --- | --- |
+| General XML serialization, `Utf8XmlReader`/`Utf8XmlWriter`, DOM, `Nodes`, `DataContract`, or MTOM | `CoreXml` (auto-bundles `CoreXml.Analyzers`) |
+| NativeAOT or trimmed apps / fastest compile-time contracts | `CoreXml` + `CoreXml.SourceGeneration` |
+| Legacy `System.Xml` migration audit only (zero runtime dependency) | `CoreXml.Analyzers` (`PrivateAssets="all"`) |
+| ASP.NET Core MVC XML endpoints / `HttpClient` | `CoreXml.AspNetCore` / `CoreXml.Http` |
+| CoreWCF SOAP 1.1/1.2 services | `CoreXml.CoreWCF` |
+| XMLDSig 1.1, Exc-C14N, C14N 1.0/1.1, or XML Encryption 1.1 | `CoreXml.Cryptography` |
+| Streaming XML↔JSON / FHIR R4 directory transcoding | `CoreXml.Json` |
+| Streaming W3C XSD 1.0 or XPath 2.0 | `CoreXml.Schema` / `CoreXml.XPath2` |
+
+Opt-in **Preview Platform & Protocol Companions** (19 packages) and **Preview Domain Vertical Companions** (22 packages) are listed with support expectations in [PACKAGES.md](PACKAGES.md#package-tiers).
 
 ## 1. Reference the library
 
@@ -93,10 +110,12 @@ For options-based calls, set `XmlSerializerOptions.TypeInfoResolver` to `OrderCo
 ## 6. Where to go next
 
 - [Documentation hub](README.md) — full index of guides, specifications, and package documentation.
-- [Package Catalog](PACKAGES.md) — all 51 packable NuGet packages grouped by domain.
+- [Runnable Samples](../samples/README.md) — ASP.NET Core, CoreWCF + WS-Security, NativeAOT, streaming pipes, XMLDSig/SAML 2.0, FHIR R4, and ISO 20022.
+- [Migration Guide](MIGRATION.md) — side-by-side Before/After guides for `System.Xml.Serialization.XmlSerializer`, `DataContractSerializer`, `XDocument`/`XmlDocument`, and `SignedXml`.
+- [Package Catalog & Tiers](PACKAGES.md) — all 51 packable NuGet packages grouped into Core Tier, Preview Companions, and Domain Companions.
 - [Feature Map & Guide](FEATURES.md) — contracts, collections, dictionaries, nil/null semantics, scalars, constructors, converters, layout, editable nodes, UTF-8 tokens, and async streaming.
 - [XML Cryptography & Message Security](CRYPTOGRAPHY.md) — C14N 1.0/1.1, XMLDSig 1.1, XPath Filter 2.0, XML Encryption 1.1, post-quantum ML-DSA/ML-KEM, legacy opt-in, and CoreWCF SOAP security middleware.
 - [Conformance & BCL Parity](CONFORMANCE.md) — XML 1.0/1.1 profiles, W3C 20130923 setup, test coverage, and intentional `System.Xml` divergences (`DIV-01`–`DIV-10`).
 - [Benchmarks Overview](BENCHMARKS.md) — cross-language PubMed, E2E HTTP/MVC/CoreWCF, companion, cryptography, and SIMD highlights.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, PublicApiAnalyzers, fuzzing runbook, and signed release provenance.
-- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `145 CXML*` + `11 CXMLG*` diagnostics and `86` code fixes.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `145 CXML*` + `11 CXMLG*` diagnostics and `87` code fixes.

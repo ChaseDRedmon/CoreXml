@@ -1,5 +1,7 @@
 # CoreXml.Cryptography.Legacy
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Quarantined, **explicitly opt-in** legacy XMLDSig and XML Encryption compatibility providers for `CoreXml.Cryptography` (for example, Carequality and TEFCA WCF `Basic256` / `Basic256Sha256` healthcare interoperability) plus pre-mirrored Stage-2 classical providers (`RSA-2048`, `P-256`, `AES-128-GCM`).
 
 ## Security Threat Model & Boundaries

@@ -1,5 +1,7 @@
 # CoreXml.Json
 
+> **Package Tier:** **Core Tier** (pre-1.0) — primary general-purpose package prioritized for API stability, performance, and cross-stack parity. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 This opt-in `net10.0` / `net11.0` (`IsAotCompatible=true`) package maps one UTF-8 XML document to a UTF-8 JSON object or back. It uses the library's token reader and writer alongside [System.Text.Json](https://learn.microsoft.com/dotnet/standard/serialization/system-text-json/use-utf8jsonreader). Its only runtime package dependency is `CoreXml`, with no direct `System.Xml` reference.
 
 ## Use a contract

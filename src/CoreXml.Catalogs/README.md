@@ -1,5 +1,7 @@
 # CoreXml.Catalogs
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible, fail-closed **OASIS XML Catalogs 1.1** (`urn:oasis:names:tc:entity:xmlns:xml:catalog`) parser, immutable compiled catalog lookup engine, restricted resource resolver, and direct adapters for `CoreXml` and `CoreXml.Schema`.
 
 ## Features

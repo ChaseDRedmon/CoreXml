@@ -1,5 +1,7 @@
 # CoreXml.XPath
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Bounded, NativeAOT-compatible (`IsAotCompatible=true`) W3C XPath 1.0 evaluator over `CoreXml.Dom.XmlDocument` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

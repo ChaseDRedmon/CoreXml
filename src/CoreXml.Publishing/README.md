@@ -1,5 +1,7 @@
 # CoreXml.Publishing
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible, bounded XML publishing companion library built on `CoreXml` and its S1–S3 companions (`Catalogs`, `Linking`, `RelaxNg`, `DtdInfoset`, `XPath2`, and `Schematron`).
 
 ## Features

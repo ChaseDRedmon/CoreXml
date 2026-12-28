@@ -1,5 +1,7 @@
 # CoreXml.Trivia
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Lossless, trivia-preserving, NativeAOT-compatible (`IsAotCompatible=true`) UTF-8 XML document model and minimal-diff span patcher built on `CoreXml`'s `Utf8XmlReader`, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

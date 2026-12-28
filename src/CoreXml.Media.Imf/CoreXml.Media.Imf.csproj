@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>AOT-compatible SMPTE IMF package reader (VOLINDEX, ASSETMAP, PKL, CPL, OPL) with canonical root path and symlink confinement, O(1) heap streaming fixity verifier, and ST 430-2 trust policy adapter over CoreXml.Cryptography.</Description>
-    <PackageTags>xml;imf;smpte;pkl;cpl;opl;assetmap;volindex;fixity;xmldsig;aot;performance</PackageTags>
+    <Description>[Domain Companion] AOT-compatible SMPTE IMF package reader (VOLINDEX, ASSETMAP, PKL, CPL, OPL) with canonical root path and symlink confinement, O(1) heap streaming fixity verifier, and ST 430-2 trust policy adapter over CoreXml.Cryptography.</Description>
+    <PackageTags>xml;imf;smpte;pkl;cpl;opl;assetmap;volindex;fixity;xmldsig;aot;performance;domain-companion</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

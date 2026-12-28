@@ -17,6 +17,9 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
     public const string FixKindInlineDeserialize = "InlineDeserialize";
     public const string FixKindInlineDataContractWrite = "InlineDataContractWrite";
     public const string FixKindInlineDataContractRead = "InlineDataContractRead";
+    public const string FixKindInlineDeserializeStringReader = "InlineDeserializeStringReader";
+    public const string FixKindLocalSerializer = "LocalSerializer";
+    public const string FixKindLocalDataContract = "LocalDataContract";
     public const string FixKindNamespacesCtor = "NamespacesCtor";
 
     private static readonly ImmutableHashSet<string> s_legacyXmlAttributeNames = ImmutableHashSet.Create(
@@ -112,6 +115,7 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? iXmlSerializableType = startContext.Compilation.GetTypeByMetadataName("System.Xml.Serialization.IXmlSerializable");
             INamedTypeSymbol? bclNamespacesType = startContext.Compilation.GetTypeByMetadataName("System.Xml.Serialization.XmlSerializerNamespaces");
             INamedTypeSymbol? streamType = startContext.Compilation.GetTypeByMetadataName("System.IO.Stream");
+            INamedTypeSymbol? stringReaderType = startContext.Compilation.GetTypeByMetadataName("System.IO.StringReader");
             INamedTypeSymbol? coreWcfXmlFormatAttr = startContext.Compilation.GetTypeByMetadataName("CoreWCF.XmlSerializerFormatAttribute");
 
             if (symbols.BclXmlSerializer is null
@@ -128,7 +132,7 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
             var wcfXmlFormatTypes = new ConcurrentDictionary<INamedTypeSymbol, byte>(SymbolEqualityComparer.Default);
 
             startContext.RegisterOperationAction(
-                ctx => AnalyzeObjectCreation(ctx, symbols, xmlAttrOverridesType, bclNamespacesType, streamType),
+                ctx => AnalyzeObjectCreation(ctx, symbols, xmlAttrOverridesType, bclNamespacesType, streamType, stringReaderType),
                 OperationKind.ObjectCreation);
 
             if (symbols.HasCore)
@@ -249,7 +253,8 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
         WellKnownSymbols symbols,
         INamedTypeSymbol? xmlAttrOverridesType,
         INamedTypeSymbol? bclNamespacesType,
-        INamedTypeSymbol? streamType)
+        INamedTypeSymbol? streamType,
+        INamedTypeSymbol? stringReaderType)
     {
         var creation = (IObjectCreationOperation)context.Operation;
         INamedTypeSymbol? createdType = creation.Type as INamedTypeSymbol;
@@ -267,15 +272,21 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
                     context.Compilation,
                     creation,
                     streamType,
+                    stringReaderType,
                     "Serialize",
                     "Deserialize",
+                    allowStringReader: true,
                     out IInvocationOperation? call,
                     out ITypeSymbol? targetType,
                     out bool isSerialize,
+                    out bool isStringReader,
                     out bool useNonGeneric))
             {
+                string fixKind = isSerialize
+                    ? FixKindInlineSerialize
+                    : (isStringReader ? FixKindInlineDeserializeStringReader : FixKindInlineDeserialize);
                 ImmutableDictionary<string, string?> props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal)
-                    .AddPair(FixKindProperty, isSerialize ? FixKindInlineSerialize : FixKindInlineDeserialize)
+                    .AddPair(FixKindProperty, fixKind)
                     .AddPair(TargetTypeFullNameProperty, targetType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                     .AddPair(UseNonGenericOverloadProperty, useNonGeneric ? "true" : "false")
                     .ToImmutable();
@@ -283,6 +294,28 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(
                     s_migrateBclXmlSerializerRule,
                     call!.Syntax.GetLocation(),
+                    props));
+            }
+            else if (symbols.HasCore
+                && streamType is not null
+                && TryMatchSafeLocalSerializer(
+                    context.Compilation,
+                    creation,
+                    streamType,
+                    stringReaderType,
+                    "Serialize",
+                    "Deserialize",
+                    allowStringReader: true,
+                    out ITypeSymbol? localTargetType))
+            {
+                ImmutableDictionary<string, string?> props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal)
+                    .AddPair(FixKindProperty, FixKindLocalSerializer)
+                    .AddPair(TargetTypeFullNameProperty, localTargetType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                    .ToImmutable();
+
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_migrateBclXmlSerializerRule,
+                    creation.Syntax.GetLocation(),
                     props));
             }
             else
@@ -313,11 +346,14 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
                     context.Compilation,
                     creation,
                     streamType,
+                    stringReaderType: null,
                     "WriteObject",
                     "ReadObject",
+                    allowStringReader: false,
                     out IInvocationOperation? call,
                     out ITypeSymbol? targetType,
                     out bool isWrite,
+                    out _,
                     out bool useNonGeneric))
             {
                 ImmutableDictionary<string, string?> props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal)
@@ -329,6 +365,28 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(
                     s_migrateDataContractSerializerRule,
                     call!.Syntax.GetLocation(),
+                    props));
+            }
+            else if (symbols.HasCore
+                && streamType is not null
+                && TryMatchSafeLocalSerializer(
+                    context.Compilation,
+                    creation,
+                    streamType,
+                    stringReaderType: null,
+                    "WriteObject",
+                    "ReadObject",
+                    allowStringReader: false,
+                    out ITypeSymbol? localDcTargetType))
+            {
+                ImmutableDictionary<string, string?> props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal)
+                    .AddPair(FixKindProperty, FixKindLocalDataContract)
+                    .AddPair(TargetTypeFullNameProperty, localDcTargetType!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                    .ToImmutable();
+
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_migrateDataContractSerializerRule,
+                    creation.Syntax.GetLocation(),
                     props));
             }
             else
@@ -387,16 +445,20 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
         Compilation compilation,
         IObjectCreationOperation creation,
         INamedTypeSymbol streamType,
+        INamedTypeSymbol? stringReaderType,
         string writeMethodName,
         string readMethodName,
+        bool allowStringReader,
         out IInvocationOperation? invocation,
         out ITypeSymbol? targetType,
         out bool isWrite,
+        out bool isStringReader,
         out bool useNonGeneric)
     {
         invocation = null;
         targetType = null;
         isWrite = false;
+        isStringReader = false;
         useNonGeneric = false;
 
         if (creation.Arguments.Length != 1
@@ -412,18 +474,165 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        string name = parentCall.TargetMethod.Name;
-        if (string.Equals(name, writeMethodName, StringComparison.Ordinal)
-            && parentCall.Arguments.Length == 2
-            && parentCall.Arguments[0].Syntax is ArgumentSyntax { NameColon: null }
-            && parentCall.Arguments[1].Syntax is ArgumentSyntax { NameColon: null }
-            && DerivesFromOrEquals(parentCall.Arguments[0].Parameter?.Type as INamedTypeSymbol, streamType))
+        targetType = typeOfOp.TypeOperand;
+        if (TryMatchSerializerMethodCall(
+                compilation,
+                parentCall,
+                targetType,
+                streamType,
+                stringReaderType,
+                writeMethodName,
+                readMethodName,
+                allowStringReader,
+                out isWrite,
+                out isStringReader,
+                out useNonGeneric))
         {
             invocation = parentCall;
-            targetType = typeOfOp.TypeOperand;
-            isWrite = true;
+            return true;
+        }
 
-            IOperation rawValue = UnwrapConversion(parentCall.Arguments[1].Value);
+        targetType = null;
+        return false;
+    }
+
+    private static bool TryMatchSafeLocalSerializer(
+        Compilation compilation,
+        IObjectCreationOperation creation,
+        INamedTypeSymbol streamType,
+        INamedTypeSymbol? stringReaderType,
+        string writeMethodName,
+        string readMethodName,
+        bool allowStringReader,
+        out ITypeSymbol? targetType)
+    {
+        targetType = null;
+        if (creation.Arguments.Length != 1
+            || UnwrapConversion(creation.Arguments[0].Value) is not ITypeOfOperation typeOfOp
+            || !IsValidGenericTypeArgument(typeOfOp.TypeOperand))
+        {
+            return false;
+        }
+
+        if (creation.Syntax.Parent is not EqualsValueClauseSyntax
+            {
+                Parent: VariableDeclaratorSyntax
+                {
+                    Parent: VariableDeclarationSyntax
+                    {
+                        Variables.Count: 1,
+                        Parent: LocalDeclarationStatementSyntax { Parent: BlockSyntax block } localDecl
+                    }
+                }
+            }
+            || !localDecl.UsingKeyword.IsKind(Microsoft.CodeAnalysis.CSharp.SyntaxKind.None))
+        {
+            return false;
+        }
+
+        IOperation? parentOp = creation.Parent;
+        while (parentOp is IConversionOperation { IsImplicit: true } conv
+            && SymbolEqualityComparer.Default.Equals(conv.Type, creation.Type))
+        {
+            parentOp = conv.Parent;
+        }
+
+        if (parentOp is not IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
+        {
+            return false;
+        }
+
+        ILocalSymbol local = declarator.Symbol;
+        IOperation root = creation;
+        while (root.Parent is not null)
+        {
+            root = root.Parent;
+        }
+
+        int callCount = 0;
+        ITypeSymbol candidateTarget = typeOfOp.TypeOperand;
+        foreach (IOperation op in root.Descendants())
+        {
+            if (op is not ILocalReferenceOperation localRef
+                || !SymbolEqualityComparer.Default.Equals(localRef.Local, local))
+            {
+                continue;
+            }
+
+            if (localRef.Parent is not IInvocationOperation call
+                || !ReferenceEquals(call.Instance, localRef)
+                || !IsDescendantOf(call.Syntax, block)
+                || ArgumentsReferenceLocal(call.Arguments, local)
+                || !TryMatchSerializerMethodCall(
+                    compilation,
+                    call,
+                    candidateTarget,
+                    streamType,
+                    stringReaderType,
+                    writeMethodName,
+                    readMethodName,
+                    allowStringReader,
+                    out _,
+                    out _,
+                    out _))
+            {
+                return false;
+            }
+
+            callCount++;
+        }
+
+        if (callCount == 0)
+        {
+            return false;
+        }
+
+        targetType = candidateTarget;
+        return true;
+    }
+
+    private static bool ArgumentsReferenceLocal(ImmutableArray<IArgumentOperation> arguments, ILocalSymbol local)
+    {
+        foreach (IArgumentOperation arg in arguments)
+        {
+            foreach (IOperation descendant in arg.Value.DescendantsAndSelf())
+            {
+                if (descendant is ILocalReferenceOperation r && SymbolEqualityComparer.Default.Equals(r.Local, local))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool TryMatchSerializerMethodCall(
+        Compilation compilation,
+        IInvocationOperation call,
+        ITypeSymbol targetType,
+        INamedTypeSymbol streamType,
+        INamedTypeSymbol? stringReaderType,
+        string writeMethodName,
+        string readMethodName,
+        bool allowStringReader,
+        out bool isWrite,
+        out bool isStringReader,
+        out bool useNonGeneric)
+    {
+        isWrite = false;
+        isStringReader = false;
+        useNonGeneric = false;
+
+        string name = call.TargetMethod.Name;
+        if (string.Equals(name, writeMethodName, StringComparison.Ordinal)
+            && call.Arguments.Length == 2
+            && call.Arguments[0].Syntax is ArgumentSyntax { NameColon: null }
+            && call.Arguments[1].Syntax is ArgumentSyntax { NameColon: null }
+            && DerivesFromOrEquals(call.Arguments[0].Parameter?.Type as INamedTypeSymbol, streamType))
+        {
+            isWrite = true;
+            IOperation rawValue = UnwrapConversion(call.Arguments[1].Value);
             ITypeSymbol? valueType = rawValue.Type;
             useNonGeneric = valueType is null
                 || valueType.TypeKind == TypeKind.Dynamic
@@ -433,15 +642,43 @@ public sealed class BclSerializationMigrationAnalyzer : DiagnosticAnalyzer
         }
 
         if (string.Equals(name, readMethodName, StringComparison.Ordinal)
-            && parentCall.Arguments.Length == 1
-            && parentCall.Arguments[0].Syntax is ArgumentSyntax { NameColon: null }
-            && DerivesFromOrEquals(parentCall.Arguments[0].Parameter?.Type as INamedTypeSymbol, streamType))
+            && call.Arguments.Length == 1
+            && call.Arguments[0].Syntax is ArgumentSyntax { NameColon: null })
         {
-            invocation = parentCall;
-            targetType = typeOfOp.TypeOperand;
-            isWrite = false;
-            useNonGeneric = !IsGenericDeserializeContextSafe(parentCall, targetType);
-            return true;
+            if (DerivesFromOrEquals(call.Arguments[0].Parameter?.Type as INamedTypeSymbol, streamType))
+            {
+                isWrite = false;
+                isStringReader = false;
+                useNonGeneric = !IsGenericDeserializeContextSafe(call, targetType);
+                return true;
+            }
+
+            if (allowStringReader
+                && stringReaderType is not null
+                && UnwrapConversion(call.Arguments[0].Value) is IObjectCreationOperation srCreation
+                && SymbolEqualityComparer.Default.Equals(srCreation.Type, stringReaderType)
+                && srCreation.Arguments.Length == 1
+                && srCreation.Arguments[0].Syntax is ArgumentSyntax { NameColon: null }
+                && IsNonNullStringArgument(srCreation.Arguments[0]))
+            {
+                isWrite = false;
+                isStringReader = true;
+                useNonGeneric = !IsGenericDeserializeContextSafe(call, targetType);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDescendantOf(SyntaxNode node, SyntaxNode ancestor)
+    {
+        for (SyntaxNode? cur = node.Parent; cur is not null; cur = cur.Parent)
+        {
+            if (cur == ancestor)
+            {
+                return true;
+            }
         }
 
         return false;

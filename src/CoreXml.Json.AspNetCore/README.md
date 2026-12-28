@@ -1,5 +1,7 @@
 # CoreXml.Json.AspNetCore
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 An opt-in `net10.0` / `net11.0` (`IsAotCompatible=true`) ASP.NET Core package depending on `CoreXml.Json` and `Microsoft.AspNetCore.App`. Use `FhirDirectoryBridge` on a **dedicated conversion endpoint**. It maps the UTF-8 [FHIR R4 directory subset](https://github.com/ChaseDRedmon/CoreXml/blob/main/src/CoreXml.Json/README.md#fhir-r4-directory) between `application/fhir+xml` and `application/fhir+json`. Input and output are the live request and response pipes. The bridge is stateless across requests.
 
 ```csharp

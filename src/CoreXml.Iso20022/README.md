@@ -1,5 +1,7 @@
 # CoreXml.Iso20022
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Streaming, bounded-memory, NativeAOT-compatible (`IsAotCompatible=true`) ISO 20022 companion package built exclusively on `CoreXml`, `CoreXml.Catalogs`, `CoreXml.Cryptography`, and `CoreXml.Schema` for `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

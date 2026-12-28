@@ -1,5 +1,7 @@
 # CoreXml.Media.Dash
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 AOT-compatible (`IsAotCompatible=true`) UTF-8 MPEG-DASH MPD reader/writer, exact rational `Int128` ISO 8601 duration (`DashDuration`) with sub-100ns precision, bounded `SegmentTimelineExpander`, `DashMpdPatcher`, and deny-by-default `DashXLinkPolicy` built on `CoreXml` and `CoreXml.Linking` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

@@ -1,5 +1,7 @@
 # CoreXml.Schema
 
+> **Package Tier:** **Core Tier** (pre-1.0) — primary general-purpose package prioritized for API stability, performance, and cross-stack parity. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Streaming, bounded-memory, NativeAOT-compatible (`IsAotCompatible=true`) W3C XSD 1.0 schema compiler and validator built directly over `Utf8XmlReader`, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

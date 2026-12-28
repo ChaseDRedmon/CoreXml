@@ -1,5 +1,7 @@
 # CoreXml.Svg.Sanitizer
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Streaming, fail-closed, NativeAOT-compatible SVG sanitizer built directly on `Utf8XmlReader` and `Utf8XmlWriter` with zero `System.Xml` runtime dependency.
 
 ## Key Properties

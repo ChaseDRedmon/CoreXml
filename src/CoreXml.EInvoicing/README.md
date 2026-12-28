@@ -1,5 +1,7 @@
 # CoreXml.EInvoicing
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible (`IsAotCompatible=true`) EN 16931, Peppol BIS Billing 3.0, XRechnung 3.0/3.0.2, Factur-X CII D22B (XML layer), and FatturaPA 1.2.2 (XML layer) validation with in-process ISO Schematron `xpath2` rules, exact `decimal` VAT rounding, and optional eIDAS XAdES/ASiC envelope verification over `CoreXml`.
 
 ## Scope & Boundaries

@@ -1,5 +1,7 @@
 # CoreXml.XPath2
 
+> **Package Tier:** **Core Tier** (pre-1.0) — primary general-purpose package prioritized for API stability, performance, and cross-stack parity. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Bounded, NativeAOT-compatible (`IsAotCompatible=true`) W3C XPath 2.0 evaluator (with opt-in XPath 3.1 subset) and ISO Schematron `xpath2`/`xpath3` query binding over `CoreXml.Dom.XmlDocument` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

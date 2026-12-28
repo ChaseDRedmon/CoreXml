@@ -1,5 +1,7 @@
 # CoreXml.Epub
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible, bounded EPUB 3.3 OCF container reader, validator, Accessibility 1.1 / EU EAA reporter, and strictly non-cryptographic font de-obfuscation helper built on `CoreXml` and its S1–S3 companions.
 
 ## Features

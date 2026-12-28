@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Offline-first ETSI EN 319 132-1 V1.3.1 XAdES Baseline (B-B, B-T, B-LT, B-LTA) signing and verification library built on CoreXml and CoreXml.Cryptography.</Description>
-    <PackageTags>xml;cryptography;xades;xmldsig;rfc3161;ocsp;crl;c14n11;aot;performance</PackageTags>
+    <Description>[Preview Companion] Offline-first ETSI EN 319 132-1 V1.3.1 XAdES Baseline (B-B, B-T, B-LT, B-LTA) signing and verification library built on CoreXml and CoreXml.Cryptography.</Description>
+    <PackageTags>xml;cryptography;xades;xmldsig;rfc3161;ocsp;crl;c14n11;aot;performance;companion-preview</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

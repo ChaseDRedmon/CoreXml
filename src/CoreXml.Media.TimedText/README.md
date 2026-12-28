@@ -1,5 +1,7 @@
 # CoreXml.Media.TimedText
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 AOT-compatible (`IsAotCompatible=true`) UTF-8 TTML parser, exact rational `Int128` timecode arithmetic (`23.976`, `29.97`, `59.94` drop/non-drop, `dropPAL`, `tickRate`), IMSC 1.1/1.2 Text and Image profile validator, EBU-TT-D validator, and bounded SMPTE-TT `<smpte:image>` Base64 reader targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

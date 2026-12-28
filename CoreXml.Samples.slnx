@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/CoreXml.AspNetCore.Sample/CoreXml.AspNetCore.Sample.csproj" />
+    <Project Path="samples/CoreXml.CoreWCF.Sample/CoreXml.CoreWCF.Sample.csproj" />
+    <Project Path="samples/CoreXml.CoreWCF.WsSecurity.Sample/CoreXml.CoreWCF.WsSecurity.Sample.csproj" />
+    <Project Path="samples/CoreXml.CryptoAndVerticals.Sample/CoreXml.CryptoAndVerticals.Sample.csproj" />
+    <Project Path="samples/CoreXml.NativeAot.Sample/CoreXml.NativeAot.Sample.csproj" />
+    <Project Path="samples/CoreXml.Streaming.Sample/CoreXml.Streaming.Sample.csproj" />
+  </Folder>
+</Solution>

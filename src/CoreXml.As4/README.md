@@ -1,5 +1,7 @@
 # CoreXml.As4
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible OASIS ebMS 3.0 Core, AS4 1.0, and EU eDelivery AS4 1.15/2.0 protocol codec, streaming SOAP 1.2 + SwA MIME packaging, bounded GZip compression, WS-Security multi-reference signing, detached attachment encryption, and Non-Repudiation Receipt (NRR) builder for `CoreXml` on `.NET 10` and `.NET 11`.
 
 ## Dependency Boundary

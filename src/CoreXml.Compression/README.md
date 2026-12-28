@@ -1,5 +1,7 @@
 # CoreXml.Compression
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 An opt-in **`net11.0`-only** (`IsAotCompatible=true`) package for streaming [Zstandard frames](https://www.rfc-editor.org/rfc/rfc8878.html#section-3) over pipes. It uses the in-box [encoder](https://learn.microsoft.com/dotnet/api/system.io.compression.zstandardencoder?view=net-11.0) and [decoder](https://learn.microsoft.com/dotnet/api/system.io.compression.zstandarddecoder?view=net-11.0). Its only package dependency is `CoreXml`, with no direct `System.Xml` reference. (Not included in `net10.0` target graphs.)
 
 ## Async configuration

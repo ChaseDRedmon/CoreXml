@@ -1,5 +1,7 @@
 # CoreXml.TaxFiling
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Streaming, `O(depth)`, NativeAOT-compatible (`IsAotCompatible=true`) UTF-8 XML validators for international tax reporting formats over `CoreXml`:
 
 - **CRS v3.0** (`CrsV3Validator`) — explicitly rejects legacy CRS v2.0 / v1.0 payloads

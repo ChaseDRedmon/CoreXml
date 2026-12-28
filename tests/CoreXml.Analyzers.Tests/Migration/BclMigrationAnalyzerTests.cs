@@ -744,4 +744,490 @@ public sealed class BclMigrationAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<BclDomAndReaderMigrationAnalyzer>(source, expected, includeSystemTextXml: true);
         await AnalyzerTestHarness.VerifyAnalyzerAsync<BclDomAndReaderMigrationAnalyzer>(source, expected, includeSystemTextXml: false);
     }
+
+    [Test]
+    public async Task STX3001_InlineDeserializeStringReader_RewritesToStaticDeserialize()
+    {
+        const string source = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static Order? ReadGeneric(string xml)
+                {
+                    return (Order?)new XmlSerializer(typeof(Order)).Deserialize(new StringReader(xml));
+                }
+
+                public static object? ReadObject(string xml)
+                {
+                    return new XmlSerializer(typeof(Order)).Deserialize(new StringReader(xml));
+                }
+            }
+            """;
+
+        const string intermediate = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static Order? ReadGeneric(string xml)
+                {
+                    return (Order?)CoreXml.XmlSerializer.Deserialize<Order>(xml);
+                }
+
+                public static object? ReadObject(string xml)
+                {
+                    return new XmlSerializer(typeof(Order)).Deserialize(new StringReader(xml));
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static Order? ReadGeneric(string xml)
+                {
+                    return (Order?)CoreXml.XmlSerializer.Deserialize<Order>(xml);
+                }
+
+                public static object? ReadObject(string xml)
+                {
+                    return CoreXml.XmlSerializer.Deserialize(xml, typeof(Order));
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<BclSerializationMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            source,
+            intermediate,
+            [
+                new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info),
+                new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info),
+            ]);
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<BclSerializationMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            intermediate,
+            expected,
+            [new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info)]);
+    }
+
+    [Test]
+    public async Task STX3001_LocalSerializer_RewritesAllCallsAndRemovesLocal()
+    {
+        const string source = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static Order? RoundTrip(Stream stream, Order order, string xml)
+                {
+                    var ser = new XmlSerializer(typeof(Order));
+                    ser.Serialize(stream, order);
+                    var raw = ser.Deserialize(stream);
+                    _ = raw;
+                    return (Order?)ser.Deserialize(new StringReader(xml));
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static Order? RoundTrip(Stream stream, Order order, string xml)
+                {
+                    CoreXml.XmlSerializer.Serialize<Order>(stream, order);
+                    var raw = CoreXml.XmlSerializer.Deserialize(stream, typeof(Order));
+                    _ = raw;
+                    return (Order?)CoreXml.XmlSerializer.Deserialize<Order>(xml);
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<BclSerializationMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            source,
+            expected,
+            [new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info)]);
+    }
+
+    [Test]
+    public async Task STX3001_UnsafeLocalSerializer_ReportsWithoutFix()
+    {
+        const string source = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static void Use(XmlSerializer s) { }
+
+                public static void Run(Stream stream, Order order)
+                {
+                    var ser = new XmlSerializer(typeof(Order));
+                    ser.Serialize(stream, order);
+                    Use(ser);
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclSerializationMigrationAnalyzer>(source);
+        Diagnostic diag = diags.ShouldHaveSingleItem();
+        diag.Id.ShouldBe("CXML3001");
+        diag.Properties.ContainsKey(BclSerializationMigrationAnalyzer.FixKindProperty).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task STX3004_LocalDataContractSerializer_RewritesCallsAndRemovesLocal()
+    {
+        const string source = """
+            using System.IO;
+            using System.Runtime.Serialization;
+
+            [DataContract]
+            public sealed class Order { [DataMember] public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static Order? RoundTrip(Stream stream, Order order)
+                {
+                    var dcs = new DataContractSerializer(typeof(Order));
+                    dcs.WriteObject(stream, order);
+                    return (Order?)dcs.ReadObject(stream);
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.IO;
+            using System.Runtime.Serialization;
+
+            [DataContract]
+            public sealed class Order { [DataMember] public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static Order? RoundTrip(Stream stream, Order order)
+                {
+                    CoreXml.XmlSerializer.Serialize<Order>(stream, order, CoreXml.Serialization.DataContractXmlTypeInfoResolver.CreateOptions());
+                    return (Order?)CoreXml.XmlSerializer.Deserialize<Order>(stream, CoreXml.Serialization.DataContractXmlTypeInfoResolver.CreateOptions());
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<BclSerializationMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            source,
+            expected,
+            [new ExpectedDiagnostic("CXML3004", Severity: DiagnosticSeverity.Info)]);
+    }
+
+    [Test]
+    public async Task STX3004_UnsafeLocalDataContractSerializer_ReportsWithoutFix()
+    {
+        const string source = """
+            using System.IO;
+            using System.Runtime.Serialization;
+
+            [DataContract]
+            public sealed class Order { [DataMember] public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static void Keep(DataContractSerializer s) { }
+
+                public static void Run(Stream stream, Order order)
+                {
+                    var dcs = new DataContractSerializer(typeof(Order));
+                    dcs.WriteObject(stream, order);
+                    Keep(dcs);
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclSerializationMigrationAnalyzer>(source);
+        Diagnostic diag = diags.ShouldHaveSingleItem();
+        diag.Id.ShouldBe("CXML3004");
+        diag.Properties.ContainsKey(BclSerializationMigrationAnalyzer.FixKindProperty).ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task STX3010_LoadStreamAndXNameGet_RewriteCleanly()
+    {
+        const string source = """
+            using System.IO;
+            using System.Xml.Linq;
+
+            public static class Demo
+            {
+                public static void Run(Stream stream)
+                {
+                    var el = XElement.Load(stream);
+                    var doc = XDocument.Load(stream);
+                    var n1 = XName.Get("item");
+                    var n2 = XName.Get("item", "urn:ns");
+                    _ = el;
+                    _ = doc;
+                    _ = n1.ToString();
+                    _ = n2.GetHashCode();
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.IO;
+            using System.Xml.Linq;
+
+            public static class Demo
+            {
+                public static void Run(Stream stream)
+                {
+                    var el = CoreXml.Nodes.XmlElementNode.Parse(stream);
+                    var doc = CoreXml.Nodes.XmlDocumentNode.Parse(stream);
+                    var n1 = CoreXml.XmlExpandedName.Get("item");
+                    var n2 = CoreXml.XmlExpandedName.Get("item", "urn:ns");
+                    _ = el;
+                    _ = doc;
+                    _ = n1.ToString();
+                    _ = n2.GetHashCode();
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyFixAllAsync<BclDomAndReaderMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("CXML3010", Severity: DiagnosticSeverity.Info, MessageContains: "XmlElementNode.Parse"),
+                new ExpectedDiagnostic("CXML3010", Severity: DiagnosticSeverity.Info, MessageContains: "XmlDocumentNode.Parse"),
+                new ExpectedDiagnostic("CXML3010", Severity: DiagnosticSeverity.Info, MessageContains: "XmlExpandedName"),
+                new ExpectedDiagnostic("CXML3010", Severity: DiagnosticSeverity.Info, MessageContains: "XmlExpandedName"),
+            ],
+            equivalenceKey: "MigrateXmlLinq");
+    }
+
+    [Test]
+    public async Task STX3011_XmlDocumentLoadXml_RewritesToPooledDomAndRootElement()
+    {
+        const string source = """
+            using System.Xml;
+
+            public static class Demo
+            {
+                public static string? Inspect(string xml)
+                {
+                    var doc = new XmlDocument();
+                    doc.LoadXml(xml);
+                    string? id = doc.DocumentElement?.GetAttribute("id");
+                    string? local = doc.DocumentElement?.LocalName;
+                    string? ns = doc.DocumentElement?.NamespaceURI;
+                    string? text = doc.DocumentElement?.InnerText;
+                    _ = (local, ns, text);
+                    return id;
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.Xml;
+
+            public static class Demo
+            {
+                public static string? Inspect(string xml)
+                {
+                    using var doc = CoreXml.Dom.XmlDocument.Parse(xml);
+                    string? id = doc.RootElement.GetAttribute("id");
+                    string? local = doc.RootElement.LocalName;
+                    string? ns = doc.RootElement.NamespaceUri;
+                    string? text = doc.RootElement.GetInnerText();
+                    _ = (local, ns, text);
+                    return id;
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<BclDomAndReaderMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            source,
+            expected,
+            [new ExpectedDiagnostic("CXML3011", Severity: DiagnosticSeverity.Info)]);
+    }
+
+    [Test]
+    public async Task STX3011_XmlDocumentLoadStream_RewritesToPooledDom()
+    {
+        const string source = """
+            using System.IO;
+            using System.Xml;
+
+            public static class Demo
+            {
+                public static string? Inspect(Stream stream)
+                {
+                    var doc = new XmlDocument();
+                    doc.Load(stream);
+                    return doc.DocumentElement!.GetAttribute("id");
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.IO;
+            using System.Xml;
+
+            public static class Demo
+            {
+                public static string? Inspect(Stream stream)
+                {
+                    using var doc = CoreXml.Dom.XmlDocument.Parse(stream);
+                    return doc.RootElement.GetAttribute("id");
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<BclDomAndReaderMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            source,
+            expected,
+            [new ExpectedDiagnostic("CXML3011", Severity: DiagnosticSeverity.Info)]);
+    }
+
+    [Test]
+    public async Task STX3011_MutatedOrXPathXmlDocument_ReportsWithoutFix()
+    {
+        const string source = """
+            using System.Xml;
+
+            public static class Demo
+            {
+                public static void Mutate(string xml)
+                {
+                    var doc1 = new XmlDocument();
+                    doc1.LoadXml(xml);
+                    _ = doc1.CreateElement("child");
+
+                    var doc2 = new XmlDocument();
+                    doc2.LoadXml(xml);
+                    _ = doc2.SelectNodes("//item");
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclDomAndReaderMigrationAnalyzer>(source);
+        diags.Length.ShouldBe(2);
+        diags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe("CXML3011");
+            d.Properties.ContainsKey(BclDomAndReaderMigrationAnalyzer.FixKindProperty).ShouldBeFalse();
+        });
+    }
+
+    [Test]
+    public async Task STX3001_NestedSelfReference_ReportsWithoutFix_AndTargetTypedNewFixes()
+    {
+        const string nestedSource = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static void Nested(Stream stream)
+                {
+                    var ser = new XmlSerializer(typeof(Order));
+                    ser.Serialize(stream, (Order?)ser.Deserialize(stream));
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclSerializationMigrationAnalyzer>(nestedSource);
+        Diagnostic diag = diags.ShouldHaveSingleItem();
+        diag.Id.ShouldBe("CXML3001");
+        diag.Properties.ContainsKey(BclSerializationMigrationAnalyzer.FixKindProperty).ShouldBeFalse();
+
+        const string targetTypedSource = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static void Write(Stream stream, Order order)
+                {
+                    XmlSerializer ser = new(typeof(Order));
+                    ser.Serialize(stream, order);
+                }
+            }
+            """;
+
+        const string targetTypedExpected = """
+            using System.IO;
+            using System.Xml.Serialization;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static void Write(Stream stream, Order order)
+                {
+                    CoreXml.XmlSerializer.Serialize<Order>(stream, order);
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<BclSerializationMigrationAnalyzer, BclMigrationCodeFixProvider>(
+            targetTypedSource,
+            targetTypedExpected,
+            [new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info)]);
+    }
+
+    [Test]
+    public async Task STX3011_NestedSelfReferenceAndCapturingLambda_ReportWithoutFix()
+    {
+        const string source = """
+            using System;
+            using System.Xml;
+
+            public static class Demo
+            {
+                public static void EdgeCases(string xml)
+                {
+                    var doc1 = new XmlDocument();
+                    doc1.LoadXml(xml);
+                    _ = doc1.DocumentElement?.GetAttribute(doc1.DocumentElement.LocalName);
+
+                    var doc2 = new XmlDocument();
+                    doc2.LoadXml(xml);
+                    Func<string?> fn = () => doc2.DocumentElement?.LocalName;
+                    _ = fn;
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclDomAndReaderMigrationAnalyzer>(source);
+        diags.Length.ShouldBe(2);
+        diags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe("CXML3011");
+            d.Properties.ContainsKey(BclDomAndReaderMigrationAnalyzer.FixKindProperty).ShouldBeFalse();
+        });
+    }
 }

@@ -1,5 +1,7 @@
 # CoreXml.Media.Broadcast
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 AOT-compatible (`IsAotCompatible=true`), zero-reflection streaming UTF-8 contracts, readers, and writers for EBUCore v1.10, SMPTE ST 2021-4 BXF, and SCTE 224 (ESNI) built directly on `Utf8XmlReader` and `Utf8XmlWriter` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

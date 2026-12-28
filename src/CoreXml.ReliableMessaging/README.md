@@ -1,5 +1,7 @@
 # CoreXml.ReliableMessaging
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible (`IsAotCompatible=true`) OASIS WS-ReliableMessaging (WS-RM 1.1/1.2) streaming UTF-8 header codec and bounded sequence lifecycle manager built directly on `Utf8XmlReader` and `Utf8XmlWriter`, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies
