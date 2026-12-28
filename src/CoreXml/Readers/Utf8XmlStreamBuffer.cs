@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -260,7 +261,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
             if (_count > 0)
                 buf.AsSpan(0, _count).CopyTo(grown);
 
-            _pool.Return(buf, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(buf, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
             _buffer = buf = grown;
             capacity = Math.Min(buf.Length, _maxBufferBytes);
         }
@@ -314,7 +315,7 @@ public sealed class Utf8XmlStreamBuffer : IDisposable
         if (buf is not null)
         {
             _buffer = null;
-            _pool.Return(buf, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(buf, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
         if (!_leaveOpen)
             _stream?.Dispose();

@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Unicode;
 
@@ -971,14 +972,14 @@ internal sealed class XmlStreamTextReader : TextReader
         byte[] bytes = _bytes;
         _bytes = [];
         _bytePosition = _byteLength = 0;
-        ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
+        ZeroingArrayPool.Return(bytes);
     }
 
     private void ClearBuffers()
     {
         _bytePosition = _byteLength = _characterPosition = _characterLength = 0;
         if (_poolBytes) ReleaseBytes();
-        else Array.Clear(_bytes);
+        else if (_bytes.Length > 0) CryptographicOperations.ZeroMemory(_bytes);
         _characters = default;
         _firstUtf16Byte = null;
         _decoder = null;

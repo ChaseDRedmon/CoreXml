@@ -838,7 +838,7 @@ public static class WsSecuritySoapProtector
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rentedWithout, clearArray: true);
+                    ZeroingArrayPool.Return(rentedWithout);
                 }
             }
             else
@@ -962,7 +962,7 @@ public static class WsSecuritySoapProtector
                     }
                     finally
                     {
-                        ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig, clearArray: true);
+                        ZeroingArrayPool.Return(rentedWithoutMsgSig);
                     }
                 }
 
@@ -1885,8 +1885,7 @@ public static class WsSecuritySoapProtector
             overflowText?.Dispose();
             if (rentedBytes is not null)
             {
-                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, span.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+                ZeroingArrayPool.Return(rentedBytes);
             }
             else
             {

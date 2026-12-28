@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
@@ -969,11 +968,11 @@ public sealed class DecryptedXmlResult : IDisposable
         byte[]? dec = _decryptedPooled;
         _decryptedPooled = null;
         if (dec is not null)
-            ArrayPool<byte>.Shared.Return(dec, clearArray: true);
+            ZeroingArrayPool.Return(dec);
 
         byte[]? rec = _reconstructedPooled;
         _reconstructedPooled = null;
         if (rec is not null)
-            ArrayPool<byte>.Shared.Return(rec, clearArray: true);
+            ZeroingArrayPool.Return(rec);
     }
 }

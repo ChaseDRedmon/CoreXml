@@ -3,8 +3,10 @@ using System.Buffers;
 namespace CoreXml.Internal;
 
 /// <summary>
-/// A <see cref="MemoryPool{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> that always returns
-/// rented buffers with <c>clearArray: true</c> so residual payload bytes are zeroed before reuse.
+/// A <see cref="MemoryPool{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> that returns
+/// rented buffers through <see cref="ZeroingArrayPool.Return(byte[])"/> (calling
+/// <see cref="System.Security.Cryptography.CryptographicOperations.ZeroMemory"/> before
+/// <c>clearArray: false</c>) so residual payload bytes are zeroed before reuse or drop.
 /// </summary>
 internal sealed class ZeroingMemoryPool : MemoryPool<byte>
 {
@@ -60,7 +62,7 @@ internal sealed class ZeroingMemoryPool : MemoryPool<byte>
         {
             byte[]? arr = Interlocked.Exchange(ref _array, null);
             if (arr is not null)
-                ArrayPool<byte>.Shared.Return(arr, clearArray: true);
+                ZeroingArrayPool.Return(arr);
         }
     }
 }

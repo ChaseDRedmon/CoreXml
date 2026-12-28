@@ -282,11 +282,182 @@ public sealed class MemorySafetyAnalyzerTests
         });
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
+    [Test]
+    public async Task CXMS001_allows_clearArray_false_only_inside_CoreXml_Internal_ZeroingArrayPool_after_ZeroMemory()
+    {
+        const string validSource = """
+            using System.Buffers;
+            using System.Security.Cryptography;
+
+            namespace CoreXml.Internal;
+
+            internal static class ZeroingArrayPool
+            {
+                public static void ReturnUnconditional(byte[] array, ArrayPool<byte> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(array);
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void ReturnConditional(byte[] array, ArrayPool<byte> pool, bool zeroBuffersOnDispose)
+                {
+                    if (zeroBuffersOnDispose && array.Length > 0)
+                        CryptographicOperations.ZeroMemory(array);
+                    pool.Return(array, clearArray: false);
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(validSource, assemblyName: "CoreXml")).ShouldBeEmpty();
+
+        // Wrong assembly name must still fail CXMS001 even with identical namespace/type/ZeroMemory call.
+        ImmutableArray<Diagnostic> wrongAsmDiags = await AnalyzeAsync(validSource, assemblyName: "CoreXml.Saml2");
+        wrongAsmDiags.Length.ShouldBe(2);
+        wrongAsmDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+
+        const string invalidInHelperSource = """
+            using System;
+            using System.Buffers;
+            using System.Security.Cryptography;
+
+            namespace CoreXml.Internal
+            {
+            internal static class ZeroingArrayPool
+            {
+                public static void NoZeroMemory(byte[] array, ArrayPool<byte> pool)
+                {
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void ZeroMemoryAfterReturn(byte[] array, ArrayPool<byte> pool)
+                {
+                    pool.Return(array, clearArray: false);
+                    CryptographicOperations.ZeroMemory(array);
+                }
+
+                public static void ZeroMemoryOnlyInLambda(byte[] array, ArrayPool<byte> pool)
+                {
+                    Action wipe = () => CryptographicOperations.ZeroMemory(array);
+                    wipe();
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void NonBytePool(char[] chars)
+                {
+                    CryptographicOperations.ZeroMemory(new byte[1]);
+                    ArrayPool<char>.Shared.Return(chars, clearArray: false);
+                }
+
+                public static void OmittedClearArg(byte[] array, ArrayPool<byte> pool)
+                {
+                    CryptographicOperations.ZeroMemory(array);
+                    pool.Return(array);
+                }
+
+                public static void DeadBranchIfFalse(byte[] array, ArrayPool<byte> pool)
+                {
+                    if (false)
+                        CryptographicOperations.ZeroMemory(array);
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void MutuallyExclusiveElse(byte[] array, ArrayPool<byte> pool, bool cond)
+                {
+                    if (cond)
+                    {
+                        CryptographicOperations.ZeroMemory(array);
+                    }
+                    else
+                    {
+                        pool.Return(array, clearArray: false);
+                    }
+                }
+
+                public static void SkippedViaGoto(byte[] array, ArrayPool<byte> pool)
+                {
+                    goto skip;
+                    CryptographicOperations.ZeroMemory(array);
+                skip:
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void WrongArgumentOnByteArray(byte[] array, byte[] other, ArrayPool<byte> pool)
+                {
+                    CryptographicOperations.ZeroMemory(other);
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void ReturnInsideLambda(byte[] array, ArrayPool<byte> pool)
+                {
+                    CryptographicOperations.ZeroMemory(array);
+                    Action returnLater = () => pool.Return(array, clearArray: false);
+                    returnLater();
+                }
+
+                public static void ReturnInsideLocalFunction(byte[] array, ArrayPool<byte> pool)
+                {
+                    CryptographicOperations.ZeroMemory(array);
+                    void ReturnLater() => pool.Return(array, clearArray: false);
+                    ReturnLater();
+                }
+
+                public static void LabeledReturn(byte[] array, ArrayPool<byte> pool)
+                {
+                    CryptographicOperations.ZeroMemory(array);
+                label:
+                    pool.Return(array, clearArray: false);
+                    if (false) goto label;
+                }
+            }
+
+            internal static class Outer
+            {
+                internal static class ZeroingArrayPool
+                {
+                    public static void Nested(byte[] array, ArrayPool<byte> pool)
+                    {
+                        CryptographicOperations.ZeroMemory(array);
+                        pool.Return(array, clearArray: false);
+                    }
+                }
+            }
+
+            }
+
+            namespace CoreXml.Internal.Sub
+            {
+                internal static class ZeroingArrayPool
+                {
+                    public static void SubNamespace(byte[] array, ArrayPool<byte> pool)
+                    {
+                        CryptographicOperations.ZeroMemory(array);
+                        pool.Return(array, clearArray: false);
+                    }
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> invalidDiags = await AnalyzeAsync(invalidInHelperSource, assemblyName: "CoreXml");
+        invalidDiags.Length.ShouldBe(14);
+        invalidDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
+        string source,
+        string assemblyName = "InternalMemorySafetyAnalyzerTests")
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));
         var compilation = CSharpCompilation.Create(
-            "InternalMemorySafetyAnalyzerTests",
+            assemblyName,
             [tree],
             CoreXml.TestSupport.RoslynTestReferences.Full,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

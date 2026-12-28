@@ -4,6 +4,7 @@ using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Compression;
 
@@ -154,11 +155,11 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         finally
         {
             if (rentedActual is not null)
-                ArrayPool<byte>.Shared.Return(rentedActual, clearArray: true);
+                ZeroingArrayPool.Return(rentedActual);
             else
                 CryptographicOperations.ZeroMemory(actualBuf);
             if (rentedExpected is not null)
-                ArrayPool<byte>.Shared.Return(rentedExpected, clearArray: true);
+                ZeroingArrayPool.Return(rentedExpected);
             else
                 CryptographicOperations.ZeroMemory(expectedBuf);
         }

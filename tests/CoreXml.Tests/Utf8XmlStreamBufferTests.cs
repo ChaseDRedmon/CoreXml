@@ -221,14 +221,15 @@ public sealed class Utf8XmlStreamBufferTests
     private sealed class TrackingArrayPool : ArrayPool<byte>
     {
         private readonly ArrayPool<byte> _inner = Create(maxArrayLength: 64 * 1024, maxArraysPerBucket: 8);
-        public List<(byte[] Buffer, bool ClearArray)> Returns { get; } = [];
+        public List<(byte[] Buffer, bool ClearArray, bool WasZeroedOnEntry)> Returns { get; } = [];
 
         public override byte[] Rent(int minimumLength) => _inner.Rent(minimumLength);
 
         public override void Return(byte[] array, bool clearArray = false)
         {
+            bool wasZeroed = array.AsSpan().IndexOfAnyExcept((byte)0) == -1;
             _inner.Return(array, clearArray);
-            Returns.Add((array, clearArray));
+            Returns.Add((array, clearArray, wasZeroed));
         }
     }
 
@@ -249,19 +250,21 @@ public sealed class Utf8XmlStreamBufferTests
             buffer.Buffer[0].ShouldBe((byte)'S');
             buffer.Buffer[^1].ShouldBe((byte)'S');
 
-            // Trigger buffer growth so the replaced initial buffer is returned with clearArray: true.
+            // Trigger buffer growth so the replaced initial buffer is scrubbed via ZeroingArrayPool before Return(..., clearArray: false).
             buffer.TryFill(maxSize).ShouldBeTrue();
             buffer.Buffer.Length.ShouldBe(maxSize);
         }
 
         zeroingPool.Returns.Count.ShouldBe(2);
-        foreach ((byte[] returned, bool clearArray) in zeroingPool.Returns)
+        foreach ((byte[] returned, bool clearArray, bool wasZeroedOnEntry) in zeroingPool.Returns)
         {
-            clearArray.ShouldBeTrue();
-            returned.AsSpan().IndexOfAnyExcept((byte)0).ShouldBe(-1);
+            // ZeroingArrayPool zeroes via CryptographicOperations.ZeroMemory before calling pool.Return(..., clearArray: false).
+            _ = returned;
+            wasZeroedOnEntry.ShouldBeTrue();
+            clearArray.ShouldBeFalse();
         }
 
-        // Verify zeroBuffersOnDispose: false passes clearArray: false on return.
+        // Verify zeroBuffersOnDispose: false skips zeroing and passes clearArray: false on return.
         var nonZeroingPool = new TrackingArrayPool();
         using (var stream = new MemoryStream(payload, writable: false))
         using (var buffer = new Utf8XmlStreamBuffer(stream, nonZeroingPool, initialBufferSize: initialSize, maxBufferBytes: initialSize, zeroBuffersOnDispose: false))
@@ -272,6 +275,7 @@ public sealed class Utf8XmlStreamBufferTests
 
         nonZeroingPool.Returns.ShouldHaveSingleItem();
         nonZeroingPool.Returns[0].ClearArray.ShouldBeFalse();
+        nonZeroingPool.Returns[0].WasZeroedOnEntry.ShouldBeFalse();
     }
     [TestCase(1)]
     [TestCase(3)]

@@ -434,7 +434,7 @@ public sealed class Utf8XmlStartTag : IDisposable
         finally
         {
             if (rentedScratch is not null)
-                ArrayPool<byte>.Shared.Return(rentedScratch, clearArray: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(rentedScratch, zeroBuffersOnDispose: _zeroBuffersOnDispose);
             else if (_zeroBuffersOnDispose)
                 CryptographicOperations.ZeroMemory(scratch);
         }
@@ -727,7 +727,7 @@ public sealed class Utf8XmlStartTag : IDisposable
 
         if (_bytes is not null)
         {
-            ArrayPool<byte>.Shared.Return(_bytes, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(_bytes, zeroBuffersOnDispose: _zeroBuffersOnDispose);
             _bytes = null;
         }
 
@@ -773,7 +773,7 @@ public sealed class Utf8XmlStartTag : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(rented, zeroBuffersOnDispose: _zeroBuffersOnDispose);
             else if (_zeroBuffersOnDispose)
                 CryptographicOperations.ZeroMemory(localBuf);
         }
@@ -825,7 +825,7 @@ public sealed class Utf8XmlStartTag : IDisposable
         {
             if (_bytesUsed > 0)
                 current.AsSpan(0, _bytesUsed).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(current, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(current, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
         _bytes = grown;
         _highWaterMark = _bytesUsed;

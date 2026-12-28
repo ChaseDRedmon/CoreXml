@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -265,11 +266,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     private void ReturnDeferred(byte[]? single, List<byte[]>? many)
     {
         if (single is not null)
-            ArrayPool<byte>.Shared.Return(single, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(single, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         if (many is not null)
         {
             for (int i = 0; i < many.Count; i++)
-                ArrayPool<byte>.Shared.Return(many[i], clearArray: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(many[i], zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -431,7 +432,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(probe, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(probe, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -807,11 +808,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         finally
         {
             if (!adopted)
-                ArrayPool<byte>.Shared.Return(grown, clearArray: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(grown, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
 
         if (toReturnImmediately is not null)
-            ArrayPool<byte>.Shared.Return(toReturnImmediately, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(toReturnImmediately, zeroBuffersOnDispose: _zeroBuffersOnDispose);
     }
 
     /// <inheritdoc />
