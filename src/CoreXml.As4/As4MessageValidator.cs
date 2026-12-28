@@ -24,8 +24,11 @@ public sealed class As4ValidationOptions
     /// <summary>Gets or initializes an optional algorithm-agnostic key material resolver (used for post-quantum ML-KEM or custom key management providers).</summary>
     public IXmlKeyMaterialResolver? KeyMaterialResolver { get; init; }
 
-    /// <summary>Gets or initializes an optional bounded replay cache invoked only after signature verification succeeds.</summary>
-    public IAs4ReplayCache? ReplayCache { get; init; }
+    /// <summary>
+    /// Gets or initializes a bounded replay cache invoked only after signature verification succeeds.
+    /// Defaults to a new <see cref="BoundedAs4ReplayCache"/> so standalone options fail closed by default.
+    /// </summary>
+    public IAs4ReplayCache? ReplayCache { get; init; } = new BoundedAs4ReplayCache();
 
     /// <summary>Gets or initializes the clock used to validate <c>wsu:Timestamp</c>. Defaults to <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
@@ -594,7 +597,16 @@ public static class As4MessageValidator
                 TimeSpan maxRetention = AddDurationClamped(pMode.MaxMessageAge, pMode.MaxTimestampSkew);
                 DateTimeOffset cappedExpiry = AddClamped(verifiedCreatedUtc ?? nowUtc, maxRetention);
                 DateTimeOffset expiry = verifiedExpiresUtc is { } ve && ve < cappedExpiry ? ve : cappedExpiry;
-                if (!options.ReplayCache.TryAccept(messageId, verifiedCreatedUtc ?? msgTimestamp, expiry))
+                bool accepted;
+                try
+                {
+                    accepted = await options.ReplayCache.TryAcceptAsync(messageId, verifiedCreatedUtc ?? msgTimestamp, expiry, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw As4Exception.Create(As4FailureKind.ReplayDetected, "AS4_REPLAY_CACHE_UNAVAILABLE", ex);
+                }
+                if (!accepted)
                     throw As4Exception.Create(As4FailureKind.ReplayDetected, "AS4_REPLAY_DETECTED");
             }
 

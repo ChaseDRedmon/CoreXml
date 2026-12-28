@@ -191,6 +191,7 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? saml2TrustedEntity = compilation.GetTypeByMetadataName("CoreXml.Saml2.Saml2TrustedEntity");
             INamedTypeSymbol? saml2PostBinding = compilation.GetTypeByMetadataName("CoreXml.Saml2.Saml2HttpPostBinding");
             INamedTypeSymbol? saml2ProtocolVerifier = compilation.GetTypeByMetadataName("CoreXml.Saml2.Saml2ProtocolVerifier");
+            INamedTypeSymbol? xmlReplayCache = compilation.GetTypeByMetadataName("CoreXml.Cryptography.BoundedXmlReplayCache");
 
             // AS4 symbols
             INamedTypeSymbol? as4ValidationOpts = compilation.GetTypeByMetadataName("CoreXml.As4.As4ValidationOptions");
@@ -262,6 +263,7 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
                         saml2MetadataVerifier,
                         saml2PostBinding,
                         saml2ProtocolVerifier,
+                        xmlReplayCache,
                         as4ValidationOpts,
                         as4ReplayCache,
                         as4PMode,
@@ -342,6 +344,7 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? saml2MetadataVerifier,
         INamedTypeSymbol? saml2PostBinding,
         INamedTypeSymbol? saml2ProtocolVerifier,
+        INamedTypeSymbol? xmlReplayCache,
         INamedTypeSymbol? as4ValidationOpts,
         INamedTypeSymbol? as4ReplayCache,
         INamedTypeSymbol? as4PMode,
@@ -421,7 +424,7 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
         // CXML8102: Saml2VerificationOptions
         if (saml2VerifyOpts is not null && SymbolEqualityComparer.Default.Equals(createdType, saml2VerifyOpts))
         {
-            CheckSaml2VerificationOptions(context, creation, assignments, saml2MetadataVerifier, saml2PostBinding, saml2ProtocolVerifier);
+            CheckSaml2VerificationOptions(context, creation, createdType, assignments, saml2MetadataVerifier, saml2PostBinding, saml2ProtocolVerifier, xmlReplayCache);
             return;
         }
 
@@ -945,10 +948,12 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
     private static void CheckSaml2VerificationOptions(
         OperationAnalysisContext context,
         IObjectCreationOperation creation,
+        INamedTypeSymbol saml2VerifyOptsType,
         Dictionary<string, ISimpleAssignmentOperation>? assignments,
         INamedTypeSymbol? saml2MetadataVerifier,
         INamedTypeSymbol? saml2PostBinding,
-        INamedTypeSymbol? saml2ProtocolVerifier)
+        INamedTypeSymbol? saml2ProtocolVerifier,
+        INamedTypeSymbol? xmlReplayCache)
     {
         if (assignments is not null
             && assignments.TryGetValue("ValidateLifetime", out ISimpleAssignmentOperation? lifetimeAssign)
@@ -960,7 +965,7 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
                 "Setting 'Saml2VerificationOptions.ValidateLifetime = false' accepts expired or not-yet-valid SAML 2.0 assertions and metadata"));
         }
 
-        // Audience and recipient checks do not apply to metadata or Authn/Logout request/response verification calls.
+        // Audience, recipient, and replay checks do not apply to metadata or Authn/Logout request/response verification calls.
         if (IsPassedToAudienceOptionalSaml2Call(creation, saml2MetadataVerifier, saml2PostBinding, saml2ProtocolVerifier))
         {
             return;
@@ -981,6 +986,37 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
                 s_weakenedSaml2Rule,
                 creation.Syntax.GetLocation(),
                 $"'Saml2VerificationOptions' omits {missing}, weakening bearer-assertion audience and recipient binding"));
+        }
+
+        if (!saml2VerifyOptsType.GetMembers("ReplayCache").IsEmpty)
+        {
+            if (assignments is not null && assignments.TryGetValue("ReplayCache", out ISimpleAssignmentOperation? replayAssign))
+            {
+                if (IsConstantNull(replayAssign.Value))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_weakenedSaml2Rule,
+                        replayAssign.Syntax.GetLocation(),
+                        "Setting 'Saml2VerificationOptions.ReplayCache = null' disables SAML 2.0 assertion replay protection"));
+                }
+                else if (xmlReplayCache is not null
+                    && UnwrapConversion(replayAssign.Value) is IObjectCreationOperation cacheCtor
+                    && SymbolEqualityComparer.Default.Equals(cacheCtor.Type, xmlReplayCache)
+                    && IsInsideMethodOrLoop(creation.Syntax))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_weakenedSaml2Rule,
+                        replayAssign.Syntax.GetLocation(),
+                        "Share a single 'BoundedXmlReplayCache' instance (or a distributed 'IXmlAsyncReplayCache') across requests instead of allocating a new cache per 'Saml2VerificationOptions'"));
+                }
+            }
+            else if (IsInsideMethodOrLoop(creation.Syntax))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_weakenedSaml2Rule,
+                    creation.Syntax.GetLocation(),
+                    "Configure a shared 'ReplayCache' (such as a shared 'BoundedXmlReplayCache' or distributed 'IXmlAsyncReplayCache') on 'Saml2VerificationOptions' to prevent SAML 2.0 assertion replay attacks"));
+            }
         }
     }
 

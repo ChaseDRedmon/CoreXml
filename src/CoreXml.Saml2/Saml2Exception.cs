@@ -34,6 +34,9 @@ public enum Saml2FailureKind
 
     /// <summary>An assertion condition (audience, recipient, or InResponseTo) did not match expectations.</summary>
     ConditionFailed = 10,
+
+    /// <summary>The assertion identifier was already observed or could not be recorded safely in the replay cache.</summary>
+    ReplayDetected = 11,
 }
 
 /// <summary>Represents a fail-closed SAML 2.0 failure with a privacy-safe message and constant diagnostic code.</summary>
@@ -107,6 +110,7 @@ public sealed class Saml2Exception : Exception
         Saml2FailureKind.AuthenticationFailed => "SAML 2.0 cryptographic authentication failed.",
         Saml2FailureKind.ValidityWindowFailed => "The SAML 2.0 metadata or assertion validity check failed.",
         Saml2FailureKind.ConditionFailed => "A SAML 2.0 assertion condition check failed.",
+        Saml2FailureKind.ReplayDetected => "The SAML 2.0 assertion was rejected as a replay.",
         _ => "SAML 2.0 processing failed.",
     };
 }

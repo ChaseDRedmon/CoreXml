@@ -453,6 +453,50 @@ public sealed class XuaSamlAssertionValidator
         return ctx;
     }
 
+    /// <summary>
+    /// Validates a bounded SOAP 1.2 UTF-8 envelope containing an IHE XUA SAML 2.0 assertion asynchronously.
+    /// Fails closed on any structural, cryptographic, trust, SAML policy, or replay violation.
+    /// </summary>
+    public ValueTask<AuthenticatedXuaContext> ValidateAsync(ReadOnlyMemory<byte> soapEnvelopeUtf8, CancellationToken cancellationToken = default) =>
+        ValidateAsync(soapEnvelopeUtf8, proofOfPossession: null, cancellationToken);
+
+    /// <summary>
+    /// Validates a bounded SOAP 1.2 UTF-8 envelope containing an IHE XUA SAML 2.0 assertion asynchronously using
+    /// caller-supplied <paramref name="proofOfPossession"/> evidence for Holder-of-Key or Sender-Vouches confirmation.
+    /// Fails closed on any structural, cryptographic, trust, proof-of-possession, SAML policy, or replay violation.
+    /// </summary>
+    public async ValueTask<AuthenticatedXuaContext> ValidateAsync(
+        ReadOnlyMemory<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            (AuthenticatedXuaContext context, _, _, _) = await ValidateCoreInternalAsync(
+                soapEnvelopeUtf8,
+                proofOfPossession,
+                buildDispatchEnvelope: false,
+                cancellationToken).ConfigureAwait(false);
+            return context;
+        }
+        catch (XuaStageException ex)
+        {
+            throw ex.SecurityException;
+        }
+    }
+
+    internal ValueTask<AuthenticatedXuaContext> ValidateCoreAsync(
+        ReadOnlyMemory<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        CancellationToken cancellationToken) =>
+        ValidateAsync(soapEnvelopeUtf8, proofOfPossession, cancellationToken);
+
+    internal ValueTask<(AuthenticatedXuaContext Context, string FailedStage, string? ReplayKeyHash, byte[]? DispatchEnvelopeUtf8)> ValidateCoreForDispatchAsync(
+        ReadOnlyMemory<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        CancellationToken cancellationToken) =>
+        ValidateCoreInternalAsync(soapEnvelopeUtf8, proofOfPossession, buildDispatchEnvelope: true, cancellationToken);
+
     private AuthenticatedXuaContext ValidateCoreInternal(
         ReadOnlySpan<byte> soapEnvelopeUtf8,
         XuaProofOfPossession? proofOfPossession,
@@ -465,6 +509,116 @@ public sealed class XuaSamlAssertionValidator
         failedStage = "preflight";
         replayKeyHash = null;
         dispatchEnvelopeUtf8 = null;
+
+        PreparedXuaAssertion prepared = PrepareVerifiedAssertion(
+            soapEnvelopeUtf8,
+            proofOfPossession,
+            out failedStage,
+            out replayKeyHash,
+            cancellationToken);
+        try
+        {
+            failedStage = "replay";
+            XmlReplayCheckResult replayResult;
+            bool requiresAsync = false;
+            try
+            {
+                if (_options.ReplayCache is AsyncXmlReplayCacheAdapter asyncAdapter)
+                {
+                    if (!asyncAdapter.TryCheckAndRecord(prepared.ReplayKeyHash, prepared.ReplayExpiryUtc, prepared.NowUtc, out replayResult))
+                        requiresAsync = true;
+                }
+                else
+                {
+                    replayResult = _options.ReplayCache.CheckAndRecord(prepared.ReplayKeyHash, prepared.ReplayExpiryUtc, prepared.NowUtc);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_XUA_REPLAY_CACHE_UNAVAILABLE", ex);
+            }
+
+            if (requiresAsync)
+                throw new InvalidOperationException("The configured IXmlAsyncReplayCache requires asynchronous execution; call ValidateAsync instead.");
+
+            AuthenticatedXuaContext ctx = CompleteValidatedAssertion(
+                soapEnvelopeUtf8,
+                prepared,
+                replayResult,
+                buildDispatchEnvelope,
+                out dispatchEnvelopeUtf8);
+            failedStage = "accepted";
+            return ctx;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(prepared.VerifiedAssertionBytes);
+        }
+    }
+
+    private async ValueTask<(AuthenticatedXuaContext Context, string FailedStage, string? ReplayKeyHash, byte[]? DispatchEnvelopeUtf8)> ValidateCoreInternalAsync(
+        ReadOnlyMemory<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        bool buildDispatchEnvelope,
+        CancellationToken cancellationToken)
+    {
+        string stage = "preflight";
+        string? replayKeyHash = null;
+        PreparedXuaAssertion? prepared = null;
+        try
+        {
+            PreparedXuaAssertion local = PrepareVerifiedAssertion(
+                soapEnvelopeUtf8.Span,
+                proofOfPossession,
+                out stage,
+                out replayKeyHash,
+                cancellationToken);
+            prepared = local;
+
+            stage = "replay";
+            XmlReplayCheckResult replayResult;
+            try
+            {
+                replayResult = await _options.ReplayCache.CheckAndRecordAsync(
+                    local.ReplayKeyHash,
+                    local.ReplayExpiryUtc,
+                    local.NowUtc,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_XUA_REPLAY_CACHE_UNAVAILABLE", ex);
+            }
+
+            AuthenticatedXuaContext ctx = CompleteValidatedAssertion(
+                soapEnvelopeUtf8.Span,
+                local,
+                replayResult,
+                buildDispatchEnvelope,
+                out byte[]? dispatchEnvelopeUtf8);
+            stage = "accepted";
+            return (ctx, stage, replayKeyHash, dispatchEnvelopeUtf8);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new XuaStageException(ex, stage, replayKeyHash);
+        }
+        finally
+        {
+            if (prepared is { } p)
+                CryptographicOperations.ZeroMemory(p.VerifiedAssertionBytes);
+        }
+    }
+
+    private PreparedXuaAssertion PrepareVerifiedAssertion(
+        ReadOnlySpan<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        out string failedStage,
+        out string? replayKeyHash,
+        CancellationToken cancellationToken)
+    {
+        failedStage = "preflight";
+        replayKeyHash = null;
 
         if (soapEnvelopeUtf8.IsEmpty)
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_EMPTY_INPUT");
@@ -540,15 +694,12 @@ public sealed class XuaSamlAssertionValidator
         DateTimeOffset nowUtc = _options.TimeProvider.GetUtcNow();
         DateTime nowDateTimeUtc = nowUtc.UtcDateTime;
 
-        ClaimsPrincipal principal;
-        Saml2SecurityToken samlToken;
-        Saml2SubjectConfirmationMethods matchedConfirmationMethod;
-
+        bool ownershipTransferred = false;
         try
         {
             ValidateStrictSamlTimestamps(verifiedAssertionBytes, nowUtc, _options.ClockSkew, _options.Limits);
 
-            (principal, samlToken) = ValidateSaml2TokenPolicy(
+            (ClaimsPrincipal principal, Saml2SecurityToken samlToken) = ValidateSaml2TokenPolicy(
                 soapEnvelopeUtf8,
                 assertionSpan,
                 verifiedAssertionBytes,
@@ -575,7 +726,7 @@ public sealed class XuaSamlAssertionValidator
             if (issueInstantUtc > AddSkewClamped(nowDateTimeUtc, _options.ClockSkew))
                 throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_FUTURE_ISSUE_INSTANT");
 
-            matchedConfirmationMethod = ValidateSubjectConfirmation(
+            Saml2SubjectConfirmationMethods matchedConfirmationMethod = ValidateSubjectConfirmation(
                 assertion,
                 verifiedAssertionBytes,
                 expectedId,
@@ -589,39 +740,16 @@ public sealed class XuaSamlAssertionValidator
             DateTimeOffset notBeforeUtc = new(NormalizeUtc(samlToken.Assertion.Conditions.NotBefore!.Value));
             DateTimeOffset notOnOrAfterUtc = new(NormalizeUtc(samlToken.Assertion.Conditions.NotOnOrAfter!.Value));
 
-            // Stage 4: Atomic, bounded, expiry-aware replay check (fail closed if replayed or cache unavailable).
             failedStage = "replay";
             string keyHash = BoundedMemoryReplayCache.ComputeHashedKey(samlToken.Issuer, expectedId);
             replayKeyHash = keyHash;
-
             DateTimeOffset replayExpiryUtc = AddSkewClamped(notOnOrAfterUtc, _options.ClockSkew);
-            XmlReplayCheckResult replayResult;
-            try
-            {
-                replayResult = _options.ReplayCache.CheckAndRecord(keyHash, replayExpiryUtc, nowUtc);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_XUA_REPLAY_CACHE_UNAVAILABLE", ex);
-            }
 
-            if (replayResult == XmlReplayCheckResult.Replayed)
-                throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_REPLAY_DETECTED");
-            if (replayResult != XmlReplayCheckResult.Accepted)
-                throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_XUA_REPLAY_CACHE_UNAVAILABLE");
-
-            if (buildDispatchEnvelope)
-            {
-                dispatchEnvelopeUtf8 = BuildSanitizedDispatchEnvelope(
-                    soapEnvelopeUtf8,
-                    assertionSpan.SecurityStartOffset,
-                    assertionSpan.SecurityEndOffset,
-                    verifiedAssertionBytes,
-                    _options.StripVerifiedSecurityHeader);
-            }
-
-            failedStage = "accepted";
-            return new AuthenticatedXuaContext(
+            ownershipTransferred = true;
+            return new PreparedXuaAssertion(
+                verifiedAssertionBytes,
+                assertionSpan.SecurityStartOffset,
+                assertionSpan.SecurityEndOffset,
                 expectedId,
                 samlToken.Issuer,
                 verifiedSigner,
@@ -629,12 +757,85 @@ public sealed class XuaSamlAssertionValidator
                 notBeforeUtc,
                 notOnOrAfterUtc,
                 keyHash,
+                replayExpiryUtc,
+                nowUtc,
                 matchedConfirmationMethod);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(verifiedAssertionBytes);
+            if (!ownershipTransferred)
+                CryptographicOperations.ZeroMemory(verifiedAssertionBytes);
         }
+    }
+
+    private AuthenticatedXuaContext CompleteValidatedAssertion(
+        ReadOnlySpan<byte> soapEnvelopeUtf8,
+        PreparedXuaAssertion prepared,
+        XmlReplayCheckResult replayResult,
+        bool buildDispatchEnvelope,
+        out byte[]? dispatchEnvelopeUtf8)
+    {
+        if (replayResult == XmlReplayCheckResult.Replayed)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_REPLAY_DETECTED");
+        if (replayResult != XmlReplayCheckResult.Accepted)
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_XUA_REPLAY_CACHE_UNAVAILABLE");
+
+        dispatchEnvelopeUtf8 = buildDispatchEnvelope
+            ? BuildSanitizedDispatchEnvelope(
+                soapEnvelopeUtf8,
+                prepared.SecurityStartOffset,
+                prepared.SecurityEndOffset,
+                prepared.VerifiedAssertionBytes,
+                _options.StripVerifiedSecurityHeader)
+            : null;
+
+        return new AuthenticatedXuaContext(
+            prepared.ExpectedId,
+            prepared.Issuer,
+            prepared.VerifiedSigner,
+            prepared.Principal,
+            prepared.NotBeforeUtc,
+            prepared.NotOnOrAfterUtc,
+            prepared.ReplayKeyHash,
+            prepared.MatchedConfirmationMethod);
+    }
+
+    private readonly struct PreparedXuaAssertion(
+        byte[] verifiedAssertionBytes,
+        int securityStartOffset,
+        int securityEndOffset,
+        string expectedId,
+        string issuer,
+        XmlVerifiedSigner verifiedSigner,
+        ClaimsPrincipal principal,
+        DateTimeOffset notBeforeUtc,
+        DateTimeOffset notOnOrAfterUtc,
+        string replayKeyHash,
+        DateTimeOffset replayExpiryUtc,
+        DateTimeOffset nowUtc,
+        Saml2SubjectConfirmationMethods matchedConfirmationMethod)
+    {
+        public byte[] VerifiedAssertionBytes { get; } = verifiedAssertionBytes;
+        public int SecurityStartOffset { get; } = securityStartOffset;
+        public int SecurityEndOffset { get; } = securityEndOffset;
+        public string ExpectedId { get; } = expectedId;
+        public string Issuer { get; } = issuer;
+        public XmlVerifiedSigner VerifiedSigner { get; } = verifiedSigner;
+        public ClaimsPrincipal Principal { get; } = principal;
+        public DateTimeOffset NotBeforeUtc { get; } = notBeforeUtc;
+        public DateTimeOffset NotOnOrAfterUtc { get; } = notOnOrAfterUtc;
+        public string ReplayKeyHash { get; } = replayKeyHash;
+        public DateTimeOffset ReplayExpiryUtc { get; } = replayExpiryUtc;
+        public DateTimeOffset NowUtc { get; } = nowUtc;
+        public Saml2SubjectConfirmationMethods MatchedConfirmationMethod { get; } = matchedConfirmationMethod;
+    }
+
+    internal sealed class XuaStageException(XmlSecurityException securityException, string stage, string? replayKeyHash)
+        : Exception(securityException.Message, securityException)
+    {
+        public XmlSecurityException SecurityException { get; } = securityException;
+        public string Stage { get; } = stage;
+        public string? ReplayKeyHash { get; } = replayKeyHash;
     }
 
     private static byte[] BuildSanitizedDispatchEnvelope(
