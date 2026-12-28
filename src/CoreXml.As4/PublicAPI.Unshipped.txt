@@ -1,1 +1,3 @@
 #nullable enable
+CoreXml.As4.As4Limits.StagingDirectory.get -> string?
+CoreXml.As4.As4Limits.StagingDirectory.init -> void

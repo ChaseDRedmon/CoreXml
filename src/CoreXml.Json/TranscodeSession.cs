@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Security.Cryptography;
 
 namespace CoreXml.Json;
 
@@ -153,6 +154,7 @@ internal sealed class BoundedWriter(IBufferWriter<byte> output, long limit) : IB
 internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) : IBufferWriter<byte>, IDisposable
 {
     private byte[]? _bytes;
+    private int _highWaterMark;
     internal int Length { get; private set; }
     internal ReadOnlySpan<byte> Written => _bytes.AsSpan(0, Length);
 
@@ -172,18 +174,44 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
         if (consumed <= 0) return;
         if (consumed >= Length)
         {
+            if (_bytes is not null)
+            {
+                int clearLen = Math.Min(Math.Max(Length, _highWaterMark), _bytes.Length);
+                if (clearLen > 0)
+                    CryptographicOperations.ZeroMemory(_bytes.AsSpan(0, clearLen));
+            }
+            _highWaterMark = 0;
             SetLength(0);
             return;
         }
 
+        int newLen = Length - consumed;
         Written[consumed..].CopyTo(_bytes);
-        SetLength(Length - consumed);
+        int clearEnd = Math.Min(Math.Max(Length, _highWaterMark), _bytes!.Length);
+        if (clearEnd > newLen)
+            CryptographicOperations.ZeroMemory(_bytes.AsSpan(newLen, clearEnd - newLen));
+        _highWaterMark = newLen;
+        SetLength(newLen);
     }
 
     internal void Reset()
     {
+        if (_bytes is not null && _bytes.Length > 4096)
+        {
+            _highWaterMark = 0;
+            SetLength(0);
+            Return();
+            return;
+        }
+
+        if (_bytes is not null)
+        {
+            int clearLen = Math.Min(Math.Max(Length, _highWaterMark), _bytes.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(_bytes.AsSpan(0, clearLen));
+        }
+        _highWaterMark = 0;
         SetLength(0);
-        if (_bytes is not null && _bytes.Length > 4096) Return();
     }
 
     public void Advance(int count)
@@ -198,6 +226,8 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
         if (delta == 0) return;
         onLengthChanged?.Invoke(delta);
         Length = newLength;
+        if (newLength > _highWaterMark)
+            _highWaterMark = newLength;
     }
 
     private byte[] EnsureCapacity(int sizeHint)
@@ -217,13 +247,24 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
             Written.CopyTo(next);
             Return();
             _bytes = next;
+            _highWaterMark = Length;
         }
         return _bytes;
     }
 
-    public Memory<byte> GetMemory(int sizeHint = 0) => EnsureCapacity(sizeHint).AsMemory(Length);
+    public Memory<byte> GetMemory(int sizeHint = 0)
+    {
+        byte[] buf = EnsureCapacity(sizeHint);
+        _highWaterMark = buf.Length;
+        return buf.AsMemory(Length);
+    }
 
-    public Span<byte> GetSpan(int sizeHint = 0) => EnsureCapacity(sizeHint).AsSpan(Length);
+    public Span<byte> GetSpan(int sizeHint = 0)
+    {
+        byte[] buf = EnsureCapacity(sizeHint);
+        _highWaterMark = buf.Length;
+        return buf.AsSpan(Length);
+    }
 
     private void Return()
     {
@@ -236,6 +277,7 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
 
     public void Dispose()
     {
+        _highWaterMark = 0;
         SetLength(0);
         Return();
     }

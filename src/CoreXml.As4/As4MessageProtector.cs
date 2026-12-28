@@ -250,7 +250,7 @@ public static class As4MessageProtector
                     string cidUri = "cid:" + normalizedCids[i];
                     if (att.PayloadStream is not null)
                     {
-                        var spill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxUncompressedBytes);
+                        var spill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxUncompressedBytes, stagingDirectory: limits.StagingDirectory);
                         stagedUncompressed[i] = spill;
                         byte[] copyBuf = System.Buffers.ArrayPool<byte>.Shared.Rent(CopyChunkSize);
                         try
@@ -362,7 +362,7 @@ public static class As4MessageProtector
                         string wireContentType = att.ContentType;
                         if (shouldCompress)
                         {
-                            compressedBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                            compressedBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                             if (stagedUncompressed[i] is not null)
                             {
                                 using Stream src = stagedUncompressed[i]!.OpenReadStream();
@@ -412,7 +412,7 @@ public static class As4MessageProtector
                                     Limits = limits.ToXmlSecurityLimits(),
                                 };
 
-                                var wireSpill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                                var wireSpill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                                 try
                                 {
                                     using DetachedEncryptedBinaryResult encResult = XmlEncryption.EncryptDetachedBinary(
@@ -460,7 +460,7 @@ public static class As4MessageProtector
                         }
                         else
                         {
-                            var wireSpill = As4SpillBuffer.FromBytes(att.Payload.Span, limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                            var wireSpill = As4SpillBuffer.FromBytes(att.Payload.Span, limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, limits.StagingDirectory);
                             wireAttachments.Add((normCid, wireContentType, wireSpill));
                         }
                     }

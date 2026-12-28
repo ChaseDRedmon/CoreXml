@@ -236,7 +236,7 @@ internal static class As4MimeCodec
                         if (attachments.Count >= limits.MaxAttachments)
                             throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_MAX_ATTACHMENTS");
 
-                        var spill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                        var spill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                         try
                         {
                             int n;

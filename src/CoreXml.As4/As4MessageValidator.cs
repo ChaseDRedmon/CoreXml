@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
@@ -44,20 +45,28 @@ public sealed class As4ValidationOptions
 public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
 {
     private readonly As4VerifiedAttachment[] _attachments;
-    private bool _disposed;
+    private byte[]? _bodyElementUtf8;
+    private int _disposed;
 
     /// <summary>Gets the validated ebMS 3.0 <c>eb:Messaging</c> header.</summary>
     public EbMs3Messaging Messaging { get; }
 
     /// <summary>Gets the UTF-8 bytes of the <c>s:Body</c> element (canonical verified bytes when signed; wire slice when unsigned).</summary>
-    public ReadOnlyMemory<byte> BodyElementUtf8 { get; }
+    public ReadOnlyMemory<byte> BodyElementUtf8
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            return _bodyElementUtf8;
+        }
+    }
 
     /// <summary>Gets all verified, decrypted, decompressed SwA attachments.</summary>
     public IReadOnlyList<As4VerifiedAttachment> Attachments
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             return _attachments;
         }
     }
@@ -95,7 +104,7 @@ public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
         bool wasEncrypted)
     {
         Messaging = messaging;
-        BodyElementUtf8 = bodyElementUtf8;
+        _bodyElementUtf8 = bodyElementUtf8;
         _attachments = attachments;
         VerifiedSigner = verifiedSigner;
         VerifiedReferences = verifiedReferences;
@@ -108,8 +117,10 @@ public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        byte[]? body = Interlocked.Exchange(ref _bodyElementUtf8, null);
+        if (body is not null)
+            CryptographicOperations.ZeroMemory(body);
         for (int i = 0; i < _attachments.Length; i++)
             _attachments[i].Dispose();
     }
@@ -117,8 +128,10 @@ public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        byte[]? body = Interlocked.Exchange(ref _bodyElementUtf8, null);
+        if (body is not null)
+            CryptographicOperations.ZeroMemory(body);
         for (int i = 0; i < _attachments.Length; i++)
             await _attachments[i].DisposeAsync().ConfigureAwait(false);
     }
@@ -359,7 +372,7 @@ public static class As4MessageValidator
                                         ? XmlEncryption.DecryptDetachedBinary(cipherBytes, encDesc, options.RsaDecryptionKeyResolver, decOpts)
                                         : throw As4Exception.Create(As4FailureKind.DecryptionFailed, "AS4_MISSING_RSA_RESOLVER");
 
-                            decryptedBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                            decryptedBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                             await decryptedBuffer.WriteAsync(decResult.Plaintext, cancellationToken).ConfigureAwait(false);
                         }
                         catch (XmlSecurityException ex)
@@ -375,7 +388,8 @@ public static class As4MessageValidator
                             limits.InMemoryThresholdBytes,
                             limits.MaxUncompressedBytes,
                             As4FailureKind.CompressionLimitExceeded,
-                            "AS4_GZIP_MAX_UNCOMPRESSED_BYTES");
+                            "AS4_GZIP_MAX_UNCOMPRESSED_BYTES",
+                            limits.StagingDirectory);
 
                         As4SpillBuffer sourceBuffer = decryptedBuffer ?? rawPart.Storage;
                         using Stream compressedStream = sourceBuffer.OpenReadStream();
@@ -400,7 +414,7 @@ public static class As4MessageValidator
                     else
                     {
                         // Unencrypted and uncompressed: copy into owned buffer so raw MIME package disposal is independent.
-                        finalBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                        finalBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                         await rawPart.Storage.WritePayloadToAsync(finalBuffer, cancellationToken).ConfigureAwait(false);
                     }
 
@@ -520,7 +534,12 @@ public static class As4MessageValidator
                         if (vr.XmlSelection is not null)
                         {
                             if (string.Equals(vr.ReferenceUri, expectedBodyRefUri, StringComparison.Ordinal))
+                            {
+                                byte[] replacedBody = verifiedBodyElementUtf8;
                                 verifiedBodyElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
+                                if (!ReferenceEquals(replacedBody, verifiedBodyElementUtf8))
+                                    CryptographicOperations.ZeroMemory(replacedBody);
+                            }
                             else if (string.Equals(vr.ReferenceUri, expectedMessagingRefUri, StringComparison.Ordinal))
                                 verifiedMessagingElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
                             else if (expectedTimestampRefUri is not null && string.Equals(vr.ReferenceUri, expectedTimestampRefUri, StringComparison.Ordinal))

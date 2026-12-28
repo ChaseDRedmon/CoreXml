@@ -783,8 +783,12 @@ public static partial class XmlSerializer
     {
         // One operation writes a single block and consumes it before the next
         // read. A flush must never wait for the consumer on the same call stack.
-        internal static readonly PipeOptions Instance = new(pauseWriterThreshold: 0, resumeWriterThreshold: 0,
-            minimumSegmentSize: StreamReaderOptions.DefaultSize, useSynchronizationContext: false);
+        internal static readonly PipeOptions Instance = new(
+            pool: Internal.ZeroingMemoryPool.Instance,
+            pauseWriterThreshold: 0,
+            resumeWriterThreshold: 0,
+            minimumSegmentSize: StreamReaderOptions.DefaultSize,
+            useSynchronizationContext: false);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

@@ -312,29 +312,56 @@ public sealed class As4ProtocolTests
         reorderedMs.Write(Encoding.ASCII.GetBytes($"--{boundary}--\r\n"));
         byte[] reorderedWire = reorderedMs.ToArray();
 
+        string stagingDir = Path.Combine(Path.GetTempPath(), "stx-as4-stage-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stagingDir);
         string? spillPath;
-        using (var nonSeekable = new NonSeekableStream(reorderedWire, maxReadChunk: 1024))
-        using (As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
-            nonSeekable,
-            sent.ContentTypeHeader,
-            new As4ValidationOptions
-            {
-                PMode = pMode,
-                TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
-                RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-ooo"),
-                TimeProvider = clock,
-            }))
+        ReadOnlyMemory<byte> capturedBody;
+        try
         {
-            As4VerifiedAttachment att = received.Attachments.ShouldHaveSingleItem();
-            att.IsSpilledToDisk.ShouldBeTrue();
-            spillPath = att.SpillFilePath;
-            spillPath.ShouldNotBeNull();
-            File.Exists(spillPath).ShouldBeTrue();
-            att.ToArray().ShouldBe(payload);
-        }
+            using (var nonSeekable = new NonSeekableStream(reorderedWire, maxReadChunk: 1024))
+            using (As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
+                nonSeekable,
+                sent.ContentTypeHeader,
+                new As4ValidationOptions
+                {
+                    PMode = As4PMode.CreateEDelivery115(
+                        "spill-mode",
+                        compressionEnabled: false,
+                        limits: new As4Limits
+                        {
+                            InMemoryThresholdBytes = pMode.Limits.InMemoryThresholdBytes,
+                            MaxAttachmentBytes = pMode.Limits.MaxAttachmentBytes,
+                            StagingDirectory = stagingDir,
+                        }),
+                    TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                    RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-ooo"),
+                    TimeProvider = clock,
+                }))
+            {
+                As4VerifiedAttachment att = received.Attachments.ShouldHaveSingleItem();
+                att.IsSpilledToDisk.ShouldBeTrue();
+                spillPath = att.SpillFilePath;
+                spillPath.ShouldNotBeNull();
+                Path.GetDirectoryName(spillPath).ShouldBe(stagingDir);
+                File.Exists(spillPath).ShouldBeTrue();
+                ShouldlyTestExtensions.ShouldThrowExact<IOException>(() =>
+                    new FileStream(spillPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite));
+                att.ToArray().ShouldBe(payload);
+                capturedBody = received.BodyElementUtf8;
+                capturedBody.Length.ShouldBeGreaterThan(0);
+            }
 
-        // Spill file MUST be deleted deterministically on Dispose()!
-        File.Exists(spillPath).ShouldBeFalse();
+            // Spill file MUST be deleted deterministically on Dispose() and body bytes zeroed!
+            File.Exists(spillPath).ShouldBeFalse();
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
+            foreach (byte b in capturedBody.Span)
+                b.ShouldBe((byte)0);
+        }
+        finally
+        {
+            if (Directory.Exists(stagingDir))
+                Directory.Delete(stagingDir, recursive: true);
+        }
     }
 
     [Test]
