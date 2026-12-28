@@ -1,5 +1,7 @@
 #nullable enable
 CoreXml.Saml2.Saml2FailureKind.ReplayDetected = 11 -> CoreXml.Saml2.Saml2FailureKind
+CoreXml.Saml2.Saml2VerificationOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
+CoreXml.Saml2.Saml2VerificationOptions.AuditCallback.init -> void
 CoreXml.Saml2.Saml2VerificationOptions.MaxAssertionLifetime.get -> System.TimeSpan
 CoreXml.Saml2.Saml2VerificationOptions.MaxAssertionLifetime.init -> void
 CoreXml.Saml2.Saml2VerificationOptions.ReplayCache.get -> CoreXml.Cryptography.IXmlAsyncReplayCache?

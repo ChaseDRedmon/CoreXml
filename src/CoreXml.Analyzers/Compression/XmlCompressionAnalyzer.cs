@@ -203,7 +203,7 @@ public sealed class XmlCompressionAnalyzer : DiagnosticAnalyzer
                     s_unboundedDecompressionRule,
                     creation.Syntax.GetLocation(),
                     props,
-                    "ZstandardPipeReader defaults maxDecompressedBytes to long.MaxValue; specify a finite maxDecompressedBytes bound to guard against decompression bombs"));
+                    "ZstandardPipeReader relies on an implicit maxDecompressedBytes default (16 MiB on 1-3 arg constructors; long.MaxValue on the legacy 4-arg optional default); specify an explicit finite maxDecompressedBytes bound to guard against decompression bombs"));
             }
 
             if (zstdDecompOptsType is not null

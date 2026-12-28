@@ -596,15 +596,15 @@ namespace CoreXml.CoreWCF
             }
             if (!string.IsNullOrWhiteSpace(Action) && !Uri.IsWellFormedUriString(Action, UriKind.Absolute))
             {
-                throw new FormatException($"WS-Addressing 1.0 'wsa:Action' must be an absolute URI: '{Action}'.");
+                throw new FormatException("WS-Addressing 1.0 'wsa:Action' must be an absolute URI.");
             }
             if (!string.IsNullOrWhiteSpace(To) && !Uri.IsWellFormedUriString(To, UriKind.Absolute))
             {
-                throw new FormatException($"WS-Addressing 1.0 'wsa:To' must be an absolute URI: '{To}'.");
+                throw new FormatException("WS-Addressing 1.0 'wsa:To' must be an absolute URI.");
             }
             if (!string.IsNullOrWhiteSpace(MessageId) && !Uri.IsWellFormedUriString(MessageId, UriKind.Absolute))
             {
-                throw new FormatException($"WS-Addressing 1.0 'wsa:MessageID' must be an absolute URI: '{MessageId}'.");
+                throw new FormatException("WS-Addressing 1.0 'wsa:MessageID' must be an absolute URI.");
             }
         }
 

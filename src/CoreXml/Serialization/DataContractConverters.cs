@@ -526,7 +526,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
             return exact;
 
         if (!_isFlags)
-            throw new XmlProcessingException($"Enum value '{value}' is not a valid DataContract enum member of '{typeof(TEnum)}'.");
+            throw new XmlProcessingException($"Enum value is not a valid DataContract enum member of '{typeof(TEnum)}'.");
 
         if (raw == 0)
             return string.Empty;
@@ -546,7 +546,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
         }
 
         if (remaining != 0)
-            throw new XmlProcessingException($"Flags enum value '{value}' cannot be represented using DataContract enum members of '{typeof(TEnum)}'.");
+            throw new XmlProcessingException($"Flags enum value cannot be represented using DataContract enum members of '{typeof(TEnum)}'.");
 
         return sb.ToString();
     }

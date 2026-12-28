@@ -20,8 +20,11 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
     public const string FixKindProperty = "FixKind";
     public const string ReplacementNameProperty = "ReplacementName";
     public const string LegacyMirrorProperty = "LegacyMirror";
+    public const string ProfilePropertyNameProperty = "ProfilePropertyName";
+    public const string RequiredNamespaceProperty = "RequiredNamespace";
     public const string FixKindReplaceMember = "ReplaceMember";
     public const string FixKindRaiseRsaLiteral = "RaiseRsaLiteral";
+    public const string FixKindAddProfileInitializer = "AddProfileInitializer";
 
     private const string LifecycleAttributeMetadataName = "CoreXml.Cryptography.XmlAlgorithmLifecycleAttribute";
     private const string LegacyNamespacePrefix = "CoreXml.Cryptography.Legacy";
@@ -158,6 +161,10 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? as4SecurityProfileType = compilation.GetTypeByMetadataName("CoreXml.As4.As4SecurityProfile");
             INamedTypeSymbol? iso20022SigProfileType = compilation.GetTypeByMetadataName("CoreXml.Iso20022.Iso20022SignatureProfile");
             INamedTypeSymbol? smpteTrustPolicyType = compilation.GetTypeByMetadataName("CoreXml.Media.Imf.SmpteSt4302TrustPolicy");
+            INamedTypeSymbol? xuaValidationOptsType = compilation.GetTypeByMetadataName("CoreXml.CoreWCF.Security.XuaSamlValidationOptions");
+            INamedTypeSymbol? saml2VerifyOptsType = compilation.GetTypeByMetadataName("CoreXml.Saml2.Saml2VerificationOptions");
+            INamedTypeSymbol? wsSecValidationOptsType = compilation.GetTypeByMetadataName("CoreXml.CoreWCF.Security.WsSecuritySoapValidationOptions");
+            INamedTypeSymbol? soapAttachmentValidationOptsType = compilation.GetTypeByMetadataName("CoreXml.CoreWCF.Security.SoapAttachmentValidationOptions");
 
             // Symbol-gated startup: zero syntax actions registered when the compilation does not reference XML cryptography types.
             if (lifecycleAttrType is null &&
@@ -180,7 +187,11 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
                 asicVerifyOptsType is null &&
                 as4SecurityProfileType is null &&
                 iso20022SigProfileType is null &&
-                smpteTrustPolicyType is null)
+                smpteTrustPolicyType is null &&
+                xuaValidationOptsType is null &&
+                saml2VerifyOptsType is null &&
+                wsSecValidationOptsType is null &&
+                soapAttachmentValidationOptsType is null)
             {
                 return;
             }
@@ -213,7 +224,11 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
                 asicVerifyOptsType,
                 as4SecurityProfileType,
                 iso20022SigProfileType,
-                smpteTrustPolicyType);
+                smpteTrustPolicyType,
+                xuaValidationOptsType,
+                saml2VerifyOptsType,
+                wsSecValidationOptsType,
+                soapAttachmentValidationOptsType);
 
             var pqPresetCache = new ConcurrentDictionary<INamedTypeSymbol, string?>(SymbolEqualityComparer.Default);
 
@@ -712,6 +727,106 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
                 creation.GetLocation(),
                 "new XmlLegacyCbcEncryptionProvider(...)"));
         }
+
+        // CXML9001: Flag omitted (or explicit null) Stage-2 profile defaults on security validation options
+        CheckImplicitStage2ProfileDefault(context, creation, type, typeLoc, symbols);
+    }
+
+    private static void CheckImplicitStage2ProfileDefault(
+        SyntaxNodeAnalysisContext context,
+        BaseObjectCreationExpressionSyntax creation,
+        INamedTypeSymbol? type,
+        Location typeLoc,
+        CryptoSymbols symbols)
+    {
+        if (type is null)
+            return;
+
+        string propertyName;
+        string implicitDefault;
+        string replacementExpr;
+        string requiredNamespace;
+        bool nullFallsBackToDefault;
+
+        if (symbols.XuaValidationOptsType is not null && SymbolEqualityComparer.Default.Equals(type, symbols.XuaValidationOptsType))
+        {
+            propertyName = "SignatureProfile";
+            implicitDefault = "XmlSignatureProfile.Saml2EnvelopedRsaSha256V1";
+            replacementExpr = "XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1";
+            requiredNamespace = "CoreXml.Cryptography";
+            nullFallsBackToDefault = true;
+        }
+        else if (symbols.Saml2VerifyOptsType is not null && SymbolEqualityComparer.Default.Equals(type, symbols.Saml2VerifyOptsType))
+        {
+            propertyName = "SignatureProfile";
+            implicitDefault = "Saml2SignatureProfiles.ModernV1";
+            replacementExpr = "Saml2SignatureProfiles.StrictClassicalV1";
+            requiredNamespace = "CoreXml.Saml2";
+            nullFallsBackToDefault = false;
+        }
+        else if (symbols.WsSecValidationOptsType is not null && SymbolEqualityComparer.Default.Equals(type, symbols.WsSecValidationOptsType))
+        {
+            propertyName = "Profile";
+            implicitDefault = "WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1";
+            replacementExpr = "WsSecuritySoapProfile.Soap12SignedBodyAndTimestampStrictClassicalV1";
+            requiredNamespace = "CoreXml.CoreWCF.Security";
+            nullFallsBackToDefault = false;
+        }
+        else if (symbols.SoapAttachmentValidationOptsType is not null && SymbolEqualityComparer.Default.Equals(type, symbols.SoapAttachmentValidationOptsType))
+        {
+            propertyName = "Profile";
+            implicitDefault = "SoapAttachmentSecurityProfile.MtomXopBinarySignedV1";
+            replacementExpr = "SoapAttachmentSecurityProfile.MtomXopBinarySignedStrictClassicalV1";
+            requiredNamespace = "CoreXml.CoreWCF.Security";
+            nullFallsBackToDefault = false;
+        }
+        else
+        {
+            return;
+        }
+
+        AssignmentExpressionSyntax? profileAssignment = null;
+        if (creation.Initializer is not null && creation.Initializer.IsKind(SyntaxKind.ObjectInitializerExpression))
+        {
+            foreach (ExpressionSyntax expr in creation.Initializer.Expressions)
+            {
+                if (expr is AssignmentExpressionSyntax { Left: IdentifierNameSyntax leftId } assign &&
+                    string.Equals(leftId.Identifier.ValueText, propertyName, StringComparison.Ordinal))
+                {
+                    profileAssignment = assign;
+                    break;
+                }
+            }
+        }
+
+        Location? reportLocation = null;
+        if (profileAssignment is null)
+        {
+            reportLocation = typeLoc;
+        }
+        else if (nullFallsBackToDefault)
+        {
+            Optional<object?> val = context.SemanticModel.GetConstantValue(profileAssignment.Right, context.CancellationToken);
+            if (val is { HasValue: true, Value: null })
+                reportLocation = profileAssignment.GetLocation();
+        }
+
+        if (reportLocation is null)
+            return;
+
+        var props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+        props.Add(FixKindProperty, FixKindAddProfileInitializer);
+        props.Add(ProfilePropertyNameProperty, propertyName);
+        props.Add(ReplacementNameProperty, replacementExpr);
+        props.Add(RequiredNamespaceProperty, requiredNamespace);
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            s_deprecatedProfileRule,
+            reportLocation,
+            props.ToImmutable(),
+            $"{type.Name} (implicit {implicitDefault})",
+            $"{propertyName} = {replacementExpr}",
+            " (target eviction: 2.0)"));
     }
 
     private static void AnalyzeObjectInitializerAssignment(SyntaxNodeAnalysisContext context, CryptoSymbols symbols)
@@ -1412,7 +1527,11 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             INamedTypeSymbol? asicVerifyOptsType,
             INamedTypeSymbol? as4SecurityProfileType,
             INamedTypeSymbol? iso20022SigProfileType,
-            INamedTypeSymbol? smpteTrustPolicyType)
+            INamedTypeSymbol? smpteTrustPolicyType,
+            INamedTypeSymbol? xuaValidationOptsType,
+            INamedTypeSymbol? saml2VerifyOptsType,
+            INamedTypeSymbol? wsSecValidationOptsType,
+            INamedTypeSymbol? soapAttachmentValidationOptsType)
         {
             LifecycleAttrType = lifecycleAttrType;
             RsaType = rsaType;
@@ -1438,6 +1557,10 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
             As4SecurityProfileType = as4SecurityProfileType;
             Iso20022SigProfileType = iso20022SigProfileType;
             SmpteTrustPolicyType = smpteTrustPolicyType;
+            XuaValidationOptsType = xuaValidationOptsType;
+            Saml2VerifyOptsType = saml2VerifyOptsType;
+            WsSecValidationOptsType = wsSecValidationOptsType;
+            SoapAttachmentValidationOptsType = soapAttachmentValidationOptsType;
         }
 
         public INamedTypeSymbol? LifecycleAttrType { get; }
@@ -1464,5 +1587,9 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol? As4SecurityProfileType { get; }
         public INamedTypeSymbol? Iso20022SigProfileType { get; }
         public INamedTypeSymbol? SmpteTrustPolicyType { get; }
+        public INamedTypeSymbol? XuaValidationOptsType { get; }
+        public INamedTypeSymbol? Saml2VerifyOptsType { get; }
+        public INamedTypeSymbol? WsSecValidationOptsType { get; }
+        public INamedTypeSymbol? SoapAttachmentValidationOptsType { get; }
     }
 }

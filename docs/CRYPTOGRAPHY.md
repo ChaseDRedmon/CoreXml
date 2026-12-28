@@ -131,6 +131,45 @@ var legacyEnc = XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption;
 
 ## Safe Consumption Pattern
 
+### Strict Classical (`StrictClassicalV1`) & FIPS-Host Presets
+
+`CoreXml` emits `CXML9001` whenever callers omit `SignatureProfile` / `Profile` (or explicitly pass `null` to `XuaSamlValidationOptions.SignatureProfile`) and silently inherit Stage-2 (`RSA-2048` / `P-256`) defaults. Explicitly select strict classical presets (`RSA >= 3072`, `P-384/P-521`, `SHA-384/512`, `AES-256-GCM`) for new regulated deployments:
+
+```csharp
+var xuaOptions = new XuaSamlValidationOptions
+{
+    SignerTrustPolicy = trustPolicy,
+    ValidIssuers = ["https://idp.example.org"],
+    ValidAudiences = ["https://api.example.org"],
+    SignatureProfile = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1,
+    ReplayCache = sharedReplayCache,
+};
+
+var saml2Options = new Saml2VerificationOptions
+{
+    SignatureProfile = Saml2SignatureProfiles.StrictClassicalV1,
+    ReplayCache = sharedAsyncReplayCache,
+    ExpectedAudience = "https://sp.example.org",
+    ExpectedRecipient = "https://sp.example.org/acs",
+};
+
+var wsSecOptions = new WsSecuritySoapValidationOptions
+{
+    Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampStrictClassicalV1,
+    SignerTrustPolicy = trustPolicy,
+    ReplayCache = sharedReplayCache,
+};
+
+var attachmentOptions = new SoapAttachmentValidationOptions
+{
+    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedStrictClassicalV1,
+    SignerTrustPolicy = trustPolicy,
+    ReplayCache = sharedReplayCache,
+};
+```
+
+> **FIPS-validated host providers:** `CoreXml` delegates raw cryptographic operations (`RSA`, `ECDsa`, `AesGcm`, `IncrementalHash`, `X509Certificate2`) to the host .NET runtime's OS provider (Windows CNG FIPS or Linux OpenSSL FIPS provider). Enabling `StrictClassicalV1` enforces stronger key/hash floors at the XML protocol layer; FIPS 140-3 compliance requires configuring FIPS-validated mode on the host OS/runtime and managing private keys in an HSM or KMS.
+
 1. **Always consume verified output, never the raw untrusted buffer:**
    ```csharp
    using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(

@@ -29,7 +29,7 @@ public static class XmlXopCid
 
         ReadOnlySpan<char> span = href.AsSpan();
         if (span.Length <= 4 || !span[..4].Equals("cid:", StringComparison.OrdinalIgnoreCase))
-            throw new XmlProcessingException($"XOP Include 'href' must use the 'cid:' URI scheme; rejected '{href}'.");
+            throw new XmlProcessingException("XOP Include 'href' must use the 'cid:' URI scheme.");
 
         ReadOnlySpan<char> encoded = span[4..];
         if (encoded.Length > MaxContentIdLength * 3)
@@ -38,7 +38,7 @@ public static class XmlXopCid
         // Reject raw control chars, whitespace, angle brackets, or backslashes before decoding.
         int badIdx = encoded.IndexOfAnyExcept(s_validHrefChars);
         if (badIdx >= 0)
-            throw new XmlProcessingException($"XOP Include 'href' contains forbidden character U+{(int)encoded[badIdx]:X4}.");
+            throw new XmlProcessingException("XOP Include 'href' contains a forbidden character.");
 
         string decoded = PercentDecodeCid(encoded);
         ValidateNormalizedContentId(decoded);

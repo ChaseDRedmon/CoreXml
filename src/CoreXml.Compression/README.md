@@ -91,6 +91,8 @@ For a filtered response, call `TrySelectHttpEncoding` first, apply the same head
 
 `ForHttp` accepts a raw body of 8 bytes through 4 MiB. Use the same bytes on the decoder. Trained Zstandard dictionaries use a different format. Dictionary publication, client cache selection and Dictionary-ID handling belong to the host. Keep `allowDictionary` false unless the client is entitled to the dictionary and response and the host enforces [RFC 9842 section 9](https://www.rfc-editor.org/rfc/rfc9842.html#section-9), including cross-origin restrictions. Prefer static public content. Keep sensitive or user-controlled data out of shared dictionaries. Use appropriate private or no-store caching for restricted responses and account for all policy-dependent request headers. (`ZstdXmlDirectoryBuilder` and `ZstdXmlDirectoryStore` also use allocation-reduced lookups.)
 
+**BREACH / CRIME guidance:** Never compress attacker-controlled text together with secrets, session tokens, cookies, or sensitive ePHI in the same TLS response or encrypted frame. Prefer `identity` for endpoints that combine untrusted input with confidential values.
+
 ## Documentation
 
 - [Getting Started](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/GETTING-STARTED.md)

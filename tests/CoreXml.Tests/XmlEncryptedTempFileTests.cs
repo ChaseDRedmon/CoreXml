@@ -190,6 +190,27 @@ public sealed class XmlEncryptedTempFileTests
             Directory.GetFiles(dir).ShouldBeEmpty();
             foreach (byte b in smallMem.Span)
                 b.ShouldBe((byte)0, "Expected in-memory MTOM attachment bytes to be zeroed on package Dispose().");
+
+            // In-memory attachment streams returned by TryOpenAttachment remain readable after package Dispose()
+            // and are zeroed once the returned stream itself is disposed.
+            wire.Position = 0;
+            Stream? keptOpen = null;
+            ReadOnlyMemory<byte> smallMem2;
+            using (XmlMtomPackageReader pkg2 = await XmlMtomPackageReader.ReadAsync(wire, ct, limits))
+            {
+                pkg2.Resolver.TryReadAttachmentBytes("small@test", out smallMem2).ShouldBeTrue();
+                pkg2.Resolver.TryOpenAttachment("small@test", out keptOpen).ShouldBeTrue();
+            }
+            keptOpen.ShouldNotBeNull();
+            smallMem2.ToArray().ShouldBe(smallPayload);
+            using (keptOpen)
+            {
+                using var copy = new MemoryStream();
+                await keptOpen!.CopyToAsync(copy);
+                copy.ToArray().ShouldBe(smallPayload);
+            }
+            foreach (byte b in smallMem2.Span)
+                b.ShouldBe((byte)0, "Expected in-memory MTOM attachment bytes to be zeroed after TryOpenAttachment stream Dispose().");
         }
         finally
         {

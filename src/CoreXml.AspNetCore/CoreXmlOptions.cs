@@ -19,6 +19,14 @@ public sealed class CoreXmlOptions
     public XmlSerializerContext? SerializerContext { get; }
 
     /// <summary>
+    /// Gets or initializes whether <see cref="CoreXmlInputFormatter"/> attaches raw parsing or
+    /// deserialization exceptions to <c>ModelState</c>. Defaults to <see langword="false"/> to align
+    /// with NIST SP 800-53 SI-11 and HIPAA ePHI non-disclosure guidance; enable explicitly only for
+    /// non-production diagnostics.
+    /// </summary>
+    public bool IncludeDetailedErrorMessages { get; init; }
+
+    /// <summary>
     /// Creates options. When no serializer options are supplied, fresh defaults are used,
     /// which already satisfy the async API's requirements (DTDs disabled, finite character
     /// quotas, finite depth).

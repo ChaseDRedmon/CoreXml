@@ -746,6 +746,9 @@ public sealed class XmlDecryptionOptions
 
     /// <summary>Gets or initializes an optional opt-in key agreement provider (for example, X25519).</summary>
     public IXmlKeyAgreementProvider? KeyAgreementProvider { get; init; }
+
+    /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every decryption outcome.</summary>
+    public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
 }
 
 /// <summary>

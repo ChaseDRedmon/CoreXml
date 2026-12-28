@@ -1018,7 +1018,9 @@ public static class WsSecuritySoapProtector
                     verifiedReplyToAddress,
                     verifiedFaultToAddress,
                     verifiedFromAddress,
-                    detectedSoapVersion);
+                    detectedSoapVersion,
+                    bundle.AlgorithmUri,
+                    bundle.SecurityTier);
 
                 byte[] ownedEnvelope;
                 if (decryptedEnvelope is not null)

@@ -20,6 +20,8 @@ NativeAOT-compatible OASIS ebMS 3.0 Core, AS4 1.0, and EU eDelivery AS4 1.15/2.0
 
 Permanent fail-closed bans apply unconditionally: SHA-1, MD5, AES-CBC, RSA-PKCS1-v1.5 key transport, legacy XMLDSig XPath 1.0/XSLT transforms, `ds:RetrievalMethod`, external URI/network fetches, DTDs, duplicate `wsu:Id`s, duplicate `cid:` references, MIME header CRLF injection, unreferenced/missing attachment parts, and algorithm/security downgrades. `0.2.0` adds `As4Limits.MaxCandidateVerificationAttempts`, delegates strict timestamp parsing to `XmlScalar.TryParseXsdDateTime`, hardens SOAP splicing and spill indexing, and ships strong-name signed (`PublicKeyToken=cb1b1974a756f606`).
 
+**BREACH / CRIME guidance:** Compressing payloads before XML Encryption or over TLS introduces length-oracle side-channels when attacker-controlled input is mixed with secrets, credentials, or sensitive ePHI. Disable compression (`CompressionType = null`) for attachments that combine untrusted text with confidential values.
+
 ## Documentation
 
 - [Repository](https://github.com/ChaseDRedmon/CoreXml)

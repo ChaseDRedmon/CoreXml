@@ -63,7 +63,30 @@ CoreXml.Cryptography.X509ChainTrustPolicyOptions.UrlRetrievalTimeout.init -> voi
 CoreXml.Cryptography.X509ChainTrustPolicyOptions.UseSystemRootTrust.get -> bool
 CoreXml.Cryptography.X509ChainTrustPolicyOptions.UseSystemRootTrust.init -> void
 CoreXml.Cryptography.X509ChainTrustPolicyOptions.X509ChainTrustPolicyOptions() -> void
+CoreXml.Cryptography.XmlDecryptionOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
+CoreXml.Cryptography.XmlDecryptionOptions.AuditCallback.init -> void
 CoreXml.Cryptography.XmlReplayCheckOutcome
 CoreXml.Cryptography.XmlReplayCheckOutcome.Accepted = 1 -> CoreXml.Cryptography.XmlReplayCheckOutcome
 CoreXml.Cryptography.XmlReplayCheckOutcome.Replayed = 2 -> CoreXml.Cryptography.XmlReplayCheckOutcome
 CoreXml.Cryptography.XmlReplayCheckOutcome.Unavailable = 3 -> CoreXml.Cryptography.XmlReplayCheckOutcome
+CoreXml.Cryptography.XmlSecurityAuditEvent
+CoreXml.Cryptography.XmlSecurityAuditEvent.AlgorithmUri.get -> string?
+CoreXml.Cryptography.XmlSecurityAuditEvent.Component.get -> string!
+CoreXml.Cryptography.XmlSecurityAuditEvent.ElapsedMicroseconds.get -> double
+CoreXml.Cryptography.XmlSecurityAuditEvent.FailureCode.get -> string?
+CoreXml.Cryptography.XmlSecurityAuditEvent.FailureKind.get -> CoreXml.Cryptography.XmlSecurityFailureKind?
+CoreXml.Cryptography.XmlSecurityAuditEvent.Operation.get -> string!
+CoreXml.Cryptography.XmlSecurityAuditEvent.ProfileName.get -> string?
+CoreXml.Cryptography.XmlSecurityAuditEvent.ReplayKeyHashSha256.get -> string?
+CoreXml.Cryptography.XmlSecurityAuditEvent.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier?
+CoreXml.Cryptography.XmlSecurityAuditEvent.SignerThumbprintSha256.get -> string?
+CoreXml.Cryptography.XmlSecurityAuditEvent.Stage.get -> string!
+CoreXml.Cryptography.XmlSecurityAuditEvent.Succeeded.get -> bool
+CoreXml.Cryptography.XmlSecurityAuditEvent.TimestampUtc.get -> System.DateTimeOffset
+CoreXml.Cryptography.XmlSecurityAuditEvent.TraceId.get -> string?
+CoreXml.Cryptography.XmlSecurityAuditEvent.XmlSecurityAuditEvent(string! component, string! operation, bool succeeded, string! stage, CoreXml.Cryptography.XmlSecurityFailureKind? failureKind, string? failureCode, string? profileName, string? algorithmUri, CoreXml.Cryptography.XmlAlgorithmSecurityTier? securityTier, string? signerThumbprintSha256, string? replayKeyHashSha256, string? traceId, double elapsedMicroseconds, System.DateTimeOffset timestampUtc) -> void
+CoreXml.Cryptography.XmlSecurityTelemetry
+const CoreXml.Cryptography.XmlSecurityTelemetry.ActivitySourceName = "CoreXml.Security" -> string!
+const CoreXml.Cryptography.XmlSecurityTelemetry.MeterName = "CoreXml.Security" -> string!
+CoreXml.Cryptography.XmlVerificationOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
+CoreXml.Cryptography.XmlVerificationOptions.AuditCallback.init -> void

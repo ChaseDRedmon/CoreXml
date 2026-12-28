@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using CoreXml.Cryptography;
 using Microsoft.AspNetCore.Http;
 
@@ -5,7 +7,8 @@ namespace CoreXml.CoreWCF.Security;
 
 /// <summary>
 /// Privacy-safe structured security audit record emitted for SOAP security middleware decisions.
-/// Contains only non-sensitive metadata (stage, outcome, constant failure code, SHA-256 key/signer hashes);
+/// Contains only non-sensitive metadata (stage, outcome, constant failure code, algorithm URI,
+/// security tier, trace correlation ID, and SHA-256 key/signer hashes);
 /// raw SAML assertions, claims, signatures, and patient/clinical payloads are never included.
 /// </summary>
 public sealed class SoapSecurityAuditEvent
@@ -31,6 +34,15 @@ public sealed class SoapSecurityAuditEvent
     /// <summary>Gets the verified signer certificate SHA-256 hex thumbprint, or <see langword="null"/> if authentication did not succeed.</summary>
     public string? SignerThumbprintSha256 { get; }
 
+    /// <summary>Gets the verified cryptographic signature algorithm URI, or <see langword="null"/> if authentication did not succeed.</summary>
+    public string? AlgorithmUri { get; }
+
+    /// <summary>Gets the security tier classification of the verified signature algorithm, or <see langword="null"/> if not reached.</summary>
+    public XmlAlgorithmSecurityTier? SecurityTier { get; }
+
+    /// <summary>Gets the distributed trace or HTTP request correlation identifier, if available.</summary>
+    public string? TraceId { get; }
+
     /// <summary>Gets the elapsed validation duration in microseconds.</summary>
     public double ElapsedMicroseconds { get; }
 
@@ -48,6 +60,36 @@ public sealed class SoapSecurityAuditEvent
         string? signerThumbprintSha256,
         double elapsedMicroseconds,
         DateTimeOffset timestampUtc)
+        : this(
+            succeeded,
+            stage,
+            failureKind,
+            failureCode,
+            endpointPath,
+            replayKeyHashSha256,
+            signerThumbprintSha256,
+            elapsedMicroseconds,
+            timestampUtc,
+            algorithmUri: null,
+            securityTier: null,
+            traceId: null)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="SoapSecurityAuditEvent"/> with algorithm compliance and trace correlation metadata.</summary>
+    public SoapSecurityAuditEvent(
+        bool succeeded,
+        string stage,
+        XmlSecurityFailureKind? failureKind,
+        string? failureCode,
+        string endpointPath,
+        string? replayKeyHashSha256,
+        string? signerThumbprintSha256,
+        double elapsedMicroseconds,
+        DateTimeOffset timestampUtc,
+        string? algorithmUri,
+        XmlAlgorithmSecurityTier? securityTier,
+        string? traceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stage);
         ArgumentNullException.ThrowIfNull(endpointPath);
@@ -58,8 +100,83 @@ public sealed class SoapSecurityAuditEvent
         EndpointPath = endpointPath;
         ReplayKeyHashSha256 = replayKeyHashSha256;
         SignerThumbprintSha256 = signerThumbprintSha256;
+        AlgorithmUri = algorithmUri;
+        SecurityTier = securityTier;
+        TraceId = traceId;
         ElapsedMicroseconds = elapsedMicroseconds;
         TimestampUtc = timestampUtc;
+    }
+}
+
+internal static class SoapSecurityTelemetry
+{
+    private static readonly ActivitySource s_activitySource = new(XmlSecurityTelemetry.ActivitySourceName);
+    private static readonly Meter s_meter = new(XmlSecurityTelemetry.MeterName);
+    private static readonly Counter<long> s_decisions = s_meter.CreateCounter<long>(
+        "corexml.security.decisions",
+        "{decision}",
+        "Count of CoreXml security verification and decryption decisions.");
+    private static readonly Histogram<double> s_durationMs = s_meter.CreateHistogram<double>(
+        "corexml.security.duration",
+        "ms",
+        "Duration of CoreXml security operations in milliseconds.");
+
+    internal static Activity? StartActivity(string component, string operation) =>
+        s_activitySource.HasListeners()
+            ? s_activitySource.StartActivity($"{component}.{operation}", ActivityKind.Internal)
+            : null;
+
+    internal static string? GetTraceId(HttpContext context)
+    {
+        Activity? current = Activity.Current;
+        if (current is not null && current.TraceId != default)
+            return current.TraceId.ToString();
+
+        return string.IsNullOrWhiteSpace(context.TraceIdentifier) ? null : context.TraceIdentifier;
+    }
+
+    internal static void Record(
+        Activity? activity,
+        string component,
+        string operation,
+        SoapSecurityAuditEvent auditEvent,
+        Action<SoapSecurityAuditEvent>? callback)
+    {
+        var tags = new TagList
+        {
+            { "corexml.component", component },
+            { "corexml.operation", operation },
+            { "corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed" },
+            { "corexml.stage", auditEvent.Stage },
+        };
+        if (auditEvent.FailureCode is not null)
+            tags.Add("corexml.failure_code", auditEvent.FailureCode);
+        if (auditEvent.AlgorithmUri is not null)
+            tags.Add("corexml.algorithm_uri", auditEvent.AlgorithmUri);
+        if (auditEvent.SecurityTier is { } tier)
+            tags.Add("corexml.security_tier", tier.ToString());
+
+        s_decisions.Add(1, tags);
+        s_durationMs.Record(auditEvent.ElapsedMicroseconds / 1000.0, tags);
+
+        if (activity is not null)
+        {
+            activity.SetTag("corexml.component", component);
+            activity.SetTag("corexml.operation", operation);
+            activity.SetTag("corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed");
+            activity.SetTag("corexml.stage", auditEvent.Stage);
+            if (auditEvent.FailureCode is not null)
+                activity.SetTag("corexml.failure_code", auditEvent.FailureCode);
+            if (auditEvent.AlgorithmUri is not null)
+                activity.SetTag("corexml.algorithm_uri", auditEvent.AlgorithmUri);
+            if (auditEvent.SecurityTier is { } activityTier)
+                activity.SetTag("corexml.security_tier", activityTier.ToString());
+            activity.SetStatus(
+                auditEvent.Succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error,
+                auditEvent.FailureCode);
+        }
+
+        callback?.Invoke(auditEvent);
     }
 }
 

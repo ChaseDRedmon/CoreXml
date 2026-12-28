@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -117,18 +118,21 @@ public static class XadesVerifier
         XadesSigner.ValidateDetachedResourceList(resources, effective.Limits);
 
         XadesLimits limits = effective.Limits;
-        PreparedVerification prep = PrepareVerification(
-            detachedSignatureXmlUtf8.Span,
-            resources,
-            trustPolicy,
-            effective,
-            limits,
-            prehashedMode: false,
-            expectedPrehashedUris: null,
-            callerAtsDataHashers: null,
-            cancellationToken);
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = XadesTelemetry.StartActivity("verify-detached-async");
+        PreparedVerification? prep = null;
         try
         {
+            prep = PrepareVerification(
+                detachedSignatureXmlUtf8.Span,
+                resources,
+                trustPolicy,
+                effective,
+                limits,
+                prehashedMode: false,
+                expectedPrehashedUris: null,
+                callerAtsDataHashers: null,
+                cancellationToken);
             await VerifyDetachedTargetReferencesAsync(
                 prep.TargetRefs,
                 resources,
@@ -138,7 +142,7 @@ public static class XadesVerifier
                 prep.OwnedAtsHasherList,
                 cancellationToken).ConfigureAwait(false);
 
-            return FinalizeVerification(
+            XadesVerificationResult result = FinalizeVerification(
                 detachedSignatureXmlUtf8.Span,
                 prep,
                 effective,
@@ -147,10 +151,23 @@ public static class XadesVerifier
                 envelopingObjectId: null,
                 verifiedTargetXmlUtf8: ReadOnlyMemory<byte>.Empty,
                 cancellationToken);
+            XadesTelemetry.RecordSuccess(
+                activity,
+                prep.SigMethodUri,
+                prep.SecurityTier,
+                result.Signer.ThumbprintSha256,
+                startTs,
+                effective);
+            return result;
+        }
+        catch (XmlSecurityException ex)
+        {
+            XadesTelemetry.RecordFailure(activity, ex, startTs, effective);
+            throw;
         }
         finally
         {
-            prep.Dispose();
+            prep?.Dispose();
         }
     }
 
@@ -306,6 +323,8 @@ public static class XadesVerifier
         public required XmlExpandedName[] SigPath { get; init; }
         public required XmlCanonicalizationAlgorithm C14nAlg { get; init; }
         public required XmlSignatureAlgorithm SigAlg { get; init; }
+        public required string SigMethodUri { get; init; }
+        public required XmlAlgorithmSecurityTier SecurityTier { get; init; }
         public required X509Certificate2 VerifiedCert { get; init; }
         public required XmlVerifiedSigner VerifiedSigner { get; init; }
         public required DateTimeOffset? ClaimedSigningTime { get; init; }
@@ -339,18 +358,22 @@ public static class XadesVerifier
         IReadOnlyDictionary<int, IncrementalHash>? callerAtsDataHashers = null)
     {
         XadesLimits limits = options.Limits;
-        PreparedVerification prep = PrepareVerification(
-            signedXmlUtf8,
-            detachedResources,
-            trustPolicy,
-            options,
-            limits,
-            prehashedMode,
-            expectedPrehashedUris,
-            callerAtsDataHashers,
-            cancellationToken);
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = XadesTelemetry.StartActivity("verify");
+        PreparedVerification? prep = null;
         try
         {
+            prep = PrepareVerification(
+                signedXmlUtf8,
+                detachedResources,
+                trustPolicy,
+                options,
+                limits,
+                prehashedMode,
+                expectedPrehashedUris,
+                callerAtsDataHashers,
+                cancellationToken);
+
             // 13. Verify target reference digest(s) according to packaging mode (feeding ATS hashers in SignedInfo document order).
             XmlCanonicalizationAlgorithm targetC14nAlg = prep.C14nAlg;
             string? envelopingObjectId = null;
@@ -396,7 +419,7 @@ public static class XadesVerifier
                 verifiedTargetXmlUtf8 = canonicalTargetBytes;
             }
 
-            return FinalizeVerification(
+            XadesVerificationResult result = FinalizeVerification(
                 signedXmlUtf8,
                 prep,
                 options,
@@ -405,10 +428,23 @@ public static class XadesVerifier
                 envelopingObjectId,
                 verifiedTargetXmlUtf8,
                 cancellationToken);
+            XadesTelemetry.RecordSuccess(
+                activity,
+                prep.SigMethodUri,
+                prep.SecurityTier,
+                result.Signer.ThumbprintSha256,
+                startTs,
+                options);
+            return result;
+        }
+        catch (XmlSecurityException ex)
+        {
+            XadesTelemetry.RecordFailure(activity, ex, startTs, options);
+            throw;
         }
         finally
         {
-            prep.Dispose();
+            prep?.Dispose();
         }
     }
 
@@ -872,6 +908,8 @@ public static class XadesVerifier
             SigPath = sigPath,
             C14nAlg = c14nAlg,
             SigAlg = sigAlg,
+            SigMethodUri = sigMethodUri!,
+            SecurityTier = ComputeSecurityTier(sigMethodUri!, verifiedCert, options.CryptoProviders),
             VerifiedCert = verifiedCert,
             VerifiedSigner = verifiedSigner,
             ClaimedSigningTime = claimedSigningTime,
@@ -893,6 +931,23 @@ public static class XadesVerifier
             doc.Dispose();
             throw;
         }
+    }
+
+    private static XmlAlgorithmSecurityTier ComputeSecurityTier(
+        string sigMethodUri,
+        X509Certificate2 verifiedCert,
+        XmlCryptoProviderSet cryptoProviders)
+    {
+        if (cryptoProviders.TryGetDescriptor(sigMethodUri, out XmlAlgorithmUri desc))
+            return desc.SecurityTier;
+
+        int? rsaBits = null;
+        using (RSA? rsa = verifiedCert.GetRSAPublicKey())
+        {
+            if (rsa is not null)
+                rsaBits = rsa.KeySize;
+        }
+        return XmlSecurityAlgorithmUris.GetSecurityTier(sigMethodUri, rsaBits);
     }
 
     private static XadesVerificationResult FinalizeVerification(

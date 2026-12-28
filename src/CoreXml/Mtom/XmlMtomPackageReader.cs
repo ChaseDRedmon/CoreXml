@@ -136,7 +136,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         int semi = span.IndexOf(';');
         ReadOnlySpan<char> mediaType = (semi >= 0 ? span[..semi] : span).Trim();
         if (!mediaType.Equals(XmlXopConstants.MultipartRelatedMediaType, StringComparison.OrdinalIgnoreCase))
-            throw new XmlProcessingException($"Expected 'multipart/related' MTOM Content-Type; found '{mediaType}'.");
+            throw new XmlProcessingException("Expected 'multipart/related' MTOM Content-Type.");
 
         string? boundary = null;
         string? start = null;
@@ -158,7 +158,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             throw new XmlProcessingException("MTOM Content-Type header requires a valid 'boundary' parameter.");
 
         if (typeParam is not null && !string.Equals(typeParam, XmlXopConstants.XopMediaType, StringComparison.OrdinalIgnoreCase))
-            throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'; found '{typeParam}'.");
+            throw new XmlProcessingException($"MTOM Content-Type 'type' parameter must be '{XmlXopConstants.XopMediaType}'.");
 
         string? normalizedStart = start is not null ? XmlXopCid.NormalizeHeaderContentId(start) : null;
         return new ParsedContentType(boundary, normalizedStart, startInfo);
@@ -184,7 +184,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             pos += eq + 1;
             while (pos < span.Length && char.IsWhiteSpace(span[pos])) pos++;
             if (pos >= span.Length || span[pos] == ';')
-                throw new XmlProcessingException($"Empty value for parameter '{key}' in MTOM Content-Type header.");
+                throw new XmlProcessingException("Empty parameter value in MTOM Content-Type header.");
 
             string val;
             if (span[pos] == '"')
@@ -222,7 +222,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 ReadOnlySpan<char> rawVal = valSemi >= 0 ? span.Slice(pos, valSemi) : span[pos..];
                 val = rawVal.Trim().ToString();
                 if (val.Length == 0)
-                    throw new XmlProcessingException($"Empty value for parameter '{key}' in MTOM Content-Type header.");
+                    throw new XmlProcessingException("Empty parameter value in MTOM Content-Type header.");
                 pos += valSemi >= 0 ? valSemi + 1 : span.Length - pos;
             }
 
@@ -263,7 +263,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             !string.Equals(transferEncoding, "7bit", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(transferEncoding, "base64", StringComparison.OrdinalIgnoreCase))
         {
-            throw new XmlProcessingException($"Unsupported MIME Content-Transfer-Encoding '{transferEncoding}'.");
+            throw new XmlProcessingException("Unsupported MIME Content-Transfer-Encoding.");
         }
 
         return new PartHeaders(contentId, transferEncoding);
@@ -288,7 +288,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             || mediaType.EndsWith("+xml", StringComparison.OrdinalIgnoreCase);
 
         if (!isXmlMediaType)
-            throw new XmlProcessingException($"MTOM root XOP part has incompatible non-XML Content-Type '{mediaType}'.");
+            throw new XmlProcessingException("MTOM root XOP part has incompatible non-XML Content-Type.");
 
         if (semi < 0)
             return;
@@ -299,7 +299,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 !string.Equals(val, "utf-8", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(val, "utf8", StringComparison.OrdinalIgnoreCase))
             {
-                throw new XmlProcessingException($"MTOM root XOP part declares unsupported non-UTF-8 charset '{val}'.");
+                throw new XmlProcessingException("MTOM root XOP part declares unsupported non-UTF-8 charset.");
             }
 
             if (isXopMedia && string.Equals(key, "type", StringComparison.OrdinalIgnoreCase))
@@ -326,7 +326,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             {
                 PartHeaders headers = ExtractMtomPartHeaders(section);
                 if (headers.ContentId is not null && !seenContentIds.Add(headers.ContentId))
-                    throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{headers.ContentId}>'.");
+                    throw new XmlProcessingException("Duplicate MTOM MIME part Content-ID.");
 
                 bool isRootPart = rootXml is null &&
                     (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
@@ -334,7 +334,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 {
                     ValidateRootPartContentType(section.ContentType);
                     if (headers.ContentId is null && ct.StartContentId is not null && !seenContentIds.Add(ct.StartContentId))
-                        throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{ct.StartContentId}>'.");
+                        throw new XmlProcessingException("Duplicate MTOM MIME part Content-ID.");
                 }
 
                 PartAccumulator acc = isRootPart
@@ -443,7 +443,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             {
                 PartHeaders headers = ExtractMtomPartHeaders(section);
                 if (headers.ContentId is not null && !seenContentIds.Add(headers.ContentId))
-                    throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{headers.ContentId}>'.");
+                    throw new XmlProcessingException("Duplicate MTOM MIME part Content-ID.");
 
                 bool isRootPart = rootXml is null &&
                     (ct.StartContentId is null || string.Equals(headers.ContentId, ct.StartContentId, StringComparison.Ordinal));
@@ -451,7 +451,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 {
                     ValidateRootPartContentType(section.ContentType);
                     if (headers.ContentId is null && ct.StartContentId is not null && !seenContentIds.Add(ct.StartContentId))
-                        throw new XmlProcessingException($"Duplicate MTOM MIME part Content-ID '<{ct.StartContentId}>'.");
+                        throw new XmlProcessingException("Duplicate MTOM MIME part Content-ID.");
                 }
 
                 PartAccumulator acc = isRootPart
@@ -744,7 +744,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             if (!_entries.TryAdd(contentId, new AttachmentEntry(bytes, spilledFile: null, bytes.Length)))
             {
                 CryptographicOperations.ZeroMemory(bytes);
-                throw new XmlProcessingException($"Duplicate MTOM attachment Content-ID '{contentId}'.");
+                throw new XmlProcessingException("Duplicate MTOM attachment Content-ID.");
             }
         }
 
@@ -753,7 +753,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             if (!_entries.TryAdd(contentId, new AttachmentEntry(memory: null, spilledFile, length)))
             {
                 spilledFile.Dispose();
-                throw new XmlProcessingException($"Duplicate MTOM attachment Content-ID '{contentId}'.");
+                throw new XmlProcessingException("Duplicate MTOM attachment Content-ID.");
             }
         }
 
@@ -767,11 +767,22 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             {
                 if (entry.Memory is not null)
                 {
-                    ChargeResolved(entry.Length);
-                    stream = new MemoryStream(entry.Memory, writable: false);
-                    return true;
+                    if (entry.TryAddRef())
+                    {
+                        try
+                        {
+                            ChargeResolved(entry.Length);
+                            stream = new RefCountedMemoryStream(entry);
+                            return true;
+                        }
+                        catch
+                        {
+                            entry.Release();
+                            throw;
+                        }
+                    }
                 }
-                if (entry.TryAddRef())
+                else if (entry.TryAddRef())
                 {
                     try
                     {
@@ -838,6 +849,31 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             foreach (AttachmentEntry entry in _entries.Values)
                 entry.Release();
             _entries.Clear();
+        }
+    }
+
+    private sealed class RefCountedMemoryStream : MemoryStream
+    {
+        private readonly PackageXopResolver.AttachmentEntry _entry;
+        private int _released;
+
+        public RefCountedMemoryStream(PackageXopResolver.AttachmentEntry entry)
+            : base(entry.Memory!, writable: false)
+        {
+            _entry = entry;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            try
+            {
+                base.Dispose(disposing);
+            }
+            finally
+            {
+                if (disposing && Interlocked.Exchange(ref _released, 1) == 0)
+                    _entry.Release();
+            }
         }
     }
 }

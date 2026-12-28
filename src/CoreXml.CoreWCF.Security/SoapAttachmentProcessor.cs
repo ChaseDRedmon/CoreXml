@@ -671,7 +671,9 @@ public static partial class SoapAttachmentProcessor
                         createdUtc,
                         expiresUtc,
                         keyHash,
-                        xuaContext: null);
+                        xuaContext: null,
+                        verifiedSignatureAlgorithmUri: bundle.AlgorithmUri,
+                        verifiedSecurityTier: bundle.SecurityTier);
 
                     var verifiedHeaders = new List<byte[]>(4);
                     byte[][] verifiedHeaderArray;

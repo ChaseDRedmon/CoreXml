@@ -278,6 +278,10 @@ public sealed class AuthenticatedXuaContext
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Public API instance property preserved for contract compatibility.")]
     public bool SoapBodyIsProtected => false;
 
+    internal string? VerifiedSignatureAlgorithmUri { get; }
+
+    internal XmlAlgorithmSecurityTier? VerifiedSecurityTier { get; }
+
     internal AuthenticatedXuaContext(
         string assertionId,
         string issuer,
@@ -286,7 +290,9 @@ public sealed class AuthenticatedXuaContext
         DateTimeOffset notBeforeUtc,
         DateTimeOffset notOnOrAfterUtc,
         string replayKeyHashSha256,
-        Saml2SubjectConfirmationMethods confirmationMethod = Saml2SubjectConfirmationMethods.Bearer)
+        Saml2SubjectConfirmationMethods confirmationMethod = Saml2SubjectConfirmationMethods.Bearer,
+        string? verifiedSignatureAlgorithmUri = null,
+        XmlAlgorithmSecurityTier? verifiedSecurityTier = null)
     {
         AssertionId = assertionId;
         Issuer = issuer;
@@ -296,6 +302,8 @@ public sealed class AuthenticatedXuaContext
         NotOnOrAfterUtc = notOnOrAfterUtc;
         ReplayKeyHashSha256 = replayKeyHashSha256;
         ConfirmationMethod = confirmationMethod;
+        VerifiedSignatureAlgorithmUri = verifiedSignatureAlgorithmUri;
+        VerifiedSecurityTier = verifiedSecurityTier;
     }
 }
 
@@ -640,6 +648,7 @@ public sealed class XuaSamlAssertionValidator
         byte[] verifiedAssertionBytes;
         bool assertionHadEnvelopedSignature = assertionSpan.HasEnvelopedSignature;
         string? verifiedSigAlgUri = null;
+        XmlAlgorithmSecurityTier? verifiedSecurityTier = null;
 
         if (assertionHadEnvelopedSignature)
         {
@@ -660,6 +669,7 @@ public sealed class XuaSamlAssertionValidator
                 ?? throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_XUA_MISSING_ASSERTION_ID");
             verifiedSigner = verified.Signer;
             verifiedSigAlgUri = verified.AlgorithmUri;
+            verifiedSecurityTier = verified.SecurityTier;
             verifiedAssertionBytes = verified.ToUtf8Bytes();
         }
         else
@@ -759,7 +769,9 @@ public sealed class XuaSamlAssertionValidator
                 keyHash,
                 replayExpiryUtc,
                 nowUtc,
-                matchedConfirmationMethod);
+                matchedConfirmationMethod,
+                verifiedSigAlgUri,
+                verifiedSecurityTier);
         }
         finally
         {
@@ -797,7 +809,9 @@ public sealed class XuaSamlAssertionValidator
             prepared.NotBeforeUtc,
             prepared.NotOnOrAfterUtc,
             prepared.ReplayKeyHash,
-            prepared.MatchedConfirmationMethod);
+            prepared.MatchedConfirmationMethod,
+            prepared.VerifiedSignatureAlgorithmUri,
+            prepared.VerifiedSecurityTier);
     }
 
     private readonly struct PreparedXuaAssertion(
@@ -813,7 +827,9 @@ public sealed class XuaSamlAssertionValidator
         string replayKeyHash,
         DateTimeOffset replayExpiryUtc,
         DateTimeOffset nowUtc,
-        Saml2SubjectConfirmationMethods matchedConfirmationMethod)
+        Saml2SubjectConfirmationMethods matchedConfirmationMethod,
+        string? verifiedSignatureAlgorithmUri,
+        XmlAlgorithmSecurityTier? verifiedSecurityTier)
     {
         public byte[] VerifiedAssertionBytes { get; } = verifiedAssertionBytes;
         public int SecurityStartOffset { get; } = securityStartOffset;
@@ -828,6 +844,8 @@ public sealed class XuaSamlAssertionValidator
         public DateTimeOffset ReplayExpiryUtc { get; } = replayExpiryUtc;
         public DateTimeOffset NowUtc { get; } = nowUtc;
         public Saml2SubjectConfirmationMethods MatchedConfirmationMethod { get; } = matchedConfirmationMethod;
+        public string? VerifiedSignatureAlgorithmUri { get; } = verifiedSignatureAlgorithmUri;
+        public XmlAlgorithmSecurityTier? VerifiedSecurityTier { get; } = verifiedSecurityTier;
     }
 
     internal sealed class XuaStageException(XmlSecurityException securityException, string stage, string? replayKeyHash)
