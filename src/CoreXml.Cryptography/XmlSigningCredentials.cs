@@ -406,4 +406,7 @@ public sealed class XmlVerificationOptions
     /// multi-reference signing or verification without triggering <c>CXML_SEC_MULTIPLE_SIGNATURES</c>.
     /// </summary>
     public XmlTargetSelector? AllowedNestedSignatureParent { get; init; }
+
+    /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every verification outcome.</summary>
+    public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
 }

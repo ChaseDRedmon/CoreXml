@@ -1,6 +1,8 @@
 #nullable enable
 CoreXml.As4.As4Limits.StagingDirectory.get -> string?
 CoreXml.As4.As4Limits.StagingDirectory.init -> void
+CoreXml.As4.As4ValidationOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
+CoreXml.As4.As4ValidationOptions.AuditCallback.init -> void
 CoreXml.As4.AsyncAs4ReplayCacheAdapter
 CoreXml.As4.AsyncAs4ReplayCacheAdapter.AsyncAs4ReplayCacheAdapter(CoreXml.Cryptography.IXmlAsyncReplayCache! innerCache, System.TimeProvider? timeProvider = null) -> void
 CoreXml.As4.AsyncAs4ReplayCacheAdapter.TryAccept(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc) -> bool

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO.Pipelines;
@@ -531,7 +532,7 @@ public static class XmlStreamingSignature
                 : XmlSignatureProfile.EnvelopingBase64RsaSha256V1,
         };
 
-        return VerifyMultiReferenceAsync(signatureXml, [expected], expectedSignatureParent: null, trustPolicy, effective, cancellationToken);
+        return VerifyMultiReferenceAsyncCore(signatureXml, [expected], expectedSignatureParent: null, trustPolicy, effective, "verify-enveloping", cancellationToken);
     }
 
     // -------------------------------------------------------------------------
@@ -632,7 +633,7 @@ public static class XmlStreamingSignature
             expected[i] = XmlExpectedReference.ForDetachedResource(boundResources[i]);
 
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1 };
-        return VerifyMultiReference(detachedSignatureXml, expected, expectedSignatureParent: null, trustPolicy, effective, cancellationToken);
+        return VerifyMultiReferenceCore(detachedSignatureXml, expected, expectedSignatureParent: null, trustPolicy, effective, "verify-detached", cancellationToken);
     }
 
     /// <summary>Verifies a detached XMLDSig <c>ds:Signature</c> against the exact set of explicitly caller-bound detached resources.</summary>
@@ -652,7 +653,7 @@ public static class XmlStreamingSignature
             expected[i] = XmlExpectedReference.ForDetachedResource(boundResources[i]);
 
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1 };
-        return VerifyMultiReferenceAsync(detachedSignatureXml, expected, expectedSignatureParent: null, trustPolicy, effective, cancellationToken);
+        return VerifyMultiReferenceAsyncCore(detachedSignatureXml, expected, expectedSignatureParent: null, trustPolicy, effective, "verify-detached", cancellationToken);
     }
 
     // -------------------------------------------------------------------------
@@ -1030,7 +1031,24 @@ public static class XmlStreamingSignature
         XmlTargetSelector? expectedSignatureParent,
         IXmlSignerTrustPolicy trustPolicy,
         XmlVerificationOptions? options = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        VerifyMultiReferenceCore(
+            xmlInput,
+            expectedReferences,
+            expectedSignatureParent,
+            trustPolicy,
+            options,
+            "verify-multi-reference",
+            cancellationToken);
+
+    private static VerifiedXmlSignatureBundle VerifyMultiReferenceCore(
+        ReadOnlySpan<byte> xmlInput,
+        IReadOnlyList<XmlExpectedReference> expectedReferences,
+        XmlTargetSelector? expectedSignatureParent,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options,
+        string auditOperation,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(expectedReferences);
         ArgumentNullException.ThrowIfNull(trustPolicy);
@@ -1039,33 +1057,37 @@ public static class XmlStreamingSignature
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
         XmlSignatureProfile profile = effective.Profile;
         XmlSecurityLimits limits = effective.Limits;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", auditOperation);
 
-        ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
+        try
+        {
+            ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
 
-        using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
+            using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
 
-        if (xmlInput.IsEmpty)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
-        if (xmlInput.Length > limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+            if (xmlInput.IsEmpty)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
+            if (xmlInput.Length > limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
-        var sharedBudget = new CanonicalBudget(limits);
-        VerifyMultiReferencePrelude(
-            xmlInput,
-            expectedReferences,
-            expectedSignatureParent,
-            effective.AllowedNestedSignatureParent,
-            trustPolicy,
-            profile,
-            limits,
-            sharedBudget,
-            effective.CustomSignatureProvider,
-            cancellationToken,
-            out XmlVerifiedSigner verifiedSigner,
-            out string sigAlgUri,
-            out XmlAlgorithmSecurityTier securityTier,
-            out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
-            out Dictionary<string, int>? objectOrdinalsById);
+            var sharedBudget = new CanonicalBudget(limits);
+            VerifyMultiReferencePrelude(
+                xmlInput,
+                expectedReferences,
+                expectedSignatureParent,
+                effective.AllowedNestedSignatureParent,
+                trustPolicy,
+                profile,
+                limits,
+                sharedBudget,
+                effective.CustomSignatureProvider,
+                cancellationToken,
+                out XmlVerifiedSigner verifiedSigner,
+                out string sigAlgUri,
+                out XmlAlgorithmSecurityTier securityTier,
+                out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
+                out Dictionary<string, int>? objectOrdinalsById);
 
         // Verify EVERY expected reference digest under strict holdback (dispose/zero all staged selections on ANY failure!).
         var verifiedRefs = ImmutableArray.CreateBuilder<VerifiedXmlReference>(matchedPairs.Length);
@@ -1160,7 +1182,19 @@ public static class XmlStreamingSignature
                 }
             }
 
-            return new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
+            var bundle = new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmldsig",
+                auditOperation,
+                profile.Name,
+                sigAlgUri,
+                securityTier,
+                verifiedSigner.ThumbprintSha256,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return bundle;
         }
         catch
         {
@@ -1171,6 +1205,21 @@ public static class XmlStreamingSignature
             }
             throw;
         }
+        }
+        catch (XmlSecurityException ex)
+        {
+            XmlSecurityTelemetry.RecordFailure(
+                activity,
+                "xmldsig",
+                auditOperation,
+                "verify",
+                ex.FailureKind,
+                ex.FailureCode,
+                profile.Name,
+                startTimestamp,
+                effective.AuditCallback);
+            throw;
+        }
     }
 
     /// <summary>
@@ -1178,13 +1227,30 @@ public static class XmlStreamingSignature
     /// Holds back all verified selections until <c>ds:SignedInfo</c> and every expected <c>ds:Reference</c> digest pass;
     /// any absent, repeated, substituted, or extra reference fails closed.
     /// </summary>
-    public static async ValueTask<VerifiedXmlSignatureBundle> VerifyMultiReferenceAsync(
+    public static ValueTask<VerifiedXmlSignatureBundle> VerifyMultiReferenceAsync(
         ReadOnlyMemory<byte> xmlInput,
         IReadOnlyList<XmlExpectedReference> expectedReferences,
         XmlTargetSelector? expectedSignatureParent,
         IXmlSignerTrustPolicy trustPolicy,
         XmlVerificationOptions? options = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        VerifyMultiReferenceAsyncCore(
+            xmlInput,
+            expectedReferences,
+            expectedSignatureParent,
+            trustPolicy,
+            options,
+            "verify-multi-reference",
+            cancellationToken);
+
+    private static async ValueTask<VerifiedXmlSignatureBundle> VerifyMultiReferenceAsyncCore(
+        ReadOnlyMemory<byte> xmlInput,
+        IReadOnlyList<XmlExpectedReference> expectedReferences,
+        XmlTargetSelector? expectedSignatureParent,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlVerificationOptions? options,
+        string auditOperation,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(expectedReferences);
         ArgumentNullException.ThrowIfNull(trustPolicy);
@@ -1192,32 +1258,36 @@ public static class XmlStreamingSignature
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
         XmlSignatureProfile profile = effective.Profile;
         XmlSecurityLimits limits = effective.Limits;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", auditOperation);
 
-        ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
+        try
+        {
+            ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
 
-        using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
+            using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
 
-        if (xmlInput.IsEmpty)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
-        if (xmlInput.Length > limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+            if (xmlInput.IsEmpty)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
+            if (xmlInput.Length > limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
-        var sharedBudget = new CanonicalBudget(limits);
-        VerifyMultiReferencePrelude(
-            xmlInput.Span,
-            expectedReferences,
-            expectedSignatureParent,
-            effective.AllowedNestedSignatureParent,
-            trustPolicy,
-            profile,
-            limits,
-            sharedBudget,
-            effective.CustomSignatureProvider,
-            cancellationToken,
-            out XmlVerifiedSigner verifiedSigner,
-            out string sigAlgUri,
-            out XmlAlgorithmSecurityTier securityTier,
-            out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
+            var sharedBudget = new CanonicalBudget(limits);
+            VerifyMultiReferencePrelude(
+                xmlInput.Span,
+                expectedReferences,
+                expectedSignatureParent,
+                effective.AllowedNestedSignatureParent,
+                trustPolicy,
+                profile,
+                limits,
+                sharedBudget,
+                effective.CustomSignatureProvider,
+                cancellationToken,
+                out XmlVerifiedSigner verifiedSigner,
+                out string sigAlgUri,
+                out XmlAlgorithmSecurityTier securityTier,
+                out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
             out Dictionary<string, int>? objectOrdinalsById);
 
         // Verify EVERY expected reference digest under strict holdback (dispose/zero all staged selections on ANY failure!).
@@ -1313,7 +1383,19 @@ public static class XmlStreamingSignature
                 }
             }
 
-            return new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
+            var bundle = new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmldsig",
+                auditOperation,
+                profile.Name,
+                sigAlgUri,
+                securityTier,
+                verifiedSigner.ThumbprintSha256,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return bundle;
         }
         catch
         {
@@ -1322,6 +1404,21 @@ public static class XmlStreamingSignature
                 verifiedRefs[i].XmlSelection?.Dispose();
                 verifiedRefs[i].BinarySelection?.Dispose();
             }
+            throw;
+        }
+        }
+        catch (XmlSecurityException ex)
+        {
+            XmlSecurityTelemetry.RecordFailure(
+                activity,
+                "xmldsig",
+                auditOperation,
+                "verify",
+                ex.FailureKind,
+                ex.FailureCode,
+                profile.Name,
+                startTimestamp,
+                effective.AuditCallback);
             throw;
         }
     }

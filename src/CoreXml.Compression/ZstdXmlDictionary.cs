@@ -4,7 +4,11 @@ using System.Security.Cryptography;
 namespace CoreXml.Compression;
 
 /// <summary>A private copy of a raw HTTP dictionary or a trained service dictionary.</summary>
-/// <remarks>Never train or distribute across trust boundaries. The two formats use different protocols.</remarks>
+/// <remarks>
+/// Never train or distribute across trust boundaries. The two formats use different protocols.
+/// <b>BREACH / CRIME warning:</b> Do not compress attacker-controlled text together with secrets,
+/// session tokens, authentication cookies, or sensitive ePHI in the same TLS response or encrypted frame.
+/// </remarks>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711",
     Justification = "Dictionary is the RFC 8878 term for compression data and matches System.IO.Compression.ZstandardDictionary.")]
 public sealed class ZstdXmlDictionary

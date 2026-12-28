@@ -2,7 +2,7 @@
 
 ## Supported Versions & Terms
 
-`CoreXml` is a pre-1.0, non-commercial open-source project (`0.2.0`, spanning all 51 packable packages) licensed under the [MIT License](LICENSE). It is provided **"AS IS"**, without warranty of any kind, guaranteed response SLA, or commercial support obligation.
+`CoreXml` is a pre-1.0, non-commercial open-source project (`0.3.0`, spanning all 51 packable packages) licensed under the [MIT License](LICENSE). It is provided **"AS IS"**, without warranty of any kind, guaranteed response SLA, or commercial support obligation.
 
 - Fixes target only the latest release on `main`; earlier `0.x` releases do not receive backports.
 
@@ -14,6 +14,7 @@
 - **Bounded depth and entity expansion quotas** (`MaxDepth`, character expansion limits, `MaxNamespaceDeclarations`, and typed `Dom.XmlDocument` quota exceptions via `XmlProcessingException` / `XmlProcessingFailureKind`) stop recursive entity and billion-laughs payloads.
 - **Strict UTF-8 / UTF-16 validation** rejects malformed byte sequences, unpaired surrogates, NUL/C0 control bytes, and BOM/encoding mismatches.
 - **Hardened Cryptography & CoreWCF.Security defaults:** `CoreXml.Cryptography` and `CoreXml.CoreWCF.Security` permanently reject legacy SHA-1, MD5, AES-CBC, RSA-PKCS1-v1.5, external URIs, DTDs, and `ds:RetrievalMethod`, enforce `XmlSecurityLimits` and `CryptographicOperations.ZeroMemory` disposal, and run pre-dispatch SOAP 1.2 validation before CoreWCF operation execution.
+- **Regulated deployments:** See the [Regulated Healthcare & Enterprise Deployment Hardening Guide](docs/REGULATED-HARDENING.md) for managed .NET memory boundaries, required host/OS controls, and explicit non-certification disclaimers.
 
 ### Scope Boundaries
 

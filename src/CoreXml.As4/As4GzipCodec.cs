@@ -10,6 +10,11 @@ namespace CoreXml.As4;
 /// <c>MaxCompressionRatio</c> incrementally during inflation. Rejects concatenated multi-member
 /// trick payloads, trailing garbage, invalid flags, and CRC-32 / ISIZE mismatches fail-closed.
 /// </summary>
+/// <remarks>
+/// <b>BREACH / CRIME warning:</b> Compressing data before encryption can leak length side-channels.
+/// Do not compress attacker-controlled text together with secrets, bearer tokens, or sensitive ePHI
+/// in the same encrypted AS4 attachment or TLS response.
+/// </remarks>
 public static class As4GzipCodec
 {
     private const byte GzipId1 = 0x1F;

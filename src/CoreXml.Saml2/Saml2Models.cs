@@ -372,6 +372,9 @@ public sealed class Saml2VerificationOptions
 
     /// <summary>Gets or initializes the expected <c>InResponseTo</c> request ID when specified.</summary>
     public string? ExpectedInResponseTo { get; init; }
+
+    /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every verification outcome.</summary>
+    public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
 }
 
 /// <summary>Authenticated SAML 2.0 assertion together with verified signer metadata.</summary>

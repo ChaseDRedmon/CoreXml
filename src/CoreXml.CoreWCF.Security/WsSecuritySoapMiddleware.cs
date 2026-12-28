@@ -61,6 +61,8 @@ public sealed class WsSecuritySoapMiddleware
 
         long startTs = Stopwatch.GetTimestamp();
         string endpointPath = context.Request.Path.Value ?? "/";
+        string? traceId = SoapSecurityTelemetry.GetTraceId(context);
+        using Activity? activity = SoapSecurityTelemetry.StartActivity("ws-security", "validate");
 
         using var bodyBuffer = new XmlPooledBufferWriter(
             Math.Min(_options.Limits.MaxInputBytes, 16 * 1024),
@@ -119,6 +121,7 @@ public sealed class WsSecuritySoapMiddleware
         catch (WsSecurityStageException stageEx)
         {
             EmitAudit(
+                activity,
                 false,
                 stageEx.Stage,
                 stageEx.InnerSecurityException.FailureKind,
@@ -126,6 +129,9 @@ public sealed class WsSecuritySoapMiddleware
                 endpointPath,
                 stageEx.ReplayKeyHash,
                 null,
+                null,
+                null,
+                traceId,
                 startTs);
             bool isVersionMismatch = string.Equals(stageEx.InnerSecurityException.FailureCode, "CXML_WSSEC_SOAP_VERSION_MISMATCH", StringComparison.Ordinal);
             bool faultAsSoap11 = allowSoap11 && (soap11Only || requestIsSoap11 || stageEx.DetectedSoapVersion == SoapEnvelopeVersions.Soap11);
@@ -148,7 +154,7 @@ public sealed class WsSecuritySoapMiddleware
         }
         catch (XmlSecurityException ex)
         {
-            EmitAudit(false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, startTs);
+            EmitAudit(activity, false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, null, null, traceId, startTs);
             if (allowSoap11 && (soap11Only || requestIsSoap11))
             {
                 await Soap11FaultWriter.WriteSecurityFaultAsync(
@@ -171,6 +177,7 @@ public sealed class WsSecuritySoapMiddleware
         {
             AuthenticatedWsSecurityContext auth = validated.Context;
             EmitAudit(
+                activity,
                 true,
                 "accepted",
                 null,
@@ -178,6 +185,9 @@ public sealed class WsSecuritySoapMiddleware
                 endpointPath,
                 auth.ReplayKeyHashSha256,
                 auth.Signer.ThumbprintSha256,
+                auth.VerifiedSignatureAlgorithmUri,
+                auth.VerifiedSecurityTier,
+                traceId,
                 startTs);
 
             byte[] dispatchBytes = validated.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader, context.RequestAborted);
@@ -255,6 +265,7 @@ public sealed class WsSecuritySoapMiddleware
                     originalBodyFeature = null;
                 }
                 EmitAudit(
+                    activity,
                     false,
                     "response-protection",
                     secEx.FailureKind,
@@ -262,6 +273,9 @@ public sealed class WsSecuritySoapMiddleware
                     endpointPath,
                     auth.ReplayKeyHashSha256,
                     auth.Signer.ThumbprintSha256,
+                    auth.VerifiedSignatureAlgorithmUri,
+                    auth.VerifiedSecurityTier,
+                    traceId,
                     startTs);
                 if (!context.Response.HasStarted)
                 {
@@ -310,6 +324,7 @@ public sealed class WsSecuritySoapMiddleware
     }
 
     private void EmitAudit(
+        Activity? activity,
         bool succeeded,
         string stage,
         XmlSecurityFailureKind? failureKind,
@@ -317,14 +332,13 @@ public sealed class WsSecuritySoapMiddleware
         string endpointPath,
         string? replayKeyHash,
         string? signerThumbprint,
+        string? algorithmUri,
+        XmlAlgorithmSecurityTier? securityTier,
+        string? traceId,
         long startTimestamp)
     {
-        Action<SoapSecurityAuditEvent>? callback = _options.AuditCallback;
-        if (callback is null)
-            return;
-
         double elapsedUs = Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds;
-        callback(new SoapSecurityAuditEvent(
+        var auditEvent = new SoapSecurityAuditEvent(
             succeeded,
             stage,
             failureKind,
@@ -333,7 +347,11 @@ public sealed class WsSecuritySoapMiddleware
             replayKeyHash,
             signerThumbprint,
             elapsedUs,
-            _options.TimeProvider.GetUtcNow()));
+            _options.TimeProvider.GetUtcNow(),
+            algorithmUri,
+            securityTier,
+            traceId);
+        SoapSecurityTelemetry.Record(activity, "ws-security", "validate", auditEvent, _options.AuditCallback);
     }
 
     private static string? ExtractSoap12ContentTypeAction(string? contentType, bool strict)

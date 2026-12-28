@@ -6,6 +6,7 @@ using System.Net;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using CoreXml.Internal.Platform;
@@ -23,6 +24,7 @@ public ref struct FastUtf8Buffer
     private Span<byte> _span;
     private byte[]? _rented;
     private int _pos;
+    private readonly bool _zeroInitialBuffer;
     internal bool Declined;
 
     public FastUtf8Buffer(Span<byte> initialBuffer)
@@ -30,6 +32,21 @@ public ref struct FastUtf8Buffer
         _span = initialBuffer;
         _rented = null;
         _pos = 0;
+        _zeroInitialBuffer = false;
+        Declined = false;
+    }
+
+    /// <summary>
+    /// Initializes a <see cref="FastUtf8Buffer"/> over <paramref name="initialBuffer"/>, optionally zeroing
+    /// the caller-provided initial scratch buffer on <see cref="Grow"/> and <see cref="Dispose"/>.
+    /// Pass <see langword="false"/> when wrapping caller-owned destination output buffers whose bytes must survive disposal.
+    /// </summary>
+    public FastUtf8Buffer(Span<byte> initialBuffer, bool zeroInitialBufferOnDispose)
+    {
+        _span = initialBuffer;
+        _rented = null;
+        _pos = 0;
+        _zeroInitialBuffer = zeroInitialBufferOnDispose;
         Declined = false;
     }
 
@@ -889,6 +906,10 @@ public ref struct FastUtf8Buffer
             (_rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Return(_rented, clearArray: true);
             _rented = null;
         }
+        else if (_zeroInitialBuffer && !_span.IsEmpty)
+        {
+            CryptographicOperations.ZeroMemory(_span);
+        }
         _span = default;
     }
 
@@ -902,6 +923,8 @@ public ref struct FastUtf8Buffer
         _span[.._pos].CopyTo(nextArr);
         if (_rented is not null)
             (_rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Return(_rented, clearArray: true);
+        else if (_zeroInitialBuffer && !_span.IsEmpty)
+            CryptographicOperations.ZeroMemory(_span);
         _rented = nextArr;
         _span = nextArr;
     }

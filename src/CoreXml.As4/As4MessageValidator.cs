@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
@@ -38,6 +39,9 @@ public sealed class As4ValidationOptions
 
     /// <summary>Gets or initializes an optional custom key agreement provider (for example, X25519).</summary>
     public IXmlKeyAgreementProvider? KeyAgreementProvider { get; init; }
+
+    /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every validation outcome.</summary>
+    public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
 }
 
 /// <summary>
@@ -160,16 +164,37 @@ public static class As4MessageValidator
         ArgumentNullException.ThrowIfNull(options.PMode, nameof(options));
 
         As4PMode pMode = options.PMode;
-        pMode.ValidateRuntimeLimits();
-        As4Limits limits = pMode.Limits;
-
-        if (pMode.RequireSignature && options.TrustPolicy is null)
-            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
-
-        As4ParsedMimePackage package = await As4MimeCodec.ReadPackageAsync(multipartStream, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
-        await using (package.ConfigureAwait(false))
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = As4Telemetry.StartActivity("validate");
+        try
         {
-            return await ValidateCoreAsync(package.SoapEnvelopeUtf8, package.AttachmentsByCid, options, cancellationToken).ConfigureAwait(false);
+            pMode.ValidateRuntimeLimits();
+            As4Limits limits = pMode.Limits;
+
+            if (pMode.RequireSignature && options.TrustPolicy is null)
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
+
+            As4ParsedMimePackage package = await As4MimeCodec.ReadPackageAsync(multipartStream, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
+            await using (package.ConfigureAwait(false))
+            {
+                (As4ValidatedMessage result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier, string? replayHash) =
+                    await ValidateCoreAsync(package.SoapEnvelopeUtf8, package.AttachmentsByCid, options, cancellationToken).ConfigureAwait(false);
+                As4Telemetry.RecordSuccess(
+                    activity,
+                    pMode.SecurityProfile.Name,
+                    sigAlgUri,
+                    tier,
+                    result.VerifiedSigner?.ThumbprintSha256,
+                    replayHash,
+                    startTs,
+                    options);
+                return result;
+            }
+        }
+        catch (As4Exception ex)
+        {
+            As4Telemetry.RecordFailure(activity, ex, startTs, options);
+            throw;
         }
     }
 
@@ -181,15 +206,36 @@ public static class As4MessageValidator
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.PMode, nameof(options));
-        options.PMode.ValidateRuntimeLimits();
-        if (options.PMode.RequireSignature && options.TrustPolicy is null)
-            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = As4Telemetry.StartActivity("validate");
+        try
+        {
+            options.PMode.ValidateRuntimeLimits();
+            if (options.PMode.RequireSignature && options.TrustPolicy is null)
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
 
-        var emptyAttachments = new Dictionary<string, As4RawMimePart>(StringComparer.Ordinal);
-        return await ValidateCoreAsync(soapEnvelopeUtf8.ToArray(), emptyAttachments, options, cancellationToken).ConfigureAwait(false);
+            var emptyAttachments = new Dictionary<string, As4RawMimePart>(StringComparer.Ordinal);
+            (As4ValidatedMessage result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier, string? replayHash) =
+                await ValidateCoreAsync(soapEnvelopeUtf8.ToArray(), emptyAttachments, options, cancellationToken).ConfigureAwait(false);
+            As4Telemetry.RecordSuccess(
+                activity,
+                options.PMode.SecurityProfile.Name,
+                sigAlgUri,
+                tier,
+                result.VerifiedSigner?.ThumbprintSha256,
+                replayHash,
+                startTs,
+                options);
+            return result;
+        }
+        catch (As4Exception ex)
+        {
+            As4Telemetry.RecordFailure(activity, ex, startTs, options);
+            throw;
+        }
     }
 
-    private static async ValueTask<As4ValidatedMessage> ValidateCoreAsync(
+    private static async ValueTask<(As4ValidatedMessage Message, string? AlgorithmUri, XmlAlgorithmSecurityTier? SecurityTier, string? ReplayKeyHashSha256)> ValidateCoreAsync(
         byte[] soapEnvelopeUtf8,
         Dictionary<string, As4RawMimePart> rawAttachments,
         As4ValidationOptions options,
@@ -435,6 +481,8 @@ public static class As4MessageValidator
 
             // STEP 3 (AS4 §3.1): Verify WS-Security signature covering eb:Messaging, s:Body, wsu:Timestamp, and ALL uncompressed cid: attachments!
             XmlVerifiedSigner? verifiedSigner = null;
+            string? verifiedSigAlgUri = null;
+            XmlAlgorithmSecurityTier? verifiedSecurityTier = null;
             byte[] verifiedBodyElementUtf8 = envInfo.BodyElementUtf8;
             byte[]? verifiedMessagingElementUtf8 = null;
             byte[]? verifiedTimestampElementUtf8 = null;
@@ -519,6 +567,8 @@ public static class As4MessageValidator
                         cancellationToken).ConfigureAwait(false);
 
                     verifiedSigner = bundle.Signer;
+                    verifiedSigAlgUri = bundle.AlgorithmUri;
+                    verifiedSecurityTier = bundle.SecurityTier;
                     string expectedMessagingRefUri = "#" + envInfo.MessagingWsuId;
                     string expectedBodyRefUri = "#" + envInfo.BodyWsuId;
                     string? expectedTimestampRefUri = envInfo.HasTimestamp ? "#" + envInfo.TimestampWsuId : null;
@@ -611,7 +661,10 @@ public static class As4MessageValidator
             }
 
             ownershipTransferred = true;
-            return new As4ValidatedMessage(
+            string? replayKeyHash = options.ReplayCache is not null
+                ? BoundedXmlReplayCache.ComputeHashedKey("as4:message", messageId)
+                : null;
+            var message = new As4ValidatedMessage(
                 messaging,
                 verifiedBodyElementUtf8,
                 [.. stagedVerified],
@@ -621,6 +674,7 @@ public static class As4MessageValidator
                 verifiedExpiresUtc,
                 envInfo.HasSignature,
                 anyEncrypted);
+            return (message, verifiedSigAlgUri, verifiedSecurityTier, replayKeyHash);
         }
         finally
         {
