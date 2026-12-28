@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal;
 
@@ -99,8 +100,10 @@ public sealed class Utf8XmlWriter : IDisposable
     private int _utf8CacheNext;
     private byte[]? _elementNameArena;
     private int _elementNameArenaUsed;
+    private int _elementNameArenaHighWater;
     private byte[]? _pendingAttrArena;
     private int _pendingAttrArenaUsed;
+    private int _pendingAttrArenaHighWater;
 
     private struct CachedName
     {
@@ -383,17 +386,26 @@ public sealed class Utf8XmlWriter : IDisposable
         ResetStateCore();
     }
 
-    private void ResetStateCore()
+    private void ResetStateCore(bool zeroArenas = true)
     {
         ClearActiveChunk();
         _elements.Clear();
+        if (zeroArenas)
+        {
+            if (_elementNameArena is not null && _elementNameArenaHighWater > 0)
+                CryptographicOperations.ZeroMemory(_elementNameArena.AsSpan(0, Math.Min(_elementNameArenaHighWater, _elementNameArena.Length)));
+            if (_pendingAttrArena is not null && _pendingAttrArenaHighWater > 0)
+                CryptographicOperations.ZeroMemory(_pendingAttrArena.AsSpan(0, Math.Min(_pendingAttrArenaHighWater, _pendingAttrArena.Length)));
+        }
         _elementNameArenaUsed = 0;
+        _elementNameArenaHighWater = 0;
         _attributes?.Clear();
         _smallAttributes?.Clear();
         _smallUtf8AttributeCount = 0;
         _smallAttrBloom = 0;
         _pendingAttributes?.Clear();
         _pendingAttrArenaUsed = 0;
+        _pendingAttrArenaHighWater = 0;
         _pendingRegularAttributeCount = 0;
         _pendingNamespaceDeclarationCount = 0;
         _automaticDeclarations?.Clear();
@@ -404,6 +416,15 @@ public sealed class Utf8XmlWriter : IDisposable
         _nameCache2 = default;
         _nameCache3 = default;
         _nameCacheNext = 0;
+        if (_utf8Cache0.Utf8Bytes is { } c0) CryptographicOperations.ZeroMemory(c0);
+        if (_utf8Cache1.Utf8Bytes is { } c1) CryptographicOperations.ZeroMemory(c1);
+        if (_utf8Cache2.Utf8Bytes is { } c2) CryptographicOperations.ZeroMemory(c2);
+        if (_utf8Cache3.Utf8Bytes is { } c3) CryptographicOperations.ZeroMemory(c3);
+        _utf8Cache0 = default;
+        _utf8Cache1 = default;
+        _utf8Cache2 = default;
+        _utf8Cache3 = default;
+        _utf8CacheNext = 0;
         _rawValidator?.Dispose();
         _rawValidator = null;
         _rawScopeVersion = 0;
@@ -430,7 +451,7 @@ public sealed class Utf8XmlWriter : IDisposable
             ThrowHelper.ThrowInvalidOperationException("Sink callbacks cannot reenter the writer.");
         if (_disposed) return;
         _disposed = true;
-        ResetStateCore();
+        ResetStateCore(zeroArenas: false);
         if (_elementNameArena is not null)
         {
             ArrayPool<byte>.Shared.Return(_elementNameArena, clearArray: true);
@@ -1300,9 +1321,12 @@ public sealed class Utf8XmlWriter : IDisposable
                 ArrayPool<byte>.Shared.Return(arena, clearArray: true);
             }
             arena = _elementNameArena = next;
+            _elementNameArenaHighWater = offset;
         }
         utf8Name.CopyTo(arena.AsSpan(offset));
         _elementNameArenaUsed = needed;
+        if (needed > _elementNameArenaHighWater)
+            _elementNameArenaHighWater = needed;
         return offset;
     }
 
@@ -1321,9 +1345,12 @@ public sealed class Utf8XmlWriter : IDisposable
                 ArrayPool<byte>.Shared.Return(arena, clearArray: true);
             }
             arena = _pendingAttrArena = next;
+            _pendingAttrArenaHighWater = offset;
         }
         utf8Bytes.CopyTo(arena.AsSpan(offset));
         _pendingAttrArenaUsed = needed;
+        if (needed > _pendingAttrArenaHighWater)
+            _pendingAttrArenaHighWater = needed;
         return offset;
     }
 

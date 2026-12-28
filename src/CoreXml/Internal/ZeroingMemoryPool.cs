@@ -1,0 +1,66 @@
+using System.Buffers;
+
+namespace CoreXml.Internal;
+
+/// <summary>
+/// A <see cref="MemoryPool{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> that always returns
+/// rented buffers with <c>clearArray: true</c> so residual payload bytes are zeroed before reuse.
+/// </summary>
+internal sealed class ZeroingMemoryPool : MemoryPool<byte>
+{
+    private const int DefaultBufferSize = 4096;
+
+    internal static ZeroingMemoryPool Instance { get; } = new();
+
+    private ZeroingMemoryPool()
+    {
+    }
+
+    public override int MaxBufferSize => Array.MaxLength;
+
+    public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
+    {
+        if (minBufferSize == -1)
+            minBufferSize = DefaultBufferSize;
+        else
+            ArgumentOutOfRangeException.ThrowIfNegative(minBufferSize);
+
+        if (minBufferSize == 0)
+            return EmptyOwner.Instance;
+
+        return new PooledOwner(ArrayPool<byte>.Shared.Rent(minBufferSize));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        // Process-wide singleton; never disposed.
+    }
+
+    private sealed class EmptyOwner : IMemoryOwner<byte>
+    {
+        internal static EmptyOwner Instance { get; } = new();
+
+        public Memory<byte> Memory => Memory<byte>.Empty;
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class PooledOwner(byte[] array) : IMemoryOwner<byte>
+    {
+        private byte[]? _array = array;
+
+        public Memory<byte> Memory =>
+            Volatile.Read(ref _array) is { } arr
+                ? arr
+                : throw new ObjectDisposedException(nameof(PooledOwner));
+
+        public void Dispose()
+        {
+            byte[]? arr = Interlocked.Exchange(ref _array, null);
+            if (arr is not null)
+                ArrayPool<byte>.Shared.Return(arr, clearArray: true);
+        }
+    }
+}

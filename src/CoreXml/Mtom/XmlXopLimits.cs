@@ -13,6 +13,7 @@ public sealed class XmlXopLimits
     private long? _maxTotalResolvedBytes;
     private int _maxInMemoryPartBytes = 1024 * 1024;
     private int _maxRootXmlBytes = 16 * 1024 * 1024;
+    private string? _stagingDirectory;
 
     /// <summary>Gets or sets the maximum number of MIME parts (including the root XOP XML part). Defaults to 256.</summary>
     public int MaxParts
@@ -74,7 +75,7 @@ public sealed class XmlXopLimits
 
     /// <summary>
     /// Gets or sets the maximum size in bytes of an attachment part kept in managed memory before
-    /// spilling to a temporary <see cref="FileOptions.DeleteOnClose"/> file. Defaults to 1 MiB.
+    /// spilling to an ephemeral AES-256-GCM encrypted temporary file. Defaults to 1 MiB.
     /// </summary>
     public int MaxInMemoryPartBytes
     {
@@ -97,6 +98,20 @@ public sealed class XmlXopLimits
         }
     }
 
+    /// <summary>
+    /// Gets or sets an optional private directory for encrypted temporary attachment spill files.
+    /// Defaults to <see cref="Path.GetTempPath"/> when <see langword="null"/> or whitespace.
+    /// </summary>
+    /// <remarks>
+    /// On Windows Services or IIS, set an explicit ACL-restricted directory because <see cref="Path.GetTempPath"/>
+    /// may resolve to a shared temporary directory.
+    /// </remarks>
+    public string? StagingDirectory
+    {
+        get => _stagingDirectory;
+        set => _stagingDirectory = value;
+    }
+
     /// <summary>Creates a shallow copy of these limits.</summary>
     public XmlXopLimits Clone() => new()
     {
@@ -106,6 +121,7 @@ public sealed class XmlXopLimits
         MaxTotalAttachmentBytes = _maxTotalAttachmentBytes,
         _maxTotalResolvedBytes = _maxTotalResolvedBytes,
         MaxInMemoryPartBytes = _maxInMemoryPartBytes,
-        MaxRootXmlBytes = _maxRootXmlBytes
+        MaxRootXmlBytes = _maxRootXmlBytes,
+        StagingDirectory = _stagingDirectory
     };
 }

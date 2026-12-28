@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Security.Cryptography;
 
 namespace CoreXml;
 
@@ -537,6 +538,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         private byte[] _bytes;
         private readonly int _capacity;
         private bool _pooled;
+        private int _highWaterMark;
         public Stage(int capacity)
         {
             _capacity = capacity;
@@ -545,22 +547,37 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         public int Capacity => _capacity;
         public int Count { get; private set; }
         public ReadOnlyMemory<byte> WrittenMemory => _bytes.AsMemory(0, Count);
-        public void Reset() => Count = 0;
+        public void Reset()
+        {
+            int clearLen = Math.Min(Math.Max(Count, _highWaterMark), _bytes.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(_bytes.AsSpan(0, clearLen));
+            Count = 0;
+            _highWaterMark = 0;
+        }
         public void Advance(int count)
         {
             if (count < 0 || count > Math.Min(_bytes.Length, _capacity) - Count)
                 ThrowHelper.ThrowStagingBudgetExceeded();
             Count += count;
+            if (Count > _highWaterMark)
+                _highWaterMark = Count;
         }
         public Memory<byte> GetMemory(int sizeHint = 0)
         {
             EnsureCapacity(sizeHint);
-            return _bytes.AsMemory(Count, Math.Min(_bytes.Length, _capacity) - Count);
+            int exposedEnd = Math.Min(_bytes.Length, _capacity);
+            if (exposedEnd > _highWaterMark)
+                _highWaterMark = exposedEnd;
+            return _bytes.AsMemory(Count, exposedEnd - Count);
         }
         public Span<byte> GetSpan(int sizeHint = 0)
         {
             EnsureCapacity(sizeHint);
-            return _bytes.AsSpan(Count, Math.Min(_bytes.Length, _capacity) - Count);
+            int exposedEnd = Math.Min(_bytes.Length, _capacity);
+            if (exposedEnd > _highWaterMark)
+                _highWaterMark = exposedEnd;
+            return _bytes.AsSpan(Count, exposedEnd - Count);
         }
         private void EnsureCapacity(int sizeHint)
         {
@@ -575,6 +592,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             if (_pooled) ArrayPool<byte>.Shared.Return(_bytes, clearArray: true);
             _bytes = next;
             _pooled = true;
+            _highWaterMark = Count;
         }
         public void Dispose()
         {
@@ -584,6 +602,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
                 _bytes = [];
                 _pooled = false;
                 Count = 0;
+                _highWaterMark = 0;
                 ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
             }
         }

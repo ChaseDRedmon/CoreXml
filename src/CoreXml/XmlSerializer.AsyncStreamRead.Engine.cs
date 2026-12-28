@@ -215,7 +215,10 @@ public static partial class XmlSerializer
                     Bindings.Capacity > 64 || Watermarks.Capacity > 64 || Attributes.Capacity > 64 ||
                     PrefixIndex.Capacity > 64 || ResolvedAttrs.Capacity > 64 ||
                     DuplicateAttributeSet is { Capacity: > 64 })
+                {
+                    DecodedInput = null;
                     return;
+                }
 
                 Array.Clear(Frames);
                 Unwrapped.Clear();

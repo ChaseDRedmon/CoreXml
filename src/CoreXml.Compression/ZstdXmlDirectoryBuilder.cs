@@ -29,7 +29,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     private readonly List<DirectoryFrame> _entries = [];
     private Dictionary<TKey, int>? _index = [];
     private byte[]? _scratch;
-    private ArrayBufferWriter<byte>? _xmlBuffer;
+    private XmlPooledBufferWriter? _xmlBuffer;
     private Memory<byte> _remaining;
     private long _slabBytes;
 
@@ -81,8 +81,8 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         ref int slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_index, key, out bool exists);
         if (exists) throw new ArgumentException("Duplicate directory key.", nameof(key));
         slot = _entries.Count;
-        ArrayBufferWriter<byte> buffer = _xmlBuffer ??= new ArrayBufferWriter<byte>(512);
-        buffer.ResetWrittenCount();
+        XmlPooledBufferWriter buffer = _xmlBuffer ??= new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
+        buffer.Reset();
         try
         {
             XmlSerializer.Serialize(buffer, entry, context);
@@ -95,7 +95,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         }
         finally
         {
-            buffer.ResetWrittenCount();
+            buffer.Reset();
         }
     }
 
@@ -200,6 +200,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         _index = null;
         _entries.Clear();
         _remaining = default;
+        _xmlBuffer?.Dispose();
         _xmlBuffer = null;
         ReturnScratch();
         _encoder.Dispose();

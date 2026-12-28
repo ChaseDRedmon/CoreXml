@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -145,7 +146,8 @@ public sealed class As4VerifiedAttachment : IDisposable, IAsyncDisposable
 
 /// <summary>
 /// Bounded binary storage that holds small payloads in memory (zeroed on disposal) and spills
-/// payloads exceeding <c>inMemoryThresholdBytes</c> to a private <c>0600</c> temp file deleted on disposal.
+/// payloads exceeding <c>inMemoryThresholdBytes</c> to an ephemeral AES-256-GCM encrypted temp file
+/// deleted (with zero-overwrite) on disposal.
 /// </summary>
 internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
 {
@@ -153,30 +155,37 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     private readonly long _maxBytes;
     private readonly As4FailureKind _limitKind;
     private readonly string _limitCode;
+    private readonly string? _stagingDirectory;
     private MemoryStream? _memory;
-    private FileStream? _file;
-    private string? _spillPath;
+    private XmlEncryptedTempFile? _spill;
+    private Stream? _lazyReadStream;
     private long _length;
     private bool _disposed;
 
-    public bool IsSpilledToDisk => _spillPath is not null;
-    public string? SpillFilePath => _spillPath;
+    public bool IsSpilledToDisk => _spill is not null;
+    public string? SpillFilePath => _spill?.FilePath;
 
-    public As4SpillBuffer(int inMemoryThresholdBytes, long maxBytes, As4FailureKind limitKind = As4FailureKind.LimitExceeded, string limitCode = "AS4_LIMIT_ATTACHMENT_BYTES")
+    public As4SpillBuffer(
+        int inMemoryThresholdBytes,
+        long maxBytes,
+        As4FailureKind limitKind = As4FailureKind.LimitExceeded,
+        string limitCode = "AS4_LIMIT_ATTACHMENT_BYTES",
+        string? stagingDirectory = null)
     {
         _inMemoryThreshold = inMemoryThresholdBytes;
         _maxBytes = maxBytes;
         _limitKind = limitKind;
         _limitCode = limitCode;
+        _stagingDirectory = stagingDirectory;
         if (_inMemoryThreshold == 0)
             SpillToDisk([]);
         else
             _memory = new MemoryStream(Math.Min(_inMemoryThreshold, 4096));
     }
 
-    public static As4SpillBuffer FromBytes(ReadOnlySpan<byte> data, int inMemoryThresholdBytes, long maxBytes)
+    public static As4SpillBuffer FromBytes(ReadOnlySpan<byte> data, int inMemoryThresholdBytes, long maxBytes, string? stagingDirectory = null)
     {
-        var buffer = new As4SpillBuffer(inMemoryThresholdBytes, maxBytes);
+        var buffer = new As4SpillBuffer(inMemoryThresholdBytes, maxBytes, stagingDirectory: stagingDirectory);
         try
         {
             buffer.Write(data);
@@ -195,11 +204,18 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     public override bool CanWrite => true;
     public override long Position
     {
-        get => _file is not null ? _file.Position : (_memory?.Position ?? 0);
+        get => _spill is not null ? (_lazyReadStream?.Position ?? _spill.Length) : (_memory?.Position ?? 0);
         set
         {
-            if (_file is not null) _file.Position = value;
-            else _memory!.Position = value;
+            if (_spill is not null)
+            {
+                _lazyReadStream ??= _spill.OpenReadStream();
+                _lazyReadStream.Position = value;
+            }
+            else
+            {
+                _memory!.Position = value;
+            }
         }
     }
 
@@ -214,9 +230,9 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (buffer.Length > _maxBytes - _length)
             throw As4Exception.Create(_limitKind, _limitCode);
 
-        if (_file is not null)
+        if (_spill is not null)
         {
-            _file.Write(buffer);
+            _spill.Write(buffer);
             _length += buffer.Length;
             return;
         }
@@ -241,10 +257,10 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (buffer.Length > _maxBytes - _length)
             throw As4Exception.Create(_limitKind, _limitCode);
 
-        if (_file is not null)
+        if (_spill is not null)
         {
             _length += buffer.Length;
-            return _file.WriteAsync(buffer, cancellationToken);
+            return _spill.WriteAsync(buffer, cancellationToken);
         }
 
         if (buffer.Length > _inMemoryThreshold - _length)
@@ -265,11 +281,8 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     public Stream OpenReadStream()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_file is not null)
-        {
-            _file.Flush();
-            return new FileStream(_spillPath!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 64 * 1024, useAsync: true);
-        }
+        if (_spill is not null)
+            return _spill.OpenReadStream();
 
         if (_memory!.TryGetBuffer(out ArraySegment<byte> seg))
             return new MemoryStream(seg.Array!, seg.Offset, seg.Count, writable: false);
@@ -280,24 +293,11 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     public byte[] ToArray()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_file is not null)
+        if (_spill is not null)
         {
             if (_length > int.MaxValue)
                 throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
-            _file.Flush();
-            long prevPos = _file.Position;
-            _file.Position = 0;
-            byte[] result = new byte[(int)_length];
-            int offset = 0;
-            while (offset < result.Length)
-            {
-                int read = _file.Read(result, offset, result.Length - offset);
-                if (read == 0)
-                    break;
-                offset += read;
-            }
-            _file.Position = prevPos;
-            return result;
+            return _spill.ToArray();
         }
 
         return _memory!.ToArray();
@@ -306,7 +306,7 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     public ReadOnlySpan<byte> AsMemorySpanOrThrow()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_file is not null)
+        if (_spill is not null)
             throw new InvalidOperationException("Buffer has spilled to disk.");
         if (_memory!.TryGetBuffer(out ArraySegment<byte> seg))
             return seg.AsSpan();
@@ -316,11 +316,10 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
     public async ValueTask WritePayloadToAsync(Stream destination, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_file is not null)
+        if (_spill is not null)
         {
-            await _file.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
-            _file.Position = 0;
-            await _file.CopyToAsync(destination, 64 * 1024, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
+            await _spill.CompleteWritingAsync(cancellationToken).ConfigureAwait(false);
+            await _spill.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -331,43 +330,36 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         }
 
         byte[] copy = _memory.ToArray();
-        await destination.WriteAsync(copy, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await destination.WriteAsync(copy, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(copy);
+        }
     }
 
     private void SpillToDisk(ReadOnlySpan<byte> pending)
     {
-        string path = Path.Combine(Path.GetTempPath(), $"stx-as4-{Guid.NewGuid():N}.tmp");
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.ReadWrite,
-            Share = FileShare.ReadWrite,
-            BufferSize = 64 * 1024,
-            Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
-        };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-
-        FileStream fs = new(path, options);
+        var spill = new XmlEncryptedTempFile("stx-as4", _stagingDirectory);
         try
         {
             if (_memory is not null)
             {
                 if (_memory.TryGetBuffer(out ArraySegment<byte> seg) && seg.Count > 0)
-                    fs.Write(seg.AsSpan());
+                    spill.Write(seg.AsSpan());
                 ZeroAndDisposeMemory();
             }
 
             if (!pending.IsEmpty)
-                fs.Write(pending);
+                spill.Write(pending);
 
-            _file = fs;
-            _spillPath = path;
+            _spill = spill;
         }
         catch
         {
-            fs.Dispose();
-            TryDeleteFile(path);
+            spill.Dispose();
             throw;
         }
     }
@@ -382,25 +374,6 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         _memory = null;
     }
 
-    private static void TryDeleteFile(string? path)
-    {
-        if (path is null)
-            return;
-        try
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch (IOException)
-        {
-            // Best-effort cleanup of temp spill file on dispose.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Best-effort cleanup of temp spill file on dispose.
-        }
-    }
-
     protected override void Dispose(bool disposing)
     {
         if (_disposed)
@@ -409,10 +382,10 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (disposing)
         {
             ZeroAndDisposeMemory();
-            _file?.Dispose();
-            _file = null;
-            TryDeleteFile(_spillPath);
-            _spillPath = null;
+            _lazyReadStream?.Dispose();
+            _lazyReadStream = null;
+            _spill?.Dispose();
+            _spill = null;
         }
         base.Dispose(disposing);
     }
@@ -423,20 +396,38 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
             return;
         _disposed = true;
         ZeroAndDisposeMemory();
-        if (_file is not null)
+        if (_lazyReadStream is not null)
         {
-            await _file.DisposeAsync().ConfigureAwait(false);
-            _file = null;
+            await _lazyReadStream.DisposeAsync().ConfigureAwait(false);
+            _lazyReadStream = null;
         }
-        TryDeleteFile(_spillPath);
-        _spillPath = null;
+        _spill?.Dispose();
+        _spill = null;
         await base.DisposeAsync().ConfigureAwait(false);
         GC.SuppressFinalize(this);
     }
 
-    public override void Flush() => _file?.Flush();
-    public override Task FlushAsync(CancellationToken cancellationToken) => _file?.FlushAsync(cancellationToken) ?? Task.CompletedTask;
-    public override int Read(byte[] buffer, int offset, int count) => _file is not null ? _file.Read(buffer, offset, count) : _memory!.Read(buffer, offset, count);
-    public override long Seek(long offset, SeekOrigin origin) => _file is not null ? _file.Seek(offset, origin) : _memory!.Seek(offset, origin);
+    public override void Flush() => _spill?.CompleteWriting();
+    public override Task FlushAsync(CancellationToken cancellationToken) => _spill is not null ? _spill.CompleteWritingAsync(cancellationToken).AsTask() : Task.CompletedTask;
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_spill is not null)
+        {
+            _lazyReadStream ??= _spill.OpenReadStream();
+            return _lazyReadStream.Read(buffer, offset, count);
+        }
+        return _memory!.Read(buffer, offset, count);
+    }
+    public override long Seek(long offset, SeekOrigin origin)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_spill is not null)
+        {
+            _lazyReadStream ??= _spill.OpenReadStream();
+            return _lazyReadStream.Seek(offset, origin);
+        }
+        return _memory!.Seek(offset, origin);
+    }
     public override void SetLength(long value) => throw new NotSupportedException();
 }

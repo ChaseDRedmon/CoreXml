@@ -3,6 +3,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 using CoreXml.Mtom;
 using Microsoft.Net.Http.Headers;
 
@@ -337,23 +338,22 @@ public static partial class SoapAttachmentProcessor
             currentRetainedMem + payload.Length <= limits.MaxRetainedMemoryBytes)
         {
             byte[] copy = payload.ToArray();
-            return new StagedAttachment(cid, contentType, transferEncoding, headers, copy.Length, copy, tempFilePath: null);
+            return new StagedAttachment(cid, contentType, transferEncoding, headers, copy.Length, copy, spill: null);
         }
 
         if (currentDiskStaging + payload.Length > limits.MaxTotalStagingBytes)
             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
 
-        string tempPath = CreateStagingFilePath(limits.StagingDirectory);
+        var spill = new XmlEncryptedTempFile("stx-att", limits.StagingDirectory);
         try
         {
-            using FileStream fs = CreatePrivateStagingFileStream(tempPath);
-            await fs.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
-            await fs.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
-            return new StagedAttachment(cid, contentType, transferEncoding, headers, payload.Length, memoryBytes: null, tempPath);
+            await spill.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+            await spill.CompleteWritingAsync(cancellationToken).ConfigureAwait(false);
+            return new StagedAttachment(cid, contentType, transferEncoding, headers, payload.Length, memoryBytes: null, spill);
         }
         catch
         {
-            VerifiedSoapAttachment.TryDeleteTempFile(tempPath);
+            spill.Dispose();
             throw;
         }
     }
@@ -408,8 +408,7 @@ public static partial class SoapAttachmentProcessor
         long maxDiskRemaining = Math.Max(0, limits.MaxTotalStagingBytes - currentDiskStaging);
 
         XmlPooledBufferWriter? memSink = new(Math.Min((int)Math.Min(maxInMem, 16 * 1024), 16 * 1024), zeroBuffersOnDispose: true);
-        FileStream? fileSink = null;
-        string? tempPath = null;
+        XmlEncryptedTempFile? spillSink = null;
         long totalWritten = 0;
         using Utf8XmlBase64Decoder? b64Decoder = decodeTransferEncoding == SoapAttachmentTransferEncoding.Base64
             ? new Utf8XmlBase64Decoder(maxAllowedPart, zeroBuffersOnDispose: true)
@@ -457,26 +456,25 @@ public static partial class SoapAttachmentProcessor
                 if (totalWritten + chunk.Length > maxAllowedPart)
                     throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_PART_BYTES");
 
-                if (fileSink is null && totalWritten + chunk.Length > maxInMem)
+                if (spillSink is null && totalWritten + chunk.Length > maxInMem)
                 {
                     if (totalWritten + chunk.Length > maxDiskRemaining)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
 
-                    tempPath = CreateStagingFilePath(limits.StagingDirectory);
-                    fileSink = CreatePrivateStagingFileStream(tempPath);
+                    spillSink = new XmlEncryptedTempFile("stx-att", limits.StagingDirectory);
                     if (memSink is not null && memSink.WrittenCount > 0)
                     {
-                        await fileSink.WriteAsync(memSink.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                        await spillSink.WriteAsync(memSink.WrittenMemory, cancellationToken).ConfigureAwait(false);
                     }
                     memSink?.Dispose();
                     memSink = null;
                 }
 
-                if (fileSink is not null)
+                if (spillSink is not null)
                 {
                     if (totalWritten + chunk.Length > maxDiskRemaining)
                         throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
-                    await fileSink.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
+                    await spillSink.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
@@ -499,11 +497,11 @@ public static partial class SoapAttachmentProcessor
                 }
             }
 
-            if (fileSink is not null)
+            if (spillSink is not null)
             {
-                await fileSink.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
-                fileSink.Dispose();
-                fileSink = null;
+                await spillSink.CompleteWritingAsync(cancellationToken).ConfigureAwait(false);
+                XmlEncryptedTempFile completedSpill = spillSink;
+                spillSink = null;
                 return new StagedAttachment(
                     cid,
                     contentType,
@@ -511,7 +509,7 @@ public static partial class SoapAttachmentProcessor
                     headers,
                     totalWritten,
                     memoryBytes: null,
-                    tempPath);
+                    completedSpill);
             }
 
             byte[] memBytes = memSink!.ToArray();
@@ -524,13 +522,11 @@ public static partial class SoapAttachmentProcessor
                 headers,
                 totalWritten,
                 memBytes,
-                tempFilePath: null);
+                spill: null);
         }
         catch
         {
-            fileSink?.Dispose();
-            if (tempPath is not null)
-                VerifiedSoapAttachment.TryDeleteTempFile(tempPath);
+            spillSink?.Dispose();
             memSink?.Dispose();
             throw;
         }
@@ -650,40 +646,6 @@ public static partial class SoapAttachmentProcessor
     }
 
 
-    private static string CreateStagingFilePath(string? stagingDirectory)
-    {
-        string dir;
-        if (string.IsNullOrWhiteSpace(stagingDirectory))
-        {
-            dir = Path.GetTempPath();
-        }
-        else
-        {
-            dir = stagingDirectory;
-            if (!OperatingSystem.IsWindows())
-                Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            else
-                Directory.CreateDirectory(dir);
-        }
-        return Path.Combine(dir, "stx-att-" + Guid.NewGuid().ToString("N") + ".tmp");
-    }
-
-    private static FileStream CreatePrivateStagingFileStream(string path)
-    {
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            BufferSize = 16 * 1024,
-            Options = FileOptions.Asynchronous,
-        };
-        if (!OperatingSystem.IsWindows())
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        return new FileStream(path, options);
-    }
-
-
     private sealed class StagedAttachment(
         string contentId,
         string contentType,
@@ -691,10 +653,10 @@ public static partial class SoapAttachmentProcessor
         Dictionary<string, string> headers,
         long length,
         byte[]? memoryBytes,
-        string? tempFilePath) : IDisposable
+        XmlEncryptedTempFile? spill) : IDisposable
     {
         private byte[]? _memoryBytes = memoryBytes;
-        private string? _tempFilePath = tempFilePath;
+        private XmlEncryptedTempFile? _spill = spill;
         private bool _transferred;
         private bool _disposed;
 
@@ -704,7 +666,7 @@ public static partial class SoapAttachmentProcessor
         public Dictionary<string, string> Headers { get; } = headers;
         public long Length { get; } = length;
         public long RetainedMemoryBytes => _memoryBytes is not null ? Length : 0;
-        public long DiskStagingBytes => _tempFilePath is not null ? Length : 0;
+        public long DiskStagingBytes => _spill is not null ? Length : 0;
 
         public bool TryGetMemorySpan(out ReadOnlySpan<byte> span)
         {
@@ -720,15 +682,15 @@ public static partial class SoapAttachmentProcessor
         public Stream OpenReadStream() =>
             _memoryBytes is not null
                 ? new MemoryStream(_memoryBytes, 0, checked((int)Length), writable: false)
-                : new FileStream(_tempFilePath!, FileMode.Open, FileAccess.Read, FileShare.Read, 16 * 1024, useAsync: true);
+                : _spill!.OpenReadStream();
 
         public VerifiedSoapAttachment TransferToVerified(string? documentId, byte[] payloadSha256, bool wasEncrypted)
         {
             _transferred = true;
             byte[]? mem = _memoryBytes;
-            string? path = _tempFilePath;
+            XmlEncryptedTempFile? transferredSpill = _spill;
             _memoryBytes = null;
-            _tempFilePath = null;
+            _spill = null;
             return new VerifiedSoapAttachment(
                 ContentId,
                 documentId,
@@ -738,7 +700,7 @@ public static partial class SoapAttachmentProcessor
                 payloadSha256,
                 wasEncrypted,
                 mem,
-                path);
+                transferredSpill);
         }
 
         public void Dispose()
@@ -750,11 +712,8 @@ public static partial class SoapAttachmentProcessor
                 CryptographicOperations.ZeroMemory(_memoryBytes);
                 _memoryBytes = null;
             }
-            if (_tempFilePath is not null)
-            {
-                VerifiedSoapAttachment.TryDeleteTempFile(_tempFilePath);
-                _tempFilePath = null;
-            }
+            _spill?.Dispose();
+            _spill = null;
         }
     }
 

@@ -1,7 +1,7 @@
-using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -581,7 +581,7 @@ public sealed class SoapAttachmentValidationOptions
 public sealed class VerifiedSoapAttachment : IDisposable
 {
     private byte[]? _memoryBytes;
-    private string? _tempFilePath;
+    private XmlEncryptedTempFile? _spill;
     private bool _disposed;
 
     /// <summary>Gets the normalized bare <c>Content-ID</c> (without angle brackets or <c>cid:</c>).</summary>
@@ -605,8 +605,8 @@ public sealed class VerifiedSoapAttachment : IDisposable
     /// <summary>Gets whether the attachment was encrypted and authenticated with AES-256-GCM prior to verification.</summary>
     public bool WasEncrypted { get; }
 
-    /// <summary>Gets whether this attachment was spilled to a bounded temporary staging file on disk.</summary>
-    public bool WasSpilledToDisk => _tempFilePath is not null;
+    /// <summary>Gets whether this attachment was spilled to an ephemeral AES-256-GCM encrypted temporary staging file on disk.</summary>
+    public bool WasSpilledToDisk => _spill is not null;
 
     internal VerifiedSoapAttachment(
         string contentId,
@@ -617,7 +617,7 @@ public sealed class VerifiedSoapAttachment : IDisposable
         byte[] payloadSha256,
         bool wasEncrypted,
         byte[]? memoryBytes,
-        string? tempFilePath)
+        XmlEncryptedTempFile? spill)
     {
         ContentId = contentId;
         DocumentId = documentId;
@@ -627,7 +627,7 @@ public sealed class VerifiedSoapAttachment : IDisposable
         PayloadSha256 = payloadSha256;
         WasEncrypted = wasEncrypted;
         _memoryBytes = memoryBytes;
-        _tempFilePath = tempFilePath;
+        _spill = spill;
     }
 
     /// <summary>Opens a read-only stream over the authenticated attachment bytes.</summary>
@@ -636,7 +636,7 @@ public sealed class VerifiedSoapAttachment : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_memoryBytes is not null)
             return new MemoryStream(_memoryBytes, 0, checked((int)Length), writable: false);
-        return new FileStream(_tempFilePath!, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 16 * 1024, useAsync: true);
+        return _spill!.OpenReadStream();
     }
 
     /// <summary>Returns a newly allocated copy of the authenticated attachment bytes.</summary>
@@ -645,10 +645,10 @@ public sealed class VerifiedSoapAttachment : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_memoryBytes is not null)
             return _memoryBytes.AsSpan(0, checked((int)Length)).ToArray();
-        return File.ReadAllBytes(_tempFilePath!);
+        return _spill!.ToArray();
     }
 
-    /// <summary>Zeros managed memory and deletes any temporary staging file.</summary>
+    /// <summary>Zeros managed memory and cryptographically erases/deletes any encrypted temporary staging file.</summary>
     public void Dispose()
     {
         if (_disposed)
@@ -660,59 +660,8 @@ public sealed class VerifiedSoapAttachment : IDisposable
             CryptographicOperations.ZeroMemory(_memoryBytes);
             _memoryBytes = null;
         }
-        if (_tempFilePath is not null)
-        {
-            TryDeleteTempFile(_tempFilePath);
-            _tempFilePath = null;
-        }
-    }
-
-    internal static void TryDeleteTempFile(string path)
-    {
-        try
-        {
-            if (!File.Exists(path))
-                return;
-
-            try
-            {
-                using var fs = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None, bufferSize: 16 * 1024);
-                long remaining = fs.Length;
-                if (remaining > 0)
-                {
-                    int rentSize = (int)Math.Min(remaining, 64 * 1024);
-                    byte[] zeroBuf = ArrayPool<byte>.Shared.Rent(rentSize);
-                    try
-                    {
-                        int clearLen = (int)Math.Min(remaining, zeroBuf.Length);
-                        zeroBuf.AsSpan(0, clearLen).Clear();
-                        while (remaining > 0)
-                        {
-                            int chunk = (int)Math.Min(remaining, zeroBuf.Length);
-                            fs.Write(zeroBuf, 0, chunk);
-                            remaining -= chunk;
-                        }
-                        fs.Flush();
-                    }
-                    finally
-                    {
-                        ArrayPool<byte>.Shared.Return(zeroBuf, clearArray: true);
-                    }
-                }
-                fs.SetLength(0);
-            }
-            catch (FileNotFoundException)
-            {
-                return;
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        _spill?.Dispose();
+        _spill = null;
     }
 }
 

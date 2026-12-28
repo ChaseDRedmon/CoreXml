@@ -13,6 +13,7 @@ M:System.GC.AllocateUninitializedArray``1(System.Int32,System.Boolean);Do not al
 M:System.Runtime.InteropServices.CollectionsMarshal.SetCount``1(System.Collections.Generic.List{``0},System.Int32);Do not expose uninitialized List<T> backing elements via CollectionsMarshal.SetCount.
 M:System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef``2(System.Collections.Generic.Dictionary{``0,``1},``0);Do not create null managed refs; use Dictionary<TKey, TValue>.TryGetValue or CollectionsMarshal.GetValueRefOrAddDefault instead.
 M:System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrNullRef``3(System.Collections.Generic.Dictionary{``0,``1}.AlternateLookup{``2},``2);Do not create null managed refs; use AlternateLookup.TryGetValue or CollectionsMarshal.GetValueRefOrAddDefault instead.
+P:System.Buffers.MemoryPool`1.Shared;Do not use MemoryPool<T>.Shared in src/ because its Dispose returns buffers to ArrayPool<T>.Shared with clearArray: false; use ZeroingMemoryPool or ArrayPool<T>.Shared with clearArray: true.
 
 // 3. Bounds-check-bypassing and raw-reference MemoryMarshal APIs
 M:System.Runtime.InteropServices.MemoryMarshal.GetReference``1(System.Span{``0});Do not obtain unchecked span references; use bounds-checked Span<T> indexing/slicing, Vector*.Create(ReadOnlySpan<T>), or MemoryExtensions.Overlaps.
