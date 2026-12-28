@@ -224,6 +224,7 @@ jobs:
             tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj
             tests/CoreXml.Saml2.Tests/CoreXml.Saml2.Tests.csproj
             tests/CoreXml.As4.Tests/CoreXml.As4.Tests.csproj
+            tests/CoreXml.Interop.Tests/CoreXml.Interop.Tests.csproj
             tests/CoreXml.Iso20022.Tests/CoreXml.Iso20022.Tests.csproj
             tests/CoreXml.XPath2.Tests/CoreXml.XPath2.Tests.csproj
             tests/CoreXml.RelaxNg.Tests/CoreXml.RelaxNg.Tests.csproj

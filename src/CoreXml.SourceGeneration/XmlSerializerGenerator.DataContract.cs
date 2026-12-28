@@ -1131,10 +1131,11 @@ public sealed partial class XmlSerializerGenerator
 
         if (TryGetDcCollectionItemType(actual, out ITypeSymbol? itemType))
         {
-            ITypeSymbol itemActual = UnwrapDcNullable(itemType!);
-            if (TryGetDcPrimitiveWireName(itemActual, out _, out _))
+            if (IsDcNullable(itemType!))
+                return DcSystemNs;
+            if (TryGetDcPrimitiveWireName(itemType!, out _, out _))
                 return DcArraysNs;
-            return GetDcNamespace(itemActual);
+            return GetDcNamespace(itemType!);
         }
 
         return actual is INamedTypeSymbol n ? GetDcDefaultClrNamespace(n) : DcDefaultNsPrefix;
@@ -1198,10 +1199,11 @@ public sealed partial class XmlSerializerGenerator
 
     private static string GetDcGenericToken(ITypeSymbol arg)
     {
-        ITypeSymbol actual = UnwrapDcNullable(arg);
-        if (TryGetDcPrimitiveWireName(actual, out string prim, out _))
+        if (IsDcNullable(arg))
+            return string.Concat("NullableOf", GetDcGenericToken(UnwrapDcNullable(arg)));
+        if (TryGetDcPrimitiveWireName(arg, out string prim, out _))
             return prim;
-        return GetDcWireName(actual);
+        return GetDcWireName(arg);
     }
 
     private static string ExpandDcGenericTemplate(string template, INamedTypeSymbol type)
@@ -1369,10 +1371,17 @@ public sealed partial class XmlSerializerGenerator
                 : GetDcWireName(itemType);
             return (itemName, colNs);
         }
-        ITypeSymbol actualItem = UnwrapDcNullable(itemType);
-        if (TryGetDcPrimitiveWireName(actualItem, out string primName, out _))
-            return (primName, DcArraysNs);
-        return (GetDcWireName(actualItem), GetDcNamespace(actualItem));
+        if (IsDcNullable(itemType))
+        {
+            ITypeSymbol underlying = UnwrapDcNullable(itemType);
+            string itemName = TryGetDcPrimitiveWireName(underlying, out string primName, out _)
+                ? primName
+                : GetDcWireName(underlying);
+            return (itemName, DcSystemNs);
+        }
+        if (TryGetDcPrimitiveWireName(itemType, out string plainPrimName, out _))
+            return (plainPrimName, DcArraysNs);
+        return (GetDcWireName(itemType), GetDcNamespace(itemType));
     }
 
     private static (string EntryName, string KeyName, string ValueName, string Namespace) GetDcDictionaryWireInfo(
@@ -1391,6 +1400,9 @@ public sealed partial class XmlSerializerGenerator
         }
         return (defaultEntry, "Key", "Value", DcArraysNs);
     }
+
+    private static bool IsDcNullable(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
 
     private static ITypeSymbol UnwrapDcNullable(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } n ? n.TypeArguments[0] : type;
