@@ -28,6 +28,7 @@
     <Project Path="benchmarks/CoreXml.Cryptography.Benchmarks/CoreXml.Cryptography.Benchmarks.csproj" />
     <Project Path="benchmarks/CoreXml.DtdInfoset.Benchmarks/CoreXml.DtdInfoset.Benchmarks.csproj" />
     <Project Path="benchmarks/CoreXml.EnterpriseB2B.Benchmarks/CoreXml.EnterpriseB2B.Benchmarks.csproj" />
+    <Project Path="benchmarks/CoreXml.Fhir.Benchmarks/CoreXml.Fhir.Benchmarks.csproj" />
     <Project Path="benchmarks/CoreXml.Geospatial.Benchmarks/CoreXml.Geospatial.Benchmarks.csproj" />
     <Project Path="benchmarks/CoreXml.GovLegalTax.Benchmarks/CoreXml.GovLegalTax.Benchmarks.csproj" />
     <Project Path="benchmarks/CoreXml.Healthcare.Contracts/CoreXml.Healthcare.Contracts.csproj" />

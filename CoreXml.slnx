@@ -374,6 +374,12 @@
       <Build Solution="LibrariesDebug|*" Project="false" />
       <Build Solution="LibrariesRelease|*" Project="false" />
     </Project>
+    <Project Path="tests/CoreXml.Interop.Tests/CoreXml.Interop.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
     <Project Path="tests/CoreXml.Iso20022.Tests/CoreXml.Iso20022.Tests.csproj">
       <BuildType Solution="LibrariesDebug|*" Project="Debug" />
       <BuildType Solution="LibrariesRelease|*" Project="Release" />
