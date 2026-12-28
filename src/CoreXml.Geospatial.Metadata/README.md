@@ -1,5 +1,7 @@
 # CoreXml.Geospatial.Metadata
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible (`IsAotCompatible=true`) ISO 19115-3 and ISO 19139 (`gmd`) metadata reader and validator over `CoreXml`, `CoreXml.Catalogs`, `CoreXml.Schema`, `CoreXml.Schematron`, and `CoreXml.XPath2` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

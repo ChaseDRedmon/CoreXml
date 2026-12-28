@@ -1,5 +1,7 @@
 # CoreXml.Http
 
+> **Package Tier:** **Core Tier** (pre-1.0) — primary general-purpose package prioritized for API stability, performance, and cross-stack parity. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 `HttpClient` and `HttpContent` XML serialization extensions (`GetFromXmlAsync`, `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `DeleteFromXmlAsync`, `GetFromXmlAsAsyncEnumerable`, `ReadFromXmlAsync`, `ReadFromXmlAsAsyncEnumerable`) and `XmlContent` backed by `CoreXml` — mirroring `System.Net.Http.Json` with async UTF-8 streaming, source-generated `XmlSerializerContext` support, and `IsAotCompatible=true` on `net10.0` and `net11.0`. Depends only on `CoreXml`.
 
 ## Usage

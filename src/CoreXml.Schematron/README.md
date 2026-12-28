@@ -1,5 +1,7 @@
 # CoreXml.Schematron
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 In-process, bounded, NativeAOT-compatible (`IsAotCompatible=true`) ISO Schematron (`http://purl.oclc.org/dsdl/schematron`) compiler and validation engine built over `CoreXml.Dom.XmlDocument` and `CoreXml.XPath` with zero XSLT or dynamic code generation, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

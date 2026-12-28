@@ -1,5 +1,7 @@
 # CoreXml.CoreWCF
 
+> **Package Tier:** **Core Tier** (pre-1.0) — primary general-purpose package prioritized for API stability, performance, and cross-stack parity. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 SOAP operation serialization for [CoreWCF](https://github.com/CoreWCF/CoreWCF) that uses
 [CoreXml](https://github.com/ChaseDRedmon/CoreXml) as the XML serializer.
 

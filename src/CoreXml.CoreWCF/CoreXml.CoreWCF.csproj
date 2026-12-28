@@ -4,8 +4,8 @@
     <!-- Upstream CoreWCF 1.9.2 is not NativeAOT-compatible (uses reflection/emit dispatch), so IsAotCompatible is intentionally omitted; trim and AOT analyzers remain enabled so our adapter stays warning-free. -->
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
-    <Description>SOAP operation serialization for CoreWCF using CoreXml. Integrates through public CoreWCF extension points (no fork, no private reflection).</Description>
-    <PackageTags>xml;serializer;soap;corewcf;wcf;mtom;ws-addressing;performance</PackageTags>
+    <Description>[Core Tier] SOAP operation serialization for CoreWCF using CoreXml. Integrates through public CoreWCF extension points (no fork, no private reflection).</Description>
+    <PackageTags>xml;serializer;soap;corewcf;wcf;mtom;ws-addressing;performance;core-tier</PackageTags>
     <!-- Built and tested independently via CoreXml.CoreWCF.slnx (isolating CoreWCF dependencies from the zero-dependency core solution). -->
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>

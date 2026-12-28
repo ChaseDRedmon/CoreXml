@@ -1,5 +1,7 @@
 # CoreXml.Fpml
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Streaming, NativeAOT-compatible (`IsAotCompatible=true`) FpML 5.13/5.14 companion library for `CoreXml` targeting `net10.0` and `net11.0`.
 
 > **Conformance note:** This package validates synthetic FpML 5.13/5.14 envelopes, internal `id`/`href` graphs, and representative XPath 2.0 rules with zero network I/O. Official FpML 5.14 publication dates and external ISDA rule suites remain to be verified separately.

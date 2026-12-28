@@ -1,5 +1,7 @@
 # CoreXml.Packaging.Zip
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Bounded, NativeAOT-compatible ZIP and ECMA-376 Open Packaging Conventions (OPC) XML container reader and streaming writer built directly on `CoreXml` (`Utf8XmlReader`, `Utf8XmlStreamWriter`, `Utf8XmlWriter`, and `XmlDocument`).
 
 ## Highlights

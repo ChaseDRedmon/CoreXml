@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Zero-allocation, fail-closed, NativeAOT-compatible OASIS XML Catalogs 1.1 resolver and adapters for CoreXml on .NET 10 and .NET 11.</Description>
-    <PackageTags>xml;catalog;oasis;xsd;xinclude;dtd;security;aot;performance</PackageTags>
+    <Description>[Preview Companion] Zero-allocation, fail-closed, NativeAOT-compatible OASIS XML Catalogs 1.1 resolver and adapters for CoreXml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;catalog;oasis;xsd;xinclude;dtd;security;aot;performance;companion-preview</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

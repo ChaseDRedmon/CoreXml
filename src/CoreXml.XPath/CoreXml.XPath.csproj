@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Zero-allocation-oriented, bounded, NativeAOT-compatible W3C XPath 1.0 evaluator over CoreXml.Dom.XmlDocument on .NET 10 and .NET 11.</Description>
-    <PackageTags>xml;xpath;query;dom;aot;performance</PackageTags>
+    <Description>[Preview Companion] Zero-allocation-oriented, bounded, NativeAOT-compatible W3C XPath 1.0 evaluator over CoreXml.Dom.XmlDocument on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;xpath;query;dom;aot;performance;companion-preview</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

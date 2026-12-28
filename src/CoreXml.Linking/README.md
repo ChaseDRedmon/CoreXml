@@ -1,5 +1,7 @@
 # CoreXml.Linking
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Bounded, NativeAOT-compatible (`IsAotCompatible=true`) W3C XLink 1.0/1.1 graph parsing and traversal, XPointer `element()` fragment resolution, `xml:id`/custom ID indexing, and deny-by-default SSRF-safe external link policy over `CoreXml.Dom.XmlDocument` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

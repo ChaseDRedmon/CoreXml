@@ -11,8 +11,8 @@
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Description>Roslyn analyzers and code fixes for CoreXml anti-patterns, performance, AOT safety, and System.Xml migration.</Description>
-    <PackageTags>xml;serializer;roslyn;analyzer;codefix;migration;aot;performance</PackageTags>
+    <Description>[Core Tier] Roslyn analyzers and code fixes for CoreXml anti-patterns, performance, AOT safety, and System.Xml migration.</Description>
+    <PackageTags>xml;serializer;roslyn;analyzer;codefix;migration;aot;performance;core-tier</PackageTags>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>

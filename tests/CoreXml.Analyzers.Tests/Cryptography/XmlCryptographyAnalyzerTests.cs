@@ -659,4 +659,58 @@ public sealed class XmlCryptographyAnalyzerTests
             ],
             additionalReferences: s_cryptoRefs);
     }
+
+    [Test]
+    public async Task STX6008_AdditionalSignedXmlAndEncryptedXmlUris_RewriteToAlgorithmUris()
+    {
+        const string source = """
+            using System.Security.Cryptography.Xml;
+            using CoreXml.Cryptography;
+
+            public static class Demo
+            {
+                public static string[] LegacyUris() =>
+                [
+                    SignedXml.XmlDsigC14NWithCommentsTransformUrl,
+                    EncryptedXml.XmlEncNamespaceUrl,
+                    EncryptedXml.XmlEncSHA256Url,
+                    EncryptedXml.XmlEncSHA512Url,
+                    EncryptedXml.XmlEncAES128KeyWrapUrl,
+                    EncryptedXml.XmlEncAES256KeyWrapUrl,
+                ];
+            }
+            """;
+
+        const string expected = """
+            using System.Security.Cryptography.Xml;
+            using CoreXml.Cryptography;
+
+            public static class Demo
+            {
+                public static string[] LegacyUris() =>
+                [
+                    XmlSecurityAlgorithmUris.InclusiveC14n10WithComments,
+                    XmlSecurityAlgorithmUris.XmlEncNamespace,
+                    XmlSecurityAlgorithmUris.Sha256,
+                    XmlSecurityAlgorithmUris.Sha512,
+                    XmlSecurityAlgorithmUris.Aes128KeyWrap,
+                    XmlSecurityAlgorithmUris.Aes256KeyWrap,
+                ];
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyFixAllAsync<XmlCryptographyAnalyzer, CoreXml.CodeFixes.Cryptography.XmlCryptographyCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "InclusiveC14n10WithComments"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "XmlEncNamespace"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Sha256"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Sha512"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Aes128KeyWrap"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Aes256KeyWrap"),
+            ],
+            equivalenceKey: "MigrateSignedXmlAlgorithmUri",
+            additionalReferences: s_cryptoRefs);
+    }
 }

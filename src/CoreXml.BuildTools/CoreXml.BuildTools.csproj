@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Minimal-diff, fail-closed static editors and path-containment policies for MSBuild projects, .slnx, .nuspec, and Maven POM files over CoreXml.Trivia on .NET 10 and .NET 11.</Description>
-    <PackageTags>xml;msbuild;csproj;slnx;nuspec;maven;pom;trivia;aot;security</PackageTags>
+    <Description>[Domain Companion] Minimal-diff, fail-closed static editors and path-containment policies for MSBuild projects, .slnx, .nuspec, and Maven POM files over CoreXml.Trivia on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;msbuild;csproj;slnx;nuspec;maven;pom;trivia;aot;security;domain-companion</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

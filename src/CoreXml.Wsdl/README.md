@@ -1,5 +1,7 @@
 # CoreXml.Wsdl
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible (`IsAotCompatible=true`) offline-only WSDL 1.1 and WSDL 2.0 parser and Document/Literal C# DTO + `XmlSerializerContext` client stub generator built on `CoreXml`, `CoreXml.Catalogs`, and `CoreXml.Schema`, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

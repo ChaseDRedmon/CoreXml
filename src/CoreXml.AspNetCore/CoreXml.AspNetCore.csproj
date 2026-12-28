@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>ASP.NET Core MVC input/output formatters backed by CoreXml (PipeReader/PipeWriter streaming, full object graphs, and source-generated contexts).</Description>
-    <PackageTags>xml;serializer;utf8;aspnetcore;mvc;pipelines;aot;performance</PackageTags>
+    <Description>[Core Tier] ASP.NET Core MVC input/output formatters backed by CoreXml (PipeReader/PipeWriter streaming, full object graphs, and source-generated contexts).</Description>
+    <PackageTags>xml;serializer;utf8;aspnetcore;mvc;pipelines;aot;performance;core-tier</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

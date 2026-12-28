@@ -52,9 +52,20 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
             ["XmlDsigExcC14NTransformUrl"] = "XmlSecurityAlgorithmUris.ExclusiveC14n10WithoutComments",
             ["XmlDsigExcC14NWithCommentsTransformUrl"] = "XmlSecurityAlgorithmUris.ExclusiveC14n10WithComments",
             ["XmlDsigC14NTransformUrl"] = "XmlSecurityAlgorithmUris.InclusiveC14n10WithoutComments",
+            ["XmlDsigC14NWithCommentsTransformUrl"] = "XmlSecurityAlgorithmUris.InclusiveC14n10WithComments",
             ["XmlDsigEnvelopedSignatureTransformUrl"] = "XmlSecurityAlgorithmUris.EnvelopedSignature",
             ["XmlDsigBase64TransformUrl"] = "XmlSecurityAlgorithmUris.Base64Transform",
             ["XmlDsigNamespaceUrl"] = "XmlSecurityAlgorithmUris.XmlDsigNamespace",
+        }.ToImmutableDictionary(StringComparer.Ordinal);
+
+    private static readonly ImmutableDictionary<string, string> s_encryptedXmlUriMap =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["XmlEncNamespaceUrl"] = "XmlSecurityAlgorithmUris.XmlEncNamespace",
+            ["XmlEncSHA256Url"] = "XmlSecurityAlgorithmUris.Sha256",
+            ["XmlEncSHA512Url"] = "XmlSecurityAlgorithmUris.Sha512",
+            ["XmlEncAES128KeyWrapUrl"] = "XmlSecurityAlgorithmUris.Aes128KeyWrap",
+            ["XmlEncAES256KeyWrapUrl"] = "XmlSecurityAlgorithmUris.Aes256KeyWrap",
         }.ToImmutableDictionary(StringComparer.Ordinal);
 
     private static readonly DiagnosticDescriptor s_undisposedCryptoResourceRule = new(
@@ -250,13 +261,27 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                 }, OperationKind.PropertyReference);
             }
 
-            if (symbols.BclSignedXml is not null)
+            if (symbols.BclSignedXml is not null || symbols.BclEncryptedXml is not null)
             {
                 startContext.RegisterOperationAction(ctx =>
                 {
                     var fieldRef = (IFieldReferenceOperation)ctx.Operation;
-                    if (SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, symbols.BclSignedXml)
-                        && s_signedXmlUriMap.TryGetValue(fieldRef.Field.Name, out string? replacement))
+                    string? replacement = null;
+                    string? ownerName = null;
+                    if (symbols.BclSignedXml is not null
+                        && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, symbols.BclSignedXml)
+                        && s_signedXmlUriMap.TryGetValue(fieldRef.Field.Name, out replacement))
+                    {
+                        ownerName = "SignedXml";
+                    }
+                    else if (symbols.BclEncryptedXml is not null
+                        && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, symbols.BclEncryptedXml)
+                        && s_encryptedXmlUriMap.TryGetValue(fieldRef.Field.Name, out replacement))
+                    {
+                        ownerName = "EncryptedXml";
+                    }
+
+                    if (replacement is not null && ownerName is not null)
                     {
                         ImmutableDictionary<string, string?>.Builder props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
                         if (hasStxCrypto)
@@ -269,7 +294,7 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                             s_migrateC14nAndUrisRule,
                             fieldRef.Syntax.GetLocation(),
                             props.ToImmutable(),
-                            $"Consider migrating 'SignedXml.{fieldRef.Field.Name}' to '{replacement}'"));
+                            $"Consider migrating '{ownerName}.{fieldRef.Field.Name}' to '{replacement}'"));
                     }
                 }, OperationKind.FieldReference);
             }

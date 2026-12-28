@@ -1,5 +1,7 @@
 # CoreXml.Cryptography.XAdES
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Offline-first, AOT-compatible ETSI EN 319 132-1 V1.3.1 XAdES Baseline signing and verification for `net10.0` and `net11.0`, built on `CoreXml` (`Utf8XmlReader`, `Utf8XmlWriter`, `CoreXml.Dom.XmlDocument`) and `CoreXml.Cryptography`.
 
 ## Capabilities

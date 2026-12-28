@@ -1,5 +1,7 @@
 # CoreXml.DtdInfoset
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Opt-in, catalog-jailed, NativeAOT-compatible (`IsAotCompatible=true`) DTD Infoset adapter over `CoreXml` and `CoreXml.Catalogs` targeting `net10.0` and `net11.0`. The core `CoreXml` package keeps `AllowDtd = false` by default.
 
 ## Requirements & Dependencies

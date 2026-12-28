@@ -1,5 +1,7 @@
 # CoreXml.Geospatial.Gml
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Zero-string streaming, NativeAOT-compatible (`IsAotCompatible=true`) GML 3.1/3.2/3.3 coordinate parser, bounded `gml:id` / `xlink:href` reference resolver, SRS metadata helpers, and synthetic CityGML/OWS bindings over `CoreXml`, `CoreXml.Catalogs`, and `CoreXml.Linking` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

@@ -1,5 +1,7 @@
 # CoreXml.Geospatial.Kml
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Hardened, NativeAOT-compatible (`IsAotCompatible=true`) KML 2.2/2.3 (with `gx:` extensions) and KMZ reader/writer over `CoreXml`, `CoreXml.Packaging.Zip`, and `CoreXml.Linking` targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

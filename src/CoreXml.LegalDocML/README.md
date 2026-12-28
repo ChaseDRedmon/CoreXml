@@ -1,5 +1,7 @@
 # CoreXml.LegalDocML
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible (`IsAotCompatible=true`) OASIS LegalDocML / Akoma Ntoso 1.0 (`akomantoso30`) model, FRBR URI parser/validator/formatter, mixed-content temporal amendment evaluator, and byte-preserving minimal-diff redliner built on `CoreXml.Trivia`.
 
 ## Requirements & Boundaries

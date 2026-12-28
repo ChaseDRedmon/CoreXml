@@ -1,5 +1,7 @@
 # CoreXml.Xbrl
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible (`IsAotCompatible=true`) XBRL companion library for `CoreXml` targeting `net10.0` and `net11.0`.
 
 > **Conformance note:** This package provides an offline, bounded subset for synthetic taxonomies, instances, iXBRL 1.1 extraction, OIM 1.0 JSON/CSV round-trips, XDT 1.0 dimension checks, and XPath 2.0 Formula/Table Linkbase evaluation. It does not claim official XBRL International certification. External regulatory suites (such as EBA v5.8+ DPM packages) remain to be verified separately.

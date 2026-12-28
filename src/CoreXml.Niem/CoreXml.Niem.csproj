@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Offline, NativeAOT-compatible NIEM 5.2 and 6.0 (NDR 6.0) IEPD ZIP/directory reader backed by CoreXml.Catalogs with full symlink/traversal/prefix/bomb guards and Conformance Target Attribute Specification (CTAS) validator for CoreXml on .NET 10 and .NET 11.</Description>
-    <PackageTags>xml;niem;iepd;ndr;ctas;catalogs;schema;zip;aot</PackageTags>
+    <Description>[Domain Companion] Offline, NativeAOT-compatible NIEM 5.2 and 6.0 (NDR 6.0) IEPD ZIP/directory reader backed by CoreXml.Catalogs with full symlink/traversal/prefix/bomb guards and Conformance Target Attribute Specification (CTAS) validator for CoreXml on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;niem;iepd;ndr;ctas;catalogs;schema;zip;aot;domain-companion</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

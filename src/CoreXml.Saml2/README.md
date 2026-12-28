@@ -1,5 +1,7 @@
 # CoreXml.Saml2
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Standalone, bounded, NativeAOT-compatible OASIS SAML 2.0 (2005-03-15) WebSSO protocol serialization, metadata reading/writing/verification, HTTP-Redirect (DEFLATE + detached signature) and HTTP-POST bindings, and `EncryptedAssertion` decrypt-then-verify processing built exclusively on `CoreXml` and `CoreXml.Cryptography`.
 
 ## Dependency Boundary
