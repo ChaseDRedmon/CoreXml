@@ -1795,7 +1795,8 @@ public static class XmlStreamingSignature
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
         ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
         using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedPipeAsync(xmlPipeReader, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-        return await VerifyMultiReferenceAsync(staged.WrittenMemory, expectedReferences, expectedSignatureParent, trustPolicy, effective, cancellationToken).ConfigureAwait(false);
+        using IMemoryOwner<byte> stagedLease = staged.LeaseWrittenMemory();
+        return await VerifyMultiReferenceAsync(stagedLease.Memory, expectedReferences, expectedSignatureParent, trustPolicy, effective, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Reads a bounded signature XML <see cref="Stream"/> and verifies against the exact expected reference set.</summary>
@@ -1815,7 +1816,8 @@ public static class XmlStreamingSignature
         XmlVerificationOptions effective = options ?? new XmlVerificationOptions { Profile = XmlSignatureProfile.MultiReferenceRsaSha256ExcC14nV1 };
         ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
         using XmlPooledBufferWriter staged = await XmlDetachedResource.ReadBoundedStreamAsync(xmlStream, effective.Limits.MaxInputBytes, cancellationToken).ConfigureAwait(false);
-        return await VerifyMultiReferenceAsync(staged.WrittenMemory, expectedReferences, expectedSignatureParent, trustPolicy, effective, cancellationToken).ConfigureAwait(false);
+        using IMemoryOwner<byte> stagedLease = staged.LeaseWrittenMemory();
+        return await VerifyMultiReferenceAsync(stagedLease.Memory, expectedReferences, expectedSignatureParent, trustPolicy, effective, cancellationToken).ConfigureAwait(false);
     }
 
     // -------------------------------------------------------------------------
@@ -2175,7 +2177,7 @@ public static class XmlStreamingSignature
                         }
                         finally
                         {
-                            ArrayPool<byte>.Shared.Return(scratch, clearArray: true);
+                            ZeroingArrayPool.Return(scratch);
                         }
                     }
                 }

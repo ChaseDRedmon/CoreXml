@@ -171,7 +171,7 @@ public sealed class BoundedXmlReplayCache : IXmlAsyncReplayCache
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
             else
                 CryptographicOperations.ZeroMemory(buf[..written]);
         }

@@ -103,7 +103,7 @@ public static class As4GzipCodec
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                ZeroingArrayPool.Return(buffer);
             }
         }
     }
@@ -200,7 +200,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
+            ZeroingArrayPool.Return(outBuf);
         }
     }
 
@@ -247,7 +247,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
+            ZeroingArrayPool.Return(outBuf);
         }
     }
 
@@ -436,6 +436,7 @@ public static class As4GzipCodec
         private int _pos;
         private int _filled;
         private bool _eof;
+        private int _disposed;
         private long _deflateBytesFed;
 
         public long TotalBytesReadFromUnderlying { get; private set; }
@@ -443,7 +444,7 @@ public static class As4GzipCodec
         public TrailerHoldbackStream(Stream inner)
         {
             _inner = inner;
-            _buf = ArrayPool<byte>.Shared.Rent(ChunkSize + 8);
+            _buf = ArrayPool<byte>.Shared.Rent(ChunkSize);
         }
 
         public void ResetDeflateCount() => _deflateBytesFed = 0;
@@ -512,6 +513,12 @@ public static class As4GzipCodec
             _pos += take;
             _deflateBytesFed += take;
             return take;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
         }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -656,8 +663,8 @@ public static class As4GzipCodec
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-                ArrayPool<byte>.Shared.Return(_buf, clearArray: true);
+            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
+                ZeroingArrayPool.Return(_buf);
             base.Dispose(disposing);
         }
 

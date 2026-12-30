@@ -299,7 +299,7 @@ public static partial class SoapAttachmentProcessor
                 closingBuf.Write("--"u8);
                 WriteAsciiString(closingBuf, boundary);
                 closingBuf.Write("--\r\n"u8);
-                await destination.WriteAsync(closingBuf.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                await closingBuf.WriteToAsync(destination, cancellationToken).ConfigureAwait(false);
             }
 
             return options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized

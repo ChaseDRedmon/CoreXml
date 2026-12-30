@@ -661,7 +661,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             {
                 _spill = new XmlEncryptedTempFile("stx-mtom", _stagingDirectory);
                 if (_mem is not null && _mem.WrittenCount > 0)
-                    await _spill.WriteAsync(_mem.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                    await _spill.WriteFromAsync(_mem, cancellationToken).ConfigureAwait(false);
                 _mem?.Dispose();
                 _mem = null;
             }

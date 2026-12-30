@@ -14,13 +14,15 @@ namespace CoreXml.Internal;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public sealed class XmlEncryptedTempFile : IDisposable
 {
-    private const int ChunkPlaintextBytes = 64 * 1024;
     private const int TagBytes = 16;
+    private const int ChunkPlaintextBytes = (64 * 1024) - TagBytes;
     private const int NonceBytes = 12;
     private const int NoncePrefixBytes = 8;
     private const int AadBytes = 8;
     private const int KeyBytes = 32;
     private const int ChunkRecordBytes = ChunkPlaintextBytes + TagBytes;
+
+    private static readonly SearchValues<char> s_invalidFileNameChars = SearchValues.Create(Path.GetInvalidFileNameChars());
 
     private readonly Lock _stateLock = new();
     private readonly string _path;
@@ -43,7 +45,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePrefix);
         if (filePrefix is "." or ".." ||
-            filePrefix.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+            filePrefix.AsSpan().ContainsAny(s_invalidFileNameChars) ||
             filePrefix.Contains('/', StringComparison.Ordinal) ||
             filePrefix.Contains('\\', StringComparison.Ordinal))
         {
@@ -152,6 +154,51 @@ public sealed class XmlEncryptedTempFile : IDisposable
         return WriteAsyncCore(data, buf, cancellationToken);
     }
 
+    /// <summary>
+    /// Asynchronously appends all bytes written to <paramref name="source"/> into the encrypted spill file
+    /// without allocating an unzeroed intermediate copy.
+    /// </summary>
+    public ValueTask WriteFromAsync(XmlPooledBufferWriter source, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        EnsureWritable();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (source.WrittenCount == 0)
+            return ValueTask.CompletedTask;
+
+        IMemoryOwner<byte> lease = source.LeaseWrittenMemory();
+        ReadOnlyMemory<byte> data = lease.Memory;
+        byte[] buf = _writeBuf ??= ArrayPool<byte>.Shared.Rent(ChunkPlaintextBytes);
+        if (data.Length < ChunkPlaintextBytes - _writeBufCount)
+        {
+            try
+            {
+                data.Span.CopyTo(buf.AsSpan(_writeBufCount, data.Length));
+                _writeBufCount += data.Length;
+                _plaintextLength += data.Length;
+                return ValueTask.CompletedTask;
+            }
+            finally
+            {
+                lease.Dispose();
+            }
+        }
+
+        return WriteFromLeasedAsync(lease, data, buf, cancellationToken);
+    }
+
+    private async ValueTask WriteFromLeasedAsync(IMemoryOwner<byte> lease, ReadOnlyMemory<byte> data, byte[] buf, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await WriteAsyncCore(data, buf, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lease.Dispose();
+        }
+    }
+
     private async ValueTask WriteAsyncCore(ReadOnlyMemory<byte> data, byte[] buf, CancellationToken cancellationToken)
     {
         while (!data.IsEmpty)
@@ -243,7 +290,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
     {
         if (_writeBuf is not null)
         {
-            ArrayPool<byte>.Shared.Return(_writeBuf, clearArray: true);
+            ZeroingArrayPool.Return(_writeBuf);
             _writeBuf = null;
         }
         _writeBufCount = 0;
@@ -333,7 +380,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -410,7 +457,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
 
         writeAesToDispose?.Dispose();
         if (writeBufToReturn is not null)
-            ArrayPool<byte>.Shared.Return(writeBufToReturn, clearArray: true);
+            ZeroingArrayPool.Return(writeBufToReturn);
 
         if (fileToErase is not null)
         {
@@ -470,7 +517,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             CryptographicOperations.ZeroMemory(nonce);
             CryptographicOperations.ZeroMemory(aad);
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
-            ArrayPool<byte>.Shared.Return(record, clearArray: true);
+            ZeroingArrayPool.Return(record);
         }
     }
 
@@ -495,7 +542,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         finally
         {
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
-            ArrayPool<byte>.Shared.Return(record, clearArray: true);
+            ZeroingArrayPool.Return(record);
         }
     }
 
@@ -555,7 +602,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(zeroBuf, clearArray: true);
+                    ZeroingArrayPool.Return(zeroBuf);
                 }
             }
             fs.SetLength(0);
@@ -652,6 +699,12 @@ public sealed class XmlEncryptedTempFile : IDisposable
             return totalRead;
         }
 
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        }
+
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -724,7 +777,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(record, clearArray: true);
+                ZeroingArrayPool.Return(record);
             }
         }
 
@@ -759,7 +812,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(record, clearArray: true);
+                ZeroingArrayPool.Return(record);
             }
         }
 
@@ -814,7 +867,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 _aes = null;
                 if (_plainChunk is not null)
                 {
-                    ArrayPool<byte>.Shared.Return(_plainChunk, clearArray: true);
+                    ZeroingArrayPool.Return(_plainChunk);
                     _plainChunk = null;
                 }
                 _cachedPlainLength = 0;

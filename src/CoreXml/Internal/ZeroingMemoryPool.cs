@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.ComponentModel;
 
 namespace CoreXml.Internal;
 
@@ -8,18 +9,22 @@ namespace CoreXml.Internal;
 /// <see cref="System.Security.Cryptography.CryptographicOperations.ZeroMemory"/> before
 /// <c>clearArray: false</c>) so residual payload bytes are zeroed before reuse or drop.
 /// </summary>
-internal sealed class ZeroingMemoryPool : MemoryPool<byte>
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class ZeroingMemoryPool : MemoryPool<byte>
 {
     private const int DefaultBufferSize = 4096;
 
-    internal static ZeroingMemoryPool Instance { get; } = new();
+    /// <summary>Gets the shared process-wide <see cref="ZeroingMemoryPool"/> instance.</summary>
+    public static ZeroingMemoryPool Instance { get; } = new();
 
     private ZeroingMemoryPool()
     {
     }
 
+    /// <inheritdoc />
     public override int MaxBufferSize => Array.MaxLength;
 
+    /// <inheritdoc />
     public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
     {
         if (minBufferSize == -1)

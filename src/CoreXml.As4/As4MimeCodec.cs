@@ -1,6 +1,7 @@
 using System.Buffers;
 using CoreXml.Mtom;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -287,7 +288,7 @@ internal static class As4MimeCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(copyBuf, clearArray: true);
+            ZeroingArrayPool.Return(copyBuf);
         }
     }
 

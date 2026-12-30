@@ -1,7 +1,9 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -109,14 +111,17 @@ public sealed class WsSecuritySoapMiddleware
             if (!await bodyBuffer.TryReadFromAsync(context.Request.Body, context.RequestAborted).ConfigureAwait(false))
                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
-            (validated, _, _) = await WsSecuritySoapProtector.ValidateCoreWithStageAsync(
-                bodyBuffer.WrittenMemory,
-                _options,
-                httpAction,
-                context.RequestAborted,
-                context.Connection.ClientCertificate,
-                soap11Action,
-                soap11ActionError).ConfigureAwait(false);
+            using (IMemoryOwner<byte> bodyLease = bodyBuffer.LeaseWrittenMemory())
+            {
+                (validated, _, _) = await WsSecuritySoapProtector.ValidateCoreWithStageAsync(
+                    bodyLease.Memory,
+                    _options,
+                    httpAction,
+                    context.RequestAborted,
+                    context.Connection.ClientCertificate,
+                    soap11Action,
+                    soap11ActionError).ConfigureAwait(false);
+            }
         }
         catch (WsSecurityStageException stageEx)
         {
@@ -231,10 +236,13 @@ public sealed class WsSecuritySoapMiddleware
                         byte[]? protectedResp = null;
                         try
                         {
-                            protectedResp = await WsSecuritySoapProtector.ProtectAsync(
-                                capturedResp.WrittenMemory,
-                                respProtection,
-                                context.RequestAborted).ConfigureAwait(false);
+                            using (IMemoryOwner<byte> respLease = capturedResp.LeaseWrittenMemory())
+                            {
+                                protectedResp = await WsSecuritySoapProtector.ProtectAsync(
+                                    respLease.Memory,
+                                    respProtection,
+                                    context.RequestAborted).ConfigureAwait(false);
+                            }
 
                             context.Response.ContentLength = protectedResp.Length;
                             await context.Response.Body.WriteAsync(protectedResp, context.RequestAborted).ConfigureAwait(false);
@@ -248,7 +256,7 @@ public sealed class WsSecuritySoapMiddleware
                     else if (capturedResp.WrittenCount > 0)
                     {
                         context.Response.ContentLength = capturedResp.WrittenCount;
-                        await context.Response.Body.WriteAsync(capturedResp.WrittenMemory, context.RequestAborted).ConfigureAwait(false);
+                        await capturedResp.WriteToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(false);
                     }
                 }
             }
@@ -436,6 +444,7 @@ public sealed class WsSecuritySoapMiddleware
 
     private sealed class BufferingResponseBodyFeature : IHttpResponseBodyFeature, IDisposable
     {
+        private static readonly StreamPipeWriterOptions s_pipeWriterOptions = new(pool: ZeroingMemoryPool.Instance, leaveOpen: true);
         private readonly XmlPooledBufferWriter _buffer;
         private readonly OverflowTrackingStream _stream;
         private PipeWriter? _writer;
@@ -455,7 +464,7 @@ public sealed class WsSecuritySoapMiddleware
 
         public Stream Stream => _stream;
 
-        public PipeWriter Writer => _writer ??= PipeWriter.Create(_stream, new StreamPipeWriterOptions(leaveOpen: true));
+        public PipeWriter Writer => _writer ??= PipeWriter.Create(_stream, s_pipeWriterOptions);
 
         public void DisableBuffering() { }
 

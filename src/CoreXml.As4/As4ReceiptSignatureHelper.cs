@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -1059,7 +1060,7 @@ internal static class As4ReceiptSignatureHelper
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 }

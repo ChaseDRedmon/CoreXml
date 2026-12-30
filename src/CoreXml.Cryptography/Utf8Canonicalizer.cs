@@ -1544,7 +1544,7 @@ public static class Utf8Canonicalizer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1684,7 +1684,7 @@ public static class Utf8Canonicalizer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1981,7 +1981,7 @@ public static class Utf8Canonicalizer
             if (chunk is not null)
             {
                 _chunk = null;
-                ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+                ZeroingArrayPool.Return(chunk);
                 _pos = 0;
             }
         }

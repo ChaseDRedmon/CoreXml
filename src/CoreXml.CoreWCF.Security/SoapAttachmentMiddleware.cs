@@ -6,6 +6,7 @@ using System.Text;
 using CoreXml.Cryptography;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -339,7 +340,7 @@ public sealed class SoapAttachmentMiddleware
         finally
         {
             if (inBuf is not null)
-                ArrayPool<byte>.Shared.Return(inBuf, clearArray: true);
+                ZeroingArrayPool.Return(inBuf);
         }
     }
 

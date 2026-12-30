@@ -1436,7 +1436,7 @@ public static partial class XmlSecurityPreflight
                             finally
                             {
                                 if (rented is not null)
-                                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                                    ZeroingArrayPool.Return(rented);
                                 else
                                     CryptographicOperations.ZeroMemory(textScratch[..len]);
                             }
@@ -1651,7 +1651,7 @@ public static partial class XmlSecurityPreflight
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 

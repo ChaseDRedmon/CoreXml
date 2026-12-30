@@ -37,7 +37,7 @@ internal static class C14n11XmlBaseResolver
         finally
         {
             if (rentedOut is not null)
-                ArrayPool<byte>.Shared.Return(rentedOut, clearArray: true);
+                ZeroingArrayPool.Return(rentedOut);
         }
     }
 

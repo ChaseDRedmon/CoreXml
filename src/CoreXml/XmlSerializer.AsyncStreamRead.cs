@@ -22,7 +22,7 @@ public static partial class XmlSerializer
         private static readonly StreamPipeReaderOptions s_default = Create(DefaultSize);
 
         private static StreamPipeReaderOptions Create(int bufferSize) =>
-            new(bufferSize: bufferSize, minimumReadSize: Math.Min(1024, bufferSize), leaveOpen: true);
+            new(pool: ZeroingMemoryPool.Instance, bufferSize: bufferSize, minimumReadSize: Math.Min(1024, bufferSize), leaveOpen: true);
 
         internal static StreamPipeReaderOptions Get(int bufferSize) =>
             bufferSize == s_default.BufferSize ? s_default : Create(bufferSize);
