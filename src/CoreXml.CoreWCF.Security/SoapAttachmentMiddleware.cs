@@ -60,8 +60,6 @@ public sealed class SoapAttachmentMiddleware
         }
 
         long startTs = Stopwatch.GetTimestamp();
-        string endpointPath = context.Request.Path.Value ?? "/";
-        string? traceId = SoapSecurityTelemetry.GetTraceId(context);
         using Activity? activity = SoapSecurityTelemetry.StartActivity("soap-attachments", "validate");
 
         ValidatedSoapAttachmentPackage pkg;
@@ -79,17 +77,16 @@ public sealed class SoapAttachmentMiddleware
         catch (WsSecurityStageException stageEx)
         {
             EmitAudit(
+                context,
                 activity,
                 false,
                 stageEx.Stage,
                 stageEx.InnerSecurityException.FailureKind,
                 stageEx.InnerSecurityException.FailureCode,
-                endpointPath,
                 stageEx.ReplayKeyHash,
                 null,
                 null,
                 null,
-                traceId,
                 startTs);
             await Soap12FaultWriter.WriteSecurityFaultAsync(
                 context.Response,
@@ -99,7 +96,7 @@ public sealed class SoapAttachmentMiddleware
         }
         catch (XmlSecurityException ex)
         {
-            EmitAudit(activity, false, "multipart-parse", ex.FailureKind, ex.FailureCode, endpointPath, null, null, null, null, traceId, startTs);
+            EmitAudit(context, activity, false, "multipart-parse", ex.FailureKind, ex.FailureCode, null, null, null, null, startTs);
             await Soap12FaultWriter.WriteSecurityFaultAsync(
                 context.Response,
                 ex.FailureKind,
@@ -127,17 +124,16 @@ public sealed class SoapAttachmentMiddleware
                     catch (XmlSecurityException ex)
                     {
                         EmitAudit(
+                            context,
                             activity,
                             false,
                             "xop-rehydration",
                             ex.FailureKind,
                             ex.FailureCode,
-                            endpointPath,
                             auth.ReplayKeyHashSha256,
                             auth.Signer.ThumbprintSha256,
                             auth.VerifiedSignatureAlgorithmUri,
                             auth.VerifiedSecurityTier,
-                            traceId,
                             startTs);
                         await Soap12FaultWriter.WriteSecurityFaultAsync(
                             context.Response,
@@ -150,17 +146,16 @@ public sealed class SoapAttachmentMiddleware
                 }
 
                 EmitAudit(
+                    context,
                     activity,
                     true,
                     "accepted",
                     null,
                     null,
-                    endpointPath,
                     auth.ReplayKeyHashSha256,
                     auth.Signer.ThumbprintSha256,
                     auth.VerifiedSignatureAlgorithmUri,
                     auth.VerifiedSecurityTier,
-                    traceId,
                     startTs);
 
                 string safeAction = auth.VerifiedAction ?? string.Empty;
@@ -371,20 +366,40 @@ public sealed class SoapAttachmentMiddleware
     }
 
     private void EmitAudit(
+        HttpContext context,
         Activity? activity,
         bool succeeded,
         string stage,
         XmlSecurityFailureKind? failureKind,
         string? failureCode,
-        string endpointPath,
         string? replayKeyHash,
         string? signerThumbprint,
         string? algorithmUri,
         XmlAlgorithmSecurityTier? securityTier,
-        string? traceId,
         long startTimestamp)
     {
+        Action<SoapSecurityAuditEvent>? callback = _options.AuditCallback;
+        if (!SoapSecurityTelemetry.IsEnabled(activity, callback))
+            return;
+
         double elapsedUs = Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds;
+        if (callback is null)
+        {
+            SoapSecurityTelemetry.RecordMetricsAndActivity(
+                activity,
+                "soap-attachments",
+                "validate",
+                succeeded,
+                stage,
+                failureCode,
+                algorithmUri,
+                securityTier,
+                elapsedUs);
+            return;
+        }
+
+        string endpointPath = context.Request.Path.Value ?? "/";
+        string? traceId = SoapSecurityTelemetry.GetTraceId(context);
         var auditEvent = new SoapSecurityAuditEvent(
             succeeded,
             stage,
@@ -398,7 +413,7 @@ public sealed class SoapAttachmentMiddleware
             algorithmUri,
             securityTier,
             traceId);
-        SoapSecurityTelemetry.Record(activity, "soap-attachments", "validate", auditEvent, _options.AuditCallback);
+        SoapSecurityTelemetry.Record(activity, "soap-attachments", "validate", auditEvent, callback);
     }
 }
 

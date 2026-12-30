@@ -194,4 +194,139 @@ public sealed class XmlSecurityAuditAndScrubbingTests : IDisposable
         ex.Message.ShouldNotContain(SentinelPhi);
         (ex.InnerException?.Message ?? string.Empty).ShouldNotContain(SentinelPhi);
     }
+
+    [Test]
+    public void DecryptDetachedBinary_AllThreeOverloads_EmitAuditEvents_And_FormatSecurityTier_ReturnsConstants()
+    {
+        XmlSecurityTelemetry.FormatSecurityTier(XmlAlgorithmSecurityTier.PostQuantum).ShouldBe("PostQuantum");
+        XmlSecurityTelemetry.FormatSecurityTier(XmlAlgorithmSecurityTier.Hybrid).ShouldBe("Hybrid");
+        XmlSecurityTelemetry.FormatSecurityTier(XmlAlgorithmSecurityTier.ClassicalStrong).ShouldBe("ClassicalStrong");
+        XmlSecurityTelemetry.FormatSecurityTier(XmlAlgorithmSecurityTier.LegacyCompat).ShouldBe("LegacyCompat");
+
+        byte[] plaintext = Encoding.UTF8.GetBytes("DETACHED-BINARY-AUDIT-PAYLOAD");
+
+        // 1. RSA-OAEP overload (IXmlDecryptionKeyResolver)
+        using DetachedEncryptedBinaryResult rsaEnc = XmlEncryption.EncryptDetachedBinary(
+            plaintext,
+            "cid:rsa-att@example.invalid",
+            "urn:example:binary",
+            XmlEncryptionRecipient.FromCertificate(_cert, "rx-rsa"));
+        DetachedEncryptedDataDescriptor rsaDesc = XmlEncryption.ParseDetachedEncryptedDataDescriptors(rsaEnc.EncryptedDataXmlUtf8.Span)[0];
+
+        var rsaEvents = new List<XmlSecurityAuditEvent>();
+        var rsaOpts = new XmlDecryptionOptions
+        {
+            Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+            AuditCallback = rsaEvents.Add,
+        };
+        using (DetachedDecryptedBinaryResult dec = XmlEncryption.DecryptDetachedBinary(
+                   rsaEnc.CipherPayload.Span,
+                   rsaDesc,
+                   StaticRsaDecryptionKeyResolver.FromCertificate(_cert, "rx-rsa"),
+                   rsaOpts))
+        {
+            dec.Plaintext.ToArray().ShouldBe(plaintext);
+        }
+
+        using (RSA wrongRsa = RSA.Create(2048))
+        {
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+                XmlEncryption.DecryptDetachedBinary(
+                    rsaEnc.CipherPayload.Span,
+                    rsaDesc,
+                    StaticRsaDecryptionKeyResolver.FromRsa(wrongRsa, "wrong"),
+                    rsaOpts));
+        }
+
+        rsaEvents.Count.ShouldBe(2);
+        rsaEvents[0].Component.ShouldBe("xmlenc");
+        rsaEvents[0].Operation.ShouldBe("decrypt-detached-binary");
+        rsaEvents[0].Succeeded.ShouldBeTrue();
+        rsaEvents[0].AlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.Aes256Gcm);
+        rsaEvents[1].Succeeded.ShouldBeFalse();
+        rsaEvents[1].FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
+
+        // 2. ECDH-ES overload (IXmlKeyAgreementDecryptionKeyResolver)
+        using ECDiffieHellman rxEc = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        using DetachedEncryptedBinaryResult ecEnc = XmlEncryption.EncryptDetachedBinary(
+            plaintext,
+            "cid:ec-att@example.invalid",
+            "urn:example:binary",
+            XmlEncryptionRecipient.FromEcdhPublicKey(rxEc, "rx-ec"),
+            new XmlEncryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1 });
+        DetachedEncryptedDataDescriptor ecDesc = XmlEncryption.ParseDetachedEncryptedDataDescriptors(
+            ecEnc.EncryptedDataXmlUtf8.Span,
+            options: new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1 })[0];
+
+        var ecEvents = new List<XmlSecurityAuditEvent>();
+        var ecOpts = new XmlDecryptionOptions
+        {
+            Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1,
+            AuditCallback = ecEvents.Add,
+        };
+        using (DetachedDecryptedBinaryResult dec = XmlEncryption.DecryptDetachedBinary(
+                   ecEnc.CipherPayload.Span,
+                   ecDesc,
+                   StaticEcdhDecryptionKeyResolver.FromEcdh(rxEc, "rx-ec"),
+                   ecOpts))
+        {
+            dec.Plaintext.ToArray().ShouldBe(plaintext);
+        }
+
+        using (ECDiffieHellman wrongEc = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256))
+        {
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+                XmlEncryption.DecryptDetachedBinary(
+                    ecEnc.CipherPayload.Span,
+                    ecDesc,
+                    StaticEcdhDecryptionKeyResolver.FromEcdh(wrongEc, "wrong"),
+                    ecOpts));
+        }
+
+        ecEvents.Count.ShouldBe(2);
+        ecEvents[0].Component.ShouldBe("xmlenc");
+        ecEvents[0].Operation.ShouldBe("decrypt-detached-binary");
+        ecEvents[0].Succeeded.ShouldBeTrue();
+        ecEvents[1].Succeeded.ShouldBeFalse();
+
+        // 3. KeyMaterial overload (IXmlKeyMaterialResolver)
+        var kmEvents = new List<XmlSecurityAuditEvent>();
+        var kmOpts = new XmlDecryptionOptions
+        {
+            Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1,
+            AuditCallback = kmEvents.Add,
+        };
+        var kmResolver = new SingleRsaKeyMaterialResolver(_rsa);
+        using (DetachedDecryptedBinaryResult dec = XmlEncryption.DecryptDetachedBinary(
+                   rsaEnc.CipherPayload.Span,
+                   rsaDesc,
+                   kmResolver,
+                   kmOpts))
+        {
+            dec.Plaintext.ToArray().ShouldBe(plaintext);
+        }
+
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            XmlEncryption.DecryptDetachedBinary(
+                rsaEnc.CipherPayload.Span,
+                rsaDesc,
+                kmResolver,
+                new XmlDecryptionOptions { Profile = XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1, AuditCallback = kmEvents.Add }));
+
+        kmEvents.Count.ShouldBe(2);
+        kmEvents[0].Component.ShouldBe("xmlenc");
+        kmEvents[0].Operation.ShouldBe("decrypt-detached-binary");
+        kmEvents[0].Succeeded.ShouldBeTrue();
+        kmEvents[1].Succeeded.ShouldBeFalse();
+        kmEvents[1].FailureCode.ShouldBe("CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
+    }
+
+    private sealed class SingleRsaKeyMaterialResolver(RSA key) : IXmlKeyMaterialResolver
+    {
+        public bool TryResolveKey(XmlEncryptedKeyHint untrustedHint, string algorithmUri, out XmlResolvedKeyMaterial resolvedKey)
+        {
+            resolvedKey = new XmlResolvedKeyMaterial(algorithmUri, key, "rx-rsa", ownsKey: false);
+            return true;
+        }
+    }
 }

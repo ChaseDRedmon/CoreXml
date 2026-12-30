@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -8,12 +10,13 @@ using Shouldly;
 
 namespace CoreXml.As4.Tests;
 
+[NonParallelizable]
 public sealed class As4AuditTelemetryTests
 {
     private const string SentinelMessageId = "phi-secret-msg-999-88-7777@tx.example.invalid";
 
     [Test]
-    public async Task As4Validation_EmitsPrivacySafeAuditEvents_WithoutRawMessageIdOrPayload()
+    public async Task As4Validation_EmitsPrivacySafeAuditEvents_WithExactReplayKeyCorrelation_AndSingleMeter()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         var clock = new FixedTimeProvider(now);
@@ -35,13 +38,26 @@ public sealed class As4AuditTelemetryTests
         });
         byte[] wire = await sent.ToWireBytesAsync();
 
+        var publishedSecurityMeters = new HashSet<Meter>();
+        using var meterListener = new MeterListener();
+        meterListener.InstrumentPublished = (inst, listener) =>
+        {
+            if (string.Equals(inst.Meter.Name, XmlSecurityTelemetry.MeterName, StringComparison.Ordinal))
+            {
+                publishedSecurityMeters.Add(inst.Meter);
+                listener.EnableMeasurementEvents(inst);
+            }
+        };
+        meterListener.Start();
+
+        var recordingCache = new RecordingReplayCache();
         var events = new List<XmlSecurityAuditEvent>();
         var opts = new As4ValidationOptions
         {
             PMode = pMode,
             TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
             RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-rsa"),
-            ReplayCache = new BoundedAs4ReplayCache(),
+            ReplayCache = new AsyncAs4ReplayCacheAdapter(recordingCache, clock),
             TimeProvider = clock,
             AuditCallback = events.Add,
         };
@@ -53,6 +69,9 @@ public sealed class As4AuditTelemetryTests
         await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateAsync(new MemoryStream(wire), sent.ContentTypeHeader, opts));
 
+        // Exactly ONE shared Meter("CoreXml.Security") must exist across CoreXml.Cryptography and CoreXml.As4.
+        publishedSecurityMeters.Count.ShouldBe(1);
+
         events.Count.ShouldBe(2);
         events[0].Component.ShouldBe("as4");
         events[0].Operation.ShouldBe("validate");
@@ -60,7 +79,12 @@ public sealed class As4AuditTelemetryTests
         events[0].Stage.ShouldBe("accepted");
         events[0].AlgorithmUri.ShouldBe(XmlSecurityAlgorithmUris.RsaSha256);
         events[0].SecurityTier.ShouldNotBeNull();
-        events[0].ReplayKeyHashSha256.ShouldBe(BoundedXmlReplayCache.ComputeHashedKey("as4:message", SentinelMessageId));
+
+        // Exact cache-vs-audit correlation: audit ReplayKeyHashSha256 must match the exact key stored in IXmlAsyncReplayCache.
+        string expectedKey = BoundedXmlReplayCache.ComputeHashedKey("as4", SentinelMessageId);
+        recordingCache.SeenKeys.Contains(expectedKey, StringComparer.Ordinal).ShouldBeTrue();
+        events[0].ReplayKeyHashSha256.ShouldBe(expectedKey);
+        events[0].ReplayKeyHashSha256.ShouldBe(recordingCache.SeenKeys[0]);
         events[0].ReplayKeyHashSha256!.ShouldNotContain(SentinelMessageId);
 
         events[1].Succeeded.ShouldBeFalse();
@@ -71,6 +95,31 @@ public sealed class As4AuditTelemetryTests
         {
             (ev.FailureCode ?? string.Empty).ShouldNotContain("PHI-RECORD-42");
             (ev.ReplayKeyHashSha256 ?? string.Empty).ShouldNotContain(SentinelMessageId);
+        }
+
+        // BoundedAs4ReplayCache delegates to BoundedXmlReplayCache with identical accept/reject semantics.
+        var bounded = new BoundedAs4ReplayCache(maxEntries: 2, timeProvider: clock);
+        bounded.TryAccept(SentinelMessageId, now, now.AddMinutes(5)).ShouldBeTrue();
+        bounded.TryAccept(SentinelMessageId, now, now.AddMinutes(5)).ShouldBeFalse();
+        bounded.Count.ShouldBe(1);
+    }
+
+    private sealed class RecordingReplayCache : IXmlAsyncReplayCache
+    {
+        private readonly BoundedXmlReplayCache _inner = new();
+        public List<string> SeenKeys { get; } = [];
+
+        public bool TryCheckAndRecordSynchronously(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc, out XmlReplayCheckOutcome outcome)
+        {
+            SeenKeys.Add(replayKey);
+            outcome = _inner.CheckAndRecord(replayKey, expiresAtUtc, nowUtc);
+            return true;
+        }
+
+        public ValueTask<XmlReplayCheckOutcome> CheckAndRecordAsync(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc, CancellationToken cancellationToken = default)
+        {
+            SeenKeys.Add(replayKey);
+            return ValueTask.FromResult(_inner.CheckAndRecord(replayKey, expiresAtUtc, nowUtc));
         }
     }
 }

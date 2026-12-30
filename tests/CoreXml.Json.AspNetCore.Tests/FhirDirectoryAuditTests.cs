@@ -67,6 +67,26 @@ public sealed class FhirDirectoryAuditTests
         Interlocked.Read(ref requestMetricCount).ShouldBeGreaterThanOrEqualTo(3);
     }
 
+    [Test]
+    public async Task Bridge_WithoutCallbackOrListeners_TranscodesXmlAndJsonWithConstantContentTypes()
+    {
+        var bridge = new FhirDirectoryBridge(new() { MaxDocumentBytes = 2048 });
+
+        string resourceXml = "<Location xmlns='http://hl7.org/fhir'><id value='loc-1'/></Location>";
+        DefaultHttpContext xmlToJson = CreateContext("/fhir/convert", "application/fhir+xml", "application/fhir+json", resourceXml);
+        await bridge.TranscodeAsync(xmlToJson);
+        xmlToJson.Response.StatusCode.ShouldBe(200);
+        xmlToJson.Response.ContentType.ShouldBe("application/fhir+json; charset=utf-8; fhirVersion=4.0");
+        xmlToJson.Response.Body.Position = 0;
+        string jsonText = await new StreamReader(xmlToJson.Response.Body).ReadToEndAsync();
+        jsonText.ShouldContain("\"resourceType\":\"Location\"");
+
+        DefaultHttpContext jsonToXml = CreateContext("/fhir/convert", "application/fhir+json", "application/fhir+xml", jsonText);
+        await bridge.TranscodeAsync(jsonToXml);
+        jsonToXml.Response.StatusCode.ShouldBe(200);
+        jsonToXml.Response.ContentType.ShouldBe("application/fhir+xml; charset=utf-8; fhirVersion=4.0");
+    }
+
     private static DefaultHttpContext CreateContext(string path, string contentType, string accept, string body)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(body);

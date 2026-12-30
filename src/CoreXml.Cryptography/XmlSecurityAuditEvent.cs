@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 
@@ -117,12 +118,20 @@ public static class XmlSecurityTelemetry
         "ms",
         "Duration of CoreXml security operations in milliseconds.");
 
-    internal static Activity? StartActivity(string component, string operation) =>
+    /// <summary>Gets whether any metric listener is actively collecting <c>CoreXml.Security</c> instruments.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static bool IsMetricsEnabled => s_decisions.Enabled || s_durationMs.Enabled;
+
+    /// <summary>Starts a low-cardinality <c>CoreXml.Security</c> activity if any listener is attached.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static Activity? StartActivity(string component, string operation) =>
         s_activitySource.HasListeners()
             ? s_activitySource.StartActivity($"{component}.{operation}", ActivityKind.Internal)
             : null;
 
-    internal static string? GetCurrentTraceId()
+    /// <summary>Returns the current distributed trace identifier if an active <see cref="Activity"/> has a non-empty trace ID.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static string? GetCurrentTraceId()
     {
         Activity? current = Activity.Current;
         if (current is null || current.TraceId == default)
@@ -132,52 +141,102 @@ public static class XmlSecurityTelemetry
         return string.IsNullOrWhiteSpace(traceId) ? null : traceId;
     }
 
-    internal static void Record(
+    /// <summary>Maps an <see cref="XmlAlgorithmSecurityTier"/> to its constant low-cardinality telemetry tag string without reflection or enum formatting allocations.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static string FormatSecurityTier(XmlAlgorithmSecurityTier tier) => tier switch
+    {
+        XmlAlgorithmSecurityTier.PostQuantum => "PostQuantum",
+        XmlAlgorithmSecurityTier.Hybrid => "Hybrid",
+        XmlAlgorithmSecurityTier.ClassicalStrong => "ClassicalStrong",
+        XmlAlgorithmSecurityTier.LegacyCompat => "LegacyCompat",
+        _ => tier.ToString(),
+    };
+
+    /// <summary>Records low-cardinality security metrics and activity tags directly from primitive values without allocating an audit event.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void RecordMetricsAndActivity(
+        Activity? activity,
+        string component,
+        string operation,
+        bool succeeded,
+        string stage,
+        string? failureCode,
+        string? algorithmUri,
+        XmlAlgorithmSecurityTier? securityTier,
+        double elapsedMicroseconds)
+    {
+        bool metricsEnabled = s_decisions.Enabled || s_durationMs.Enabled;
+        if (activity is null && !metricsEnabled)
+            return;
+
+        string outcome = succeeded ? "succeeded" : "failed";
+        string? tierText = securityTier is { } tier ? FormatSecurityTier(tier) : null;
+
+        // Strictly low-cardinality, non-PHI constant tags only; never include thumbprints,
+        // replay hashes, subjects, assertion IDs, claims, or payload fragments in metrics or spans.
+        if (metricsEnabled)
+        {
+            var tags = new TagList
+            {
+                { "corexml.component", component },
+                { "corexml.operation", operation },
+                { "corexml.outcome", outcome },
+                { "corexml.stage", stage },
+            };
+            if (failureCode is not null)
+                tags.Add("corexml.failure_code", failureCode);
+            if (algorithmUri is not null)
+                tags.Add("corexml.algorithm_uri", algorithmUri);
+            if (tierText is not null)
+                tags.Add("corexml.security_tier", tierText);
+
+            s_decisions.Add(1, tags);
+            s_durationMs.Record(elapsedMicroseconds / 1000.0, tags);
+        }
+
+        if (activity is not null)
+        {
+            activity.SetTag("corexml.component", component);
+            activity.SetTag("corexml.operation", operation);
+            activity.SetTag("corexml.outcome", outcome);
+            activity.SetTag("corexml.stage", stage);
+            if (failureCode is not null)
+                activity.SetTag("corexml.failure_code", failureCode);
+            if (algorithmUri is not null)
+                activity.SetTag("corexml.algorithm_uri", algorithmUri);
+            if (tierText is not null)
+                activity.SetTag("corexml.security_tier", tierText);
+
+            activity.SetStatus(
+                succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error,
+                failureCode);
+        }
+    }
+
+    /// <summary>Records metrics/activity tags and invokes <paramref name="callback"/> for a pre-constructed <see cref="XmlSecurityAuditEvent"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void Record(
         Activity? activity,
         XmlSecurityAuditEvent auditEvent,
         Action<XmlSecurityAuditEvent>? callback)
     {
-        // Strictly low-cardinality, non-PHI constant tags only; never include thumbprints,
-        // replay hashes, subjects, assertion IDs, claims, or payload fragments in metrics or spans.
-        var tags = new TagList
-        {
-            { "corexml.component", auditEvent.Component },
-            { "corexml.operation", auditEvent.Operation },
-            { "corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed" },
-            { "corexml.stage", auditEvent.Stage },
-        };
-        if (auditEvent.FailureCode is not null)
-            tags.Add("corexml.failure_code", auditEvent.FailureCode);
-        if (auditEvent.AlgorithmUri is not null)
-            tags.Add("corexml.algorithm_uri", auditEvent.AlgorithmUri);
-        if (auditEvent.SecurityTier is { } tier)
-            tags.Add("corexml.security_tier", tier.ToString());
-
-        s_decisions.Add(1, tags);
-        s_durationMs.Record(auditEvent.ElapsedMicroseconds / 1000.0, tags);
-
-        if (activity is not null)
-        {
-            activity.SetTag("corexml.component", auditEvent.Component);
-            activity.SetTag("corexml.operation", auditEvent.Operation);
-            activity.SetTag("corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed");
-            activity.SetTag("corexml.stage", auditEvent.Stage);
-            if (auditEvent.FailureCode is not null)
-                activity.SetTag("corexml.failure_code", auditEvent.FailureCode);
-            if (auditEvent.AlgorithmUri is not null)
-                activity.SetTag("corexml.algorithm_uri", auditEvent.AlgorithmUri);
-            if (auditEvent.SecurityTier is { } activityTier)
-                activity.SetTag("corexml.security_tier", activityTier.ToString());
-
-            activity.SetStatus(
-                auditEvent.Succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error,
-                auditEvent.FailureCode);
-        }
-
+        ArgumentNullException.ThrowIfNull(auditEvent);
+        RecordMetricsAndActivity(
+            activity,
+            auditEvent.Component,
+            auditEvent.Operation,
+            auditEvent.Succeeded,
+            auditEvent.Stage,
+            auditEvent.FailureCode,
+            auditEvent.AlgorithmUri,
+            auditEvent.SecurityTier,
+            auditEvent.ElapsedMicroseconds);
         callback?.Invoke(auditEvent);
     }
 
-    internal static void RecordFailure(
+    /// <summary>Records a failed security decision, gating <see cref="XmlSecurityAuditEvent"/> and trace ID allocation on <paramref name="callback"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void RecordFailure(
         Activity? activity,
         string component,
         string operation,
@@ -189,8 +248,25 @@ public static class XmlSecurityTelemetry
         Action<XmlSecurityAuditEvent>? callback,
         DateTimeOffset? timestampUtc = null)
     {
-        if (activity is null && callback is null && !s_decisions.Enabled && !s_durationMs.Enabled)
+        bool metricsEnabled = s_decisions.Enabled || s_durationMs.Enabled;
+        if (activity is null && callback is null && !metricsEnabled)
             return;
+
+        double elapsedUs = Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds;
+        if (callback is null)
+        {
+            RecordMetricsAndActivity(
+                activity,
+                component,
+                operation,
+                succeeded: false,
+                stage,
+                failureCode,
+                algorithmUri: null,
+                securityTier: null,
+                elapsedUs);
+            return;
+        }
 
         var auditEvent = new XmlSecurityAuditEvent(
             component,
@@ -205,12 +281,14 @@ public static class XmlSecurityTelemetry
             signerThumbprintSha256: null,
             replayKeyHashSha256: null,
             GetCurrentTraceId(),
-            Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds,
+            elapsedUs,
             timestampUtc ?? DateTimeOffset.UtcNow);
         Record(activity, auditEvent, callback);
     }
 
-    internal static void RecordSuccess(
+    /// <summary>Records a successful security decision, gating <see cref="XmlSecurityAuditEvent"/> and trace ID allocation on <paramref name="callback"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static void RecordSuccess(
         Activity? activity,
         string component,
         string operation,
@@ -223,8 +301,25 @@ public static class XmlSecurityTelemetry
         Action<XmlSecurityAuditEvent>? callback,
         DateTimeOffset? timestampUtc = null)
     {
-        if (activity is null && callback is null && !s_decisions.Enabled && !s_durationMs.Enabled)
+        bool metricsEnabled = s_decisions.Enabled || s_durationMs.Enabled;
+        if (activity is null && callback is null && !metricsEnabled)
             return;
+
+        double elapsedUs = Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds;
+        if (callback is null)
+        {
+            RecordMetricsAndActivity(
+                activity,
+                component,
+                operation,
+                succeeded: true,
+                stage: "accepted",
+                failureCode: null,
+                algorithmUri,
+                securityTier,
+                elapsedUs);
+            return;
+        }
 
         var auditEvent = new XmlSecurityAuditEvent(
             component,
@@ -239,7 +334,7 @@ public static class XmlSecurityTelemetry
             signerThumbprintSha256,
             replayKeyHashSha256,
             GetCurrentTraceId(),
-            Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds,
+            elapsedUs,
             timestampUtc ?? DateTimeOffset.UtcNow);
         Record(activity, auditEvent, callback);
     }

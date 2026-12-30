@@ -83,39 +83,66 @@ public static class FhirDirectoryTelemetry
         "ms",
         "Duration of FHIR directory bridge transcoding requests in milliseconds.");
 
+    internal static bool IsMetricsEnabled => s_requests.Enabled || s_durationMs.Enabled;
+
     internal static Activity? StartActivity(string operation) =>
         s_activitySource.HasListeners()
             ? s_activitySource.StartActivity(operation, ActivityKind.Internal)
             : null;
+
+    internal static void RecordMetricsAndActivity(
+        Activity? activity,
+        bool succeeded,
+        string direction,
+        int statusCode,
+        string? failureCode,
+        double elapsedMicroseconds)
+    {
+        bool metricsEnabled = s_requests.Enabled || s_durationMs.Enabled;
+        if (activity is null && !metricsEnabled)
+            return;
+
+        string outcome = succeeded ? "succeeded" : "failed";
+        if (metricsEnabled)
+        {
+            var tags = new TagList
+            {
+                { "corexml.direction", direction },
+                { "corexml.outcome", outcome },
+                { "http.response.status_code", statusCode },
+            };
+            if (failureCode is not null)
+                tags.Add("corexml.failure_code", failureCode);
+
+            s_requests.Add(1, tags);
+            s_durationMs.Record(elapsedMicroseconds / 1000.0, tags);
+        }
+
+        if (activity is not null)
+        {
+            activity.SetTag("corexml.direction", direction);
+            activity.SetTag("corexml.outcome", outcome);
+            activity.SetTag("http.response.status_code", statusCode);
+            if (failureCode is not null)
+                activity.SetTag("corexml.failure_code", failureCode);
+            activity.SetStatus(
+                succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error,
+                failureCode);
+        }
+    }
 
     internal static void Record(
         Activity? activity,
         FhirDirectoryAuditEvent auditEvent,
         Action<FhirDirectoryAuditEvent>? callback)
     {
-        var tags = new TagList
-        {
-            { "corexml.direction", auditEvent.Direction },
-            { "corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed" },
-            { "http.response.status_code", auditEvent.StatusCode },
-        };
-        if (auditEvent.FailureCode is not null)
-            tags.Add("corexml.failure_code", auditEvent.FailureCode);
-
-        s_requests.Add(1, tags);
-        s_durationMs.Record(auditEvent.ElapsedMicroseconds / 1000.0, tags);
-
-        if (activity is not null)
-        {
-            activity.SetTag("corexml.direction", auditEvent.Direction);
-            activity.SetTag("corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed");
-            activity.SetTag("http.response.status_code", auditEvent.StatusCode);
-            if (auditEvent.FailureCode is not null)
-                activity.SetTag("corexml.failure_code", auditEvent.FailureCode);
-            activity.SetStatus(
-                auditEvent.Succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error,
-                auditEvent.FailureCode);
-        }
+        RecordMetricsAndActivity(
+            activity,
+            auditEvent.Succeeded,
+            auditEvent.Direction,
+            auditEvent.StatusCode,
+            auditEvent.FailureCode,
+            auditEvent.ElapsedMicroseconds);
 
         callback?.Invoke(auditEvent);
     }

@@ -46,8 +46,6 @@ public sealed class XuaSoapSecurityMiddleware
         }
 
         long startTs = Stopwatch.GetTimestamp();
-        string endpointPath = context.Request.Path.Value ?? "/";
-        string? traceId = SoapSecurityTelemetry.GetTraceId(context);
         using Activity? activity = SoapSecurityTelemetry.StartActivity("xua", "validate");
 
         using var bodyBuffer = new XmlPooledBufferWriter(
@@ -80,13 +78,13 @@ public sealed class XuaSoapSecurityMiddleware
         }
         catch (XuaSamlAssertionValidator.XuaStageException ex)
         {
-            EmitAudit(activity, false, ex.Stage, ex.SecurityException.FailureKind, ex.SecurityException.FailureCode, endpointPath, ex.ReplayKeyHash, null, null, null, traceId, startTs);
+            EmitAudit(context, activity, false, ex.Stage, ex.SecurityException.FailureKind, ex.SecurityException.FailureCode, ex.ReplayKeyHash, null, null, null, startTs);
             await Soap12FaultWriter.WriteSecurityFaultAsync(context.Response, ex.SecurityException.FailureKind, context.RequestAborted).ConfigureAwait(false);
             return;
         }
         catch (XmlSecurityException ex)
         {
-            EmitAudit(activity, false, stage, ex.FailureKind, ex.FailureCode, endpointPath, replayKeyHash, null, null, null, traceId, startTs);
+            EmitAudit(context, activity, false, stage, ex.FailureKind, ex.FailureCode, replayKeyHash, null, null, null, startTs);
             await Soap12FaultWriter.WriteSecurityFaultAsync(context.Response, ex.FailureKind, context.RequestAborted).ConfigureAwait(false);
             return;
         }
@@ -100,17 +98,16 @@ public sealed class XuaSoapSecurityMiddleware
         try
         {
             EmitAudit(
+                context,
                 activity,
                 true,
                 "accepted",
                 null,
                 null,
-                endpointPath,
                 authenticated.ReplayKeyHashSha256,
                 authenticated.Signer.ThumbprintSha256,
                 authenticated.VerifiedSignatureAlgorithmUri,
                 authenticated.VerifiedSecurityTier,
-                traceId,
                 startTs);
 
             using var replayStream = new MemoryStream(dispatchEnvelopeUtf8, 0, dispatchEnvelopeUtf8.Length, writable: false);
@@ -142,20 +139,40 @@ public sealed class XuaSoapSecurityMiddleware
     }
 
     private void EmitAudit(
+        HttpContext context,
         Activity? activity,
         bool succeeded,
         string stage,
         XmlSecurityFailureKind? failureKind,
         string? failureCode,
-        string endpointPath,
         string? replayKeyHash,
         string? signerThumbprint,
         string? algorithmUri,
         XmlAlgorithmSecurityTier? securityTier,
-        string? traceId,
         long startTs)
     {
+        Action<SoapSecurityAuditEvent>? callback = _options.AuditCallback;
+        if (!SoapSecurityTelemetry.IsEnabled(activity, callback))
+            return;
+
         double elapsedUs = Stopwatch.GetElapsedTime(startTs).TotalMicroseconds;
+        if (callback is null)
+        {
+            SoapSecurityTelemetry.RecordMetricsAndActivity(
+                activity,
+                "xua",
+                "validate",
+                succeeded,
+                stage,
+                failureCode,
+                algorithmUri,
+                securityTier,
+                elapsedUs);
+            return;
+        }
+
+        string endpointPath = context.Request.Path.Value ?? "/";
+        string? traceId = SoapSecurityTelemetry.GetTraceId(context);
         var auditEvent = new SoapSecurityAuditEvent(
             succeeded,
             stage,
@@ -169,7 +186,7 @@ public sealed class XuaSoapSecurityMiddleware
             algorithmUri,
             securityTier,
             traceId);
-        SoapSecurityTelemetry.Record(activity, "xua", "validate", auditEvent, _options.AuditCallback);
+        SoapSecurityTelemetry.Record(activity, "xua", "validate", auditEvent, callback);
     }
 }
 

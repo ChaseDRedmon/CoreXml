@@ -81,38 +81,26 @@ public sealed class AsyncAs4ReplayCacheAdapter : IAs4ReplayCache
 }
 
 /// <summary>
-/// Thread-safe bounded in-memory <see cref="IAs4ReplayCache"/> that evicts expired entries before rejecting on capacity.
+/// Thread-safe bounded in-memory <see cref="IAs4ReplayCache"/> that hashes message identifiers via
+/// <see cref="BoundedXmlReplayCache"/> and evicts expired entries before rejecting on capacity.
 /// </summary>
 public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
 {
-    private readonly Lock _sync = new();
-    private readonly Dictionary<string, DateTimeOffset> _entries;
-    private readonly PriorityQueue<string, DateTimeOffset> _expiryQueue;
+    private readonly BoundedXmlReplayCache _inner;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>Gets the maximum number of active message IDs tracked by this cache.</summary>
-    public int MaxEntries { get; }
+    public int MaxEntries => _inner.MaxEntries;
 
     /// <summary>Gets the current number of tracked message IDs.</summary>
-    public int Count
-    {
-        get
-        {
-            using (_sync.EnterScope())
-            {
-                return _entries.Count;
-            }
-        }
-    }
+    public int Count => _inner.Count;
 
     /// <summary>Initializes a new <see cref="BoundedAs4ReplayCache"/>.</summary>
     public BoundedAs4ReplayCache(int maxEntries = 10_000, TimeProvider? timeProvider = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEntries);
-        MaxEntries = maxEntries;
+        _inner = new BoundedXmlReplayCache(maxEntries);
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _entries = new Dictionary<string, DateTimeOffset>(Math.Min(maxEntries, 256), StringComparer.Ordinal);
-        _expiryQueue = new PriorityQueue<string, DateTimeOffset>(Math.Min(maxEntries, 256));
     }
 
     /// <inheritdoc />
@@ -121,20 +109,8 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
         ArgumentException.ThrowIfNullOrWhiteSpace(messageId);
         DateTimeOffset now = _timeProvider.GetUtcNow();
         DateTimeOffset effectiveExpiry = AsyncAs4ReplayCacheAdapter.ResolveEffectiveExpiry(expiresAtUtc, now);
-
-        using (_sync.EnterScope())
-        {
-            PurgeExpired(now);
-
-            if (_entries.Count >= MaxEntries)
-                return false;
-
-            if (!_entries.TryAdd(messageId, effectiveExpiry))
-                return false;
-
-            _expiryQueue.Enqueue(messageId, effectiveExpiry);
-            return true;
-        }
+        string keyHash = BoundedXmlReplayCache.ComputeHashedKey("as4", messageId);
+        return _inner.CheckAndRecord(keyHash, effectiveExpiry, now) == XmlReplayCheckOutcome.Accepted;
     }
 
     /// <inheritdoc />
@@ -146,18 +122,5 @@ public sealed class BoundedAs4ReplayCache : IAs4ReplayCache
     {
         cancellationToken.ThrowIfCancellationRequested();
         return ValueTask.FromResult(TryAccept(messageId, timestampUtc, expiresAtUtc));
-    }
-
-    private void PurgeExpired(DateTimeOffset now)
-    {
-        while (_expiryQueue.TryPeek(out string? id, out DateTimeOffset exp))
-        {
-            if (exp > now)
-                break;
-
-            _expiryQueue.Dequeue();
-            if (_entries.TryGetValue(id, out DateTimeOffset recorded) && recorded <= now)
-                _entries.Remove(id);
-        }
     }
 }

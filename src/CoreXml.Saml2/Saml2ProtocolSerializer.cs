@@ -973,7 +973,7 @@ public static class Saml2ProtocolVerifier
                 sigAlgUri,
                 tier,
                 result.Signer.ThumbprintSha256,
-                BoundedXmlReplayCache.ComputeHashedKey("saml2:assertion", result.Assertion.Id),
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
                 startTs,
                 effective);
             return result;
@@ -1013,7 +1013,7 @@ public static class Saml2ProtocolVerifier
                 sigAlgUri,
                 tier,
                 result.Signer.ThumbprintSha256,
-                BoundedXmlReplayCache.ComputeHashedKey("saml2:assertion", result.Assertion.Id),
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
                 startTs,
                 effective);
             return result;
@@ -1077,7 +1077,7 @@ public static class Saml2ProtocolVerifier
                 sigAlgUri,
                 tier,
                 result.Signer.ThumbprintSha256,
-                BoundedXmlReplayCache.ComputeHashedKey("saml2:assertion", result.Assertion.Id),
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
                 startTs,
                 effective);
             return result;
@@ -1117,7 +1117,7 @@ public static class Saml2ProtocolVerifier
                 sigAlgUri,
                 tier,
                 result.Signer.ThumbprintSha256,
-                BoundedXmlReplayCache.ComputeHashedKey("saml2:assertion", result.Assertion.Id),
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
                 startTs,
                 effective);
             return result;

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -542,88 +543,119 @@ public static partial class XmlEncryption
 
         XmlDecryptionOptions effective = options ?? new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 };
         XmlEncryptionProfile profile = effective.Profile;
-        if (!profile.AllowDetachedCipherReference)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
-
-        using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
-
-        string contentAlgUri = XmlSecurityAlgorithmUris.GetUri(descriptor.ContentEncryptionAlgorithm);
-        if (!profile.IsContentEncryptionAlgorithmAllowed(contentAlgUri, out XmlContentEncryptionAlgorithm contentAlg))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
-        XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
-
-        if (cipherPayload.Length > effective.Limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
-        if (cipherPayload.Length < GcmNonceBytes + GcmTagBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-
-        if (XmlSecurityAlgorithmUris.IsKeyAgreement(descriptor.KeyManagementAlgorithm))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-        if (descriptor.KeyManagementAlgorithm != XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 ||
-            !profile.IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
-
-        var hint = new XmlEncryptedKeyHint(descriptor.KeyName, descriptor.CertificateDer);
-        bool keyResolved = keyResolver.TryResolveKey(hint, out XmlResolvedDecryptionKey resolved);
-        if (!keyResolved || resolved.PrivateKey is null)
-        {
-            if (resolved.OwnsKey)
-                resolved.PrivateKey?.Dispose();
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-        }
-
-        int expectedKeyBytes = contentAlg == XmlContentEncryptionAlgorithm.Aes128Gcm ? 16 : 32;
-        int plaintextLen = cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
-        byte[]? cek = null;
-        byte[]? plaintextBuf = null;
-        bool transferredPlaintext = false;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt-detached-binary");
 
         try
         {
-            cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
-            plaintextBuf = plaintextLen == 0 ? [] : new byte[plaintextLen];
+            if (!profile.AllowDetachedCipherReference)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
+
+            using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
+
+            string contentAlgUri = XmlSecurityAlgorithmUris.GetUri(descriptor.ContentEncryptionAlgorithm);
+            if (!profile.IsContentEncryptionAlgorithmAllowed(contentAlgUri, out XmlContentEncryptionAlgorithm contentAlg))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
+            XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
+
+            if (cipherPayload.Length > effective.Limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+            if (cipherPayload.Length < GcmNonceBytes + GcmTagBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+
+            if (XmlSecurityAlgorithmUris.IsKeyAgreement(descriptor.KeyManagementAlgorithm))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+            if (descriptor.KeyManagementAlgorithm != XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 ||
+                !profile.IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
+
+            var hint = new XmlEncryptedKeyHint(descriptor.KeyName, descriptor.CertificateDer);
+            bool keyResolved = keyResolver.TryResolveKey(hint, out XmlResolvedDecryptionKey resolved);
+            if (!keyResolved || resolved.PrivateKey is null)
+            {
+                if (resolved.OwnsKey)
+                    resolved.PrivateKey?.Dispose();
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+            }
+
+            int expectedKeyBytes = contentAlg == XmlContentEncryptionAlgorithm.Aes128Gcm ? 16 : 32;
+            int plaintextLen = cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
+            byte[]? cek = null;
+            byte[]? plaintextBuf = null;
+            bool transferredPlaintext = false;
 
             try
             {
-                if (resolved.PrivateKey.KeySize < profile.MinimumRsaKeySizeBits ||
-                    !resolved.PrivateKey.TryDecrypt(descriptor.WrappedKey.Span, cek.AsSpan(0, expectedKeyBytes), RSAEncryptionPadding.OaepSHA256, out int cekLen) ||
-                    cekLen != expectedKeyBytes)
+                cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
+                plaintextBuf = plaintextLen == 0 ? [] : new byte[plaintextLen];
+
+                try
                 {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                    if (resolved.PrivateKey.KeySize < profile.MinimumRsaKeySizeBits ||
+                        !resolved.PrivateKey.TryDecrypt(descriptor.WrappedKey.Span, cek.AsSpan(0, expectedKeyBytes), RSAEncryptionPadding.OaepSHA256, out int cekLen) ||
+                        cekLen != expectedKeyBytes)
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                    }
                 }
-            }
-            catch (CryptographicException ex)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
-            }
+                catch (CryptographicException ex)
+                {
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                }
 
-            try
-            {
-                using var gcm = new AesGcm(cek.AsSpan(0, expectedKeyBytes), GcmTagBytes);
-                gcm.Decrypt(
-                    cipherPayload[..GcmNonceBytes],
-                    cipherPayload.Slice(GcmNonceBytes, plaintextLen),
-                    cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
-                    plaintextBuf.AsSpan(0, plaintextLen));
-            }
-            catch (CryptographicException ex)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
-            }
+                try
+                {
+                    using var gcm = new AesGcm(cek.AsSpan(0, expectedKeyBytes), GcmTagBytes);
+                    gcm.Decrypt(
+                        cipherPayload[..GcmNonceBytes],
+                        cipherPayload.Slice(GcmNonceBytes, plaintextLen),
+                        cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
+                        plaintextBuf.AsSpan(0, plaintextLen));
+                }
+                catch (CryptographicException ex)
+                {
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                }
 
-            transferredPlaintext = true;
-            string kmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
-            XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmUri);
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmUri, tier);
+                transferredPlaintext = true;
+                string kmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
+                XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmUri);
+                XmlSecurityTelemetry.RecordSuccess(
+                    activity,
+                    "xmlenc",
+                    "decrypt-detached-binary",
+                    profile.Name,
+                    contentAlgUri,
+                    tier,
+                    signerThumbprintSha256: null,
+                    replayKeyHashSha256: null,
+                    startTimestamp,
+                    effective.AuditCallback);
+                return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmUri, tier);
+            }
+            finally
+            {
+                if (resolved.OwnsKey)
+                    resolved.PrivateKey.Dispose();
+                if (cek is not null)
+                    ZeroingArrayPool.Return(cek);
+                if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
+                    CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
+            }
         }
-        finally
+        catch (XmlSecurityException ex)
         {
-            if (resolved.OwnsKey)
-                resolved.PrivateKey.Dispose();
-            if (cek is not null)
-                ZeroingArrayPool.Return(cek);
-            if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
-                CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
+            XmlSecurityTelemetry.RecordFailure(
+                activity,
+                "xmlenc",
+                "decrypt-detached-binary",
+                "decrypt",
+                ex.FailureKind,
+                ex.FailureCode,
+                profile.Name,
+                startTimestamp,
+                effective.AuditCallback);
+            throw;
         }
     }
 
@@ -642,77 +674,108 @@ public static partial class XmlEncryption
 
         XmlDecryptionOptions effective = options ?? new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmEcdhEsHkdfV1 };
         XmlEncryptionProfile profile = effective.Profile;
-        if (!profile.AllowDetachedCipherReference)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
-
-        using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
-
-        string contentAlgUri = XmlSecurityAlgorithmUris.GetUri(descriptor.ContentEncryptionAlgorithm);
-        if (!profile.IsContentEncryptionAlgorithmAllowed(contentAlgUri, out XmlContentEncryptionAlgorithm contentAlg))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
-        XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
-
-        if (!XmlSecurityAlgorithmUris.IsKeyAgreement(descriptor.KeyManagementAlgorithm) ||
-            !profile.IsKeyManagementAlgorithmAllowed(descriptor.KeyManagementAlgorithm))
-        {
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
-        }
-        if (effective.KeyAgreementProvider is null || !effective.KeyAgreementProvider.Supports(descriptor.KeyManagementAlgorithm))
-            XmlCryptoProviderCapabilities.EnsureSupported(descriptor.KeyManagementAlgorithm);
-
-        if (cipherPayload.Length > effective.Limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
-        if (cipherPayload.Length < GcmNonceBytes + GcmTagBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-
-        int expectedKeyBytes = contentAlg == XmlContentEncryptionAlgorithm.Aes128Gcm ? 16 : 32;
-        int plaintextLen = cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
-        byte[]? cek = null;
-        byte[]? plaintextBuf = null;
-        bool transferredPlaintext = false;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt-detached-binary");
 
         try
         {
-            cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
-            plaintextBuf = plaintextLen == 0 ? [] : new byte[plaintextLen];
+            if (!profile.AllowDetachedCipherReference)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
 
-            var hint = new XmlEncryptedKeyHint(descriptor.KeyName, descriptor.CertificateDer);
-            _ = UnwrapKeyAgreementCek(
-                descriptor.KeyManagementAlgorithm,
-                descriptor.WrappedKey.Span,
-                descriptor.OriginatorPublicKey.Span,
-                descriptor.OriginatorCurveOid,
-                hint,
-                keyAgreementKeyResolver,
-                effective.KeyAgreementProvider,
-                cek.AsSpan(0, expectedKeyBytes),
-                profile.KeyConstraints);
+            using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
+
+            string contentAlgUri = XmlSecurityAlgorithmUris.GetUri(descriptor.ContentEncryptionAlgorithm);
+            if (!profile.IsContentEncryptionAlgorithmAllowed(contentAlgUri, out XmlContentEncryptionAlgorithm contentAlg))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
+            XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
+
+            if (!XmlSecurityAlgorithmUris.IsKeyAgreement(descriptor.KeyManagementAlgorithm) ||
+                !profile.IsKeyManagementAlgorithmAllowed(descriptor.KeyManagementAlgorithm))
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
+            }
+            if (effective.KeyAgreementProvider is null || !effective.KeyAgreementProvider.Supports(descriptor.KeyManagementAlgorithm))
+                XmlCryptoProviderCapabilities.EnsureSupported(descriptor.KeyManagementAlgorithm);
+
+            if (cipherPayload.Length > effective.Limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+            if (cipherPayload.Length < GcmNonceBytes + GcmTagBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+
+            int expectedKeyBytes = contentAlg == XmlContentEncryptionAlgorithm.Aes128Gcm ? 16 : 32;
+            int plaintextLen = cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
+            byte[]? cek = null;
+            byte[]? plaintextBuf = null;
+            bool transferredPlaintext = false;
 
             try
             {
-                using var gcm = new AesGcm(cek.AsSpan(0, expectedKeyBytes), GcmTagBytes);
-                gcm.Decrypt(
-                    cipherPayload[..GcmNonceBytes],
-                    cipherPayload.Slice(GcmNonceBytes, plaintextLen),
-                    cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
-                    plaintextBuf.AsSpan(0, plaintextLen));
-            }
-            catch (CryptographicException ex)
-            {
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
-            }
+                cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
+                plaintextBuf = plaintextLen == 0 ? [] : new byte[plaintextLen];
 
-            transferredPlaintext = true;
-            string agreedKmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
-            XmlAlgorithmSecurityTier agreedTier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, agreedKmUri);
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, agreedKmUri, agreedTier);
+                var hint = new XmlEncryptedKeyHint(descriptor.KeyName, descriptor.CertificateDer);
+                _ = UnwrapKeyAgreementCek(
+                    descriptor.KeyManagementAlgorithm,
+                    descriptor.WrappedKey.Span,
+                    descriptor.OriginatorPublicKey.Span,
+                    descriptor.OriginatorCurveOid,
+                    hint,
+                    keyAgreementKeyResolver,
+                    effective.KeyAgreementProvider,
+                    cek.AsSpan(0, expectedKeyBytes),
+                    profile.KeyConstraints);
+
+                try
+                {
+                    using var gcm = new AesGcm(cek.AsSpan(0, expectedKeyBytes), GcmTagBytes);
+                    gcm.Decrypt(
+                        cipherPayload[..GcmNonceBytes],
+                        cipherPayload.Slice(GcmNonceBytes, plaintextLen),
+                        cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
+                        plaintextBuf.AsSpan(0, plaintextLen));
+                }
+                catch (CryptographicException ex)
+                {
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                }
+
+                transferredPlaintext = true;
+                string agreedKmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
+                XmlAlgorithmSecurityTier agreedTier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, agreedKmUri);
+                XmlSecurityTelemetry.RecordSuccess(
+                    activity,
+                    "xmlenc",
+                    "decrypt-detached-binary",
+                    profile.Name,
+                    contentAlgUri,
+                    agreedTier,
+                    signerThumbprintSha256: null,
+                    replayKeyHashSha256: null,
+                    startTimestamp,
+                    effective.AuditCallback);
+                return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, agreedKmUri, agreedTier);
+            }
+            finally
+            {
+                if (cek is not null)
+                    ZeroingArrayPool.Return(cek);
+                if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
+                    CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
+            }
         }
-        finally
+        catch (XmlSecurityException ex)
         {
-            if (cek is not null)
-                ZeroingArrayPool.Return(cek);
-            if (!transferredPlaintext && plaintextLen > 0 && plaintextBuf is not null)
-                CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, plaintextLen));
+            XmlSecurityTelemetry.RecordFailure(
+                activity,
+                "xmlenc",
+                "decrypt-detached-binary",
+                "decrypt",
+                ex.FailureKind,
+                ex.FailureCode,
+                profile.Name,
+                startTimestamp,
+                effective.AuditCallback);
+            throw;
         }
     }
 
@@ -731,163 +794,194 @@ public static partial class XmlEncryption
 
         XmlDecryptionOptions effective = options ?? new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 };
         XmlEncryptionProfile profile = effective.Profile;
-        if (!profile.AllowDetachedCipherReference)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
-
-        using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
-
-        string contentAlgUri = descriptor.ContentEncryptionAlgorithmUri;
-        if (!profile.IsContentEncryptionAlgorithmUriAllowed(contentAlgUri))
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
-
-        bool isCustomContent = profile.CryptoProviders.TryGetContentEncryptionProvider(contentAlgUri, out IXmlContentEncryptionProvider? customContentProv) &&
-            customContentProv is not null;
-        XmlContentEncryptionAlgorithm contentAlg = default;
-        if (isCustomContent)
-        {
-            if (!customContentProv!.IsSupportedOnCurrentPlatform(contentAlgUri))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_CONTENT_ENC");
-        }
-        else
-        {
-            if (!profile.IsContentEncryptionAlgorithmAllowed(contentAlgUri, out contentAlg))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
-            XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
-        }
-
-        string kmAlgUri = descriptor.KeyManagementAlgorithmUri;
-        bool isCustomKm = profile.CryptoProviders.TryGetKeyManagementProvider(kmAlgUri, out IXmlKeyManagementProvider? customKmProv) &&
-            customKmProv is not null;
-        if (isCustomKm)
-        {
-            if (!profile.IsKeyManagementAlgorithmUriAllowed(kmAlgUri))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
-            if (!customKmProv!.IsSupportedOnCurrentPlatform(kmAlgUri))
-                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_KEYMGMT");
-        }
-
-        if (cipherPayload.Length > effective.Limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
-        if (!isCustomContent && cipherPayload.Length < GcmNonceBytes + GcmTagBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-
-        int expectedKeyBytes = isCustomContent
-            ? customContentProv!.GetKeyByteLength(contentAlgUri)
-            : contentAlg == XmlContentEncryptionAlgorithm.Aes128Gcm ? 16 : 32;
-        if (expectedKeyBytes <= 0)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENC_ALG");
-        int maxPlaintextLen = isCustomContent ? Math.Max(cipherPayload.Length, 1) : cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
-        byte[]? cek = null;
-        byte[]? plaintextBuf = null;
-        int plaintextLen = maxPlaintextLen;
-        bool transferredPlaintext = false;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt-detached-binary");
 
         try
         {
-            cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
-            plaintextBuf = maxPlaintextLen == 0 ? [] : new byte[maxPlaintextLen];
-            var hint = new XmlEncryptedKeyHint(descriptor.KeyName, descriptor.CertificateDer);
+            if (!profile.AllowDetachedCipherReference)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_SEC_CIPHER_REFERENCE_DISALLOWED");
 
-            if (isCustomKm)
-            {
-                XmlEncryptedKeyWireData wireData = descriptor.WireData ?? new XmlEncryptedKeyWireData(kmAlgUri)
-                {
-                    WrappedKeyBytes = descriptor.WrappedKey,
-                    OriginatorPublicKeyBytes = descriptor.OriginatorPublicKey,
-                    OriginatorCurveOid = descriptor.OriginatorCurveOid,
-                };
-                var kmCtx = new XmlKeyManagementContext(profile.KeyConstraints, expectedKeyBytes, contentAlgUri);
-                _ = customKmProv!.UnwrapKey(wireData, hint, keyMaterialResolver, cek.AsSpan(0, expectedKeyBytes), kmCtx);
-            }
-            else if (XmlSecurityAlgorithmUris.IsKeyAgreement(descriptor.KeyManagementAlgorithm))
-            {
-                if (!profile.IsKeyManagementAlgorithmAllowed(descriptor.KeyManagementAlgorithm))
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
-                if (effective.KeyAgreementProvider is null || !effective.KeyAgreementProvider.Supports(descriptor.KeyManagementAlgorithm))
-                    XmlCryptoProviderCapabilities.EnsureSupported(descriptor.KeyManagementAlgorithm);
-                var bridge = new KeyMaterialToEcdhResolver(keyMaterialResolver, kmAlgUri);
-                _ = UnwrapKeyAgreementCek(
-                    descriptor.KeyManagementAlgorithm,
-                    descriptor.WrappedKey.Span,
-                    descriptor.OriginatorPublicKey.Span,
-                    descriptor.OriginatorCurveOid,
-                    hint,
-                    bridge,
-                    effective.KeyAgreementProvider,
-                    cek.AsSpan(0, expectedKeyBytes),
-                    profile.KeyConstraints);
-            }
-            else
-            {
-                if (!profile.IsKeyManagementAlgorithmUriAllowed(kmAlgUri) ||
-                    descriptor.KeyManagementAlgorithm != XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 ||
-                    !profile.IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256))
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
-                }
-                if (!keyMaterialResolver.TryResolveKey(hint, kmAlgUri, out XmlResolvedKeyMaterial resolved) ||
-                    resolved.PrivateKeyHandle is not RSA rsaKey)
-                {
-                    if (resolved.OwnsKey && resolved.PrivateKeyHandle is IDisposable d)
-                        d.Dispose();
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-                }
-                try
-                {
-                    if (rsaKey.KeySize < profile.MinimumRsaKeySizeBits ||
-                        !rsaKey.TryDecrypt(descriptor.WrappedKey.Span, cek.AsSpan(0, expectedKeyBytes), RSAEncryptionPadding.OaepSHA256, out int cekLen) ||
-                        cekLen != expectedKeyBytes)
-                    {
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
-                    }
-                }
-                catch (CryptographicException ex)
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
-                }
-                finally
-                {
-                    if (resolved.OwnsKey)
-                        rsaKey.Dispose();
-                }
-            }
+            using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
 
+            string contentAlgUri = descriptor.ContentEncryptionAlgorithmUri;
+            if (!profile.IsContentEncryptionAlgorithmUriAllowed(contentAlgUri))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
+
+            bool isCustomContent = profile.CryptoProviders.TryGetContentEncryptionProvider(contentAlgUri, out IXmlContentEncryptionProvider? customContentProv) &&
+                customContentProv is not null;
+            XmlContentEncryptionAlgorithm contentAlg = default;
             if (isCustomContent)
             {
-                plaintextLen = customContentProv!.Decrypt(cipherPayload, cek.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextBuf);
-                if ((uint)plaintextLen > (uint)plaintextBuf.Length)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                if (!customContentProv!.IsSupportedOnCurrentPlatform(contentAlgUri))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_CONTENT_ENC");
             }
             else
             {
-                plaintextLen = cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
-                try
-                {
-                    using var gcm = new AesGcm(cek.AsSpan(0, expectedKeyBytes), GcmTagBytes);
-                    gcm.Decrypt(
-                        cipherPayload[..GcmNonceBytes],
-                        cipherPayload.Slice(GcmNonceBytes, plaintextLen),
-                        cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
-                        plaintextBuf.AsSpan(0, plaintextLen));
-                }
-                catch (CryptographicException ex)
-                {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
-                }
+                if (!profile.IsContentEncryptionAlgorithmAllowed(contentAlgUri, out contentAlg))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENCRYPTION_ALG");
+                XmlCryptoProviderCapabilities.EnsureSupported(contentAlg);
             }
 
-            transferredPlaintext = true;
-            XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmAlgUri);
-            return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmAlgUri, tier);
-        }
-        finally
-        {
-            if (cek is not null)
-                ZeroingArrayPool.Return(cek);
-            if (!transferredPlaintext && plaintextBuf is not null && maxPlaintextLen > 0)
+            string kmAlgUri = descriptor.KeyManagementAlgorithmUri;
+            bool isCustomKm = profile.CryptoProviders.TryGetKeyManagementProvider(kmAlgUri, out IXmlKeyManagementProvider? customKmProv) &&
+                customKmProv is not null;
+            if (isCustomKm)
             {
-                CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, Math.Min(maxPlaintextLen, plaintextBuf.Length)));
+                if (!profile.IsKeyManagementAlgorithmUriAllowed(kmAlgUri))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
+                if (!customKmProv!.IsSupportedOnCurrentPlatform(kmAlgUri))
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_KEYMGMT");
             }
+
+            if (cipherPayload.Length > effective.Limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+            if (!isCustomContent && cipherPayload.Length < GcmNonceBytes + GcmTagBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+
+            int expectedKeyBytes = isCustomContent
+                ? customContentProv!.GetKeyByteLength(contentAlgUri)
+                : contentAlg == XmlContentEncryptionAlgorithm.Aes128Gcm ? 16 : 32;
+            if (expectedKeyBytes <= 0)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_ENC_ALG");
+            int maxPlaintextLen = isCustomContent ? Math.Max(cipherPayload.Length, 1) : cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
+            byte[]? cek = null;
+            byte[]? plaintextBuf = null;
+            int plaintextLen = maxPlaintextLen;
+            bool transferredPlaintext = false;
+
+            try
+            {
+                cek = ArrayPool<byte>.Shared.Rent(expectedKeyBytes);
+                plaintextBuf = maxPlaintextLen == 0 ? [] : new byte[maxPlaintextLen];
+                var hint = new XmlEncryptedKeyHint(descriptor.KeyName, descriptor.CertificateDer);
+
+                if (isCustomKm)
+                {
+                    XmlEncryptedKeyWireData wireData = descriptor.WireData ?? new XmlEncryptedKeyWireData(kmAlgUri)
+                    {
+                        WrappedKeyBytes = descriptor.WrappedKey,
+                        OriginatorPublicKeyBytes = descriptor.OriginatorPublicKey,
+                        OriginatorCurveOid = descriptor.OriginatorCurveOid,
+                    };
+                    var kmCtx = new XmlKeyManagementContext(profile.KeyConstraints, expectedKeyBytes, contentAlgUri);
+                    _ = customKmProv!.UnwrapKey(wireData, hint, keyMaterialResolver, cek.AsSpan(0, expectedKeyBytes), kmCtx);
+                }
+                else if (XmlSecurityAlgorithmUris.IsKeyAgreement(descriptor.KeyManagementAlgorithm))
+                {
+                    if (!profile.IsKeyManagementAlgorithmAllowed(descriptor.KeyManagementAlgorithm))
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
+                    if (effective.KeyAgreementProvider is null || !effective.KeyAgreementProvider.Supports(descriptor.KeyManagementAlgorithm))
+                        XmlCryptoProviderCapabilities.EnsureSupported(descriptor.KeyManagementAlgorithm);
+                    var bridge = new KeyMaterialToEcdhResolver(keyMaterialResolver, kmAlgUri);
+                    _ = UnwrapKeyAgreementCek(
+                        descriptor.KeyManagementAlgorithm,
+                        descriptor.WrappedKey.Span,
+                        descriptor.OriginatorPublicKey.Span,
+                        descriptor.OriginatorCurveOid,
+                        hint,
+                        bridge,
+                        effective.KeyAgreementProvider,
+                        cek.AsSpan(0, expectedKeyBytes),
+                        profile.KeyConstraints);
+                }
+                else
+                {
+                    if (!profile.IsKeyManagementAlgorithmUriAllowed(kmAlgUri) ||
+                        descriptor.KeyManagementAlgorithm != XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256 ||
+                        !profile.IsKeyManagementAlgorithmAllowed(XmlKeyManagementAlgorithm.RsaOaepSha256Mgf1Sha256))
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_KEY_MGMT_ALG");
+                    }
+                    if (!keyMaterialResolver.TryResolveKey(hint, kmAlgUri, out XmlResolvedKeyMaterial resolved) ||
+                        resolved.PrivateKeyHandle is not RSA rsaKey)
+                    {
+                        if (resolved.OwnsKey && resolved.PrivateKeyHandle is IDisposable d)
+                            d.Dispose();
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                    }
+                    try
+                    {
+                        if (rsaKey.KeySize < profile.MinimumRsaKeySizeBits ||
+                            !rsaKey.TryDecrypt(descriptor.WrappedKey.Span, cek.AsSpan(0, expectedKeyBytes), RSAEncryptionPadding.OaepSHA256, out int cekLen) ||
+                            cekLen != expectedKeyBytes)
+                        {
+                            throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                        }
+                    }
+                    catch (CryptographicException ex)
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                    }
+                    finally
+                    {
+                        if (resolved.OwnsKey)
+                            rsaKey.Dispose();
+                    }
+                }
+
+                if (isCustomContent)
+                {
+                    plaintextLen = customContentProv!.Decrypt(cipherPayload, cek.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextBuf);
+                    if ((uint)plaintextLen > (uint)plaintextBuf.Length)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                }
+                else
+                {
+                    plaintextLen = cipherPayload.Length - GcmNonceBytes - GcmTagBytes;
+                    try
+                    {
+                        using var gcm = new AesGcm(cek.AsSpan(0, expectedKeyBytes), GcmTagBytes);
+                        gcm.Decrypt(
+                            cipherPayload[..GcmNonceBytes],
+                            cipherPayload.Slice(GcmNonceBytes, plaintextLen),
+                            cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
+                            plaintextBuf.AsSpan(0, plaintextLen));
+                    }
+                    catch (CryptographicException ex)
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                    }
+                }
+
+                transferredPlaintext = true;
+                XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmAlgUri);
+                XmlSecurityTelemetry.RecordSuccess(
+                    activity,
+                    "xmlenc",
+                    "decrypt-detached-binary",
+                    profile.Name,
+                    contentAlgUri,
+                    tier,
+                    signerThumbprintSha256: null,
+                    replayKeyHashSha256: null,
+                    startTimestamp,
+                    effective.AuditCallback);
+                return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmAlgUri, tier);
+            }
+            finally
+            {
+                if (cek is not null)
+                    ZeroingArrayPool.Return(cek);
+                if (!transferredPlaintext && plaintextBuf is not null && maxPlaintextLen > 0)
+                {
+                    CryptographicOperations.ZeroMemory(plaintextBuf.AsSpan(0, Math.Min(maxPlaintextLen, plaintextBuf.Length)));
+                }
+            }
+        }
+        catch (XmlSecurityException ex)
+        {
+            XmlSecurityTelemetry.RecordFailure(
+                activity,
+                "xmlenc",
+                "decrypt-detached-binary",
+                "decrypt",
+                ex.FailureKind,
+                ex.FailureCode,
+                profile.Name,
+                startTimestamp,
+                effective.AuditCallback);
+            throw;
         }
     }
 
