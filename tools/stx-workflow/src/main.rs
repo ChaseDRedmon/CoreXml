@@ -9,8 +9,16 @@ mod trx;
 mod zip_guard;
 mod warnings;
 
-use std::{error::Error, path::PathBuf, process::ExitCode};
+use std::{error::Error, fmt::Write, path::PathBuf, process::ExitCode};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
 
 fn run() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();

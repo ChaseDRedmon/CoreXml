@@ -41,7 +41,7 @@ fn visit(root: &Path, path: &Path, rows: &mut Vec<serde_json::Value>) -> Result<
             };
             #[cfg(not(unix))]
             let mode: Option<u32> = None;
-            rows.push(json!({"path":relative,"bytes":bytes.len(),"sha256":format!("{:x}",Sha256::digest(&bytes)),"mode":mode,"classification":family,"kind":if path.extension().is_some_and(|e|e=="pyc"||e=="pyo"){"bytecode"}else{"source"}}));
+            rows.push(json!({"path":relative,"bytes":bytes.len(),"sha256":crate::hex_lower(&Sha256::digest(&bytes)),"mode":mode,"classification":family,"kind":if path.extension().is_some_and(|e|e=="pyc"||e=="pyo"){"bytecode"}else{"source"}}));
         }
     }
     Ok(())

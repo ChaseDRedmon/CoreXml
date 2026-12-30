@@ -122,7 +122,7 @@ fn pin(path: &Path) -> Result<Value> {
         bytes += n as u64;
     }
     require(bytes == meta.len(), "Input size changed while pinning")?;
-    Ok(json!({"kind":"file","bytes":bytes,"mode":mode,"sha256":format!("{:x}",hash.finalize())}))
+    Ok(json!({"kind":"file","bytes":bytes,"mode":mode,"sha256":crate::hex_lower(&hash.finalize())}))
 }
 
 fn collect(path: &Path, pins: &mut Pins) -> Result<()> {

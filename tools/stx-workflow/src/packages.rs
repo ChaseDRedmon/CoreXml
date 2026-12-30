@@ -1,4 +1,4 @@
-use quick_xml::{Reader, events::Event};
+use quick_xml::{Reader, XmlVersion, events::{BytesRef, Event}};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -26,7 +26,7 @@ fn require(ok: bool, message: impl Into<String>) -> Result<(), Box<dyn Error>> {
     }
 }
 fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::hex_lower(&Sha256::digest(bytes))
 }
 fn preview_version(value: &str) -> bool {
     fn decimal(value: &str) -> bool {
@@ -120,6 +120,23 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
+fn is_xml10_char(c: char) -> bool {
+    matches!(c, '\u{9}' | '\u{a}' | '\u{d}' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}')
+}
+
+fn resolve_general_ref(reference: &BytesRef<'_>) -> Result<String, Box<dyn Error>> {
+    if let Some(ch) = reference.resolve_char_ref()? {
+        require(
+            is_xml10_char(ch),
+            format!("Illegal XML 1.0 character reference: &{};", reference.as_ref()),
+        )?;
+        return Ok(ch.to_string());
+    }
+    quick_xml::escape::resolve_predefined_entity(reference.as_ref())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("Unrecognized XML entity reference: &{};", reference.as_ref()).into())
+}
+
 fn project_description(root: &Path, name: &str) -> Result<String, Box<dyn Error>> {
     let csproj_path = root.join("src").join(name).join(format!("{name}.csproj"));
     let bytes = fs::read(&csproj_path)?;
@@ -131,7 +148,7 @@ fn project_description(root: &Path, name: &str) -> Result<String, Box<dyn Error>
     loop {
         match reader.read_event()? {
             Event::Start(element) => {
-                let local = std::str::from_utf8(element.local_name().as_ref())?.to_owned();
+                let local = element.local_name().as_ref().to_owned();
                 if stack.is_empty() {
                     roots += 1;
                     require(
@@ -157,7 +174,18 @@ fn project_description(root: &Path, name: &str) -> Result<String, Box<dyn Error>
                 descriptions
                     .last_mut()
                     .unwrap()
-                    .push_str(&text.unescape()?);
+                    .push_str(&text.xml10_content());
+            }
+            Event::GeneralRef(reference)
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && stack[2] == "Description" =>
+            {
+                descriptions
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&resolve_general_ref(&reference)?);
             }
             Event::CData(text)
                 if stack.len() == 3
@@ -168,7 +196,7 @@ fn project_description(root: &Path, name: &str) -> Result<String, Box<dyn Error>
                 descriptions
                     .last_mut()
                     .unwrap()
-                    .push_str(&text.decode()?);
+                    .push_str(&text.xml10_content());
             }
             Event::End(_) => {
                 stack.pop();
@@ -178,9 +206,15 @@ fn project_description(root: &Path, name: &str) -> Result<String, Box<dyn Error>
             }
             Event::Text(text) if stack.is_empty() => {
                 require(
-                    text.unescape()?.trim().is_empty(),
+                    text.xml10_content().trim().is_empty(),
                     format!("Text outside <Project> root in src/{name}/{name}.csproj"),
                 )?;
+            }
+            Event::GeneralRef(_) if stack.is_empty() => {
+                return Err(format!("Entity reference outside <Project> root in src/{name}/{name}.csproj").into());
+            }
+            Event::GeneralRef(reference) => {
+                let _ = resolve_general_ref(&reference)?;
             }
             Event::CData(_) if stack.is_empty() => {
                 return Err(format!("CDATA outside <Project> root in src/{name}/{name}.csproj").into());
@@ -223,7 +257,7 @@ fn nuspec(
     loop {
         match reader.read_event()? {
             Event::Start(element) => {
-                let local = std::str::from_utf8(element.local_name().as_ref())?.to_owned();
+                let local = element.local_name().as_ref().to_owned();
                 if local == "dependency" {
                     dependencies += 1;
                 }
@@ -241,10 +275,12 @@ fn nuspec(
                         let mut attributes = BTreeMap::new();
                         for attribute in element.attributes() {
                             let attribute = attribute?;
-                            attributes.insert(
-                                std::str::from_utf8(attribute.key.as_ref())?.to_owned(),
-                                attribute.unescape_value()?.into_owned(),
-                            );
+                            let value = attribute.normalized_value(XmlVersion::Explicit1_0)?.into_owned();
+                            require(
+                                value.chars().all(is_xml10_char),
+                                "Illegal XML 1.0 character in repository attribute",
+                            )?;
+                            attributes.insert(attribute.key.as_ref().to_owned(), value);
                         }
                         repositories.push(attributes);
                     }
@@ -258,7 +294,17 @@ fn nuspec(
                     .unwrap()
                     .last_mut()
                     .unwrap()
-                    .push_str(&text.unescape()?);
+                    .push_str(&text.xml10_content());
+            }
+            Event::GeneralRef(reference)
+                if stack.len() == 3 && stack[0] == "package" && stack[1] == "metadata" =>
+            {
+                fields
+                    .get_mut(&stack[2])
+                    .unwrap()
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&resolve_general_ref(&reference)?);
             }
             Event::CData(text)
                 if stack.len() == 3 && stack[0] == "package" && stack[1] == "metadata" =>
@@ -268,7 +314,7 @@ fn nuspec(
                     .unwrap()
                     .last_mut()
                     .unwrap()
-                    .push_str(&text.decode()?);
+                    .push_str(&text.xml10_content());
             }
             Event::End(_) => {
                 stack.pop();
@@ -276,9 +322,15 @@ fn nuspec(
             Event::DocType(_) => return Err("Package metadata must not contain a DTD".into()),
             Event::Text(text) if stack.is_empty() => {
                 require(
-                    text.unescape()?.trim().is_empty(),
+                    text.xml10_content().trim().is_empty(),
                     "Text outside package metadata root",
                 )?;
+            }
+            Event::GeneralRef(_) if stack.is_empty() => {
+                return Err("Entity reference outside package metadata root".into());
+            }
+            Event::GeneralRef(reference) => {
+                let _ = resolve_general_ref(&reference)?;
             }
             Event::CData(_) if stack.is_empty() => {
                 return Err("CDATA outside package metadata root".into());
