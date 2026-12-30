@@ -961,7 +961,7 @@ public sealed class XuaSamlAssertionValidator
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rentedEnv, clearArray: true);
+                    ZeroingArrayPool.Return(rentedEnv);
                 }
             }
 
@@ -1405,7 +1405,7 @@ public sealed class XuaSamlAssertionValidator
         catch (FormatException ex) { throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_MALFORMED_XML", ex); }
         finally
         {
-            ArrayPool<byte>.Shared.Return(nsBuf, clearArray: true);
+            ZeroingArrayPool.Return(nsBuf);
         }
 
         if (keyInfoCount == 0)
@@ -1428,7 +1428,7 @@ public sealed class XuaSamlAssertionValidator
             int newSize = buf.Length > int.MaxValue / 2 ? needed : Math.Max(buf.Length * 2, needed);
             byte[] grown = ArrayPool<byte>.Shared.Rent(newSize);
             buf.AsSpan(0, used).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+            ZeroingArrayPool.Return(buf);
             buf = grown;
         }
 
@@ -1524,7 +1524,7 @@ public sealed class XuaSamlAssertionValidator
                     finally
                     {
                         if (rentedName is not null)
-                            ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
+                            ZeroingArrayPool.Return(rentedName);
                     }
                 }
             }

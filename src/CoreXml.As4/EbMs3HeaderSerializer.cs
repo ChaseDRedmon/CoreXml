@@ -1168,7 +1168,7 @@ public static class EbMs3HeaderSerializer
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
             }
         }
     }

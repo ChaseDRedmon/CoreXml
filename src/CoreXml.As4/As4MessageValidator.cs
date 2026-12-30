@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -840,7 +841,7 @@ public static class As4MessageValidator
                             }
                             finally
                             {
-                                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                                ZeroingArrayPool.Return(rented);
                             }
                         }
                     }

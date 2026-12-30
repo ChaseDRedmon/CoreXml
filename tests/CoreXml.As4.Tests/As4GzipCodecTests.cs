@@ -161,4 +161,31 @@ public sealed class As4GzipCodecTests
             ex.FailureKind.ShouldBe(As4FailureKind.InvalidGzip);
         }
     }
+
+    [Test]
+    public async Task DecompressAsync_Handles_32KiB_Holdback_Boundaries_And_Rejects_Trailing_Byte()
+    {
+        foreach (int size in new[] { 32_759, 32_760, 32_768, 65_536, 100_000 })
+        {
+            byte[] payload = RandomNumberGenerator.GetBytes(size);
+            byte[] gz = As4GzipCodec.Compress(payload, maxOutputBytes: size + (size / 4) + 4096);
+
+            using (var input = new MemoryStream(gz))
+            using (var output = new MemoryStream())
+            {
+                long written = await As4GzipCodec.DecompressAsync(input, output, maxUncompressedBytes: size + 1024, maxCompressionRatio: 100.0);
+                written.ShouldBe(size);
+                output.ToArray().ShouldBe(payload);
+            }
+
+            byte[] withTrailing = [.. gz, 0xFF];
+            using (var input = new MemoryStream(withTrailing))
+            using (var output = new MemoryStream())
+            {
+                As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+                    await As4GzipCodec.DecompressAsync(input, output, maxUncompressedBytes: size + 1024, maxCompressionRatio: 100.0));
+                ex.FailureKind.ShouldBe(As4FailureKind.InvalidGzip);
+            }
+        }
+    }
 }

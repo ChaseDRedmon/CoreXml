@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -481,7 +482,7 @@ internal static class As4SoapEnvelopeReader
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
             }
         }
     }

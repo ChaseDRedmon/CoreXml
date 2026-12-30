@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Compression;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -261,7 +262,7 @@ public static class As4MessageProtector
                         }
                         finally
                         {
-                            System.Buffers.ArrayPool<byte>.Shared.Return(copyBuf, clearArray: true);
+                            ZeroingArrayPool.Return(copyBuf);
                         }
                         Stream readStream = spill.OpenReadStream();
                         openedSignStreams.Add(readStream);

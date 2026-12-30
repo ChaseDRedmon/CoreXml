@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal;
@@ -24,7 +26,7 @@ public sealed class XmlEncryptedTempFileTests
         string dir = CreateTempDir();
         try
         {
-            foreach (int size in new[] { 0, 128, 65_536, 65_536 * 2, 200_000 })
+            foreach (int size in new[] { 0, 128, 65_520, 65_536, 65_520 * 2, 200_000 })
             {
                 byte[] payload = new byte[size];
                 byte[] marker = Encoding.ASCII.GetBytes("PHI-PLAINTEXT-MARKER-SHOULD-NEVER-HIT-DISK");
@@ -57,7 +59,8 @@ public sealed class XmlEncryptedTempFileTests
 
                     if (size > 0)
                     {
-                        int expectedChunks = (size + 65_535) / 65_536;
+                        const int chunkPlaintextBytes = (64 * 1024) - 16;
+                        int expectedChunks = (size + chunkPlaintextBytes - 1) / chunkPlaintextBytes;
                         byte[] raw = spill.ReadRawCiphertextForTesting();
                         raw.Length.ShouldBe(size + (expectedChunks * 16));
                         raw.AsSpan().IndexOf(marker).ShouldBe(-1);
@@ -77,7 +80,9 @@ public sealed class XmlEncryptedTempFileTests
                         using Stream rs = spill.OpenReadStream();
                         rs.Seek(65_500, SeekOrigin.Begin).ShouldBe(65_500);
                         byte[] slice = new byte[100];
-                        int read = await rs.ReadAsync(slice);
+#pragma warning disable CA1835 // Intentionally exercising the byte[] ReadAsync override.
+                        int read = await rs.ReadAsync(slice, 0, slice.Length);
+#pragma warning restore CA1835
                         read.ShouldBe(100);
                         slice.ShouldBe(payload.AsSpan(65_500, 100).ToArray());
 
@@ -249,5 +254,81 @@ public sealed class XmlEncryptedTempFileTests
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Test]
+    public async Task WriteFromAsync_And_LeaseWrittenMemory_ZeroCopy_And_DeferredZeroing()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            byte[] payload = RandomNumberGenerator.GetBytes(150_000);
+            using var pooled = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+            payload.CopyTo(pooled.GetSpan(payload.Length));
+            pooled.Advance(payload.Length);
+
+            using (var spill = new XmlEncryptedTempFile("test-writefrom", dir))
+            {
+                await spill.WriteFromAsync(pooled);
+                await spill.CompleteWritingAsync();
+                spill.ToArray().ShouldBe(payload);
+            }
+
+            // WriteToAsync streams written bytes without intermediate copies.
+            using (var dest = new MemoryStream())
+            {
+                await pooled.WriteToAsync(dest);
+                dest.ToArray().ShouldBe(payload);
+            }
+
+            // Empty writer lease returns an array-backed empty memory segment (non-null ArraySegment.Array).
+            using (var empty = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true))
+            using (IMemoryOwner<byte> emptyLease = empty.LeaseWrittenMemory())
+            {
+                MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)emptyLease.Memory, out ArraySegment<byte> emptySeg).ShouldBeTrue();
+                emptySeg.Array.ShouldNotBeNull();
+                emptySeg.Count.ShouldBe(0);
+            }
+
+            // Active lease defers zeroing/pool return when writer is disposed first, then zeroes on lease disposal.
+            byte[]? backing;
+            IMemoryOwner<byte> lease;
+            using (var shortLived = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true))
+            {
+                byte[] secret = Encoding.ASCII.GetBytes("LEASE-SECRET-PAYLOAD-1234567890");
+                secret.CopyTo(shortLived.GetSpan(secret.Length));
+                shortLived.Advance(secret.Length);
+                lease = shortLived.LeaseWrittenMemory();
+                MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)lease.Memory, out ArraySegment<byte> seg).ShouldBeTrue();
+                backing = seg.Array;
+                backing.ShouldNotBeNull();
+                lease.Memory.ToArray().ShouldBe(secret);
+            }
+
+            // Writer is disposed, but lease still holds the bytes intact.
+            lease.Memory.Span.StartsWith("LEASE-SECRET-PAYLOAD-1234567890"u8).ShouldBeTrue();
+            lease.Dispose();
+            ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = lease.Memory);
+            foreach (byte b in backing!.AsSpan(0, 31))
+                b.ShouldBe((byte)0);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    public void ZeroingMemoryPool_Zeros_Rented_Buffer_On_Dispose()
+    {
+        IMemoryOwner<byte> owner = ZeroingMemoryPool.Instance.Rent(128);
+        MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)owner.Memory, out ArraySegment<byte> seg).ShouldBeTrue();
+        seg.Array.ShouldNotBeNull();
+        owner.Memory.Span[..16].Fill(0xAB);
+        owner.Dispose();
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = owner.Memory);
+        foreach (byte b in seg.Array!.AsSpan(0, 16))
+            b.ShouldBe((byte)0);
     }
 }

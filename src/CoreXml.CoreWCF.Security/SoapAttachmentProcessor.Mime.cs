@@ -254,7 +254,7 @@ public static partial class SoapAttachmentProcessor
                     }
                     finally
                     {
-                        ArrayPool<byte>.Shared.Return(probe, clearArray: true);
+                        ZeroingArrayPool.Return(probe);
                     }
                     break;
                 }
@@ -312,7 +312,7 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(readBuf, clearArray: true);
+            ZeroingArrayPool.Return(readBuf);
         }
     }
 
@@ -426,63 +426,72 @@ public static partial class SoapAttachmentProcessor
                 if (read == 0)
                     break;
 
-                ReadOnlyMemory<byte> chunk;
-                if (b64Decoder is null)
+                IMemoryOwner<byte>? b64Lease = null;
+                try
                 {
-                    if (decodeTransferEncoding == SoapAttachmentTransferEncoding.SevenBit && !Ascii.IsValid(readBuf.AsSpan(0, read)))
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_ATT_INVALID_7BIT");
-                    chunk = readBuf.AsMemory(0, read);
-                }
-                else
-                {
-                    b64Chunk!.Reset();
-                    try
+                    ReadOnlyMemory<byte> chunk;
+                    if (b64Decoder is null)
                     {
-                        b64Decoder.Decode(readBuf.AsSpan(0, read), b64Chunk);
+                        if (decodeTransferEncoding == SoapAttachmentTransferEncoding.SevenBit && !Ascii.IsValid(readBuf.AsSpan(0, read)))
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_ATT_INVALID_7BIT");
+                        chunk = readBuf.AsMemory(0, read);
                     }
-                    catch (FormatException ex)
+                    else
                     {
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_ATT_INVALID_BASE64", ex);
+                        b64Chunk!.Reset();
+                        try
+                        {
+                            b64Decoder.Decode(readBuf.AsSpan(0, read), b64Chunk);
+                        }
+                        catch (FormatException ex)
+                        {
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_ATT_INVALID_BASE64", ex);
+                        }
+                        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+                        {
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_PART_BYTES", ex);
+                        }
+                        if (b64Chunk.WrittenCount == 0)
+                            continue;
+                        b64Lease = b64Chunk.LeaseWrittenMemory();
+                        chunk = b64Lease.Memory;
                     }
-                    catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+
+                    if (totalWritten + chunk.Length > maxAllowedPart)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_PART_BYTES");
+
+                    if (spillSink is null && totalWritten + chunk.Length > maxInMem)
                     {
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_PART_BYTES", ex);
+                        if (totalWritten + chunk.Length > maxDiskRemaining)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
+
+                        spillSink = new XmlEncryptedTempFile("stx-att", limits.StagingDirectory);
+                        if (memSink is not null && memSink.WrittenCount > 0)
+                        {
+                            await spillSink.WriteFromAsync(memSink, cancellationToken).ConfigureAwait(false);
+                        }
+                        memSink?.Dispose();
+                        memSink = null;
                     }
-                    chunk = b64Chunk.WrittenMemory;
-                    if (chunk.IsEmpty)
-                        continue;
-                }
 
-                if (totalWritten + chunk.Length > maxAllowedPart)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_PART_BYTES");
-
-                if (spillSink is null && totalWritten + chunk.Length > maxInMem)
-                {
-                    if (totalWritten + chunk.Length > maxDiskRemaining)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
-
-                    spillSink = new XmlEncryptedTempFile("stx-att", limits.StagingDirectory);
-                    if (memSink is not null && memSink.WrittenCount > 0)
+                    if (spillSink is not null)
                     {
-                        await spillSink.WriteAsync(memSink.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                        if (totalWritten + chunk.Length > maxDiskRemaining)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
+                        await spillSink.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
                     }
-                    memSink?.Dispose();
-                    memSink = null;
-                }
+                    else
+                    {
+                        chunk.Span.CopyTo(memSink!.GetSpan(chunk.Length));
+                        memSink.Advance(chunk.Length);
+                    }
 
-                if (spillSink is not null)
-                {
-                    if (totalWritten + chunk.Length > maxDiskRemaining)
-                        throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
-                    await spillSink.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
+                    totalWritten += chunk.Length;
                 }
-                else
+                finally
                 {
-                    chunk.Span.CopyTo(memSink!.GetSpan(chunk.Length));
-                    memSink.Advance(chunk.Length);
+                    b64Lease?.Dispose();
                 }
-
-                totalWritten += chunk.Length;
             }
 
             if (b64Decoder is not null)
@@ -532,7 +541,7 @@ public static partial class SoapAttachmentProcessor
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(readBuf, clearArray: true);
+            ZeroingArrayPool.Return(readBuf);
         }
     }
 
@@ -557,7 +566,7 @@ public static partial class SoapAttachmentProcessor
         WriteAsciiString(hdrBuf, rootCid);
         hdrBuf.Write(">\r\n\r\n"u8);
 
-        await dest.WriteAsync(hdrBuf.WrittenMemory, ct).ConfigureAwait(false);
+        await hdrBuf.WriteToAsync(dest, ct).ConfigureAwait(false);
         await dest.WriteAsync(soapBytes, ct).ConfigureAwait(false);
         await dest.WriteAsync(CrlfBytes, ct).ConfigureAwait(false);
     }
@@ -598,7 +607,7 @@ public static partial class SoapAttachmentProcessor
                 hdrBuf.Write("\r\n"u8);
             }
             hdrBuf.Write("\r\n"u8);
-            await dest.WriteAsync(hdrBuf.WrittenMemory, ct).ConfigureAwait(false);
+            await hdrBuf.WriteToAsync(dest, ct).ConfigureAwait(false);
         }
 
         using Stream src = part.OpenReadStream();
@@ -619,9 +628,9 @@ public static partial class SoapAttachmentProcessor
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(inBuf, clearArray: true);
+                ZeroingArrayPool.Return(inBuf);
                 if (outBuf is not null)
-                    ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
+                    ZeroingArrayPool.Return(outBuf);
             }
         }
         else
@@ -638,7 +647,7 @@ public static partial class SoapAttachmentProcessor
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+                ZeroingArrayPool.Return(buf);
             }
         }
 
@@ -742,6 +751,12 @@ public static partial class SoapAttachmentProcessor
             int n = inner.Read(buffer, offset, count);
             if (n > 0) hasher.AppendData(buffer.AsSpan(offset, n));
             return n;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
         }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)

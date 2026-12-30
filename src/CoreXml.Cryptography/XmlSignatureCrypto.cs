@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -160,7 +161,7 @@ internal static class XmlSignatureCrypto
                 if (shouldDispose)
                     signingKey.Dispose();
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
             }
         }
 

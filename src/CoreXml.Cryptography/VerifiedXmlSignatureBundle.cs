@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Immutable;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -127,7 +128,7 @@ public sealed class VerifiedBinarySelection : IDisposable
     private static void ReturnBuffer(byte[]? buffer)
     {
         if (buffer is null || buffer.Length == 0) return;
-        ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        ZeroingArrayPool.Return(buffer);
     }
 }
 

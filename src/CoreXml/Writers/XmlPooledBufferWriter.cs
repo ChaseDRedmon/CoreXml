@@ -180,7 +180,30 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
     }
 
-    internal ValueTask WriteToAsync(Stream destination, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Leases direct, zero-copy access to the currently written pooled bytes without allocating an intermediate copy.
+    /// Disposing the returned <see cref="IMemoryOwner{T}"/> releases the read lease; if this writer grows or is disposed
+    /// while a lease is active, zeroing and pool return of the leased buffer are deferred until the last lease is disposed.
+    /// </summary>
+    public IMemoryOwner<byte> LeaseWrittenMemory()
+    {
+        lock (_sync)
+        {
+            byte[]? buf = _buffer;
+            ObjectDisposedException.ThrowIf(_disposed || buf is null, this);
+            int len = _written;
+            if (len == 0)
+                return EmptyMemoryOwner.Instance;
+            _activeReaders++;
+            return new WrittenMemoryLease(this, buf, len);
+        }
+    }
+
+    /// <summary>
+    /// Asynchronously writes all currently written bytes directly to <paramref name="destination"/>
+    /// without allocating an intermediate array copy.
+    /// </summary>
+    public ValueTask WriteToAsync(Stream destination, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (cancellationToken.IsCancellationRequested)
@@ -847,4 +870,35 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     }
 
     internal static void ZeroMemory(Span<byte> buffer) => CryptographicOperations.ZeroMemory(buffer);
+
+    private sealed class EmptyMemoryOwner : IMemoryOwner<byte>
+    {
+        internal static EmptyMemoryOwner Instance { get; } = new();
+
+        // Array.Empty<byte>().AsMemory() ensures MemoryMarshal.TryGetArray always yields a non-null ArraySegment<byte>.Array.
+        public Memory<byte> Memory => Array.Empty<byte>().AsMemory();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class WrittenMemoryLease(XmlPooledBufferWriter owner, byte[] buffer, int length) : IMemoryOwner<byte>
+    {
+        private XmlPooledBufferWriter? _owner = owner;
+        private byte[]? _buffer = buffer;
+        private readonly int _length = length;
+
+        public Memory<byte> Memory =>
+            Volatile.Read(ref _buffer) is { } buf
+                ? buf.AsMemory(0, _length)
+                : throw new ObjectDisposedException(nameof(WrittenMemoryLease));
+
+        public void Dispose()
+        {
+            XmlPooledBufferWriter? leasedOwner = Interlocked.Exchange(ref _owner, null);
+            Volatile.Write(ref _buffer, null);
+            leasedOwner?.ReleaseActiveReader();
+        }
+    }
 }

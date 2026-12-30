@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
@@ -68,10 +69,13 @@ public sealed class XuaSoapSecurityMiddleware
                 : null;
 
             byte[]? builtDispatchEnvelope;
-            (authenticated, stage, replayKeyHash, builtDispatchEnvelope) = await _validator.ValidateCoreForDispatchAsync(
-                bodyBuffer.WrittenMemory,
-                proof,
-                context.RequestAborted).ConfigureAwait(false);
+            using (IMemoryOwner<byte> bodyLease = bodyBuffer.LeaseWrittenMemory())
+            {
+                (authenticated, stage, replayKeyHash, builtDispatchEnvelope) = await _validator.ValidateCoreForDispatchAsync(
+                    bodyLease.Memory,
+                    proof,
+                    context.RequestAborted).ConfigureAwait(false);
+            }
             dispatchEnvelopeUtf8 = builtDispatchEnvelope!;
         }
         catch (XuaSamlAssertionValidator.XuaStageException ex)

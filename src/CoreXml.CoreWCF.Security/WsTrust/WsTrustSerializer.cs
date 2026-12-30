@@ -790,7 +790,7 @@ public static class WsTrustSerializer
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1537,7 +1537,7 @@ public static class WsTrustSerializer
                     finally
                     {
                         if (rentedName is not null)
-                            ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
+                            ZeroingArrayPool.Return(rentedName);
                     }
                 }
             }

@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -77,7 +78,7 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
         byte[]? buf = _buffer;
         _buffer = null;
         if (buf is not null)
-            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+            ZeroingArrayPool.Return(buf);
     }
 
     private byte[] EnsureCapacity(int sizeHint)
@@ -88,7 +89,7 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
         if (sizeHint > current.Length)
         {
             _buffer = null;
-            ArrayPool<byte>.Shared.Return(current, clearArray: true);
+            ZeroingArrayPool.Return(current);
             current = ArrayPool<byte>.Shared.Rent(Math.Max(sizeHint, DefaultBufferSize));
             _buffer = current;
         }
