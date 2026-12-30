@@ -1,5 +1,6 @@
 #nullable enable
 CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source) -> void
+CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, bool leaveOpen) -> void
 CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options) -> void
 CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options, bool leaveOpen) -> void
 const CoreXml.Compression.ZstandardPipeReader.DefaultMaxDecompressedBytes = 16777216 -> long

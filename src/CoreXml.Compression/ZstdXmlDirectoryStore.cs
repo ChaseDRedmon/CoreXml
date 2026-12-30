@@ -1,10 +1,8 @@
 using System.Buffers;
 using System.IO.Compression;
 using System.IO.Pipelines;
-using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.Compression;
 
@@ -133,43 +131,9 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         return CodingPreference.TrySelect(acceptEncoding, candidate, out contentEncoding);
     }
 
-    private static bool FixedTimeEqualsHeaderValue(ReadOnlySpan<char> actual, ReadOnlySpan<char> expected)
-    {
-        if (actual.Length != expected.Length)
-            return false;
-
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(actual.Length);
-        HeaderByteBuffer inlineActual = default;
-        HeaderByteBuffer inlineExpected = default;
-        byte[]? rentedActual = null;
-        byte[]? rentedExpected = null;
-        Span<byte> actualBuf = maxBytes <= 256 ? inlineActual : (rentedActual = ArrayPool<byte>.Shared.Rent(maxBytes));
-        Span<byte> expectedBuf = maxBytes <= 256 ? inlineExpected : (rentedExpected = ArrayPool<byte>.Shared.Rent(maxBytes));
-        try
-        {
-            int actualLen = Encoding.UTF8.GetBytes(actual, actualBuf);
-            int expectedLen = Encoding.UTF8.GetBytes(expected, expectedBuf);
-            return actualLen == expectedLen &&
-                CryptographicOperations.FixedTimeEquals(actualBuf[..actualLen], expectedBuf[..expectedLen]);
-        }
-        finally
-        {
-            if (rentedActual is not null)
-                ZeroingArrayPool.Return(rentedActual);
-            else
-                CryptographicOperations.ZeroMemory(actualBuf);
-            if (rentedExpected is not null)
-                ZeroingArrayPool.Return(rentedExpected);
-            else
-                CryptographicOperations.ZeroMemory(expectedBuf);
-        }
-    }
-
-    [InlineArray(256)]
-    private struct HeaderByteBuffer
-    {
-        private byte _element0;
-    }
+    private static bool FixedTimeEqualsHeaderValue(ReadOnlySpan<char> actual, ReadOnlySpan<char> expected) =>
+        actual.Length == expected.Length &&
+        CryptographicOperations.FixedTimeEquals(MemoryMarshal.AsBytes(actual), MemoryMarshal.AsBytes(expected));
 
     private async ValueTask WriteAsync(PipeWriter output, ReadOnlyMemory<TKey>? keys, bool decompress,
         CancellationToken cancellationToken)

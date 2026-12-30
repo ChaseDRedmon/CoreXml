@@ -33,6 +33,34 @@ public sealed class WriterResetZeroingTests
     }
 
     [Test]
+    public void Utf8XmlStreamWriter_Stage_GetSpan_CapsExposedSlice_ToRequestedSizeHint()
+    {
+        using var stage = new Utf8XmlStreamWriter.Stage(65536);
+        Span<byte> exact = stage.GetSpan(32);
+        exact.Length.ShouldBe(32);
+        "SECRET-32-BYTE-PAYLOAD-123456789"u8.CopyTo(exact);
+        stage.Advance(32);
+
+        MemoryMarshal.TryGetArray(stage.WrittenMemory, out ArraySegment<byte> seg).ShouldBeTrue();
+        byte[] backing = seg.Array!;
+        backing.Length.ShouldBeGreaterThanOrEqualTo(4096);
+
+        // Sentinel outside exposed slice verifies Reset() does not scrub untouched full 4 KiB+ capacity.
+        backing[1024] = 0xA5;
+
+        stage.Reset();
+        stage.Count.ShouldBe(0);
+        for (int i = 0; i < 32; i++)
+            backing[i].ShouldBe((byte)0, $"Expected exposed Stage byte {i} to be zeroed after Reset().");
+        backing[1024].ShouldBe((byte)0xA5);
+
+        // Default sizeHint=0 exposes a bounded 256-byte scratch slice rather than full 64 KiB capacity.
+        Span<byte> defaultSlice = stage.GetSpan(0);
+        defaultSlice.Length.ShouldBe(256);
+        stage.Reset();
+    }
+
+    [Test]
     public void Utf8XmlWriter_Reset_Zeros_Element_And_Pending_Attribute_Arenas_And_Allows_Reuse()
     {
         var sink = new ArrayBufferWriter<byte>();
