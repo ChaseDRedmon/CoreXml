@@ -59,6 +59,14 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
 
     /// <summary>Creates a pull decoder for one or more concatenated frames with the conservative 16 MiB <see cref="DefaultMaxDecompressedBytes"/> cap.</summary>
     /// <param name="source">Compressed input. Use PipeReader.Create for an existing read-only sequence.</param>
+    /// <param name="leaveOpen">Whether completion leaves the source open.</param>
+    public ZstandardPipeReader(PipeReader source, bool leaveOpen)
+        : this(source, options: null, leaveOpen, DefaultMaxDecompressedBytes, long.MaxValue)
+    {
+    }
+
+    /// <summary>Creates a pull decoder for one or more concatenated frames with the conservative 16 MiB <see cref="DefaultMaxDecompressedBytes"/> cap.</summary>
+    /// <param name="source">Compressed input. Use PipeReader.Create for an existing read-only sequence.</param>
     /// <param name="options">Decoder configuration. Keep any dictionary alive through the last use.</param>
     public ZstandardPipeReader(PipeReader source, ZstandardDecompressionOptions? options)
         : this(source, options, leaveOpen: true, DefaultMaxDecompressedBytes, long.MaxValue)

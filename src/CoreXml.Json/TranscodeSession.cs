@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Json;
 
@@ -255,22 +256,30 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
     public Memory<byte> GetMemory(int sizeHint = 0)
     {
         byte[] buf = EnsureCapacity(sizeHint);
-        _highWaterMark = buf.Length;
-        return buf.AsMemory(Length);
+        int available = buf.Length - Length;
+        int exposeLen = sizeHint > 0 ? Math.Min(sizeHint, available) : Math.Min(512, available);
+        int exposedEnd = Length + exposeLen;
+        if (exposedEnd > _highWaterMark)
+            _highWaterMark = exposedEnd;
+        return buf.AsMemory(Length, exposeLen);
     }
 
     public Span<byte> GetSpan(int sizeHint = 0)
     {
         byte[] buf = EnsureCapacity(sizeHint);
-        _highWaterMark = buf.Length;
-        return buf.AsSpan(Length);
+        int available = buf.Length - Length;
+        int exposeLen = sizeHint > 0 ? Math.Min(sizeHint, available) : Math.Min(512, available);
+        int exposedEnd = Length + exposeLen;
+        if (exposedEnd > _highWaterMark)
+            _highWaterMark = exposedEnd;
+        return buf.AsSpan(Length, exposeLen);
     }
 
     private void Return()
     {
         if (_bytes is not null)
         {
-            ArrayPool<byte>.Shared.Return(_bytes, clearArray: true);
+            ZeroingArrayPool.Return(_bytes);
             _bytes = null;
         }
     }

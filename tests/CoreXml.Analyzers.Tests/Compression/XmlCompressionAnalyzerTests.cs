@@ -49,6 +49,42 @@ public sealed class XmlCompressionAnalyzerTests
     }
 
     [Test]
+    public async Task STX4060_PositionalLeaveOpenOverload_QualifiesLeaveOpenWhenAddingMaxDecompressedBytes()
+    {
+        const string source = """
+            using System.IO.Pipelines;
+            using CoreXml.Compression;
+
+            public static class Demo
+            {
+                public static void Read(PipeReader source)
+                {
+                    using var reader = new ZstandardPipeReader(source, false);
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.IO.Pipelines;
+            using CoreXml.Compression;
+
+            public static class Demo
+            {
+                public static void Read(PipeReader source)
+                {
+                    using var reader = new ZstandardPipeReader(source, leaveOpen: false, maxDecompressedBytes: 64L * 1024 * 1024);
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyCodeFixAsync<XmlCompressionAnalyzer, XmlCompressionCodeFixProvider>(
+            source,
+            expected,
+            [new ExpectedDiagnostic("CXML4060", Severity: DiagnosticSeverity.Warning)],
+            additionalReferences: s_compRefs);
+    }
+
+    [Test]
     public async Task STX4061_SyncUsingOnZstandardPipeWriterInAsyncMethod_UpgradesToAwaitUsing()
     {
         const string source = """

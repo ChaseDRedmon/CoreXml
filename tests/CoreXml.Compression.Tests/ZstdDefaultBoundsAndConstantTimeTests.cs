@@ -24,6 +24,22 @@ public sealed class ZstdDefaultBoundsAndConstantTimeTests
             Should.Throw<InvalidDataException>(() => Drain(defaultReader));
         }
 
+        // Named leaveOpen: false and positional (source, false) must also bind to the 16 MiB default cap, not long.MaxValue.
+        using (var namedLeaveOpenReader = new ZstandardPipeReader(PipeReader.Create(new ReadOnlySequence<byte>(compressed)), leaveOpen: false))
+        {
+            Should.Throw<InvalidDataException>(() => Drain(namedLeaveOpenReader));
+        }
+
+        using (var positionalLeaveOpenReader = new ZstandardPipeReader(PipeReader.Create(new ReadOnlySequence<byte>(compressed)), false))
+        {
+            Should.Throw<InvalidDataException>(() => Drain(positionalLeaveOpenReader));
+        }
+
+        using (var optionsAndLeaveOpenReader = new ZstandardPipeReader(PipeReader.Create(new ReadOnlySequence<byte>(compressed)), options: null, leaveOpen: false))
+        {
+            Should.Throw<InvalidDataException>(() => Drain(optionsAndLeaveOpenReader));
+        }
+
         using (var explicitReader = new ZstandardPipeReader(
                    PipeReader.Create(new ReadOnlySequence<byte>(compressed)),
                    options: null,
