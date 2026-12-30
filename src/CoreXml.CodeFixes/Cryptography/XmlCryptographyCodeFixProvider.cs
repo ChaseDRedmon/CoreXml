@@ -14,6 +14,12 @@ namespace CoreXml.CodeFixes.Cryptography;
 [Shared]
 public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
 {
+    private const string CryptoNamespace = "CoreXml.Cryptography";
+    private const string ReplaceIdRuleEquivalenceKey = "ReplaceXmlIdAttributeRule";
+    private const string UseStreamingComputeDigestEquivalenceKey = "UseStreamingComputeDigest";
+    private const string PreferAsyncStreamingSignatureEquivalenceKey = "PreferAsyncStreamingSignature";
+    private const string MigrateSignedXmlAlgorithmUriEquivalenceKey = "MigrateSignedXmlAlgorithmUri";
+
     public override ImmutableArray<string> FixableDiagnosticIds =>
     [
         DiagnosticIds.UndisposedXmlCryptoResource,
@@ -24,7 +30,7 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
         DiagnosticIds.MigrateLegacyXmlC14nAndUris,
     ];
 
-    public override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
+    public override FixAllProvider GetFixAllProvider() => XmlCryptographyFixAllProvider.Instance;
 
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
@@ -63,7 +69,7 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
                         CodeAction.Create(
                             $"Use '{idRuleExpr}'",
                             ct => ReplaceNodeWithExpressionAsync(context.Document, idCreation, idRuleExpr!, ensureCryptoUsing: true, ct),
-                            equivalenceKey: "ReplaceXmlIdAttributeRule"),
+                            equivalenceKey: ReplaceIdRuleEquivalenceKey),
                         diagnostic);
                 }
                 break;
@@ -93,7 +99,7 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
                         CodeAction.Create(
                             $"Use streaming 'ComputeDigest(..., XmlDigestAlgorithm.{digestAlg})'",
                             ct => RewriteHashDataToComputeDigestAsync(context.Document, hashCall, digestAlg!, ct),
-                            equivalenceKey: "UseStreamingComputeDigest"),
+                            equivalenceKey: UseStreamingComputeDigestEquivalenceKey),
                         diagnostic);
                 }
                 break;
@@ -109,7 +115,7 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
                         CodeAction.Create(
                             $"Use 'await {asyncTarget}(...)'",
                             ct => RewriteSyncSigToAsyncAsync(context.Document, syncSigCall, asyncTarget!, ct),
-                            equivalenceKey: "PreferAsyncStreamingSignature"),
+                            equivalenceKey: PreferAsyncStreamingSignatureEquivalenceKey),
                         diagnostic);
                 }
                 break;
@@ -125,7 +131,7 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
                         CodeAction.Create(
                             $"Migrate to '{uriReplacement}'",
                             ct => ReplaceNodeWithExpressionAsync(context.Document, uriExpr, uriReplacement!, ensureCryptoUsing: true, ct),
-                            equivalenceKey: "MigrateSignedXmlAlgorithmUri"),
+                            equivalenceKey: MigrateSignedXmlAlgorithmUriEquivalenceKey),
                         diagnostic);
                 }
                 break;
@@ -149,23 +155,19 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
         CompilationUnitSyntax updated = cu.ReplaceNode(targetNode, expr);
         if (ensureCryptoUsing)
         {
-            updated = CodeFixHelper.EnsureUsingDirective(updated, "CoreXml.Cryptography");
+            updated = CodeFixHelper.EnsureUsingDirective(updated, CryptoNamespace);
         }
 
         return document.WithSyntaxRoot(updated);
     }
 
-    private static async Task<Document> RewriteHashDataToComputeDigestAsync(
-        Document document,
+    private static InvocationExpressionSyntax? TryBuildComputeDigestReplacement(
         InvocationExpressionSyntax hashCall,
-        string digestAlg,
-        CancellationToken cancellationToken)
+        string digestAlg)
     {
-        SyntaxNode? root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is not CompilationUnitSyntax cu
-            || hashCall.ArgumentList.Arguments.Count != 1)
+        if (hashCall.ArgumentList.Arguments.Count != 1)
         {
-            return document;
+            return null;
         }
 
         ExpressionSyntax argExpr = hashCall.ArgumentList.Arguments[0].Expression;
@@ -180,7 +182,7 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
             || innerCall.Expression is not MemberAccessExpressionSyntax innerAccess
             || innerCall.ArgumentList.Arguments.Count < 1)
         {
-            return document;
+            return null;
         }
 
         SeparatedSyntaxList<ArgumentSyntax> innerArgs = innerCall.ArgumentList.Arguments;
@@ -196,14 +198,46 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
 
         MemberAccessExpressionSyntax newAccess = innerAccess.WithName(
             SyntaxFactory.IdentifierName("ComputeDigest").WithTriviaFrom(innerAccess.Name));
-        InvocationExpressionSyntax replacement = innerCall
+        return innerCall
             .WithExpression(newAccess)
             .WithArgumentList(innerCall.ArgumentList.WithArguments(SyntaxFactory.SeparatedList(newArgs)).NormalizeWhitespace())
             .WithTriviaFrom(hashCall);
+    }
+
+    private static async Task<Document> RewriteHashDataToComputeDigestAsync(
+        Document document,
+        InvocationExpressionSyntax hashCall,
+        string digestAlg,
+        CancellationToken cancellationToken)
+    {
+        SyntaxNode? root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+        if (root is not CompilationUnitSyntax cu)
+        {
+            return document;
+        }
+
+        InvocationExpressionSyntax? replacement = TryBuildComputeDigestReplacement(hashCall, digestAlg);
+        if (replacement is null)
+        {
+            return document;
+        }
 
         CompilationUnitSyntax updated = cu.ReplaceNode(hashCall, replacement);
-        updated = CodeFixHelper.EnsureUsingDirective(updated, "CoreXml.Cryptography");
+        updated = CodeFixHelper.EnsureUsingDirective(updated, CryptoNamespace);
         return document.WithSyntaxRoot(updated);
+    }
+
+    private static ExpressionSyntax BuildSyncSigToAsyncReplacement(
+        InvocationExpressionSyntax syncCall,
+        string asyncTarget)
+    {
+        string text = $"await {asyncTarget}{syncCall.ArgumentList.ToString()}";
+        if (syncCall.Parent is MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax or PostfixUnaryExpressionSyntax)
+        {
+            text = $"({text})";
+        }
+
+        return SyntaxFactory.ParseExpression(text).WithTriviaFrom(syncCall);
     }
 
     private static async Task<Document> RewriteSyncSigToAsyncAsync(
@@ -218,15 +252,9 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
             return document;
         }
 
-        string text = $"await {asyncTarget}{syncCall.ArgumentList.ToString()}";
-        if (syncCall.Parent is MemberAccessExpressionSyntax or ConditionalAccessExpressionSyntax or PostfixUnaryExpressionSyntax)
-        {
-            text = $"({text})";
-        }
-
-        ExpressionSyntax replacement = SyntaxFactory.ParseExpression(text).WithTriviaFrom(syncCall);
+        ExpressionSyntax replacement = BuildSyncSigToAsyncReplacement(syncCall, asyncTarget);
         CompilationUnitSyntax updated = cu.ReplaceNode(syncCall, replacement);
-        updated = CodeFixHelper.EnsureUsingDirective(updated, "CoreXml.Cryptography");
+        updated = CodeFixHelper.EnsureUsingDirective(updated, CryptoNamespace);
         return document.WithSyntaxRoot(updated);
     }
 
@@ -350,5 +378,236 @@ public sealed class XmlCryptographyCodeFixProvider : CodeFixProvider
         InvocationExpressionSyntax updated = invocation.WithArgumentList(
             invocation.ArgumentList.WithArguments(SyntaxFactory.SeparatedList(newArgs)).NormalizeWhitespace());
         return document.WithSyntaxRoot(root.ReplaceNode(invocation, updated));
+    }
+
+    private sealed class XmlCryptographyFixAllProvider : FixAllProvider
+    {
+        public static readonly XmlCryptographyFixAllProvider Instance = new();
+
+        public override Task<CodeAction?> GetFixAsync(FixAllContext fixAllContext)
+        {
+            string? equivalenceKey = fixAllContext.CodeActionEquivalenceKey;
+            if (!IsUsingAddingFix(equivalenceKey))
+            {
+                return WellKnownFixAllProviders.BatchFixer.GetFixAsync(fixAllContext);
+            }
+
+            string title = equivalenceKey switch
+            {
+                MigrateSignedXmlAlgorithmUriEquivalenceKey => "Migrate all legacy XML cryptography algorithm URIs",
+                ReplaceIdRuleEquivalenceKey => "Replace all XmlIdAttributeRule instances with built-in singletons",
+                UseStreamingComputeDigestEquivalenceKey => "Use streaming ComputeDigest for all canonicalization hashes",
+                PreferAsyncStreamingSignatureEquivalenceKey => "Use async streaming XML signature APIs",
+                _ => "Fix all CoreXml.Cryptography diagnostics",
+            };
+
+            if (fixAllContext.Scope == FixAllScope.Document && fixAllContext.Document is not null)
+            {
+                return Task.FromResult<CodeAction?>(CodeAction.Create(
+                    title,
+                    ct => FixDocumentAsync(fixAllContext.Document, fixAllContext, equivalenceKey!, ct),
+                    equivalenceKey: equivalenceKey));
+            }
+
+            if (fixAllContext.Scope is FixAllScope.Project or FixAllScope.Solution)
+            {
+                return Task.FromResult<CodeAction?>(CodeAction.Create(
+                    title,
+                    ct => FixSolutionAsync(fixAllContext, equivalenceKey!, ct),
+                    equivalenceKey: equivalenceKey));
+            }
+
+            return Task.FromResult<CodeAction?>(null);
+        }
+
+        private static bool IsUsingAddingFix(string? equivalenceKey) =>
+            string.Equals(equivalenceKey, MigrateSignedXmlAlgorithmUriEquivalenceKey, StringComparison.Ordinal)
+            || string.Equals(equivalenceKey, ReplaceIdRuleEquivalenceKey, StringComparison.Ordinal)
+            || string.Equals(equivalenceKey, UseStreamingComputeDigestEquivalenceKey, StringComparison.Ordinal)
+            || string.Equals(equivalenceKey, PreferAsyncStreamingSignatureEquivalenceKey, StringComparison.Ordinal);
+
+        private static async Task<Document> FixDocumentAsync(
+            Document document,
+            FixAllContext context,
+            string equivalenceKey,
+            CancellationToken cancellationToken)
+        {
+            IEnumerable<Diagnostic> diagnostics = await context.GetDocumentDiagnosticsAsync(document).ConfigureAwait(false);
+            return await ApplyToDocumentAsync(document, diagnostics, equivalenceKey, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<Solution> FixSolutionAsync(
+            FixAllContext context,
+            string equivalenceKey,
+            CancellationToken cancellationToken)
+        {
+            Solution solution = context.Solution;
+            IEnumerable<Project> projects = context.Scope == FixAllScope.Project
+                ? [context.Project]
+                : solution.Projects;
+
+            foreach (Project project in projects)
+            {
+                IEnumerable<Diagnostic> diagnostics = await context.GetAllDiagnosticsAsync(project).ConfigureAwait(false);
+                var byTree = diagnostics
+                    .Where(d => MatchesEquivalenceKey(d, equivalenceKey) && d.Location.SourceTree is not null)
+                    .GroupBy(static d => d.Location.SourceTree!);
+
+                foreach (IGrouping<SyntaxTree, Diagnostic> group in byTree)
+                {
+                    DocumentId? docId = context.Solution.GetDocumentId(group.Key);
+                    Document? doc = docId is null ? null : solution.GetDocument(docId);
+                    if (doc is null)
+                    {
+                        continue;
+                    }
+
+                    Document updated = await ApplyToDocumentAsync(doc, group, equivalenceKey, cancellationToken).ConfigureAwait(false);
+                    solution = updated.Project.Solution;
+                }
+            }
+
+            return solution;
+        }
+
+        private static bool MatchesEquivalenceKey(Diagnostic diagnostic, string equivalenceKey)
+        {
+            if (string.Equals(equivalenceKey, MigrateSignedXmlAlgorithmUriEquivalenceKey, StringComparison.Ordinal))
+            {
+                return string.Equals(diagnostic.Id, DiagnosticIds.MigrateLegacyXmlC14nAndUris, StringComparison.Ordinal)
+                    && diagnostic.Properties.TryGetValue(XmlCryptographyAnalyzer.FixKindProperty, out string? migKind)
+                    && string.Equals(migKind, XmlCryptographyAnalyzer.FixKindAlgorithmUri, StringComparison.Ordinal);
+            }
+
+            if (string.Equals(equivalenceKey, ReplaceIdRuleEquivalenceKey, StringComparison.Ordinal))
+            {
+                return string.Equals(diagnostic.Id, DiagnosticIds.InvalidXmlCryptoConfiguration, StringComparison.Ordinal)
+                    && diagnostic.Properties.TryGetValue(XmlCryptographyAnalyzer.FixKindProperty, out string? cfgKind)
+                    && string.Equals(cfgKind, XmlCryptographyAnalyzer.FixKindReplaceIdRule, StringComparison.Ordinal);
+            }
+
+            if (string.Equals(equivalenceKey, UseStreamingComputeDigestEquivalenceKey, StringComparison.Ordinal))
+            {
+                return string.Equals(diagnostic.Id, DiagnosticIds.UseStreamingCanonicalComputeDigest, StringComparison.Ordinal);
+            }
+
+            if (string.Equals(equivalenceKey, PreferAsyncStreamingSignatureEquivalenceKey, StringComparison.Ordinal))
+            {
+                return string.Equals(diagnostic.Id, DiagnosticIds.PreferAsyncOrFusedXmlCrypto, StringComparison.Ordinal)
+                    && diagnostic.Properties.TryGetValue(XmlCryptographyAnalyzer.FixKindProperty, out string? perfKind)
+                    && string.Equals(perfKind, XmlCryptographyAnalyzer.FixKindAsyncStreamingSig, StringComparison.Ordinal);
+            }
+
+            return false;
+        }
+
+        private static async Task<Document> ApplyToDocumentAsync(
+            Document document,
+            IEnumerable<Diagnostic> diagnostics,
+            string equivalenceKey,
+            CancellationToken cancellationToken)
+        {
+            SyntaxNode? root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            if (root is not CompilationUnitSyntax cu)
+            {
+                return document;
+            }
+
+            if (string.Equals(equivalenceKey, MigrateSignedXmlAlgorithmUriEquivalenceKey, StringComparison.Ordinal)
+                || string.Equals(equivalenceKey, ReplaceIdRuleEquivalenceKey, StringComparison.Ordinal))
+            {
+                var replacements = new Dictionary<SyntaxNode, SyntaxNode>();
+                foreach (Diagnostic diag in diagnostics.OrderBy(static d => d.Location.SourceSpan.Start))
+                {
+                    if (!MatchesEquivalenceKey(diag, equivalenceKey)
+                        || !diag.Properties.TryGetValue(XmlCryptographyAnalyzer.ReplacementExpressionProperty, out string? replacementExpr)
+                        || string.IsNullOrEmpty(replacementExpr))
+                    {
+                        continue;
+                    }
+
+                    SyntaxNode node = cu.FindNode(diag.Location.SourceSpan, getInnermostNodeForTie: true);
+                    SyntaxNode? target = string.Equals(equivalenceKey, ReplaceIdRuleEquivalenceKey, StringComparison.Ordinal)
+                        ? node.FirstAncestorOrSelf<BaseObjectCreationExpressionSyntax>()
+                        : node as ExpressionSyntax;
+
+                    if (target is not null && !replacements.ContainsKey(target))
+                    {
+                        replacements[target] = SyntaxFactory.ParseExpression(replacementExpr!).WithTriviaFrom(target);
+                    }
+                }
+
+                if (replacements.Count == 0)
+                {
+                    return document;
+                }
+
+                CompilationUnitSyntax updated = cu.ReplaceNodes(replacements.Keys, (orig, _) => replacements[orig]);
+                updated = CodeFixHelper.EnsureUsingDirective(updated, CryptoNamespace);
+                return document.WithSyntaxRoot(updated);
+            }
+
+            var seenSpans = new HashSet<Microsoft.CodeAnalysis.Text.TextSpan>();
+            var targets = new List<(InvocationExpressionSyntax Call, string Arg)>();
+            // Order innermost-first so nested invocations are rewritten before any enclosing call is reparsed.
+            foreach (Diagnostic diag in diagnostics
+                .OrderByDescending(static d => d.Location.SourceSpan.Start)
+                .ThenBy(static d => d.Location.SourceSpan.Length))
+            {
+                if (!MatchesEquivalenceKey(diag, equivalenceKey))
+                {
+                    continue;
+                }
+
+                string? propValue = string.Equals(equivalenceKey, UseStreamingComputeDigestEquivalenceKey, StringComparison.Ordinal)
+                    ? (diag.Properties.TryGetValue(XmlCryptographyAnalyzer.DigestAlgorithmProperty, out string? digestAlg) ? digestAlg : null)
+                    : (diag.Properties.TryGetValue(XmlCryptographyAnalyzer.ReplacementExpressionProperty, out string? asyncTarget) ? asyncTarget : null);
+
+                if (string.IsNullOrEmpty(propValue))
+                {
+                    continue;
+                }
+
+                SyntaxNode node = cu.FindNode(diag.Location.SourceSpan, getInnermostNodeForTie: true);
+                if (node.FirstAncestorOrSelf<InvocationExpressionSyntax>() is { } call && seenSpans.Add(call.Span))
+                {
+                    targets.Add((call, propValue!));
+                }
+            }
+
+            if (targets.Count == 0)
+            {
+                return document;
+            }
+
+            CompilationUnitSyntax trackedRoot = cu.TrackNodes(targets.Select(static t => t.Call));
+            bool changed = false;
+            foreach ((InvocationExpressionSyntax originalCall, string arg) in targets)
+            {
+                InvocationExpressionSyntax? currentCall = trackedRoot.GetCurrentNode(originalCall);
+                if (currentCall is null)
+                {
+                    continue;
+                }
+
+                SyntaxNode? replacement = string.Equals(equivalenceKey, UseStreamingComputeDigestEquivalenceKey, StringComparison.Ordinal)
+                    ? TryBuildComputeDigestReplacement(currentCall, arg)
+                    : BuildSyncSigToAsyncReplacement(currentCall, arg);
+
+                if (replacement is not null)
+                {
+                    trackedRoot = trackedRoot.ReplaceNode(currentCall, replacement);
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+            {
+                return document;
+            }
+
+            trackedRoot = CodeFixHelper.EnsureUsingDirective(trackedRoot, CryptoNamespace);
+            return document.WithSyntaxRoot(trackedRoot);
+        }
     }
 }

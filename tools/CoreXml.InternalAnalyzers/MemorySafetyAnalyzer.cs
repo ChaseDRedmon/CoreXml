@@ -136,7 +136,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
             target.Parameters[1].Type.SpecialType != SpecialType.System_Boolean)
             return;
 
-        IArgumentOperation? clearArg = FindClearArrayArgument(invocation);
+        IArgumentOperation? clearArg = FindArgumentByOrdinal(invocation, 1);
         if (clearArg is null || clearArg.ArgumentKind == ArgumentKind.DefaultValue)
         {
             context.ReportDiagnostic(Diagnostic.Create(
@@ -386,17 +386,6 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
-    }
-
-    private static IArgumentOperation? FindClearArrayArgument(IInvocationOperation invocation)
-    {
-        foreach (IArgumentOperation arg in invocation.Arguments)
-        {
-            if (arg.Parameter is { Ordinal: 1 })
-                return arg;
-        }
-
-        return null;
     }
 
     private static bool IsConstantFalse(IOperation operation)

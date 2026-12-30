@@ -36,9 +36,9 @@ fn package(root: &Path, name: &str, configuration: &str) {
         ]
     };
     let description = if name == GENERATOR {
-        "Source generator for CoreXml contracts."
+        "[Core Tier] Source generator for CoreXml contracts."
     } else {
-        "XML-first serialization with cached and generated contracts."
+        "[Core Tier] XML-first serialization with cached and generated contracts."
     };
     let mut zip = ZipWriter::new(fs::File::create(root.join(format!("{name}.nupkg"))).unwrap());
     // Deliberately non-runtime mock DLL bytes, not a compiled package consumer.

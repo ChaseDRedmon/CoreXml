@@ -24,6 +24,7 @@ jobs:
           dotnet restore CoreXml.slnx
           dotnet restore CoreXml.CoreWCF.slnx
           dotnet restore CoreXml.Benchmarks.slnx
+          dotnet restore CoreXml.Samples.slnx
           dotnet restore tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.csproj
       - name: Submit NuGet dependency graph snapshot from packages.lock.json
         env:

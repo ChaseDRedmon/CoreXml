@@ -201,8 +201,11 @@ public sealed class X509ChainTrustPolicyTests
                 untrustedPolicy.EvaluateSigner(rogueLeaf, XmlSignatureAlgorithm.RsaSha256, 2048)
                     .DiagnosticCode.ShouldBe("CXML_TRUST_CHAIN_UNTRUSTED_ROOT");
                 untrustedPolicy.ResolveCandidateCertificates(new XmlSignerHint(impostorLeaf.RawData)).ShouldBeEmpty();
-                untrustedPolicy.EvaluateSigner(impostorLeaf, XmlSignatureAlgorithm.RsaSha256, 2048)
-                    .DiagnosticCode.ShouldBe("CXML_TRUST_CHAIN_INVALID");
+                XmlTrustDecision impostorDecision = untrustedPolicy.EvaluateSigner(impostorLeaf, XmlSignatureAlgorithm.RsaSha256, 2048);
+                impostorDecision.IsTrusted.ShouldBeFalse();
+                // Linux OpenSSL / Windows CryptoAPI surface NotSignatureValid ("CXML_TRUST_CHAIN_INVALID");
+                // macOS Apple Security.framework surfaces UntrustedRoot ("CXML_TRUST_CHAIN_UNTRUSTED_ROOT").
+                impostorDecision.DiagnosticCode.ShouldBeOneOf("CXML_TRUST_CHAIN_INVALID", "CXML_TRUST_CHAIN_UNTRUSTED_ROOT");
             }
 
             // Revoked leaf rejected.
