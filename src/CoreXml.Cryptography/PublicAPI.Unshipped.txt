@@ -87,6 +87,14 @@ CoreXml.Cryptography.XmlSecurityAuditEvent.TraceId.get -> string?
 CoreXml.Cryptography.XmlSecurityAuditEvent.XmlSecurityAuditEvent(string! component, string! operation, bool succeeded, string! stage, CoreXml.Cryptography.XmlSecurityFailureKind? failureKind, string? failureCode, string? profileName, string? algorithmUri, CoreXml.Cryptography.XmlAlgorithmSecurityTier? securityTier, string? signerThumbprintSha256, string? replayKeyHashSha256, string? traceId, double elapsedMicroseconds, System.DateTimeOffset timestampUtc) -> void
 CoreXml.Cryptography.XmlSecurityTelemetry
 const CoreXml.Cryptography.XmlSecurityTelemetry.ActivitySourceName = "CoreXml.Security" -> string!
+static CoreXml.Cryptography.XmlSecurityTelemetry.FormatSecurityTier(CoreXml.Cryptography.XmlAlgorithmSecurityTier tier) -> string!
+static CoreXml.Cryptography.XmlSecurityTelemetry.GetCurrentTraceId() -> string?
+static CoreXml.Cryptography.XmlSecurityTelemetry.IsMetricsEnabled.get -> bool
 const CoreXml.Cryptography.XmlSecurityTelemetry.MeterName = "CoreXml.Security" -> string!
+static CoreXml.Cryptography.XmlSecurityTelemetry.Record(System.Diagnostics.Activity? activity, CoreXml.Cryptography.XmlSecurityAuditEvent! auditEvent, System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>? callback) -> void
+static CoreXml.Cryptography.XmlSecurityTelemetry.RecordFailure(System.Diagnostics.Activity? activity, string! component, string! operation, string! stage, CoreXml.Cryptography.XmlSecurityFailureKind failureKind, string! failureCode, string? profileName, long startTimestamp, System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>? callback, System.DateTimeOffset? timestampUtc = null) -> void
+static CoreXml.Cryptography.XmlSecurityTelemetry.RecordMetricsAndActivity(System.Diagnostics.Activity? activity, string! component, string! operation, bool succeeded, string! stage, string? failureCode, string? algorithmUri, CoreXml.Cryptography.XmlAlgorithmSecurityTier? securityTier, double elapsedMicroseconds) -> void
+static CoreXml.Cryptography.XmlSecurityTelemetry.RecordSuccess(System.Diagnostics.Activity? activity, string! component, string! operation, string? profileName, string? algorithmUri, CoreXml.Cryptography.XmlAlgorithmSecurityTier? securityTier, string? signerThumbprintSha256, string? replayKeyHashSha256, long startTimestamp, System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>? callback, System.DateTimeOffset? timestampUtc = null) -> void
+static CoreXml.Cryptography.XmlSecurityTelemetry.StartActivity(string! component, string! operation) -> System.Diagnostics.Activity?
 CoreXml.Cryptography.XmlVerificationOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
 CoreXml.Cryptography.XmlVerificationOptions.AuditCallback.init -> void

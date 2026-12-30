@@ -590,8 +590,38 @@ internal static class As4ReceiptSignatureHelper
         {
             if (alg is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
             {
+                int expectedSigLen = alg switch
+                {
+                    XmlSignatureAlgorithm.EcdsaSha256 => 64,
+                    XmlSignatureAlgorithm.EcdsaSha384 => 96,
+                    _ => 132,
+                };
+                if (sig.Length != expectedSigLen)
+                    return false;
+
+                int expectedKeySize = alg switch
+                {
+                    XmlSignatureAlgorithm.EcdsaSha256 => 256,
+                    XmlSignatureAlgorithm.EcdsaSha384 => 384,
+                    _ => 521,
+                };
+                string expectedCurveOid = alg switch
+                {
+                    XmlSignatureAlgorithm.EcdsaSha256 => ECCurve.NamedCurves.nistP256.Oid.Value!,
+                    XmlSignatureAlgorithm.EcdsaSha384 => ECCurve.NamedCurves.nistP384.Oid.Value!,
+                    _ => ECCurve.NamedCurves.nistP521.Oid.Value!,
+                };
+
                 using ECDsa? ec = cert.GetECDsaPublicKey();
-                return ec is not null && ec.VerifyData(data, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+                if (ec is null || ec.KeySize != expectedKeySize)
+                    return false;
+
+                ECParameters parameters = ec.ExportParameters(includePrivateParameters: false);
+                string? curveOid = parameters.Curve.IsNamed ? parameters.Curve.Oid?.Value : null;
+                if (!string.Equals(curveOid, expectedCurveOid, StringComparison.Ordinal))
+                    return false;
+
+                return ec.VerifyData(data, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
             }
 
             using RSA? rsa = cert.GetRSAPublicKey();

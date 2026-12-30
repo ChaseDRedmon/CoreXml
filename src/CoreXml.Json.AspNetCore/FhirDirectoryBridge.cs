@@ -14,6 +14,11 @@ public sealed class FhirDirectoryBridge
 {
     private const string Xml = "application/fhir+xml";
     private const string Json = "application/fhir+json";
+    private const string XmlContentType = "application/fhir+xml; charset=utf-8; fhirVersion=4.0";
+    private const string JsonContentType = "application/fhir+json; charset=utf-8; fhirVersion=4.0";
+    private const string ActivityXmlToJson = "fhir-bridge.xml-to-json";
+    private const string ActivityJsonToXml = "fhir-bridge.json-to-xml";
+    private const string ActivityRejected = "fhir-bridge.rejected";
     private readonly XmlJsonTranscoder _transcoder;
     private readonly long _limit;
     private readonly Action<FhirDirectoryAuditEvent>? _auditCallback;
@@ -53,8 +58,6 @@ public sealed class FhirDirectoryBridge
         context.RequestAborted.ThrowIfCancellationRequested();
 
         long startTs = Stopwatch.GetTimestamp();
-        string endpointPath = input.Path.Value ?? "/";
-        string? traceId = GetTraceId(context);
 
         if (!MediaTypeHeaderValue.TryParse(input.ContentType, out MediaTypeHeaderValue? content) ||
             !ValidParameters(content, allowWeight: false, out _) ||
@@ -63,11 +66,11 @@ public sealed class FhirDirectoryBridge
             (!StringValues.IsNullOrEmpty(input.Headers.ContentEncoding) &&
              !string.Equals(input.Headers.ContentEncoding.ToString(), "identity", StringComparison.OrdinalIgnoreCase)))
         {
-            return Reject(output, StatusCodes.Status415UnsupportedMediaType, "FHIR_BRIDGE_UNSUPPORTED_MEDIA_TYPE", endpointPath, traceId, startTs);
+            return Reject(context, output, StatusCodes.Status415UnsupportedMediaType, "FHIR_BRIDGE_UNSUPPORTED_MEDIA_TYPE", startTs);
         }
 
         if (input.ContentLength > _limit)
-            return Reject(output, StatusCodes.Status413PayloadTooLarge, "FHIR_BRIDGE_PAYLOAD_TOO_LARGE", endpointPath, traceId, startTs);
+            return Reject(context, output, StatusCodes.Status413PayloadTooLarge, "FHIR_BRIDGE_PAYLOAD_TOO_LARGE", startTs);
 
         bool fromXml = content.MediaType.Equals(Xml, StringComparison.OrdinalIgnoreCase);
         string target = fromXml ? Json : Xml;
@@ -76,13 +79,13 @@ public sealed class FhirDirectoryBridge
         if (!StringValues.IsNullOrEmpty(input.Headers.Accept))
         {
             if (!MediaTypeHeaderValue.TryParseStrictList(input.Headers.Accept, out var accept))
-                return Reject(output, StatusCodes.Status400BadRequest, "FHIR_BRIDGE_INVALID_ACCEPT", endpointPath, traceId, startTs);
+                return Reject(context, output, StatusCodes.Status400BadRequest, "FHIR_BRIDGE_INVALID_ACCEPT", startTs);
             int priority = -1;
             double quality = 0;
             foreach (MediaTypeHeaderValue candidate in accept)
             {
                 if (!HasValidQuality(candidate))
-                    return Reject(output, StatusCodes.Status400BadRequest, "FHIR_BRIDGE_INVALID_ACCEPT", endpointPath, traceId, startTs);
+                    return Reject(context, output, StatusCodes.Status400BadRequest, "FHIR_BRIDGE_INVALID_ACCEPT", startTs);
                 int match = candidate.MediaType.Equals(target, StringComparison.OrdinalIgnoreCase) ? 2 :
                     candidate.MediaType.Equals("application/*", StringComparison.OrdinalIgnoreCase) ? 1 :
                     candidate.MediaType.Equals("*/*", StringComparison.Ordinal) ? 0 : -1;
@@ -94,73 +97,82 @@ public sealed class FhirDirectoryBridge
                 priority = specificity;
             }
             if (quality == 0)
-                return Reject(output, StatusCodes.Status406NotAcceptable, "FHIR_BRIDGE_NOT_ACCEPTABLE", endpointPath, traceId, startTs);
+                return Reject(context, output, StatusCodes.Status406NotAcceptable, "FHIR_BRIDGE_NOT_ACCEPTABLE", startTs);
         }
 
         output.ContentLength = null;
-        output.ContentType = target + "; charset=utf-8; fhirVersion=4.0";
-        return TranscodeWithAuditAsync(fromXml, direction, input, output, endpointPath, traceId, startTs, context.RequestAborted);
+        output.ContentType = fromXml ? JsonContentType : XmlContentType;
+        return TranscodeWithAuditAsync(context, fromXml, direction, input, output, startTs, context.RequestAborted);
     }
 
     private async Task TranscodeWithAuditAsync(
+        HttpContext context,
         bool fromXml,
         string direction,
         HttpRequest input,
         HttpResponse output,
-        string endpointPath,
-        string? traceId,
         long startTs,
         CancellationToken cancellationToken)
     {
-        using Activity? activity = FhirDirectoryTelemetry.StartActivity($"fhir-bridge.{direction}");
+        using Activity? activity = FhirDirectoryTelemetry.StartActivity(fromXml ? ActivityXmlToJson : ActivityJsonToXml);
         try
         {
             Task work = fromXml
                 ? _transcoder.XmlToJsonAsync(input.BodyReader, output.BodyWriter, cancellationToken)
                 : _transcoder.JsonToXmlAsync(input.BodyReader, output.BodyWriter, cancellationToken);
             await work.ConfigureAwait(false);
-            EmitAudit(activity, succeeded: true, direction, output.StatusCode, failureCode: null, endpointPath, traceId, startTs);
+            EmitAudit(context, activity, succeeded: true, direction, output.StatusCode, failureCode: null, startTs);
         }
         catch
         {
             EmitAudit(
+                context,
                 activity,
                 succeeded: false,
                 direction,
                 output.HasStarted ? output.StatusCode : StatusCodes.Status400BadRequest,
                 "FHIR_BRIDGE_TRANSCODE_FAILED",
-                endpointPath,
-                traceId,
                 startTs);
             throw;
         }
     }
 
     private Task Reject(
+        HttpContext context,
         HttpResponse response,
         int status,
         string failureCode,
-        string endpointPath,
-        string? traceId,
         long startTs)
     {
         response.StatusCode = status;
         response.ContentLength = 0;
-        using Activity? activity = FhirDirectoryTelemetry.StartActivity("fhir-bridge.rejected");
-        EmitAudit(activity, succeeded: false, "rejected", status, failureCode, endpointPath, traceId, startTs);
+        using Activity? activity = FhirDirectoryTelemetry.StartActivity(ActivityRejected);
+        EmitAudit(context, activity, succeeded: false, "rejected", status, failureCode, startTs);
         return Task.CompletedTask;
     }
 
     private void EmitAudit(
+        HttpContext context,
         Activity? activity,
         bool succeeded,
         string direction,
         int statusCode,
         string? failureCode,
-        string endpointPath,
-        string? traceId,
         long startTs)
     {
+        Action<FhirDirectoryAuditEvent>? callback = _auditCallback;
+        if (activity is null && callback is null && !FhirDirectoryTelemetry.IsMetricsEnabled)
+            return;
+
+        double elapsedUs = Stopwatch.GetElapsedTime(startTs).TotalMicroseconds;
+        if (callback is null)
+        {
+            FhirDirectoryTelemetry.RecordMetricsAndActivity(activity, succeeded, direction, statusCode, failureCode, elapsedUs);
+            return;
+        }
+
+        string endpointPath = context.Request.Path.Value ?? "/";
+        string? traceId = GetTraceId(context);
         var auditEvent = new FhirDirectoryAuditEvent(
             succeeded,
             direction,
@@ -168,9 +180,9 @@ public sealed class FhirDirectoryBridge
             failureCode,
             endpointPath,
             traceId,
-            Stopwatch.GetElapsedTime(startTs).TotalMicroseconds,
+            elapsedUs,
             _timeProvider.GetUtcNow());
-        FhirDirectoryTelemetry.Record(activity, auditEvent, _auditCallback);
+        FhirDirectoryTelemetry.Record(activity, auditEvent, callback);
     }
 
     private static string? GetTraceId(HttpContext context)

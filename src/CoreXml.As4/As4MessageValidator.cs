@@ -663,7 +663,7 @@ public static class As4MessageValidator
 
             ownershipTransferred = true;
             string? replayKeyHash = options.ReplayCache is not null
-                ? BoundedXmlReplayCache.ComputeHashedKey("as4:message", messageId)
+                ? BoundedXmlReplayCache.ComputeHashedKey("as4", messageId)
                 : null;
             var message = new As4ValidatedMessage(
                 messaging,

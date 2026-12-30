@@ -578,4 +578,72 @@ public sealed class X509ChainTrustPolicyTests
         verifiedAfterChurn[0].GetCertHashString(HashAlgorithmName.SHA256)
             .ShouldBe(verifiedLeaf.GetCertHashString(HashAlgorithmName.SHA256));
     }
+
+    [Test]
+    public void PreParsedOfflineCrl_ReEvaluatesFreshnessPerCall_And_ChecksRevokedSerialsAndEkus()
+    {
+        DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+        var mutableClock = new MutableTimeProvider(now);
+        (X509Certificate2 root, X509Certificate2 intermediate, X509Certificate2 leaf) = CreateThreeTierRsaChain(now);
+        (X509Certificate2 otherRoot, X509Certificate2 otherInt, X509Certificate2 otherLeaf) = CreateThreeTierRsaChain(now);
+        using (root)
+        using (intermediate)
+        using (leaf)
+        using (otherRoot)
+        using (otherInt)
+        using (otherLeaf)
+        {
+            byte[] rootCrl = CreateSignedCrl(root, now.AddHours(-1), now.AddHours(2));
+            byte[] intCrl = CreateSignedCrl(intermediate, now.AddHours(-1), now.AddHours(2));
+            byte[] unrelatedCrl = CreateSignedCrl(otherInt, now.AddHours(-1), now.AddHours(2));
+
+            using var policy = new X509ChainTrustPolicy(new X509ChainTrustPolicyOptions
+            {
+                TrustedRootCertificates = [root],
+                IntermediateCertificates = [intermediate],
+                KnownSignerCertificates = [leaf],
+                RevocationMode = X509RevocationMode.Offline,
+                OfflineCrls = [unrelatedCrl, rootCrl, intCrl],
+                RequiredExtendedKeyUsageOids = [DocumentSigningEku],
+                TimeProvider = mutableClock,
+                ClockSkew = TimeSpan.Zero,
+            });
+
+            // 1. Fresh CRL -> Trusted (caches issuer CRL signature & known signer key info).
+            policy.EvaluateSigner(leaf, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
+            policy.EvaluateSigner(leaf, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
+
+            // 2. Advancing clock past CRL nextUpdate on the SAME policy instance must fail closed as stale.
+            mutableClock.UtcNow = now.AddHours(3);
+            policy.EvaluateSigner(leaf, XmlSignatureAlgorithm.RsaSha256, 2048)
+                .DiagnosticCode.ShouldBe("CXML_TRUST_REVOCATION_STALE");
+
+            // 3. Rewinding clock before CRL thisUpdate (while cert is still valid) must fail closed as stale.
+            mutableClock.UtcNow = now.AddHours(-2);
+            policy.EvaluateSigner(leaf, XmlSignatureAlgorithm.RsaSha256, 2048)
+                .DiagnosticCode.ShouldBe("CXML_TRUST_REVOCATION_STALE");
+
+            // 4. Returning clock to valid window succeeds again.
+            mutableClock.UtcNow = now.AddMinutes(30);
+            policy.EvaluateSigner(leaf, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
+
+            // 5. > 4 required EKUs fallback path still rejects missing OIDs.
+            using var manyEkuPolicy = new X509ChainTrustPolicy(new X509ChainTrustPolicyOptions
+            {
+                TrustedRootCertificates = [root],
+                IntermediateCertificates = [intermediate],
+                RevocationMode = X509RevocationMode.NoCheck,
+                RequiredExtendedKeyUsageOids = [DocumentSigningEku, ServerAuthEku, "1.3.6.1.5.5.7.3.2", "1.3.6.1.5.5.7.3.4", "1.3.6.1.5.5.7.3.8"],
+                TimeProvider = mutableClock,
+            });
+            manyEkuPolicy.EvaluateSigner(leaf, XmlSignatureAlgorithm.RsaSha256, 2048)
+                .DiagnosticCode.ShouldBe("CXML_TRUST_EKU_MISMATCH");
+        }
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = utcNow;
+        public override DateTimeOffset GetUtcNow() => UtcNow;
+    }
 }

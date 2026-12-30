@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Diagnostics.Metrics;
 using CoreXml.Cryptography;
 using Microsoft.AspNetCore.Http;
 
@@ -110,30 +109,41 @@ public sealed class SoapSecurityAuditEvent
 
 internal static class SoapSecurityTelemetry
 {
-    private static readonly ActivitySource s_activitySource = new(XmlSecurityTelemetry.ActivitySourceName);
-    private static readonly Meter s_meter = new(XmlSecurityTelemetry.MeterName);
-    private static readonly Counter<long> s_decisions = s_meter.CreateCounter<long>(
-        "corexml.security.decisions",
-        "{decision}",
-        "Count of CoreXml security verification and decryption decisions.");
-    private static readonly Histogram<double> s_durationMs = s_meter.CreateHistogram<double>(
-        "corexml.security.duration",
-        "ms",
-        "Duration of CoreXml security operations in milliseconds.");
+    internal static bool IsEnabled(Activity? activity, Action<SoapSecurityAuditEvent>? callback) =>
+        activity is not null || callback is not null || XmlSecurityTelemetry.IsMetricsEnabled;
 
     internal static Activity? StartActivity(string component, string operation) =>
-        s_activitySource.HasListeners()
-            ? s_activitySource.StartActivity($"{component}.{operation}", ActivityKind.Internal)
-            : null;
+        XmlSecurityTelemetry.StartActivity(component, operation);
 
     internal static string? GetTraceId(HttpContext context)
     {
-        Activity? current = Activity.Current;
-        if (current is not null && current.TraceId != default)
-            return current.TraceId.ToString();
+        string? traceId = XmlSecurityTelemetry.GetCurrentTraceId();
+        if (traceId is not null)
+            return traceId;
 
         return string.IsNullOrWhiteSpace(context.TraceIdentifier) ? null : context.TraceIdentifier;
     }
+
+    internal static void RecordMetricsAndActivity(
+        Activity? activity,
+        string component,
+        string operation,
+        bool succeeded,
+        string stage,
+        string? failureCode,
+        string? algorithmUri,
+        XmlAlgorithmSecurityTier? securityTier,
+        double elapsedMicroseconds) =>
+        XmlSecurityTelemetry.RecordMetricsAndActivity(
+            activity,
+            component,
+            operation,
+            succeeded,
+            stage,
+            failureCode,
+            algorithmUri,
+            securityTier,
+            elapsedMicroseconds);
 
     internal static void Record(
         Activity? activity,
@@ -142,39 +152,16 @@ internal static class SoapSecurityTelemetry
         SoapSecurityAuditEvent auditEvent,
         Action<SoapSecurityAuditEvent>? callback)
     {
-        var tags = new TagList
-        {
-            { "corexml.component", component },
-            { "corexml.operation", operation },
-            { "corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed" },
-            { "corexml.stage", auditEvent.Stage },
-        };
-        if (auditEvent.FailureCode is not null)
-            tags.Add("corexml.failure_code", auditEvent.FailureCode);
-        if (auditEvent.AlgorithmUri is not null)
-            tags.Add("corexml.algorithm_uri", auditEvent.AlgorithmUri);
-        if (auditEvent.SecurityTier is { } tier)
-            tags.Add("corexml.security_tier", tier.ToString());
-
-        s_decisions.Add(1, tags);
-        s_durationMs.Record(auditEvent.ElapsedMicroseconds / 1000.0, tags);
-
-        if (activity is not null)
-        {
-            activity.SetTag("corexml.component", component);
-            activity.SetTag("corexml.operation", operation);
-            activity.SetTag("corexml.outcome", auditEvent.Succeeded ? "succeeded" : "failed");
-            activity.SetTag("corexml.stage", auditEvent.Stage);
-            if (auditEvent.FailureCode is not null)
-                activity.SetTag("corexml.failure_code", auditEvent.FailureCode);
-            if (auditEvent.AlgorithmUri is not null)
-                activity.SetTag("corexml.algorithm_uri", auditEvent.AlgorithmUri);
-            if (auditEvent.SecurityTier is { } activityTier)
-                activity.SetTag("corexml.security_tier", activityTier.ToString());
-            activity.SetStatus(
-                auditEvent.Succeeded ? ActivityStatusCode.Ok : ActivityStatusCode.Error,
-                auditEvent.FailureCode);
-        }
+        XmlSecurityTelemetry.RecordMetricsAndActivity(
+            activity,
+            component,
+            operation,
+            auditEvent.Succeeded,
+            auditEvent.Stage,
+            auditEvent.FailureCode,
+            auditEvent.AlgorithmUri,
+            auditEvent.SecurityTier,
+            auditEvent.ElapsedMicroseconds);
 
         callback?.Invoke(auditEvent);
     }
