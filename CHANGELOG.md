@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
+Pre-1.0 `0.4.0` release of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`; **59 active NUnit 5 / MTP test suites** + **6 runnable samples**). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.
+
+### Security
+- **NIST SP 800-53 SC-4 Memory Scrubbing & Encrypted Disk Spills (`#1457`–`#1459`, `#1466`, `#1474`; PRs `#1468`, `#1471`, `#1475`):**
+  - Added centralized `CoreXml.Internal.ZeroingArrayPool` (`[EditorBrowsable(EditorBrowsableState.Never)]`) invoking full-array `CryptographicOperations.ZeroMemory` before `ArrayPool<byte>.Return(..., clearArray: false)`, closing oversized (`>16 MiB` / `>1 GiB`) pool clearing gaps and resisting JIT dead-store elimination, backed by a strict single-site `CXMS001` exemption in `CoreXml.InternalAnalyzers`.
+  - Replaced `MemoryPool<byte>.Shared` in `AsyncStreamRead` `Pipe` buffering with a zeroing memory pool (`ZeroingMemoryPool`) and banned `MemoryPool<T>.Shared` in `src/BannedSymbols.txt`.
+  - Added `CoreXml.Internal.XmlEncryptedTempFile` (ephemeral per-file AES-256-GCM encryption at rest, `FileShare.None`, restrictive `0700` private staging directory, configurable `StagingDirectory` on `XmlXopLimits`/`SoapAttachmentLimits`/`As4Limits`, and zero-overwrite on dispose) across MTOM, AS4, and SOAP attachment disk spills.
+  - Zeroed residual payload/scratch slices on `Reset()` (and `RemovePrefix()`) in `Utf8XmlStreamWriter`, `Utf8XmlWriter`, `CoreXml.Json.TranscodeSession`, and `ZstdXmlDirectoryBuilder`, and added opt-in `FastUtf8Buffer(Span<byte> initialBuffer, bool zeroInitialBufferOnDispose)` for sensitive stack-allocated buffers.
+- **PKI Chain Trust, Unified Async Replay Protection & Privacy-Safe Telemetry (`#1460`–`#1462`; PRs `#1470`, `#1471`):**
+  - Added fail-closed `X509ChainTrustPolicy` and `X509ChainTrustPolicyOptions` in `CoreXml.Cryptography` (custom root trust by default, anti-SSRF local anchor gating before online CRL/OCSP checks, `DisableCertificateDownloads = true`, strict offline DER CRL validation via `X509OfflineCrlValidator`, intermediate CA RSA >= 2048 / NIST curve checks, EKU/KeyUsage/Subject/DNS/URI SAN checks, `TimeProvider` + `ClockSkew`, and bounded leaf-cache eviction).
+  - Added unified `IXmlAsyncReplayCache` / `BoundedXmlReplayCache` / `XmlReplayCheckOutcome` in `CoreXml.Cryptography` with backward-compatible async default interface methods and adapters in `CoreXml.CoreWCF.Security` (`AsyncXmlReplayCacheAdapter`) and `CoreXml.As4` (`AsyncAs4ReplayCacheAdapter`), fail-closed default `As4ValidationOptions.ReplayCache`, and `Saml2FailureKind.ReplayDetected` + `MaxAssertionLifetime` + `ReplayCache` in `CoreXml.Saml2`.
+  - Added privacy-safe, low-cardinality, non-PHI `XmlSecurityAuditEvent` / `XmlSecurityTelemetry` (`ActivitySource`/`Meter` `"CoreXml.Security"`), enriched `SoapSecurityAuditEvent` + `SoapSecurityTelemetry`, and zero-crypto-dependency `FhirDirectoryAuditEvent` / `FhirDirectoryTelemetry` (`"CoreXml.Json.AspNetCore"`).
+- **Error Scrubbing, Strict Profile Guidance, Compression Bounds & Hardening Guide (`#1463`–`#1465`, `#1467`; PR `#1471`):**
+  - Scrubbed untrusted wire-value interpolation in exceptions across `DataContractConverters`, `DataContractFastEnum`, `XmlXopCid`, `WsAddressing10`, `XmlMtomPackageReader`, and `XmlEncodingTranscoder`, and added `CoreXmlOptions.IncludeDetailedErrorMessages` (default `false`) in `CoreXml.AspNetCore`.
+  - Extended `CXML9001` (`XmlCryptoLifecycleAnalyzer`) and `XmlCryptoLifecycleCodeFixProvider` to warn on omitted/`null` Stage-2 (`RSA-2048` / `P-256`) profile defaults across `XuaSamlValidationOptions`, `Saml2VerificationOptions`, `WsSecuritySoapValidationOptions`, and `SoapAttachmentValidationOptions`.
+  - Added `ZstandardPipeReader.DefaultMaxDecompressedBytes` (`16 MiB`) with 1/2/3-argument constructors (preserving 4/5-argument binary compatibility), constant-time `CryptographicOperations.FixedTimeEquals` in `ZstdXmlDirectoryStore`, and BREACH/CRIME guidance.
+  - Updated `SECURITY.md` and added [`docs/REGULATED-HARDENING.md`](docs/REGULATED-HARDENING.md) documenting managed .NET SC-4 memory boundaries, library vs. host/OS controls, and explicit non-certification disclaimers.
+
+### Added
+- **Real-World Interop Parity Suite & Firely FHIR R4 Benchmarks (`#1452`; PR `#1472`):**
+  - Added `tests/CoreXml.Interop.Tests` (synthetic fixtures covering Firely FHIR R4 SDK, CoreWCF/WCF `DataContract`, ISO 20022, SAML 2.0, XMLDSig, and OpenXML parity; wired into `CoreXml.slnx` and CI).
+  - Added `benchmarks/CoreXml.Fhir.Benchmarks` comparing `Hl7.Fhir.R4` (`System.Xml`) against `CoreXml`'s Firely POCO bridge (`CoreXmlFirelyXmlEngine`), source-generated, and reflection serializers (**6.50×–7.95×** faster deserialization with **91.9%–93.3%** fewer allocations; **2.00×–2.37×** faster serialization with **96.8%–97.1%** fewer allocations on `Patient`, `Bundle-50`, and `Bundle-250`).
+- **Runnable Samples Suite, 3-Tier Package Taxonomy & Migration Guides (`#1443`–`#1445`; PR `#1473`):**
+  - Added `CoreXml.Samples.slnx`, `samples/README.md`, and 5 new runnable `net10.0;net11.0` samples (`CoreXml.AspNetCore.Sample`, `CoreXml.CoreWCF.WsSecurity.Sample`, `CoreXml.CryptoAndVerticals.Sample`, `CoreXml.NativeAot.Sample`, `CoreXml.Streaming.Sample`) alongside `CoreXml.CoreWCF.Sample`.
+  - Defined 3 explicit package tiers across all 51 packable `.csproj` descriptions, tags, READMEs, and `docs/PACKAGES.md`: **10 Core Tier**, **19 Preview Platform & Protocol Companions**, and **22 Preview Domain Vertical Companions**.
+  - Added side-by-side Before/After migration guides in [`docs/MIGRATION.md`](docs/MIGRATION.md) and expanded migration analyzers/code fixes (`CXML3001`/`CXML3004` local & target-typed `new`, `CXML3010` `XElement`/`XDocument.Load(Stream)` & `XName.Get`, `CXML3011` read-only `XmlDocument.Load`/`LoadXml`, `CXML6008` additional `SignedXml`/`EncryptedXml` URIs; **145 `CXML*` + 11 `CXMLG*` rules**, **87 automated code fixes**).
+- **Pre-Deployment Release Checklist (`#1485`):** Added 10-stage command-backed release verification runbook in [`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md).
+
+### Fixed
+- Fixed `DataContract` `ArrayOfNullableOf<T>` XML element naming/namespace wire parity discovered by `CoreXml.Interop.Tests` (`#1452`; PR `#1472`).
+- Fixed `XmlMtomPackageReader` in-memory attachment reference-counting/disposal edge case (`TryOpenAttachment` / `RefCountedMemoryStream`, `#1471`).
+- Fixed `CXML6008`/`CXML6007` FixAll multi-URI rewriting with `EnsureUsingDirective` via `XmlCryptographyFixAllProvider` (innermost-first rewrites + `DocumentId` resolution), cross-platform macOS `X509ChainTrustPolicyTests` revocation status acceptance, dynamic `.csproj` `<Description>` parsing in `tools/stx-workflow`, `AotGate` strict classical SAML 2.0 alignment, and deterministic zero-allocation / streaming CI test stability (`#1485`).
+
+### Changed
+- Updated Rust workflow/benchmark crates (`libc 0.2.192`, `serde_json 1.0.157`, `sha2 0.11.3`, `quick-xml 0.43.0`, `zip 9.10.0`) and NuGet packages (`Meziantou.Analyzer 3.0.359`, `Microsoft.AspNetCore.Mvc.Testing 10.0.16`, `Microsoft.AspNetCore.WebUtilities 10.0.16`) across all lockfiles (`#1476`–`#1484`; PR `#1486`).
+
 ## [0.3.0] - 2026-12-27
 
 Pre-1.0 `0.3.0` release of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.

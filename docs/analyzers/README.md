@@ -1,6 +1,6 @@
 # CoreXml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`CoreXml` ships **145 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including `0.2.0` security quota/zeroing rules `CXML1013` and `CXML1014`)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **87 automated IDE / `dotnet format` code fixes** (`82` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF. See [docs/MIGRATION.md](../MIGRATION.md) for side-by-side Before/After migration guides.
+`CoreXml` ships **145 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including security quota/zeroing rules `CXML1013`–`CXML1014`, `0.4.0` expanded `System.Xml`/`SignedXml` migration fixes `CXML3001`/`CXML3004`/`CXML3010`/`CXML3011`/`CXML6008` with multi-URI `FixAll`, and `CXML9001` implicit Stage-2 profile default warnings)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **87 automated IDE / `dotnet format` code fixes** (`82` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF. See [docs/MIGRATION.md](../MIGRATION.md) for side-by-side Before/After migration guides.
 
 ## Installation
 
@@ -14,7 +14,7 @@ To audit a legacy `System.Xml` codebase *before* adopting `CoreXml`, install the
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="CoreXml.Analyzers" Version="0.3.0" PrivateAssets="all" />
+  <PackageReference Include="CoreXml.Analyzers" Version="0.4.0" PrivateAssets="all" />
 </ItemGroup>
 ```
 

@@ -2,7 +2,7 @@
 
 This guide provides side-by-side **Before / After** patterns for migrating off legacy `System.Xml.Serialization.XmlSerializer`, `DataContractSerializer`, `XDocument` / `XmlDocument` / `XmlReader` / `XmlWriter`, and `System.Security.Cryptography.Xml` (`SignedXml` / `EncryptedXml`).
 
-> **Scope note:** `CoreXml` is pre-1.0 (`0.3.0`) and enforces secure-by-default limits (`AllowDtd = false`, bounded quotas, fail-closed crypto). Intentional differences from legacy `System.Xml` are documented in [`DIV-01`–`DIV-10` in CONFORMANCE.md](CONFORMANCE.md#intentional-security--specification-divergences-div-01div-10). This guide does not claim blanket `System.Xml` parity.
+> **Scope note:** `CoreXml` is pre-1.0 (`0.4.0`) and enforces secure-by-default limits (`AllowDtd = false`, bounded quotas, fail-closed crypto). Intentional differences from legacy `System.Xml` are documented in [`DIV-01`–`DIV-10` in CONFORMANCE.md](CONFORMANCE.md#intentional-security--specification-divergences-div-01div-10). This guide does not claim blanket `System.Xml` parity.
 
 ---
 
@@ -340,7 +340,7 @@ You can audit a legacy codebase **before** adding any runtime `CoreXml` dependen
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="CoreXml.Analyzers" Version="0.3.0" PrivateAssets="all" />
+  <PackageReference Include="CoreXml.Analyzers" Version="0.4.0" PrivateAssets="all" />
 </ItemGroup>
 ```
 
