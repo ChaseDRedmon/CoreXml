@@ -233,11 +233,13 @@ public sealed class StreamingSerializeAsyncTests
     public async Task PipeWriter_backpressure_suspends_lazy_enumeration_until_reader_consumes()
     {
         int yielded = 0;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IEnumerable<int> LazyItems()
         {
             for (int i = 0; i < 100_000; i++)
             {
                 yielded++;
+                if (yielded == 1) started.TrySetResult();
                 yield return i;
             }
         }
@@ -248,11 +250,12 @@ public sealed class StreamingSerializeAsyncTests
 
         Task writeTask = XmlSerializer.SerializeAsync(pipe.Writer, LazyItems(), options);
 
-        // Wait briefly for writer to hit backpressure without draining the pipe.
+        // Wait deterministically for enumeration to start, then briefly for writer to hit backpressure.
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Task.Delay(50);
         writeTask.IsCompleted.ShouldBeFalse();
         int pausedYielded = yielded;
-        pausedYielded.ShouldBeInRange(1,10_000);
+        pausedYielded.ShouldBeInRange(1, 10_000);
 
         // Now drain the pipe and verify serialization finishes cleanly.
         long totalBytes = 0;
@@ -338,8 +341,19 @@ public sealed class StreamingSerializeAsyncTests
 
         // 2. FlushResult.IsCanceled (via CancelPendingFlush) throws OperationCanceledException
         var canceledPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 16 * 1024, resumeWriterThreshold: 8 * 1024));
-        Task pending = XmlSerializer.SerializeAsync(canceledPipe.Writer, Enumerable.Range(0, 50_000).ToList(),
+        var cancelStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        IEnumerable<int> LazyCancelItems()
+        {
+            for (int i = 0; i < 50_000; i++)
+            {
+                if (i == 0) cancelStarted.TrySetResult();
+                yield return i;
+            }
+        }
+
+        Task pending = XmlSerializer.SerializeAsync(canceledPipe.Writer, LazyCancelItems(),
             new XmlSerializerOptions { DefaultBufferSize = 4096 });
+        await cancelStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await Task.Delay(50);
         pending.IsCompleted.ShouldBeFalse();
         canceledPipe.Writer.CancelPendingFlush();

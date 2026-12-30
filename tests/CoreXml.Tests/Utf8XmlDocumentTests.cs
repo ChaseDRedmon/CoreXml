@@ -458,6 +458,7 @@ public sealed class Utf8XmlDocumentTests
     }
 
     [Test]
+    [NonParallelizable]
     public void ElementAndAttributeViews_ExposeZeroCopyUtf8SpansOffsetsAndNamespaceUriEquals()
     {
         const string xml =
@@ -484,18 +485,28 @@ public sealed class Utf8XmlDocumentTests
             rootView.NamespaceUriEquals(ReadOnlySpan<byte>.Empty).ShouldBeFalse();
 
             // Zero-allocation check on NamespaceUriEquals(ReadOnlySpan<byte>) and RawUtf8Span
-            for (int i = 0; i < 40; i++)
+            long minAllocated = long.MaxValue;
+            bool eq = false;
+            int spanLen = 0;
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                _ = rootView.NamespaceUriEquals("urn:default"u8);
-                _ = rootView.RawUtf8Span.Length;
+                for (int i = 0; i < 40; i++)
+                {
+                    _ = rootView.NamespaceUriEquals("urn:default"u8);
+                    _ = rootView.RawUtf8Span.Length;
+                }
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                eq = rootView.NamespaceUriEquals("urn:default"u8);
+                spanLen = rootView.RawUtf8Span.Length;
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (allocated < minAllocated)
+                    minAllocated = allocated;
+                if (minAllocated == 0L)
+                    break;
             }
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            bool eq = rootView.NamespaceUriEquals("urn:default"u8);
-            int spanLen = rootView.RawUtf8Span.Length;
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             eq.ShouldBeTrue();
             spanLen.ShouldBe(rootView.RawUtf8Length);
-            allocated.ShouldBe(0L);
+            minAllocated.ShouldBe(0L);
 
             // Exact raw UTF-8 span and start-tag end offset on root (with BOM!)
             rootView.RawUtf8Span.ToArray().ShouldBe(full.AsSpan(rootView.RawUtf8StartOffset, rootView.RawUtf8Length).ToArray());

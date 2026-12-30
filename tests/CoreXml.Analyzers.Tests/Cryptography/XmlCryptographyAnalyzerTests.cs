@@ -713,4 +713,124 @@ public sealed class XmlCryptographyAnalyzerTests
             equivalenceKey: "MigrateSignedXmlAlgorithmUri",
             additionalReferences: s_cryptoRefs);
     }
+
+    [Test]
+    public async Task STX6008_FixAll_WithoutPreexistingCryptoUsing_RewritesAllSixUrisInSinglePass()
+    {
+        const string source = """
+            using System.Security.Cryptography.Xml;
+
+            public static class Demo
+            {
+                public static string[] LegacyUris() =>
+                [
+                    SignedXml.XmlDsigC14NWithCommentsTransformUrl,
+                    EncryptedXml.XmlEncNamespaceUrl,
+                    EncryptedXml.XmlEncSHA256Url,
+                    EncryptedXml.XmlEncSHA512Url,
+                    EncryptedXml.XmlEncAES128KeyWrapUrl,
+                    EncryptedXml.XmlEncAES256KeyWrapUrl,
+                ];
+            }
+            """;
+
+        const string expected = """
+            using System.Security.Cryptography.Xml;
+            using CoreXml.Cryptography;
+
+            public static class Demo
+            {
+                public static string[] LegacyUris() =>
+                [
+                    XmlSecurityAlgorithmUris.InclusiveC14n10WithComments,
+                    XmlSecurityAlgorithmUris.XmlEncNamespace,
+                    XmlSecurityAlgorithmUris.Sha256,
+                    XmlSecurityAlgorithmUris.Sha512,
+                    XmlSecurityAlgorithmUris.Aes128KeyWrap,
+                    XmlSecurityAlgorithmUris.Aes256KeyWrap,
+                ];
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyFixAllAsync<XmlCryptographyAnalyzer, CoreXml.CodeFixes.Cryptography.XmlCryptographyCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "InclusiveC14n10WithComments"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "XmlEncNamespace"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Sha256"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Sha512"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Aes128KeyWrap"),
+                new ExpectedDiagnostic("CXML6008", Severity: DiagnosticSeverity.Info, MessageContains: "Aes256KeyWrap"),
+            ],
+            equivalenceKey: "MigrateSignedXmlAlgorithmUri",
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Test]
+    public async Task STX6007_FixAll_NestedSyncStreamingSignatureCalls_RewritesInnerAndOuterInSinglePass()
+    {
+        const string source = """
+            using System.IO;
+            using System.Threading.Tasks;
+
+            public static class Demo
+            {
+                private static Stream Extract(CoreXml.Cryptography.VerifiedXmlSelection selection)
+                {
+                    using (selection)
+                        return new MemoryStream();
+                }
+
+                public static async Task<CoreXml.Cryptography.VerifiedXmlSelection> RoundTripAsync(
+                    Stream input,
+                    CoreXml.Cryptography.XmlTargetSelector selector,
+                    CoreXml.Cryptography.IXmlSignerTrustPolicy trust)
+                {
+                    await Task.Yield();
+                    return CoreXml.Cryptography.XmlEnvelopedSignature.Verify(
+                        Extract(CoreXml.Cryptography.XmlEnvelopedSignature.Verify(input, selector, trust)),
+                        selector,
+                        trust);
+                }
+            }
+            """;
+
+        const string expected = """
+            using System.IO;
+            using System.Threading.Tasks;
+            using CoreXml.Cryptography;
+
+            public static class Demo
+            {
+                private static Stream Extract(CoreXml.Cryptography.VerifiedXmlSelection selection)
+                {
+                    using (selection)
+                        return new MemoryStream();
+                }
+
+                public static async Task<CoreXml.Cryptography.VerifiedXmlSelection> RoundTripAsync(
+                    Stream input,
+                    CoreXml.Cryptography.XmlTargetSelector selector,
+                    CoreXml.Cryptography.IXmlSignerTrustPolicy trust)
+                {
+                    await Task.Yield();
+                    return await XmlStreamingSignature.VerifyEnvelopedAsync(
+                        Extract(await XmlStreamingSignature.VerifyEnvelopedAsync(input, selector, trust)),
+                        selector,
+                        trust);
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyFixAllAsync<XmlCryptographyAnalyzer, CoreXml.CodeFixes.Cryptography.XmlCryptographyCodeFixProvider>(
+            source,
+            expected,
+            [
+                new ExpectedDiagnostic("CXML6007", Severity: DiagnosticSeverity.Info, MessageContains: "VerifyEnvelopedAsync"),
+                new ExpectedDiagnostic("CXML6007", Severity: DiagnosticSeverity.Info, MessageContains: "VerifyEnvelopedAsync"),
+            ],
+            equivalenceKey: "PreferAsyncStreamingSignature",
+            additionalReferences: s_cryptoRefs);
+    }
 }

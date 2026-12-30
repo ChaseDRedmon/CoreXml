@@ -54,7 +54,7 @@ dotnet test --project tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.cspr
 dotnet test --project tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj -c Release
 ```
 
-See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 11-target / 8-corpus fuzzing harness (`tools/CoreXml.Fuzzing`) and [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger.
+See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 11-target / 8-corpus fuzzing harness (`tools/CoreXml.Fuzzing`), [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger, and [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) for the full pre-deployment release verification checklist.
 
 ### Running the Full W3C 20130923 Corpus Locally
 Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `corpus/w3c-20130923/original.zip` (extracted read-only at `corpus/w3c-20130923/xmlconf`, pointed to by `STX_XML5_CORPUS_ROOT`) or `artifacts/w3c-20130923.zip` for the embedded test assembly fixture:

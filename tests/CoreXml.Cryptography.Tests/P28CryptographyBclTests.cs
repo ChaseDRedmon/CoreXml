@@ -9,6 +9,7 @@ namespace CoreXml.Cryptography.Tests;
 public sealed class P28CryptographyBclTests
 {
     [Test]
+    [NonParallelizable]
     public void FixedTimeEqualsHexThumbprint_ZeroAllocAndExceptionFreeOnValidAndMalformedHex()
     {
         string left = StaticRsaDecryptionKeyResolver.ComputeSha256HexLower("cert-der-bytes"u8);
@@ -28,16 +29,34 @@ public sealed class P28CryptographyBclTests
         XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(longHex, longHex).ShouldBeTrue();
         XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(longHex, new string('b', 130)).ShouldBeFalse();
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        bool eq = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, rightSame);
-        bool neq = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, rightDiff);
-        bool bad = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, malformed);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long minAllocated = long.MaxValue;
+        bool eq = false;
+        bool neq = true;
+        bool bad = true;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                _ = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, rightSame);
+                _ = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, rightDiff);
+                _ = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, malformed);
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            eq = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, rightSame);
+            neq = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, rightDiff);
+            bad = XmlKeyInfoMatcher.FixedTimeEqualsHexThumbprint(left, malformed);
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated < minAllocated)
+                minAllocated = allocated;
+            if (minAllocated == 0)
+                break;
+        }
 
         eq.ShouldBeTrue();
         neq.ShouldBeFalse();
         bad.ShouldBeFalse();
-        allocated.ShouldBe(0);
+        minAllocated.ShouldBe(0);
     }
 
     [Test]

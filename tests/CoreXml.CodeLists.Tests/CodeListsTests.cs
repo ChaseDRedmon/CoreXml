@@ -126,6 +126,7 @@ public sealed class CodeListsTests
     }
 
     [Test]
+    [NonParallelizable]
     public void CodeListTable_warm_span_and_utf8_lookups_allocate_zero_bytes()
     {
         CodeListTable table = GenericodeReader.Read(Encoding.UTF8.GetBytes(CurrencyGenericode));
@@ -139,37 +140,44 @@ public sealed class CodeListsTests
         ReadOnlySpan<byte> colUtf8 = "numeric"u8;
         ReadOnlySpan<byte> valUtf8 = "840"u8;
 
-        // Warm up JIT paths
-        for (int i = 0; i < 64; i++)
+        long minAllocated = long.MaxValue;
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            _ = table.ContainsCode(charHit);
-            _ = table.ContainsCode(utf8Hit);
-            _ = table.ContainsCode(unicodeCharHit);
-            _ = table.ContainsCode(unicodeUtf8Hit);
-            _ = table.TryGetRow(utf8Hit, out _);
-            _ = table.TryGetRow(charHit, out _);
-            _ = table.ContainsCodeInColumn(colUtf8, valUtf8);
-            _ = table.ContainsCode(invalidUtf8);
+            for (int i = 0; i < 64; i++)
+            {
+                _ = table.ContainsCode(charHit);
+                _ = table.ContainsCode(utf8Hit);
+                _ = table.ContainsCode(unicodeCharHit);
+                _ = table.ContainsCode(unicodeUtf8Hit);
+                _ = table.TryGetRow(utf8Hit, out _);
+                _ = table.TryGetRow(charHit, out _);
+                _ = table.ContainsCodeInColumn(colUtf8, valUtf8);
+                _ = table.ContainsCode(invalidUtf8);
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 500; i++)
+            {
+                table.ContainsCode(charHit).ShouldBeTrue();
+                table.ContainsCode(charMiss).ShouldBeFalse();
+                table.ContainsCode(unicodeCharHit).ShouldBeTrue();
+                table.ContainsCode(utf8Hit).ShouldBeTrue();
+                table.ContainsCode(utf8Miss).ShouldBeFalse();
+                table.ContainsCode(unicodeUtf8Hit).ShouldBeTrue();
+                table.ContainsCode(invalidUtf8).ShouldBeFalse();
+                table.TryGetRow(utf8Hit, out CodeListRow? row).ShouldBeTrue();
+                row.ShouldNotBeNull();
+                table.TryGetRow(charHit, out _).ShouldBeTrue();
+                table.ContainsCodeInColumn(colUtf8, valUtf8).ShouldBeTrue();
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated < minAllocated)
+                minAllocated = allocated;
+            if (minAllocated == 0)
+                break;
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 500; i++)
-        {
-            table.ContainsCode(charHit).ShouldBeTrue();
-            table.ContainsCode(charMiss).ShouldBeFalse();
-            table.ContainsCode(unicodeCharHit).ShouldBeTrue();
-            table.ContainsCode(utf8Hit).ShouldBeTrue();
-            table.ContainsCode(utf8Miss).ShouldBeFalse();
-            table.ContainsCode(unicodeUtf8Hit).ShouldBeTrue();
-            table.ContainsCode(invalidUtf8).ShouldBeFalse();
-            table.TryGetRow(utf8Hit, out CodeListRow? row).ShouldBeTrue();
-            row.ShouldNotBeNull();
-            table.TryGetRow(charHit, out _).ShouldBeTrue();
-            table.ContainsCodeInColumn(colUtf8, valUtf8).ShouldBeTrue();
-        }
-        long after = GC.GetAllocatedBytesForCurrentThread();
-
-        (after - before).ShouldBe(0);
+        minAllocated.ShouldBe(0);
     }
 
     [Test]

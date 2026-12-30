@@ -120,7 +120,99 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
-fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<String, String>), Box<dyn Error>> {
+fn project_description(root: &Path, name: &str) -> Result<String, Box<dyn Error>> {
+    let csproj_path = root.join("src").join(name).join(format!("{name}.csproj"));
+    let bytes = fs::read(&csproj_path)?;
+    let mut reader = Reader::from_reader(bytes.as_slice());
+    reader.config_mut().expand_empty_elements = true;
+    let mut stack = Vec::<String>::new();
+    let mut descriptions = Vec::<String>::new();
+    let mut roots = 0;
+    loop {
+        match reader.read_event()? {
+            Event::Start(element) => {
+                let local = std::str::from_utf8(element.local_name().as_ref())?.to_owned();
+                if stack.is_empty() {
+                    roots += 1;
+                    require(
+                        roots == 1 && local == "Project",
+                        format!("Expected one <Project> document in src/{name}/{name}.csproj"),
+                    )?;
+                }
+                stack.push(local.clone());
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && local == "Description"
+                {
+                    descriptions.push(String::new());
+                }
+            }
+            Event::Text(text)
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && stack[2] == "Description" =>
+            {
+                descriptions
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&text.unescape()?);
+            }
+            Event::CData(text)
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && stack[2] == "Description" =>
+            {
+                descriptions
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&text.decode()?);
+            }
+            Event::End(_) => {
+                stack.pop();
+            }
+            Event::DocType(_) => {
+                return Err(format!("Project file must not contain a DTD: {name}").into());
+            }
+            Event::Text(text) if stack.is_empty() => {
+                require(
+                    text.unescape()?.trim().is_empty(),
+                    format!("Text outside <Project> root in src/{name}/{name}.csproj"),
+                )?;
+            }
+            Event::CData(_) if stack.is_empty() => {
+                return Err(format!("CDATA outside <Project> root in src/{name}/{name}.csproj").into());
+            }
+            Event::Eof => {
+                require(
+                    roots == 1 && stack.is_empty(),
+                    format!("Incomplete project document: src/{name}/{name}.csproj"),
+                )?;
+                break;
+            }
+            _ => {}
+        }
+    }
+    require(
+        descriptions.len() == 1,
+        format!("Expected exactly one <Description> in src/{name}/{name}.csproj"),
+    )?;
+    let description = descriptions.remove(0).trim().to_owned();
+    require(
+        description.starts_with("[Core Tier] ") && description.len() > "[Core Tier] ".len(),
+        format!("Expected non-empty [Core Tier] <Description> in src/{name}/{name}.csproj"),
+    )?;
+    Ok(description)
+}
+
+fn nuspec(
+    bytes: &[u8],
+    name: &str,
+    version: &str,
+    expected_description: &str,
+) -> Result<(String, BTreeMap<String, String>), Box<dyn Error>> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().expand_empty_elements = true;
     let mut stack = Vec::<String>::new();
@@ -214,13 +306,9 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
         fields.get("readme") == Some(&vec!["README.md".to_string()]),
         format!("Package readme metadata must name README.md: {name}"),
     )?;
-    let expected = if name == GENERATOR {
-        "Source generator for CoreXml contracts."
-    } else {
-        "XML-first serialization with cached and generated contracts."
-    };
     require(
-        fields.get("description") == Some(&vec![expected.to_string()]),
+        !expected_description.is_empty()
+            && fields.get("description") == Some(&vec![expected_description.to_string()]),
         format!("Unexpected package description: {name}"),
     )?;
     require(
@@ -230,7 +318,7 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
                 == Some("https://github.com/ChaseDRedmon/CoreXml"),
         format!("Unexpected package repository metadata: {name}"),
     )?;
-    Ok((expected.into(), repositories.remove(0)))
+    Ok((expected_description.into(), repositories.remove(0)))
 }
 
 fn runtime_policy(runtime: &Value) -> Result<(), Box<dyn Error>> {
@@ -931,7 +1019,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         let mut ns = Vec::new();
         zip.by_name(&format!("{name}.nuspec"))?
             .read_to_end(&mut ns)?;
-        let (description, repository) = nuspec(&ns, name, version)?;
+        let expected_description = project_description(root, name)?;
+        let (description, repository) = nuspec(&ns, name, version, &expected_description)?;
         require(
             names.iter().filter(|n| n.as_str() == "README.md").count() == 1,
             format!("Package must contain exactly one root README.md: {name}"),
@@ -1214,6 +1303,7 @@ fn walk(p: &Path, suffix: &str) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     }
     Ok(out)
 }
+#[cfg(test)]
 fn command(
     root: &Path,
     out: &Path,
