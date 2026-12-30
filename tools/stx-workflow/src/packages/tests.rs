@@ -69,6 +69,18 @@ fn project_description_reads_core_tier_csproj_and_rejects_invalid() {
         "[Core Tier] XML & fast."
     );
 
+    let entity_dir = root.join("src/EntityDesc");
+    fs::create_dir_all(&entity_dir).unwrap();
+    fs::write(
+        entity_dir.join("EntityDesc.csproj"),
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] XML &amp; &#65;.</Description></PropertyGroup></Project>",
+    )
+    .unwrap();
+    assert_eq!(
+        project_description(&root, "EntityDesc").unwrap(),
+        "[Core Tier] XML & A."
+    );
+
     for (name, xml) in [
         ("Missing", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup></PropertyGroup></Project>"),
         ("Empty", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>   </Description></PropertyGroup></Project>"),
@@ -79,6 +91,11 @@ fn project_description_reads_core_tier_csproj_and_rejects_invalid() {
         ("Dtd", "<!DOCTYPE Project><Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] Bad</Description></PropertyGroup></Project>"),
         ("MultiRoot", "<Project><PropertyGroup><Description>[Core Tier] One</Description></PropertyGroup></Project><Project/>"),
         ("TrailingText", "<Project><PropertyGroup><Description>[Core Tier] One</Description></PropertyGroup></Project>junk"),
+        ("UnknownEntity", "<Project><PropertyGroup><Description>[Core Tier] &unknown;</Description></PropertyGroup></Project>"),
+        ("NulCharRef", "<Project><PropertyGroup><Description>[Core Tier] &#0;</Description></PropertyGroup></Project>"),
+        ("C0DecCharRef", "<Project><PropertyGroup><Description>[Core Tier] &#1;</Description></PropertyGroup></Project>"),
+        ("C0HexCharRef", "<Project><PropertyGroup><Description>[Core Tier] &#x1B;</Description></PropertyGroup></Project>"),
+        ("RefOutsideRoot", "<Project><PropertyGroup><Description>[Core Tier] Ok</Description></PropertyGroup></Project>&amp;"),
     ] {
         let dir = root.join("src").join(name);
         fs::create_dir_all(&dir).unwrap();
@@ -146,6 +163,8 @@ fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
     );
     assert!(nuspec(format!("{bytes}{bytes}").as_bytes(), RUNTIME, VERSION, expected).is_err());
     assert!(nuspec(format!("{bytes}outside").as_bytes(), RUNTIME, VERSION, expected).is_err());
+    let entity_desc = "<package><metadata><id>CoreXml</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>[Core Tier] XML &amp; &#65;.</description></metadata></package>";
+    assert!(nuspec(entity_desc.as_bytes(), RUNTIME, VERSION, "[Core Tier] XML & A.").is_ok());
     for xml in [
         valid("<readme>README.md</readme>"),
         valid("<readme>ABOUT.md</readme>"),
@@ -153,6 +172,11 @@ fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
         valid("<repository type=\"git\" url=\"https://example.invalid\"/>"),
         valid("<description>Package Description</description>"),
         valid("<dependencies><dependency id=\"x\"/></dependencies>"),
+        valid("<title>&unknown;</title>"),
+        valid("<title>&#0;</title>"),
+        valid("<title>&#1;</title>"),
+        valid("<title>&#x1B;</title>"),
+        format!("{bytes}&amp;"),
         "<package><metadata>".into(),
         "<!DOCTYPE package><package><metadata/></package>".into(),
     ] {

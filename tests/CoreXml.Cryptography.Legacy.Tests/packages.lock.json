@@ -4,9 +4,9 @@
     "net10.0": {
       "Meziantou.Analyzer": {
         "type": "Direct",
-        "requested": "[3.0.346, )",
-        "resolved": "3.0.346",
-        "contentHash": "v2BdV5Q+uzjsBdtq6OP//4XvZvy4Wts7x1t4lPRbLUf/s9PKfm/ixjlWBSbu0oDA/cTJKNsDgNiKhYcpxTXzpg=="
+        "requested": "[3.0.359, )",
+        "resolved": "3.0.359",
+        "contentHash": "CBaezvN539ze4Sdr357ulqInzj5KpEWLNNDy+OGwLFPD64MWzG0cxylnuHteoTyFZd/97d8o8NB7qsxIfJL6TA=="
       },
       "NUnit": {
         "type": "Direct",
@@ -318,8 +318,8 @@
       },
       "Microsoft.Extensions.Primitives": {
         "type": "Transitive",
-        "resolved": "8.0.0",
-        "contentHash": "bXJEZrW9ny8vjMF1JV253WeLhpEVzFo1lyaZu1vQ4ZxWUlVvknZ/+ftFgVheLubb4eZPSwwxBeqS1JkCOjxd8g=="
+        "resolved": "10.0.16",
+        "contentHash": "AsbSnJ2d+0jNwsFl5ifd1L69l0NHk7vyT7cE1nANIblfny2+RRftIoCGEQ7ZmPchgVWKgNbzPa1nPGXO5/AYGA=="
       },
       "Microsoft.Extensions.WebEncoders": {
         "type": "Transitive",
@@ -363,10 +363,10 @@
       },
       "Microsoft.Net.Http.Headers": {
         "type": "Transitive",
-        "resolved": "2.3.14",
-        "contentHash": "sQSeH/noFADyP7/WIdOHevM0GOkkxzqkqVw48E1u8mi6kUL5qWDfJ3vY/VY3TWutYRKGGYDH+a5fL89ey2ZWrg==",
+        "resolved": "10.0.16",
+        "contentHash": "LrDkrAy+GVql9Kjsz8My4VbeEmy65o0D+kdH3jDYOOHbHi719nXKkAhVzN98dsMuOBSQtBx2s86rJTrTu2QeUA==",
         "dependencies": {
-          "Microsoft.Extensions.Primitives": "8.0.0"
+          "Microsoft.Extensions.Primitives": "10.0.16"
         }
       },
       "Microsoft.Testing.Extensions.Telemetry": {
@@ -472,7 +472,7 @@
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
           "CoreXml": "[0.3.0, )",
-          "Microsoft.AspNetCore.WebUtilities": "[2.3.15, )",
+          "Microsoft.AspNetCore.WebUtilities": "[10.0.16, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )"
         }
       },
@@ -596,11 +596,11 @@
       },
       "Microsoft.AspNetCore.WebUtilities": {
         "type": "CentralTransitive",
-        "requested": "[2.3.15, )",
-        "resolved": "2.3.15",
-        "contentHash": "lq6Hqj65n3rboYu3WwOuJOScfTKppQNZNNKOxUa/Gzlt5OM8MOFG2zvIWIjFjDnfzRv7LbejmqBOB+MO+xlTQA==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "blPkfknt48tCBRNCWk5hghaf7XHrpym9XGEzFWnSoMqUfO11VPrJ/p315j66L9TwtaVsLF9UxOGTWkEcccpycA==",
         "dependencies": {
-          "Microsoft.Net.Http.Headers": "2.3.14"
+          "Microsoft.Net.Http.Headers": "10.0.16"
         }
       },
       "Microsoft.Bcl.Cryptography": {
@@ -633,9 +633,9 @@
     "net11.0": {
       "Meziantou.Analyzer": {
         "type": "Direct",
-        "requested": "[3.0.346, )",
-        "resolved": "3.0.346",
-        "contentHash": "v2BdV5Q+uzjsBdtq6OP//4XvZvy4Wts7x1t4lPRbLUf/s9PKfm/ixjlWBSbu0oDA/cTJKNsDgNiKhYcpxTXzpg=="
+        "requested": "[3.0.359, )",
+        "resolved": "3.0.359",
+        "contentHash": "CBaezvN539ze4Sdr357ulqInzj5KpEWLNNDy+OGwLFPD64MWzG0cxylnuHteoTyFZd/97d8o8NB7qsxIfJL6TA=="
       },
       "NUnit": {
         "type": "Direct",
@@ -889,8 +889,8 @@
       },
       "Microsoft.Net.Http.Headers": {
         "type": "Transitive",
-        "resolved": "2.3.14",
-        "contentHash": "sQSeH/noFADyP7/WIdOHevM0GOkkxzqkqVw48E1u8mi6kUL5qWDfJ3vY/VY3TWutYRKGGYDH+a5fL89ey2ZWrg=="
+        "resolved": "10.0.16",
+        "contentHash": "LrDkrAy+GVql9Kjsz8My4VbeEmy65o0D+kdH3jDYOOHbHi719nXKkAhVzN98dsMuOBSQtBx2s86rJTrTu2QeUA=="
       },
       "Microsoft.Testing.Extensions.Telemetry": {
         "type": "Transitive",
@@ -995,7 +995,7 @@
           "CoreWCF.Http": "[1.9.2, )",
           "CoreWCF.Primitives": "[1.9.2, )",
           "CoreXml": "[0.3.0, )",
-          "Microsoft.AspNetCore.WebUtilities": "[2.3.15, )",
+          "Microsoft.AspNetCore.WebUtilities": "[10.0.16, )",
           "Microsoft.Bcl.Cryptography": "[11.0.1, )"
         }
       },
@@ -1109,11 +1109,11 @@
       },
       "Microsoft.AspNetCore.WebUtilities": {
         "type": "CentralTransitive",
-        "requested": "[2.3.15, )",
-        "resolved": "2.3.15",
-        "contentHash": "lq6Hqj65n3rboYu3WwOuJOScfTKppQNZNNKOxUa/Gzlt5OM8MOFG2zvIWIjFjDnfzRv7LbejmqBOB+MO+xlTQA==",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "blPkfknt48tCBRNCWk5hghaf7XHrpym9XGEzFWnSoMqUfO11VPrJ/p315j66L9TwtaVsLF9UxOGTWkEcccpycA==",
         "dependencies": {
-          "Microsoft.Net.Http.Headers": "2.3.14"
+          "Microsoft.Net.Http.Headers": "10.0.16"
         }
       },
       "Microsoft.Bcl.Cryptography": {

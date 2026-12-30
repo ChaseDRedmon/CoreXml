@@ -96,7 +96,7 @@ pub(crate) fn extract_with_archive(
         .into());
     }
     require_new(destination)?;
-    if bytes.len() > 20_000_000 || format!("{:x}", Sha256::digest(&bytes)) != expected {
+    if bytes.len() > 20_000_000 || crate::hex_lower(&Sha256::digest(&bytes)) != expected {
         return Err("Archive digest mismatch; nothing extracted.".into());
     }
     let mut archive = ZipArchive::new(Cursor::new(&bytes))?;

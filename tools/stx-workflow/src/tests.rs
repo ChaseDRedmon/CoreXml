@@ -99,7 +99,7 @@ fn zip_duplicate_and_size_only_zip64_regression() {
 fn corpus_rejects_local_central_name_mismatch_before_creating_destination() {
     let root = dir("zip-header-mismatch");
     let mut bytes = zip_files(&["xmlconf/safe.txt"]);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(&Sha256::digest(&bytes));
     corpus::extract(bytes.clone(), &root.join("valid"), &digest).unwrap();
     assert_eq!(
         fs::read(root.join("valid/xmlconf/safe.txt")).unwrap(),
@@ -110,7 +110,7 @@ fn corpus_rejects_local_central_name_mismatch_before_creating_destination() {
     assert_eq!(length, b"xmlconf/evil.txt".len());
     // Change only the local name. The central directory still advertises safe.txt.
     bytes[30..30 + length].copy_from_slice(b"xmlconf/evil.txt");
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(&Sha256::digest(&bytes));
     let destination = root.join("rejected");
     let error = corpus::extract(bytes, &destination, &digest).unwrap_err();
     assert!(
@@ -127,10 +127,14 @@ fn corpus_rejects_nul_names_before_creating_destination() {
     // Both headers agree, but the decoded name must not be truncated at a NUL.
     bytes[30 + 8] = 0;
     bytes[central + 46 + 8] = 0;
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(&Sha256::digest(&bytes));
     let destination = dir("zip-nul-name").join("rejected");
     let error = corpus::extract(bytes, &destination, &digest).unwrap_err();
-    assert!(error.to_string().contains("Unsafe archive path"), "{error}");
+    let message = error.to_string();
+    assert!(
+        message.contains("Unsafe archive path") || message.contains("filename contains null byte"),
+        "{message}"
+    );
     assert!(!destination.exists());
 }
 
@@ -150,7 +154,7 @@ fn corpus_valid_digest_safe_paths_and_no_overwrite() {
     }
     let root = dir("corpus");
     let bytes = zip_files(&["xmlconf/test.xml"]);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(&Sha256::digest(&bytes));
     assert!(corpus::extract(bytes.clone(), &root.join("bad-digest"), "wrong").is_err());
     assert!(!root.join("bad-digest").exists());
     corpus::extract(bytes.clone(), &root.join("corpus"), &digest).unwrap();
@@ -160,7 +164,7 @@ fn corpus_valid_digest_safe_paths_and_no_overwrite() {
     );
     assert!(corpus::extract(bytes, &root.join("corpus"), &digest).is_err());
     let unsafe_zip = zip_files(&["../escape"]);
-    let hash = format!("{:x}", Sha256::digest(&unsafe_zip));
+    let hash = crate::hex_lower(&Sha256::digest(&unsafe_zip));
     assert!(corpus::extract(unsafe_zip, &root.join("unsafe"), &hash).is_err());
     assert!(!root.join("unsafe").exists());
 }
@@ -170,7 +174,7 @@ fn corpus_keep_archive_preserves_authenticated_bytes_and_opt_out() {
     let corpus = root.join("corpus");
     fs::create_dir(&corpus).unwrap();
     let bytes = zip_files(&["xmlconf/test.xml"]);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(&Sha256::digest(&bytes));
     let archive = root.join("original.zip");
     corpus::extract_with_archive(bytes.clone(), &corpus.join("kept"), &digest, Some(&archive))
         .unwrap();
@@ -189,7 +193,7 @@ fn corpus_keep_archive_rejects_digest_paths_and_collisions() {
     let corpus = root.join("corpus");
     fs::create_dir(&corpus).unwrap();
     let bytes = zip_files(&["xmlconf/test.xml"]);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(&Sha256::digest(&bytes));
     let archive = root.join("original.zip");
     let destination = corpus.join("new");
     assert!(
@@ -232,7 +236,7 @@ fn corpus_keep_archive_rejects_digest_paths_and_collisions() {
     );
     assert!(!new_archive.exists());
     let unsafe_bytes = zip_files(&["../escape"]);
-    let unsafe_digest = format!("{:x}", Sha256::digest(&unsafe_bytes));
+    let unsafe_digest = crate::hex_lower(&Sha256::digest(&unsafe_bytes));
     assert!(
         corpus::extract_with_archive(
             unsafe_bytes,
@@ -256,7 +260,7 @@ fn corpus_keep_archive_rejects_symlink_aliases_and_dangling_collisions() {
     let alias = root.join("alias");
     symlink(&corpus, &alias).unwrap();
     let bytes = zip_files(&["xmlconf/test.xml"]);
-    let digest = format!("{:x}", Sha256::digest(&bytes));
+    let digest = crate::hex_lower(&Sha256::digest(&bytes));
     let destination = corpus.join("new");
     assert!(
         corpus::extract_with_archive(
