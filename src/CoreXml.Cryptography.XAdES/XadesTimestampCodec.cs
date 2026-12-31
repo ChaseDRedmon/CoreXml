@@ -88,6 +88,27 @@ public static class XadesTimestampCodec
         IXadesTimestampTrustValidator? trustValidator,
         int minimumRsaKeySizeBits = 2048,
         DateTimeOffset? evaluationTimeUtc = null)
+        => ParseAndValidateTimestampTokenCore(
+            tokenDer,
+            expectedMessageImprint,
+            allowedDigestAlgorithms,
+            limits,
+            trustPolicy,
+            trustValidator,
+            minimumRsaKeySizeBits,
+            evaluationTimeUtc,
+            allowedEcCurves: null);
+
+    internal static XadesTimestampInfo ParseAndValidateTimestampTokenCore(
+        ReadOnlySpan<byte> tokenDer,
+        ReadOnlySpan<byte> expectedMessageImprint,
+        IReadOnlyList<XmlDigestAlgorithm> allowedDigestAlgorithms,
+        XadesLimits limits,
+        IXmlSignerTrustPolicy? trustPolicy,
+        IXadesTimestampTrustValidator? trustValidator,
+        int minimumRsaKeySizeBits,
+        DateTimeOffset? evaluationTimeUtc,
+        IReadOnlyList<XmlEcCurve>? allowedEcCurves)
     {
         ArgumentNullException.ThrowIfNull(allowedDigestAlgorithms);
         ArgumentNullException.ThrowIfNull(limits);
@@ -95,6 +116,7 @@ public static class XadesTimestampCodec
         if (trustPolicy is null && trustValidator is null)
             throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, "CXML_XADES_TSA_TRUST_REQUIRED", "A TSA trust policy or timestamp trust validator is required to verify timestamps.");
 
+        IReadOnlyList<XmlEcCurve> effectiveCurves = allowedEcCurves ?? XmlKeyConstraintPolicy.Default.AllowedEcCurves;
         ParsedCmsTimestamp parsed = ParseCmsTimestampCore(tokenDer, limits);
 
         if (!ContainsDigestAlgorithm(allowedDigestAlgorithms, parsed.ImprintDigestAlgorithm) ||
@@ -122,8 +144,51 @@ public static class XadesTimestampCodec
             throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TST_SIGNER_ID_MISMATCH", "Timestamp SignerInfo IssuerAndSerialNumber does not match the embedded TSA certificate.");
         }
 
+        // Evaluate caller trust policy BEFORE signature crypto, EKU, and lifetime checks
+        // to avoid unauthenticated cryptographic oracles over untrusted embedded certificates.
+        if (trustPolicy is not null)
+        {
+            var hint = new XmlSignerHint(parsed.TsaCertificateDer);
+            IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(hint);
+            bool trusted = false;
+            string lastCode = "CXML_XADES_TSA_UNTRUSTED";
+            int evaluationAttempts = 0;
+            if (candidates is not null)
+            {
+                var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, effectiveCurves);
+                string sigAlgUri = XmlSecurityAlgorithmUris.GetUri(parsed.SignerSignatureAlgorithm);
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    X509Certificate2 candidate = candidates[i];
+                    if (candidate is null)
+                        continue;
+                    if (!candidate.RawDataMemory.Span.SequenceEqual(parsed.TsaCertificateDer))
+                        continue;
+                    if (++evaluationAttempts > limits.MaxCandidateVerificationAttempts)
+                        throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, "CXML_XADES_CANDIDATE_KEY_LIMIT", "Candidate TSA certificate verification attempts exceeded configured limit.");
+
+                    var evalCtx = new XmlSignerEvaluationContext(
+                        candidate,
+                        sigAlgUri,
+                        parsed.SignerSignatureAlgorithm,
+                        keyPolicy,
+                        XmlCryptoProviderSet.Empty);
+                    XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
+                    if (decision.IsTrusted)
+                    {
+                        trusted = true;
+                        break;
+                    }
+                    lastCode = decision.DiagnosticCode;
+                }
+            }
+
+            if (!trusted)
+                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, lastCode, "TSA certificate is not trusted by the configured trust policy.");
+        }
+
         // Verify cryptographic signature over raw DER TSTInfo bytes.
-        if (!VerifyCmsSignature(parsed.TstInfoDer, parsed.SignatureBytes, parsed.SignerSignatureAlgorithm, parsed.SignerDigestAlgorithm, tsaCert, minimumRsaKeySizeBits))
+        if (!VerifyCmsSignature(parsed.TstInfoDer, parsed.SignatureBytes, parsed.SignerSignatureAlgorithm, parsed.SignerDigestAlgorithm, tsaCert, minimumRsaKeySizeBits, effectiveCurves))
             throw new XmlSecurityException(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XADES_TST_SIGNATURE_INVALID", "Timestamp token signature verification failed.");
 
         // Enforce RFC 3161 §2.3 critical id-kp-timeStamping EKU on the TSA certificate.
@@ -146,41 +211,6 @@ public static class XadesTimestampCodec
             parsed.PolicyOid,
             parsed.TsaCertificateDer,
             tokenDer.ToArray());
-
-        if (trustPolicy is not null)
-        {
-            var hint = new XmlSignerHint(parsed.TsaCertificateDer);
-            IReadOnlyList<X509Certificate2> candidates = trustPolicy.ResolveCandidateCertificates(hint);
-            bool trusted = false;
-            string lastCode = "CXML_XADES_TSA_UNTRUSTED";
-            if (candidates is not null)
-            {
-                for (int i = 0; i < candidates.Count; i++)
-                {
-                    X509Certificate2 candidate = candidates[i];
-                    if (candidate is null)
-                        continue;
-                    if (!candidate.RawDataMemory.Span.SequenceEqual(parsed.TsaCertificateDer))
-                        continue;
-                    var evalCtx = new XmlSignerEvaluationContext(
-                        candidate,
-                        XmlSecurityAlgorithmUris.GetUri(parsed.SignerSignatureAlgorithm),
-                        parsed.SignerSignatureAlgorithm,
-                        new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, XmlKeyConstraintPolicy.Default.AllowedEcCurves),
-                        XmlCryptoProviderSet.Empty);
-                    XmlTrustDecision decision = trustPolicy.EvaluateSigner(evalCtx);
-                    if (decision.IsTrusted)
-                    {
-                        trusted = true;
-                        break;
-                    }
-                    lastCode = decision.DiagnosticCode;
-                }
-            }
-
-            if (!trusted)
-                throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, lastCode, "TSA certificate is not trusted by the configured trust policy.");
-        }
 
         if (trustValidator is not null && !trustValidator.ValidateTimestampToken(info, tsaCert, out string validatorCode))
             throw new XmlSecurityException(XmlSecurityFailureKind.UntrustedSigner, string.IsNullOrWhiteSpace(validatorCode) ? "CXML_XADES_TSA_UNTRUSTED" : validatorCode, "TSA certificate or timestamp token was rejected by the timestamp trust validator.");
@@ -257,9 +287,9 @@ public static class XadesTimestampCodec
         {
             return X509CertificateLoader.LoadCertificate(certDer);
         }
-        catch (CryptographicException ex)
+        catch (CryptographicException)
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_CERT_DER", "Invalid X.509 certificate DER.", ex);
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_CERT_DER", "Invalid X.509 certificate DER.");
         }
     }
 
@@ -481,40 +511,52 @@ public static class XadesTimestampCodec
         ReadOnlySpan<byte> signatureBytes,
         XmlSignatureAlgorithm algorithm,
         X509Certificate2 certificate,
-        int minimumRsaKeySizeBits)
+        int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve>? allowedEcCurves = null)
     {
-        HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
-        switch (algorithm)
+        try
         {
-            case XmlSignatureAlgorithm.RsaSha256:
-            case XmlSignatureAlgorithm.RsaSha384:
-            case XmlSignatureAlgorithm.RsaSha512:
+            HashAlgorithmName hashAlg = XadesConstants.GetHashAlgorithmName(algorithm);
+            switch (algorithm)
             {
-                using RSA? rsa = certificate.GetRSAPublicKey();
-                if (rsa is null || rsa.KeySize < minimumRsaKeySizeBits)
+                case XmlSignatureAlgorithm.RsaSha256:
+                case XmlSignatureAlgorithm.RsaSha384:
+                case XmlSignatureAlgorithm.RsaSha512:
+                {
+                    using RSA? rsa = certificate.GetRSAPublicKey();
+                    if (rsa is null || rsa.KeySize < minimumRsaKeySizeBits)
+                        return false;
+                    return rsa.VerifyData(data, signatureBytes, hashAlg, RSASignaturePadding.Pkcs1);
+                }
+                case XmlSignatureAlgorithm.RsaPssSha256:
+                case XmlSignatureAlgorithm.RsaPssSha384:
+                case XmlSignatureAlgorithm.RsaPssSha512:
+                {
+                    using RSA? rsa = certificate.GetRSAPublicKey();
+                    if (rsa is null || rsa.KeySize < minimumRsaKeySizeBits)
+                        return false;
+                    return rsa.VerifyData(data, signatureBytes, hashAlg, RSASignaturePadding.Pss);
+                }
+                case XmlSignatureAlgorithm.EcdsaSha256:
+                case XmlSignatureAlgorithm.EcdsaSha384:
+                case XmlSignatureAlgorithm.EcdsaSha512:
+                {
+                    using ECDsa? ecdsa = certificate.GetECDsaPublicKey();
+                    if (ecdsa is null || !IsMatchingEcdsaCurve(ecdsa, algorithm))
+                        return false;
+                    ECParameters ecParams = ecdsa.ExportParameters(includePrivateParameters: false);
+                    var keyPolicy = new XmlKeyConstraintPolicy(minimumRsaKeySizeBits, allowedEcCurves ?? XmlKeyConstraintPolicy.Default.AllowedEcCurves);
+                    if (!keyPolicy.IsEcCurveAllowed(ecParams.Curve.Oid?.Value))
+                        return false;
+                    return ecdsa.VerifyData(data, signatureBytes, hashAlg, DSASignatureFormat.Rfc3279DerSequence);
+                }
+                default:
                     return false;
-                return rsa.VerifyData(data, signatureBytes, hashAlg, RSASignaturePadding.Pkcs1);
             }
-            case XmlSignatureAlgorithm.RsaPssSha256:
-            case XmlSignatureAlgorithm.RsaPssSha384:
-            case XmlSignatureAlgorithm.RsaPssSha512:
-            {
-                using RSA? rsa = certificate.GetRSAPublicKey();
-                if (rsa is null || rsa.KeySize < minimumRsaKeySizeBits)
-                    return false;
-                return rsa.VerifyData(data, signatureBytes, hashAlg, RSASignaturePadding.Pss);
-            }
-            case XmlSignatureAlgorithm.EcdsaSha256:
-            case XmlSignatureAlgorithm.EcdsaSha384:
-            case XmlSignatureAlgorithm.EcdsaSha512:
-            {
-                using ECDsa? ecdsa = certificate.GetECDsaPublicKey();
-                if (ecdsa is null || !IsMatchingEcdsaCurve(ecdsa, algorithm))
-                    return false;
-                return ecdsa.VerifyData(data, signatureBytes, hashAlg, DSASignatureFormat.Rfc3279DerSequence);
-            }
-            default:
-                return false;
+        }
+        catch (CryptographicException)
+        {
+            return false;
         }
     }
 
@@ -691,11 +733,12 @@ public static class XadesTimestampCodec
         XmlSignatureAlgorithm signerSigAlg,
         XmlDigestAlgorithm signerDigestAlg,
         X509Certificate2 tsaCert,
-        int minimumRsaKeySizeBits)
+        int minimumRsaKeySizeBits,
+        IReadOnlyList<XmlEcCurve>? allowedEcCurves = null)
     {
         if (XadesConstants.GetDigestAlgorithmForSignature(signerSigAlg) != signerDigestAlg)
             return false;
-        return VerifyRawSignature(tstInfoDer, signatureBytes, signerSigAlg, tsaCert, minimumRsaKeySizeBits);
+        return VerifyRawSignature(tstInfoDer, signatureBytes, signerSigAlg, tsaCert, minimumRsaKeySizeBits, allowedEcCurves);
     }
 
     private static byte[] EncodeCmsSignedData(
@@ -939,9 +982,9 @@ public static class XadesTimestampCodec
                 signerSerialBytes,
                 signatureBytes);
         }
-        catch (AsnContentException ex)
+        catch (AsnContentException)
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_TST_MALFORMED_DER", "Timestamp token is not valid ASN.1 DER.", ex);
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_TST_MALFORMED_DER", "Timestamp token is not valid ASN.1 DER.");
         }
     }
 

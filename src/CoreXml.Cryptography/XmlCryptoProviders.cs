@@ -1055,6 +1055,20 @@ public sealed class XmlSignerEvaluationContext
     /// <summary>Gets the profile-scoped provider set.</summary>
     public XmlCryptoProviderSet Providers { get; }
 
+    private readonly X509KeyUsageFlags _requiredKeyUsage = X509KeyUsageFlags.DigitalSignature;
+
+    /// <summary>Gets the X.509 KeyUsage bit required for this signature verification (defaults to <see cref="X509KeyUsageFlags.DigitalSignature"/>; CRL verification uses <see cref="X509KeyUsageFlags.CrlSign"/>).</summary>
+    public X509KeyUsageFlags RequiredKeyUsage
+    {
+        get => _requiredKeyUsage;
+        init
+        {
+            if (value == X509KeyUsageFlags.None)
+                throw new ArgumentOutOfRangeException(nameof(value), "RequiredKeyUsage cannot be X509KeyUsageFlags.None.");
+            _requiredKeyUsage = value;
+        }
+    }
+
     /// <summary>Initializes a new <see cref="XmlSignerEvaluationContext"/>.</summary>
     public XmlSignerEvaluationContext(
         X509Certificate2 verifiedCertificate,

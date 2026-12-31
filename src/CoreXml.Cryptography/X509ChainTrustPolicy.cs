@@ -306,7 +306,7 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         X509Certificate2 verifiedCert = context.VerifiedCertificate;
         FindCachedSigner(verifiedCert, out KnownSignerEntry? knownEntry, out LeafCacheEntry? cachedLeaf);
 
-        XmlTrustDecision? chainFailure = ValidateCertificateChainAndConstraints(verifiedCert, skipLocalAnchorGate: cachedLeaf is not null);
+        XmlTrustDecision? chainFailure = ValidateCertificateChainAndConstraints(verifiedCert, skipLocalAnchorGate: cachedLeaf is not null, context.RequiredKeyUsage);
         if (chainFailure is not null)
             return chainFailure;
 
@@ -458,10 +458,10 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         return XmlSignerKeyValidation.EvaluateLegacyKeyConstraints(certificate, algorithm, minimumRsaKeySizeBits);
     }
 
-    private XmlTrustDecision? ValidateCertificateChainAndConstraints(X509Certificate2 certificate, bool skipLocalAnchorGate)
+    private XmlTrustDecision? ValidateCertificateChainAndConstraints(X509Certificate2 certificate, bool skipLocalAnchorGate, X509KeyUsageFlags requiredKeyUsage = X509KeyUsageFlags.DigitalSignature)
     {
         // Fast local leaf policy checks run before any chain build or online revocation lookup.
-        if (!XmlSignerKeyValidation.IsKeyUsageAllowedForSigning(certificate, _requireDigitalSignatureKeyUsage))
+        if (!XmlSignerKeyValidation.IsKeyUsageAllowed(certificate, requiredKeyUsage, _requireDigitalSignatureKeyUsage))
             return XmlTrustDecision.Untrusted("CXML_TRUST_KEY_USAGE_INVALID");
         if (!HasAllRequiredEkus(certificate))
             return XmlTrustDecision.Untrusted("CXML_TRUST_EKU_MISMATCH");
