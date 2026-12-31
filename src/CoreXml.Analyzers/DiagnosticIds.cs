@@ -32,6 +32,7 @@ internal static class DiagnosticIds
     public const string NonAotXmlSerializableConverterFactory = "CXML1012";
     public const string ExcessiveCoreResourceQuota = "CXML1013";
     public const string DisabledBufferZeroingOptOut = "CXML1014";
+    public const string CallerOwnedBufferNotZeroed = "CXML1015";
 
     // Core performance, fast paths & AOT (P26.3)
     public const string UncachedXmlSerializerOptions = "CXML2001";
@@ -131,6 +132,7 @@ internal static class DiagnosticIds
     public const string PreferAsyncOrFusedXmlCrypto = "CXML6007";
     public const string MigrateLegacyXmlC14nAndUris = "CXML6008";
     public const string MigrateLegacySignedAndEncryptedXml = "CXML6009";
+    public const string CryptoPlaintextUnzeroedBuffer = "CXML6010";
 
     // CoreXml.XPath (P26.13)
     public const string InvalidXPathNamespaceOrOptions = "CXML7001";

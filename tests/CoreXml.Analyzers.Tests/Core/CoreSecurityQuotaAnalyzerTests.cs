@@ -398,6 +398,158 @@ public sealed class CoreSecurityQuotaAnalyzerTests
     }
 
     [Test]
+    public async Task CXML1015_DetectsUnzeroedCallerOwnedBuffersPipesAndMaterializations_AndAllowsZeroingAlternatives()
+    {
+        const string Source = """
+            using System;
+            using System.Buffers;
+            using System.IO;
+            using System.IO.Pipelines;
+            using System.Runtime.InteropServices;
+            using System.Security.Cryptography;
+            using System.Threading.Tasks;
+            using CoreXml;
+            using CoreXml.Dom;
+
+            public sealed class Order { public int Id { get; set; } }
+
+            public static class Demo
+            {
+                public static async Task BadUsagesAsync(Order order, Stream rawStream, byte[] unrelated)
+                {
+                    using var ms = new MemoryStream();
+                    XmlSerializer.Serialize(ms, order);
+
+                    var abw = new ArrayBufferWriter<byte>();
+                    using var writer = new Utf8XmlWriter(abw);
+
+                    using var sw = new Utf8XmlStreamWriter(new MemoryStream());
+
+                    var defaultPipe = new Pipe();
+                    await XmlSerializer.SerializeAsync(defaultPipe.Writer, order);
+                    using var dom = await XmlDocument.ParseAsync(defaultPipe.Reader);
+
+                    var sharedPoolPipe = new Pipe(new PipeOptions(pool: MemoryPool<byte>.Shared));
+                    _ = await XmlSerializer.DeserializeAsync<Order>(sharedPoolPipe.Reader);
+
+                    PipeReader defaultReader = PipeReader.Create(rawStream);
+                    _ = await XmlSerializer.DeserializeAsync<Order>(defaultReader);
+
+                    PipeWriter defaultWriter = PipeWriter.Create(rawStream, new StreamPipeWriterOptions(leaveOpen: true));
+                    await XmlSerializer.SerializeAsync(defaultWriter, order);
+
+                    using var pooled = new XmlPooledBufferWriter();
+                    await pooled.WriteToAsync(new MemoryStream());
+                    byte[] materialized = pooled.ToArray();
+                    // Wrong-local wipe using materialized.Length must NOT silence CXML1015
+                    CryptographicOperations.ZeroMemory(unrelated.AsSpan(0, materialized.Length));
+
+                    ReadOnlyMemory<byte> memCopy = pooled.WrittenMemory;
+                    // Lambda calling ZeroMemory on captured outer local must NOT silence CXML1015
+                    Action neverCalled = () => CryptographicOperations.ZeroMemory(materialized);
+                    _ = (dom, memCopy, neverCalled);
+                }
+
+                public static async Task GoodUsagesAsync(Order order, Stream rawStream, ReadOnlySequence<byte> seq)
+                {
+                    // 1. XmlPooledBufferWriter + LeaseWrittenMemory / WriteToAsync(non-MemoryStream)
+                    using var pooled = new XmlPooledBufferWriter();
+                    XmlSerializer.Serialize(pooled, order);
+                    using (var lease = pooled.LeaseWrittenMemory())
+                    {
+                        _ = lease.Memory.Length;
+                    }
+                    await pooled.WriteToAsync(rawStream);
+
+                    // 2. Pipe / PipeReader / PipeWriter with XmlZeroingMemoryPool.Shared & PipeReader.Create(ReadOnlySequence<byte>)
+                    var zeroPipe = new Pipe(new PipeOptions(pool: XmlZeroingMemoryPool.Shared));
+                    await XmlSerializer.SerializeAsync(zeroPipe.Writer, order);
+                    _ = await XmlSerializer.DeserializeAsync<Order>(zeroPipe.Reader);
+
+                    PipeReader zeroReader = PipeReader.Create(rawStream, new StreamPipeReaderOptions(pool: XmlZeroingMemoryPool.Shared));
+                    _ = await XmlSerializer.DeserializeAsync<Order>(zeroReader);
+
+                    PipeWriter zeroWriter = PipeWriter.Create(rawStream, new StreamPipeWriterOptions(pool: XmlZeroingMemoryPool.Shared));
+                    await XmlSerializer.SerializeAsync(zeroWriter, order);
+
+                    PipeReader seqReader = PipeReader.Create(seq);
+                    _ = await XmlSerializer.DeserializeAsync<Order>(seqReader);
+
+                    // 3. Caller explicitly zeroes MemoryStream (via GetBuffer or TryGetBuffer) / materialized byte[] / WrittenMemory
+                    using var wipedMs = new MemoryStream();
+                    XmlSerializer.Serialize(wipedMs, order);
+                    CryptographicOperations.ZeroMemory(wipedMs.GetBuffer());
+
+                    using var tryBufMs = new MemoryStream();
+                    XmlSerializer.Serialize(tryBufMs, order);
+                    if (tryBufMs.TryGetBuffer(out ArraySegment<byte> seg))
+                    {
+                        CryptographicOperations.ZeroMemory(seg);
+                    }
+
+                    byte[] wipedCopy = pooled.ToArray();
+                    try
+                    {
+                        _ = wipedCopy.Length;
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(wipedCopy);
+                    }
+
+                    ReadOnlyMemory<byte> wipedMem = pooled.WrittenMemory;
+                    if (MemoryMarshal.TryGetArray(wipedMem, out ArraySegment<byte> memSeg))
+                    {
+                        CryptographicOperations.ZeroMemory(memSeg);
+                    }
+
+                    // 4. Compliant lambda & local function wiping their own locals must NOT false-positive
+                    Action innerLambda = () =>
+                    {
+                        byte[] innerCopy = pooled.ToArray();
+                        try
+                        {
+                            _ = innerCopy.Length;
+                        }
+                        finally
+                        {
+                            CryptographicOperations.ZeroMemory(innerCopy);
+                        }
+                    };
+                    void InnerLocal()
+                    {
+                        using var innerMs = new MemoryStream();
+                        XmlSerializer.Serialize(innerMs, order);
+                        if (innerMs.TryGetBuffer(out var innerSeg))
+                        {
+                            CryptographicOperations.ZeroMemory(innerSeg);
+                        }
+                    }
+                    innerLambda();
+                    InnerLocal();
+                }
+            }
+            """;
+
+        ExpectedDiagnostic[] expected =
+        [
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 18, Severity: DiagnosticSeverity.Info, MessageContains: "MemoryStream"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 21, Severity: DiagnosticSeverity.Info, MessageContains: "ArrayBufferWriter<byte>"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 23, Severity: DiagnosticSeverity.Info, MessageContains: "MemoryStream"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 26, Severity: DiagnosticSeverity.Info, MessageContains: "XmlZeroingMemoryPool.Shared"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 27, Severity: DiagnosticSeverity.Info, MessageContains: "XmlZeroingMemoryPool.Shared"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 30, Severity: DiagnosticSeverity.Info, MessageContains: "XmlZeroingMemoryPool.Shared"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 33, Severity: DiagnosticSeverity.Info, MessageContains: "XmlZeroingMemoryPool.Shared"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 36, Severity: DiagnosticSeverity.Info, MessageContains: "XmlZeroingMemoryPool.Shared"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 39, Severity: DiagnosticSeverity.Info, MessageContains: "MemoryStream"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 40, Severity: DiagnosticSeverity.Info, MessageContains: "ToArray"),
+            new(DiagnosticIds.CallerOwnedBufferNotZeroed, Line: 44, Severity: DiagnosticSeverity.Info, MessageContains: "WrittenMemory"),
+        ];
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreSecurityQuotaAnalyzer>(Source, expected);
+    }
+
+    [Test]
     public async Task CoreSecurityQuotaAnalyzer_DoesNothingWhenCoreXmlNotReferenced()
     {
         const string Source = """

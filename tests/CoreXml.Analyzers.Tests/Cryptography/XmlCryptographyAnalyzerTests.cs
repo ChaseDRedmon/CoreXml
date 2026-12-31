@@ -833,4 +833,245 @@ public sealed class XmlCryptographyAnalyzerTests
             equivalenceKey: "PreferAsyncStreamingSignature",
             additionalReferences: s_cryptoRefs);
     }
+
+    [Test]
+    public async Task CXML6010_DetectsUnzeroedCryptoPlaintextMaterializationAndBuffers_AndAllowsPooledOrFinallyZeroed()
+    {
+        const string source = """
+            using System;
+            using System.Buffers;
+            using System.IO;
+            using System.Security.Cryptography;
+            using CoreXml;
+            using CoreXml.Cryptography;
+
+            public static class Demo
+            {
+                public static void BadCryptoBuffers(
+                    DecryptedXmlResult decrypted,
+                    VerifiedXmlSelection verified,
+                    ReadOnlySpan<byte> signedXml,
+                    XmlTargetSelector selector,
+                    IXmlSignerTrustPolicy trust,
+                    byte[] otherBuf)
+                {
+                    byte[] raw1 = decrypted.ToDecryptedUtf8Bytes();
+                    byte[] raw2 = decrypted.ToReconstructedDocumentUtf8Bytes();
+                    byte[] raw3 = verified.ToUtf8Bytes();
+
+                    // ZeroMemory outside finally must still warn on CXML6010 (exception path skips wipe)
+                    byte[] unsafeWipe = verified.ToUtf8Bytes();
+                    CryptographicOperations.ZeroMemory(unsafeWipe);
+
+                    // Lambda inside finally must NOT silence CXML6010
+                    byte[] lambdaWipe = verified.ToUtf8Bytes();
+                    try
+                    {
+                        _ = lambdaWipe.Length;
+                    }
+                    finally
+                    {
+                        Action _ = () => CryptographicOperations.ZeroMemory(lambdaWipe);
+                    }
+
+                    // Wiping another buffer using secret.Length inside finally must NOT silence CXML6010
+                    byte[] wrongTarget = decrypted.ToDecryptedUtf8Bytes();
+                    try
+                    {
+                        _ = wrongTarget.Length;
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(otherBuf.AsSpan(0, wrongTarget.Length));
+                    }
+
+                    // Finally block executed BEFORE materialization must NOT silence CXML6010
+                    byte[] beforeWipe = [];
+                    try { }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(beforeWipe);
+                    }
+                    beforeWipe = decrypted.ToDecryptedUtf8Bytes();
+
+                    var abw = new ArrayBufferWriter<byte>();
+                    Utf8Canonicalizer.Canonicalize(signedXml, abw);
+
+                    using var ms = new MemoryStream();
+                    using var v = XmlEnvelopedSignature.Verify(ms, selector, trust);
+                    _ = (raw1, raw2, raw3, beforeWipe, v);
+                }
+
+                public static void GoodCryptoBuffers(
+                    DecryptedXmlResult decrypted,
+                    VerifiedXmlSelection verified,
+                    ReadOnlySpan<byte> signedXml,
+                    XmlTargetSelector selector,
+                    IXmlSignerTrustPolicy trust)
+                {
+                    using var pooled = new XmlPooledBufferWriter();
+                    Utf8Canonicalizer.Canonicalize(signedXml, pooled);
+
+                    byte[] wiped = decrypted.ToDecryptedUtf8Bytes();
+                    try
+                    {
+                        _ = wiped.Length;
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(wiped);
+                    }
+
+                    byte[] wipedVerified = verified.ToUtf8Bytes();
+                    try
+                    {
+                        _ = wipedVerified.Length;
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(wipedVerified.AsSpan());
+                    }
+
+                    // MemoryStream wiped via TryGetBuffer (inline out var) in finally is compliant
+                    using var safeMs1 = new MemoryStream();
+                    try
+                    {
+                        using var v1 = XmlEnvelopedSignature.Verify(safeMs1, selector, trust);
+                    }
+                    finally
+                    {
+                        if (safeMs1.TryGetBuffer(out var seg1))
+                        {
+                            CryptographicOperations.ZeroMemory(seg1);
+                        }
+                    }
+
+                    // MemoryStream wiped via TryGetBuffer (pre-declared out) in finally is compliant
+                    using var safeMs2 = new MemoryStream();
+                    ArraySegment<byte> seg2;
+                    try
+                    {
+                        using var v2 = XmlEnvelopedSignature.Verify(safeMs2, selector, trust);
+                    }
+                    finally
+                    {
+                        if (safeMs2.TryGetBuffer(out seg2))
+                        {
+                            CryptographicOperations.ZeroMemory(seg2.Array.AsSpan(seg2.Offset, seg2.Count));
+                        }
+                    }
+
+                    // Compliant lambda & local function wiping their own locals inside their own finally blocks
+                    Action lambdaHandler = () =>
+                    {
+                        byte[] innerPlain = decrypted.ToDecryptedUtf8Bytes();
+                        try
+                        {
+                            _ = innerPlain.Length;
+                        }
+                        finally
+                        {
+                            CryptographicOperations.ZeroMemory(innerPlain);
+                        }
+                    };
+                    void LocalHandler()
+                    {
+                        byte[] localPlain = verified.ToUtf8Bytes();
+                        try
+                        {
+                            _ = localPlain.Length;
+                        }
+                        finally
+                        {
+                            CryptographicOperations.ZeroMemory(localPlain);
+                        }
+                    }
+                    lambdaHandler();
+                    LocalHandler();
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptographyAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("CXML6010", Line: 18, Severity: DiagnosticSeverity.Warning, MessageContains: "DeserializeDecrypted<T>()"),
+                new ExpectedDiagnostic("CXML6010", Line: 19, Severity: DiagnosticSeverity.Warning, MessageContains: "DeserializeDecrypted<T>()"),
+                new ExpectedDiagnostic("CXML6010", Line: 20, Severity: DiagnosticSeverity.Warning, MessageContains: "Deserialize<T>()"),
+                new ExpectedDiagnostic("CXML6010", Line: 23, Severity: DiagnosticSeverity.Warning, MessageContains: "ToUtf8Bytes"),
+                new ExpectedDiagnostic("CXML6010", Line: 27, Severity: DiagnosticSeverity.Warning, MessageContains: "ToUtf8Bytes"),
+                new ExpectedDiagnostic("CXML6010", Line: 38, Severity: DiagnosticSeverity.Warning, MessageContains: "ToDecryptedUtf8Bytes"),
+                new ExpectedDiagnostic("CXML6010", Line: 55, Severity: DiagnosticSeverity.Warning, MessageContains: "ToDecryptedUtf8Bytes"),
+                new ExpectedDiagnostic("CXML6010", Line: 58, Severity: DiagnosticSeverity.Warning, MessageContains: "ArrayBufferWriter<byte>"),
+                new ExpectedDiagnostic("CXML6010", Line: 61, Severity: DiagnosticSeverity.Warning, MessageContains: "MemoryStream"),
+            ],
+            additionalReferences: s_cryptoRefs);
+    }
+
+    [Test]
+    public async Task CXML6010_DetectsMemoryStreamAndArrayBufferWriterPassedToSaml2CoreWcfSecurityAndAs4()
+    {
+        const string source = """
+            using System.Buffers;
+            using System.IO;
+            using System.Security.Cryptography;
+
+            namespace CoreXml.Saml2
+            {
+                public static class Saml2Helper
+                {
+                    public static void WriteAssertion(Stream destination) { }
+                }
+            }
+
+            namespace CoreXml.CoreWCF.Security
+            {
+                public static class SoapSecHelper
+                {
+                    public static void WriteEnvelope(IBufferWriter<byte> destination) { }
+                }
+            }
+
+            namespace CoreXml.As4
+            {
+                public static class As4Helper
+                {
+                    public static void ReadMessage(Stream source) { }
+                }
+            }
+
+            public static class Consumer
+            {
+                public static void Trigger()
+                {
+                    using var ms = new MemoryStream();
+                    CoreXml.Saml2.Saml2Helper.WriteAssertion(ms);
+
+                    var abw = new ArrayBufferWriter<byte>();
+                    CoreXml.CoreWCF.Security.SoapSecHelper.WriteEnvelope(abw);
+
+                    CoreXml.As4.As4Helper.ReadMessage(new MemoryStream());
+
+                    // Compliant: zeroed in finally
+                    using var safeMs = new MemoryStream();
+                    try
+                    {
+                        CoreXml.Saml2.Saml2Helper.WriteAssertion(safeMs);
+                    }
+                    finally
+                    {
+                        CryptographicOperations.ZeroMemory(safeMs.GetBuffer());
+                    }
+                }
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XmlCryptographyAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("CXML6010", Line: 34, Severity: DiagnosticSeverity.Warning, MessageContains: "Saml2Helper.WriteAssertion"),
+                new ExpectedDiagnostic("CXML6010", Line: 37, Severity: DiagnosticSeverity.Warning, MessageContains: "SoapSecHelper.WriteEnvelope"),
+                new ExpectedDiagnostic("CXML6010", Line: 39, Severity: DiagnosticSeverity.Warning, MessageContains: "As4Helper.ReadMessage"),
+            ]);
+    }
 }

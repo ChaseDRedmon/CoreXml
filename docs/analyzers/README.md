@@ -1,6 +1,6 @@
 # CoreXml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`CoreXml` ships **145 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including security quota/zeroing rules `CXML1013`–`CXML1014`, `0.4.0` expanded `System.Xml`/`SignedXml` migration fixes `CXML3001`/`CXML3004`/`CXML3010`/`CXML3011`/`CXML6008` with multi-URI `FixAll`, and `CXML9001` implicit Stage-2 profile default warnings)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **87 automated IDE / `dotnet format` code fixes** (`82` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF. See [docs/MIGRATION.md](../MIGRATION.md) for side-by-side Before/After migration guides.
+`CoreXml` ships **147 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including security quota/zeroing rules `CXML1013`–`CXML1015` and `CXML6010`, `0.4.0` expanded `System.Xml`/`SignedXml` migration fixes `CXML3001`/`CXML3004`/`CXML3010`/`CXML3011`/`CXML6008` with multi-URI `FixAll`, and `CXML9001` implicit Stage-2 profile default warnings)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **87 automated IDE / `dotnet format` code fixes** (`82` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF. See [docs/MIGRATION.md](../MIGRATION.md) for side-by-side Before/After migration guides.
 
 ## Installation
 
@@ -94,6 +94,7 @@ dotnet_analyzer_diagnostic.category-CoreXml.Migration.severity = none
 | [CXML1012](CXML1012.md) | `CoreXml.AOT` | `Warning` | Yes | Use XmlSerializableConverterFactory.CreateAotSafe in AOT or trimmed projects |
 | [CXML1013](CXML1013.md) | `CoreXml.Security` | `Warning` | — | Review unbounded or excessive CoreXml resource quota |
 | [CXML1014](CXML1014.md) | `CoreXml.Security` | `Warning` | — | Review disabled pooled buffer zeroing opt-out |
+| [CXML1015](CXML1015.md) | `CoreXml.Security` | `Info` | — | Caller-owned buffer, stream, or pipe is not automatically zeroed by CoreXml |
 
 ### Core Performance, UTF-8 Fast Paths & NativeAOT (`CoreXml`)
 
@@ -223,6 +224,7 @@ dotnet_analyzer_diagnostic.category-CoreXml.Migration.severity = none
 | [CXML6007](CXML6007.md) | `CoreXml.Performance` | `Info` | Yes | Prefer async streaming, fused serialize+sign/encrypt, or precompiled XPath filters |
 | [CXML6008](CXML6008.md) | `CoreXml.Migration` | `Info` | Yes | Migrate XmlDsigExcC14NTransform or legacy algorithm URIs to CoreXml.Cryptography |
 | [CXML6009](CXML6009.md) | `CoreXml.Migration` | `Info` | — | Migrate SignedXml, EncryptedXml, or XmlDsigXPathTransform to CoreXml.Cryptography |
+| [CXML6010](CXML6010.md) | `CoreXml.Security` | `Warning` | — | Cryptographic or security plaintext materialized into unzeroed caller-owned buffer |
 
 ### XPath 1.0, XSD 1.0 & ISO Schematron (`XPath`, `Schema`, `Schematron`)
 

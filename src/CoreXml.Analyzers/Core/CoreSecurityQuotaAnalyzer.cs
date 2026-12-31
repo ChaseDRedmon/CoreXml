@@ -45,10 +45,20 @@ public sealed class CoreSecurityQuotaAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.DisabledBufferZeroingOptOut));
 
+    private static readonly DiagnosticDescriptor s_callerOwnedBufferNotZeroedRule = new(
+        DiagnosticIds.CallerOwnedBufferNotZeroed,
+        "Caller-owned buffer, stream, or pipe is not automatically zeroed by CoreXml",
+        "{0}",
+        DiagnosticCategories.Security,
+        DiagnosticSeverity.Info,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.CallerOwnedBufferNotZeroed));
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
     [
         s_excessiveQuotaRule,
         s_disabledBufferZeroingRule,
+        s_callerOwnedBufferNotZeroedRule,
     ];
 
     public override void Initialize(AnalysisContext context)
@@ -77,6 +87,9 @@ public sealed class CoreSecurityQuotaAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(
                 ctx => AnalyzeInvocation(ctx, active),
                 OperationKind.Invocation);
+
+            startContext.RegisterOperationBlockAction(
+                ctx => AnalyzeCallerOwnedBuffers(ctx, active));
 
             if (symbols.StxXmlSerializerContext is not null && symbols.StxXmlSourceGenerationOptionsAttribute is not null)
             {
@@ -738,9 +751,37 @@ public sealed class CoreSecurityQuotaAnalyzer : DiagnosticAnalyzer
             CtorQuotaRules = ctorRules;
             MethodQuotaRules = methodRules;
             ZeroingCtorTypes = zeroingCtorTypes;
+
+            // CXML1015 symbols
+            Core = core;
+            MemoryStream = compilation.GetTypeByMetadataName("System.IO.MemoryStream");
+            ArrayBufferWriterOpen = compilation.GetTypeByMetadataName("System.Buffers.ArrayBufferWriter`1");
+            Pipe = compilation.GetTypeByMetadataName("System.IO.Pipelines.Pipe");
+            PipeOptions = compilation.GetTypeByMetadataName("System.IO.Pipelines.PipeOptions");
+            PipeReader = compilation.GetTypeByMetadataName("System.IO.Pipelines.PipeReader");
+            PipeWriter = compilation.GetTypeByMetadataName("System.IO.Pipelines.PipeWriter");
+            StreamPipeReaderOptions = compilation.GetTypeByMetadataName("System.IO.Pipelines.StreamPipeReaderOptions");
+            StreamPipeWriterOptions = compilation.GetTypeByMetadataName("System.IO.Pipelines.StreamPipeWriterOptions");
+            MemoryPoolOpen = compilation.GetTypeByMetadataName("System.Buffers.MemoryPool`1");
+            CryptographicOperations = compilation.GetTypeByMetadataName("System.Security.Cryptography.CryptographicOperations");
+            MemoryMarshal = compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
+            XmlPooledBufferWriter = compilation.GetTypeByMetadataName("CoreXml.XmlPooledBufferWriter");
         }
 
+        public WellKnownSymbols Core { get; }
         public INamedTypeSymbol? XmlMultipartReaderOptions { get; }
+        public INamedTypeSymbol? MemoryStream { get; }
+        public INamedTypeSymbol? ArrayBufferWriterOpen { get; }
+        public INamedTypeSymbol? Pipe { get; }
+        public INamedTypeSymbol? PipeOptions { get; }
+        public INamedTypeSymbol? PipeReader { get; }
+        public INamedTypeSymbol? PipeWriter { get; }
+        public INamedTypeSymbol? StreamPipeReaderOptions { get; }
+        public INamedTypeSymbol? StreamPipeWriterOptions { get; }
+        public INamedTypeSymbol? MemoryPoolOpen { get; }
+        public INamedTypeSymbol? CryptographicOperations { get; }
+        public INamedTypeSymbol? MemoryMarshal { get; }
+        public INamedTypeSymbol? XmlPooledBufferWriter { get; }
         public Dictionary<INamedTypeSymbol, Dictionary<string, QuotaRule>> PropertyQuotaRules { get; }
         public Dictionary<INamedTypeSymbol, Dictionary<string, QuotaRule>> CtorQuotaRules { get; }
         public Dictionary<INamedTypeSymbol, Dictionary<string, Dictionary<string, QuotaRule>>> MethodQuotaRules { get; }
@@ -784,5 +825,602 @@ public sealed class CoreSecurityQuotaAnalyzer : DiagnosticAnalyzer
 
             return type;
         }
+    }
+
+    private static void AnalyzeCallerOwnedBuffers(OperationBlockAnalysisContext context, SecurityQuotaSymbols symbols)
+    {
+        var zeroedPositions = new Dictionary<ILocalSymbol, int>(SymbolEqualityComparer.Default);
+        var bufferAliases = new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+        var unzeroedPipeOptionsLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+        var unzeroedPipeLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+
+        // Pass 1: collect locals explicitly zeroed via CryptographicOperations.ZeroMemory (with their max end offset),
+        // buffer alias extractions (MemoryStream.TryGetBuffer / MemoryMarshal.TryGetArray), and default-pool Pipe locals.
+        foreach (IOperation block in context.OperationBlocks)
+        {
+            CollectCallerBufferState(block, context.OwningSymbol, symbols, zeroedPositions, bufferAliases, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+        }
+
+        PropagateBufferAliasZeroing(zeroedPositions, bufferAliases);
+
+        // Pass 2: report CXML1015 on CoreXml writer/serializer/pipe/materialization sites.
+        foreach (IOperation block in context.OperationBlocks)
+        {
+            ReportCallerOwnedBufferDiagnostics(block, context, symbols, zeroedPositions, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+        }
+    }
+
+    private static void CollectCallerBufferState(
+        IOperation operation,
+        ISymbol currentFunction,
+        SecurityQuotaSymbols symbols,
+        Dictionary<ILocalSymbol, int> zeroedPositions,
+        Dictionary<ILocalSymbol, ILocalSymbol> bufferAliases,
+        HashSet<ILocalSymbol> unzeroedPipeOptionsLocals,
+        HashSet<ILocalSymbol> unzeroedPipeLocals)
+    {
+        if (operation is IAnonymousFunctionOperation anonFunc)
+        {
+            CollectCallerBufferState(anonFunc.Body, anonFunc.Symbol, symbols, zeroedPositions, bufferAliases, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+            return;
+        }
+
+        if (operation is ILocalFunctionOperation localFunc)
+        {
+            if (localFunc.Body is not null)
+            {
+                CollectCallerBufferState(localFunc.Body, localFunc.Symbol, symbols, zeroedPositions, bufferAliases, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+            }
+
+            return;
+        }
+
+        switch (operation)
+        {
+            case IInvocationOperation invocation:
+                if (IsZeroMemoryCall(invocation, symbols.CryptographicOperations)
+                    && invocation.Arguments.Length == 1
+                    && TryExtractZeroMemoryTargetLocal(invocation.Arguments[0].Value, out ILocalSymbol? wipedLocal)
+                    && SymbolEqualityComparer.Default.Equals(wipedLocal!.ContainingSymbol, currentFunction))
+                {
+                    RecordMaxPosition(zeroedPositions, wipedLocal!, invocation.Syntax.Span.End);
+                }
+                else if (IsTryGetBufferCall(invocation, symbols.MemoryStream)
+                    && invocation.Instance is not null
+                    && TryGetDirectLocal(invocation.Instance, out ILocalSymbol? msLocal)
+                    && invocation.Arguments.Length == 1
+                    && TryGetOutLocal(invocation.Arguments[0].Value, out ILocalSymbol? segLocal)
+                    && SymbolEqualityComparer.Default.Equals(msLocal!.ContainingSymbol, currentFunction)
+                    && SymbolEqualityComparer.Default.Equals(segLocal!.ContainingSymbol, currentFunction))
+                {
+                    bufferAliases[segLocal!] = msLocal!;
+                }
+                else if (IsMemoryMarshalTryGetArrayCall(invocation, symbols.MemoryMarshal)
+                    && invocation.Arguments.Length == 2
+                    && TryGetDirectLocal(invocation.Arguments[0].Value, out ILocalSymbol? memLocal)
+                    && TryGetOutLocal(invocation.Arguments[1].Value, out ILocalSymbol? arraySegLocal)
+                    && SymbolEqualityComparer.Default.Equals(memLocal!.ContainingSymbol, currentFunction)
+                    && SymbolEqualityComparer.Default.Equals(arraySegLocal!.ContainingSymbol, currentFunction))
+                {
+                    bufferAliases[arraySegLocal!] = memLocal!;
+                }
+                break;
+
+            case IVariableDeclaratorOperation declarator:
+                if (declarator.Initializer?.Value is { } initVal)
+                {
+                    TrackPipeLocalInitializer(declarator.Symbol, initVal, symbols, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+                }
+                break;
+
+            case ISimpleAssignmentOperation assignment:
+                if (TryGetDirectLocal(assignment.Target, out ILocalSymbol? targetLocal))
+                {
+                    TrackPipeLocalInitializer(targetLocal!, assignment.Value, symbols, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+                }
+                break;
+        }
+
+        foreach (IOperation child in operation.ChildOperations)
+        {
+            CollectCallerBufferState(child, currentFunction, symbols, zeroedPositions, bufferAliases, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+        }
+    }
+
+    private static void PropagateBufferAliasZeroing(
+        Dictionary<ILocalSymbol, int> zeroedPositions,
+        Dictionary<ILocalSymbol, ILocalSymbol> bufferAliases)
+    {
+        if (bufferAliases.Count == 0 || zeroedPositions.Count == 0)
+        {
+            return;
+        }
+
+        foreach (KeyValuePair<ILocalSymbol, ILocalSymbol> pair in bufferAliases)
+        {
+            if (zeroedPositions.TryGetValue(pair.Key, out int wipeEnd))
+            {
+                RecordMaxPosition(zeroedPositions, pair.Value, wipeEnd);
+            }
+        }
+    }
+
+    private static void RecordMaxPosition(Dictionary<ILocalSymbol, int> map, ILocalSymbol local, int position)
+    {
+        if (!map.TryGetValue(local, out int existing) || position > existing)
+        {
+            map[local] = position;
+        }
+    }
+
+    private static void TrackPipeLocalInitializer(
+        ILocalSymbol local,
+        IOperation value,
+        SecurityQuotaSymbols symbols,
+        HashSet<ILocalSymbol> unzeroedPipeOptionsLocals,
+        HashSet<ILocalSymbol> unzeroedPipeLocals)
+    {
+        IOperation unwrapped = UnwrapAllConversions(value);
+        if (IsUnzeroedPipeOptionsCreation(unwrapped, symbols))
+        {
+            unzeroedPipeOptionsLocals.Add(local);
+        }
+        else if (IsUnzeroedPipeExpression(unwrapped, symbols, unzeroedPipeOptionsLocals, unzeroedPipeLocals))
+        {
+            unzeroedPipeLocals.Add(local);
+        }
+    }
+
+    private static void ReportCallerOwnedBufferDiagnostics(
+        IOperation operation,
+        OperationBlockAnalysisContext context,
+        SecurityQuotaSymbols symbols,
+        Dictionary<ILocalSymbol, int> zeroedPositions,
+        HashSet<ILocalSymbol> unzeroedPipeOptionsLocals,
+        HashSet<ILocalSymbol> unzeroedPipeLocals)
+    {
+        switch (operation)
+        {
+            case IInvocationOperation invocation:
+                CheckCallerBufferInvocation(invocation, context, symbols, zeroedPositions, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+                break;
+
+            case IObjectCreationOperation creation:
+                CheckCallerBufferObjectCreation(creation, context, symbols, zeroedPositions);
+                break;
+
+            case IPropertyReferenceOperation propRef:
+                if (symbols.XmlPooledBufferWriter is not null
+                    && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, symbols.XmlPooledBufferWriter)
+                    && string.Equals(propRef.Property.Name, "WrittenMemory", StringComparison.Ordinal)
+                    && !IsAssignedToLocalZeroedAfter(propRef, zeroedPositions))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_callerOwnedBufferNotZeroedRule,
+                        propRef.Syntax.GetLocation(),
+                        "'XmlPooledBufferWriter.WrittenMemory' materializes an unzeroed byte[] copy that CoreXml will not wipe; prefer 'LeaseWrittenMemory()' or 'WriteToAsync(...)', or zero the returned buffer with 'CryptographicOperations.ZeroMemory'"));
+                }
+                break;
+        }
+
+        foreach (IOperation child in operation.ChildOperations)
+        {
+            ReportCallerOwnedBufferDiagnostics(child, context, symbols, zeroedPositions, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+        }
+    }
+
+    private static void CheckCallerBufferInvocation(
+        IInvocationOperation invocation,
+        OperationBlockAnalysisContext context,
+        SecurityQuotaSymbols symbols,
+        Dictionary<ILocalSymbol, int> zeroedPositions,
+        HashSet<ILocalSymbol> unzeroedPipeOptionsLocals,
+        HashSet<ILocalSymbol> unzeroedPipeLocals)
+    {
+        IMethodSymbol method = invocation.TargetMethod;
+        INamedTypeSymbol? containingType = method.ContainingType;
+        if (containingType is null)
+        {
+            return;
+        }
+
+        // Case C: XmlPooledBufferWriter.ToArray()
+        if (symbols.XmlPooledBufferWriter is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, symbols.XmlPooledBufferWriter)
+            && string.Equals(method.Name, "ToArray", StringComparison.Ordinal))
+        {
+            if (!IsAssignedToLocalZeroedAfter(invocation, zeroedPositions))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_callerOwnedBufferNotZeroedRule,
+                    invocation.Syntax.GetLocation(),
+                    "'XmlPooledBufferWriter.ToArray()' materializes an unzeroed byte[] copy that CoreXml will not wipe; prefer 'LeaseWrittenMemory()' or 'WriteToAsync(...)', or zero the returned array with 'CryptographicOperations.ZeroMemory'"));
+            }
+
+            return;
+        }
+
+        bool isCoreWriterOrSerializer =
+            (symbols.Core.StxXmlSerializer is not null
+             && SymbolEqualityComparer.Default.Equals(containingType, symbols.Core.StxXmlSerializer)
+             && method.Name is "Serialize" or "SerializeAsync" or "SerializeAsyncEnumerable")
+            || (symbols.XmlPooledBufferWriter is not null
+                && SymbolEqualityComparer.Default.Equals(containingType, symbols.XmlPooledBufferWriter)
+                && string.Equals(method.Name, "WriteToAsync", StringComparison.Ordinal));
+
+        bool isCorePipeConsumer =
+            (symbols.Core.StxXmlSerializer is not null
+             && SymbolEqualityComparer.Default.Equals(containingType, symbols.Core.StxXmlSerializer)
+             && (method.Name.StartsWith("Serialize", StringComparison.Ordinal)
+                 || method.Name.StartsWith("Deserialize", StringComparison.Ordinal)))
+            || (symbols.XmlPooledBufferWriter is not null
+                && SymbolEqualityComparer.Default.Equals(containingType, symbols.XmlPooledBufferWriter)
+                && string.Equals(method.Name, "TryReadFromAsync", StringComparison.Ordinal))
+            || (symbols.Core.StxDomXmlDocument is not null
+                && SymbolEqualityComparer.Default.Equals(containingType, symbols.Core.StxDomXmlDocument)
+                && string.Equals(method.Name, "ParseAsync", StringComparison.Ordinal));
+
+        if (!isCoreWriterOrSerializer && !isCorePipeConsumer)
+        {
+            return;
+        }
+
+        string apiName = $"{containingType.Name}.{method.Name}";
+        foreach (IArgumentOperation arg in invocation.Arguments)
+        {
+            if (isCoreWriterOrSerializer && TryGetUnzeroedMemoryBufferName(arg.Value, arg.Syntax.Span.End, symbols, zeroedPositions, out string? bufferTypeName))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_callerOwnedBufferNotZeroedRule,
+                    arg.Syntax.GetLocation(),
+                    $"CoreXml does not zero caller-owned '{bufferTypeName}' passed to '{apiName}'; prefer 'XmlPooledBufferWriter' (which zeroes on disposal) or wipe the buffer with 'CryptographicOperations.ZeroMemory' when handling sensitive payloads"));
+            }
+            else if (isCorePipeConsumer && IsUnzeroedPipeExpression(UnwrapAllConversions(arg.Value), symbols, unzeroedPipeOptionsLocals, unzeroedPipeLocals))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_callerOwnedBufferNotZeroedRule,
+                    arg.Syntax.GetLocation(),
+                    $"Default 'Pipe' / 'PipeReader' / 'PipeWriter' passed to '{apiName}' uses 'MemoryPool<byte>.Shared' without zeroing; pass 'XmlZeroingMemoryPool.Shared' via 'PipeOptions', 'StreamPipeReaderOptions', or 'StreamPipeWriterOptions' when handling sensitive payloads"));
+            }
+        }
+    }
+
+    private static void CheckCallerBufferObjectCreation(
+        IObjectCreationOperation creation,
+        OperationBlockAnalysisContext context,
+        SecurityQuotaSymbols symbols,
+        Dictionary<ILocalSymbol, int> zeroedPositions)
+    {
+        if (creation.Type is not INamedTypeSymbol createdType)
+        {
+            return;
+        }
+
+        bool isCoreWriterCtor =
+            (symbols.Core.StxUtf8XmlWriter is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.Core.StxUtf8XmlWriter))
+            || (symbols.Core.StxUtf8XmlStreamWriter is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.Core.StxUtf8XmlStreamWriter));
+
+        if (!isCoreWriterCtor)
+        {
+            return;
+        }
+
+        foreach (IArgumentOperation arg in creation.Arguments)
+        {
+            if (TryGetUnzeroedMemoryBufferName(arg.Value, arg.Syntax.Span.End, symbols, zeroedPositions, out string? bufferTypeName))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_callerOwnedBufferNotZeroedRule,
+                    arg.Syntax.GetLocation(),
+                    $"CoreXml does not zero caller-owned '{bufferTypeName}' passed to '{createdType.Name}'; prefer 'XmlPooledBufferWriter' (which zeroes on disposal) or wipe the buffer with 'CryptographicOperations.ZeroMemory' when handling sensitive payloads"));
+            }
+        }
+    }
+
+    private static bool TryGetUnzeroedMemoryBufferName(
+        IOperation argumentValue,
+        int siteEndPosition,
+        SecurityQuotaSymbols symbols,
+        Dictionary<ILocalSymbol, int> zeroedPositions,
+        out string? typeName)
+    {
+        IOperation unwrapped = UnwrapAllConversions(argumentValue);
+        if (TryGetDirectLocal(unwrapped, out ILocalSymbol? local)
+            && zeroedPositions.TryGetValue(local!, out int wipeEnd)
+            && wipeEnd > siteEndPosition)
+        {
+            typeName = null;
+            return false;
+        }
+
+        if (unwrapped.Type is not INamedTypeSymbol argType)
+        {
+            typeName = null;
+            return false;
+        }
+
+        if (symbols.MemoryStream is not null && DerivesFrom(argType, symbols.MemoryStream))
+        {
+            typeName = argType.Name;
+            return true;
+        }
+
+        if (symbols.ArrayBufferWriterOpen is not null
+            && SymbolEqualityComparer.Default.Equals(argType.OriginalDefinition, symbols.ArrayBufferWriterOpen)
+            && argType.TypeArguments.Length == 1
+            && argType.TypeArguments[0].SpecialType == SpecialType.System_Byte)
+        {
+            typeName = "ArrayBufferWriter<byte>";
+            return true;
+        }
+
+        typeName = null;
+        return false;
+    }
+
+    private static bool IsUnzeroedPipeOptionsCreation(IOperation operation, SecurityQuotaSymbols symbols)
+    {
+        if (operation is not IObjectCreationOperation creation || creation.Type is not INamedTypeSymbol createdType)
+        {
+            return false;
+        }
+
+        bool isOptionsType =
+            (symbols.PipeOptions is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.PipeOptions))
+            || (symbols.StreamPipeReaderOptions is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.StreamPipeReaderOptions))
+            || (symbols.StreamPipeWriterOptions is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.StreamPipeWriterOptions));
+
+        if (!isOptionsType)
+        {
+            return false;
+        }
+
+        IArgumentOperation? poolArg = FindArgumentByName(creation.Arguments, "pool");
+        return IsDefaultOrSharedMemoryPool(poolArg, symbols.MemoryPoolOpen);
+    }
+
+    private static bool IsUnzeroedPipeExpression(
+        IOperation operation,
+        SecurityQuotaSymbols symbols,
+        HashSet<ILocalSymbol> unzeroedPipeOptionsLocals,
+        HashSet<ILocalSymbol> unzeroedPipeLocals)
+    {
+        if (operation is ILocalReferenceOperation localRef)
+        {
+            return unzeroedPipeLocals.Contains(localRef.Local);
+        }
+
+        if (operation is IPropertyReferenceOperation propRef
+            && propRef.Instance is not null
+            && symbols.Pipe is not null
+            && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, symbols.Pipe)
+            && propRef.Property.Name is "Reader" or "Writer")
+        {
+            return IsUnzeroedPipeExpression(UnwrapAllConversions(propRef.Instance), symbols, unzeroedPipeOptionsLocals, unzeroedPipeLocals);
+        }
+
+        if (operation is IObjectCreationOperation pipeCtor
+            && symbols.Pipe is not null
+            && SymbolEqualityComparer.Default.Equals(pipeCtor.Type, symbols.Pipe))
+        {
+            if (pipeCtor.Arguments.IsEmpty)
+            {
+                return true;
+            }
+
+            IOperation optVal = UnwrapAllConversions(pipeCtor.Arguments[0].Value);
+            return IsPipeOptionsUnzeroed(optVal, symbols, unzeroedPipeOptionsLocals);
+        }
+
+        if (operation is IInvocationOperation inv
+            && inv.TargetMethod.IsStatic
+            && string.Equals(inv.TargetMethod.Name, "Create", StringComparison.Ordinal)
+            && ((symbols.PipeReader is not null && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, symbols.PipeReader))
+                || (symbols.PipeWriter is not null && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, symbols.PipeWriter))))
+        {
+            // Only flag Stream overloads that actually accept StreamPipeReaderOptions / StreamPipeWriterOptions.
+            // Overloads like PipeReader.Create(ReadOnlySequence<byte>) do not rent from MemoryPool<byte>.Shared.
+            IArgumentOperation? optionsArg = FindArgumentByName(inv.Arguments, "readerOptions")
+                ?? FindArgumentByName(inv.Arguments, "writerOptions");
+            if (optionsArg is null)
+            {
+                return false;
+            }
+
+            if (optionsArg.ArgumentKind == ArgumentKind.DefaultValue)
+            {
+                return true;
+            }
+
+            IOperation optVal = UnwrapAllConversions(optionsArg.Value);
+            return IsPipeOptionsUnzeroed(optVal, symbols, unzeroedPipeOptionsLocals);
+        }
+
+        return false;
+    }
+
+    private static bool IsPipeOptionsUnzeroed(
+        IOperation optVal,
+        SecurityQuotaSymbols symbols,
+        HashSet<ILocalSymbol> unzeroedPipeOptionsLocals)
+    {
+        if (optVal.ConstantValue is { HasValue: true, Value: null })
+        {
+            return true;
+        }
+
+        if (optVal is IPropertyReferenceOperation propRef
+            && symbols.PipeOptions is not null
+            && SymbolEqualityComparer.Default.Equals(propRef.Property.ContainingType, symbols.PipeOptions)
+            && string.Equals(propRef.Property.Name, "Default", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (optVal is ILocalReferenceOperation localRef)
+        {
+            return unzeroedPipeOptionsLocals.Contains(localRef.Local);
+        }
+
+        return IsUnzeroedPipeOptionsCreation(optVal, symbols);
+    }
+
+    private static bool IsDefaultOrSharedMemoryPool(IArgumentOperation? poolArg, INamedTypeSymbol? memoryPoolOpen)
+    {
+        if (poolArg is null || poolArg.ArgumentKind == ArgumentKind.DefaultValue)
+        {
+            return true;
+        }
+
+        IOperation val = UnwrapAllConversions(poolArg.Value);
+        if (val.ConstantValue is { HasValue: true, Value: null } || val is IDefaultValueOperation)
+        {
+            return true;
+        }
+
+        if (val is IPropertyReferenceOperation propRef
+            && memoryPoolOpen is not null
+            && propRef.Property.ContainingType is INamedTypeSymbol propOwner
+            && SymbolEqualityComparer.Default.Equals(propOwner.OriginalDefinition, memoryPoolOpen)
+            && string.Equals(propRef.Property.Name, "Shared", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static IArgumentOperation? FindArgumentByName(ImmutableArray<IArgumentOperation> arguments, string parameterName)
+    {
+        foreach (IArgumentOperation arg in arguments)
+        {
+            if (arg.Parameter is not null && string.Equals(arg.Parameter.Name, parameterName, StringComparison.Ordinal))
+            {
+                return arg;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsZeroMemoryCall(IInvocationOperation invocation, INamedTypeSymbol? cryptoOpsType) =>
+        cryptoOpsType is not null
+        && invocation.TargetMethod.IsStatic
+        && string.Equals(invocation.TargetMethod.Name, "ZeroMemory", StringComparison.Ordinal)
+        && SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, cryptoOpsType);
+
+    private static bool IsTryGetBufferCall(IInvocationOperation invocation, INamedTypeSymbol? memoryStreamType) =>
+        memoryStreamType is not null
+        && !invocation.TargetMethod.IsStatic
+        && string.Equals(invocation.TargetMethod.Name, "TryGetBuffer", StringComparison.Ordinal)
+        && invocation.TargetMethod.ContainingType is INamedTypeSymbol owner
+        && DerivesFrom(owner, memoryStreamType);
+
+    private static bool IsMemoryMarshalTryGetArrayCall(IInvocationOperation invocation, INamedTypeSymbol? memoryMarshalType) =>
+        memoryMarshalType is not null
+        && invocation.TargetMethod.IsStatic
+        && string.Equals(invocation.TargetMethod.Name, "TryGetArray", StringComparison.Ordinal)
+        && SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, memoryMarshalType);
+
+    private static bool TryExtractZeroMemoryTargetLocal(IOperation op, out ILocalSymbol? local)
+    {
+        IOperation current = UnwrapAllConversions(op);
+        switch (current)
+        {
+            case ILocalReferenceOperation localRef:
+                local = localRef.Local;
+                return true;
+
+            case IPropertyReferenceOperation propRef when propRef.Instance is not null
+                && propRef.Property.Name is "Array" or "Span" or "Memory":
+                return TryExtractZeroMemoryTargetLocal(propRef.Instance, out local);
+
+            case IInvocationOperation inv:
+                if (inv.Instance is not null
+                    && inv.TargetMethod.Name is "AsSpan" or "Slice" or "GetBuffer")
+                {
+                    return TryExtractZeroMemoryTargetLocal(inv.Instance, out local);
+                }
+
+                if (inv.TargetMethod.IsStatic
+                    && inv.Arguments.Length >= 1
+                    && inv.TargetMethod.Name is "AsSpan" or "AsBytes")
+                {
+                    return TryExtractZeroMemoryTargetLocal(inv.Arguments[0].Value, out local);
+                }
+                break;
+
+            case IObjectCreationOperation ctor when ctor.Arguments.Length >= 1
+                && ctor.Type is INamedTypeSymbol { Name: "Span" or "ArraySegment" }:
+                return TryExtractZeroMemoryTargetLocal(ctor.Arguments[0].Value, out local);
+        }
+
+        local = null;
+        return false;
+    }
+
+    private static bool TryGetOutLocal(IOperation op, out ILocalSymbol? local)
+    {
+        IOperation unwrapped = UnwrapAllConversions(op);
+        if (unwrapped is IDeclarationExpressionOperation declExpr)
+        {
+            unwrapped = declExpr.Expression;
+        }
+
+        if (unwrapped is ILocalReferenceOperation localRef)
+        {
+            local = localRef.Local;
+            return true;
+        }
+
+        local = null;
+        return false;
+    }
+
+    private static bool TryGetDirectLocal(IOperation op, out ILocalSymbol? local)
+    {
+        IOperation unwrapped = UnwrapAllConversions(op);
+        if (unwrapped is ILocalReferenceOperation localRef)
+        {
+            local = localRef.Local;
+            return true;
+        }
+
+        local = null;
+        return false;
+    }
+
+    private static bool IsAssignedToLocalZeroedAfter(IOperation producerOp, Dictionary<ILocalSymbol, int> zeroedPositions)
+    {
+        IOperation? parent = producerOp.Parent;
+        while (parent is IConversionOperation)
+        {
+            parent = parent.Parent;
+        }
+
+        ILocalSymbol? assignedLocal = null;
+        if (parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
+        {
+            assignedLocal = declarator.Symbol;
+        }
+        else if (parent is ISimpleAssignmentOperation assignment
+            && TryGetDirectLocal(assignment.Target, out ILocalSymbol? targetLocal))
+        {
+            assignedLocal = targetLocal;
+        }
+
+        return assignedLocal is not null
+            && zeroedPositions.TryGetValue(assignedLocal, out int wipeEnd)
+            && wipeEnd > producerOp.Syntax.Span.End;
+    }
+
+    private static IOperation UnwrapAllConversions(IOperation op)
+    {
+        while (op is IConversionOperation conv)
+        {
+            op = conv.Operand;
+        }
+
+        return op;
     }
 }
