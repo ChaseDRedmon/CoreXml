@@ -1,9 +1,9 @@
 name: verify
 on:
   push:
-    branches: [main]
+    branches: [main, '0.*', '1.*']
   pull_request:
-    branches: [main]
+    branches: [main, '0.*', '1.*']
   workflow_dispatch:
 concurrency:
   # Cancel superseded runs on PR/topic branches without cancelling active main verification runs.

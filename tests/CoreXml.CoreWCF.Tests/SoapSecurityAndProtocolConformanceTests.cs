@@ -896,7 +896,15 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = new WebHostBuilder()
-            .UseKestrel(k => k.Listen(IPAddress.Loopback, 0))
+            .UseKestrel(k =>
+            {
+                k.Listen(IPAddress.Loopback, 0);
+                // CoreWCF 1.9.2 wraps TransferMode.Streamed responses in BufferedStream and calls
+                // synchronous Close() -> HttpResponseStream.Flush() in HttpOutput.CloseAsync().
+                // Without AllowSynchronousIO, Flush() throws and triggers RequestContextBase.Abort(),
+                // racing a TCP RST against Kestrel completing the chunked response.
+                k.AllowSynchronousIO = true;
+            })
             .ConfigureLogging(l => l.ClearProviders())
             .ConfigureServices(services =>
             {
@@ -958,7 +966,6 @@ public sealed class SoapSecurityAndProtocolConformanceTests
             using var content = new ByteArrayContent(wire.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", ct);
             using HttpResponseMessage resp = await client.PostAsync(new Uri(client.BaseAddress, "/mtom12"), content);
-            _ = await resp.Content.ReadAsByteArrayAsync();
             IsClientOrServerError(resp.StatusCode).ShouldBeTrue($"Expected error for dangling cid:, got {(int)resp.StatusCode}");
         }
 
@@ -981,7 +988,6 @@ public sealed class SoapSecurityAndProtocolConformanceTests
             using var content = new ByteArrayContent(wire.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", ct);
             using HttpResponseMessage resp = await client.PostAsync(new Uri(client.BaseAddress, "/mtom12"), content);
-            _ = await resp.Content.ReadAsByteArrayAsync();
             IsClientOrServerError(resp.StatusCode).ShouldBeTrue($"Expected error for DTD in MTOM root, got {(int)resp.StatusCode}");
             tracker.Invocations.ShouldBe(before);
         }

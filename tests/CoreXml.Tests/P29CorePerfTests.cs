@@ -98,8 +98,10 @@ public sealed class P29CorePerfTests
             int startThread = Environment.CurrentManagedThreadId;
             long beforeThread = GC.GetAllocatedBytesForCurrentThread();
             long beforeTotal = GC.GetTotalAllocatedBytes(precise: true);
-            await action().ConfigureAwait(false);
-            long delta = Environment.CurrentManagedThreadId == startThread
+            Task task = action();
+            bool completedSync = task.IsCompleted;
+            await task.ConfigureAwait(false);
+            long delta = completedSync && Environment.CurrentManagedThreadId == startThread
                 ? GC.GetAllocatedBytesForCurrentThread() - beforeThread
                 : GC.GetTotalAllocatedBytes(precise: true) - beforeTotal;
             if (delta < min) min = delta;
