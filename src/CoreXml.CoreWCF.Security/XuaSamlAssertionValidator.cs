@@ -323,6 +323,8 @@ public sealed class XuaSamlAssertionValidator
 
     private static ReadOnlySpan<byte> Soap12NamespaceUtf8 => "http://www.w3.org/2003/05/soap-envelope"u8;
     private static ReadOnlySpan<byte> WsseNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"u8;
+    private static ReadOnlySpan<byte> WsuNamespaceUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8;
+    private static ReadOnlySpan<byte> XmlNamespaceUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
     private static ReadOnlySpan<byte> Saml2NamespaceUtf8 => "urn:oasis:names:tc:SAML:2.0:assertion"u8;
     private static ReadOnlySpan<byte> XmlDsigNamespaceUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
     private static ReadOnlySpan<byte> HolderOfKeyConfirmationMethodUtf8 => "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key"u8;
@@ -1708,6 +1710,7 @@ public sealed class XuaSamlAssertionValidator
         int assertionStart = -1;
         int assertionEnd = -1;
         bool hasEnvelopedSignature = false;
+        HashSet<string>? seenIds = null;
         long workUnits = 0;
         long maxWorkUnits = _options.Limits.MaxAggregateWorkUnits;
 
@@ -1827,6 +1830,33 @@ public sealed class XuaSamlAssertionValidator
                         stackDepth > 0 && stack[stackDepth - 1].Slot == XuaSlot.Assertion)
                     {
                         hasEnvelopedSignature = true;
+                    }
+
+                    for (int i = 0; i < tag.AttributeCount; i++)
+                    {
+                        if (tag.GetAttributeIsNamespaceDeclaration(i))
+                            continue;
+
+                        ReadOnlySpan<byte> aLocal = tag.GetAttributeLocalNameUtf8(i);
+                        ReadOnlySpan<byte> aNs = tag.GetAttributeNamespaceUriUtf8(i);
+                        bool isIdAttr =
+                            (aNs.IsEmpty && (aLocal.SequenceEqual("ID"u8) || aLocal.SequenceEqual("Id"u8))) ||
+                            (aNs.SequenceEqual(WsuNamespaceUtf8) && aLocal.SequenceEqual("Id"u8)) ||
+                            (aNs.SequenceEqual(XmlNamespaceUtf8) && aLocal.SequenceEqual("id"u8));
+
+                        if (!isIdAttr)
+                            continue;
+
+                        ReadOnlySpan<byte> aVal = tag.GetAttributeValueUtf8(i);
+                        if (aVal.IsEmpty || !XmlName.IsValidNCName(aVal))
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_INVALID_ID");
+
+                        seenIds ??= [with(StringComparer.Ordinal)];
+                        if (!seenIds.Add(Encoding.UTF8.GetString(aVal)))
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XUA_DUPLICATE_ID");
+
+                        if (seenIds.Count > _options.Limits.MaxIdsInDocument)
+                            throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_IDS");
                     }
 
                     bool forbidCommentsAndPis = (stackDepth > 0 && stack[stackDepth - 1].ForbidCommentsAndPis) ||
