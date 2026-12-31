@@ -177,7 +177,6 @@ internal struct Utf8ByteArena : IDisposable
         current.AsSpan(0, _written).CopyTo(grown);
         ZeroingArrayPool.Return(current);
         _buffer = grown;
-        _highWater = _written;
     }
 
     private static int FindColonInSequence(ReadOnlySequence<byte> seq)

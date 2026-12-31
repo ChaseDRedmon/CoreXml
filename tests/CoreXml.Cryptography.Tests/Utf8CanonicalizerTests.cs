@@ -64,15 +64,19 @@ public sealed class Utf8CanonicalizerTests
     [Test]
     public void ExclusiveC14n10_AttributeAndNamespaceSorting_IncludingSupplementaryUnicode()
     {
-        // U+E000 (BMP private use) sorts BEFORE U+10000 (supplementary plane) in Unicode code point order & UTF-8 byte order.
-        const string xml =
-            "<root xmlns:z=\"urn:z\" xmlns:a=\"urn:a\" xmlns=\"urn:default\" " +
-            "z:k=\"1\" a:k=\"2\" localB=\"3\" localA=\"4\" z:a=\"5\"/>";
+        // U+E000 / U+F900 / U+FF21 (BMP > U+DFFF) sort BEFORE U+10000 (supplementary plane) in Unicode code point order & UTF-8 byte order.
+        const string bmpPrefix = "\uF900";
+        const string suppPrefix = "\U00010000";
+        const string bmpUri = "urn:ns:\uE000";
+        const string suppUri = "urn:ns:\U00010000";
+        string xml =
+            $"<root xmlns:{suppPrefix}=\"{suppUri}\" xmlns:{bmpPrefix}=\"{bmpUri}\" xmlns:z=\"urn:z\" xmlns:a=\"urn:a\" xmlns=\"urn:default\" " +
+            $"{suppPrefix}:k=\"s1\" {bmpPrefix}:k=\"b1\" z:k=\"1\" a:k=\"2\" local\U00010000=\"s2\" local\uFF21=\"b2\" localB=\"3\" localA=\"4\" z:a=\"5\"/>";
 
         string canon = Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(Encoding.UTF8.GetBytes(xml)));
-        const string expected =
-            "<root xmlns=\"urn:default\" xmlns:a=\"urn:a\" xmlns:z=\"urn:z\" " +
-            "localA=\"4\" localB=\"3\" a:k=\"2\" z:a=\"5\" z:k=\"1\"></root>";
+        string expected =
+            $"<root xmlns=\"urn:default\" xmlns:a=\"urn:a\" xmlns:z=\"urn:z\" xmlns:{bmpPrefix}=\"{bmpUri}\" xmlns:{suppPrefix}=\"{suppUri}\" " +
+            $"localA=\"4\" localB=\"3\" local\uFF21=\"b2\" local\U00010000=\"s2\" a:k=\"2\" {bmpPrefix}:k=\"b1\" {suppPrefix}:k=\"s1\" z:a=\"5\" z:k=\"1\"></root>";
         canon.ShouldBe(expected);
     }
 

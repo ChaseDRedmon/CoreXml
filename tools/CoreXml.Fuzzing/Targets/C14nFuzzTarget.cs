@@ -18,12 +18,13 @@ internal static class C14nFuzzTarget
 
     public static void Run(FuzzInput input)
     {
-        XmlCanonicalizationAlgorithm algorithm = (input.MutationSelector % 5) switch
+        XmlCanonicalizationAlgorithm algorithm = (input.MutationSelector % 6) switch
         {
             0 => XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments,
             1 => XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments,
             2 => XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
-            3 => XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
+            3 => XmlCanonicalizationAlgorithm.InclusiveC14n10WithComments,
+            4 => XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
             _ => XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments,
         };
 

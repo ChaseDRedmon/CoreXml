@@ -353,7 +353,7 @@ public ref partial struct Utf8XmlReader
                         if (_xml11 && count > 0 && raw[count - 1] == (byte)'\r')
                             count--;
                     }
-                    else
+                    else if (_tokenType is XmlTokenType.Text or XmlTokenType.Attribute)
                     {
                         int marker = raw.LastIndexOfAny((byte)'&', (byte)';');
                         if (marker >= 0 && raw[marker] == (byte)'&')
@@ -361,7 +361,28 @@ public ref partial struct Utf8XmlReader
                     }
 
                     if (count == 0)
+                    {
+                        // Handle a single long leading-zero numeric character reference spanning past ChunkSize in O(1) space.
+                        if ((_tokenType is XmlTokenType.Text or XmlTokenType.Attribute)
+                            && raw[0] == (byte)'&'
+                            && Utf8XmlPrimitives.TryDecodeLeadingCharacterReference(
+                                remainingSpan, ref cursor, _hasValueSequence, _xml11, out int scalar, out int spanConsumed))
+                        {
+                            if (!_hasValueSequence)
+                                remainingSpan = remainingSpan[spanConsumed..];
+                            int runeBytes = new Rune(scalar).EncodeToUtf8(outChunk);
+                            if (runeBytes > destination.Length - totalWritten)
+                            {
+                                bytesWritten = 0;
+                                return false;
+                            }
+                            outChunk[..runeBytes].CopyTo(destination[totalWritten..]);
+                            totalWritten += runeBytes;
+                            continue;
+                        }
+
                         ThrowHelper.ThrowFormatException("Invalid XML value.");
+                    }
                     raw = raw[..count];
                 }
 

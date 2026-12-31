@@ -321,6 +321,115 @@ internal static class Utf8XmlPrimitives
         return xml11 ? IsXml11Char(scalar) : IsXmlChar(scalar);
     }
 
+    internal static bool TryDecodeLeadingCharacterReference(
+        ReadOnlySpan<byte> span,
+        ref SequenceReader<byte> cursor,
+        bool isSequence,
+        bool xml11,
+        out int scalar,
+        out int spanConsumed)
+    {
+        scalar = 0;
+        spanConsumed = 0;
+        if (!isSequence)
+        {
+            if (span.Length < 4 || span[0] != (byte)'&' || span[1] != (byte)'#')
+                return false;
+
+            int pos = 2;
+            bool hex = span[pos] == (byte)'x';
+            if (hex) pos++;
+
+            bool sawDigit = false;
+            int val = 0;
+            while (pos < span.Length)
+            {
+                byte b = span[pos];
+                if (b == (byte)';')
+                {
+                    if (!sawDigit) return false;
+                    if (!(xml11 ? IsXml11Char(val) : IsXmlChar(val))) return false;
+                    scalar = val;
+                    spanConsumed = pos + 1;
+                    return true;
+                }
+
+                if (hex)
+                {
+                    int d = b switch
+                    {
+                        >= (byte)'0' and <= (byte)'9' => b - '0',
+                        >= (byte)'a' and <= (byte)'f' => b - 'a' + 10,
+                        >= (byte)'A' and <= (byte)'F' => b - 'A' + 10,
+                        _ => -1,
+                    };
+                    if (d < 0) return false;
+                    val = (val << 4) | d;
+                }
+                else
+                {
+                    if (b is < (byte)'0' or > (byte)'9') return false;
+                    val = val * 10 + (b - '0');
+                }
+
+                if (val > 0x10FFFF) return false;
+                sawDigit = true;
+                pos++;
+            }
+
+            return false;
+        }
+
+        if (!cursor.TryRead(out byte amp) || amp != (byte)'&' ||
+            !cursor.TryRead(out byte hash) || hash != (byte)'#' ||
+            !cursor.TryRead(out byte first))
+        {
+            return false;
+        }
+
+        bool seqHex = first == (byte)'x';
+        bool seqSawDigit = false;
+        int seqVal = 0;
+        byte current = first;
+        bool hasCurrent = !seqHex;
+
+        while (true)
+        {
+            if (!hasCurrent && !cursor.TryRead(out current))
+                return false;
+            hasCurrent = false;
+
+            if (current == (byte)';')
+            {
+                if (!seqSawDigit) return false;
+                if (!(xml11 ? IsXml11Char(seqVal) : IsXmlChar(seqVal))) return false;
+                scalar = seqVal;
+                return true;
+            }
+
+            if (seqHex)
+            {
+                int d = current switch
+                {
+                    >= (byte)'0' and <= (byte)'9' => current - '0',
+                    >= (byte)'a' and <= (byte)'f' => current - 'a' + 10,
+                    >= (byte)'A' and <= (byte)'F' => current - 'A' + 10,
+                    _ => -1,
+                };
+                if (d < 0) return false;
+                seqVal = (seqVal << 4) | d;
+            }
+            else
+            {
+                if (current is < (byte)'0' or > (byte)'9') return false;
+                seqVal = seqVal * 10 + (current - '0');
+            }
+
+            if (seqVal > 0x10FFFF) return false;
+            seqSawDigit = true;
+        }
+    }
+
     internal static bool IsValidEntityBody(ReadOnlySpan<byte> body, bool xml11 = false)
     {
         if (body.IsEmpty) return false;
