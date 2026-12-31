@@ -295,6 +295,23 @@ public sealed class SoapSecurityAndProtocolConformanceTests
         return host;
     }
 
+    private static HttpClient CreateConformanceClient(string baseAddress, int timeoutSeconds = 15)
+    {
+        // Conformance tests intentionally send faulting/DTD/streamed-MTOM requests that cause
+        // Kestrel to close or reset HTTP/1.1 connections; disable client-side connection pooling
+        // without sending Connection: close so later requests never race a server-side close
+        // ("Connection reset by peer") and CoreWCF fault responses are never truncated.
+        var handler = new SocketsHttpHandler
+        {
+            PooledConnectionLifetime = TimeSpan.Zero,
+        };
+        return new HttpClient(handler, disposeHandler: true)
+        {
+            BaseAddress = new Uri(baseAddress),
+            Timeout = TimeSpan.FromSeconds(timeoutSeconds),
+        };
+    }
+
     private static async Task<HttpResponseMessage> SendRawSoapAsync(
         HttpClient client,
         string path,
@@ -356,7 +373,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         string valid = BuildValidSoap(baseAddress + path, soap12);
         string[] dtdPayloads =
@@ -387,7 +404,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         string valid = BuildValidSoap(baseAddress + path, soap12);
 
@@ -419,7 +436,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         // Optional unqualified header element <Unqualified/> in <s:Header> -> ignored by CoreWCF (200 OK, 1 call)
         string envOpt = BuildValidSoap(baseAddress + path, soap12, extraHeaders: "<Unqualified>x</Unqualified>");
@@ -454,7 +471,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         // 1. SOAP 1.1 envelope sent to SOAP 1.2 endpoint (with SOAP 1.2 Content-Type so it reaches envelope reader)
         string soap11Xml = BuildValidSoap(baseAddress + "/soap12/reflection", soap12: false);
@@ -524,7 +541,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(5) };
+        using HttpClient client = CreateConformanceClient(baseAddress, timeoutSeconds: 5);
 
         string envNs = soap12 ? SoapConformanceNames.Soap12Ns : SoapConformanceNames.Soap11Ns;
         bool includeWsa = soap12 && !path.Contains("soap12plain", StringComparison.Ordinal);
@@ -586,7 +603,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         // --- SOAP 1.2 ---
         string path12 = "/soap12/generated";
@@ -671,7 +688,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         // 1. SOAP 1.1: actor=".../actor/next" consumed by NextHop11 + optional foreign actor ignored cleanly
         string soap11Path = "/soap11/generated";
@@ -790,7 +807,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         // 1. SOAP 1.1 Fault structure: faultcode, faultstring, detail (no SOAP 1.2 Code/Reason/Detail)
         string req11 = BuildValidSoap(
@@ -879,7 +896,15 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = new WebHostBuilder()
-            .UseKestrel(k => k.Listen(IPAddress.Loopback, 0))
+            .UseKestrel(k =>
+            {
+                k.Listen(IPAddress.Loopback, 0);
+                // CoreWCF 1.9.2 wraps TransferMode.Streamed responses in BufferedStream and calls
+                // synchronous Close() -> HttpResponseStream.Flush() in HttpOutput.CloseAsync().
+                // Without AllowSynchronousIO, Flush() throws and triggers RequestContextBase.Abort(),
+                // racing a TCP RST against Kestrel completing the chunked response.
+                k.AllowSynchronousIO = true;
+            })
             .ConfigureLogging(l => l.ClearProviders())
             .ConfigureServices(services =>
             {
@@ -910,7 +935,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
             .Build();
         host.Start();
         string baseAddress = host.ServerFeatures.Get<IServerAddressesFeature>().Addresses.Single();
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         string BuildMtomBody(string cid, bool soap12, string path, string prefix = "")
         {
@@ -1080,7 +1105,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests
     {
         var tracker = new SoapConformanceTracker();
         using IWebHost host = StartSoapHost(tracker, out string baseAddress);
-        using var client = new HttpClient { BaseAddress = new Uri(baseAddress), Timeout = TimeSpan.FromSeconds(15) };
+        using HttpClient client = CreateConformanceClient(baseAddress);
 
         // SOAP 1.1 Section 5 encodingStyle + multi-ref href="#ref1" targeting a sibling <multiRef id="ref1"> inside <s:Body>.
         // Document/literal STX endpoints do NOT resolve SOAP-ENC multi-ref graphs; verify they either reject with a fault
