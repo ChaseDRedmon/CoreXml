@@ -11,7 +11,7 @@
 - **Security-focused defaults:** `AllowDtd = false`, zero `unsafe` blocks (`<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`), strong-name signed assemblies (`PublicKeyToken=cb1b1974a756f606`), `CryptographicOperations.ZeroMemory` pooled-buffer scrubbing (`ZeroingArrayPool` / `ZeroingMemoryPool`), ephemeral AES-256-GCM encrypted disk spills (`XmlEncryptedTempFile`), fail-closed `X509ChainTrustPolicy` & unified async replay protection, privacy-safe security telemetry, wire-value error scrubbing, bounded depth/size/entity quotas, and XML 1.0 (4e/5e) & XML 1.1 ([Conformance](docs/CONFORMANCE.md), [Security](SECURITY.md), [Regulated Hardening](docs/REGULATED-HARDENING.md)).
 - **DOM, query & validation:** Read-only `XmlDocument`, mutable `XmlElementNode`, lossless `Trivia`, plus XPath 1.0/2.0, XSD 1.0, ISO Schematron, and RELAX NG/NVDL.
 - **Modular ecosystem:** 51 NuGet packages organized into **10 Core Tier**, **19 Preview Platform/Protocol Companion**, and **22 Preview Domain Vertical Companion** packages covering HTTP, ASP.NET Core, CoreWCF SOAP, XML Cryptography (classical & post-quantum ML-DSA/ML-KEM), SAML 2.0, AS4, Zstandard, JSON/FHIR, and industry formats ([Package Catalog](docs/PACKAGES.md)).
-- **Migration tooling:** 145 Roslyn diagnostics (`CXML*`), 11 generator rules (`CXMLG*`), and 87 automated code fixes for `System.Xml` migration and AOT fast paths ([Migration Guide](docs/MIGRATION.md), [Analyzer Guide](docs/analyzers/README.md)).
+- **Migration tooling:** 147 Roslyn diagnostics (`CXML*`), 11 generator rules (`CXMLG*`), and 87 automated code fixes for `System.Xml` migration and AOT fast paths ([Migration Guide](docs/MIGRATION.md), [Analyzer Guide](docs/analyzers/README.md)).
 
 ## Quick Start
 

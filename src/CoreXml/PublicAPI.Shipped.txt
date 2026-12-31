@@ -1659,7 +1659,6 @@ static CoreXml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Pipelines.Pip
 static CoreXml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.XmlAsyncSequenceMode mode = CoreXml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static CoreXml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, CoreXml.XmlAsyncSequenceMode mode = CoreXml.XmlAsyncSequenceMode.WrappedDocument, CoreXml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static CoreXml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, CoreXml.XmlSerializerOptions! options, CoreXml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, CoreXml.XmlAsyncSequenceMode mode = CoreXml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-
 CoreXml.XmlDetectedEncoding
 CoreXml.XmlDetectedEncoding.Utf16BigEndian = 4 -> CoreXml.XmlDetectedEncoding
 CoreXml.XmlDetectedEncoding.Utf16BigEndianWithBom = 5 -> CoreXml.XmlDetectedEncoding
@@ -1820,7 +1819,6 @@ CoreXml.Serialization.XmlSerializerNamespaces.Enumerator.Reset() -> void
 CoreXml.Serialization.Metadata.XmlTypeInfo.WithNamespaceDeclarations(System.Type! memberType, System.Func<object!, object?>? get, System.Action<object!, object?>? set) -> CoreXml.Serialization.Metadata.XmlTypeInfo!
 CoreXml.Serialization.Metadata.XmlTypeInfo<T>.WithNamespaceDeclarations(System.Type! memberType, System.Func<object!, object?>? get, System.Action<object!, object?>? set) -> CoreXml.Serialization.Metadata.XmlTypeInfo<T>!
 CoreXml.Serialization.Metadata.XmlTypeInfo<T>.WithNamespaceDeclarations<TMember>(System.Func<T, TMember?>? get, System.Action<T, TMember?>? set) -> CoreXml.Serialization.Metadata.XmlTypeInfo<T>!
-
 CoreXml.Serialization.XmlElementAttribute.XmlElementAttribute() -> void
 CoreXml.Serialization.XmlElementAttribute.XmlElementAttribute(System.Type! type) -> void
 CoreXml.Serialization.XmlElementAttribute.XmlElementAttribute(string! name, System.Type! type) -> void
@@ -1849,7 +1847,6 @@ static CoreXml.Serialization.Metadata.XmlChoiceIdentifierInfo.CreateScalar<TEnum
 CoreXml.Serialization.Metadata.XmlPropertyInfo.ChoiceBranches.get -> System.Collections.Generic.IReadOnlyList<CoreXml.Serialization.Metadata.XmlChoiceBranch!>?
 CoreXml.Serialization.Metadata.XmlPropertyInfo.ChoiceIdentifier.get -> CoreXml.Serialization.Metadata.XmlChoiceIdentifierInfo?
 CoreXml.Serialization.Metadata.XmlPropertyInfo.WithChoice(System.Collections.Generic.IEnumerable<CoreXml.Serialization.Metadata.XmlChoiceBranch!>! branches, CoreXml.Serialization.Metadata.XmlChoiceIdentifierInfo? choiceIdentifier = null) -> CoreXml.Serialization.Metadata.XmlPropertyInfo!
-
 CoreXml.XmlSerializerOptions.ReferenceHandler.get -> CoreXml.Serialization.XmlReferenceHandler?
 CoreXml.XmlSerializerOptions.ReferenceHandler.set -> void
 CoreXml.Serialization.XmlReferenceHandler
@@ -1866,7 +1863,6 @@ CoreXml.Serialization.XmlReferenceResolver.XmlReferenceResolver() -> void
 abstract CoreXml.Serialization.XmlReferenceResolver.AddReference(string! referenceId, object! value) -> void
 abstract CoreXml.Serialization.XmlReferenceResolver.GetReference(object! value, out bool alreadyExists) -> string!
 abstract CoreXml.Serialization.XmlReferenceResolver.ResolveReference(string! referenceId) -> object!
-
 static CoreXml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Stream! xml, CoreXml.XmlAsyncSequenceMode mode, CoreXml.XmlSerializerOptions? options = null, CoreXml.XmlRootOverride rootOverride = default(CoreXml.XmlRootOverride), CoreXml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
 static CoreXml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Stream! xml, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.XmlAsyncSequenceMode mode = CoreXml.XmlAsyncSequenceMode.WrappedDocument, CoreXml.XmlRootOverride rootOverride = default(CoreXml.XmlRootOverride), CoreXml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
 static CoreXml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Stream! xml, CoreXml.XmlSerializerOptions! options, CoreXml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, CoreXml.XmlAsyncSequenceMode mode = CoreXml.XmlAsyncSequenceMode.WrappedDocument, CoreXml.XmlRootOverride rootOverride = default(CoreXml.XmlRootOverride), CoreXml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
@@ -1874,7 +1870,6 @@ static CoreXml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pipelines.P
 static CoreXml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pipelines.PipeReader! utf8Xml, CoreXml.XmlAsyncSequenceMode mode, CoreXml.XmlSerializerOptions? options = null, CoreXml.XmlRootOverride rootOverride = default(CoreXml.XmlRootOverride), CoreXml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
 static CoreXml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pipelines.PipeReader! utf8Xml, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.XmlAsyncSequenceMode mode = CoreXml.XmlAsyncSequenceMode.WrappedDocument, CoreXml.XmlRootOverride rootOverride = default(CoreXml.XmlRootOverride), CoreXml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
 static CoreXml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Pipelines.PipeReader! utf8Xml, CoreXml.XmlSerializerOptions! options, CoreXml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, CoreXml.XmlAsyncSequenceMode mode = CoreXml.XmlAsyncSequenceMode.WrappedDocument, CoreXml.XmlRootOverride rootOverride = default(CoreXml.XmlRootOverride), CoreXml.XmlExpandedName? itemName = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
-
 CoreXml.Serialization.XmlTextAttribute.XmlTextAttribute(System.Type? type) -> void
 CoreXml.Serialization.XmlTextAttribute.Type.get -> System.Type?
 CoreXml.Serialization.Metadata.XmlMixedContentKind
@@ -1904,7 +1899,6 @@ CoreXml.Serialization.XmlSerializableConverterFactory.Register<T>() -> CoreXml.S
 CoreXml.Serialization.XmlSerializableConverterFactory.Register<T>(System.Func<T>! factory) -> CoreXml.Serialization.XmlSerializableConverterFactory!
 static CoreXml.Serialization.XmlSerializableConverterFactory.CreateAotSafe() -> CoreXml.Serialization.XmlSerializableConverterFactory!
 static CoreXml.Serialization.XmlSerializableConverterFactory.CreateConverter<T>() -> CoreXml.Serialization.XmlSerializableConverter<T>!
-
 CoreXml.XmlNamespace
 CoreXml.XmlNamespace.XmlNamespace() -> void
 CoreXml.XmlNamespace.Equals(CoreXml.XmlNamespace other) -> bool
@@ -2190,7 +2184,6 @@ static CoreXml.XmlSerializer.SerializeToNode<T>(T value, CoreXml.XmlRootOverride
 static CoreXml.XmlSerializer.SerializeToNode<T>(T value, CoreXml.XmlRootOverride rootOverride, CoreXml.XmlSerializerOptions? options = null) -> CoreXml.Nodes.XmlElementNode!
 static CoreXml.XmlSerializer.SerializeToNode<T>(T value, CoreXml.XmlSerializerOptions! options, CoreXml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> CoreXml.Nodes.XmlElementNode!
 static CoreXml.XmlSerializer.SerializeToNode<T>(T value, CoreXml.XmlSerializerOptions? options = null) -> CoreXml.Nodes.XmlElementNode!
-
 const CoreXml.Serialization.XmlReferenceHandler.DataContractReferenceNamespace = "http://schemas.microsoft.com/2003/10/Serialization/" -> string!
 static CoreXml.Serialization.XmlReferenceHandler.PreserveDataContract.get -> CoreXml.Serialization.XmlReferenceHandler!
 static CoreXml.Serialization.XmlReferenceHandler.PreserveDataContractIsReference.get -> CoreXml.Serialization.XmlReferenceHandler!
@@ -2235,7 +2228,6 @@ CoreXml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>
 CoreXml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.DataContractDictionaryConverter(string! entryName, string! keyName, string! valueName, string! namespaceUri, System.Func<TDict!>! factory, System.Action<TDict!, TKey, TValue>! add) -> void
 override CoreXml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.Read(CoreXml.CoreXmlReader! reader, CoreXml.XmlSerializerOptions! options) -> TDict!
 override CoreXml.Serialization.DataContractDictionaryConverter<TDict, TKey, TValue>.Write(CoreXml.CoreXmlWriter! writer, TDict! value, CoreXml.XmlSerializerOptions! options) -> void
-
 CoreXml.XmlSerializerOptions.XopResolver.get -> CoreXml.Mtom.XmlXopResolver?
 CoreXml.XmlSerializerOptions.XopResolver.set -> void
 CoreXml.XmlSerializerOptions.MtomThresholdBytes.get -> int
@@ -2330,7 +2322,6 @@ static CoreXml.Mtom.XmlMtomSerializer.Serialize<T>(System.IO.Stream! destination
 static CoreXml.Mtom.XmlMtomSerializer.Serialize<T>(System.IO.Stream! destination, T value, CoreXml.XmlSerializerOptions? options = null, CoreXml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml") -> string!
 static CoreXml.Mtom.XmlMtomSerializer.SerializeAsync<T>(System.IO.Stream! destination, T value, CoreXml.Serialization.XmlSerializerContext! context, CoreXml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
 static CoreXml.Mtom.XmlMtomSerializer.SerializeAsync<T>(System.IO.Stream! destination, T value, CoreXml.XmlSerializerOptions? options = null, CoreXml.Mtom.XmlXopLimits? limits = null, string? startInfo = "application/xml", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string!>
-
 CoreXml.XmlDetectedEncoding.Utf32BigEndian = 9 -> CoreXml.XmlDetectedEncoding
 CoreXml.XmlDetectedEncoding.Utf32LittleEndian = 8 -> CoreXml.XmlDetectedEncoding
 static CoreXml.XmlEncoding.IsUtf32(CoreXml.XmlDetectedEncoding encoding) -> bool
@@ -3044,3 +3035,30 @@ static CoreXml.Internal.FastScalar.TryParseUri(string! text, out System.Uri? val
 static CoreXml.Internal.FastScalar.TryParseVersion(string! text, out System.Version? value) -> bool
 static CoreXml.Internal.FastXmlReader.IsNameIgnoreCase(System.ReadOnlySpan<byte> name, System.ReadOnlySpan<byte> expectedUtf8) -> bool
 static CoreXml.Internal.FastXmlReader.IsNameIgnoreCase(System.ReadOnlySpan<byte> name, string! expected) -> bool
+CoreXml.Internal.FastUtf8Buffer.FastUtf8Buffer(System.Span<byte> initialBuffer, bool zeroInitialBufferOnDispose) -> void
+CoreXml.Internal.XmlEncryptedTempFile
+CoreXml.Internal.XmlEncryptedTempFile.CompleteWriting() -> void
+CoreXml.Internal.XmlEncryptedTempFile.CompleteWritingAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Internal.XmlEncryptedTempFile.CopyToAsync(System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Internal.XmlEncryptedTempFile.Dispose() -> void
+CoreXml.Internal.XmlEncryptedTempFile.FilePath.get -> string!
+CoreXml.Internal.XmlEncryptedTempFile.Length.get -> long
+CoreXml.Internal.XmlEncryptedTempFile.OpenReadStream() -> System.IO.Stream!
+CoreXml.Internal.XmlEncryptedTempFile.ToArray() -> byte[]!
+CoreXml.Internal.XmlEncryptedTempFile.Write(System.ReadOnlySpan<byte> data) -> void
+CoreXml.Internal.XmlEncryptedTempFile.WriteAsync(System.ReadOnlyMemory<byte> data, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Internal.XmlEncryptedTempFile.WriteFromAsync(CoreXml.XmlPooledBufferWriter! source, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Internal.XmlEncryptedTempFile.XmlEncryptedTempFile(string! filePrefix, string? stagingDirectory = null) -> void
+CoreXml.Internal.ZeroingArrayPool
+static CoreXml.Internal.ZeroingArrayPool.Return(byte[]! array) -> void
+static CoreXml.Internal.ZeroingArrayPool.Return(byte[]! array, System.Buffers.ArrayPool<byte>! pool) -> void
+static CoreXml.Internal.ZeroingArrayPool.Return(char[]! array) -> void
+static CoreXml.Internal.ZeroingArrayPool.Return(char[]! array, System.Buffers.ArrayPool<char>! pool) -> void
+CoreXml.Mtom.XmlXopLimits.StagingDirectory.get -> string?
+CoreXml.Mtom.XmlXopLimits.StagingDirectory.set -> void
+CoreXml.XmlPooledBufferWriter.LeaseWrittenMemory() -> System.Buffers.IMemoryOwner<byte>!
+CoreXml.XmlPooledBufferWriter.WriteToAsync(System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.XmlZeroingMemoryPool
+override CoreXml.XmlZeroingMemoryPool.MaxBufferSize.get -> int
+override CoreXml.XmlZeroingMemoryPool.Rent(int minBufferSize = -1) -> System.Buffers.IMemoryOwner<byte>!
+static CoreXml.XmlZeroingMemoryPool.Shared.get -> CoreXml.XmlZeroingMemoryPool!

@@ -1,15 +1,1 @@
 #nullable enable
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.Direction.get -> string!
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.ElapsedMicroseconds.get -> double
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.EndpointPath.get -> string!
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.FailureCode.get -> string?
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.FhirDirectoryAuditEvent(bool succeeded, string! direction, int statusCode, string? failureCode, string! endpointPath, string? traceId, double elapsedMicroseconds, System.DateTimeOffset timestampUtc) -> void
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.StatusCode.get -> int
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.Succeeded.get -> bool
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.TimestampUtc.get -> System.DateTimeOffset
-CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent.TraceId.get -> string?
-CoreXml.Json.AspNetCore.FhirDirectoryBridge.FhirDirectoryBridge(CoreXml.Json.XmlJsonTranscodeOptions? options, System.Action<CoreXml.Json.AspNetCore.FhirDirectoryAuditEvent!>? auditCallback, System.TimeProvider? timeProvider = null) -> void
-CoreXml.Json.AspNetCore.FhirDirectoryTelemetry
-const CoreXml.Json.AspNetCore.FhirDirectoryTelemetry.ActivitySourceName = "CoreXml.Json.AspNetCore" -> string!
-const CoreXml.Json.AspNetCore.FhirDirectoryTelemetry.MeterName = "CoreXml.Json.AspNetCore" -> string!

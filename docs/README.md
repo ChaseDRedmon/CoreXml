@@ -17,7 +17,7 @@ Welcome to the documentation index for `CoreXml` (`0.4.0`, SDK `11.0.101`, 52 `s
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, zero-`#if` multi-targeting, PublicApiAnalyzers, NativeAOT/trim checks, fuzzing runbook, and signed release provenance.
 - [Pre-Deployment & Release Checklist](RELEASE-CHECKLIST.md) — 10-stage verification runbook covering unit, integration, CoreWCF, W3C conformance, fuzzing, packaging/NativeAOT, benchmarks, docs/wiki sync, and release publishing.
 - [Regulated Healthcare & Enterprise Hardening](REGULATED-HARDENING.md) — managed .NET SC-4 memory boundaries, library vs. host/OS controls, FIPS/HSM/SIEM checklist, and non-certification disclaimer.
-- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 145 diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`), 11 generator diagnostics (`CXMLG001`–`CXMLG011`), 87 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 147 diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`), 11 generator diagnostics (`CXMLG001`–`CXMLG011`), 87 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
 
 ---
 
