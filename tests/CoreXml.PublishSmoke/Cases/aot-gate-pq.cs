@@ -72,10 +72,18 @@ internal static class AotGatePq
             encDataSel,
             StaticKeyMaterialResolver.FromMlKem(kemKey, "aot-kem"),
             new XmlDecryptionOptions { Profile = encProfile });
-        if (dec.SecurityTier != XmlAlgorithmSecurityTier.PostQuantum ||
-            !Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).Contains("quantum-aot", StringComparison.Ordinal))
+        byte[] decryptedBytes = dec.ToDecryptedUtf8Bytes();
+        try
         {
-            throw new InvalidOperationException("ML-KEM NativeAOT roundtrip failed.");
+            if (dec.SecurityTier != XmlAlgorithmSecurityTier.PostQuantum ||
+                !Encoding.UTF8.GetString(decryptedBytes).Contains("quantum-aot", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("ML-KEM NativeAOT roundtrip failed.");
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(decryptedBytes);
         }
     }
 
