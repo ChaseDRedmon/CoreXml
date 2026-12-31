@@ -37,7 +37,7 @@ public static class SmpteTtReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
     }
 }

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
@@ -53,7 +52,7 @@ public static class Saml2EncryptedAssertionProcessor
 
         try
         {
-            var buffer = new ArrayBufferWriter<byte>(encryptedDataElement.Length + 160);
+            using var buffer = new XmlPooledBufferWriter(encryptedDataElement.Length + 160);
             using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effectiveLimits));
             writer.StartElement("saml:EncryptedAssertion");
             writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
@@ -83,7 +82,7 @@ public static class Saml2EncryptedAssertionProcessor
         ArgumentNullException.ThrowIfNull(status);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
 
-        var buffer = new ArrayBufferWriter<byte>(encryptedAssertionXml.Length + 512);
+        using var buffer = new XmlPooledBufferWriter(encryptedAssertionXml.Length + 512);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:Response");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);

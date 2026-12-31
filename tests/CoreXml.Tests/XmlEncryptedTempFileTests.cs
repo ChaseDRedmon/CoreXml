@@ -322,7 +322,7 @@ public sealed class XmlEncryptedTempFileTests
     [Test]
     public void ZeroingMemoryPool_Zeros_Rented_Buffer_On_Dispose()
     {
-        IMemoryOwner<byte> owner = ZeroingMemoryPool.Instance.Rent(128);
+        IMemoryOwner<byte> owner = XmlZeroingMemoryPool.Shared.Rent(128);
         MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)owner.Memory, out ArraySegment<byte> seg).ShouldBeTrue();
         seg.Array.ShouldNotBeNull();
         owner.Memory.Span[..16].Fill(0xAB);

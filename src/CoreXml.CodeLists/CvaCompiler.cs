@@ -141,7 +141,7 @@ public static class CvaCompiler
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
     }
 

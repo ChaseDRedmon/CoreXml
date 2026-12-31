@@ -64,7 +64,7 @@ namespace CoreXml.CoreWCF
                 finally
                 {
                     if (!tracked)
-                        ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                        CoreXml.Internal.ZeroingArrayPool.Return(rented);
                 }
                 return;
             }
@@ -85,13 +85,13 @@ namespace CoreXml.CoreWCF
         {
             if (_firstRented is not null)
             {
-                ArrayPool<byte>.Shared.Return(_firstRented, clearArray: true);
+                CoreXml.Internal.ZeroingArrayPool.Return(_firstRented);
                 _firstRented = null;
             }
             if (_moreRented is not null)
             {
                 for (int i = 0; i < _moreRented.Count; i++)
-                    ArrayPool<byte>.Shared.Return(_moreRented[i], clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(_moreRented[i]);
                 _moreRented.Clear();
             }
         }

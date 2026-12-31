@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using CoreXml.Cryptography;
@@ -20,7 +19,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(request);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:AuthnRequest");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -60,7 +59,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(response);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(2048);
+        using var buffer = new XmlPooledBufferWriter(2048);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:Response");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -93,7 +92,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(request);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:LogoutRequest");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -127,7 +126,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(response);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:LogoutResponse");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -154,7 +153,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(assertion);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1536);
+        using var buffer = new XmlPooledBufferWriter(1536);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         WriteAssertionCore(writer, assertion, declareNamespaces: true);
         return buffer.WrittenSpan.ToArray();

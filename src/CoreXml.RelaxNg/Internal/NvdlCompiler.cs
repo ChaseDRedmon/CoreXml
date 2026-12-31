@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
@@ -513,7 +512,7 @@ internal static class NvdlCompiler
 
     internal static byte[] SerializeElementUtf8(XmlElementView el, bool includeNamespaceDecls, long maxBytes)
     {
-        var writerBuf = new ArrayBufferWriter<byte>(512);
+        using var writerBuf = new XmlPooledBufferWriter(512);
         using var writer = new Utf8XmlWriter(writerBuf, new XmlWriterOptions { MaxDepth = 512, NamespaceMode = true, MaxNamespaceDeclarations = 128 });
         WriteElement(writer, el, includeNamespaceDecls, isRoot: true);
         writer.Complete();

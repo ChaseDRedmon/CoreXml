@@ -1,5 +1,3 @@
-using System.Buffers;
-
 namespace CoreXml.Packaging.Zip;
 
 /// <summary>
@@ -277,7 +275,7 @@ public sealed class OpcContentTypes
         options.LexicalMode = true;
         options.NamespaceMode = true;
 
-        var buffer = new ArrayBufferWriter<byte>(512);
+        using var buffer = new XmlPooledBufferWriter(512);
         using var writer = new Utf8XmlWriter(buffer, options);
         writer.XmlDeclaration(includeEncoding: true, standalone: true);
         writer.StartElement("Types");

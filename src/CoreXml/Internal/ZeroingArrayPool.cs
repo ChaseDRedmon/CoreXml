@@ -1,11 +1,12 @@
 using System.Buffers;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace CoreXml.Internal;
 
 /// <summary>
-/// Centralized helper that zeroes pooled <see cref="byte"/> arrays with
+/// Centralized helper that zeroes pooled <see cref="byte"/> and <see cref="char"/> arrays with
 /// <see cref="CryptographicOperations.ZeroMemory"/> before returning them to an
 /// <see cref="ArrayPool{T}"/> with <c>clearArray: false</c>.
 /// </summary>
@@ -33,6 +34,25 @@ public static class ZeroingArrayPool
         ArgumentNullException.ThrowIfNull(pool);
         if (array.Length > 0)
             CryptographicOperations.ZeroMemory(array);
+        pool.Return(array, clearArray: false);
+    }
+
+    /// <summary>
+    /// Zeroes <paramref name="array"/> with <see cref="CryptographicOperations.ZeroMemory"/> and
+    /// returns it to <see cref="ArrayPool{T}.Shared"/>.
+    /// </summary>
+    public static void Return(char[] array) => Return(array, ArrayPool<char>.Shared);
+
+    /// <summary>
+    /// Zeroes <paramref name="array"/> with <see cref="CryptographicOperations.ZeroMemory"/> and
+    /// returns it to <paramref name="pool"/>.
+    /// </summary>
+    public static void Return(char[] array, ArrayPool<char> pool)
+    {
+        ArgumentNullException.ThrowIfNull(array);
+        ArgumentNullException.ThrowIfNull(pool);
+        if (array.Length > 0)
+            CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(array.AsSpan()));
         pool.Return(array, clearArray: false);
     }
 

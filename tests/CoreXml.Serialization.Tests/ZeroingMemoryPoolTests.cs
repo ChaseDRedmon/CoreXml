@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
-using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.TestSupport;
 using NUnit.Framework;
@@ -15,7 +14,7 @@ public sealed class ZeroingMemoryPoolTests
     [Test]
     public void Rent_And_Dispose_Zeros_Rented_Bytes_And_Handles_Edge_Sizes()
     {
-        ZeroingMemoryPool pool = ZeroingMemoryPool.Instance;
+        XmlZeroingMemoryPool pool = XmlZeroingMemoryPool.Shared;
         pool.MaxBufferSize.ShouldBe(Array.MaxLength);
 
         ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => pool.Rent(-2));

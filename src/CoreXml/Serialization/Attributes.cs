@@ -487,7 +487,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -536,7 +536,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 }
             }
         }

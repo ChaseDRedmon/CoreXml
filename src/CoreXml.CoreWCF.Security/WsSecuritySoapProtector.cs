@@ -1881,7 +1881,7 @@ public static class WsSecuritySoapProtector
         finally
         {
             if (rentedChars is not null)
-                ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
+                ZeroingArrayPool.Return(rentedChars);
             overflowText?.Dispose();
             if (rentedBytes is not null)
             {

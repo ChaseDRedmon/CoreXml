@@ -375,7 +375,7 @@ namespace CoreXml.CoreWCF
                             // Always leave room for a surrogate pair on the next call.
                             char[] grown = ArrayPool<char>.Shared.Rent(rented.Length * 2);
                             rented.AsSpan(0, used).CopyTo(grown);
-                            ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                            CoreXml.Internal.ZeroingArrayPool.Return(rented);
                             rented = grown;
                         }
                     }
@@ -409,7 +409,7 @@ namespace CoreXml.CoreWCF
                     {
                         char[] grown = ArrayPool<char>.Shared.Rent(total);
                         rented.AsSpan(0, used).CopyTo(grown);
-                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                        CoreXml.Internal.ZeroingArrayPool.Return(rented);
                         rented = grown;
                     }
                     tail.CopyTo(rented.AsSpan(used));
@@ -421,7 +421,7 @@ namespace CoreXml.CoreWCF
             {
                 // This adapter can be reused across requests, including after errors.
                 if (rented is not null)
-                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
             }
         }
 

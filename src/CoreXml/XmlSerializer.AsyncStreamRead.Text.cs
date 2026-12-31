@@ -327,7 +327,7 @@ public static partial class XmlSerializer
                     char[] chars = ArrayPool<char>.Shared.Rent(PageSize);
                     _pages[page] = chars;
                     try { Widen(ascii.AsSpan(0, offset), chars); }
-                    finally { ArrayPool<byte>.Shared.Return(ascii, clearArray: true); }
+                    finally { ZeroingArrayPool.Return(ascii); }
                 }
                 return ((char[])_pages![page]).AsSpan(offset, PageSize - offset);
             }
@@ -370,8 +370,8 @@ public static partial class XmlSerializer
                 {
                     Array page = _pages![--_count];
                     _pages[_count] = null!;
-                    if (page is byte[] ascii) ArrayPool<byte>.Shared.Return(ascii, clearArray: true);
-                    else ArrayPool<char>.Shared.Return((char[])page, clearArray: true);
+                    if (page is byte[] ascii) ZeroingArrayPool.Return(ascii);
+                    else ZeroingArrayPool.Return((char[])page);
                 }
             }
 
@@ -385,7 +385,7 @@ public static partial class XmlSerializer
             {
                 ReturnPages(0);
                 if (_pages is not null) ArrayPool<Array>.Shared.Return(_pages, clearArray: true);
-                if (_first is not null) ArrayPool<char>.Shared.Return(_first, clearArray: true);
+                if (_first is not null) ZeroingArrayPool.Return(_first);
                 this = default;
             }
         }

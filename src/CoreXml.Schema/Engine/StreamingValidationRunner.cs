@@ -95,7 +95,7 @@ internal static class StreamingValidationRunner
                     int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                    ZeroingArrayPool.Return(buffer);
                     buffer = grown;
                 }
 
@@ -135,7 +135,7 @@ internal static class StreamingValidationRunner
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            ZeroingArrayPool.Return(buffer);
         }
 
         return state.Complete();
@@ -174,7 +174,7 @@ internal static class StreamingValidationRunner
                     int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                    ZeroingArrayPool.Return(buffer);
                     buffer = grown;
                 }
 
@@ -214,7 +214,7 @@ internal static class StreamingValidationRunner
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            ZeroingArrayPool.Return(buffer);
         }
 
         return state.Complete();

@@ -35,9 +35,10 @@ public abstract class XmlXopResolver
     public virtual string RegisterAttachment(Stream data, string? contentType = null)
     {
         ArgumentNullException.ThrowIfNull(data);
-        using var ms = new MemoryStream();
-        data.CopyTo(ms);
-        return RegisterAttachment(ms.TryGetBuffer(out ArraySegment<byte> seg) ? seg.AsMemory() : ms.ToArray(), contentType);
+        using var pooled = new XmlPooledBufferWriter(4096);
+        using (Stream ws = pooled.AsWriteStream())
+            data.CopyTo(ws);
+        return RegisterAttachment(pooled.ToArray(), contentType);
     }
 
     /// <summary>
@@ -109,7 +110,7 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
     public override string RegisterAttachment(Stream data, string? contentType = null)
     {
         ArgumentNullException.ThrowIfNull(data);
-        using var ms = new MemoryStream();
+        using var pooled = new XmlPooledBufferWriter(4096);
         byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(64 * 1024);
         long readTotal = 0;
         try
@@ -120,14 +121,14 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
                 readTotal += n;
                 if (readTotal > _limits.MaxPartBytes)
                     throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP attachment stream exceeds MaxPartBytes limit ({_limits.MaxPartBytes})."));
-                ms.Write(buffer, 0, n);
+                System.Buffers.BuffersExtensions.Write(pooled, buffer.AsSpan(0, n));
             }
         }
         finally
         {
-            System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
-        return RegisterAttachment(ms.ToArray(), contentType);
+        return RegisterAttachment(pooled.ToArray(), contentType);
     }
 
     /// <inheritdoc />

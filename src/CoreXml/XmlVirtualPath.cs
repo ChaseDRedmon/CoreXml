@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text;
 using CoreXml.Internal;
 
@@ -417,7 +416,7 @@ public static class XmlVirtualPath
 
         bool decode = policy == XmlPercentEncodingPolicy.DecodeAndValidate;
         ReadOnlySpan<char> span = input.AsSpan();
-        ArrayBufferWriter<byte>? buffer = decode ? new ArrayBufferWriter<byte>(span.Length) : null;
+        using XmlPooledBufferWriter? buffer = decode ? new XmlPooledBufferWriter(span.Length) : null;
 
         int segStart = 0;
         bool segHadPercent = false;
@@ -594,7 +593,7 @@ public static class XmlVirtualPath
         _ => -1,
     };
 
-    private static void WriteByte(ArrayBufferWriter<byte> buffer, byte value)
+    private static void WriteByte(XmlPooledBufferWriter buffer, byte value)
     {
         Span<byte> dest = buffer.GetSpan(1);
         dest[0] = value;

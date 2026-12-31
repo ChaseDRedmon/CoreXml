@@ -525,7 +525,7 @@ public static class As4MessageProtector
             ValidateBodyInnerXml(bodyInnerXmlUtf8, limits);
         }
 
-        var buffer = new ArrayBufferWriter<byte>(2048 + bodyInnerXmlUtf8.Length);
+        using var buffer = new XmlPooledBufferWriter(2048 + bodyInnerXmlUtf8.Length);
         var writerOptions = new XmlWriterOptions
         {
             NamespaceMode = true,

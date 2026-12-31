@@ -184,7 +184,7 @@ internal static class XadesXmlHelpers
             ? FindDirectChild(up, "UnsignedSignatureProperties", XadesConstants.Xades132Namespace)
             : null;
 
-        var buf = new ArrayBufferWriter<byte>(2048);
+        using var buf = new XmlPooledBufferWriter(2048);
         var writerOpts = new XmlWriterOptions
         {
             MaxDepth = Math.Max(64, limits.MaxDepth),
@@ -285,7 +285,7 @@ internal static class XadesXmlHelpers
         string digestAlgUri = XmlSecurityAlgorithmUris.GetUri(digestAlgorithm);
         string signingTimeText = signingTimeUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
 
-        var buf = new ArrayBufferWriter<byte>(1024);
+        using var buf = new XmlPooledBufferWriter(1024);
         var writerOpts = new XmlWriterOptions
         {
             MaxDepth = Math.Max(64, limits.MaxDepth),

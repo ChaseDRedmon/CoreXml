@@ -569,7 +569,7 @@ public sealed class ExternalDtdTests
         });
         ownedFailure.WasDisposed.ShouldBeTrue();
 
-        // 3. 0-byte resource at exact MaxTotalExternalBytes boundary succeeds
+        // 3. 0-byte resource at exact MaxTotalExternalBytes boundary succeeds (byte and stream resources)
         byte[] dtdA = Encoding.UTF8.GetBytes("<!ENTITY % b SYSTEM 'b.dtd'>%b;<!ELEMENT doc EMPTY>");
         var zeroByteOpts = new XmlSerializerOptions
         {
@@ -583,6 +583,36 @@ public sealed class ExternalDtdTests
         };
         using (var r = zeroByteOpts.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>")))
             while (r.Read()) { }
+
+        var zeroByteStreamOpts = new XmlSerializerOptions
+        {
+            AllowDtd = true,
+            ExternalDtdResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal)
+            {
+                ["a.dtd"] = () => XmlExternalResource.FromStream(new MemoryStream(dtdA, writable: false), leaveOpen: false),
+                ["b.dtd"] = () => XmlExternalResource.FromStream(new MemoryStream([], writable: false), leaveOpen: false),
+            }),
+            ExternalDtdLimits = new XmlExternalDtdLimits { MaxTotalExternalBytes = dtdA.Length },
+        };
+        using (var r = zeroByteStreamOpts.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>")))
+            while (r.Read()) { }
+
+        var oneByteOverStreamOpts = new XmlSerializerOptions
+        {
+            AllowDtd = true,
+            ExternalDtdResolver = new DictionaryExternalResolver(new(StringComparer.Ordinal)
+            {
+                ["a.dtd"] = () => XmlExternalResource.FromStream(new MemoryStream(dtdA, writable: false), leaveOpen: false),
+                ["b.dtd"] = () => XmlExternalResource.FromStream(new MemoryStream([(byte)' '], writable: false), leaveOpen: false),
+            }),
+            ExternalDtdLimits = new XmlExternalDtdLimits { MaxTotalExternalBytes = dtdA.Length },
+        };
+        var exOneByteStream = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
+        {
+            using var r = oneByteOverStreamOpts.CreateReader(new StringReader("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>"));
+            while (r.Read()) { }
+        });
+        exOneByteStream.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.DocumentLimit);
 
         // 4. UTF-16 & UTF-32 BOM/TextDecl strictness
         // UTF-16LE without BOM and without TextDecl MUST fail

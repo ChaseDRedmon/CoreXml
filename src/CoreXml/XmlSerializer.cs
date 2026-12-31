@@ -60,7 +60,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -495,7 +495,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+            finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -505,7 +505,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateSerializerReader(stream);
             return (T?)ReadRoot(reader, typeof(T), options);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
+        finally { CoreXml.Internal.ZeroingArrayPool.Return(fallbackRented); }
     }
 
     /// <summary>Reads a complete document from UTF-8 bytes using the declared type and selected byte-reader profile.</summary>
@@ -530,7 +530,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, returnType, options);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+            finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -540,7 +540,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateSerializerReader(stream);
             return ReadRoot(reader, returnType, options);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
+        finally { CoreXml.Internal.ZeroingArrayPool.Return(fallbackRented); }
     }
 
     /// <summary>Reads UTF-8 bytes with explicit options and metadata using the selected byte-reader profile.</summary>
@@ -564,7 +564,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+            finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -574,7 +574,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateSerializerReader(stream);
             return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
+        finally { CoreXml.Internal.ZeroingArrayPool.Return(fallbackRented); }
     }
 
     /// <summary>Reads UTF-8 bytes using metadata.Type and explicit options with the selected byte-reader profile.</summary>
@@ -599,7 +599,7 @@ public static partial class XmlSerializer
                 using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+            finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
         }
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -609,7 +609,7 @@ public static partial class XmlSerializer
             using var reader = options.CreateSerializerReader(stream);
             return ReadRoot(reader, typeInfo.Type, options, typeInfo);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
+        finally { CoreXml.Internal.ZeroingArrayPool.Return(fallbackRented); }
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>

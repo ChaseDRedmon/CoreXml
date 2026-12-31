@@ -254,7 +254,7 @@ public sealed class XmlContent : HttpContent
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -291,7 +291,7 @@ public sealed class XmlContent : HttpContent
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -338,7 +338,7 @@ public sealed class XmlContent : HttpContent
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
     }
 

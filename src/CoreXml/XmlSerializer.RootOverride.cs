@@ -167,7 +167,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         ValidateRootOverride(rootOverride, options, allowOmitRootElement: false);
         if (rootOverride.IsDefault) return Serialize(value, options);
-        var output = new ArrayBufferWriter<byte>();
+        using var output = new XmlPooledBufferWriter(256);
         if (options.TypeInfoResolver is XmlSerializerContext ctx &&
             Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx))
         {
@@ -305,7 +305,7 @@ public static partial class XmlSerializer
                 }
                 return ReadRootCore(byteReader, returnType, options, rootInfo: null, rootOverride: rootOverride);
             }
-            finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+            finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
         }
 
         byte[] fallbackRented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
@@ -322,7 +322,7 @@ public static partial class XmlSerializer
             }
             return ReadRootCore(reader, returnType, options, rootInfo: null, rootOverride: rootOverride);
         }
-        finally { ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
+        finally { CoreXml.Internal.ZeroingArrayPool.Return(fallbackRented); }
     }
 
     /// <summary>

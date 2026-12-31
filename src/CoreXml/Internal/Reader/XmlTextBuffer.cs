@@ -118,11 +118,11 @@ internal struct XmlTextBuffer : IDisposable
 
     public void Dispose()
     {
-        if (_current is not null) ArrayPool<char>.Shared.Return(_current, clearArray: true);
+        if (_current is not null) ZeroingArrayPool.Return(_current);
         if (_full is not null)
         {
             foreach (char[] block in _full)
-                ArrayPool<char>.Shared.Return(block, clearArray: true);
+                ZeroingArrayPool.Return(block);
         }
         this = default;
     }

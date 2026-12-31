@@ -104,16 +104,117 @@ public sealed class ZeroingArrayPoolTests
     [Test]
     public void Return_EmptyArrayAndNullArguments()
     {
-        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return(null!));
-        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return(null!, ArrayPool<byte>.Shared));
-        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return([1], null!));
+        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return((byte[])null!));
+        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return((byte[])null!, ArrayPool<byte>.Shared));
+        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return((byte[])[1], null!));
         Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return(null!, zeroBuffersOnDispose: true));
         Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return(null!, ArrayPool<byte>.Shared, zeroBuffersOnDispose: true));
         Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return([1], null!, zeroBuffersOnDispose: true));
 
-        ZeroingArrayPool.Return([]);
-        ZeroingArrayPool.Return([], ArrayPool<byte>.Shared);
+        ZeroingArrayPool.Return(Array.Empty<byte>());
+        ZeroingArrayPool.Return(Array.Empty<byte>(), ArrayPool<byte>.Shared);
         ZeroingArrayPool.Return([], zeroBuffersOnDispose: true);
+
+        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return((char[])null!));
+        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return((char[])null!, ArrayPool<char>.Shared));
+        Should.Throw<ArgumentNullException>(() => ZeroingArrayPool.Return((char[])['a'], null!));
+
+        ZeroingArrayPool.Return(Array.Empty<char>());
+        ZeroingArrayPool.Return(Array.Empty<char>(), ArrayPool<char>.Shared);
+    }
+
+    [Test]
+    public void Return_CharArray_ZeroesStandardAndOversizedArrays()
+    {
+        var observingPool = new ObservingCharArrayPool();
+        char[] buf = observingPool.Rent(128);
+        buf.AsSpan().Fill('S');
+
+        ZeroingArrayPool.Return(buf, observingPool);
+
+        observingPool.LastClearArray.ShouldBe(false);
+        observingPool.LastWasZeroedOnEntry.ShouldBe(true);
+
+        ArrayPool<char> smallPool = ArrayPool<char>.Create(maxArrayLength: 1024, maxArraysPerBucket: 2);
+        char[] oversized = smallPool.Rent(4096);
+        oversized.AsSpan().Fill('P');
+
+        ZeroingArrayPool.Return(oversized, smallPool);
+
+        oversized.AsSpan().IndexOfAnyExcept('\0').ShouldBe(-1);
+    }
+
+    private sealed class ObservingCharArrayPool : ArrayPool<char>
+    {
+        public bool? LastClearArray { get; private set; }
+        public bool? LastWasZeroedOnEntry { get; private set; }
+
+        public override char[] Rent(int minimumLength) => ArrayPool<char>.Shared.Rent(minimumLength);
+
+        public override void Return(char[] array, bool clearArray = false)
+        {
+            LastClearArray = clearArray;
+            LastWasZeroedOnEntry = array.AsSpan().IndexOfAnyExcept('\0') == -1;
+            ArrayPool<char>.Shared.Return(array, clearArray: true);
+        }
+    }
+
+    [Test]
+    public void Utf16ParserInput_NonPooledBuffer_ZeroedOnDispose()
+    {
+        const string payload = "<root>secret-phi-utf16-payload</root>";
+        using var capturingReader = new CapturingTextReader(payload);
+        var parserInput = new Utf16ParserInput(capturingReader, bufferSize: 128);
+        for (int i = 0; i < payload.Length; i++)
+        {
+            parserInput.Read().ShouldBe(payload[i]);
+        }
+
+        char[] captured = capturingReader.CapturedBuffer.ShouldNotBeNull();
+        captured.AsSpan().IndexOf('s').ShouldBeGreaterThanOrEqualTo(0);
+
+        parserInput.Dispose();
+
+        captured.AsSpan().IndexOfAnyExcept('\0').ShouldBe(-1);
+    }
+
+    [Test]
+    public void CoreXmlWriter_WriteNode_ChunkedValueReader_WritesExactContent()
+    {
+        string bigText = new string('A', 2500) + "secret-phi-chunk" + new string('Z', 2500);
+        string xml = $"<root>{bigText}</root>";
+        using var sr = new StringReader(xml);
+        using CoreXmlReader reader = new XmlSerializerOptions().CreateReader(sr);
+        reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+
+        using var outBuf = new XmlPooledBufferWriter(256);
+        using (Stream ws = outBuf.AsWriteStream())
+        using (CoreXmlWriter writer = new XmlSerializerOptions().CreateCandidateWriter(ws))
+        {
+            writer.WriteNode(reader, defattr: true);
+            writer.Flush();
+        }
+
+        System.Text.Encoding.UTF8.GetString(outBuf.WrittenSpan).ShouldBe(xml);
+    }
+
+    private sealed class CapturingTextReader(string data) : TextReader
+    {
+        private int _pos;
+
+        public char[]? CapturedBuffer { get; private set; }
+
+        public override int Read(char[] buffer, int index, int count)
+        {
+            CapturedBuffer = buffer;
+            int remaining = data.Length - _pos;
+            if (remaining <= 0)
+                return 0;
+            int toCopy = Math.Min(remaining, count);
+            data.AsSpan(_pos, toCopy).CopyTo(buffer.AsSpan(index, toCopy));
+            _pos += toCopy;
+            return toCopy;
+        }
     }
 
     // Functional growth/dispose smoke test past s_largePool's 16 MiB cap; full-buffer zeroing of >16 MiB

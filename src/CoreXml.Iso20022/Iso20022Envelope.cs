@@ -389,7 +389,7 @@ public static class Iso20022EnvelopeReader
                     }
                     byte[] grown = ArrayPool<byte>.Shared.Rent(Math.Min(buffer.Length * 2, 4 * 1024 * 1024));
                     buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(buffer);
                     buffer = grown;
                 }
 
@@ -434,7 +434,7 @@ public static class Iso20022EnvelopeReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
 
         Iso20022EnvelopeValidationResult result = state.Complete(totalConsumed);
@@ -493,7 +493,7 @@ public static class Iso20022EnvelopeReader
                     }
                     byte[] grown = ArrayPool<byte>.Shared.Rent(Math.Min(buffer.Length * 2, 4 * 1024 * 1024));
                     buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(buffer);
                     buffer = grown;
                 }
 
@@ -538,7 +538,7 @@ public static class Iso20022EnvelopeReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
 
         hasFatalError = state.HasFatalError;
@@ -1013,7 +1013,7 @@ public static class Iso20022EnvelopeReader
                 if (arena is not null)
                 {
                     if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
-                    ArrayPool<byte>.Shared.Return(arena, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(arena);
                 }
                 arena = _unknownNameArena = next;
             }
@@ -1408,7 +1408,7 @@ public static class Iso20022EnvelopeReader
             {
                 _unknownNameArena = null;
                 _unknownNameArenaUsed = 0;
-                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
+                CoreXml.Internal.ZeroingArrayPool.Return(arena);
             }
             _nsResolver.Dispose();
         }

@@ -1,5 +1,8 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.DtdInfoset;
 
@@ -57,44 +60,60 @@ internal static class PrologRewriter
         int scanCap = ComputeScanByteCap(maxCharactersInDocument);
         byte[] buffer = new byte[Math.Min(4096, scanCap)];
         int filled = 0;
+        bool transferred = false;
 
-        while (true)
+        try
         {
-            if (filled == buffer.Length)
+            while (true)
             {
-                if (buffer.Length >= scanCap)
+                if (filled == buffer.Length)
                 {
-                    if (!allowInternalSubset)
+                    if (buffer.Length >= scanCap)
                     {
-                        ThrowPrologVerificationLimitExceeded();
+                        if (!allowInternalSubset)
+                        {
+                            ThrowPrologVerificationLimitExceeded();
+                        }
+
+                        var wrapped = new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true);
+                        transferred = true;
+                        return new RewriteResult<Stream>(
+                            wrapped,
+                            IsStandaloneYes: false,
+                            WrappedExternalDoctype: null,
+                            OwnsInput: true);
                     }
 
-                    return new RewriteResult<Stream>(
-                        new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true),
-                        IsStandaloneYes: false,
-                        WrappedExternalDoctype: null,
-                        OwnsInput: true);
+                    byte[] grown = new byte[Math.Min(buffer.Length * 2, scanCap)];
+                    buffer.AsSpan(0, filled).CopyTo(grown);
+                    CryptographicOperations.ZeroMemory(buffer);
+                    buffer = grown;
                 }
 
-                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, scanCap));
-            }
+                int read = stream.Read(buffer, filled, buffer.Length - filled);
+                if (read == 0)
+                {
+                    return BuildStreamResult(buffer, filled, stream, allowInternalSubset, hasNamedEntities, wrapCustomExternalDoctype, isEof: true, out transferred);
+                }
 
-            int read = stream.Read(buffer, filled, buffer.Length - filled);
-            if (read == 0)
-            {
-                return BuildStreamResult(buffer, filled, stream, allowInternalSubset, hasNamedEntities, wrapCustomExternalDoctype, isEof: true);
+                filled += read;
+                if (TryEvaluateBytes(
+                        buffer.AsSpan(0, filled),
+                        isEof: false,
+                        allowInternalSubset,
+                        hasNamedEntities,
+                        wrapCustomExternalDoctype,
+                        out RewritePlan plan))
+                {
+                    return ApplyBytePlan(buffer, filled, stream, plan, out transferred);
+                }
             }
-
-            filled += read;
-            if (TryEvaluateBytes(
-                    buffer.AsSpan(0, filled),
-                    isEof: false,
-                    allowInternalSubset,
-                    hasNamedEntities,
-                    wrapCustomExternalDoctype,
-                    out RewritePlan plan))
+        }
+        finally
+        {
+            if (!transferred && buffer.Length > 0)
             {
-                return ApplyBytePlan(buffer, filled, stream, plan);
+                CryptographicOperations.ZeroMemory(buffer);
             }
         }
     }
@@ -110,44 +129,60 @@ internal static class PrologRewriter
         int scanCap = ComputeScanByteCap(maxCharactersInDocument);
         byte[] buffer = new byte[Math.Min(4096, scanCap)];
         int filled = 0;
+        bool transferred = false;
 
-        while (true)
+        try
         {
-            if (filled == buffer.Length)
+            while (true)
             {
-                if (buffer.Length >= scanCap)
+                if (filled == buffer.Length)
                 {
-                    if (!allowInternalSubset)
+                    if (buffer.Length >= scanCap)
                     {
-                        ThrowPrologVerificationLimitExceeded();
+                        if (!allowInternalSubset)
+                        {
+                            ThrowPrologVerificationLimitExceeded();
+                        }
+
+                        var wrapped = new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true);
+                        transferred = true;
+                        return new RewriteResult<Stream>(
+                            wrapped,
+                            IsStandaloneYes: false,
+                            WrappedExternalDoctype: null,
+                            OwnsInput: true);
                     }
 
-                    return new RewriteResult<Stream>(
-                        new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true),
-                        IsStandaloneYes: false,
-                        WrappedExternalDoctype: null,
-                        OwnsInput: true);
+                    byte[] grown = new byte[Math.Min(buffer.Length * 2, scanCap)];
+                    buffer.AsSpan(0, filled).CopyTo(grown);
+                    CryptographicOperations.ZeroMemory(buffer);
+                    buffer = grown;
                 }
 
-                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, scanCap));
-            }
+                int read = await stream.ReadAsync(buffer.AsMemory(filled, buffer.Length - filled), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    return BuildStreamResult(buffer, filled, stream, allowInternalSubset, hasNamedEntities, wrapCustomExternalDoctype, isEof: true, out transferred);
+                }
 
-            int read = await stream.ReadAsync(buffer.AsMemory(filled, buffer.Length - filled), cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-            {
-                return BuildStreamResult(buffer, filled, stream, allowInternalSubset, hasNamedEntities, wrapCustomExternalDoctype, isEof: true);
+                filled += read;
+                if (TryEvaluateBytes(
+                        buffer.AsSpan(0, filled),
+                        isEof: false,
+                        allowInternalSubset,
+                        hasNamedEntities,
+                        wrapCustomExternalDoctype,
+                        out RewritePlan plan))
+                {
+                    return ApplyBytePlan(buffer, filled, stream, plan, out transferred);
+                }
             }
-
-            filled += read;
-            if (TryEvaluateBytes(
-                    buffer.AsSpan(0, filled),
-                    isEof: false,
-                    allowInternalSubset,
-                    hasNamedEntities,
-                    wrapCustomExternalDoctype,
-                    out RewritePlan plan))
+        }
+        finally
+        {
+            if (!transferred && buffer.Length > 0)
             {
-                return ApplyBytePlan(buffer, filled, stream, plan);
+                CryptographicOperations.ZeroMemory(buffer);
             }
         }
     }
@@ -160,53 +195,72 @@ internal static class PrologRewriter
         long maxCharactersInDocument)
     {
         int scanCap = ComputeScanCharCap(maxCharactersInDocument);
-        char[] buffer = new char[Math.Min(2048, scanCap)];
+        char[] buffer = ArrayPool<char>.Shared.Rent(Math.Min(2048, scanCap));
         int filled = 0;
+        bool transferred = false;
 
-        while (true)
+        try
         {
-            if (filled == buffer.Length)
+            while (true)
             {
-                if (buffer.Length >= scanCap)
+                int cap = Math.Min(buffer.Length, scanCap);
+                if (filled == cap)
                 {
-                    if (!allowInternalSubset)
+                    if (cap >= scanCap)
                     {
-                        ThrowPrologVerificationLimitExceeded();
+                        if (!allowInternalSubset)
+                        {
+                            ThrowPrologVerificationLimitExceeded();
+                        }
+
+                        var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true);
+                        transferred = true;
+                        return new RewriteResult<TextReader>(
+                            wrapped,
+                            IsStandaloneYes: false,
+                            WrappedExternalDoctype: null,
+                            OwnsInput: true);
                     }
 
-                    return new RewriteResult<TextReader>(
-                        new PrefixChainTextReader(buffer, filled, reader),
-                        IsStandaloneYes: false,
-                        WrappedExternalDoctype: null,
-                        OwnsInput: true);
+                    int nextSize = Math.Min(cap * 2, scanCap);
+                    char[] grown = ArrayPool<char>.Shared.Rent(nextSize);
+                    buffer.AsSpan(0, filled).CopyTo(grown);
+                    ZeroingArrayPool.Return(buffer);
+                    buffer = grown;
+                    cap = Math.Min(buffer.Length, scanCap);
                 }
 
-                Array.Resize(ref buffer, Math.Min(buffer.Length * 2, scanCap));
-            }
+                int read = reader.Read(buffer, filled, cap - filled);
+                if (read == 0)
+                {
+                    TryEvaluateChars(
+                        buffer.AsSpan(0, filled),
+                        isEof: true,
+                        allowInternalSubset,
+                        hasNamedEntities,
+                        wrapCustomExternalDoctype,
+                        out RewritePlan plan);
+                    return ApplyCharPlan(buffer, filled, reader, plan, out transferred);
+                }
 
-            int read = reader.Read(buffer, filled, buffer.Length - filled);
-            if (read == 0)
-            {
-                TryEvaluateChars(
-                    buffer.AsSpan(0, filled),
-                    isEof: true,
-                    allowInternalSubset,
-                    hasNamedEntities,
-                    wrapCustomExternalDoctype,
-                    out RewritePlan plan);
-                return ApplyCharPlan(buffer, filled, reader, plan);
+                filled += read;
+                if (TryEvaluateChars(
+                        buffer.AsSpan(0, filled),
+                        isEof: false,
+                        allowInternalSubset,
+                        hasNamedEntities,
+                        wrapCustomExternalDoctype,
+                        out RewritePlan plan2))
+                {
+                    return ApplyCharPlan(buffer, filled, reader, plan2, out transferred);
+                }
             }
-
-            filled += read;
-            if (TryEvaluateChars(
-                    buffer.AsSpan(0, filled),
-                    isEof: false,
-                    allowInternalSubset,
-                    hasNamedEntities,
-                    wrapCustomExternalDoctype,
-                    out RewritePlan plan2))
+        }
+        finally
+        {
+            if (!transferred)
             {
-                return ApplyCharPlan(buffer, filled, reader, plan2);
+                ZeroingArrayPool.Return(buffer);
             }
         }
     }
@@ -298,7 +352,8 @@ internal static class PrologRewriter
         bool allowInternalSubset,
         bool hasNamedEntities,
         bool wrapCustomExternalDoctype,
-        bool isEof)
+        bool isEof,
+        out bool transferred)
     {
         TryEvaluateBytes(
             buffer.AsSpan(0, filled),
@@ -307,20 +362,23 @@ internal static class PrologRewriter
             hasNamedEntities,
             wrapCustomExternalDoctype,
             out RewritePlan plan);
-        return ApplyBytePlan(buffer, filled, stream, plan);
+        return ApplyBytePlan(buffer, filled, stream, plan, out transferred);
     }
 
-    private static RewriteResult<Stream> ApplyBytePlan(byte[] buffer, int filled, Stream stream, RewritePlan plan)
+    private static RewriteResult<Stream> ApplyBytePlan(byte[] buffer, int filled, Stream stream, RewritePlan plan, out bool transferred)
     {
         if (plan.ReplacementBytes is null)
         {
+            var wrapped = new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true);
+            transferred = true;
             return new RewriteResult<Stream>(
-                new XmlPrefixedReadStream(buffer, 0, filled, stream, leaveOpen: true),
+                wrapped,
                 plan.IsStandaloneYes,
                 plan.WrappedExternalDoctype,
                 OwnsInput: true);
         }
 
+        transferred = false;
         byte[] replacement = plan.ReplacementBytes;
         int combinedLen = plan.ReplaceStart + replacement.Length + (filled - plan.ReplaceEnd);
         byte[] combined = new byte[combinedLen];
@@ -334,28 +392,44 @@ internal static class PrologRewriter
             OwnsInput: true);
     }
 
-    private static RewriteResult<TextReader> ApplyCharPlan(char[] buffer, int filled, TextReader reader, RewritePlan plan)
+    private static RewriteResult<TextReader> ApplyCharPlan(char[] buffer, int filled, TextReader reader, RewritePlan plan, out bool transferred)
     {
         if (plan.ReplacementText is null)
         {
+            var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true);
+            transferred = true;
             return new RewriteResult<TextReader>(
-                new PrefixChainTextReader(buffer, filled, reader),
+                wrapped,
                 plan.IsStandaloneYes,
                 plan.WrappedExternalDoctype,
                 OwnsInput: true);
         }
 
+        transferred = false;
         ReadOnlySpan<char> replacement = plan.ReplacementText.AsSpan();
         int combinedLen = plan.ReplaceStart + replacement.Length + (filled - plan.ReplaceEnd);
-        char[] combined = new char[combinedLen];
-        buffer.AsSpan(0, plan.ReplaceStart).CopyTo(combined);
-        replacement.CopyTo(combined.AsSpan(plan.ReplaceStart));
-        buffer.AsSpan(plan.ReplaceEnd, filled - plan.ReplaceEnd).CopyTo(combined.AsSpan(plan.ReplaceStart + replacement.Length));
-        return new RewriteResult<TextReader>(
-            new PrefixChainTextReader(combined, combinedLen, reader),
-            plan.IsStandaloneYes,
-            plan.WrappedExternalDoctype,
-            OwnsInput: true);
+        char[] combined = ArrayPool<char>.Shared.Rent(combinedLen);
+        bool combinedTransferred = false;
+        try
+        {
+            buffer.AsSpan(0, plan.ReplaceStart).CopyTo(combined);
+            replacement.CopyTo(combined.AsSpan(plan.ReplaceStart));
+            buffer.AsSpan(plan.ReplaceEnd, filled - plan.ReplaceEnd).CopyTo(combined.AsSpan(plan.ReplaceStart + replacement.Length));
+            var wrapped = new PrefixChainTextReader(combined, combinedLen, reader, pooled: true);
+            combinedTransferred = true;
+            return new RewriteResult<TextReader>(
+                wrapped,
+                plan.IsStandaloneYes,
+                plan.WrappedExternalDoctype,
+                OwnsInput: true);
+        }
+        finally
+        {
+            if (!combinedTransferred)
+            {
+                ZeroingArrayPool.Return(combined);
+            }
+        }
     }
 
     private readonly record struct RewritePlan(
@@ -465,7 +539,7 @@ internal static class PrologRewriter
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
 
         return true;
@@ -1551,15 +1625,20 @@ internal static class PrologRewriter
         return span[valueStart..pos].SequenceEqual("yes".AsSpan());
     }
 
-    private sealed class PrefixChainTextReader(char[] prefix, int prefixLength, TextReader tail) : TextReader
+    private sealed class PrefixChainTextReader(char[] prefix, int prefixLength, TextReader tail, bool pooled) : TextReader
     {
+        private char[]? _prefix = prefix;
         private int _prefixOffset;
+
+        private char[] GetPrefixOrThrow() =>
+            Volatile.Read(ref _prefix) ?? throw new ObjectDisposedException(nameof(PrefixChainTextReader));
 
         public override int Peek()
         {
+            char[] buf = GetPrefixOrThrow();
             if (_prefixOffset < prefixLength)
             {
-                return prefix[_prefixOffset];
+                return buf[_prefixOffset];
             }
 
             return tail.Peek();
@@ -1567,9 +1646,10 @@ internal static class PrologRewriter
 
         public override int Read()
         {
+            char[] buf = GetPrefixOrThrow();
             if (_prefixOffset < prefixLength)
             {
-                return prefix[_prefixOffset++];
+                return buf[_prefixOffset++];
             }
 
             return tail.Read();
@@ -1579,10 +1659,11 @@ internal static class PrologRewriter
 
         public override int Read(Span<char> buffer)
         {
+            char[] buf = GetPrefixOrThrow();
             if (_prefixOffset < prefixLength)
             {
                 int copy = Math.Min(buffer.Length, prefixLength - _prefixOffset);
-                prefix.AsSpan(_prefixOffset, copy).CopyTo(buffer);
+                buf.AsSpan(_prefixOffset, copy).CopyTo(buffer);
                 _prefixOffset += copy;
                 return copy;
             }
@@ -1595,15 +1676,34 @@ internal static class PrologRewriter
 
         public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)
         {
+            char[] buf = GetPrefixOrThrow();
             if (_prefixOffset < prefixLength)
             {
                 int copy = Math.Min(buffer.Length, prefixLength - _prefixOffset);
-                prefix.AsSpan(_prefixOffset, copy).CopyTo(buffer.Span);
+                buf.AsSpan(_prefixOffset, copy).CopyTo(buffer.Span);
                 _prefixOffset += copy;
                 return new ValueTask<int>(copy);
             }
 
             return tail.ReadAsync(buffer, cancellationToken);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            char[]? arr = Interlocked.Exchange(ref _prefix, null);
+            if (arr is not null)
+            {
+                if (pooled)
+                {
+                    ZeroingArrayPool.Return(arr);
+                }
+                else if (arr.Length > 0)
+                {
+                    CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(arr.AsSpan()));
+                }
+            }
+
+            base.Dispose(disposing);
         }
     }
 }

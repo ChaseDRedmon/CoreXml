@@ -231,7 +231,7 @@ internal static class Utf8XmlPrimitives
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -497,7 +497,7 @@ internal static class Utf8XmlPrimitives
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -937,8 +937,8 @@ internal static class Utf8XmlPrimitives
         }
         finally
         {
-            if (rentedLeft is not null) ArrayPool<char>.Shared.Return(rentedLeft, clearArray: true);
-            if (rentedRight is not null) ArrayPool<char>.Shared.Return(rentedRight, clearArray: true);
+            if (rentedLeft is not null) ZeroingArrayPool.Return(rentedLeft);
+            if (rentedRight is not null) ZeroingArrayPool.Return(rentedRight);
         }
     }
 
@@ -967,7 +967,7 @@ internal static class Utf8XmlPrimitives
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 }

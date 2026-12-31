@@ -271,7 +271,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             int required = checked(_written + needed);
             byte[] next = ArrayPool<byte>.Shared.Rent(required);
             if (_written > 0) _buffer.AsSpan(0, _written).CopyTo(next);
-            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+            ZeroingArrayPool.Return(_buffer);
             _buffer = next;
         }
 
@@ -312,7 +312,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                     }
                     finally
                     {
-                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                        ZeroingArrayPool.Return(rented);
                     }
                 }
             }
@@ -338,7 +338,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         {
             if (_buffer is not null)
             {
-                ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+                ZeroingArrayPool.Return(_buffer);
                 _buffer = null;
                 _written = 0;
             }

@@ -9,7 +9,7 @@ namespace CoreXml.InternalAnalyzers;
 /// <summary>
 /// Repo-internal compile-time Roslyn analyzer enforcing CoreXml production library memory-safety invariants:
 /// <list type="bullet">
-///   <item><c>CXMS001</c>: Every <c>ArrayPool&lt;T&gt;.Return</c> call in <c>src/</c> must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option), except the sole audited <c>CoreXml.Internal.ZeroingArrayPool</c> helper in assembly <c>CoreXml</c> which wipes <see cref="byte"/> arrays via <c>CryptographicOperations.ZeroMemory</c> immediately before returning them with <c>clearArray: false</c>.</item>
+///   <item><c>CXMS001</c>: Every <c>ArrayPool&lt;T&gt;.Return</c> call in <c>src/</c> must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option), except the sole audited <c>CoreXml.Internal.ZeroingArrayPool</c> helper in assembly <c>CoreXml</c> which wipes <see cref="byte"/> or <see cref="char"/> arrays via <c>CryptographicOperations.ZeroMemory</c> immediately before returning them with <c>clearArray: false</c>.</item>
 ///   <item><c>CXMS002</c>: <c>stackalloc</c> expressions are forbidden in <c>src/</c>; use <c>StackBufferN&lt;T&gt;</c> inline-array <c>ref struct</c> buffers instead.</item>
 ///   <item><c>CXMS003</c>: Arguments to <c>bool zeroBuffersOnDispose</c> parameters in <c>src/</c> must not be constant <c>false</c>.</item>
 ///   <item><c>CXMS004</c>: <c>Regex</c> constructors and static <c>Regex</c> matching methods in <c>src/</c> must specify an explicit <c>TimeSpan</c> match timeout.</item>
@@ -32,7 +32,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         SecurityCategory,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Production libraries under src/ must not return arrays to ArrayPool<T> with omitted or constant-false clearArray, except CoreXml.Internal.ZeroingArrayPool in CoreXml after calling CryptographicOperations.ZeroMemory on byte[].");
+        description: "Production libraries under src/ must not return arrays to ArrayPool<T> with omitted or constant-false clearArray, except CoreXml.Internal.ZeroingArrayPool in CoreXml after calling CryptographicOperations.ZeroMemory on the full byte[] or char[].");
 
     private static readonly DiagnosticDescriptor s_forbiddenStackAllocRule = new(
         ForbiddenStackAllocId,
@@ -82,11 +82,13 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
 
             INamedTypeSymbol? arrayPoolType = startContext.Compilation.GetTypeByMetadataName("System.Buffers.ArrayPool`1");
             INamedTypeSymbol? cryptoOpsType = startContext.Compilation.GetTypeByMetadataName("System.Security.Cryptography.CryptographicOperations");
+            INamedTypeSymbol? memoryMarshalType = startContext.Compilation.GetTypeByMetadataName("System.Runtime.InteropServices.MemoryMarshal");
+            INamedTypeSymbol? memoryExtensionsType = startContext.Compilation.GetTypeByMetadataName("System.MemoryExtensions");
             INamedTypeSymbol? regexType = startContext.Compilation.GetTypeByMetadataName("System.Text.RegularExpressions.Regex");
             INamedTypeSymbol? timeSpanType = startContext.Compilation.GetTypeByMetadataName("System.TimeSpan");
 
             startContext.RegisterOperationAction(
-                operationContext => AnalyzeInvocation(operationContext, arrayPoolType, cryptoOpsType, regexType, timeSpanType),
+                operationContext => AnalyzeInvocation(operationContext, arrayPoolType, cryptoOpsType, memoryMarshalType, memoryExtensionsType, regexType, timeSpanType),
                 OperationKind.Invocation);
 
             startContext.RegisterOperationAction(
@@ -104,6 +106,8 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         OperationAnalysisContext context,
         INamedTypeSymbol? arrayPoolType,
         INamedTypeSymbol? cryptoOpsType,
+        INamedTypeSymbol? memoryMarshalType,
+        INamedTypeSymbol? memoryExtensionsType,
         INamedTypeSymbol? regexType,
         INamedTypeSymbol? timeSpanType)
     {
@@ -148,7 +152,7 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
 
         if (IsConstantFalse(clearArg.Value))
         {
-            if (IsAuditedZeroingArrayPoolReturn(context, invocation, target, cryptoOpsType))
+            if (IsAuditedZeroingArrayPoolReturn(context, invocation, target, cryptoOpsType, memoryMarshalType, memoryExtensionsType))
                 return;
 
             context.ReportDiagnostic(Diagnostic.Create(
@@ -162,7 +166,9 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         OperationAnalysisContext context,
         IInvocationOperation returnInvocation,
         IMethodSymbol target,
-        INamedTypeSymbol? cryptoOpsType)
+        INamedTypeSymbol? cryptoOpsType,
+        INamedTypeSymbol? memoryMarshalType,
+        INamedTypeSymbol? memoryExtensionsType)
     {
         if (cryptoOpsType is null)
             return false;
@@ -170,13 +176,17 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         if (!string.Equals(context.Compilation.AssemblyName, "CoreXml", StringComparison.Ordinal))
             return false;
 
-        if (context.ContainingSymbol is not IMethodSymbol { ContainingType: { Name: "ZeroingArrayPool", ContainingType: null } containingType })
+        if (context.ContainingSymbol is not IMethodSymbol { ContainingType: { Name: "ZeroingArrayPool", Arity: 0, ContainingType: null } containingType })
             return false;
 
         if (!string.Equals(containingType.ContainingNamespace?.ToDisplayString(), "CoreXml.Internal", StringComparison.Ordinal))
             return false;
 
-        if (target.Parameters[0].Type is not IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte })
+        if (target.Parameters[0].Type is not IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte or SpecialType.System_Char } arrayType)
+            return false;
+
+        bool isCharArray = arrayType.ElementType.SpecialType == SpecialType.System_Char;
+        if (isCharArray && memoryMarshalType is null)
             return false;
 
         IArgumentOperation? arrayArg = FindArgumentByOrdinal(returnInvocation, 0);
@@ -210,11 +220,11 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
             return false;
 
         IOperation prevStmt = block.Operations[returnIndex - 1];
-        if (IsZeroMemoryStatementForSymbol(prevStmt, cryptoOpsType, returnedSymbol))
+        if (IsZeroMemoryStatementForSymbol(prevStmt, cryptoOpsType, memoryMarshalType, memoryExtensionsType, returnedSymbol, isCharArray))
             return true;
 
         if (prevStmt is IConditionalOperation { WhenFalse: null } conditional &&
-            IsZeroMemoryStatementOrSingleBlock(conditional.WhenTrue, cryptoOpsType, returnedSymbol) &&
+            IsZeroMemoryStatementOrSingleBlock(conditional.WhenTrue, cryptoOpsType, memoryMarshalType, memoryExtensionsType, returnedSymbol, isCharArray) &&
             IsAllowedZeroMemoryGuard(conditional.Condition, returnedSymbol))
         {
             return true;
@@ -223,15 +233,28 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsZeroMemoryStatementOrSingleBlock(IOperation operation, INamedTypeSymbol cryptoOpsType, ISymbol targetSymbol)
+    private static bool IsZeroMemoryStatementOrSingleBlock(
+        IOperation operation,
+        INamedTypeSymbol cryptoOpsType,
+        INamedTypeSymbol? memoryMarshalType,
+        INamedTypeSymbol? memoryExtensionsType,
+        ISymbol targetSymbol,
+        bool isCharArray)
     {
         if (operation is IBlockOperation singleBlock)
-            return singleBlock.Operations.Length == 1 && IsZeroMemoryStatementForSymbol(singleBlock.Operations[0], cryptoOpsType, targetSymbol);
+            return singleBlock.Operations.Length == 1 &&
+                   IsZeroMemoryStatementForSymbol(singleBlock.Operations[0], cryptoOpsType, memoryMarshalType, memoryExtensionsType, targetSymbol, isCharArray);
 
-        return IsZeroMemoryStatementForSymbol(operation, cryptoOpsType, targetSymbol);
+        return IsZeroMemoryStatementForSymbol(operation, cryptoOpsType, memoryMarshalType, memoryExtensionsType, targetSymbol, isCharArray);
     }
 
-    private static bool IsZeroMemoryStatementForSymbol(IOperation operation, INamedTypeSymbol cryptoOpsType, ISymbol targetSymbol)
+    private static bool IsZeroMemoryStatementForSymbol(
+        IOperation operation,
+        INamedTypeSymbol cryptoOpsType,
+        INamedTypeSymbol? memoryMarshalType,
+        INamedTypeSymbol? memoryExtensionsType,
+        ISymbol targetSymbol,
+        bool isCharArray)
     {
         if (operation is not IExpressionStatementOperation { Operation: IInvocationOperation inv })
             return false;
@@ -244,8 +267,51 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        return TryGetDirectSymbol(inv.Arguments[0].Value, out ISymbol? wipedSymbol) &&
-               SymbolEqualityComparer.Default.Equals(wipedSymbol, targetSymbol);
+        if (!isCharArray)
+        {
+            return TryGetDirectSymbol(inv.Arguments[0].Value, out ISymbol? wipedSymbol) &&
+                   SymbolEqualityComparer.Default.Equals(wipedSymbol, targetSymbol);
+        }
+
+        // For char[], require MemoryMarshal.AsBytes(array.AsSpan()) or MemoryMarshal.AsBytes<char>(array)
+        // over the full array (never a sliced span).
+        IOperation zeroArg = inv.Arguments[0].Value;
+        while (zeroArg is IConversionOperation { IsImplicit: true } conv)
+            zeroArg = conv.Operand;
+
+        if (zeroArg is not IInvocationOperation asBytesInv ||
+            !asBytesInv.TargetMethod.IsStatic ||
+            !string.Equals(asBytesInv.TargetMethod.Name, "AsBytes", StringComparison.Ordinal) ||
+            memoryMarshalType is null ||
+            !SymbolEqualityComparer.Default.Equals(asBytesInv.TargetMethod.ContainingType, memoryMarshalType) ||
+            asBytesInv.Arguments.Length != 1)
+        {
+            return false;
+        }
+
+        IOperation spanArg = asBytesInv.Arguments[0].Value;
+        while (spanArg is IConversionOperation { IsImplicit: true } spanConv)
+            spanArg = spanConv.Operand;
+
+        if (TryGetDirectSymbol(spanArg, out ISymbol? directCharSymbol) &&
+            SymbolEqualityComparer.Default.Equals(directCharSymbol, targetSymbol))
+        {
+            return true;
+        }
+
+        if (spanArg is IInvocationOperation asSpanInv &&
+            asSpanInv.TargetMethod.IsStatic &&
+            string.Equals(asSpanInv.TargetMethod.Name, "AsSpan", StringComparison.Ordinal) &&
+            memoryExtensionsType is not null &&
+            SymbolEqualityComparer.Default.Equals(asSpanInv.TargetMethod.ContainingType, memoryExtensionsType) &&
+            asSpanInv.Arguments.Length == 1 &&
+            TryGetDirectSymbol(asSpanInv.Arguments[0].Value, out ISymbol? spanCharSymbol) &&
+            SymbolEqualityComparer.Default.Equals(spanCharSymbol, targetSymbol))
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private static bool IsAllowedZeroMemoryGuard(IOperation condition, ISymbol targetSymbol)

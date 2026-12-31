@@ -158,7 +158,7 @@ internal sealed class CompiledSimpleType : CompiledType
         finally
         {
             if (rentedNorm is not null)
-                ArrayPool<char>.Shared.Return(rentedNorm, clearArray: true);
+                ZeroingArrayPool.Return(rentedNorm);
         }
     }
 
@@ -201,7 +201,7 @@ internal sealed class CompiledSimpleType : CompiledType
         finally
         {
             if (rentedNorm is not null)
-                ArrayPool<char>.Shared.Return(rentedNorm, clearArray: true);
+                ZeroingArrayPool.Return(rentedNorm);
         }
     }
 

@@ -176,7 +176,7 @@ public sealed class XmlSchemaSet
                     int nextSize = (int)Math.Min(effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
                     rented = grown;
                 }
 
@@ -191,7 +191,7 @@ public sealed class XmlSchemaSet
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -234,7 +234,7 @@ public sealed class XmlSchemaSet
                     int nextSize = (int)Math.Min(effectiveMax, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
                     rented = grown;
                 }
 
@@ -249,7 +249,7 @@ public sealed class XmlSchemaSet
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
     }
 

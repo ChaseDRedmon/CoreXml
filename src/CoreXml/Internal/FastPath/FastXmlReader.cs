@@ -497,7 +497,7 @@ public ref partial struct FastXmlReader
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 

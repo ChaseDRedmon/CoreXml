@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using CoreXml.Dom;
 using CoreXml.Nodes;
@@ -271,21 +270,22 @@ public static partial class XmlSerializer
     private static byte[] WriteNodeToUtf8Bytes(XmlElementNode node, XmlSerializerOptions? options)
     {
         XmlSerializerOptions prepared = PrepareOptions(options);
-        using var ms = new MemoryStream(256);
-        using (CoreXmlWriter writer = prepared.CreateCandidateWriter(ms))
+        using var pooled = new XmlPooledBufferWriter(256);
+        using (Stream ws = pooled.AsWriteStream())
+        using (CoreXmlWriter writer = prepared.CreateCandidateWriter(ws))
         {
             if (prepared.IsXml11)
                 writer.WriteStartDocument();
             node.WriteTo(writer);
             writer.Flush();
         }
-        return ms.ToArray();
+        return pooled.ToArray();
     }
 
     private static byte[] WriteViewToUtf8Bytes(XmlElementView view, XmlSerializerOptions? options)
     {
         XmlSerializerOptions prepared = PrepareOptions(options);
-        var buffer = new ArrayBufferWriter<byte>(Math.Max(256, view.RawUtf8Length + 64));
+        using var buffer = new XmlPooledBufferWriter(Math.Max(256, view.RawUtf8Length + 64));
         using (var writer = new Utf8XmlWriter(
             buffer,
             new XmlWriterOptions

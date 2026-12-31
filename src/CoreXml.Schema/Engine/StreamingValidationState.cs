@@ -826,7 +826,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1037,7 +1037,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1310,7 +1310,7 @@ internal sealed class StreamingValidationState : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 

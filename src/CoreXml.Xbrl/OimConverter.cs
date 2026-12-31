@@ -200,7 +200,7 @@ public static class OimConverter
     /// <summary>Serializes an <see cref="XbrlInstance"/> to UTF-8 OIM xBRL-JSON bytes.</summary>
     public static byte[] ToJsonUtf8Bytes(XbrlInstance instance)
     {
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         ToJson(instance, buffer);
         return buffer.WrittenSpan.ToArray();
     }
@@ -463,7 +463,7 @@ public static class OimConverter
         ArgumentNullException.ThrowIfNull(instance);
         Dictionary<string, string> prefixToUri = BuildNormalizedNamespaces(instance, out Dictionary<string, string> uriToPrefix);
 
-        var metaBuf = new ArrayBufferWriter<byte>(512);
+        using var metaBuf = new XmlPooledBufferWriter(512);
         using (var jw = new Utf8JsonWriter(metaBuf))
         {
             jw.WriteStartObject();

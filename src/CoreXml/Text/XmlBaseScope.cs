@@ -116,7 +116,7 @@ public sealed class XmlBaseScope : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -194,7 +194,7 @@ public sealed class XmlBaseScope : IDisposable
         _disposed = true;
         if (_bytes is not null)
         {
-            ArrayPool<byte>.Shared.Return(_bytes, clearArray: true);
+            ZeroingArrayPool.Return(_bytes);
             _bytes = null;
         }
         if (_entries is not null)
@@ -226,7 +226,7 @@ public sealed class XmlBaseScope : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -254,7 +254,7 @@ public sealed class XmlBaseScope : IDisposable
         if (_bytes is not null)
         {
             _bytes.AsSpan(0, _bytesUsed).CopyTo(grown);
-            ArrayPool<byte>.Shared.Return(_bytes, clearArray: true);
+            ZeroingArrayPool.Return(_bytes);
         }
         _bytes = grown;
     }

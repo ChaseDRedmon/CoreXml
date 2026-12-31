@@ -16,11 +16,13 @@ CoreXml.Internal.XmlEncryptedTempFile.XmlEncryptedTempFile(string! filePrefix, s
 CoreXml.Internal.ZeroingArrayPool
 static CoreXml.Internal.ZeroingArrayPool.Return(byte[]! array) -> void
 static CoreXml.Internal.ZeroingArrayPool.Return(byte[]! array, System.Buffers.ArrayPool<byte>! pool) -> void
-CoreXml.Internal.ZeroingMemoryPool
-static CoreXml.Internal.ZeroingMemoryPool.Instance.get -> CoreXml.Internal.ZeroingMemoryPool!
-override CoreXml.Internal.ZeroingMemoryPool.MaxBufferSize.get -> int
-override CoreXml.Internal.ZeroingMemoryPool.Rent(int minBufferSize = -1) -> System.Buffers.IMemoryOwner<byte>!
+static CoreXml.Internal.ZeroingArrayPool.Return(char[]! array) -> void
+static CoreXml.Internal.ZeroingArrayPool.Return(char[]! array, System.Buffers.ArrayPool<char>! pool) -> void
 CoreXml.Mtom.XmlXopLimits.StagingDirectory.get -> string?
 CoreXml.Mtom.XmlXopLimits.StagingDirectory.set -> void
 CoreXml.XmlPooledBufferWriter.LeaseWrittenMemory() -> System.Buffers.IMemoryOwner<byte>!
 CoreXml.XmlPooledBufferWriter.WriteToAsync(System.IO.Stream! destination, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.XmlZeroingMemoryPool
+override CoreXml.XmlZeroingMemoryPool.MaxBufferSize.get -> int
+override CoreXml.XmlZeroingMemoryPool.Rent(int minBufferSize = -1) -> System.Buffers.IMemoryOwner<byte>!
+static CoreXml.XmlZeroingMemoryPool.Shared.get -> CoreXml.XmlZeroingMemoryPool!

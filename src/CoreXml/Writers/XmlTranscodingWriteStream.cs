@@ -253,12 +253,12 @@ public sealed class XmlTranscodingWriteStream : Stream
         if (_chars is { } chars)
         {
             _chars = null;
-            ArrayPool<char>.Shared.Return(chars, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(chars);
         }
         if (_bytes is { } bytes)
         {
             _bytes = null;
-            ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(bytes);
         }
         base.Dispose(disposing);
     }
