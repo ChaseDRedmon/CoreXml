@@ -59,9 +59,9 @@ internal static class XadesXmlHelpers
                     },
                 });
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", "XML input is malformed or uses prohibited features.", ex);
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", "XML input is malformed or uses prohibited features.");
         }
     }
 

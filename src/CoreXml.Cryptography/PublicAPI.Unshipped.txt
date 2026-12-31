@@ -1,1 +1,3 @@
 #nullable enable
+CoreXml.Cryptography.XmlSignerEvaluationContext.RequiredKeyUsage.get -> System.Security.Cryptography.X509Certificates.X509KeyUsageFlags
+CoreXml.Cryptography.XmlSignerEvaluationContext.RequiredKeyUsage.init -> void

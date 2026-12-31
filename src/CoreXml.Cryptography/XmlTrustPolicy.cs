@@ -280,7 +280,7 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         if (matched is null)
             return XmlTrustDecision.Untrusted("CXML_TRUST_UNKNOWN_KEY");
 
-        XmlTrustDecision? baseFailure = ValidatePinnedBaseConstraints(matched);
+        XmlTrustDecision? baseFailure = ValidatePinnedBaseConstraints(matched, context.RequiredKeyUsage);
         if (baseFailure is not null)
             return baseFailure;
 
@@ -321,7 +321,7 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
         return null;
     }
 
-    private XmlTrustDecision? ValidatePinnedBaseConstraints(CachedCertEntry matched)
+    private XmlTrustDecision? ValidatePinnedBaseConstraints(CachedCertEntry matched, X509KeyUsageFlags requiredKeyUsage = X509KeyUsageFlags.DigitalSignature)
     {
         if (_enforceValidityWindow)
         {
@@ -335,7 +335,10 @@ public sealed class PinnedCertificateTrustPolicy : IXmlSignerTrustPolicy
                 return XmlTrustDecision.Untrusted("CXML_TRUST_CERT_EXPIRED");
         }
 
-        return matched.KeyUsageAllowed
+        bool keyUsageAllowed = requiredKeyUsage == X509KeyUsageFlags.DigitalSignature
+            ? matched.KeyUsageAllowed
+            : XmlSignerKeyValidation.IsKeyUsageAllowed(matched.Certificate, requiredKeyUsage, _requireDigitalSignatureKeyUsage);
+        return keyUsageAllowed
             ? null
             : XmlTrustDecision.Untrusted("CXML_TRUST_KEY_USAGE_INVALID");
     }
@@ -418,20 +421,25 @@ internal static class XmlSignerKeyValidation
         return (rsaKeySize, ecdsaKeySize, ecdsaCurveOid);
     }
 
-    internal static bool IsKeyUsageAllowedForSigning(X509Certificate2 certificate, bool requireExtensionPresent)
+    internal static bool IsKeyUsageAllowed(X509Certificate2 certificate, X509KeyUsageFlags requiredUsage, bool requireExtensionPresent)
     {
+        if (requiredUsage == X509KeyUsageFlags.None)
+            return false;
         bool foundExtension = false;
         foreach (X509Extension extension in certificate.Extensions)
         {
             if (extension is X509KeyUsageExtension keyUsage)
             {
                 foundExtension = true;
-                if (!keyUsage.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature))
+                if (!keyUsage.KeyUsages.HasFlag(requiredUsage))
                     return false;
             }
         }
         return foundExtension || !requireExtensionPresent;
     }
+
+    internal static bool IsKeyUsageAllowedForSigning(X509Certificate2 certificate, bool requireExtensionPresent)
+        => IsKeyUsageAllowed(certificate, X509KeyUsageFlags.DigitalSignature, requireExtensionPresent);
 
     internal static bool IsEcdsaCurveAllowed(int keySize, string? curveOid, XmlSignatureAlgorithm algorithm)
     {
