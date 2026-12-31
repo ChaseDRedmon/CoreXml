@@ -3,8 +3,12 @@ CoreXml.Compression.ZstandardPipeReader
 CoreXml.Compression.ZstandardPipeReader.Dispose() -> void
 CoreXml.Compression.ZstandardPipeReader.Reset(System.IO.Pipelines.PipeReader! source) -> void
 CoreXml.Compression.ZstandardPipeReader.SetPrefix(System.ReadOnlyMemory<byte> prefix) -> void
+CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source) -> void
 CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options = null, bool leaveOpen = true, long maxDecompressedBytes = 9223372036854775807) -> void
+CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options) -> void
+CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options, bool leaveOpen) -> void
 CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, System.IO.Compression.ZstandardDecompressionOptions? options, bool leaveOpen, long maxDecompressedBytes, long maxCompressedBytes) -> void
+CoreXml.Compression.ZstandardPipeReader.ZstandardPipeReader(System.IO.Pipelines.PipeReader! source, bool leaveOpen) -> void
 CoreXml.Compression.ZstandardPipeWriter
 CoreXml.Compression.ZstandardPipeWriter.Dispose() -> void
 CoreXml.Compression.ZstandardPipeWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
@@ -42,6 +46,7 @@ CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.WriteConcatenatedFramesAsync(Sys
 CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.WriteDecompressedAsync(System.IO.Pipelines.PipeWriter! output, System.ReadOnlyMemory<TKey> keys, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.WriteDecompressedAsync(System.IO.Pipelines.PipeWriter! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 CoreXml.Compression.ZstdXmlDirectoryStore<TKey>.XmlBytes.get -> long
+const CoreXml.Compression.ZstandardPipeReader.DefaultMaxDecompressedBytes = 16777216 -> long
 override CoreXml.Compression.ZstandardPipeReader.AdvanceTo(System.SequencePosition consumed) -> void
 override CoreXml.Compression.ZstandardPipeReader.AdvanceTo(System.SequencePosition consumed, System.SequencePosition examined) -> void
 override CoreXml.Compression.ZstandardPipeReader.CancelPendingRead() -> void

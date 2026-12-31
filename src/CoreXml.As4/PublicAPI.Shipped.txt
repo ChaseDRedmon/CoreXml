@@ -527,3 +527,13 @@ CoreXml.As4.As4ValidationOptions.KeyMaterialResolver.init -> void
 [CXMLPQC001]static CoreXml.As4.As4SecurityProfile.Cnsa20.get -> CoreXml.As4.As4SecurityProfile!
 [CXMLPQC001]static CoreXml.As4.As4SecurityProfile.PostQuantum.get -> CoreXml.As4.As4SecurityProfile!
 [CXMLPQC001]static CoreXml.As4.As4SecurityProfile.TransitionPostQuantumStrictClassical.get -> CoreXml.As4.As4SecurityProfile!
+CoreXml.As4.As4Limits.StagingDirectory.get -> string?
+CoreXml.As4.As4Limits.StagingDirectory.init -> void
+CoreXml.As4.As4ValidationOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
+CoreXml.As4.As4ValidationOptions.AuditCallback.init -> void
+CoreXml.As4.AsyncAs4ReplayCacheAdapter
+CoreXml.As4.AsyncAs4ReplayCacheAdapter.AsyncAs4ReplayCacheAdapter(CoreXml.Cryptography.IXmlAsyncReplayCache! innerCache, System.TimeProvider? timeProvider = null) -> void
+CoreXml.As4.AsyncAs4ReplayCacheAdapter.TryAccept(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc) -> bool
+CoreXml.As4.AsyncAs4ReplayCacheAdapter.TryAcceptAsync(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.As4.BoundedAs4ReplayCache.TryAcceptAsync(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+CoreXml.As4.IAs4ReplayCache.TryAcceptAsync(string! messageId, System.DateTimeOffset timestampUtc, System.DateTimeOffset expiresAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>

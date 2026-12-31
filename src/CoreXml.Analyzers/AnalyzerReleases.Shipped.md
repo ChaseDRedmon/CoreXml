@@ -149,3 +149,12 @@ CXML9006 | CoreXml.Security | Warning | Unauthenticated legacy AES-CBC encryptio
 CXML9007 | CoreXml.Security | Warning | Deprecated legacy cryptography API scheduled for removal from Legacy
 CXML9008 | CoreXml.Security | Disabled | Post-quantum or transition preset available for active classical preset
 CXML9009 | CoreXml.Security | Warning | Evicted legacy algorithm URI passed outside CoreXml.Cryptography.Legacy
+
+## Release 0.4.0
+
+### New Rules
+
+Rule ID | Category | Severity | Notes
+--------|----------|----------|-------
+CXML1015 | CoreXml.Security | Info | CoreSecurityQuotaAnalyzer
+CXML6010 | CoreXml.Security | Warning | XmlCryptographyAnalyzer

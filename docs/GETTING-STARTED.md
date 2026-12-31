@@ -1,6 +1,6 @@
 # Getting started with CoreXml
 
-Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `CoreXml.Compression` apply on `net11.0`). `CoreXml` auto-bundles `CoreXml.Analyzers` (**145 `CXML*` diagnostics**, **11 `CXMLG*` generator diagnostics**, and **87 automated code fixes**). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`). This independent library is currently at `0.4.0` (pre-1.0). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for open items.
+Use the repository's pinned SDK `11.0.101` (`latestPatch` roll-forward) to build from source. The repository contains **52 `src/*` projects** producing **51 packable NuGet packages** targeting `net10.0` and `net11.0` (50 packages apply on `net10.0`; all 51 including `net11.0`-only `CoreXml.Compression` apply on `net11.0`). `CoreXml` auto-bundles `CoreXml.Analyzers` (**147 `CXML*` diagnostics**, **11 `CXMLG*` generator diagnostics**, and **87 automated code fixes**). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`). This independent library is currently at `0.4.0` (pre-1.0). See the [feature map](FEATURES.md#limits-and-known-gaps) for current bounds and [GitHub issues](https://github.com/ChaseDRedmon/CoreXml/issues) for open items.
 
 ## Which package should I install?
 
@@ -118,4 +118,4 @@ For options-based calls, set `XmlSerializerOptions.TypeInfoResolver` to `OrderCo
 - [Conformance & BCL Parity](CONFORMANCE.md) — XML 1.0/1.1 profiles, W3C 20130923 setup, test coverage, and intentional `System.Xml` divergences (`DIV-01`–`DIV-10`).
 - [Benchmarks Overview](BENCHMARKS.md) — cross-language PubMed, E2E HTTP/MVC/CoreWCF, companion, cryptography, and SIMD highlights.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, PublicApiAnalyzers, fuzzing runbook, and signed release provenance.
-- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `145 CXML*` + `11 CXMLG*` diagnostics and `87` code fixes.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — `147 CXML*` + `11 CXMLG*` diagnostics and `87` code fixes.

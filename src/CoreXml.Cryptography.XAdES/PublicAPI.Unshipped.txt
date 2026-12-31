@@ -1,3 +1,1 @@
 #nullable enable
-CoreXml.Cryptography.XAdES.XadesVerificationOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
-CoreXml.Cryptography.XAdES.XadesVerificationOptions.AuditCallback.init -> void
