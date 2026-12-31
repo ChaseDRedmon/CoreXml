@@ -121,6 +121,7 @@ public static partial class SoapAttachmentProcessor
         long retainedMem = 0;
         long diskStaging = 0;
         byte[]? rootSoap = null;
+        bool rootSoapTransferred = false;
         var seenCids = new HashSet<string>(StringComparer.Ordinal);
 
         try
@@ -194,6 +195,7 @@ public static partial class SoapAttachmentProcessor
                     attachmentOrder.Add(cid);
                 }
             }
+            rootSoapTransferred = true;
         }
         catch (XmlSecurityException)
         {
@@ -214,6 +216,11 @@ public static partial class SoapAttachmentProcessor
         catch (IOException ex)
         {
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_ATT_TRUNCATED_MULTIPART", ex);
+        }
+        finally
+        {
+            if (!rootSoapTransferred && rootSoap is not null)
+                CryptographicOperations.ZeroMemory(rootSoap);
         }
 
         return (rootSoap, retainedMem, diskStaging);
@@ -512,27 +519,37 @@ public static partial class SoapAttachmentProcessor
             if (spillSink is not null)
             {
                 await spillSink.CompleteWritingAsync(cancellationToken).ConfigureAwait(false);
-                XmlEncryptedTempFile completedSpill = spillSink;
-                spillSink = null;
-                return new StagedAttachment(
+                var staged = new StagedAttachment(
                     cid,
                     contentType,
                     overrideTransferEncodingForEmit ?? decodeTransferEncoding,
                     headers,
                     totalWritten,
                     memoryBytes: null,
-                    completedSpill);
+                    spillSink);
+                spillSink = null;
+                return staged;
             }
 
             byte[] memBytes = memSink!.ToArray();
-            return new StagedAttachment(
-                cid,
-                contentType,
-                overrideTransferEncodingForEmit ?? decodeTransferEncoding,
-                headers,
-                totalWritten,
-                memBytes,
-                spill: null);
+            try
+            {
+                var staged = new StagedAttachment(
+                    cid,
+                    contentType,
+                    overrideTransferEncodingForEmit ?? decodeTransferEncoding,
+                    headers,
+                    totalWritten,
+                    memBytes,
+                    spill: null);
+                memBytes = [];
+                return staged;
+            }
+            finally
+            {
+                if (memBytes.Length > 0)
+                    CryptographicOperations.ZeroMemory(memBytes);
+            }
         }
         finally
         {
@@ -693,12 +710,7 @@ public static partial class SoapAttachmentProcessor
 
         public VerifiedSoapAttachment TransferToVerified(string? documentId, byte[] payloadSha256, bool wasEncrypted)
         {
-            _transferred = true;
-            byte[]? mem = _memoryBytes;
-            XmlEncryptedTempFile? transferredSpill = _spill;
-            _memoryBytes = null;
-            _spill = null;
-            return new VerifiedSoapAttachment(
+            var verified = new VerifiedSoapAttachment(
                 ContentId,
                 documentId,
                 ContentType,
@@ -706,8 +718,12 @@ public static partial class SoapAttachmentProcessor
                 Length,
                 payloadSha256,
                 wasEncrypted,
-                mem,
-                transferredSpill);
+                _memoryBytes,
+                _spill);
+            _transferred = true;
+            _memoryBytes = null;
+            _spill = null;
+            return verified;
         }
 
         public void Dispose()

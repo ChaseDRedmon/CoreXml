@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -907,7 +908,14 @@ public static class WsSecuritySoapProtector
                         throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_WSSEC_HTTP_ACTION_MISMATCH");
                 }
 
-                // Stage 5: Atomic bounded replay protection (must precede XUA validation so replayed envelopes cannot burn assertion replay entries).
+                // Stage 5: Prepare XUA SAML 2.0 assertion validation BEFORE committing any replay-cache entries
+                // so a tampered assertion or cancellation cannot burn the legitimate SOAP envelope's replay key.
+                using XuaSamlAssertionValidator.PreparedCombinedXuaValidation? preparedXua = plainLayout.DirectAssertion is not null
+                    ? PrepareCombinedXua(plaintextMemory.Span, directSigLayoutSpan, plainLayout.DirectAssertionSamlId, options, bundle.Signer, tlsClientCertificate, expectSignedAssertion, cancellationToken, out stage)
+                    : null;
+
+                // Stage 6a: Atomic bounded SOAP replay protection (precedes XUA replay commit so replayed SOAP
+                // envelopes carrying a fresh assertion cannot burn the fresh assertion's replay entry).
                 stage = "replay";
                 string replayDiscriminator = !string.IsNullOrEmpty(verifiedMessageId)
                     ? verifiedMessageId
@@ -916,7 +924,6 @@ public static class WsSecuritySoapProtector
                         "\0",
                         Convert.ToHexString(bodyRef.DigestBytes.Span));
                 string keyHash = BoundedMemoryReplayCache.ComputeHashedKey(bundle.Signer.ThumbprintSha256, replayDiscriminator);
-                replayKeyHash = keyHash;
 
                 DateTimeOffset replayExpiryUtc = WsSecurityXmlHelpers.AddSkewClamped(expiresUtc, options.ClockSkew);
                 XmlReplayCheckResult replayResult;
@@ -930,48 +937,31 @@ public static class WsSecuritySoapProtector
                 }
 
                 if (replayResult == XmlReplayCheckResult.Replayed)
+                {
+                    replayKeyHash = keyHash;
                     throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_WSSEC_REPLAY_DETECTED");
+                }
                 if (replayResult != XmlReplayCheckResult.Accepted)
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_WSSEC_REPLAY_CACHE_UNAVAILABLE");
+                replayKeyHash = keyHash;
 
-                // Stage 6: Optional combined IHE XUA SAML 2.0 assertion validation (if present).
+                // Stage 6b: Commit XUA assertion replay entry now that SOAP verification & replay succeeded.
                 AuthenticatedXuaContext? xuaContext = null;
-                if (plainLayout.DirectAssertion is not null)
+                if (preparedXua is not null)
                 {
                     stage = "xua-assertion";
-                    ReadOnlySpan<byte> plainSpan = plaintextMemory.Span;
-                    int withoutMsgSigLen = plainSpan.Length - (directSigLayoutSpan.EndOffset - directSigLayoutSpan.StartOffset);
-                    byte[] rentedWithoutMsgSig = ArrayPool<byte>.Shared.Rent(withoutMsgSigLen);
-                    try
-                    {
-                        plainSpan[..directSigLayoutSpan.StartOffset].CopyTo(rentedWithoutMsgSig);
-                        plainSpan[directSigLayoutSpan.EndOffset..].CopyTo(rentedWithoutMsgSig.AsSpan(directSigLayoutSpan.StartOffset));
-                        X509Certificate2? verifiedSoapSignerCert = FindVerifiedSignerCertificate(
-                            options.SignerTrustPolicy,
-                            bundle.Signer.ThumbprintSha256);
-                        var proof = new XuaProofOfPossession
-                        {
-                            SoapMessageSigner = bundle.Signer,
-                            SoapMessageSignerCertificate = verifiedSoapSignerCert,
-                            TlsClientCertificate = tlsClientCertificate,
-                            SignedAssertionIds = expectSignedAssertion && !string.IsNullOrEmpty(plainLayout.DirectAssertionSamlId)
-                                ? [plainLayout.DirectAssertionSamlId]
-                                : null,
-                        };
-                        xuaContext = await options.XuaValidator!.ValidateCoreAsync(rentedWithoutMsgSig.AsMemory(0, withoutMsgSigLen), proof, cancellationToken).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        ZeroingArrayPool.Return(rentedWithoutMsgSig);
-                    }
+                    xuaContext = await options.XuaValidator!.CommitCombinedValidationAsync(preparedXua, cancellationToken).ConfigureAwait(false);
                 }
 
                 ClaimsPrincipal principal = xuaContext?.Principal ?? CreateSignerPrincipal(bundle.Signer, options.AuthenticationType);
-                byte[] verifiedBodyBytes = bodyRef.XmlSelection!.ToUtf8Bytes();
+                byte[]? verifiedBodyBytes = null;
                 var verifiedHeaders = new List<byte[]>(8);
                 byte[][]? verifiedHeaderArray = null;
+                byte[]? ownedEnvelope = null;
+                bool ownershipTransferred = false;
                 try
                 {
+                    verifiedBodyBytes = bodyRef.XmlSelection!.ToUtf8Bytes();
                     if (expectAction)
                         verifiedHeaders.Add(FindVerifiedReferenceById(bundle, plainLayout.Action!.Value.WsuId!).XmlSelection!.ToUtf8Bytes());
                     if (expectTo)
@@ -993,56 +983,62 @@ public static class WsSecuritySoapProtector
                             verifiedHeaders.Add(FindVerifiedReferenceById(bundle, refParams[i].Span.WsuId!).XmlSelection!.ToUtf8Bytes());
                     }
                     verifiedHeaderArray = [.. verifiedHeaders];
-                }
-                catch
-                {
-                    for (int i = 0; i < verifiedHeaders.Count; i++)
-                        CryptographicOperations.ZeroMemory(verifiedHeaders[i]);
-                    CryptographicOperations.ZeroMemory(verifiedBodyBytes);
-                    throw;
-                }
 
-                var authContext = new AuthenticatedWsSecurityContext(
-                    options.Profile.Name,
-                    wasEncrypted,
-                    bundle.Signer,
-                    principal,
-                    verifiedAction,
-                    verifiedTo,
-                    verifiedMessageId,
-                    verifiedRelatesTo,
-                    createdUtc,
-                    expiresUtc,
-                    keyHash,
-                    xuaContext,
-                    verifiedReplyToAddress,
-                    verifiedFaultToAddress,
-                    verifiedFromAddress,
-                    detectedSoapVersion,
-                    bundle.AlgorithmUri,
-                    bundle.SecurityTier);
+                    var authContext = new AuthenticatedWsSecurityContext(
+                        options.Profile.Name,
+                        wasEncrypted,
+                        bundle.Signer,
+                        principal,
+                        verifiedAction,
+                        verifiedTo,
+                        verifiedMessageId,
+                        verifiedRelatesTo,
+                        createdUtc,
+                        expiresUtc,
+                        keyHash,
+                        xuaContext,
+                        verifiedReplyToAddress,
+                        verifiedFaultToAddress,
+                        verifiedFromAddress,
+                        detectedSoapVersion,
+                        bundle.AlgorithmUri,
+                        bundle.SecurityTier);
 
-                byte[] ownedEnvelope;
-                if (decryptedEnvelope is not null)
-                {
-                    ownedEnvelope = decryptedEnvelope;
+                    ownedEnvelope = decryptedEnvelope ?? soap12EnvelopeUtf8.ToArray();
+
+                    var validated = new ValidatedSoapEnvelope(
+                        authContext,
+                        ownedEnvelope,
+                        verifiedBodyBytes,
+                        securityLayoutSpan.StartOffset,
+                        securityLayoutSpan.EndOffset,
+                        verifiedHeaderArray,
+                        options.Limits);
+
+                    ownershipTransferred = true;
                     decryptedEnvelope = null;
+                    return (validated, "accepted", keyHash);
                 }
-                else
+                finally
                 {
-                    ownedEnvelope = soap12EnvelopeUtf8.ToArray();
+                    if (!ownershipTransferred)
+                    {
+                        if (verifiedHeaderArray is not null)
+                        {
+                            for (int i = 0; i < verifiedHeaderArray.Length; i++)
+                                CryptographicOperations.ZeroMemory(verifiedHeaderArray[i]);
+                        }
+                        else
+                        {
+                            for (int i = 0; i < verifiedHeaders.Count; i++)
+                                CryptographicOperations.ZeroMemory(verifiedHeaders[i]);
+                        }
+                        if (verifiedBodyBytes is not null)
+                            CryptographicOperations.ZeroMemory(verifiedBodyBytes);
+                        if (ownedEnvelope is not null && !ReferenceEquals(ownedEnvelope, decryptedEnvelope))
+                            CryptographicOperations.ZeroMemory(ownedEnvelope);
+                    }
                 }
-
-                var validated = new ValidatedSoapEnvelope(
-                    authContext,
-                    ownedEnvelope,
-                    verifiedBodyBytes,
-                    securityLayoutSpan.StartOffset,
-                    securityLayoutSpan.EndOffset,
-                    verifiedHeaderArray,
-                    options.Limits);
-
-                return (validated, "accepted", keyHash);
             }
         }
         catch (XmlSecurityException ex)
@@ -1750,6 +1746,44 @@ public static class WsSecuritySoapProtector
         return null;
     }
 
+    private static XuaSamlAssertionValidator.PreparedCombinedXuaValidation PrepareCombinedXua(
+        ReadOnlySpan<byte> plainSpan,
+        ElementSpan directSigLayoutSpan,
+        string? directAssertionSamlId,
+        WsSecuritySoapValidationOptions options,
+        XmlVerifiedSigner soapSigner,
+        X509Certificate2? tlsClientCertificate,
+        bool expectSignedAssertion,
+        CancellationToken cancellationToken,
+        out string stage)
+    {
+        stage = "xua-assertion";
+        int withoutMsgSigLen = plainSpan.Length - (directSigLayoutSpan.EndOffset - directSigLayoutSpan.StartOffset);
+        byte[] rentedWithoutMsgSig = ArrayPool<byte>.Shared.Rent(withoutMsgSigLen);
+        try
+        {
+            plainSpan[..directSigLayoutSpan.StartOffset].CopyTo(rentedWithoutMsgSig);
+            plainSpan[directSigLayoutSpan.EndOffset..].CopyTo(rentedWithoutMsgSig.AsSpan(directSigLayoutSpan.StartOffset));
+            X509Certificate2? verifiedSoapSignerCert = FindVerifiedSignerCertificate(
+                options.SignerTrustPolicy,
+                soapSigner.ThumbprintSha256);
+            var proof = new XuaProofOfPossession
+            {
+                SoapMessageSigner = soapSigner,
+                SoapMessageSignerCertificate = verifiedSoapSignerCert,
+                TlsClientCertificate = tlsClientCertificate,
+                SignedAssertionIds = expectSignedAssertion && !string.IsNullOrEmpty(directAssertionSamlId)
+                    ? [directAssertionSamlId]
+                    : null,
+            };
+            return options.XuaValidator!.PrepareCombinedValidation(rentedWithoutMsgSig.AsSpan(0, withoutMsgSigLen), proof, cancellationToken);
+        }
+        finally
+        {
+            ZeroingArrayPool.Return(rentedWithoutMsgSig);
+        }
+    }
+
     private static string ExtractVerifiedEprAddress(VerifiedXmlSelection selection, XmlSecurityLimits limits, string failureCode)
     {
         using var tag = new Utf8XmlStartTag(256, 8, zeroBuffersOnDispose: true);
@@ -1757,6 +1791,8 @@ public static class WsSecuritySoapProtector
         XmlPooledBufferWriter? overflowText = null;
         char[]? rentedChars = null;
         StackBuffer512<byte> stackBytesStorage = default;
+        StackBuffer256<byte> addrBufStorage = default;
+        StackBuffer256<char> stackCharsStorage = default;
         Span<byte> stackBytes = stackBytesStorage.AsSpan();
         ReadOnlySpan<byte> span = WsSecurityXmlHelpers.CopySelectionUtf8(selection, stackBytes, out byte[]? rentedBytes);
         try
@@ -1773,9 +1809,7 @@ public static class WsSecuritySoapProtector
             int depth = 0;
             bool inAddress = false;
             int addressCount = 0;
-            StackBuffer256<byte> addrBufStorage = default;
             Span<byte> addrBuf = addrBufStorage.AsSpan();
-            StackBuffer256<char> stackCharsStorage = default;
             Span<char> stackChars = stackCharsStorage.AsSpan();
             int addrLen = 0;
             string? address = null;
@@ -1880,6 +1914,8 @@ public static class WsSecuritySoapProtector
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(addrBufStorage.AsSpan());
+            CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(stackCharsStorage.AsSpan()));
             if (rentedChars is not null)
                 ZeroingArrayPool.Return(rentedChars);
             overflowText?.Dispose();
