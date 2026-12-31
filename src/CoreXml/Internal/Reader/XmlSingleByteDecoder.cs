@@ -29,7 +29,7 @@ internal static class XmlSingleByteDecoder
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
             }
         }
 

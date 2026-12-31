@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -948,7 +947,7 @@ public static class Saml2MetadataWriter
     {
         ArgumentNullException.ThrowIfNull(entity);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(2048);
+        using var buffer = new XmlPooledBufferWriter(2048);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         WriteEntityCore(writer, entity, declareNamespaces: true);
         return buffer.WrittenSpan.ToArray();
@@ -959,7 +958,7 @@ public static class Saml2MetadataWriter
     {
         ArgumentNullException.ThrowIfNull(bundle);
         Saml2Limits effective = limits ?? Saml2Limits.FederationMetadata;
-        var buffer = new ArrayBufferWriter<byte>(Math.Min(bundle.Entities.Count * 1536 + 512, 16 * 1024 * 1024));
+        using var buffer = new XmlPooledBufferWriter(Math.Min(bundle.Entities.Count * 1536 + 512, 16 * 1024 * 1024));
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("md:EntitiesDescriptor");
         writer.Attribute("xmlns:md", Saml2Constants.MetadataNamespace);

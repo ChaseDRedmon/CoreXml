@@ -91,7 +91,7 @@ public static class Scte224Codec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(rented);
         }
     }
 

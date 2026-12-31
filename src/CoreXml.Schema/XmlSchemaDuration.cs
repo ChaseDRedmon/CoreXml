@@ -203,7 +203,7 @@ public readonly struct XmlSchemaDuration : IEquatable<XmlSchemaDuration>
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 

@@ -550,7 +550,7 @@ public static class InlineXbrlExtractor
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 

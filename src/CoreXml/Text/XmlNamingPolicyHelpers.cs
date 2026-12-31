@@ -4,6 +4,8 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace CoreXml.Internal;
 
@@ -64,7 +66,10 @@ internal static class XmlNamingPolicyHelpers
         finally
         {
             if (rented is not null)
+            {
+                CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan()));
                 ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            }
         }
     }
 

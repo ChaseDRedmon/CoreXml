@@ -206,7 +206,7 @@ public static class Iso20022DateTimeValidator
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 

@@ -300,8 +300,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         finally
         {
-            if (rentedPrefix is not null) ArrayPool<byte>.Shared.Return(rentedPrefix, clearArray: true);
-            if (rentedUri is not null) ArrayPool<byte>.Shared.Return(rentedUri, clearArray: true);
+            if (rentedPrefix is not null) ZeroingArrayPool.Return(rentedPrefix);
+            if (rentedUri is not null) ZeroingArrayPool.Return(rentedUri);
         }
     }
 
@@ -323,7 +323,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         finally
         {
-            if (rentedUri is not null) ArrayPool<byte>.Shared.Return(rentedUri, clearArray: true);
+            if (rentedUri is not null) ZeroingArrayPool.Return(rentedUri);
         }
     }
 
@@ -410,7 +410,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -594,7 +594,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         finally
         {
-            if (rentedPrefix is not null) ArrayPool<byte>.Shared.Return(rentedPrefix, clearArray: true);
+            if (rentedPrefix is not null) ZeroingArrayPool.Return(rentedPrefix);
         }
     }
 
@@ -845,8 +845,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         finally
         {
-            if (rentedNs is not null) ArrayPool<byte>.Shared.Return(rentedNs, clearArray: true);
-            if (rentedLocal is not null) ArrayPool<byte>.Shared.Return(rentedLocal, clearArray: true);
+            if (rentedNs is not null) ZeroingArrayPool.Return(rentedNs);
+            if (rentedLocal is not null) ZeroingArrayPool.Return(rentedLocal);
         }
     }
 
@@ -897,7 +897,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
         if (_byteBuffer is not null)
         {
-            ArrayPool<byte>.Shared.Return(_byteBuffer, clearArray: true);
+            ZeroingArrayPool.Return(_byteBuffer);
             _byteBuffer = null;
         }
         if (_bindings is not null)
@@ -912,7 +912,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         }
         if (_attrBytes is not null)
         {
-            ArrayPool<byte>.Shared.Return(_attrBytes, clearArray: true);
+            ZeroingArrayPool.Return(_attrBytes);
             _attrBytes = null;
         }
         if (_attrs is not null)
@@ -965,7 +965,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_byteBuffer is not null)
         {
             _byteBuffer.AsSpan(0, _bytesUsed).CopyTo(next);
-            ArrayPool<byte>.Shared.Return(_byteBuffer, clearArray: true);
+            ZeroingArrayPool.Return(_byteBuffer);
         }
         _byteBuffer = next;
     }
@@ -1030,7 +1030,7 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
             if (_attrBytes is not null)
             {
                 _attrBytes.AsSpan(0, _attrBytesUsed).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(_attrBytes, clearArray: true);
+                ZeroingArrayPool.Return(_attrBytes);
             }
             _attrBytes = next;
         }

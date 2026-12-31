@@ -118,7 +118,7 @@ internal static class XmlEncodingTranscoder
                 }
                 finally
                 {
-                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
                 }
             }
         }

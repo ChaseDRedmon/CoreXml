@@ -1000,7 +1000,7 @@ internal static class XsdSchemaParser
         finally
         {
             if (rentedPrefix is not null)
-                ArrayPool<byte>.Shared.Return(rentedPrefix, clearArray: true);
+                ZeroingArrayPool.Return(rentedPrefix);
         }
     }
 

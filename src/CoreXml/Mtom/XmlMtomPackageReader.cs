@@ -418,7 +418,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -541,7 +541,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            ZeroingArrayPool.Return(buffer);
         }
     }
 

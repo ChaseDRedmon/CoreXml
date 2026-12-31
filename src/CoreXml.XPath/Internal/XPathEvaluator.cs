@@ -1821,7 +1821,7 @@ internal struct XPathEvaluator
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1887,7 +1887,7 @@ internal struct XPathEvaluator
                     char[] next = ArrayPool<char>.Shared.Rent(newCap);
                     outBuf[..written].CopyTo(next);
                     if (rentedOut is not null)
-                        ArrayPool<char>.Shared.Return(rentedOut, clearArray: true);
+                        ZeroingArrayPool.Return(rentedOut);
                     rentedOut = next;
                     outBuf = next;
                 }
@@ -1904,7 +1904,7 @@ internal struct XPathEvaluator
         finally
         {
             if (rentedOut is not null)
-                ArrayPool<char>.Shared.Return(rentedOut, clearArray: true);
+                ZeroingArrayPool.Return(rentedOut);
         }
     }
 

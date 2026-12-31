@@ -1406,7 +1406,7 @@ public static class WsTrustSerializer
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 

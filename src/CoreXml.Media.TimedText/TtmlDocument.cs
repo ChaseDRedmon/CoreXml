@@ -217,7 +217,7 @@ public sealed class TtmlDocument
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -749,7 +749,7 @@ public sealed class TtmlDocument
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 }
             }
 

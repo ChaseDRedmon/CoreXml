@@ -104,7 +104,7 @@ internal static class XmlTypedFastPathDispatch
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -158,7 +158,7 @@ internal static class XmlTypedFastPathDispatch
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 }
             }
         }

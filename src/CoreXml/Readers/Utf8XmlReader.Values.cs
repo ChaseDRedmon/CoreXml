@@ -180,7 +180,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -234,7 +234,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -279,7 +279,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -487,7 +487,7 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rentedOut, clearArray: true);
+            ZeroingArrayPool.Return(rentedOut);
         }
     }
 
@@ -634,7 +634,7 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -698,7 +698,7 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -756,7 +756,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 

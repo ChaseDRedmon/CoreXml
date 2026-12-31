@@ -461,7 +461,7 @@ public sealed class StepXmlIndex : IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            ZeroingArrayPool.Return(chunk);
         }
     }
 
@@ -1018,7 +1018,7 @@ public sealed class StepXmlIndex : IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1048,7 +1048,7 @@ public sealed class StepXmlIndex : IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1223,7 +1223,7 @@ public sealed class StepXmlIndex : IDisposable
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
             }
         }
 

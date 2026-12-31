@@ -70,7 +70,7 @@ public sealed partial class XmlElementNode : XmlNode
                 using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ParseFromReader(byteReader, options);
             }
-            finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+            finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
         }
         byte[] fallbackRented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -79,7 +79,7 @@ public sealed partial class XmlElementNode : XmlNode
             using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
             return ParseFromStream(stream, options);
         }
-        finally { System.Buffers.ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
+        finally { CoreXml.Internal.ZeroingArrayPool.Return(fallbackRented); }
     }
 
     /// <summary>Parses a standalone XML string into an owned <see cref="XmlElementNode"/>.</summary>
@@ -120,7 +120,7 @@ public sealed partial class XmlElementNode : XmlNode
                     }
                     stream.Position = startPos;
                 }
-                finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+                finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
             }
         }
         using CoreXmlReader reader = options.CreateReader(stream);

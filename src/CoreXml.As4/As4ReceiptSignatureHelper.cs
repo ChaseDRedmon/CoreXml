@@ -434,7 +434,7 @@ internal static class As4ReceiptSignatureHelper
         List<(string Uri, string DigestB64)> refs,
         As4Limits limits)
     {
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         var opts = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -482,7 +482,7 @@ internal static class As4ReceiptSignatureHelper
 
     private static byte[] BuildSignatureElementUtf8(byte[] signedInfoUtf8, byte[] sigBytes, X509Certificate2? cert, As4Limits limits)
     {
-        var buffer = new ArrayBufferWriter<byte>(1024 + signedInfoUtf8.Length);
+        using var buffer = new XmlPooledBufferWriter(1024 + signedInfoUtf8.Length);
         var opts = new XmlWriterOptions
         {
             NamespaceMode = true,

@@ -152,7 +152,7 @@ public static partial class XmlSerializer
                 if (_outBuf is not null)
                 {
                     if (_outLen > 0) _outBuf.AsSpan(0, _outLen).CopyTo(next);
-                    ArrayPool<byte>.Shared.Return(_outBuf, clearArray: true);
+                    ZeroingArrayPool.Return(_outBuf);
                 }
                 _outBuf = next;
             }
@@ -161,7 +161,7 @@ public static partial class XmlSerializer
             {
                 if (_outBuf is not null)
                 {
-                    ArrayPool<byte>.Shared.Return(_outBuf, clearArray: true);
+                    ZeroingArrayPool.Return(_outBuf);
                     _outBuf = null;
                 }
                 _outLen = 0;
@@ -571,7 +571,7 @@ public static partial class XmlSerializer
             finally
             {
                 if (rented is not null)
-                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
             }
         }
 
@@ -609,7 +609,7 @@ public static partial class XmlSerializer
                 finally
                 {
                     if (rented is not null)
-                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                        ZeroingArrayPool.Return(rented);
                 }
             }
             _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
@@ -637,7 +637,7 @@ public static partial class XmlSerializer
             finally
             {
                 if (rented is not null)
-                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
             }
         }
 

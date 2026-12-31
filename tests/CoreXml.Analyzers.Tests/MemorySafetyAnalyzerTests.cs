@@ -451,6 +451,96 @@ public sealed class MemorySafetyAnalyzerTests
         });
     }
 
+    [Test]
+    public async Task CXMS001_allows_char_array_clearArray_false_only_inside_CoreXml_Internal_ZeroingArrayPool_with_full_MemoryMarshal_AsBytes()
+    {
+        const string validSource = """
+            using System;
+            using System.Buffers;
+            using System.Runtime.InteropServices;
+            using System.Security.Cryptography;
+
+            namespace CoreXml.Internal;
+
+            internal static class ZeroingArrayPool
+            {
+                public static void ReturnCharSpan(char[] array, ArrayPool<char> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(array.AsSpan()));
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void ReturnCharDirect(char[] array, ArrayPool<char> pool)
+                {
+                    CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(array.AsSpan()));
+                    pool.Return(array, clearArray: false);
+                }
+            }
+            """;
+
+        (await AnalyzeAsync(validSource, assemblyName: "CoreXml")).ShouldBeEmpty();
+
+        // Wrong assembly must fail CXMS001.
+        ImmutableArray<Diagnostic> wrongAsmDiags = await AnalyzeAsync(validSource, assemblyName: "CoreXml.Saml2");
+        wrongAsmDiags.Length.ShouldBe(2);
+        wrongAsmDiags.ShouldAllMatch(static d => d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId));
+
+        // Partial slice or missing ZeroMemory or different symbol must fail CXMS001 even inside CoreXml.Internal.ZeroingArrayPool.
+        const string invalidSource = """
+            using System;
+            using System.Buffers;
+            using System.Runtime.InteropServices;
+            using System.Security.Cryptography;
+
+            namespace CoreXml.Internal;
+
+            internal static class ZeroingArrayPool
+            {
+                public static void SlicedCharSpan(char[] array, ArrayPool<char> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(array.AsSpan(0, 1)));
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void SlicedBytesRange(char[] array, ArrayPool<char> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(array.AsSpan())[..1]);
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void SlicedNewSpan(char[] array, ArrayPool<char> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(new Span<char>(array, 0, 1)));
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void WrongSymbol(char[] array, char[] other, ArrayPool<char> pool)
+                {
+                    if (array.Length > 0)
+                        CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(other.AsSpan()));
+                    pool.Return(array, clearArray: false);
+                }
+
+                public static void NoZeroMemory(char[] array, ArrayPool<char> pool)
+                {
+                    pool.Return(array, clearArray: false);
+                }
+            }
+            """;
+
+        ImmutableArray<Diagnostic> invalidDiags = await AnalyzeAsync(invalidSource, assemblyName: "CoreXml");
+        invalidDiags.Length.ShouldBe(5);
+        invalidDiags.ShouldAllMatch(static d =>
+        {
+            d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
+        });
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         string source,
         string assemblyName = "InternalMemorySafetyAnalyzerTests")

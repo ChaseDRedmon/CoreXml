@@ -1,7 +1,7 @@
 using System.Buffers;
-using System.ComponentModel;
+using CoreXml.Internal;
 
-namespace CoreXml.Internal;
+namespace CoreXml;
 
 /// <summary>
 /// A <see cref="MemoryPool{T}"/> backed by <see cref="ArrayPool{T}.Shared"/> that returns
@@ -9,15 +9,20 @@ namespace CoreXml.Internal;
 /// <see cref="System.Security.Cryptography.CryptographicOperations.ZeroMemory"/> before
 /// <c>clearArray: false</c>) so residual payload bytes are zeroed before reuse or drop.
 /// </summary>
-[EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class ZeroingMemoryPool : MemoryPool<byte>
+/// <remarks>
+/// Pass <see cref="Shared"/> to <see cref="System.IO.Pipelines.PipeOptions"/>,
+/// <see cref="System.IO.Pipelines.StreamPipeReaderOptions"/>, or
+/// <see cref="System.IO.Pipelines.StreamPipeWriterOptions"/> in regulated workloads so pooled
+/// transport buffers are deterministically zeroed when returned.
+/// </remarks>
+public sealed class XmlZeroingMemoryPool : MemoryPool<byte>
 {
     private const int DefaultBufferSize = 4096;
 
-    /// <summary>Gets the shared process-wide <see cref="ZeroingMemoryPool"/> instance.</summary>
-    public static ZeroingMemoryPool Instance { get; } = new();
+    /// <summary>Gets the shared process-wide <see cref="XmlZeroingMemoryPool"/> instance.</summary>
+    public static new XmlZeroingMemoryPool Shared { get; } = new();
 
-    private ZeroingMemoryPool()
+    private XmlZeroingMemoryPool()
     {
     }
 

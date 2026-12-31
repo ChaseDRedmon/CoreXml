@@ -697,7 +697,7 @@ public static class XmlEncoding
         finally
         {
             if (rentedDecl is not null)
-                ArrayPool<char>.Shared.Return(rentedDecl, clearArray: true);
+                ZeroingArrayPool.Return(rentedDecl);
         }
     }
 
@@ -839,7 +839,7 @@ public static class XmlEncoding
         {
             XmlPooledBufferWriter.ZeroMemory(MemoryMarshal.AsBytes(stackChars));
             if (rentedDeclChars is not null)
-                ArrayPool<char>.Shared.Return(rentedDeclChars, clearArray: true);
+                ZeroingArrayPool.Return(rentedDeclChars);
         }
     }
 

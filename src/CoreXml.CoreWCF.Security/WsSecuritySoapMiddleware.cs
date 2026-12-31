@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
-using CoreXml.Internal;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -459,7 +458,7 @@ public sealed class WsSecuritySoapMiddleware
 
     private sealed class BufferingResponseBodyFeature : IHttpResponseBodyFeature, IDisposable
     {
-        private static readonly StreamPipeWriterOptions s_pipeWriterOptions = new(pool: ZeroingMemoryPool.Instance, leaveOpen: true);
+        private static readonly StreamPipeWriterOptions s_pipeWriterOptions = new(pool: XmlZeroingMemoryPool.Shared, leaveOpen: true);
         private readonly XmlPooledBufferWriter _buffer;
         private readonly OverflowTrackingStream _stream;
         private PipeWriter? _writer;

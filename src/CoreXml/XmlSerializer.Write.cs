@@ -1049,7 +1049,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            ZeroingArrayPool.Return(chunk);
         }
         GC.KeepAlive(memory);
     }

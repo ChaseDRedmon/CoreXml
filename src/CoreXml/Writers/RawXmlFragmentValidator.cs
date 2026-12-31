@@ -448,7 +448,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
                 resolver?.Dispose();
             }
             if (staged is not null)
-                ArrayPool<byte>.Shared.Return(staged, clearArray: true);
+                ZeroingArrayPool.Return(staged);
         }
     }
 

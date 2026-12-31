@@ -137,7 +137,7 @@ internal static class ZipHeaderInspector
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(nameBytes, clearArray: true);
+                    ZeroingArrayPool.Return(nameBytes);
                 }
 
                 long compSize = compSize32;
@@ -218,7 +218,7 @@ internal static class ZipHeaderInspector
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(localNameBytes, clearArray: true);
+                    ZeroingArrayPool.Return(localNameBytes);
                 }
 
                 if (localNameLen != nameLen)
@@ -382,7 +382,7 @@ internal static class ZipHeaderInspector
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+            ZeroingArrayPool.Return(buf);
         }
 
         throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidArchive, "End of Central Directory record not found.");
@@ -474,7 +474,7 @@ internal static class ZipHeaderInspector
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+            ZeroingArrayPool.Return(buf);
         }
     }
 

@@ -23,7 +23,7 @@ internal static class AsicSignaturesXmlCodec
         if (totalLen > limits.MaxSignatureFileBytes)
             throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_SIGNATURE_FILE_TOO_LARGE", "Generated signatures XML exceeds MaxSignatureFileBytes.");
 
-        var buf = new ArrayBufferWriter<byte>((int)Math.Min(totalLen, int.MaxValue));
+        using var buf = new XmlPooledBufferWriter((int)Math.Min(totalLen, int.MaxValue));
         buf.Write("<?xml version=\"1.0\" encoding=\"utf-8\"?>"u8);
         buf.Write("<asic:XAdESSignatures xmlns:asic=\""u8);
         buf.Write(XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(AsicConstants.AsicNamespace));

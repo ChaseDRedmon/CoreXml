@@ -13,7 +13,7 @@ namespace CoreXml;
 public static partial class XmlSerializer
 {
     private const int StreamingStringChunkChars = 4096;
-    private static readonly StreamPipeWriterOptions s_zeroingStreamPipeWriterOptions = new(pool: ZeroingMemoryPool.Instance, leaveOpen: true);
+    private static readonly StreamPipeWriterOptions s_zeroingStreamPipeWriterOptions = new(pool: XmlZeroingMemoryPool.Shared, leaveOpen: true);
 
     /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="PipeWriter"/> with incremental threshold flushing.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

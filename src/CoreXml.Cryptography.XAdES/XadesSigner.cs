@@ -816,7 +816,7 @@ public static class XadesSigner
         XadesLimits limits,
         string? signatureAlgorithmUri = null)
     {
-        var buf = new ArrayBufferWriter<byte>(512);
+        using var buf = new XmlPooledBufferWriter(512);
         var opts = new XmlWriterOptions
         {
             MaxDepth = Math.Max(64, limits.MaxDepth),
@@ -866,7 +866,7 @@ public static class XadesSigner
         ReadOnlySpan<byte> qpXml,
         XadesLimits limits)
     {
-        var buf = new ArrayBufferWriter<byte>(Math.Max(2048, signedInfoXml.Length + envelopingObjectXml.Length + qpXml.Length + 1024));
+        using var buf = new XmlPooledBufferWriter(Math.Max(2048, signedInfoXml.Length + envelopingObjectXml.Length + qpXml.Length + 1024));
         buf.Write("<Signature xmlns=\""u8);
         buf.Write(Encoding.UTF8.GetBytes(XadesConstants.XmlDsigNamespace));
         buf.Write("\" Id=\""u8);

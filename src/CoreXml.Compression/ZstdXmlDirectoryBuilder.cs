@@ -136,7 +136,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         finally
         {
             if (combined is not null)
-                ArrayPool<byte>.Shared.Return(combined, clearArray: true);
+                CoreXml.Internal.ZeroingArrayPool.Return(combined);
         }
     }
 
@@ -189,7 +189,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     private void ReturnScratch()
     {
         if (_scratch is null) return;
-        ArrayPool<byte>.Shared.Return(_scratch, clearArray: true);
+        CoreXml.Internal.ZeroingArrayPool.Return(_scratch);
         _scratch = null;
     }
 

@@ -454,12 +454,12 @@ public sealed class Utf8XmlWriter : IDisposable
         ResetStateCore(zeroArenas: false);
         if (_elementNameArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_elementNameArena, clearArray: true);
+            ZeroingArrayPool.Return(_elementNameArena);
             _elementNameArena = null;
         }
         if (_pendingAttrArena is not null)
         {
-            ArrayPool<byte>.Shared.Return(_pendingAttrArena, clearArray: true);
+            ZeroingArrayPool.Return(_pendingAttrArena);
             _pendingAttrArena = null;
         }
         _namespaceScope = null;
@@ -1318,7 +1318,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (arena is not null)
             {
                 if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
+                ZeroingArrayPool.Return(arena);
             }
             arena = _elementNameArena = next;
             _elementNameArenaHighWater = offset;
@@ -1342,7 +1342,7 @@ public sealed class Utf8XmlWriter : IDisposable
             if (arena is not null)
             {
                 if (offset > 0) arena.AsSpan(0, offset).CopyTo(next);
-                ArrayPool<byte>.Shared.Return(arena, clearArray: true);
+                ZeroingArrayPool.Return(arena);
             }
             arena = _pendingAttrArena = next;
             _pendingAttrArenaHighWater = offset;
@@ -1437,7 +1437,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1457,7 +1457,7 @@ public sealed class Utf8XmlWriter : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 

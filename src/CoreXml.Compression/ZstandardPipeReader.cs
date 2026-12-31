@@ -447,7 +447,7 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
         {
             Next = null;
             Memory = default;
-            ArrayPool<byte>.Shared.Return(_bytes!, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(_bytes!);
             _bytes = null;
         }
     }

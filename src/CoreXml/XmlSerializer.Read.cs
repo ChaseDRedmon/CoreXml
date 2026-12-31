@@ -266,7 +266,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            if (buffer is not null) ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+            if (buffer is not null) CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -1067,7 +1067,7 @@ public static partial class XmlSerializer
         finally
         {
             binary.Dispose();
-            if (valueBuffer is not null) ArrayPool<char>.Shared.Return(valueBuffer, clearArray: true);
+            if (valueBuffer is not null) CoreXml.Internal.ZeroingArrayPool.Return(valueBuffer);
         }
         if (info.HasRequiredProperties)
         {
@@ -1294,7 +1294,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            if (valueBuffer is not null) ArrayPool<char>.Shared.Return(valueBuffer, clearArray: true);
+            if (valueBuffer is not null) CoreXml.Internal.ZeroingArrayPool.Return(valueBuffer);
         }
 
         ThrowIfReaderFailed(reader);
