@@ -543,10 +543,30 @@ public sealed class Utf8XmlReaderTests
             r.Read(); // throws XmlProcessingException(MaxAttributesExceeded)
         }).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
 
-        // 4. Long reference (> 64 bytes) rejected consistently in single- and multi-segment modes
-        byte[] longRef = s_utf8.GetBytes("<r>&#" + new string('0', 70) + "65;</r>");
-        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(longRef));
-        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllSequence(SplitIntoSequence(longRef, 5)));
+        // 4. Leading-zero NCRs decode cleanly (W3C XML 1.0 parity across span/sequence, including past 512 B & 2 KiB chunks),
+        //    while MaxCharactersInDocument still caps oversized inputs and >64-byte named entities still fail with FormatException.
+        foreach (int zeroCount in new[] { 70, 256, 2500 })
+        {
+            byte[] paddedNcr = s_utf8.GetBytes("<r>&#" + new string('0', zeroCount) + "65;</r>");
+            var spanR = new Utf8XmlReader(paddedNcr);
+            spanR.Read().ShouldBeTrue();
+            spanR.Read().ShouldBeTrue();
+            spanR.GetString().ShouldBe("A");
+            byte[] boundedDest = new byte[16];
+            spanR.TryCopyValueBoundedTo(boundedDest, out int bw).ShouldBeTrue();
+            s_utf8.GetString(boundedDest, 0, bw).ShouldBe("A");
+
+            var seqR = new Utf8XmlReader(SplitIntoSequence(paddedNcr, 5));
+            seqR.Read().ShouldBeTrue();
+            seqR.Read().ShouldBeTrue();
+            seqR.GetString().ShouldBe("A");
+            seqR.TryCopyValueBoundedTo(boundedDest, out int seqBw).ShouldBeTrue();
+            s_utf8.GetString(boundedDest, 0, seqBw).ShouldBe("A");
+        }
+
+        byte[] longNamedEntity = s_utf8.GetBytes("<r>&" + new string('a', 70) + ";</r>");
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllContiguous(longNamedEntity));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAllSequence(SplitIntoSequence(longNamedEntity, 5)));
 
         // 5. Heavily whitespace-padded escaped/multi-segment scalar parses identically to single-segment
         string padded = "<r>" + new string(' ', 200) + "\r\n42" + new string(' ', 200) + "</r>";

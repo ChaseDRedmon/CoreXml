@@ -173,14 +173,28 @@ public sealed class XmlTokenScanTests
     public void PartialReference_OnlyWaitsWithinTheBodyLimit(XmlTokenType type)
     {
         var (prefix, _) = Wrap(type);
-        string first = prefix + "&amp;&#" + new string('0', 61) + "65";
-        byte[] pending = Encoding.UTF8.GetBytes(first);
-        byte[] tooLong = Encoding.UTF8.GetBytes(first + "0");
-        for (int split = 0; split <= pending.Length; split++)
+
+        // Non-numeric named entity bodies remain capped at 64 bytes.
+        string firstNamed = prefix + "&amp;&" + new string('a', 64);
+        byte[] pendingNamed = Encoding.UTF8.GetBytes(firstNamed);
+        byte[] tooLongNamed = Encoding.UTF8.GetBytes(firstNamed + "a");
+        for (int split = 0; split <= pendingNamed.Length; split++)
         {
-            ConsumePartial(Split(pending, split));
-            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ConsumePartial(Split(tooLong, split)));
+            ConsumePartial(Split(pendingNamed, split));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ConsumePartial(Split(tooLongNamed, split)));
         }
+
+        // Leading-zero numeric character references wait cleanly past 64 bytes in O(1) space,
+        // while invalid digits or > 0x10FFFF overflows fail immediately even when !isFinalBlock.
+        byte[] pendingNumeric = Encoding.UTF8.GetBytes(prefix + "&amp;&#" + new string('0', 70) + "65");
+        byte[] invalidNumericDigit = Encoding.UTF8.GetBytes(prefix + "&amp;&#" + new string('0', 70) + "g");
+        byte[] overflowNumeric = Encoding.UTF8.GetBytes(prefix + "&amp;&#1114112");
+        for (int split = 0; split <= pendingNumeric.Length; split++)
+            ConsumePartial(Split(pendingNumeric, split));
+        for (int split = 0; split <= invalidNumericDigit.Length; split++)
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ConsumePartial(Split(invalidNumericDigit, split)));
+        for (int split = 0; split <= overflowNumeric.Length; split++)
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ConsumePartial(Split(overflowNumeric, split)));
 
         static void ConsumePartial(ReadOnlySequence<byte> value)
         {
@@ -217,17 +231,15 @@ public sealed class XmlTokenScanTests
     {
         var (prefix, suffix) = Wrap(type, '"');
         string lead = prefix + new string('x', 67) + "&amp;";
-        foreach (int count in new[] { 63, 64, 65 })
+
+        // Leading-zero numeric character references decode identically across every segment split,
+        // including bodies spanning past 64 bytes.
+        foreach (int count in new[] { 63, 64, 65, 80 })
         {
             string entity = "&#" + new string('0', count - 3) + "65;";
             byte[] wire = Encoding.UTF8.GetBytes(lead + entity + suffix);
             for (int split = 0; split < wire.Length; split++)
             {
-                if (count == 65)
-                {
-                    ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Consume(Split(wire, split)));
-                    continue;
-                }
                 var reader = new Utf8XmlReader(Split(wire, split));
                 int seen = 0;
                 while (reader.Read())
@@ -239,6 +251,15 @@ public sealed class XmlTokenScanTests
                 }
                 seen.ShouldBe(1);
             }
+        }
+
+        // Oversized non-numeric named entity references fail identically across every segment split.
+        foreach (int nameLen in new[] { 64, 65 })
+        {
+            string entity = "&" + new string('a', nameLen) + ";";
+            byte[] wire = Encoding.UTF8.GetBytes(lead + entity + suffix);
+            for (int split = 0; split < wire.Length; split++)
+                ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Consume(Split(wire, split)));
         }
     }
 

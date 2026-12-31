@@ -170,9 +170,9 @@ public static partial class XmlSerializer
                 return span[..used];
             }
 
-            // The reader caps entity bodies at 64 bytes. A full 2 KiB block
-            // always has a non-empty prefix ending before any split reference,
-            // CRLF or scalar. CDATA does not expand references.
+            // The reader caps named entity bodies at 64 bytes while allowing arbitrarily zero-padded
+            // numeric character references (decoded in O(1) space below if one spans past _scratch.Length).
+            // CDATA does not expand references.
             private ReadOnlySpan<byte> ReadNormalized()
             {
                 bool segmented = !_cursor.End;
@@ -201,7 +201,22 @@ public static partial class XmlSerializer
                         int marker = raw.LastIndexOfAny((byte)'&', (byte)';');
                         if (marker >= 0 && raw[marker] == (byte)'&') count = marker;
                     }
-                    if (count == 0) ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    if (count == 0)
+                    {
+                        // Handle a single long leading-zero numeric character reference spanning past _scratch.Length in O(1) space.
+                        if (_type == XmlTokenType.Text
+                            && raw[0] == (byte)'&'
+                            && Utf8XmlPrimitives.TryDecodeLeadingCharacterReference(
+                                _span, ref _cursor, segmented, _xml11, out int scalar, out int spanConsumed))
+                        {
+                            if (!segmented)
+                                _span = _span[spanConsumed..];
+                            int runeBytes = new Rune(scalar).EncodeToUtf8(_scratch);
+                            return _scratch[..runeBytes];
+                        }
+
+                        ThrowHelper.ThrowFormatException("Invalid XML text.");
+                    }
                     raw = raw[..count];
                 }
 

@@ -542,7 +542,12 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
         private readonly int _capacity;
         private bool _pooled;
         private int _highWaterMark;
-        public Stage(int capacity, ArrayPool<byte>? pool = null)
+        public Stage(int capacity)
+            : this(capacity, null)
+        {
+        }
+
+        public Stage(int capacity, ArrayPool<byte>? pool)
         {
             _capacity = capacity;
             _pool = pool ?? ArrayPool<byte>.Shared;

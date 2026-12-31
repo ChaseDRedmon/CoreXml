@@ -2194,12 +2194,27 @@ public static partial class XmlSecurityPreflight
             return;
         }
 
-        long seqLen = reader.ValueSequence.Length;
-        int len = (int)Math.Min(seqLen, 256L);
-        StackBuffer256<byte> stackBufStorage = default;
-        Span<byte> dest = stackBufStorage.AsSpan(len);
-        reader.ValueSequence.Slice(0, len).CopyTo(dest);
-        ValidateXmlDeclarationVersion(dest);
+        var sr = new SequenceReader<byte>(reader.ValueSequence);
+        SkipXmlWhitespace(ref sr);
+        if (!sr.IsNext("version"u8, advancePast: true))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+
+        SkipXmlWhitespace(ref sr);
+        if (!sr.TryRead(out byte eq) || eq != (byte)'=')
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+
+        SkipXmlWhitespace(ref sr);
+        if (!sr.TryRead(out byte quote) || quote is not ((byte)'"' or (byte)'\''))
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+
+        if (!sr.IsNext("1.0"u8, advancePast: true) || !sr.TryRead(out byte closeQuote) || closeQuote != quote)
+            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_UNSUPPORTED_XML_VERSION");
+    }
+
+    private static void SkipXmlWhitespace(ref SequenceReader<byte> sr)
+    {
+        while (sr.TryPeek(out byte b) && b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            sr.Advance(1);
     }
 
     internal static void ValidateXmlDeclarationVersion(ReadOnlySpan<byte> declDataUtf8)
