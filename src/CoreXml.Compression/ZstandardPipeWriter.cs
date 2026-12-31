@@ -298,6 +298,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         finally
         {
             _disposed = true;
+            _cancellation.Dispose();
             _encoder.Dispose();
         }
     }
@@ -310,6 +311,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         finally
         {
             _disposed = true;
+            _cancellation.Dispose();
             _encoder.Dispose();
         }
     }

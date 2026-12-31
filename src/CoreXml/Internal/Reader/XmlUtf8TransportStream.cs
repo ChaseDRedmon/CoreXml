@@ -8,6 +8,7 @@ internal sealed class XmlUtf8TransportStream : Stream
 {
     private static XmlUtf8TransportStream? s_spare;
     private readonly bool _poolOnDispose;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Borrowed transport stream owned by caller; cleared on dispose without closing.")]
     private Stream? _input;
 
     private XmlUtf8TransportStream(bool poolOnDispose) => _poolOnDispose = poolOnDispose;

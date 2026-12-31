@@ -145,9 +145,10 @@ public static partial class XmlSerializer
     private static async Task WriteWrappedAsyncSequenceAsync<T>(StreamingBufferSink sink, IAsyncEnumerable<T> value,
         XmlSerializerOptions options, XmlTypeInfo<T>? itemTypeInfo, CancellationToken cancellationToken)
     {
+        CoreUtf8XmlWriter? writer = null;
         try
         {
-            var writer = CoreUtf8XmlWriter.Create(sink, options);
+            writer = CoreUtf8XmlWriter.Create(sink, options);
             if (options.IsXml11)
                 writer.WriteStartDocument();
             writer.WriteStartElement("List", "");
@@ -195,6 +196,7 @@ public static partial class XmlSerializer
         }
         finally
         {
+            writer?.AbortAndDispose();
             sink.Dispose();
         }
     }
@@ -249,7 +251,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            writer?.Dispose();
+            writer?.AbortAndDispose();
             sink.Dispose();
         }
     }

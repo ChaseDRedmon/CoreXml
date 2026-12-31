@@ -331,4 +331,113 @@ public sealed class XmlEncryptedTempFileTests
         foreach (byte b in seg.Array!.AsSpan(0, 16))
             b.ShouldBe((byte)0);
     }
+
+    [Test]
+    public async Task CorruptTruncatedAndSwappedChunks_FailClosedWithExpectedExceptions_AndZeroAllBuffers()
+    {
+        const int chunkPlaintextBytes = (64 * 1024) - 16; // 65_520
+        const int chunkRecordBytes = 64 * 1024;           // 65_536
+        string dir = CreateTempDir();
+        try
+        {
+            var pool = new CanaryArrayPool();
+            byte[] payload = RandomNumberGenerator.GetBytes(chunkPlaintextBytes * 2);
+
+            using (var spill = new XmlEncryptedTempFile("tamper-test", dir, pool))
+            {
+                await spill.WriteAsync(payload);
+                await spill.CompleteWritingAsync();
+                byte[] originalRaw = spill.ReadRawCiphertextForTesting();
+                originalRaw.Length.ShouldBe(chunkRecordBytes * 2);
+
+                // 1. Truncated file on disk -> EndOfStreamException
+                spill.WriteRawCiphertextForTesting(originalRaw.AsSpan(0, originalRaw.Length - 10));
+                ShouldlyTestExtensions.ShouldThrowExact<EndOfStreamException>(() => spill.ToArray());
+
+                // 2. Flipped ciphertext byte in chunk 0 -> AuthenticationTagMismatchException
+                byte[] flippedCipher = originalRaw.ToArray();
+                flippedCipher[128] ^= 0xFF;
+                spill.WriteRawCiphertextForTesting(flippedCipher);
+                ShouldlyTestExtensions.ShouldThrowExact<AuthenticationTagMismatchException>(() => spill.ToArray());
+
+                // 3. Flipped GCM tag byte in chunk 0 -> AuthenticationTagMismatchException
+                byte[] flippedTag = originalRaw.ToArray();
+                flippedTag[chunkPlaintextBytes + 5] ^= 0x01;
+                spill.WriteRawCiphertextForTesting(flippedTag);
+                ShouldlyTestExtensions.ShouldThrowExact<AuthenticationTagMismatchException>(() => spill.ToArray());
+
+                // 4. Swapped chunk 0 <-> chunk 1 (equal record lengths) -> AuthenticationTagMismatchException via AAD/nonce chunk-index binding
+                byte[] swapped = new byte[originalRaw.Length];
+                originalRaw.AsSpan(chunkRecordBytes, chunkRecordBytes).CopyTo(swapped.AsSpan(0, chunkRecordBytes));
+                originalRaw.AsSpan(0, chunkRecordBytes).CopyTo(swapped.AsSpan(chunkRecordBytes, chunkRecordBytes));
+                spill.WriteRawCiphertextForTesting(swapped);
+                ShouldlyTestExtensions.ShouldThrowExact<AuthenticationTagMismatchException>(() => spill.ToArray());
+
+                // Verify async read stream also fails closed on swapped chunks
+                using (Stream rs = spill.OpenReadStream())
+                {
+                    byte[] sink = new byte[128];
+                    await ShouldlyTestExtensions.ShouldThrowExactAsync<AuthenticationTagMismatchException>(async () =>
+                        await rs.ReadExactlyAsync(sink));
+                }
+            }
+
+            pool.TotalRents.ShouldBeGreaterThan(0);
+            pool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task CanaryArrayPool_MultiChunkBoundarySizesAndCanceledWrite_NeverLeaksStaleTailOrBuffers()
+    {
+        string dir = CreateTempDir();
+        try
+        {
+            foreach (int size in new[] { 65_520, 65_536 })
+            {
+                var pool = new CanaryArrayPool();
+                byte[] payload = RandomNumberGenerator.GetBytes(size);
+                using (var spill = new XmlEncryptedTempFile("canary-boundary", dir, pool))
+                {
+                    await spill.WriteAsync(payload);
+                    await spill.CompleteWritingAsync();
+
+                    byte[] roundTripped = spill.ToArray();
+                    roundTripped.ShouldBe(payload);
+                    roundTripped.AsSpan().IndexOf(pool.CanaryPattern[..10]).ShouldBe(-1);
+
+                    using var copyMs = new MemoryStream();
+                    await spill.CopyToAsync(copyMs);
+                    copyMs.ToArray().ShouldBe(payload);
+                }
+
+                pool.TotalRents.ShouldBeGreaterThan(0);
+                pool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+            }
+
+            // Canceled CompleteWritingAsync still scrubs and returns all pooled buffers on Dispose.
+            var cancelPool = new CanaryArrayPool();
+            using var cts = new CancellationTokenSource();
+            await cts.CancelAsync();
+            using (var spill = new XmlEncryptedTempFile("canary-cancel", dir, cancelPool))
+            {
+                spill.Write(Encoding.ASCII.GetBytes("SECRET_CANCELED_SPILL_PAYLOAD"));
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<OperationCanceledException>(async () =>
+                    await spill.CompleteWritingAsync(cts.Token));
+            }
+
+            cancelPool.TotalRents.ShouldBeGreaterThan(0);
+            cancelPool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+    }
 }

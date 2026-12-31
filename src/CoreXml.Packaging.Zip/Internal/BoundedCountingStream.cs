@@ -24,6 +24,7 @@ internal sealed class PackageByteBudget(long maxTotalBytes)
 /// <summary>Reads a bounded slice from a seekable archive stream while tracking actual compressed bytes consumed.</summary>
 internal sealed class CountingSliceStream : Stream
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Borrowed archive Stream owned by XmlZipPackageReader; CountingSliceStream leaves _source open.")]
     private readonly Stream _source;
     private readonly long _startOffset;
     private readonly long _length;

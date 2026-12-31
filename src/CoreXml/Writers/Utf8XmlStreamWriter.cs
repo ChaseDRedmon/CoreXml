@@ -22,6 +22,7 @@ namespace CoreXml;
 /// </summary>
 public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
 {
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the destination Stream lifetime; Utf8XmlStreamWriter explicitly leaves the stream open.")]
     private Stream _destination;
     private readonly Stage _stage;
     private readonly Utf8XmlWriter _writer;
@@ -536,13 +537,15 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
     // Shared only with private serializer staging; public callers cannot bypass validation.
     internal sealed class Stage : IBufferWriter<byte>, IDisposable
     {
+        private readonly ArrayPool<byte> _pool;
         private byte[] _bytes;
         private readonly int _capacity;
         private bool _pooled;
         private int _highWaterMark;
-        public Stage(int capacity)
+        public Stage(int capacity, ArrayPool<byte>? pool = null)
         {
             _capacity = capacity;
+            _pool = pool ?? ArrayPool<byte>.Shared;
             _bytes = [];
         }
         public int Capacity => _capacity;
@@ -594,9 +597,9 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
                 ThrowHelper.ThrowStagingBudgetExceeded();
             if (needed <= _bytes.Length - Count) return;
             int target = Math.Min(_capacity, Math.Max(4096, Math.Max(_bytes.Length * 2, Count + needed)));
-            byte[] next = ArrayPool<byte>.Shared.Rent(target);
+            byte[] next = _pool.Rent(target);
             if (Count > 0) _bytes.AsSpan(0, Count).CopyTo(next);
-            if (_pooled) ZeroingArrayPool.Return(_bytes);
+            if (_pooled) ZeroingArrayPool.Return(_bytes, _pool);
             _bytes = next;
             _pooled = true;
             _highWaterMark = Count;
@@ -610,7 +613,7 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
                 _pooled = false;
                 Count = 0;
                 _highWaterMark = 0;
-                ZeroingArrayPool.Return(bytes);
+                ZeroingArrayPool.Return(bytes, _pool);
             }
         }
     }

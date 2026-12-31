@@ -19,6 +19,7 @@ public sealed class XmlZipPackageWriter : IDisposable
     private const ushort FlagUtf8 = 0x0800;
 
     private readonly Stream _stream;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Aliased by _stream when non-seekable and disposed via _stream when !_leaveOpen; holds no unmanaged/pooled resources.")]
     private readonly CountingWriteStream? _nonSeekCounter;
     private readonly bool _leaveOpen;
     private readonly XmlZipPackageLimits _limits;

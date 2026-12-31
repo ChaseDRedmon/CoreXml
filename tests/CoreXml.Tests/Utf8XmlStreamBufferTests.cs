@@ -277,6 +277,95 @@ public sealed class Utf8XmlStreamBufferTests
         nonZeroingPool.Returns[0].ClearArray.ShouldBeFalse();
         nonZeroingPool.Returns[0].WasZeroedOnEntry.ShouldBeFalse();
     }
+
+    private sealed class ThrowingAfterPrefixStream(byte[] prefix) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _pos; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_pos < prefix.Length)
+            {
+                int n = Math.Min(count, prefix.Length - _pos);
+                prefix.AsSpan(_pos, n).CopyTo(buffer.AsSpan(offset, n));
+                _pos += n;
+                return n;
+            }
+            throw new IOException("simulated read fault");
+        }
+    }
+
+    [Test]
+    public void CanaryArrayPool_NonPowerOfTwoCompactionGrowthEofLimitAndMidReadIoException_NeverEmitsStaleTailAndZeroesAllReturns()
+    {
+        byte[] data = Encoding.ASCII.GetBytes("<doc>SECRET_STREAM_PAYLOAD_0123456789_ABCDEFGH</doc>");
+        var pool = new CanaryArrayPool();
+        ReadOnlySpan<byte> canaryPrefix = pool.CanaryPattern[..10];
+
+        using (var stream = new ChunkedReadStream(data, maxChunkBytes: 7))
+        using (var buffer = new Utf8XmlStreamBuffer(stream, pool, initialBufferSize: 17, maxBufferBytes: 45, zeroBuffersOnDispose: true))
+        {
+            buffer.TryFill(int.MaxValue).ShouldBeTrue();
+            buffer.BufferCapacity.ShouldBe(32); // CanaryArrayPool power-of-two bucket for 17
+            buffer.Buffer.Length.ShouldBe(32);
+            buffer.Buffer.IndexOf(canaryPrefix).ShouldBe(-1);
+
+            int retainedStart = buffer.BufferOffset + 1;
+            buffer.Advance(5); // advance past "<doc>"
+            buffer.GetRetainedSlice(retainedStart, 3).ToArray().ShouldBe("doc"u8.ToArray());
+
+            // Compact and fill up to 32 bytes
+            buffer.TryFill(int.MaxValue).ShouldBeTrue();
+            buffer.BufferOffset.ShouldBe(0);
+            buffer.Buffer.Length.ShouldBe(32);
+            buffer.Buffer.IndexOf(canaryPrefix).ShouldBe(-1);
+            buffer.Buffer.ToArray().ShouldBe(data[5..37]);
+
+            // Grow past 32 up to exact non-power-of-two maxBufferBytes (45 < 64 bucket)
+            buffer.TryFill(int.MaxValue).ShouldBeTrue();
+            buffer.BufferCapacity.ShouldBe(45);
+            buffer.Buffer.Length.ShouldBe(45);
+            buffer.Buffer.IndexOf(canaryPrefix).ShouldBe(-1);
+            buffer.Buffer.ToArray().ShouldBe(data[5..50]);
+
+            // Cap reached without exposing bucket tail bytes 45..64
+            buffer.TryFill().ShouldBeFalse();
+            buffer.IsBufferLimitReached.ShouldBeTrue();
+            buffer.IsEndOfStream.ShouldBeFalse();
+
+            // Drain remainder to EOF
+            buffer.Advance(45);
+            buffer.TryFill(int.MaxValue).ShouldBeTrue();
+            buffer.Buffer.ToArray().ShouldBe(data[50..]);
+            buffer.Buffer.IndexOf(canaryPrefix).ShouldBe(-1);
+            buffer.TryFill().ShouldBeFalse();
+            buffer.IsEndOfStream.ShouldBeTrue();
+        }
+
+        pool.TotalRents.ShouldBe(2);
+        pool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+
+        // Mid-read IOException must still scrub and return the rented buffer cleanly on Dispose.
+        var faultPool = new CanaryArrayPool();
+        using (var faultStream = new ThrowingAfterPrefixStream("SECRET_BEFORE_FAULT"u8.ToArray()))
+        using (var buffer = new Utf8XmlStreamBuffer(faultStream, faultPool, initialBufferSize: 20, maxBufferBytes: 64, zeroBuffersOnDispose: true))
+        {
+            buffer.TryFill().ShouldBeTrue();
+            buffer.Buffer.ToArray().ShouldBe("SECRET_BEFORE_FAULT"u8.ToArray());
+            ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => buffer.TryFill());
+        }
+
+        faultPool.TotalRents.ShouldBe(1);
+        faultPool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+    }
     [TestCase(1)]
     [TestCase(3)]
     [TestCase(7)]

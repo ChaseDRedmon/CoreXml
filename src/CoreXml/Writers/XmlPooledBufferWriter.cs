@@ -14,6 +14,7 @@ namespace CoreXml;
 public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 {
     private readonly Lock _sync = new();
+    private readonly ArrayPool<byte> _pool;
     private readonly bool _zeroBuffersOnDispose;
     private readonly int _maxBytes;
     private byte[]? _buffer;
@@ -48,13 +49,20 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// </param>
     /// <param name="maxBytes">Hard maximum byte capacity permitted for this writer.</param>
     public XmlPooledBufferWriter(int initialCapacity, bool zeroBuffersOnDispose, int maxBytes)
+        : this(ArrayPool<byte>.Shared, initialCapacity, zeroBuffersOnDispose, maxBytes)
     {
+    }
+
+    internal XmlPooledBufferWriter(ArrayPool<byte> pool, int initialCapacity = 256, bool zeroBuffersOnDispose = true, int maxBytes = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
         ArgumentOutOfRangeException.ThrowIfNegative(initialCapacity);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        _pool = pool;
         _zeroBuffersOnDispose = zeroBuffersOnDispose;
         _maxBytes = maxBytes;
         int rentSize = Math.Min(Math.Max(initialCapacity, Math.Min(256, maxBytes)), maxBytes);
-        _buffer = ArrayPool<byte>.Shared.Rent(rentSize);
+        _buffer = _pool.Rent(rentSize);
     }
 
     /// <summary>Gets whether written and scratch extents are zeroed on <see cref="Reset"/> and rented buffers are cleared on growth and <see cref="Dispose"/>.</summary>
@@ -289,11 +297,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     private void ReturnDeferred(byte[]? single, List<byte[]>? many)
     {
         if (single is not null)
-            ZeroingArrayPool.Return(single, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(single, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         if (many is not null)
         {
             for (int i = 0; i < many.Count; i++)
-                ZeroingArrayPool.Return(many[i], zeroBuffersOnDispose: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(many[i], _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -444,7 +452,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             Advance(read);
         }
 
-        byte[] probe = ArrayPool<byte>.Shared.Rent(1);
+        byte[] probe = _pool.Rent(1);
         try
         {
             int extra = await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
@@ -455,7 +463,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
         finally
         {
-            ZeroingArrayPool.Return(probe, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(probe, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -809,7 +817,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
         int maxAlloc = Math.Min(_maxBytes, Array.MaxLength);
         int nextSize = (int)Math.Min(Math.Max((long)current.Length * 2, minRequired), maxAlloc);
-        byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
+        byte[] grown = _pool.Rent(nextSize);
         byte[]? toReturnImmediately = null;
         bool adopted = false;
         try
@@ -831,11 +839,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         finally
         {
             if (!adopted)
-                ZeroingArrayPool.Return(grown, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(grown, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
 
         if (toReturnImmediately is not null)
-            ZeroingArrayPool.Return(toReturnImmediately, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(toReturnImmediately, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
     }
 
     /// <inheritdoc />
@@ -885,6 +893,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
     private sealed class WrittenMemoryLease(XmlPooledBufferWriter owner, byte[] buffer, int length) : IMemoryOwner<byte>
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Lease borrows the parent XmlPooledBufferWriter and only releases its active-reader count on Dispose.")]
         private XmlPooledBufferWriter? _owner = owner;
         private byte[]? _buffer = buffer;
         private readonly int _length = length;

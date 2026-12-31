@@ -15,6 +15,7 @@ namespace CoreXml;
 public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IAsyncDisposable
 {
     private readonly Stream _stream;
+    private readonly ArrayPool<byte> _pool;
     private readonly int _bufferSize;
     private readonly long _maxBytes;
     private readonly bool _leaveOpen;
@@ -55,19 +56,32 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         bool leaveOpen = true,
         bool zeroBuffersOnDispose = true,
         long maxBytes = long.MaxValue)
+        : this(stream, ArrayPool<byte>.Shared, bufferSize, leaveOpen, zeroBuffersOnDispose, maxBytes)
+    {
+    }
+
+    internal XmlStreamBufferWriter(
+        Stream stream,
+        ArrayPool<byte> pool,
+        int bufferSize = 65536,
+        bool leaveOpen = true,
+        bool zeroBuffersOnDispose = true,
+        long maxBytes = long.MaxValue)
     {
         ArgumentNullException.ThrowIfNull(stream);
+        ArgumentNullException.ThrowIfNull(pool);
         if (!stream.CanWrite)
             ThrowHelper.ThrowArgumentException("Stream must be writable.", nameof(stream));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSize);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
 
         _stream = stream;
+        _pool = pool;
         _bufferSize = bufferSize;
         _maxBytes = maxBytes;
         _leaveOpen = leaveOpen;
         _zeroBuffersOnDispose = zeroBuffersOnDispose;
-        _buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
+        _buffer = _pool.Rent(bufferSize);
     }
 
     /// <summary>Gets the configured maximum total byte limit permitted by this writer.</summary>
@@ -108,7 +122,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
                 _buffered = 0;
                 _highWaterMark = 0;
             }
-            byte[] replacement = ArrayPool<byte>.Shared.Rent(_bufferSize);
+            byte[] replacement = _pool.Rent(_bufferSize);
             ReturnBuffer(buf);
             _buffer = replacement;
             _isOversized = false;
@@ -360,7 +374,7 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         if (buf.Length >= needed)
             return buf;
 
-        byte[] oversized = ArrayPool<byte>.Shared.Rent(needed);
+        byte[] oversized = _pool.Rent(needed);
         ReturnBuffer(buf);
         _buffer = oversized;
         _highWaterMark = 0;
@@ -473,6 +487,6 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
 
     private void ReturnBuffer(byte[] buf)
     {
-        ZeroingArrayPool.Return(buf, zeroBuffersOnDispose: _zeroBuffersOnDispose);
+        ZeroingArrayPool.Return(buf, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
     }
 }
