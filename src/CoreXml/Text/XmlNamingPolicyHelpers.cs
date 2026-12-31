@@ -1,6 +1,5 @@
 // Naming algorithms adapted from the .NET Foundation's JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy.
 // Licensed under the MIT license; see DOTNET-LICENSE.txt in the package.
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -58,7 +57,7 @@ internal static class XmlNamingPolicyHelpers
         CharBuffer256 storage = default;
         Span<char> buffer = capacity <= 256
             ? storage.AsSpan(capacity)
-            : (rented = ArrayPool<char>.Shared.Rent(capacity));
+            : (rented = new char[capacity]);
         try
         {
             return new string(buffer[..ConvertSeparatorCore(name, wordCasing, separator, buffer)]);
@@ -68,7 +67,6 @@ internal static class XmlNamingPolicyHelpers
             if (rented is not null)
             {
                 CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(rented.AsSpan()));
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
             }
         }
     }

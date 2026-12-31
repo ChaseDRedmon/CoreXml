@@ -9,10 +9,11 @@ namespace CoreXml.InternalAnalyzers;
 /// <summary>
 /// Repo-internal compile-time Roslyn analyzer enforcing CoreXml production library memory-safety invariants:
 /// <list type="bullet">
-///   <item><c>CXMS001</c>: Every <c>ArrayPool&lt;T&gt;.Return</c> call in <c>src/</c> must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option), except the sole audited <c>CoreXml.Internal.ZeroingArrayPool</c> helper in assembly <c>CoreXml</c> which wipes <see cref="byte"/> or <see cref="char"/> arrays via <c>CryptographicOperations.ZeroMemory</c> immediately before returning them with <c>clearArray: false</c>.</item>
+///   <item><c>CXMS001</c>: <c>ArrayPool&lt;byte&gt;.Return</c> and <c>ArrayPool&lt;char&gt;.Return</c> in <c>src/</c> must go through <c>CoreXml.Internal.ZeroingArrayPool.Return</c> (the sole audited helper in assembly <c>CoreXml</c> which wipes full <see cref="byte"/>/<see cref="char"/> arrays via <c>CryptographicOperations.ZeroMemory</c> immediately before returning them with <c>clearArray: false</c>); other <c>ArrayPool&lt;T&gt;.Return</c> calls must explicitly pass <c>clearArray: true</c> (or a non-constant configurable zeroing option).</item>
 ///   <item><c>CXMS002</c>: <c>stackalloc</c> expressions are forbidden in <c>src/</c>; use <c>StackBufferN&lt;T&gt;</c> inline-array <c>ref struct</c> buffers instead.</item>
 ///   <item><c>CXMS003</c>: Arguments to <c>bool zeroBuffersOnDispose</c> parameters in <c>src/</c> must not be constant <c>false</c>.</item>
 ///   <item><c>CXMS004</c>: <c>Regex</c> constructors and static <c>Regex</c> matching methods in <c>src/</c> must specify an explicit <c>TimeSpan</c> match timeout.</item>
+///   <item><c>CXMS005</c>: Locally created CoreXml pooled <see cref="IDisposable"/> wrappers in <c>src/</c> must be disposed (<c>using</c> / <c>await using</c> / <c>finally</c>) unless ownership escapes via return or field/out/ref assignment.</item>
 /// </list>
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -22,17 +23,32 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
     public const string ForbiddenStackAllocId = "CXMS002";
     public const string ZeroBuffersOnDisposeMustNotBeFalseId = "CXMS003";
     public const string RegexMustSpecifyTimeoutId = "CXMS004";
+    public const string PooledDisposableMustBeDisposedId = "CXMS005";
 
     private const string SecurityCategory = "CoreXml.Security";
 
+    private static readonly string[] s_trackedPooledDisposableMetadataNames =
+    [
+        "CoreXml.Utf8XmlStreamWriter",
+        "CoreXml.Utf8XmlStreamWriter+Stage",
+        "CoreXml.XmlPooledBufferWriter",
+        "CoreXml.Utf8XmlStreamBuffer",
+        "CoreXml.Utf8XmlWriter",
+        "CoreXml.XmlStreamBufferWriter",
+        "CoreXml.Internal.XmlEncryptedTempFile",
+        "CoreXml.Internal.Utf8ByteArena",
+        "CoreXml.Internal.Writer.CoreUtf8XmlWriter",
+        "CoreXml.Mtom.XmlMultipartReader",
+    ];
+
     private static readonly DiagnosticDescriptor s_arrayPoolReturnMustClearRule = new(
         ArrayPoolReturnMustClearId,
-        "ArrayPool.Return must explicitly clear returned arrays",
-        "'{0}' must explicitly pass 'clearArray: true' (or a default-true zeroing option) to prevent sensitive data residue in ArrayPool",
+        "ArrayPool.Return must use ZeroingArrayPool for byte[]/char[] or explicitly clear returned arrays",
+        "'{0}' must use CoreXml.Internal.ZeroingArrayPool.Return for byte[]/char[] arrays or explicitly pass 'clearArray: true' for other array types to prevent sensitive data residue in ArrayPool",
         SecurityCategory,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "Production libraries under src/ must not return arrays to ArrayPool<T> with omitted or constant-false clearArray, except CoreXml.Internal.ZeroingArrayPool in CoreXml after calling CryptographicOperations.ZeroMemory on the full byte[] or char[].");
+        description: "Production libraries under src/ must route byte[] and char[] pool returns through CoreXml.Internal.ZeroingArrayPool (which calls CryptographicOperations.ZeroMemory before Return(..., clearArray: false)) and must not return other ArrayPool<T> arrays with omitted or constant-false clearArray.");
 
     private static readonly DiagnosticDescriptor s_forbiddenStackAllocRule = new(
         ForbiddenStackAllocId,
@@ -61,12 +77,22 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Production libraries under src/ must pass an explicit TimeSpan timeout to Regex constructors and static Regex matching methods.");
 
+    private static readonly DiagnosticDescriptor s_pooledDisposableMustBeDisposedRule = new(
+        PooledDisposableMustBeDisposedId,
+        "Locally created CoreXml pooled IDisposable instances must be disposed",
+        "Pooled disposable '{0}' must be disposed via 'using', 'await using', or a 'finally' block (or returned/stored) to prevent pooled buffer leaks and residual payload retention",
+        SecurityCategory,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Production libraries under src/ must deterministically dispose locally created CoreXml pooled IDisposable buffers, readers, and writers so rented ArrayPool buffers are zeroed and returned on both happy and exception/cancellation paths.");
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(
             s_arrayPoolReturnMustClearRule,
             s_forbiddenStackAllocRule,
             s_zeroBuffersOnDisposeMustNotBeFalseRule,
-            s_regexMustSpecifyTimeoutRule);
+            s_regexMustSpecifyTimeoutRule,
+            s_pooledDisposableMustBeDisposedRule);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -94,6 +120,20 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
             startContext.RegisterOperationAction(
                 operationContext => AnalyzeObjectCreation(operationContext, regexType, timeSpanType),
                 OperationKind.ObjectCreation);
+
+            ImmutableArray<INamedTypeSymbol>.Builder trackedBuilder = ImmutableArray.CreateBuilder<INamedTypeSymbol>();
+            foreach (string metadataName in s_trackedPooledDisposableMetadataNames)
+            {
+                if (startContext.Compilation.GetTypeByMetadataName(metadataName) is { } trackedType)
+                    trackedBuilder.Add(trackedType);
+            }
+
+            if (trackedBuilder.Count > 0)
+            {
+                ImmutableArray<INamedTypeSymbol> trackedTypes = trackedBuilder.ToImmutable();
+                startContext.RegisterOperationBlockAction(
+                    blockContext => AnalyzePooledDisposables(blockContext, trackedTypes));
+            }
         });
     }
 
@@ -136,11 +176,30 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
             return;
 
         if (target.Parameters.Length != 2 ||
-            target.Parameters[0].Type is not IArrayTypeSymbol ||
+            target.Parameters[0].Type is not IArrayTypeSymbol arrayType ||
             target.Parameters[1].Type.SpecialType != SpecialType.System_Boolean)
             return;
 
+        bool isByteOrCharArray = arrayType.ElementType.SpecialType is SpecialType.System_Byte or SpecialType.System_Char;
         IArgumentOperation? clearArg = FindArgumentByOrdinal(invocation, 1);
+
+        if (isByteOrCharArray)
+        {
+            if (clearArg is not null &&
+                clearArg.ArgumentKind != ArgumentKind.DefaultValue &&
+                IsConstantFalse(clearArg.Value) &&
+                IsAuditedZeroingArrayPoolReturn(context, invocation, target, cryptoOpsType, memoryMarshalType, memoryExtensionsType))
+            {
+                return;
+            }
+
+            context.ReportDiagnostic(Diagnostic.Create(
+                s_arrayPoolReturnMustClearRule,
+                invocation.Syntax.GetLocation(),
+                target.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat)));
+            return;
+        }
+
         if (clearArg is null || clearArg.ArgumentKind == ArgumentKind.DefaultValue)
         {
             context.ReportDiagnostic(Diagnostic.Create(
@@ -152,9 +211,6 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
 
         if (IsConstantFalse(clearArg.Value))
         {
-            if (IsAuditedZeroingArrayPoolReturn(context, invocation, target, cryptoOpsType, memoryMarshalType, memoryExtensionsType))
-                return;
-
             context.ReportDiagnostic(Diagnostic.Create(
                 s_arrayPoolReturnMustClearRule,
                 clearArg.Syntax.GetLocation(),
@@ -473,5 +529,270 @@ public sealed class MemorySafetyAnalyzer : DiagnosticAnalyzer
 
         Optional<object?> constant = current.ConstantValue;
         return constant.HasValue && constant.Value is false;
+    }
+
+    private static void AnalyzePooledDisposables(
+        OperationBlockAnalysisContext context,
+        ImmutableArray<INamedTypeSymbol> trackedTypes)
+    {
+        var createdLocals = new Dictionary<ILocalSymbol, (Location Location, ITypeSymbol Type)>(SymbolEqualityComparer.Default);
+        var handledLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+
+        foreach (IOperation block in context.OperationBlocks)
+        {
+            WalkOperation(block, insideFinally: false, enclosingCallbackSymbol: null, context, trackedTypes, createdLocals, handledLocals);
+        }
+
+        foreach (KeyValuePair<ILocalSymbol, (Location Location, ITypeSymbol Type)> entry in createdLocals)
+        {
+            if (!handledLocals.Contains(entry.Key))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_pooledDisposableMustBeDisposedRule,
+                    entry.Value.Location,
+                    entry.Value.Type.Name));
+            }
+        }
+    }
+
+    private static void WalkOperation(
+        IOperation operation,
+        bool insideFinally,
+        IMethodSymbol? enclosingCallbackSymbol,
+        OperationBlockAnalysisContext context,
+        ImmutableArray<INamedTypeSymbol> trackedTypes,
+        Dictionary<ILocalSymbol, (Location Location, ITypeSymbol Type)> createdLocals,
+        HashSet<ILocalSymbol> handledLocals)
+    {
+        switch (operation)
+        {
+            case IUsingDeclarationOperation usingDecl:
+                foreach (IVariableDeclaratorOperation declarator in usingDecl.DeclarationGroup.Declarations.SelectMany(static d => d.Declarators))
+                {
+                    handledLocals.Add(declarator.Symbol);
+                }
+                break;
+
+            case IUsingOperation usingOp:
+                if (usingOp.Resources is IVariableDeclarationGroupOperation group)
+                {
+                    foreach (IVariableDeclaratorOperation declarator in group.Declarations.SelectMany(static d => d.Declarators))
+                    {
+                        handledLocals.Add(declarator.Symbol);
+                    }
+                }
+                else if (usingOp.Resources is not null && TryExtractUsingResourceLocal(usingOp.Resources, out ILocalSymbol? usedLocal))
+                {
+                    handledLocals.Add(usedLocal!);
+                }
+                break;
+
+            case IVariableDeclaratorOperation declarator:
+                if (declarator.Initializer?.Value is { } initVal &&
+                    IsTrackedPooledCreation(initVal, trackedTypes, out ITypeSymbol? createdType) &&
+                    !createdLocals.ContainsKey(declarator.Symbol))
+                {
+                    createdLocals[declarator.Symbol] = (initVal.Syntax.GetLocation(), createdType!);
+                }
+                break;
+
+            case ISimpleAssignmentOperation assignment:
+                if (TryExtractLocalSymbol(assignment.Target, out ILocalSymbol? targetLocal) &&
+                    IsTrackedPooledCreation(assignment.Value, trackedTypes, out ITypeSymbol? assignedType))
+                {
+                    if (!createdLocals.ContainsKey(targetLocal!))
+                        createdLocals[targetLocal!] = (assignment.Value.Syntax.GetLocation(), assignedType!);
+                }
+                else if (TryExtractLocalSymbol(assignment.Value, out ILocalSymbol? escapingLocal) &&
+                         IsOwnershipTransferTarget(assignment.Target))
+                {
+                    handledLocals.Add(escapingLocal!);
+                }
+                break;
+
+            case IReturnOperation returnOp:
+                if (returnOp.ReturnedValue is not null && TryExtractLocalSymbol(returnOp.ReturnedValue, out ILocalSymbol? returnedLocal))
+                {
+                    handledLocals.Add(returnedLocal!);
+                }
+                break;
+
+            case IInvocationOperation invocation:
+                if (IsDisposalMethodName(invocation.TargetMethod.Name) &&
+                    invocation.Instance is not null &&
+                    TryExtractDisposedLocal(invocation.Instance, out ILocalSymbol? disposedLocal) &&
+                    (insideFinally ||
+                     (enclosingCallbackSymbol is not null &&
+                      !SymbolEqualityComparer.Default.Equals(disposedLocal!.ContainingSymbol, enclosingCallbackSymbol))))
+                {
+                    handledLocals.Add(disposedLocal!);
+                }
+
+                if (IsOwnershipTransferringStreamView(invocation) &&
+                    invocation.Instance is not null &&
+                    TryExtractLocalSymbol(invocation.Instance, out ILocalSymbol? transferredLocal))
+                {
+                    handledLocals.Add(transferredLocal!);
+                }
+
+                foreach (IArgumentOperation arg in invocation.Arguments)
+                {
+                    if (arg.Parameter is { RefKind: RefKind.Out or RefKind.Ref } &&
+                        TryExtractLocalSymbol(arg.Value, out ILocalSymbol? refLocal))
+                    {
+                        handledLocals.Add(refLocal!);
+                    }
+                }
+                break;
+
+            case IAnonymousFunctionOperation anonFunc:
+                WalkOperation(anonFunc.Body, insideFinally: false, enclosingCallbackSymbol: anonFunc.Symbol, context, trackedTypes, createdLocals, handledLocals);
+                return;
+
+            case IExpressionStatementOperation exprStmt:
+                if (IsTrackedPooledCreation(exprStmt.Operation, trackedTypes, out ITypeSymbol? discardedType))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        s_pooledDisposableMustBeDisposedRule,
+                        exprStmt.Operation.Syntax.GetLocation(),
+                        discardedType!.Name));
+                }
+                break;
+
+            case ITryOperation tryOp:
+                WalkOperation(tryOp.Body, insideFinally, enclosingCallbackSymbol, context, trackedTypes, createdLocals, handledLocals);
+                foreach (ICatchClauseOperation catchClause in tryOp.Catches)
+                    WalkOperation(catchClause, insideFinally, enclosingCallbackSymbol, context, trackedTypes, createdLocals, handledLocals);
+                if (tryOp.Finally is not null)
+                    WalkOperation(tryOp.Finally, insideFinally: true, enclosingCallbackSymbol, context, trackedTypes, createdLocals, handledLocals);
+                return;
+        }
+
+        foreach (IOperation child in operation.ChildOperations)
+        {
+            WalkOperation(child, insideFinally, enclosingCallbackSymbol, context, trackedTypes, createdLocals, handledLocals);
+        }
+    }
+
+    private static bool IsTrackedPooledCreation(
+        IOperation value,
+        ImmutableArray<INamedTypeSymbol> trackedTypes,
+        out ITypeSymbol? createdType)
+    {
+        IOperation unwrapped = UnwrapConversions(value);
+        if (unwrapped is IObjectCreationOperation creation && IsTrackedType(creation.Type, trackedTypes))
+        {
+            createdType = creation.Type;
+            return true;
+        }
+
+        if (unwrapped is IInvocationOperation inv &&
+            inv.TargetMethod.IsStatic &&
+            IsTrackedType(inv.Type, trackedTypes) &&
+            SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, inv.Type))
+        {
+            createdType = inv.Type;
+            return true;
+        }
+
+        createdType = null;
+        return false;
+    }
+
+    private static bool IsTrackedType(ITypeSymbol? type, ImmutableArray<INamedTypeSymbol> trackedTypes)
+    {
+        if (type is not INamedTypeSymbol named)
+            return false;
+
+        foreach (INamedTypeSymbol tracked in trackedTypes)
+        {
+            if (SymbolEqualityComparer.Default.Equals(named, tracked))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsDisposalMethodName(string name) =>
+        name is "Dispose" or "DisposeAsync" or "Close" or "AbortAndDispose";
+
+    private static bool IsOwnershipTransferTarget(IOperation target) =>
+        target is IFieldReferenceOperation
+            or IPropertyReferenceOperation
+            or IArrayElementReferenceOperation
+            or IParameterReferenceOperation;
+
+    private static bool TryExtractDisposedLocal(IOperation instance, out ILocalSymbol? local)
+    {
+        IOperation current = UnwrapConversions(instance);
+        if (current is IConditionalAccessInstanceOperation condInstance &&
+            condInstance.Parent is IConditionalAccessOperation condAccess)
+        {
+            return TryExtractLocalSymbol(condAccess.Operation, out local);
+        }
+
+        // In Roslyn IOperation trees, `x?.Dispose()` sets `invocation.Instance` to an
+        // IConditionalAccessInstanceOperation whose enclosing ancestor is IConditionalAccessOperation.
+        for (IOperation? ancestor = current.Parent; ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (current is IConditionalAccessInstanceOperation && ancestor is IConditionalAccessOperation outerCond)
+                return TryExtractLocalSymbol(outerCond.Operation, out local);
+        }
+
+        return TryExtractLocalSymbol(current, out local);
+    }
+
+    private static bool TryExtractUsingResourceLocal(IOperation operation, out ILocalSymbol? local)
+    {
+        IOperation current = UnwrapConversions(operation);
+        if (current is IInvocationOperation inv &&
+            string.Equals(inv.TargetMethod.Name, "ConfigureAwait", StringComparison.Ordinal))
+        {
+            if (inv.Instance is not null)
+                return TryExtractLocalSymbol(inv.Instance, out local);
+            if (inv.Arguments.Length >= 1)
+                return TryExtractLocalSymbol(inv.Arguments[0].Value, out local);
+        }
+
+        return TryExtractLocalSymbol(current, out local);
+    }
+
+    private static bool IsOwnershipTransferringStreamView(IInvocationOperation invocation)
+    {
+        if (invocation.TargetMethod.Name is not ("AsReadStream" or "AsWriteStream"))
+            return false;
+
+        foreach (IArgumentOperation arg in invocation.Arguments)
+        {
+            if (arg.Parameter is { Name: "leaveOpen", Type.SpecialType: SpecialType.System_Boolean } &&
+                arg.ArgumentKind != ArgumentKind.DefaultValue &&
+                IsConstantFalse(arg.Value))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractLocalSymbol(IOperation operation, out ILocalSymbol? local)
+    {
+        IOperation current = UnwrapConversions(operation);
+        if (current is ILocalReferenceOperation localRef)
+        {
+            local = localRef.Local;
+            return true;
+        }
+
+        local = null;
+        return false;
+    }
+
+    private static IOperation UnwrapConversions(IOperation operation)
+    {
+        IOperation current = operation;
+        while (current is IConversionOperation conv)
+            current = conv.Operand;
+        return current;
     }
 }

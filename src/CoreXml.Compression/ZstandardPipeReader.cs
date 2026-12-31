@@ -252,6 +252,7 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
         {
             _disposed = true;
             _decoder.Dispose();
+            _cancellation.Dispose();
         }
     }
 

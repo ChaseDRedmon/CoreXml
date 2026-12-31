@@ -27,6 +27,7 @@ internal sealed class Utf16ParserInput : IDisposable
         internal bool IsExternalSubset;
     }
 
+    [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the TextReader lifetime; Utf16ParserInput never disposes borrowed inputs.")]
     private readonly TextReader _source;
     private readonly int _bufferSize;
     private readonly bool _poolBuffer;

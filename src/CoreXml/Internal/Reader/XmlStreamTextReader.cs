@@ -22,6 +22,7 @@ internal sealed class XmlStreamTextReader : TextReader
         private char _element;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the Stream lifetime; XmlStreamTextReader never disposes borrowed streams.")]
     private readonly Stream _source;
     private readonly bool _strictUtf8Utf16;
     private readonly bool _allowLatin1AndWindows1252;

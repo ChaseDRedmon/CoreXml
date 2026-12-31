@@ -344,17 +344,18 @@ public static partial class SoapAttachmentProcessor
         if (currentDiskStaging + payload.Length > limits.MaxTotalStagingBytes)
             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_STAGING_BYTES");
 
-        var spill = new XmlEncryptedTempFile("stx-att", limits.StagingDirectory);
+        XmlEncryptedTempFile? spill = new("stx-att", limits.StagingDirectory);
         try
         {
             await spill.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
             await spill.CompleteWritingAsync(cancellationToken).ConfigureAwait(false);
-            return new StagedAttachment(cid, contentType, transferEncoding, headers, payload.Length, memoryBytes: null, spill);
+            var staged = new StagedAttachment(cid, contentType, transferEncoding, headers, payload.Length, memoryBytes: null, spill);
+            spill = null;
+            return staged;
         }
-        catch
+        finally
         {
-            spill.Dispose();
-            throw;
+            spill?.Dispose();
         }
     }
 
@@ -407,7 +408,7 @@ public static partial class SoapAttachmentProcessor
         long maxInMem = Math.Min(limits.MaxInMemoryPartBytes, memBudgetRemaining);
         long maxDiskRemaining = Math.Max(0, limits.MaxTotalStagingBytes - currentDiskStaging);
 
-        XmlPooledBufferWriter? memSink = new(Math.Min((int)Math.Min(maxInMem, 16 * 1024), 16 * 1024), zeroBuffersOnDispose: true);
+        XmlPooledBufferWriter? memSink = null;
         XmlEncryptedTempFile? spillSink = null;
         long totalWritten = 0;
         using Utf8XmlBase64Decoder? b64Decoder = decodeTransferEncoding == SoapAttachmentTransferEncoding.Base64
@@ -416,9 +417,11 @@ public static partial class SoapAttachmentProcessor
         using XmlPooledBufferWriter? b64Chunk = b64Decoder is not null
             ? new XmlPooledBufferWriter(12 * 1024, zeroBuffersOnDispose: true)
             : null;
-        byte[] readBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        byte[]? readBuf = null;
         try
         {
+            memSink = new XmlPooledBufferWriter(Math.Min((int)Math.Min(maxInMem, 16 * 1024), 16 * 1024), zeroBuffersOnDispose: true);
+            readBuf = ArrayPool<byte>.Shared.Rent(16 * 1024);
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -522,8 +525,6 @@ public static partial class SoapAttachmentProcessor
             }
 
             byte[] memBytes = memSink!.ToArray();
-            memSink.Dispose();
-            memSink = null;
             return new StagedAttachment(
                 cid,
                 contentType,
@@ -533,15 +534,12 @@ public static partial class SoapAttachmentProcessor
                 memBytes,
                 spill: null);
         }
-        catch
+        finally
         {
             spillSink?.Dispose();
             memSink?.Dispose();
-            throw;
-        }
-        finally
-        {
-            ZeroingArrayPool.Return(readBuf);
+            if (readBuf is not null)
+                ZeroingArrayPool.Return(readBuf);
         }
     }
 

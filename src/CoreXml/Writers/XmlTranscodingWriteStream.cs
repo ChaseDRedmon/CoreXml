@@ -18,6 +18,7 @@ public sealed class XmlTranscodingWriteStream : Stream
     private static readonly byte[] s_utf16BeBom = [0xFE, 0xFF];
     private static readonly byte[] s_utf32LeBom = [0xFF, 0xFE, 0x00, 0x00];
     private static readonly byte[] s_utf32BeBom = [0x00, 0x00, 0xFE, 0xFF];
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the destination Stream lifetime; XmlTranscodingWriteStream leaves the destination stream open.")]
     private readonly Stream _destination;
     private readonly Encoding _encoding;
     private readonly bool _ascii;

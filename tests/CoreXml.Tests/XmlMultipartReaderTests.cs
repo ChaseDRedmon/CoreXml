@@ -309,6 +309,172 @@ public sealed class XmlMultipartReaderTests
         reader.ReadNextSection().ShouldBeNull();
     }
 
+    [Test]
+    public async Task MaxHeaderBytes_AtOrAbove64KiB_With70KiBBoundaryTransportPadding_DoesNotSwallowBoundary()
+    {
+        const string boundary = "pad-b";
+        string padding = new(' ', 70_000);
+        string wire =
+            $"--{boundary}{padding}\r\n" +
+            "Content-ID: <root@pad>\r\n" +
+            "\r\n" +
+            "<Payload>OK</Payload>" +
+            $"\r\n--{boundary}--\r\n";
+        byte[] raw = Encoding.ASCII.GetBytes(wire);
+
+        // 1. MaxHeaderBytes = 65_536 (< 70_000 padding): must match boundary and fail with MaxSizeExceeded (never swallow boundary).
+        var cap64K = new XmlMultipartReaderOptions { MaxHeaderBytes = 65_536 };
+        using (var reader = new XmlMultipartReader(new MemoryStream(raw), boundary, cap64K))
+        {
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadNextSection());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+        }
+        await using (var reader = new XmlMultipartReader(new MemoryStream(raw), boundary, cap64K))
+        {
+            var ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => reader.ReadNextSectionAsync().AsTask());
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
+        }
+
+        // 2. MaxHeaderBytes = 131_072 (> 70_000 padding): must consume padding across refills and read exact part body.
+        var cap128K = new XmlMultipartReaderOptions { MaxHeaderBytes = 131_072 };
+        using (var reader = new XmlMultipartReader(new MemoryStream(raw), boundary, cap128K))
+        {
+            XmlMultipartSection? s = reader.ReadNextSection();
+            s.ShouldNotBeNull();
+            s!.ContentId.ShouldBe("<root@pad>");
+            ReadAllSync(s.Body, 64).ShouldBe("<Payload>OK</Payload>");
+            reader.ReadNextSection().ShouldBeNull();
+        }
+        await using (var reader = new XmlMultipartReader(new MemoryStream(raw), boundary, cap128K))
+        {
+            XmlMultipartSection? s = await reader.ReadNextSectionAsync();
+            s.ShouldNotBeNull();
+            s!.ContentId.ShouldBe("<root@pad>");
+            (await ReadAllAsync(s.Body, 64)).ShouldBe("<Payload>OK</Payload>");
+            (await reader.ReadNextSectionAsync()).ShouldBeNull();
+        }
+    }
+
+    [Test]
+    public async Task ContentLengthHeaderLie_IsIgnoredAndFramingRemainsBoundedByActualBoundary()
+    {
+        const string boundary = "lie-b";
+        string wire =
+            $"--{boundary}\r\n" +
+            "Content-ID: <huge-lie>\r\n" +
+            "Content-Length: 999999999\r\n" +
+            "\r\n" +
+            "ABCD" +
+            $"\r\n--{boundary}\r\n" +
+            "Content-ID: <tiny-lie>\r\n" +
+            "Content-Length: 1\r\n" +
+            "\r\n" +
+            "0123456789" +
+            $"\r\n--{boundary}--\r\n";
+        byte[] raw = Encoding.ASCII.GetBytes(wire);
+
+        await using var reader = new XmlMultipartReader(new MemoryStream(raw), boundary);
+        XmlMultipartSection? s1 = await reader.ReadNextSectionAsync();
+        s1.ShouldNotBeNull();
+        s1!.Headers["Content-Length"].ShouldBe("999999999");
+        (await ReadAllAsync(s1.Body, 8)).ShouldBe("ABCD");
+
+        XmlMultipartSection? s2 = await reader.ReadNextSectionAsync();
+        s2.ShouldNotBeNull();
+        s2!.Headers["Content-Length"].ShouldBe("1");
+        (await ReadAllAsync(s2.Body, 8)).ShouldBe("0123456789");
+
+        (await reader.ReadNextSectionAsync()).ShouldBeNull();
+    }
+
+    private sealed class FaultingMultipartStream(byte[] prefix) : Stream
+    {
+        private int _pos;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _pos; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_pos < prefix.Length)
+            {
+                int n = Math.Min(count, prefix.Length - _pos);
+                prefix.AsSpan(_pos, n).CopyTo(buffer.AsSpan(offset, n));
+                _pos += n;
+                return n;
+            }
+            throw new IOException("connection reset mid-part");
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_pos < prefix.Length)
+            {
+                int n = Math.Min(buffer.Length, prefix.Length - _pos);
+                prefix.AsMemory(_pos, n).CopyTo(buffer);
+                _pos += n;
+                return ValueTask.FromResult(n);
+            }
+            return ValueTask.FromException<int>(new IOException("connection reset mid-part"));
+        }
+    }
+
+    [Test]
+    public async Task CanaryArrayPool_MultiPartAndMidStreamAbort_NeverLeaksStaleTailAndZeroesAllReturns()
+    {
+        const string boundary = "canary-b";
+        string wire =
+            $"--{boundary}\r\n" +
+            "Content-ID: <root@canary>\r\n" +
+            "X-Folded: SECRET_HEADER_A\r\n" +
+            " SECRET_HEADER_B\r\n" +
+            "\r\n" +
+            "<Envelope>SECRET_XML_BODY</Envelope>" +
+            $"\r\n--{boundary}\r\n" +
+            "Content-ID: <att@canary>\r\n" +
+            "\r\n" +
+            "SECRET_ATTACHMENT_BYTES" +
+            $"\r\n--{boundary}--\r\n";
+        byte[] raw = Encoding.UTF8.GetBytes(wire);
+
+        // 1. Happy path sync + async over CanaryArrayPool
+        var syncPool = new CanaryArrayPool();
+        using (var reader = new XmlMultipartReader(new TrickleStream(raw, 13), boundary, syncPool, new XmlMultipartReaderOptions { ZeroBuffersOnDispose = true }))
+        {
+            XmlMultipartSection? s1 = reader.ReadNextSection();
+            s1.ShouldNotBeNull();
+            s1!.Headers["X-Folded"].ShouldBe("SECRET_HEADER_A SECRET_HEADER_B");
+            string b1 = ReadAllSync(s1.Body, 7);
+            b1.ShouldBe("<Envelope>SECRET_XML_BODY</Envelope>");
+            Encoding.UTF8.GetBytes(b1).AsSpan().IndexOf(syncPool.CanaryPattern[..10]).ShouldBe(-1);
+
+            XmlMultipartSection? s2 = reader.ReadNextSection();
+            s2.ShouldNotBeNull();
+            ReadAllSync(s2.Body, 7).ShouldBe("SECRET_ATTACHMENT_BYTES");
+            reader.ReadNextSection().ShouldBeNull();
+        }
+        syncPool.TotalRents.ShouldBeGreaterThanOrEqualTo(3); // scan buffer + headerBuf + foldBuf
+        syncPool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+
+        // 2. Mid-stream IOException abort still scrubs & returns all pooled buffers on DisposeAsync
+        var abortPool = new CanaryArrayPool();
+        byte[] partialWire = Encoding.UTF8.GetBytes($"--{boundary}\r\nContent-ID: <cut>\r\n\r\nSECRET_TRUNCATED_PART");
+        await using (var reader = new XmlMultipartReader(new FaultingMultipartStream(partialWire), boundary, abortPool, new XmlMultipartReaderOptions { ZeroBuffersOnDispose = true }))
+        {
+            XmlMultipartSection? s = await reader.ReadNextSectionAsync();
+            s.ShouldNotBeNull();
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => ReadAllAsync(s!.Body, 8));
+        }
+        abortPool.TotalRents.ShouldBeGreaterThanOrEqualTo(2);
+        abortPool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+    }
+
     private static string ReadAllSync(Stream body, int smallBufSize)
     {
         using var ms = new MemoryStream();

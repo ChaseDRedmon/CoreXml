@@ -326,6 +326,13 @@ public sealed class MemorySafetyInvariantsTests
                 return;
             }
 
+            if (targetText.Contains("ArrayPool<byte>", StringComparison.Ordinal) ||
+                targetText.Contains("ArrayPool<char>", StringComparison.Ordinal))
+            {
+                violations.Add($"{relative}:{line}: ArrayPool<byte/char>.Return must use CoreXml.Internal.ZeroingArrayPool.Return: '{invocation}'");
+                return;
+            }
+
             var args = invocation.ArgumentList.Arguments;
             if (args.Count < 2)
             {

@@ -20,6 +20,7 @@ namespace CoreXml.CoreWCF
     {
         private static readonly CoreXmlNameTable s_nameTable = new PassthroughNameTable();
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Borrowed CoreWCF XmlDictionaryReader owned by the message pipeline.")]
         private XmlDictionaryReader _inner = null!;
         private int _baseDepth;
         private bool _eof;

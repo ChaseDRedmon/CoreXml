@@ -80,6 +80,7 @@ internal sealed class ConventionInput : XmlInput
         private readonly HashSet<string> _names = [with(StringComparer.Ordinal)];
         private readonly ByteStore _first = new(options.MaxBufferedBytes, session._adjustBufferedBytes);
         private Utf8JsonWriter? _staging;
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Borrowed target Utf8JsonWriter owned by the enclosing ConventionInput session.")]
         private Utf8JsonWriter _target = null!;
         private string? _group;
         private bool _object;

@@ -422,9 +422,10 @@ public static partial class XmlSerializer
     private static async Task WriteRootStreamingAsync(StreamingBufferSink sink, object? value,
         PreparedStreamingRoot root, XmlSerializerOptions options, CancellationToken cancellationToken)
     {
+        CoreUtf8XmlWriter? writer = null;
         try
         {
-            var writer = CoreUtf8XmlWriter.Create(sink, options);
+            writer = CoreUtf8XmlWriter.Create(sink, options);
             if (options.IsXml11)
                 writer.WriteStartDocument();
             await WriteElementStreamingAsync(writer, sink, root.Name, root.Namespace, value, root.EffectiveType,
@@ -437,6 +438,7 @@ public static partial class XmlSerializer
         }
         finally
         {
+            writer?.AbortAndDispose();
             sink.Dispose();
         }
     }
@@ -1508,6 +1510,7 @@ public static partial class XmlSerializer
 
     private sealed class PooledStreamSink : StreamingBufferSink
     {
+        [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the output Stream lifetime; PooledStreamSink leaves the stream open.")]
         private readonly Stream _stream;
         private readonly int _flushThreshold;
         private byte[]? _buffer;

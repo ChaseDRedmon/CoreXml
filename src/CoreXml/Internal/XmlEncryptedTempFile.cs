@@ -25,6 +25,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
     private static readonly SearchValues<char> s_invalidFileNameChars = SearchValues.Create(Path.GetInvalidFileNameChars());
 
     private readonly Lock _stateLock = new();
+    private readonly ArrayPool<byte> _pool;
     private readonly string _path;
     private readonly byte[] _key;
     private readonly byte[] _noncePrefix;
@@ -42,8 +43,15 @@ public sealed class XmlEncryptedTempFile : IDisposable
 
     /// <summary>Creates a new encrypted temporary spill file in <paramref name="stagingDirectory"/> (or <see cref="Path.GetTempPath"/>).</summary>
     public XmlEncryptedTempFile(string filePrefix, string? stagingDirectory = null)
+        : this(filePrefix, stagingDirectory, ArrayPool<byte>.Shared)
+    {
+    }
+
+    internal XmlEncryptedTempFile(string filePrefix, string? stagingDirectory, ArrayPool<byte> pool)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePrefix);
+        ArgumentNullException.ThrowIfNull(pool);
+        _pool = pool;
         if (filePrefix is "." or ".." ||
             filePrefix.AsSpan().ContainsAny(s_invalidFileNameChars) ||
             filePrefix.Contains('/', StringComparison.Ordinal) ||
@@ -119,7 +127,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         if (data.IsEmpty)
             return;
 
-        byte[] buf = _writeBuf ??= ArrayPool<byte>.Shared.Rent(ChunkPlaintextBytes);
+        byte[] buf = _writeBuf ??= _pool.Rent(ChunkPlaintextBytes);
         while (!data.IsEmpty)
         {
             int available = ChunkPlaintextBytes - _writeBufCount;
@@ -142,7 +150,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         if (data.IsEmpty)
             return ValueTask.CompletedTask;
 
-        byte[] buf = _writeBuf ??= ArrayPool<byte>.Shared.Rent(ChunkPlaintextBytes);
+        byte[] buf = _writeBuf ??= _pool.Rent(ChunkPlaintextBytes);
         if (data.Length < ChunkPlaintextBytes - _writeBufCount)
         {
             data.Span.CopyTo(buf.AsSpan(_writeBufCount, data.Length));
@@ -168,7 +176,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
 
         IMemoryOwner<byte> lease = source.LeaseWrittenMemory();
         ReadOnlyMemory<byte> data = lease.Memory;
-        byte[] buf = _writeBuf ??= ArrayPool<byte>.Shared.Rent(ChunkPlaintextBytes);
+        byte[] buf = _writeBuf ??= _pool.Rent(ChunkPlaintextBytes);
         if (data.Length < ChunkPlaintextBytes - _writeBufCount)
         {
             try
@@ -290,7 +298,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
     {
         if (_writeBuf is not null)
         {
-            ZeroingArrayPool.Return(_writeBuf);
+            ZeroingArrayPool.Return(_writeBuf, _pool);
             _writeBuf = null;
         }
         _writeBufCount = 0;
@@ -371,7 +379,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         if (stream.Length == 0)
             return;
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(ChunkPlaintextBytes);
+        byte[] buffer = _pool.Rent(ChunkPlaintextBytes);
         try
         {
             int read;
@@ -380,7 +388,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         }
         finally
         {
-            ZeroingArrayPool.Return(buffer);
+            ZeroingArrayPool.Return(buffer, _pool);
         }
     }
 
@@ -411,6 +419,29 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 offset += n;
             }
             return raw;
+        }
+    }
+
+    internal void WriteRawCiphertextForTesting(ReadOnlySpan<byte> raw)
+    {
+        using (_stateLock.EnterScope())
+        {
+            ObjectDisposedException.ThrowIf(_ownerDisposed || _refCount <= 0 || _file is null, this);
+            if (_faulted)
+                throw new InvalidOperationException("The encrypted temporary spill file is faulted after a prior write failure.");
+            if (_completingWrite)
+                throw new InvalidOperationException("Cannot overwrite raw ciphertext while CompleteWritingAsync is in progress.");
+            if (!_writeCompleted)
+            {
+                if (_writeBuf is not null && _writeBufCount > 0)
+                    FlushWriteChunk(_writeBuf, _writeBufCount);
+                FinishWriteStateLocked();
+            }
+
+            _file.SetLength(raw.Length);
+            if (!raw.IsEmpty)
+                RandomAccess.Write(_file.SafeFileHandle, raw, 0);
+            _file.Flush();
         }
     }
 
@@ -457,13 +488,13 @@ public sealed class XmlEncryptedTempFile : IDisposable
 
         writeAesToDispose?.Dispose();
         if (writeBufToReturn is not null)
-            ZeroingArrayPool.Return(writeBufToReturn);
+            ZeroingArrayPool.Return(writeBufToReturn, _pool);
 
         if (fileToErase is not null)
         {
             try
             {
-                OverwriteAndTruncate(fileToErase);
+                OverwriteAndTruncate(fileToErase, _pool);
             }
             finally
             {
@@ -489,7 +520,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         int chunkIndex = _committedChunks;
         int recordLen = plainLen + TagBytes;
         long offset = (long)chunkIndex * ChunkRecordBytes;
-        byte[] record = ArrayPool<byte>.Shared.Rent(recordLen);
+        byte[] record = _pool.Rent(recordLen);
         StackBuffer16<byte> nonceStorage = default;
         StackBuffer8<byte> aadStorage = default;
         Span<byte> nonce = nonceStorage.AsSpan(NonceBytes);
@@ -517,7 +548,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             CryptographicOperations.ZeroMemory(nonce);
             CryptographicOperations.ZeroMemory(aad);
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
-            ZeroingArrayPool.Return(record);
+            ZeroingArrayPool.Return(record, _pool);
         }
     }
 
@@ -526,7 +557,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         int chunkIndex = _committedChunks;
         int recordLen = plainLen + TagBytes;
         long offset = (long)chunkIndex * ChunkRecordBytes;
-        byte[] record = ArrayPool<byte>.Shared.Rent(recordLen);
+        byte[] record = _pool.Rent(recordLen);
         try
         {
             EncryptChunkIntoRecord(chunkIndex, plainBuf, plainLen, record);
@@ -542,7 +573,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         finally
         {
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
-            ZeroingArrayPool.Return(record);
+            ZeroingArrayPool.Return(record, _pool);
         }
     }
 
@@ -577,7 +608,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(aad[4..], plainLen);
     }
 
-    private static void OverwriteAndTruncate(FileStream fs)
+    private static void OverwriteAndTruncate(FileStream fs, ArrayPool<byte> pool)
     {
         try
         {
@@ -585,7 +616,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             if (remaining > 0)
             {
                 int rentSize = (int)Math.Min(remaining, ChunkPlaintextBytes);
-                byte[] zeroBuf = ArrayPool<byte>.Shared.Rent(rentSize);
+                byte[] zeroBuf = pool.Rent(rentSize);
                 try
                 {
                     int clearLen = (int)Math.Min(remaining, zeroBuf.Length);
@@ -602,7 +633,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 }
                 finally
                 {
-                    ZeroingArrayPool.Return(zeroBuf);
+                    ZeroingArrayPool.Return(zeroBuf, pool);
                 }
             }
             fs.SetLength(0);
@@ -753,13 +784,13 @@ public sealed class XmlEncryptedTempFile : IDisposable
             int expectedRecordLen = expectedPlainLen + TagBytes;
             long fileOffset = (long)chunkIndex * ChunkRecordBytes;
 
-            byte[] plainBuf = _plainChunk ??= ArrayPool<byte>.Shared.Rent(ChunkPlaintextBytes);
+            byte[] plainBuf = _plainChunk ??= owner._pool.Rent(ChunkPlaintextBytes);
             if (_cachedPlainLength > 0)
                 CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, _cachedPlainLength));
             _cachedChunkIndex = -1;
             _cachedPlainLength = 0;
 
-            byte[] record = ArrayPool<byte>.Shared.Rent(expectedRecordLen);
+            byte[] record = owner._pool.Rent(expectedRecordLen);
             try
             {
                 int readTotal = 0;
@@ -777,7 +808,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             }
             finally
             {
-                ZeroingArrayPool.Return(record);
+                ZeroingArrayPool.Return(record, owner._pool);
             }
         }
 
@@ -788,13 +819,13 @@ public sealed class XmlEncryptedTempFile : IDisposable
             int expectedRecordLen = expectedPlainLen + TagBytes;
             long fileOffset = (long)chunkIndex * ChunkRecordBytes;
 
-            byte[] plainBuf = _plainChunk ??= ArrayPool<byte>.Shared.Rent(ChunkPlaintextBytes);
+            byte[] plainBuf = _plainChunk ??= owner._pool.Rent(ChunkPlaintextBytes);
             if (_cachedPlainLength > 0)
                 CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, _cachedPlainLength));
             _cachedChunkIndex = -1;
             _cachedPlainLength = 0;
 
-            byte[] record = ArrayPool<byte>.Shared.Rent(expectedRecordLen);
+            byte[] record = owner._pool.Rent(expectedRecordLen);
             try
             {
                 int readTotal = 0;
@@ -812,7 +843,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
             }
             finally
             {
-                ZeroingArrayPool.Return(record);
+                ZeroingArrayPool.Return(record, owner._pool);
             }
         }
 
@@ -867,7 +898,7 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 _aes = null;
                 if (_plainChunk is not null)
                 {
-                    ZeroingArrayPool.Return(_plainChunk);
+                    ZeroingArrayPool.Return(_plainChunk, owner._pool);
                     _plainChunk = null;
                 }
                 _cachedPlainLength = 0;

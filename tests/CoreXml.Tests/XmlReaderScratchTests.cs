@@ -72,7 +72,8 @@ public sealed class XmlReaderScratchTests
         bytes.Destination.ShouldNotBeNull();
         text.Destination.Length.ShouldBe(Size);
         bytes.Destination.Length.ShouldBe(Size);
-        text.Destination[1].ShouldBe('r');
+        text.ObservedSecondChar.ShouldBe('r');
+        text.Destination.AsSpan().ContainsAnyExcept('\0').ShouldBeFalse();
         bytes.CanRead.ShouldBeTrue();
         bytes.Destination.AsSpan().ContainsAnyExcept((byte)0).ShouldBeFalse();
     }
@@ -170,11 +171,16 @@ public sealed class XmlReaderScratchTests
     private sealed class InspectText(string data) : StringReader(data)
     {
         internal char[]? Destination;
+        internal char ObservedSecondChar;
 
         public override int Read(char[] buffer, int index, int count)
         {
+            bool first = Destination is null;
             Destination ??= buffer;
-            return base.Read(buffer, index, count);
+            int read = base.Read(buffer, index, count);
+            if (first && read > 1)
+                ObservedSecondChar = buffer[index + 1];
+            return read;
         }
 
         public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)

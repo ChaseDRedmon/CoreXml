@@ -431,6 +431,7 @@ public static class As4GzipCodec
     /// </summary>
     private sealed class TrailerHoldbackStream : Stream
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the underlying stream lifetime; TrailerHoldbackStream leaves _inner open.")]
         private readonly Stream _inner;
         private readonly byte[] _buf;
         private int _pos;

@@ -18,12 +18,20 @@ namespace CoreXml;
 public sealed class XmlZeroingMemoryPool : MemoryPool<byte>
 {
     private const int DefaultBufferSize = 4096;
+    private readonly ArrayPool<byte> _pool;
 
     /// <summary>Gets the shared process-wide <see cref="XmlZeroingMemoryPool"/> instance.</summary>
     public static new XmlZeroingMemoryPool Shared { get; } = new();
 
     private XmlZeroingMemoryPool()
+        : this(ArrayPool<byte>.Shared)
     {
+    }
+
+    internal XmlZeroingMemoryPool(ArrayPool<byte> pool)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
+        _pool = pool;
     }
 
     /// <inheritdoc />
@@ -40,7 +48,7 @@ public sealed class XmlZeroingMemoryPool : MemoryPool<byte>
         if (minBufferSize == 0)
             return EmptyOwner.Instance;
 
-        return new PooledOwner(ArrayPool<byte>.Shared.Rent(minBufferSize));
+        return new PooledOwner(_pool.Rent(minBufferSize), _pool);
     }
 
     protected override void Dispose(bool disposing)
@@ -59,7 +67,7 @@ public sealed class XmlZeroingMemoryPool : MemoryPool<byte>
         }
     }
 
-    private sealed class PooledOwner(byte[] array) : IMemoryOwner<byte>
+    private sealed class PooledOwner(byte[] array, ArrayPool<byte> pool) : IMemoryOwner<byte>
     {
         private byte[]? _array = array;
 
@@ -72,7 +80,7 @@ public sealed class XmlZeroingMemoryPool : MemoryPool<byte>
         {
             byte[]? arr = Interlocked.Exchange(ref _array, null);
             if (arr is not null)
-                ZeroingArrayPool.Return(arr);
+                ZeroingArrayPool.Return(arr, pool);
         }
     }
 }

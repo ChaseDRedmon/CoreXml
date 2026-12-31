@@ -16,6 +16,7 @@ internal sealed class XmlTranscodingReadStream : Stream
     [ThreadStatic]
     private static XmlTranscodingReadStream? t_spare;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the Stream lifetime; XmlTranscodingReadStream leaves the underlying stream open.")]
     private Stream _source;
     private bool _explicitEndian;
     private Encoding _encoding;
