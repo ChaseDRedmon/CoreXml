@@ -357,4 +357,55 @@ public sealed class DtdInfosetReaderTests
             return inner.Resolve(request);
         }
     }
+
+    [Test]
+    public void CreateReader_TextReader_PrologRewriter_ZeroesGrownAndPrefixCharBuffersOnDispose()
+    {
+        // Leading comment > 2048 chars forces PrologRewriter.Rewrite(TextReader) to grow its pooled char[] buffer.
+        string longComment = new('S', 3000);
+        string xml = $"<?xml version=\"1.0\"?><!--{longComment}--><root>secret-phi-dtd-text</root>";
+        using var capturing = new CapturingTextReader(xml);
+        var options = new DtdInfosetOptions { AllowInternalSubset = false };
+
+        using (CoreXmlReader reader = DtdInfosetReader.CreateReader(capturing, options))
+        {
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.LocalName.ShouldBe("root");
+            reader.ReadElementContentAsString().ShouldBe("secret-phi-dtd-text");
+        }
+
+        capturing.WasDisposed.ShouldBeFalse();
+        capturing.CapturedBuffers.Count.ShouldBeGreaterThanOrEqualTo(2);
+        foreach (char[] buf in capturing.CapturedBuffers)
+        {
+            buf.AsSpan().IndexOfAnyExcept('\0').ShouldBe(-1);
+        }
+    }
+
+    private sealed class CapturingTextReader(string data) : TextReader
+    {
+        private int _pos;
+
+        public List<char[]> CapturedBuffers { get; } = [];
+        public bool WasDisposed { get; private set; }
+
+        public override int Read(char[] buffer, int index, int count)
+        {
+            if (!CapturedBuffers.Contains(buffer))
+                CapturedBuffers.Add(buffer);
+            int remaining = data.Length - _pos;
+            if (remaining <= 0)
+                return 0;
+            int toCopy = Math.Min(remaining, Math.Min(count, 1024));
+            data.AsSpan(_pos, toCopy).CopyTo(buffer.AsSpan(index, toCopy));
+            _pos += toCopy;
+            return toCopy;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            WasDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
 }

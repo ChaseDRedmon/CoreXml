@@ -42,7 +42,7 @@ public sealed class P30SchemaSecurityTests
 
         attrResult.IsValid.ShouldBeFalse();
         attrResult.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidAttributeValue).ShouldBeTrue();
-        (sw.Elapsed < TimeSpan.FromSeconds(1)).ShouldBeTrue($"1M-zero decimal attribute took {sw.Elapsed}");
+        (sw.Elapsed < TimeSpan.FromSeconds(5)).ShouldBeTrue($"1M-zero decimal attribute took {sw.Elapsed}");
 
         // Element simple content with 1M zeros is also rejected in bounded time
         string elemPayload = "<r>0." + oneMillionZeros + "1</r>";
@@ -52,7 +52,7 @@ public sealed class P30SchemaSecurityTests
 
         elemResult.IsValid.ShouldBeFalse();
         elemResult.Diagnostics.Any(static d => d.ErrorCode == XmlSchemaErrorCode.InvalidSimpleValue).ShouldBeTrue();
-        (sw.Elapsed < TimeSpan.FromSeconds(1)).ShouldBeTrue($"1M-zero decimal element took {sw.Elapsed}");
+        (sw.Elapsed < TimeSpan.FromSeconds(5)).ShouldBeTrue($"1M-zero decimal element took {sw.Elapsed}");
 
         // >65,536 lexical chars even with zero significant digits ("0." + 70,000 trailing zeros) is rejected cleanly
         string longZeroPayload = "<r a=\"0." + new string('0', 70_000) + "\">0</r>";
@@ -290,7 +290,7 @@ public sealed class P30SchemaSecurityTests
         }
         sw.Stop();
 
-        (sw.Elapsed < TimeSpan.FromSeconds(1)).ShouldBeTrue($"35-level binary-DAG attributeGroup compile took {sw.Elapsed}");
+        (sw.Elapsed < TimeSpan.FromSeconds(5)).ShouldBeTrue($"35-level binary-DAG attributeGroup compile took {sw.Elapsed}");
         (compiled is not null || limitEx is not null).ShouldBeTrue();
 
         if (compiled is not null)

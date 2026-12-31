@@ -769,6 +769,9 @@ public sealed class XadesVerificationOptions
             _limits = value;
         }
     }
+
+    /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every verification outcome.</summary>
+    public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
 }
 
 /// <summary>Immutable summary returned by <see cref="XadesVerifier"/> after all required checks succeed.</summary>

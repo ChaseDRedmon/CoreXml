@@ -52,6 +52,7 @@ public static partial class XmlSerializer
 
     private sealed class ScalarAsyncEnumerator<T> : IAsyncEnumerator<T?>
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the input Stream lifetime; enumerator never closes the caller stream.")]
         private readonly Stream input;
         private readonly XmlSerializerOptions options;
         private readonly Type type;

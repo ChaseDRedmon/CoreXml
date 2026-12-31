@@ -1,5 +1,7 @@
 # CoreXml.CoreWCF.Security
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Optional pre-dispatch SOAP 1.2 security companion package for [CoreWCF](https://github.com/CoreWCF/CoreWCF) targeting `net10.0` and `net11.0`, built on `CoreXml.Cryptography` and `CoreXml.CoreWCF` (with `Microsoft.IdentityModel.Tokens.Saml` and the ASP.NET Core shared framework):
 
 - **IHE XUA SAML 2.0 Assertion Validation:** `XuaSamlAssertionValidator` (`SingleVerify` / `DualVerify`) + `UseCoreXmlXuaSecurity` middleware supporting **Bearer, Holder-of-Key (HoK), and Sender-Vouches** subject confirmation (`Saml2SubjectConfirmationMethods`, `XuaProofOfPossession`, `HolderOfKeyProofSources`, `SenderVouchesAttestingEntityTrustPolicy`, `AuthenticatedXuaContext.ConfirmationMethod`; `AuthenticatedXuaContext.SoapBodyIsProtected == false`).

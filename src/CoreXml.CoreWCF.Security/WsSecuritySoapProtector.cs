@@ -838,7 +838,7 @@ public static class WsSecuritySoapProtector
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rentedWithout, clearArray: true);
+                    ZeroingArrayPool.Return(rentedWithout);
                 }
             }
             else
@@ -922,7 +922,7 @@ public static class WsSecuritySoapProtector
                 XmlReplayCheckResult replayResult;
                 try
                 {
-                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExpiryUtc, nowUtc);
+                    replayResult = await options.ReplayCache.CheckAndRecordAsync(keyHash, replayExpiryUtc, nowUtc, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -958,12 +958,11 @@ public static class WsSecuritySoapProtector
                                 ? [plainLayout.DirectAssertionSamlId]
                                 : null,
                         };
-                        xuaContext = options.XuaValidator!.ValidateCore(rentedWithoutMsgSig.AsSpan(0, withoutMsgSigLen), proof, out string xuaStage, out _, cancellationToken);
-                        _ = xuaStage;
+                        xuaContext = await options.XuaValidator!.ValidateCoreAsync(rentedWithoutMsgSig.AsMemory(0, withoutMsgSigLen), proof, cancellationToken).ConfigureAwait(false);
                     }
                     finally
                     {
-                        ArrayPool<byte>.Shared.Return(rentedWithoutMsgSig, clearArray: true);
+                        ZeroingArrayPool.Return(rentedWithoutMsgSig);
                     }
                 }
 
@@ -1019,7 +1018,9 @@ public static class WsSecuritySoapProtector
                     verifiedReplyToAddress,
                     verifiedFaultToAddress,
                     verifiedFromAddress,
-                    detectedSoapVersion);
+                    detectedSoapVersion,
+                    bundle.AlgorithmUri,
+                    bundle.SecurityTier);
 
                 byte[] ownedEnvelope;
                 if (decryptedEnvelope is not null)
@@ -1880,12 +1881,11 @@ public static class WsSecuritySoapProtector
         finally
         {
             if (rentedChars is not null)
-                ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
+                ZeroingArrayPool.Return(rentedChars);
             overflowText?.Dispose();
             if (rentedBytes is not null)
             {
-                CryptographicOperations.ZeroMemory(rentedBytes.AsSpan(0, span.Length));
-                ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+                ZeroingArrayPool.Return(rentedBytes);
             }
             else
             {

@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -153,7 +154,7 @@ internal struct Utf8ByteArena : IDisposable
         if (buf is not null)
         {
             _buffer = null;
-            ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+            ZeroingArrayPool.Return(buf);
             _written = 0;
             _highWater = 0;
         }
@@ -174,9 +175,8 @@ internal struct Utf8ByteArena : IDisposable
         int nextSize = (int)Math.Min(doubled, _maxBytes);
         byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
         current.AsSpan(0, _written).CopyTo(grown);
-        ArrayPool<byte>.Shared.Return(current, clearArray: true);
+        ZeroingArrayPool.Return(current);
         _buffer = grown;
-        _highWater = _written;
     }
 
     private static int FindColonInSequence(ReadOnlySequence<byte> seq)

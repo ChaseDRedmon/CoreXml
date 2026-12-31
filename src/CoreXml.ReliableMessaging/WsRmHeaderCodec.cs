@@ -355,7 +355,7 @@ public static class WsRmHeaderCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 

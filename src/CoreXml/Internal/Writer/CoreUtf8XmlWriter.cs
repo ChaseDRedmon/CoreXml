@@ -271,7 +271,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             int required = checked(_written + needed);
             byte[] next = ArrayPool<byte>.Shared.Rent(required);
             if (_written > 0) _buffer.AsSpan(0, _written).CopyTo(next);
-            ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+            ZeroingArrayPool.Return(_buffer);
             _buffer = next;
         }
 
@@ -312,7 +312,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
                     }
                     finally
                     {
-                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                        ZeroingArrayPool.Return(rented);
                     }
                 }
             }
@@ -338,7 +338,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         {
             if (_buffer is not null)
             {
-                ArrayPool<byte>.Shared.Return(_buffer, clearArray: true);
+                ZeroingArrayPool.Return(_buffer);
                 _buffer = null;
                 _written = 0;
             }
@@ -678,6 +678,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             ClearAttribute();
             _contexts?.Clear();
             _contextsActive = false;
+            _writer.Dispose();
             _borrowedSink?.ReleaseBuffer();
             _closed = true;
             return;
@@ -700,9 +701,23 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             ClearAttribute();
             _contexts?.Clear();
             _contextsActive = false;
+            _writer.Dispose();
             _borrowedSink?.ReleaseBuffer();
             _closed = true;
         }
+    }
+
+    /// <summary>Releases owned pooled writer buffers without finishing or flushing an aborted document.</summary>
+    internal void AbortAndDispose()
+    {
+        if (_closed) return;
+        _failed = true;
+        ClearAttribute();
+        _contexts?.Clear();
+        _contextsActive = false;
+        _writer.Dispose();
+        _borrowedSink?.ReleaseBuffer();
+        _closed = true;
     }
 
     private void FinishDocumentCore(bool requireRoot)

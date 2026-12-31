@@ -76,4 +76,61 @@ public sealed class As4AttachmentMemoryHygieneTests
         received.Attachments[0].ToArray().ShouldBe(directCopy);
         received.Attachments[1].ToArray().ShouldBe(spilledPayload);
     }
+
+    [Test]
+    public async Task As4SpillBuffer_PooledInMemoryAndAsyncDiskSpill_SupportsSpanAndAsyncReads()
+    {
+        byte[] small = RandomNumberGenerator.GetBytes(200);
+        await using (var memBuf = new As4SpillBuffer(inMemoryThresholdBytes: 1024, maxBytes: 4096))
+        {
+            await memBuf.WriteAsync(small.AsMemory(0, 100));
+            await memBuf.WriteAsync(small.AsMemory(100, 100));
+            memBuf.IsSpilledToDisk.ShouldBeFalse();
+            memBuf.Length.ShouldBe(200);
+            memBuf.AsMemorySpanOrThrow().ToArray().ShouldBe(small);
+
+            memBuf.Seek(0, SeekOrigin.Begin).ShouldBe(0);
+            byte[] part1 = new byte[80];
+            memBuf.Read(part1.AsSpan()).ShouldBe(80);
+            byte[] part2 = new byte[60];
+            (await memBuf.ReadAsync(part2.AsMemory())).ShouldBe(60);
+            byte[] part3 = new byte[60];
+#pragma warning disable CA1835 // Intentionally exercising byte[] ReadAsync override.
+            (await memBuf.ReadAsync(part3, 0, part3.Length)).ShouldBe(60);
+#pragma warning restore CA1835
+            byte[] combined = [.. part1, .. part2, .. part3];
+            combined.ShouldBe(small);
+
+            using var copied = new MemoryStream();
+            await memBuf.WritePayloadToAsync(copied);
+            copied.ToArray().ShouldBe(small);
+        }
+
+        byte[] large = RandomNumberGenerator.GetBytes(90_000);
+        string? spillPath;
+        await using (var spillBuf = new As4SpillBuffer(inMemoryThresholdBytes: 512, maxBytes: 128 * 1024))
+        {
+            await spillBuf.WriteAsync(large.AsMemory(0, 400));
+            spillBuf.IsSpilledToDisk.ShouldBeFalse();
+            await spillBuf.WriteAsync(large.AsMemory(400));
+            spillBuf.IsSpilledToDisk.ShouldBeTrue();
+            spillPath = spillBuf.SpillFilePath;
+            spillPath.ShouldNotBeNullOrWhiteSpace();
+            File.Exists(spillPath).ShouldBeTrue();
+
+            spillBuf.Position = 0;
+            byte[] readBack = new byte[large.Length];
+            int total = 0;
+            while (total < readBack.Length)
+            {
+                int n = await spillBuf.ReadAsync(readBack.AsMemory(total, Math.Min(4096, readBack.Length - total)));
+                if (n == 0) break;
+                total += n;
+            }
+            total.ShouldBe(large.Length);
+            readBack.ShouldBe(large);
+        }
+
+        File.Exists(spillPath!).ShouldBeFalse();
+    }
 }

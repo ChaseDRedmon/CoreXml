@@ -291,6 +291,7 @@ public static partial class XmlSerializer
 
     private sealed class StreamingSequenceAsyncEnumerator<T> : IAsyncEnumerator<T?>
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the input Stream lifetime; sequence enumerator never closes the caller stream.")]
         private readonly Stream? _stream;
         private readonly PipeReader? _callerPipeReader;
         private readonly XmlSerializerOptions _options;

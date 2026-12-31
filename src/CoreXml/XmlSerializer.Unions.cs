@@ -655,8 +655,10 @@ public static partial class XmlSerializer
         // replay, including nested cases. Other union cases retain their policy.
         long? namespaceBudget = null;
         // Single-pass subtree capture + structural snapshot for classification, followed by clean replay.
-        using var bufferStream = new MemoryStream();
-        XmlUnionCandidateInfo candidate = CaptureSubtreeAndSnapshot(reader, bufferStream, options, currentDepth);
+        using var pooled = new XmlPooledBufferWriter(256);
+        XmlUnionCandidateInfo candidate;
+        using (Stream writeStream = pooled.AsWriteStream())
+            candidate = CaptureSubtreeAndSnapshot(reader, writeStream, options, currentDepth);
 
         Type? selectedType = resolved.ActiveClassifier!(candidate, resolved.ClassifierContext);
         if (selectedType is null)
@@ -665,8 +667,8 @@ public static partial class XmlSerializer
         if (!resolved.ByType.TryGetValue(selectedType!, out XmlUnionCaseInfo? caseInfo))
             ThrowError(reader, $"Classifier returned undeclared case type '{selectedType}' for union '{unionInfo.Type}'.");
 
-        bufferStream.Position = 0;
-        using CoreXmlReader replay = options.CreateSerializerReader(bufferStream);
+        using Stream replayStream = pooled.AsReadStream();
+        using CoreXmlReader replay = options.CreateSerializerReader(replayStream);
         replay.MoveToContent();
         ThrowIfReaderFailed(replay);
 
@@ -710,7 +712,7 @@ public static partial class XmlSerializer
         return meta.Constructor!(caseInfo!.CaseType, caseValue);
     }
 
-    private static XmlUnionCandidateInfo CaptureSubtreeAndSnapshot(CoreXmlReader reader, MemoryStream destination, XmlSerializerOptions options, int currentDepth)
+    private static XmlUnionCandidateInfo CaptureSubtreeAndSnapshot(CoreXmlReader reader, Stream destination, XmlSerializerOptions options, int currentDepth)
     {
         string rootLocal = reader.LocalName;
         string rootNs = reader.NamespaceURI;
@@ -1140,7 +1142,7 @@ public static partial class XmlSerializer
         long maxBytes = options.MaxCharactersInDocument >= int.MaxValue / 4
             ? int.MaxValue
             : options.MaxCharactersInDocument * 4L;
-        using var ms = new MemoryStream();
+        using var pooled = new XmlPooledBufferWriter(Math.Clamp(options.DefaultBufferSize, 1024, 64 * 1024));
         byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Clamp(options.DefaultBufferSize, 1024, 64 * 1024));
         try
         {
@@ -1161,32 +1163,32 @@ public static partial class XmlSerializer
                 total += read;
                 if (total > maxBytes)
                     ThrowHelper.ThrowXmlProcessingException("XML document exceeds maximum character limit.");
-                ms.Write(rented, 0, read);
+                pooled.Write(rented.AsSpan(0, read));
             }
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
 
-        ms.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
         if (xml is XmlTranscodingReadStream)
         {
             // The union replay buffer contains UTF-8 from the transcoding decoder.
-            using var text = new StreamReader(ms, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            using Stream transcodeReplay = pooled.AsReadStream();
+            using var text = new StreamReader(transcodeReplay, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
             using CoreXmlReader decoded = options.CreateSerializerReader(text);
             return ReadRootCore(decoded, returnType, options, rootInfo, allowAsyncEnumerable: true);
         }
         if (allowFastDataContractRead && !options.IsXml11 &&
-            ms.Length > 0 && ms.Length <= options.MaxCharactersInDocument &&
-            ms.TryGetBuffer(out ArraySegment<byte> fastSeg) &&
-            TryDeserializeContiguousUtf8Fast(fastSeg.AsSpan(0, (int)ms.Length), returnType, options, rootInfo, hasExplicitTypeInfo, context, out object? fastValue))
+            pooled.WrittenCount > 0 && pooled.WrittenCount <= options.MaxCharactersInDocument &&
+            TryDeserializeContiguousUtf8Fast(pooled.WrittenSpan, returnType, options, rootInfo, hasExplicitTypeInfo, context, out object? fastValue))
         {
             return fastValue;
         }
-        using var utf8 = xml is XmlUtf8TransportStream ? XmlUtf8TransportStream.Borrow(ms) : null;
-        using CoreXmlReader reader = options.CreateSerializerReader((Stream?)utf8 ?? ms);
+        using Stream replayStream = pooled.AsReadStream();
+        using var utf8 = xml is XmlUtf8TransportStream ? XmlUtf8TransportStream.Borrow(replayStream) : null;
+        using CoreXmlReader reader = options.CreateSerializerReader((Stream?)utf8 ?? replayStream);
         return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);
     }
 
@@ -1239,7 +1241,7 @@ public static partial class XmlSerializer
             }
         }
 
-        using var ms = new MemoryStream();
+        using var pooled = new XmlPooledBufferWriter(4096);
         long total = 0;
         ReadResult current = first;
         while (true)
@@ -1259,7 +1261,7 @@ public static partial class XmlSerializer
                     pipeReader.AdvanceTo(buffer.Start);
                     ThrowHelper.ThrowXmlProcessingException("XML document exceeds maximum character limit.");
                 }
-                ms.Write(segment.Span);
+                pooled.Write(segment.Span);
             }
 
             pipeReader.AdvanceTo(buffer.End);
@@ -1269,17 +1271,16 @@ public static partial class XmlSerializer
             current = await pipeReader.ReadAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        ms.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
         if (allowFastDataContractRead && !attemptedFastOnFirst && !options.IsXml11 &&
-            ms.Length > 0 && ms.Length <= options.MaxCharactersInDocument &&
-            ms.TryGetBuffer(out ArraySegment<byte> fastSeg) &&
-            TryDeserializeContiguousUtf8Fast(fastSeg.AsSpan(0, (int)ms.Length), returnType, options, rootInfo, hasExplicitTypeInfo, context, out object? fastAfterDrain))
+            pooled.WrittenCount > 0 && pooled.WrittenCount <= options.MaxCharactersInDocument &&
+            TryDeserializeContiguousUtf8Fast(pooled.WrittenSpan, returnType, options, rootInfo, hasExplicitTypeInfo, context, out object? fastAfterDrain))
         {
             return fastAfterDrain;
         }
-        using var utf8 = utf8Transport ? XmlUtf8TransportStream.Borrow(ms) : null;
-        using CoreXmlReader reader = options.CreateSerializerReader((Stream?)utf8 ?? ms);
+        using Stream replayStream = pooled.AsReadStream();
+        using var utf8 = utf8Transport ? XmlUtf8TransportStream.Borrow(replayStream) : null;
+        using CoreXmlReader reader = options.CreateSerializerReader((Stream?)utf8 ?? replayStream);
         return ReadRootCore(reader, returnType, options, rootInfo, allowAsyncEnumerable: true);
     }
 }

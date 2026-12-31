@@ -77,7 +77,6 @@ CoreXml.CoreWCF.Security.XuaSoapSecurityMiddleware.XuaSoapSecurityMiddleware(Mic
 CoreXml.CoreWCF.Security.XuaVerificationMode
 CoreXml.CoreWCF.Security.XuaVerificationMode.DualVerify = 2 -> CoreXml.CoreWCF.Security.XuaVerificationMode
 CoreXml.CoreWCF.Security.XuaVerificationMode.SingleVerify = 1 -> CoreXml.CoreWCF.Security.XuaVerificationMode
-
 CoreXml.CoreWCF.Security.AuthenticatedWsSecurityContext
 CoreXml.CoreWCF.Security.AuthenticatedWsSecurityContext.Principal.get -> System.Security.Claims.ClaimsPrincipal!
 CoreXml.CoreWCF.Security.AuthenticatedWsSecurityContext.ProfileName.get -> string!
@@ -331,7 +330,6 @@ CoreXml.CoreWCF.Security.VerifiedSoapAttachment.PayloadSha256.get -> System.Read
 CoreXml.CoreWCF.Security.VerifiedSoapAttachment.ToArray() -> byte[]!
 CoreXml.CoreWCF.Security.VerifiedSoapAttachment.WasEncrypted.get -> bool
 CoreXml.CoreWCF.Security.VerifiedSoapAttachment.WasSpilledToDisk.get -> bool
-
 CoreXml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedFaultToAddress.get -> string?
 CoreXml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedFromAddress.get -> string?
 CoreXml.CoreWCF.Security.AuthenticatedWsSecurityContext.VerifiedReplyToAddress.get -> string?
@@ -523,3 +521,15 @@ static CoreXml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignatureStrictC
 [CXMLPQC001]static CoreXml.CoreWCF.Security.WsSecuritySoapProfile.Soap12SignedBodyAndTimestampPostQuantumV1.get -> CoreXml.CoreWCF.Security.WsSecuritySoapProfile!
 [CXMLPQC001]static CoreXml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignatureCnsa20V1.get -> CoreXml.Cryptography.XmlSignatureProfile!
 [CXMLPQC001]static CoreXml.CoreWCF.Security.WsSecuritySoapProfile.WsSecuritySignaturePostQuantumV1.get -> CoreXml.Cryptography.XmlSignatureProfile!
+CoreXml.CoreWCF.Security.AsyncXmlReplayCacheAdapter
+CoreXml.CoreWCF.Security.AsyncXmlReplayCacheAdapter.AsyncXmlReplayCacheAdapter(CoreXml.Cryptography.IXmlAsyncReplayCache! innerCache) -> void
+CoreXml.CoreWCF.Security.AsyncXmlReplayCacheAdapter.CheckAndRecord(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc) -> CoreXml.CoreWCF.Security.XmlReplayCheckResult
+CoreXml.CoreWCF.Security.AsyncXmlReplayCacheAdapter.CheckAndRecordAsync(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.CoreWCF.Security.XmlReplayCheckResult>
+CoreXml.CoreWCF.Security.BoundedMemoryReplayCache.CheckAndRecordAsync(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.CoreWCF.Security.XmlReplayCheckResult>
+CoreXml.CoreWCF.Security.IXmlReplayCache.CheckAndRecordAsync(string! replayKey, System.DateTimeOffset expiresAtUtc, System.DateTimeOffset nowUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.CoreWCF.Security.XmlReplayCheckResult>
+CoreXml.CoreWCF.Security.SoapSecurityAuditEvent.AlgorithmUri.get -> string?
+CoreXml.CoreWCF.Security.SoapSecurityAuditEvent.SecurityTier.get -> CoreXml.Cryptography.XmlAlgorithmSecurityTier?
+CoreXml.CoreWCF.Security.SoapSecurityAuditEvent.SoapSecurityAuditEvent(bool succeeded, string! stage, CoreXml.Cryptography.XmlSecurityFailureKind? failureKind, string? failureCode, string! endpointPath, string? replayKeyHashSha256, string? signerThumbprintSha256, double elapsedMicroseconds, System.DateTimeOffset timestampUtc, string? algorithmUri, CoreXml.Cryptography.XmlAlgorithmSecurityTier? securityTier, string? traceId) -> void
+CoreXml.CoreWCF.Security.SoapSecurityAuditEvent.TraceId.get -> string?
+CoreXml.CoreWCF.Security.XuaSamlAssertionValidator.ValidateAsync(System.ReadOnlyMemory<byte> soapEnvelopeUtf8, CoreXml.CoreWCF.Security.XuaProofOfPossession? proofOfPossession, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.CoreWCF.Security.AuthenticatedXuaContext!>
+CoreXml.CoreWCF.Security.XuaSamlAssertionValidator.ValidateAsync(System.ReadOnlyMemory<byte> soapEnvelopeUtf8, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<CoreXml.CoreWCF.Security.AuthenticatedXuaContext!>

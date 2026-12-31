@@ -319,8 +319,14 @@ public sealed class Saml2TrustedEntity : IDisposable
 /// <summary>Options controlling SAML 2.0 signature verification and optional assertion condition checks.</summary>
 public sealed class Saml2VerificationOptions
 {
-    /// <summary>Gets default verification options using <see cref="Saml2SignatureProfiles.ModernV1"/>.</summary>
-    public static Saml2VerificationOptions Default { get; } = new();
+    private TimeSpan _maxAssertionLifetime = TimeSpan.FromHours(1);
+
+    /// <summary>
+    /// Gets stateless default verification options using <see cref="Saml2SignatureProfiles.ModernV1"/>.
+    /// Does not share a global replay cache across unrelated callers; construct a new <see cref="Saml2VerificationOptions"/>
+    /// with a shared <see cref="ReplayCache"/> for production assertion verification.
+    /// </summary>
+    public static Saml2VerificationOptions Default { get; } = new() { ReplayCache = null };
 
     /// <summary>Gets or initializes the XMLDSig signature profile.</summary>
     public XmlSignatureProfile SignatureProfile { get; init; } = Saml2SignatureProfiles.ModernV1;
@@ -337,6 +343,27 @@ public sealed class Saml2VerificationOptions
     /// <summary>Gets or initializes whether to enforce assertion lifetime conditions (<c>NotBefore</c>/<c>NotOnOrAfter</c>).</summary>
     public bool ValidateLifetime { get; init; } = true;
 
+    /// <summary>
+    /// Gets or initializes the maximum permitted assertion lifetime (<c>NotOnOrAfter - NotBefore</c>, or <c>NotOnOrAfter - IssueInstant</c> when <c>NotBefore</c> is absent).
+    /// Defaults to 1 hour; must be between 1 tick and 24 hours.
+    /// </summary>
+    public TimeSpan MaxAssertionLifetime
+    {
+        get => _maxAssertionLifetime;
+        init
+        {
+            if (value <= TimeSpan.Zero || value > TimeSpan.FromHours(24))
+                throw new ArgumentOutOfRangeException(nameof(value), "MaxAssertionLifetime must be between 1 tick and 24 hours.");
+            _maxAssertionLifetime = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets or initializes the replay cache enforced after assertion signature and condition verification.
+    /// Defaults to a new <see cref="BoundedXmlReplayCache"/> on constructed instances so standalone verification fails closed on replays.
+    /// </summary>
+    public IXmlAsyncReplayCache? ReplayCache { get; init; } = new BoundedXmlReplayCache();
+
     /// <summary>Gets or initializes the expected audience URI checked against <c>AudienceRestriction</c> when specified.</summary>
     public string? ExpectedAudience { get; init; }
 
@@ -345,6 +372,9 @@ public sealed class Saml2VerificationOptions
 
     /// <summary>Gets or initializes the expected <c>InResponseTo</c> request ID when specified.</summary>
     public string? ExpectedInResponseTo { get; init; }
+
+    /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every verification outcome.</summary>
+    public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
 }
 
 /// <summary>Authenticated SAML 2.0 assertion together with verified signer metadata.</summary>

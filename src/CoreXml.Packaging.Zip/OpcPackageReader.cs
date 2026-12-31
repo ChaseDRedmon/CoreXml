@@ -507,7 +507,7 @@ public sealed class OpcPackageReader : IDisposable
         finally
         {
             if (rentedOut is not null)
-                ArrayPool<char>.Shared.Return(rentedOut, clearArray: true);
+                ZeroingArrayPool.Return(rentedOut);
             if (rentedStarts is not null)
                 ArrayPool<int>.Shared.Return(rentedStarts, clearArray: true);
         }
@@ -536,7 +536,7 @@ public sealed class OpcPackageReader : IDisposable
         options.LexicalMode = true;
         options.NamespaceMode = true;
 
-        var buffer = new ArrayBufferWriter<byte>(256 + relationships.Count * 96);
+        using var buffer = new XmlPooledBufferWriter(256 + relationships.Count * 96);
         using var writer = new Utf8XmlWriter(buffer, options);
         writer.XmlDeclaration(includeEncoding: true, standalone: true);
         writer.StartElement("Relationships");

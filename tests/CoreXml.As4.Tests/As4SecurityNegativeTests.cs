@@ -736,4 +736,98 @@ public sealed class As4SecurityNegativeTests
         manyIdsEx.FailureKind.ShouldBe(As4FailureKind.LimitExceeded);
         manyIdsEx.FailureCode.ShouldBe("AS4_LIMIT_WSU_IDS");
     }
+
+    [Test]
+    public async Task ReceiptSignature_Rejects_EcdsaCurveMismatch_And_NonCanonicalP1363Length()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using ECDsa p256Key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using ECDsa p384Key = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var p256Req = new CertificateRequest("CN=as4-p256.example.invalid", p256Key, HashAlgorithmName.SHA256);
+        p256Req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 p256Cert = p256Req.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
+
+        var p384Req = new CertificateRequest("CN=as4-p384.example.invalid", p384Key, HashAlgorithmName.SHA384);
+        p384Req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
+        using X509Certificate2 p384Cert = p384Req.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
+
+        var ecdsaPMode = new As4PMode(
+            "as4-ecdsa-rcpt",
+            As4Mep.OneWayPush,
+            As4SecurityProfile.EDelivery20,
+            XmlSignatureAlgorithm.EcdsaSha256,
+            XmlDigestAlgorithm.Sha256,
+            XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments)
+        {
+            RequireEncryption = false,
+            RequireSignature = true,
+        };
+
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("ec-rcpt-1@tx.example.invalid", timestamp: now),
+            PMode = ecdsaPMode,
+            BodyInnerXmlUtf8 = "<Ping/>"u8.ToArray(),
+            SigningCredentials = XmlSigningCredentials.FromCertificate(p256Cert),
+            TimeProvider = clock,
+        });
+
+        using var ms = new MemoryStream(await sent.ToWireBytesAsync());
+        using As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(ms, sent.ContentTypeHeader, new As4ValidationOptions
+        {
+            PMode = ecdsaPMode,
+            TrustPolicy = new PinnedCertificateTrustPolicy([p256Cert], timeProvider: clock),
+            TimeProvider = clock,
+        });
+
+        // 1. Valid P-256 ECDSA-SHA256 receipt succeeds.
+        byte[] validReceipt = await As4ReceiptBuilder.BuildReceiptSoapAsync(
+            received,
+            "ec-rcpt-ack@rx.example.invalid",
+            ecdsaPMode,
+            signingCredentials: XmlSigningCredentials.FromCertificate(p256Cert),
+            timeProvider: clock);
+        using (await As4MessageValidator.ValidateEnvelopeAsync(validReceipt, new As4ValidationOptions
+        {
+            PMode = ecdsaPMode,
+            TrustPolicy = new PinnedCertificateTrustPolicy([p256Cert], timeProvider: clock),
+            TimeProvider = clock,
+        }))
+        {
+        }
+
+        // 2. Non-canonical ECDSA-SHA256 signature length (65 bytes instead of exact 64-byte IEEE P1363) must fail.
+        string validXml = Encoding.UTF8.GetString(validReceipt);
+        int valStart = validXml.IndexOf("<ds:SignatureValue>", StringComparison.Ordinal) + "<ds:SignatureValue>".Length;
+        int valEnd = validXml.IndexOf("</ds:SignatureValue>", valStart, StringComparison.Ordinal);
+        byte[] origSig = Convert.FromBase64String(validXml[valStart..valEnd]);
+        origSig.Length.ShouldBe(64);
+        byte[] paddedSig = [.. origSig, 0x00];
+        string paddedXml = string.Concat(validXml[..valStart], Convert.ToBase64String(paddedSig), validXml[valEnd..]);
+        As4Exception lenEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(paddedXml), new As4ValidationOptions
+            {
+                PMode = ecdsaPMode,
+                TrustPolicy = new PinnedCertificateTrustPolicy([p256Cert], timeProvider: clock),
+                TimeProvider = clock,
+            }));
+        lenEx.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
+
+        // 3. Curve-to-algorithm mismatch: P-384 key signing with EcdsaSha256 must fail closed on verification.
+        byte[] mismatchedReceipt = await As4ReceiptBuilder.BuildReceiptSoapAsync(
+            received,
+            "ec-rcpt-mismatch@rx.example.invalid",
+            ecdsaPMode,
+            signingCredentials: XmlSigningCredentials.FromCertificate(p384Cert),
+            timeProvider: clock);
+        As4Exception curveEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(mismatchedReceipt, new As4ValidationOptions
+            {
+                PMode = ecdsaPMode,
+                TrustPolicy = new PinnedCertificateTrustPolicy([p384Cert], timeProvider: clock),
+                TimeProvider = clock,
+            }));
+        curveEx.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
+    }
 }

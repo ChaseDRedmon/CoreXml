@@ -1,6 +1,7 @@
 using System.Buffers;
 using CoreXml.Mtom;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -236,7 +237,7 @@ internal static class As4MimeCodec
                         if (attachments.Count >= limits.MaxAttachments)
                             throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_MAX_ATTACHMENTS");
 
-                        var spill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                        var spill = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                         try
                         {
                             int n;
@@ -287,7 +288,7 @@ internal static class As4MimeCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(copyBuf, clearArray: true);
+            ZeroingArrayPool.Return(copyBuf);
         }
     }
 

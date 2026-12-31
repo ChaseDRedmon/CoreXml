@@ -1,5 +1,7 @@
 # CoreXml.Niem
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Offline, NativeAOT-compatible (`IsAotCompatible=true`) NIEM 5.2 and 6.0 (NDR 6.0) IEPD reader (`NiemIepdReader`) and Conformance Target Attribute Specification (`CTAS`) validator (`NiemConformanceTargetValidator`) built on `CoreXml.Packaging.Zip`, `CoreXml.Catalogs`, and `CoreXml.Schema`.
 
 ## Requirements & Boundaries

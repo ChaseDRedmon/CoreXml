@@ -13,11 +13,11 @@ namespace CoreXml.Json;
 /// </remarks>
 public sealed class XmlJsonTranscoder
 {
-    private static readonly StreamPipeReaderOptions s_reader = new(leaveOpen: true);
-    private static readonly StreamPipeWriterOptions s_writer = new(leaveOpen: true);
+    private static readonly StreamPipeReaderOptions s_reader = new(pool: XmlZeroingMemoryPool.Shared, leaveOpen: true);
+    private static readonly StreamPipeWriterOptions s_writer = new(pool: XmlZeroingMemoryPool.Shared, leaveOpen: true);
     // Replaying a FHIR entry window can append an entire Bundle before the
     // next flush. Coalesce small tags in 16 KiB segments on owned adapters.
-    private static readonly StreamPipeWriterOptions s_bundleWriter = new(minimumBufferSize: 16 * 1024, leaveOpen: true);
+    private static readonly StreamPipeWriterOptions s_bundleWriter = new(pool: XmlZeroingMemoryPool.Shared, minimumBufferSize: 16 * 1024, leaveOpen: true);
 
     private readonly XmlJsonTranscodeOptions _options;
     private readonly Field? _root;

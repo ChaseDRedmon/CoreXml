@@ -839,7 +839,7 @@ public static partial class XmlSerializer
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private readonly object? DeserializeCapturedSequenceItem(Nodes.XmlElementNode node)
         {
-            var buffer = new ArrayBufferWriter<byte>();
+            using var buffer = new XmlPooledBufferWriter(256);
             var writerOptions = new XmlWriterOptions
             {
                 XmlEdition = _options.XmlEdition,
@@ -862,7 +862,7 @@ public static partial class XmlSerializer
             ReadOnlySpan<byte> utf8 = buffer.WrittenSpan;
             CoreXmlReader? itemReader = null;
             byte[]? rented = null;
-            MemoryStream? ms = null;
+            Stream? ms = null;
             try
             {
                 if (IsByteReaderEligible(utf8, _options))
@@ -873,7 +873,7 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    ms = new MemoryStream(utf8.ToArray(), writable: false);
+                    ms = buffer.AsReadStream();
                     itemReader = _options.CreateSerializerReader(ms);
                 }
 
@@ -923,7 +923,7 @@ public static partial class XmlSerializer
                 itemReader?.Dispose();
                 ms?.Dispose();
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
             }
         }
     }

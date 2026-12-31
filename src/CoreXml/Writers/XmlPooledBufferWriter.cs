@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -13,6 +14,7 @@ namespace CoreXml;
 public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 {
     private readonly Lock _sync = new();
+    private readonly ArrayPool<byte> _pool;
     private readonly bool _zeroBuffersOnDispose;
     private readonly int _maxBytes;
     private byte[]? _buffer;
@@ -47,13 +49,20 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     /// </param>
     /// <param name="maxBytes">Hard maximum byte capacity permitted for this writer.</param>
     public XmlPooledBufferWriter(int initialCapacity, bool zeroBuffersOnDispose, int maxBytes)
+        : this(ArrayPool<byte>.Shared, initialCapacity, zeroBuffersOnDispose, maxBytes)
     {
+    }
+
+    internal XmlPooledBufferWriter(ArrayPool<byte> pool, int initialCapacity = 256, bool zeroBuffersOnDispose = true, int maxBytes = int.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(pool);
         ArgumentOutOfRangeException.ThrowIfNegative(initialCapacity);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        _pool = pool;
         _zeroBuffersOnDispose = zeroBuffersOnDispose;
         _maxBytes = maxBytes;
         int rentSize = Math.Min(Math.Max(initialCapacity, Math.Min(256, maxBytes)), maxBytes);
-        _buffer = ArrayPool<byte>.Shared.Rent(rentSize);
+        _buffer = _pool.Rent(rentSize);
     }
 
     /// <summary>Gets whether written and scratch extents are zeroed on <see cref="Reset"/> and rented buffers are cleared on growth and <see cref="Dispose"/>.</summary>
@@ -179,7 +188,30 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
     }
 
-    internal ValueTask WriteToAsync(Stream destination, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Leases direct, zero-copy access to the currently written pooled bytes without allocating an intermediate copy.
+    /// Disposing the returned <see cref="IMemoryOwner{T}"/> releases the read lease; if this writer grows or is disposed
+    /// while a lease is active, zeroing and pool return of the leased buffer are deferred until the last lease is disposed.
+    /// </summary>
+    public IMemoryOwner<byte> LeaseWrittenMemory()
+    {
+        lock (_sync)
+        {
+            byte[]? buf = _buffer;
+            ObjectDisposedException.ThrowIf(_disposed || buf is null, this);
+            int len = _written;
+            if (len == 0)
+                return EmptyMemoryOwner.Instance;
+            _activeReaders++;
+            return new WrittenMemoryLease(this, buf, len);
+        }
+    }
+
+    /// <summary>
+    /// Asynchronously writes all currently written bytes directly to <paramref name="destination"/>
+    /// without allocating an intermediate array copy.
+    /// </summary>
+    public ValueTask WriteToAsync(Stream destination, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (cancellationToken.IsCancellationRequested)
@@ -265,11 +297,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     private void ReturnDeferred(byte[]? single, List<byte[]>? many)
     {
         if (single is not null)
-            ArrayPool<byte>.Shared.Return(single, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(single, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         if (many is not null)
         {
             for (int i = 0; i < many.Count; i++)
-                ArrayPool<byte>.Shared.Return(many[i], clearArray: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(many[i], _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -420,7 +452,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             Advance(read);
         }
 
-        byte[] probe = ArrayPool<byte>.Shared.Rent(1);
+        byte[] probe = _pool.Rent(1);
         try
         {
             int extra = await stream.ReadAsync(probe.AsMemory(0, 1), cancellationToken).ConfigureAwait(false);
@@ -431,7 +463,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(probe, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(probe, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
     }
 
@@ -785,7 +817,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
         int maxAlloc = Math.Min(_maxBytes, Array.MaxLength);
         int nextSize = (int)Math.Min(Math.Max((long)current.Length * 2, minRequired), maxAlloc);
-        byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
+        byte[] grown = _pool.Rent(nextSize);
         byte[]? toReturnImmediately = null;
         bool adopted = false;
         try
@@ -807,11 +839,11 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         finally
         {
             if (!adopted)
-                ArrayPool<byte>.Shared.Return(grown, clearArray: _zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(grown, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
 
         if (toReturnImmediately is not null)
-            ArrayPool<byte>.Shared.Return(toReturnImmediately, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(toReturnImmediately, _pool, zeroBuffersOnDispose: _zeroBuffersOnDispose);
     }
 
     /// <inheritdoc />
@@ -846,4 +878,36 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     }
 
     internal static void ZeroMemory(Span<byte> buffer) => CryptographicOperations.ZeroMemory(buffer);
+
+    private sealed class EmptyMemoryOwner : IMemoryOwner<byte>
+    {
+        internal static EmptyMemoryOwner Instance { get; } = new();
+
+        // Array.Empty<byte>().AsMemory() ensures MemoryMarshal.TryGetArray always yields a non-null ArraySegment<byte>.Array.
+        public Memory<byte> Memory => Array.Empty<byte>().AsMemory();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class WrittenMemoryLease(XmlPooledBufferWriter owner, byte[] buffer, int length) : IMemoryOwner<byte>
+    {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Lease borrows the parent XmlPooledBufferWriter and only releases its active-reader count on Dispose.")]
+        private XmlPooledBufferWriter? _owner = owner;
+        private byte[]? _buffer = buffer;
+        private readonly int _length = length;
+
+        public Memory<byte> Memory =>
+            Volatile.Read(ref _buffer) is { } buf
+                ? buf.AsMemory(0, _length)
+                : throw new ObjectDisposedException(nameof(WrittenMemoryLease));
+
+        public void Dispose()
+        {
+            XmlPooledBufferWriter? leasedOwner = Interlocked.Exchange(ref _owner, null);
+            Volatile.Write(ref _buffer, null);
+            leasedOwner?.ReleaseActiveReader();
+        }
+    }
 }

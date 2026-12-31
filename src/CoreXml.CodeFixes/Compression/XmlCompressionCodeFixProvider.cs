@@ -7,6 +7,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace CoreXml.CodeFixes.Compression;
 
@@ -124,7 +125,7 @@ public sealed class XmlCompressionCodeFixProvider : CodeFixProvider
         SeparatedSyntaxList<ArgumentSyntax> origArgs = creation.ArgumentList.Arguments;
         ArgumentListSyntax updatedArgs;
 
-        // Replace existing explicit maxDecompressedBytes (named or 4th positional) if present; otherwise append named arg
+        // Replace existing explicit maxDecompressedBytes (named or 4th positional) if present; otherwise append named arg.
         ArgumentSyntax? existing = null;
         for (int i = 0; i < origArgs.Count; i++)
         {
@@ -135,9 +136,35 @@ public sealed class XmlCompressionCodeFixProvider : CodeFixProvider
             }
         }
 
-        updatedArgs = existing is not null
-            ? creation.ArgumentList.WithArguments(origArgs.Replace(existing, limitArg))
-            : creation.ArgumentList.AddArguments(limitArg);
+        if (existing is not null)
+        {
+            updatedArgs = creation.ArgumentList.WithArguments(origArgs.Replace(existing, limitArg));
+        }
+        else
+        {
+            // When the 2-argument ZstandardPipeReader(PipeReader source, bool leaveOpen) overload is called
+            // positionally, adding named maxDecompressedBytes switches to the 4-argument constructor where
+            // parameter #2 is ZstandardDecompressionOptions?. Qualify the 2nd argument as `leaveOpen:`.
+            if (origArgs.Count == 2 && origArgs[1].NameColon is null)
+            {
+                SemanticModel? model = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+                if (model?.GetOperation(creation, cancellationToken) is IObjectCreationOperation { Constructor.Parameters: { Length: 2 } ctorParams }
+                    && string.Equals(ctorParams[1].Name, "leaveOpen", StringComparison.Ordinal))
+                {
+                    ArgumentSyntax leaveOpenArg = origArgs[1];
+                    SyntaxTriviaList leading = leaveOpenArg.GetLeadingTrivia();
+                    ArgumentSyntax namedLeaveOpenArg = leaveOpenArg
+                        .WithLeadingTrivia(SyntaxTriviaList.Empty)
+                        .WithNameColon(
+                            SyntaxFactory.NameColon(SyntaxFactory.IdentifierName("leaveOpen"))
+                                .WithLeadingTrivia(leading)
+                                .WithTrailingTrivia(SyntaxFactory.Space));
+                    origArgs = origArgs.Replace(leaveOpenArg, namedLeaveOpenArg);
+                }
+            }
+
+            updatedArgs = creation.ArgumentList.WithArguments(origArgs).AddArguments(limitArg);
+        }
 
         return document.WithSyntaxRoot(root.ReplaceNode(creation, creation.WithArgumentList(updatedArgs)));
     }

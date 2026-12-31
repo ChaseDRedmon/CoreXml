@@ -4,8 +4,8 @@
     <!-- Upstream CoreWCF 1.9.2 and Microsoft.IdentityModel.Tokens.Saml are not NativeAOT-compatible, so IsAotCompatible is intentionally omitted; trim and AOT analyzers remain enabled so our middleware stays warning-free. -->
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
-    <Description>Opt-in SOAP 1.2 / CoreWCF pre-dispatch security middleware and validators for IHE XUA SAML 2.0 assertions, WS-Security message protection, and SwA/MTOM attachment security built on CoreXml.Cryptography.</Description>
-    <PackageTags>xml;soap;corewcf;ws-security;ws-trust;saml;xua;mtom;swa;security</PackageTags>
+    <Description>[Preview Companion] Opt-in SOAP 1.2 / CoreWCF pre-dispatch security middleware and validators for IHE XUA SAML 2.0 assertions, WS-Security message protection, and SwA/MTOM attachment security built on CoreXml.Cryptography.</Description>
+    <PackageTags>xml;soap;corewcf;ws-security;ws-trust;saml;xua;mtom;swa;security;companion-preview</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

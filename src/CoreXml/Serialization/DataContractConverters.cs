@@ -102,10 +102,11 @@ internal static class DataContractNaming
 
         if (IsCollectionType(actual, out Type? itemType))
         {
-            Type itemActual = Nullable.GetUnderlyingType(itemType) ?? itemType;
-            if (TryGetPrimitiveWireName(itemActual, out _, out _))
+            if (Nullable.GetUnderlyingType(itemType) is not null)
+                return SystemDataContractNamespace;
+            if (TryGetPrimitiveWireName(itemType, out _, out _))
                 return ArraysNamespace;
-            return GetNamespace(itemActual);
+            return GetNamespace(itemType);
         }
 
         return GetDefaultClrNamespace(actual);
@@ -170,10 +171,11 @@ internal static class DataContractNaming
     [RequiresUnreferencedCode("DataContract generic argument naming inspects argument types.")]
     private static string GetGenericArgToken(Type arg)
     {
-        Type actual = Nullable.GetUnderlyingType(arg) ?? arg;
-        if (TryGetPrimitiveWireName(actual, out string prim, out _))
+        if (Nullable.GetUnderlyingType(arg) is { } nullableUnderlying)
+            return string.Concat("NullableOf", GetGenericArgToken(nullableUnderlying));
+        if (TryGetPrimitiveWireName(arg, out string prim, out _))
             return prim;
-        return GetWireName(actual);
+        return GetWireName(arg);
     }
 
     [RequiresUnreferencedCode("DataContract generic template expansion inspects generic argument types.")]
@@ -308,11 +310,18 @@ internal static class DataContractNaming
             return (itemName, colNs);
         }
 
-        Type itemActual = Nullable.GetUnderlyingType(itemType) ?? itemType;
-        if (TryGetPrimitiveWireName(itemActual, out string primName, out _))
-            return (primName, ArraysNamespace);
+        if (Nullable.GetUnderlyingType(itemType) is { } nullableUnderlying)
+        {
+            string itemName = TryGetPrimitiveWireName(nullableUnderlying, out string primName, out _)
+                ? primName
+                : GetWireName(nullableUnderlying);
+            return (itemName, SystemDataContractNamespace);
+        }
 
-        return (GetWireName(itemActual), GetNamespace(itemActual));
+        if (TryGetPrimitiveWireName(itemType, out string plainPrimName, out _))
+            return (plainPrimName, ArraysNamespace);
+
+        return (GetWireName(itemType), GetNamespace(itemType));
     }
 
     [RequiresUnreferencedCode("Inspecting dictionary wire metadata requires unreferenced type metadata.")]
@@ -526,7 +535,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
             return exact;
 
         if (!_isFlags)
-            throw new XmlProcessingException($"Enum value '{value}' is not a valid DataContract enum member of '{typeof(TEnum)}'.");
+            throw new XmlProcessingException($"Enum value is not a valid DataContract enum member of '{typeof(TEnum)}'.");
 
         if (raw == 0)
             return string.Empty;
@@ -546,7 +555,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
         }
 
         if (remaining != 0)
-            throw new XmlProcessingException($"Flags enum value '{value}' cannot be represented using DataContract enum members of '{typeof(TEnum)}'.");
+            throw new XmlProcessingException($"Flags enum value cannot be represented using DataContract enum members of '{typeof(TEnum)}'.");
 
         return sb.ToString();
     }

@@ -96,6 +96,94 @@ public sealed class XmlCryptoLifecycleCodeFixProvider : CodeFixProvider
                     equivalenceKey: $"STX9_RaiseRsa_{replacement}"),
                 diagnostic);
         }
+        else if (string.Equals(fixKind, XmlCryptoLifecycleAnalyzer.FixKindAddProfileInitializer, StringComparison.Ordinal) &&
+            diagnostic.Properties.TryGetValue(XmlCryptoLifecycleAnalyzer.ProfilePropertyNameProperty, out string? propName) &&
+            !string.IsNullOrWhiteSpace(propName) &&
+            node.FirstAncestorOrSelf<BaseObjectCreationExpressionSyntax>() is { } creation)
+        {
+            diagnostic.Properties.TryGetValue(XmlCryptoLifecycleAnalyzer.RequiredNamespaceProperty, out string? requiredNs);
+            context.RegisterCodeFix(
+                CodeAction.Create(
+                    $"Set '{propName} = {replacement}'",
+                    ct => SetProfileInitializerAsync(context.Document, root, creation, propName!, replacement!, requiredNs, ct),
+                    equivalenceKey: $"STX9_SetProfile_{propName}_{replacement}"),
+                diagnostic);
+        }
+    }
+
+    private static Task<Document> SetProfileInitializerAsync(
+        Document document,
+        SyntaxNode root,
+        BaseObjectCreationExpressionSyntax creation,
+        string propertyName,
+        string replacementExpr,
+        string? requiredNamespace,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ExpressionSyntax parsedValue = SyntaxFactory.ParseExpression(replacementExpr);
+        BaseObjectCreationExpressionSyntax updatedCreation;
+
+        if (creation.Initializer is { } initializer && initializer.IsKind(SyntaxKind.ObjectInitializerExpression))
+        {
+            AssignmentExpressionSyntax? existingAssign = null;
+            foreach (ExpressionSyntax expr in initializer.Expressions)
+            {
+                if (expr is AssignmentExpressionSyntax { Left: IdentifierNameSyntax leftId } assign &&
+                    string.Equals(leftId.Identifier.ValueText, propertyName, StringComparison.Ordinal))
+                {
+                    existingAssign = assign;
+                    break;
+                }
+            }
+
+            if (existingAssign is not null)
+            {
+                AssignmentExpressionSyntax replacedAssign = existingAssign.WithRight(parsedValue.WithTriviaFrom(existingAssign.Right));
+                InitializerExpressionSyntax updatedInit = initializer.WithExpressions(initializer.Expressions.Replace(existingAssign, replacedAssign));
+                updatedCreation = creation.WithInitializer(updatedInit);
+            }
+            else
+            {
+                AssignmentExpressionSyntax newAssign = SyntaxFactory.AssignmentExpression(
+                    SyntaxKind.SimpleAssignmentExpression,
+                    SyntaxFactory.IdentifierName(propertyName),
+                    parsedValue).NormalizeWhitespace();
+                InitializerExpressionSyntax updatedInit = initializer.AddExpressions(newAssign);
+                updatedCreation = creation.WithInitializer(updatedInit);
+            }
+        }
+        else
+        {
+            AssignmentExpressionSyntax newAssign = SyntaxFactory.AssignmentExpression(
+                SyntaxKind.SimpleAssignmentExpression,
+                SyntaxFactory.IdentifierName(propertyName).WithTrailingTrivia(SyntaxFactory.Space),
+                SyntaxFactory.Token(SyntaxKind.EqualsToken).WithTrailingTrivia(SyntaxFactory.Space),
+                parsedValue.WithoutLeadingTrivia());
+            InitializerExpressionSyntax newInit = SyntaxFactory.InitializerExpression(
+                SyntaxKind.ObjectInitializerExpression,
+                SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithTrailingTrivia(SyntaxFactory.Space),
+                SyntaxFactory.SingletonSeparatedList<ExpressionSyntax>(newAssign),
+                SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithLeadingTrivia(SyntaxFactory.Space));
+            BaseObjectCreationExpressionSyntax baseCreation = creation;
+            if (creation is ObjectCreationExpressionSyntax oc && oc.ArgumentList is { Arguments.Count: 0 })
+            {
+                baseCreation = oc.WithArgumentList(null).WithType(oc.Type.WithTrailingTrivia(SyntaxTriviaList.Empty));
+            }
+            else if (creation.ArgumentList is null)
+            {
+                baseCreation = creation.WithTrailingTrivia(SyntaxTriviaList.Empty);
+            }
+            updatedCreation = baseCreation.WithInitializer(newInit.WithLeadingTrivia(SyntaxFactory.Space));
+        }
+
+        SyntaxNode updatedRoot = root.ReplaceNode(creation, updatedCreation);
+        if (!string.IsNullOrWhiteSpace(requiredNamespace) && updatedRoot is CompilationUnitSyntax cu)
+        {
+            updatedRoot = CodeFixHelper.EnsureUsingDirective(cu, requiredNamespace!);
+        }
+
+        return Task.FromResult(document.WithSyntaxRoot(updatedRoot));
     }
 
     private static Task<Document> ReplaceIdentifierAsync(

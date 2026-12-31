@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Runtime.Serialization;
 using System.ServiceModel;
 using System.Text;
 using CoreXml.CoreWCF;
+using CoreXml.Serialization;
 using System.Xml;
 using CoreWCF.Configuration;
 using Microsoft.AspNetCore.Hosting;
@@ -55,6 +57,56 @@ public sealed class E2eSoapService : INativeSoapService, IStxReflectionSoapServi
     public E2eFlatDto EchoFlat(E2eFlatDto dto) => dto;
     public E2eSoapOrderDto EchoOrder(E2eSoapOrderDto order) => order;
 }
+
+[DataContract(Namespace = "http://tempuri.org/")]
+public sealed class E2eDataContractFlatDto
+{
+    [DataMember(Order = 0)] public int Id { get; set; }
+    [DataMember(Order = 1)] public string Code { get; set; } = string.Empty;
+    [DataMember(Order = 2)] public string Name { get; set; } = string.Empty;
+    [DataMember(Order = 3)] public bool Active { get; set; }
+    [DataMember(Order = 4)] public decimal Amount { get; set; }
+    [DataMember(Order = 5)] public DateTime CreatedUtc { get; set; }
+}
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(E2eDataContractFlatDto))]
+public partial class E2eDataContractXmlContext : XmlSerializerContext;
+
+[global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
+public interface INativeDataContractSoapService
+{
+    [global::CoreWCF.OperationContract]
+    E2eDataContractFlatDto EchoFlatDc(E2eDataContractFlatDto dto);
+}
+
+[global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
+public interface IStxReflectionDataContractSoapService
+{
+    [UseCoreXml]
+    [global::CoreWCF.OperationContract]
+    E2eDataContractFlatDto EchoFlatDc(E2eDataContractFlatDto dto);
+}
+
+[global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
+public interface IStxSourceGenDataContractSoapService
+{
+    [UseCoreXml(typeof(E2eDataContractXmlContext))]
+    [global::CoreWCF.OperationContract]
+    E2eDataContractFlatDto EchoFlatDc(E2eDataContractFlatDto dto);
+}
+
+public sealed class E2eDataContractSoapService : INativeDataContractSoapService, IStxReflectionDataContractSoapService, IStxSourceGenDataContractSoapService
+{
+    public E2eDataContractFlatDto EchoFlatDc(E2eDataContractFlatDto dto) => dto;
+}
+
+[ServiceContract(Namespace = "http://tempuri.org/", Name = "INativeDataContractSoapService")]
+public interface IE2eNativeDcClient { [OperationContract] E2eDataContractFlatDto EchoFlatDc(E2eDataContractFlatDto dto); }
+[ServiceContract(Namespace = "http://tempuri.org/", Name = "IStxReflectionDataContractSoapService")]
+public interface IE2eReflDcClient { [OperationContract] E2eDataContractFlatDto EchoFlatDc(E2eDataContractFlatDto dto); }
+[ServiceContract(Namespace = "http://tempuri.org/", Name = "IStxSourceGenDataContractSoapService")]
+public interface IE2eGenDcClient { [OperationContract] E2eDataContractFlatDto EchoFlatDc(E2eDataContractFlatDto dto); }
 
 [ServiceContract(Namespace = "http://tempuri.org/")]
 [XmlSerializerFormat]
@@ -134,6 +186,9 @@ internal static class CoreWcfBenchmarks
 
             Console.WriteLine($"  [PASS] corewcf/{mode}: flat ({flatResp.Length} B), order10 ({o10Resp.Length} B), order256 ({o256Resp.Length} B), order1mb ({o1MbResp.Length:N0} B)");
         }
+
+        // 3. Verify DataContract SOAP drop-in parity across native, stx-reflection, and stx-sourcegen
+        VerifyDataContractWithWcfClient(baseUrl);
     }
 
     internal static async Task<List<E2eBenchmarkRow>> RunBenchmarksAsync(BenchmarkMetrics metrics)
@@ -153,6 +208,14 @@ internal static class CoreWcfBenchmarks
             (string path, string contractName) = EndpointForMode(mode);
             string flatAction = $"\"http://tempuri.org/{contractName}/EchoFlat\"";
             string orderAction = $"\"http://tempuri.org/{contractName}/EchoOrder\"";
+            (string dcPath, string dcContractName) = DcEndpointForMode(mode);
+            string dcAction = $"\"http://tempuri.org/{dcContractName}/EchoFlatDc\"";
+            byte[] dcFlatEnv = BuildDcFlatSoapEnvelope(CreateDcFlatFixture());
+
+            results.Add(await metrics.MeasureAsync(
+                "corewcf", "dc-flat", "SOAP-DC", mode, concurrency: 1, dcFlatEnv.Length,
+                warmupCount: 250, measureCount: 1_500,
+                () => SendSoapDrainAsync(http, dcPath, dcAction, dcFlatEnv)).ConfigureAwait(false));
 
             results.Add(await metrics.MeasureAsync(
                 "corewcf", "flat", "SOAP", mode, concurrency: 1, flatEnv.Length,
@@ -282,6 +345,76 @@ internal static class CoreWcfBenchmarks
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown mode.")
     };
 
+    private static (string Path, string ContractName) DcEndpointForMode(string mode) => mode switch
+    {
+        "native" => ("/soap/dc-native.svc", "INativeDataContractSoapService"),
+        "stx-reflection" => ("/soap/dc-reflection.svc", "IStxReflectionDataContractSoapService"),
+        "stx-sourcegen" => ("/soap/dc-sourcegen.svc", "IStxSourceGenDataContractSoapService"),
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown mode.")
+    };
+
+    private static E2eDataContractFlatDto CreateDcFlatFixture() => new()
+    {
+        Id = E2eFixtures.Flat.Id,
+        Code = E2eFixtures.Flat.Code,
+        Name = E2eFixtures.Flat.Name,
+        Active = E2eFixtures.Flat.Active,
+        Amount = E2eFixtures.Flat.Amount,
+        CreatedUtc = E2eFixtures.Flat.CreatedUtc,
+    };
+
+    private static byte[] BuildDcFlatSoapEnvelope(E2eDataContractFlatDto dto)
+    {
+        string body =
+            SoapEnvOpen +
+            "<EchoFlatDc xmlns=\"http://tempuri.org/\"><dto>" +
+            $"<Id>{dto.Id}</Id>" +
+            $"<Code>{EscapeXml(dto.Code)}</Code>" +
+            $"<Name>{EscapeXml(dto.Name)}</Name>" +
+            $"<Active>{(dto.Active ? "true" : "false")}</Active>" +
+            $"<Amount>{dto.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)}</Amount>" +
+            $"<CreatedUtc>{dto.CreatedUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)}</CreatedUtc>" +
+            "</dto></EchoFlatDc>" +
+            SoapEnvClose;
+        return Encoding.UTF8.GetBytes(body);
+    }
+
+    private static void VerifyDataContractWithWcfClient(string baseUrl)
+    {
+        var binding = new BasicHttpBinding
+        {
+            MaxReceivedMessageSize = 64 * 1024 * 1024,
+            MaxBufferSize = 64 * 1024 * 1024,
+            ReaderQuotas = XmlDictionaryReaderQuotas.Max
+        };
+        E2eDataContractFlatDto expected = CreateDcFlatFixture();
+        VerifyDc<IE2eNativeDcClient>(binding, baseUrl + "/soap/dc-native.svc", c => c.EchoFlatDc(expected), expected, "native");
+        VerifyDc<IE2eReflDcClient>(binding, baseUrl + "/soap/dc-reflection.svc", c => c.EchoFlatDc(expected), expected, "stx-reflection");
+        VerifyDc<IE2eGenDcClient>(binding, baseUrl + "/soap/dc-sourcegen.svc", c => c.EchoFlatDc(expected), expected, "stx-sourcegen");
+    }
+
+    private static void VerifyDc<TClient>(BasicHttpBinding binding, string url, Func<TClient, E2eDataContractFlatDto> call, E2eDataContractFlatDto expected, string mode)
+        where TClient : class
+    {
+        using var factory = new ChannelFactory<TClient>(binding, new EndpointAddress(url));
+        TClient client = factory.CreateChannel();
+        try
+        {
+            E2eDataContractFlatDto actual = call(client);
+            if (actual.Id != expected.Id || !string.Equals(actual.Code, expected.Code, StringComparison.Ordinal) ||
+                !string.Equals(actual.Name, expected.Name, StringComparison.Ordinal) || actual.Active != expected.Active ||
+                actual.Amount != expected.Amount || actual.CreatedUtc != expected.CreatedUtc)
+            {
+                throw new InvalidOperationException($"[corewcf-dc/{mode}] DataContract round-trip mismatch.");
+            }
+            Console.WriteLine($"  [PASS] corewcf-dc/{mode}: flat DataContract OK");
+        }
+        finally
+        {
+            CloseChannel((IClientChannel)client);
+        }
+    }
+
     private static IWebHost StartCoreWcfHost(string? singleMode)
     {
         IWebHost host = new WebHostBuilder()
@@ -316,6 +449,20 @@ internal static class CoreWcfBenchmarks
                     if (singleMode is null || string.Equals(singleMode, "stx-sourcegen", StringComparison.Ordinal))
                     {
                         builder.AddServiceEndpoint<E2eSoapService, IStxSourceGenSoapService>(binding, "/soap/sourcegen.svc");
+                    }
+
+                    builder.AddService<E2eDataContractSoapService>();
+                    if (singleMode is null || string.Equals(singleMode, "native", StringComparison.Ordinal))
+                    {
+                        builder.AddServiceEndpoint<E2eDataContractSoapService, INativeDataContractSoapService>(binding, "/soap/dc-native.svc");
+                    }
+                    if (singleMode is null || string.Equals(singleMode, "stx-reflection", StringComparison.Ordinal))
+                    {
+                        builder.AddServiceEndpoint<E2eDataContractSoapService, IStxReflectionDataContractSoapService>(binding, "/soap/dc-reflection.svc");
+                    }
+                    if (singleMode is null || string.Equals(singleMode, "stx-sourcegen", StringComparison.Ordinal))
+                    {
+                        builder.AddServiceEndpoint<E2eDataContractSoapService, IStxSourceGenDataContractSoapService>(binding, "/soap/dc-sourcegen.svc");
                     }
                 });
             })

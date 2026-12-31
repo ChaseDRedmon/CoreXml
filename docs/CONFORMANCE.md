@@ -4,15 +4,17 @@
 
 ## Current Automated Conformance Coverage
 
-- `tests/CoreXml.Conformance.Tests`: **318/318** passing on `net10.0` & `net11.0`.
-- `tests/CoreXml.Corpus.Tests`: **1,126/1,126** on `net10.0` & `net11.0` against the pinned W3C 20130923 XML Conformance Test Suite (`corpus/w3c-20130923/xmlconf`), covering XML 1.0 Fourth/Fifth Edition syntax, validity originals, namespace round-trips, Second Canonical Form `OUTPUT` comparisons, and diagnostic transport-parity checks.
-- `tests/CoreXml.Tests` (**5,571** `net10.0` / **5,599** `net11.0`), `tests/CoreXml.Serialization.Tests` (**3,168** `net10.0` / **3,173** `net11.0`), and `tests/CoreXml.SourceGeneration.Tests` (**1,928** `net10.0` / **1,956** `net11.0`): all running on **NUnit 5 + Shouldly + native Microsoft.Testing.Platform (MTP)**.
-- `tests/CoreXml.BclParity.Tests`: differential parity harness against in-box `System.Xml` (used solely as a test oracle).
+- `tests/CoreXml.Conformance.Tests`: **159/159** per TFM (**318/318** across `net10.0` & `net11.0`).
+- `tests/CoreXml.Corpus.Tests`: **1,126/1,126** per TFM (**2,252/2,252** across `net10.0` & `net11.0`) against the pinned W3C 20130923 XML Conformance Test Suite (`corpus/w3c-20130923/xmlconf`), covering XML 1.0 Fourth/Fifth Edition syntax, validity originals, namespace round-trips, Second Canonical Form `OUTPUT` comparisons, and diagnostic transport-parity checks.
+- `tests/CoreXml.Tests` (**5,587** `net10.0` / **5,615** `net11.0`), `tests/CoreXml.Serialization.Tests` (**3,170** `net10.0` / **3,175** `net11.0`), and `tests/CoreXml.SourceGeneration.Tests` (**1,928** `net10.0` / **1,956** `net11.0`): all running on **NUnit 5 + Shouldly + native Microsoft.Testing.Platform (MTP)** across **59 active test suites**.
+- `tests/CoreXml.Interop.Tests` (**19/19** per TFM): synthetic real-world interop parity suite covering Firely FHIR R4 SDK (`Hl7.Fhir.R4`), CoreWCF/WCF `DataContract`, ISO 20022, SAML 2.0, XMLDSig, and OpenXML (`#1452`).
+- `tests/CoreXml.BclParity.Tests` (**35/35** per TFM): differential parity harness against in-box `System.Xml` (used solely as a test oracle).
 
 These suites verify the documented profiles and bounded subsets below — they do not imply W3C/ISO certification, unrestricted DTD validity, or general NativeAOT safety.
 
 ## Specification & Companion Boundaries
 
+- **`0.4.0` security & interop hardening additions:** Centralized `ZeroingArrayPool` (`CryptographicOperations.ZeroMemory` before `ArrayPool<byte>.Return` / `ArrayPool<char>.Return`), public `XmlZeroingMemoryPool.Shared` for streaming pipelines, ephemeral AES-256-GCM `XmlEncryptedTempFile` disk spills, `Reset()` residual buffer zeroing, wire-value exception scrubbing (`CoreXmlOptions.IncludeDetailedErrorMessages = false`), fail-closed `X509ChainTrustPolicy` + offline DER CRL validation, unified `IXmlAsyncReplayCache` / `BoundedXmlReplayCache`, and `CoreXml.Interop.Tests` real-world synthetic parity (`#1452`, `#1457`–`#1467`, `#1474`).
 - **`0.2.0` conformance & hardening additions:** Strict UTF-8/UTF-16/UTF-32 decoding with multi-BOM and transport-charset conflict rejection, XML 1.1 control-character and line-ending parity, NCR overflow/leading-zero rejection, canonical Base64 padding validation, writer-side CDATA/comment/PI breakout prevention, strict `xsd:dateTime`/`TimeOnly`/duration overflow checks via `XmlScalar.TryParseXsdDateTime` and `CoreXml.Schema.XmlSchemaDuration`, exponential retry backoff (`XmlStreamingRetryState`), and `RelaxNgCompiler` `SchemaCompileError` handling for bare undefined compact-syntax define references (`#1251`–`#1345`, `#1361`).
 
 - **Default reader posture:** Secure, nonvalidating, namespace-aware (`AllowDtd = false`, `ExternalDtdResolver = null`, `MaxDepth = 64`, `MaxCharactersInDocument = 16 MiB`, `MaxCharactersFromEntities = 1 MiB`).
@@ -70,6 +72,7 @@ Additional opt-in CLI modes (never modify downloaded corpus files; reports are e
 | ID | Discovery | Root Cause | Fix & Regression Test |
 | --- | --- | --- | --- |
 | **BP-01** | `[System.Xml.Serialization.XmlTextAttribute]` honored by Reflection, silently ignored by Source Generation | `PropertyFacts.Build` in `src/CoreXml.SourceGeneration/Specs/ModelFactsCache.cs` checked only `CoreXml.Serialization.XmlTextAttribute` and omitted `IsBclXmlSerializationAttr(cls, "XmlTextAttribute")`. | Fixed `PropertyFacts.Build`. Covered by `XmlSerializerBclEdgeCaseParityTests.UnprefixedAttributeUnderDefaultNamespace_And_XmlTextWithWhitespace_MatchBcl` and `XmlAttribute_RawWhitespaceNormalizationVsCharacterReference_MatchesXmlSpecAndBcl`. |
+| **BP-02** | `DataContract` collections of nullable value types (`int?[]`, `List<int?>`) emitted `ArrayOfint` instead of WCF's `ArrayOfNullableOfint` | `DataContractNaming` did not preserve the `NullableOf` wrapper prefix when computing `ArrayOf...` element names for `Nullable<T>` collection items. | Fixed `DataContract` nullable collection naming in `#1452` (PR `#1472`). Covered by `CoreXml.Interop.Tests` CoreWCF/WCF `DataContract` parity tests. |
 
 ### Excluded Legacy `System.Private.Xml` Scope
 

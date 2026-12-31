@@ -302,6 +302,37 @@ public sealed class MemorySafetyInvariantsTests
             (targetText.Contains("ArrayPool", StringComparison.Ordinal) ||
              targetText.Contains("Pool", StringComparison.OrdinalIgnoreCase)))
         {
+            // ZeroingArrayPool is the sole audited helper that wipes byte[] via CryptographicOperations.ZeroMemory
+            // before calling pool.Return(array, clearArray: false) (enforced by CXMS001 in MemorySafetyAnalyzer).
+            if (string.Equals(targetText, "ZeroingArrayPool", StringComparison.Ordinal) ||
+                targetText.EndsWith(".ZeroingArrayPool", StringComparison.Ordinal))
+            {
+                if (invocation.ArgumentList.Arguments.Any(static a =>
+                        a.Expression is LiteralExpressionSyntax lit &&
+                            (lit.IsKind(SyntaxKind.FalseLiteralExpression) || lit.IsKind(SyntaxKind.DefaultLiteralExpression))
+                        || a.Expression is DefaultExpressionSyntax
+                        || a.Expression is ObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: 0 }
+                        || a.Expression is ImplicitObjectCreationExpressionSyntax { ArgumentList.Arguments.Count: 0 }))
+                {
+                    violations.Add($"{relative}:{line}: ZeroingArrayPool.Return must not pass literal false/default: '{invocation}'");
+                }
+
+                return;
+            }
+
+            if (string.Equals(relative, "src/CoreXml/Internal/ZeroingArrayPool.cs", StringComparison.Ordinal) &&
+                string.Equals(targetText, "pool", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (targetText.Contains("ArrayPool<byte>", StringComparison.Ordinal) ||
+                targetText.Contains("ArrayPool<char>", StringComparison.Ordinal))
+            {
+                violations.Add($"{relative}:{line}: ArrayPool<byte/char>.Return must use CoreXml.Internal.ZeroingArrayPool.Return: '{invocation}'");
+                return;
+            }
+
             var args = invocation.ArgumentList.Arguments;
             if (args.Count < 2)
             {

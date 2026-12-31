@@ -82,9 +82,9 @@ internal static class XmlEncodingTranscoder
             if (isBomless && string.Equals(originalDeclaredEncoding, "utf-16", StringComparison.OrdinalIgnoreCase))
                 throw new FormatException("Generic UTF-16 requires a matching byte-order mark.");
             if (isLe && string.Equals(originalDeclaredEncoding, "utf-16be", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException($"XML encoding declaration '{originalDeclaredEncoding}' is incompatible with detected {detected} byte stream.");
+                throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
             if (!isLe && string.Equals(originalDeclaredEncoding, "utf-16le", StringComparison.OrdinalIgnoreCase))
-                throw new NotSupportedException($"XML encoding declaration '{originalDeclaredEncoding}' is incompatible with detected {detected} byte stream.");
+                throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
             return;
         }
 
@@ -113,12 +113,12 @@ internal static class XmlEncodingTranscoder
                         }
                     }
 
-                    if (XmlEncoding.TryExtractXmlDeclarationEncoding(declChars, out ReadOnlySpan<char> mismatched))
-                        throw new NotSupportedException($"XML encoding declaration '{mismatched}' is incompatible with detected {detected} byte stream.");
+                    if (XmlEncoding.TryExtractXmlDeclarationEncoding(declChars, out _))
+                        throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
                 }
                 finally
                 {
-                    ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
                 }
             }
         }

@@ -119,7 +119,7 @@ internal sealed class ExternalResourceLoader
         CancellationToken cancellationToken)
     {
         int cappedMax = maxBytes > int.MaxValue - 1 ? int.MaxValue - 1 : (int)maxBytes;
-        using var ms = new MemoryStream(Math.Min(cappedMax, 4096));
+        using var pooled = new XmlPooledBufferWriter(Math.Min(cappedMax, 4096), zeroBuffersOnDispose: true, maxBytes: Math.Max(cappedMax, 1));
         byte[] chunk = ArrayPool<byte>.Shared.Rent(8192);
         try
         {
@@ -138,13 +138,13 @@ internal sealed class ExternalResourceLoader
                 total += read;
                 if (total > cappedMax)
                     input.Throw(ParserErrorCode.DocumentLimit, "External XML resource byte limit exceeded.");
-                ms.Write(chunk, 0, read);
+                pooled.Write(chunk.AsSpan(0, read));
             }
-            return ms.ToArray();
+            return pooled.ToArray();
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            ZeroingArrayPool.Return(chunk);
         }
     }
 

@@ -1,4 +1,4 @@
-use quick_xml::{Reader, events::Event};
+use quick_xml::{Reader, XmlVersion, events::{BytesRef, Event}};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -26,7 +26,7 @@ fn require(ok: bool, message: impl Into<String>) -> Result<(), Box<dyn Error>> {
     }
 }
 fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::hex_lower(&Sha256::digest(bytes))
 }
 fn preview_version(value: &str) -> bool {
     fn decimal(value: &str) -> bool {
@@ -120,7 +120,133 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&apos;")
 }
-fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<String, String>), Box<dyn Error>> {
+fn is_xml10_char(c: char) -> bool {
+    matches!(c, '\u{9}' | '\u{a}' | '\u{d}' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}')
+}
+
+fn resolve_general_ref(reference: &BytesRef<'_>) -> Result<String, Box<dyn Error>> {
+    if let Some(ch) = reference.resolve_char_ref()? {
+        require(
+            is_xml10_char(ch),
+            format!("Illegal XML 1.0 character reference: &{};", reference.as_ref()),
+        )?;
+        return Ok(ch.to_string());
+    }
+    quick_xml::escape::resolve_predefined_entity(reference.as_ref())
+        .map(str::to_owned)
+        .ok_or_else(|| format!("Unrecognized XML entity reference: &{};", reference.as_ref()).into())
+}
+
+fn project_description(root: &Path, name: &str) -> Result<String, Box<dyn Error>> {
+    let csproj_path = root.join("src").join(name).join(format!("{name}.csproj"));
+    let bytes = fs::read(&csproj_path)?;
+    let mut reader = Reader::from_reader(bytes.as_slice());
+    reader.config_mut().expand_empty_elements = true;
+    let mut stack = Vec::<String>::new();
+    let mut descriptions = Vec::<String>::new();
+    let mut roots = 0;
+    loop {
+        match reader.read_event()? {
+            Event::Start(element) => {
+                let local = element.local_name().as_ref().to_owned();
+                if stack.is_empty() {
+                    roots += 1;
+                    require(
+                        roots == 1 && local == "Project",
+                        format!("Expected one <Project> document in src/{name}/{name}.csproj"),
+                    )?;
+                }
+                stack.push(local.clone());
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && local == "Description"
+                {
+                    descriptions.push(String::new());
+                }
+            }
+            Event::Text(text)
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && stack[2] == "Description" =>
+            {
+                descriptions
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&text.xml10_content());
+            }
+            Event::GeneralRef(reference)
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && stack[2] == "Description" =>
+            {
+                descriptions
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&resolve_general_ref(&reference)?);
+            }
+            Event::CData(text)
+                if stack.len() == 3
+                    && stack[0] == "Project"
+                    && stack[1] == "PropertyGroup"
+                    && stack[2] == "Description" =>
+            {
+                descriptions
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&text.xml10_content());
+            }
+            Event::End(_) => {
+                stack.pop();
+            }
+            Event::DocType(_) => {
+                return Err(format!("Project file must not contain a DTD: {name}").into());
+            }
+            Event::Text(text) if stack.is_empty() => {
+                require(
+                    text.xml10_content().trim().is_empty(),
+                    format!("Text outside <Project> root in src/{name}/{name}.csproj"),
+                )?;
+            }
+            Event::GeneralRef(_) if stack.is_empty() => {
+                return Err(format!("Entity reference outside <Project> root in src/{name}/{name}.csproj").into());
+            }
+            Event::GeneralRef(reference) => {
+                let _ = resolve_general_ref(&reference)?;
+            }
+            Event::CData(_) if stack.is_empty() => {
+                return Err(format!("CDATA outside <Project> root in src/{name}/{name}.csproj").into());
+            }
+            Event::Eof => {
+                require(
+                    roots == 1 && stack.is_empty(),
+                    format!("Incomplete project document: src/{name}/{name}.csproj"),
+                )?;
+                break;
+            }
+            _ => {}
+        }
+    }
+    require(
+        descriptions.len() == 1,
+        format!("Expected exactly one <Description> in src/{name}/{name}.csproj"),
+    )?;
+    let description = descriptions.remove(0).trim().to_owned();
+    require(
+        description.starts_with("[Core Tier] ") && description.len() > "[Core Tier] ".len(),
+        format!("Expected non-empty [Core Tier] <Description> in src/{name}/{name}.csproj"),
+    )?;
+    Ok(description)
+}
+
+fn nuspec(
+    bytes: &[u8],
+    name: &str,
+    version: &str,
+    expected_description: &str,
+) -> Result<(String, BTreeMap<String, String>), Box<dyn Error>> {
     let mut reader = Reader::from_reader(bytes);
     reader.config_mut().expand_empty_elements = true;
     let mut stack = Vec::<String>::new();
@@ -131,7 +257,7 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
     loop {
         match reader.read_event()? {
             Event::Start(element) => {
-                let local = std::str::from_utf8(element.local_name().as_ref())?.to_owned();
+                let local = element.local_name().as_ref().to_owned();
                 if local == "dependency" {
                     dependencies += 1;
                 }
@@ -149,10 +275,12 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
                         let mut attributes = BTreeMap::new();
                         for attribute in element.attributes() {
                             let attribute = attribute?;
-                            attributes.insert(
-                                std::str::from_utf8(attribute.key.as_ref())?.to_owned(),
-                                attribute.unescape_value()?.into_owned(),
-                            );
+                            let value = attribute.normalized_value(XmlVersion::Explicit1_0)?.into_owned();
+                            require(
+                                value.chars().all(is_xml10_char),
+                                "Illegal XML 1.0 character in repository attribute",
+                            )?;
+                            attributes.insert(attribute.key.as_ref().to_owned(), value);
                         }
                         repositories.push(attributes);
                     }
@@ -166,7 +294,17 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
                     .unwrap()
                     .last_mut()
                     .unwrap()
-                    .push_str(&text.unescape()?);
+                    .push_str(&text.xml10_content());
+            }
+            Event::GeneralRef(reference)
+                if stack.len() == 3 && stack[0] == "package" && stack[1] == "metadata" =>
+            {
+                fields
+                    .get_mut(&stack[2])
+                    .unwrap()
+                    .last_mut()
+                    .unwrap()
+                    .push_str(&resolve_general_ref(&reference)?);
             }
             Event::CData(text)
                 if stack.len() == 3 && stack[0] == "package" && stack[1] == "metadata" =>
@@ -176,7 +314,7 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
                     .unwrap()
                     .last_mut()
                     .unwrap()
-                    .push_str(&text.decode()?);
+                    .push_str(&text.xml10_content());
             }
             Event::End(_) => {
                 stack.pop();
@@ -184,9 +322,15 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
             Event::DocType(_) => return Err("Package metadata must not contain a DTD".into()),
             Event::Text(text) if stack.is_empty() => {
                 require(
-                    text.unescape()?.trim().is_empty(),
+                    text.xml10_content().trim().is_empty(),
                     "Text outside package metadata root",
                 )?;
+            }
+            Event::GeneralRef(_) if stack.is_empty() => {
+                return Err("Entity reference outside package metadata root".into());
+            }
+            Event::GeneralRef(reference) => {
+                let _ = resolve_general_ref(&reference)?;
             }
             Event::CData(_) if stack.is_empty() => {
                 return Err("CDATA outside package metadata root".into());
@@ -214,13 +358,9 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
         fields.get("readme") == Some(&vec!["README.md".to_string()]),
         format!("Package readme metadata must name README.md: {name}"),
     )?;
-    let expected = if name == GENERATOR {
-        "Source generator for CoreXml contracts."
-    } else {
-        "XML-first serialization with cached and generated contracts."
-    };
     require(
-        fields.get("description") == Some(&vec![expected.to_string()]),
+        !expected_description.is_empty()
+            && fields.get("description") == Some(&vec![expected_description.to_string()]),
         format!("Unexpected package description: {name}"),
     )?;
     require(
@@ -230,7 +370,7 @@ fn nuspec(bytes: &[u8], name: &str, version: &str) -> Result<(String, BTreeMap<S
                 == Some("https://github.com/ChaseDRedmon/CoreXml"),
         format!("Unexpected package repository metadata: {name}"),
     )?;
-    Ok((expected.into(), repositories.remove(0)))
+    Ok((expected_description.into(), repositories.remove(0)))
 }
 
 fn runtime_policy(runtime: &Value) -> Result<(), Box<dyn Error>> {
@@ -931,7 +1071,8 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         let mut ns = Vec::new();
         zip.by_name(&format!("{name}.nuspec"))?
             .read_to_end(&mut ns)?;
-        let (description, repository) = nuspec(&ns, name, version)?;
+        let expected_description = project_description(root, name)?;
+        let (description, repository) = nuspec(&ns, name, version, &expected_description)?;
         require(
             names.iter().filter(|n| n.as_str() == "README.md").count() == 1,
             format!("Package must contain exactly one root README.md: {name}"),
@@ -1214,6 +1355,7 @@ fn walk(p: &Path, suffix: &str) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     }
     Ok(out)
 }
+#[cfg(test)]
 fn command(
     root: &Path,
     out: &Path,

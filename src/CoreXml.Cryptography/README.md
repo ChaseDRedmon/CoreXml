@@ -1,5 +1,7 @@
 # CoreXml.Cryptography
 
+> **Package Tier:** **Core Tier** (pre-1.0) — primary general-purpose package prioritized for API stability, performance, and cross-stack parity. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Optional, bounded, NativeAOT-compatible XML security contracts, streaming UTF-8 canonicalization (`Utf8Canonicalizer`), enveloped XMLDSig signing/verification (`XmlEnvelopedSignature`), bounded streaming/enveloping/detached/multi-reference XMLDSig (`XmlStreamingSignature`), authenticated XML Encryption 1.1 (`XmlEncryption`), trust policy, resource limits, and verified-content ownership for `CoreXml` on `.NET 10` and `.NET 11`.
 
 ## Dependency Boundary

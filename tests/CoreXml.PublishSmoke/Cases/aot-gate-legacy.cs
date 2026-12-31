@@ -51,10 +51,18 @@ internal static class AotGateLegacy
             encDataSel,
             StaticKeyMaterialResolver.FromCertificate(cert, "leg-rec"),
             new XmlDecryptionOptions { Profile = XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption });
-        if (dec.SecurityTier != XmlAlgorithmSecurityTier.LegacyCompat ||
-            !Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).Contains("legacy-aot", StringComparison.Ordinal))
+        byte[] decryptedBytes = dec.ToDecryptedUtf8Bytes();
+        try
         {
-            throw new InvalidOperationException("Legacy AES-256-CBC + RSA-1.5 NativeAOT roundtrip failed.");
+            if (dec.SecurityTier != XmlAlgorithmSecurityTier.LegacyCompat ||
+                !Encoding.UTF8.GetString(decryptedBytes).Contains("legacy-aot", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Legacy AES-256-CBC + RSA-1.5 NativeAOT roundtrip failed.");
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(decryptedBytes);
         }
     }
 

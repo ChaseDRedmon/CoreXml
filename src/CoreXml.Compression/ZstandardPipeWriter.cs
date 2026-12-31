@@ -298,6 +298,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         finally
         {
             _disposed = true;
+            _cancellation.Dispose();
             _encoder.Dispose();
         }
     }
@@ -310,6 +311,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         finally
         {
             _disposed = true;
+            _cancellation.Dispose();
             _encoder.Dispose();
         }
     }
@@ -369,7 +371,7 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
     {
         if (_input is not null)
         {
-            ArrayPool<byte>.Shared.Return(_input, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(_input);
             _input = null;
         }
     }

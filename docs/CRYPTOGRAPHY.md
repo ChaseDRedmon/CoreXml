@@ -22,6 +22,11 @@
 - **Strict Classical Presets & Analyzers:** Across `Cryptography`, `Legacy`, `XAdES`, `Packaging.Asic`, `Saml2`, `As4`, `Iso20022`, `CoreWCF.Security`, `Epub`, and `Media.Imf`, strict classical presets enforce `RSA >= 3072` (`RSA-PSS` preferred), `ECDSA` / `ECDH-ES` `P-384`/`P-521` (rejecting `P-256`), `SHA-384`/`SHA-512` digests, `HKDF-SHA384`/`512`, and `AES-256-GCM` (rejecting `AES-128-GCM`). Note that `RSA-3072` and `P-384` are interim classical hardening per NIST IR 8547 (deprecated after 2030, disallowed after 2035) and CNSA 2.0. Roslyn analyzers `CXML9001–CXML9009` govern all 10 cryptography-consuming packages: deprecated core presets (`CXML9001` with primary upgrade + optional `LegacyMirror` CodeFix), `RSA < 3072` / `P-256` floors (`CXML9002`), metadata-driven deprecated algorithm enums (`CXML9003`), `Legacy` / `Evicted` dependencies (`CXML9004`), `RSASSA-PKCS1-v1_5` upgrade guidance (`CXML9005`), unauthenticated legacy AES-CBC guards (`CXML9006`), deprecated APIs inside `Legacy` (`CXML9007` with CodeFix), opt-in post-quantum preset hints (`CXML9008`, disabled by default), and evicted legacy URI quarantine enforcement outside `Legacy` (`CXML9009`).
 - **Ed25519 / X25519 Zero-External-Dependency Decision:** Neither `.NET 10.0.16` nor `.NET 11.0.1` ships standalone `Ed25519` or `X25519` types (`dotnet/runtime#63174`, `dotnet/runtime#126206`; only `CompositeMLDsaAlgorithm` mentions `Ed25519`). To preserve zero external cryptographic dependencies, `XmlCryptoProviderCapabilities.IsSupported(...)` returns `false` and both algorithms fail closed with `XmlSecurityFailureKind.UnsupportedProvider` by default. Callers needing Curve25519 plug in an external backend explicitly via `IXmlCustomSignatureProvider` (enforcing exact 64-byte Ed25519 signatures) or `IXmlKeyAgreementProvider` (feeding raw 32-byte shared secrets into `HKDF` -> `AesKeyWrap` -> `AesGcm`).
 - **SOAP / Healthcare Middleware (`CoreXml.CoreWCF.Security`):** Runs **before `UseServiceModel()`** so untrusted, replayed, oversized, or tampered envelopes are rejected with a privacy-safe SOAP Fault before CoreWCF dispatch. `XuaSamlValidationOptions.SignatureProfile` and `SenderVouchesKeyConstraints` are configurable for strict classical, custom provider, or explicitly attached compatibility profiles.
+- **`0.4.0` PKI Trust, Unified Replay Protection, Telemetry & SC-4 Controls:**
+  - **PKI chain trust (`X509ChainTrustPolicy` / `X509ChainTrustPolicyOptions`):** Fail-closed `CustomRootTrust` by default, anti-SSRF local anchor gating before online CRL/OCSP fetches, `DisableCertificateDownloads = true`, strict offline DER CRL validation (`X509OfflineCrlValidator` with multi-CRL revocation scanning and inner/outer `AlgorithmIdentifier` DER equality), intermediate CA RSA >= 2048 / NIST curve checks, EKU/KeyUsage/Subject/DNS/URI SAN checks, `TimeProvider` + `ClockSkew`, and bounded leaf-cache eviction.
+  - **Unified async replay protection (`IXmlAsyncReplayCache` / `BoundedXmlReplayCache`):** SHA-256 hashed replay keys with non-blocking async paths across `CoreXml.Cryptography`, `CoreXml.Saml2` (`Saml2FailureKind.ReplayDetected`, `MaxAssertionLifetime`, `ReplayCache`), `CoreXml.As4` (fail-closed default `BoundedAs4ReplayCache` + `AsyncAs4ReplayCacheAdapter`), and `CoreXml.CoreWCF.Security` (`AsyncXmlReplayCacheAdapter`).
+  - **Privacy-safe security audit callbacks & telemetry:** Non-PHI `XmlSecurityAuditEvent` / `XmlSecurityTelemetry` (`ActivitySource`/`Meter` `"CoreXml.Security"`), enriched `SoapSecurityAuditEvent` + `SoapSecurityTelemetry`, and `FhirDirectoryAuditEvent` / `FhirDirectoryTelemetry` (`"CoreXml.Json.AspNetCore"`).
+  - **Memory & spill scrubbing:** `ZeroingArrayPool` (`CryptographicOperations.ZeroMemory` before `ArrayPool<byte>.Return` / `ArrayPool<char>.Return`, covering oversized buffers), public `XmlZeroingMemoryPool.Shared`, ephemeral AES-256-GCM encrypted disk spills (`XmlEncryptedTempFile`) for MTOM/AS4/SOAP attachments, and `CXML9001` warnings on omitted/`null` Stage-2 defaults with `XmlCryptographyFixAllProvider` multi-URI `FixAll` support. See [Regulated Healthcare & Enterprise Hardening](REGULATED-HARDENING.md).
 - **`0.2.0` Quota & Verified-Header Controls:** Security options and limits add `MaxCandidateVerificationAttempts` (`CoreXml.Cryptography`, `XAdES`, `Saml2`, `As4`), `MaxCertificatesPerEntity` (`Saml2`), `MaxUnsignedProperties` and `VerifiedTargetXmlUtf8` (`XAdES`), and `StripVerifiedSecurityHeader` (default `true` on `XuaSamlValidationOptions`, `WsSecuritySoapValidationOptions`, and `SoapAttachmentValidationOptions`). All shipped security assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks and default `CryptographicOperations.ZeroMemory` buffer zeroing.
 - **XAdES, SAML 2.0, and AS4:** Offline-first ETSI EN 319 132-1 XAdES (`B-B`/`B-T`/`B-LT`/`B-LTA`), standalone NativeAOT SAML 2.0, and EU eDelivery AS4 1.15/2.0 profiles ship with strict classical presets alongside Stage-2 compatibility presets.
 
@@ -131,6 +136,45 @@ var legacyEnc = XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption;
 
 ## Safe Consumption Pattern
 
+### Strict Classical (`StrictClassicalV1`) & FIPS-Host Presets
+
+`CoreXml` emits `CXML9001` whenever callers omit `SignatureProfile` / `Profile` (or explicitly pass `null` to `XuaSamlValidationOptions.SignatureProfile`) and silently inherit Stage-2 (`RSA-2048` / `P-256`) defaults. Explicitly select strict classical presets (`RSA >= 3072`, `P-384/P-521`, `SHA-384/512`, `AES-256-GCM`) for new regulated deployments:
+
+```csharp
+var xuaOptions = new XuaSamlValidationOptions
+{
+    SignerTrustPolicy = trustPolicy,
+    ValidIssuers = ["https://idp.example.org"],
+    ValidAudiences = ["https://api.example.org"],
+    SignatureProfile = XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1,
+    ReplayCache = sharedReplayCache,
+};
+
+var saml2Options = new Saml2VerificationOptions
+{
+    SignatureProfile = Saml2SignatureProfiles.StrictClassicalV1,
+    ReplayCache = sharedAsyncReplayCache,
+    ExpectedAudience = "https://sp.example.org",
+    ExpectedRecipient = "https://sp.example.org/acs",
+};
+
+var wsSecOptions = new WsSecuritySoapValidationOptions
+{
+    Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampStrictClassicalV1,
+    SignerTrustPolicy = trustPolicy,
+    ReplayCache = sharedReplayCache,
+};
+
+var attachmentOptions = new SoapAttachmentValidationOptions
+{
+    Profile = SoapAttachmentSecurityProfile.MtomXopBinarySignedStrictClassicalV1,
+    SignerTrustPolicy = trustPolicy,
+    ReplayCache = sharedReplayCache,
+};
+```
+
+> **FIPS-validated host providers:** `CoreXml` delegates raw cryptographic operations (`RSA`, `ECDsa`, `AesGcm`, `IncrementalHash`, `X509Certificate2`) to the host .NET runtime's OS provider (Windows CNG FIPS or Linux OpenSSL FIPS provider). Enabling `StrictClassicalV1` enforces stronger key/hash floors at the XML protocol layer; FIPS 140-3 compliance requires configuring FIPS-validated mode on the host OS/runtime and managing private keys in an HSM or KMS.
+
 1. **Always consume verified output, never the raw untrusted buffer:**
    ```csharp
    using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(
@@ -144,7 +188,7 @@ var legacyEnc = XmlLegacyProfiles.LegacyAes256CbcRsa15Encryption;
    // or verified.OpenVerifiedDocument().
    PurchaseOrder? order = verified.Deserialize<PurchaseOrder>(MyXmlContext.Default);
    ```
-2. **Pin trust explicitly:** Supply a `PinnedCertificateTrustPolicy` or custom `IXmlSignerTrustPolicy` enforcing validity windows, key usage (`DigitalSignature`), and minimum key sizes. Never trust unvalidated embedded `<ds:X509Certificate>` elements.
+2. **Pin trust explicitly:** Supply a `PinnedCertificateTrustPolicy`, `X509ChainTrustPolicy` (with explicit `TrustedRootCertificates`, optional `OfflineCrls`, and `AllowedSubjectNames` / `AllowedDnsNames` / `AllowedUriNames`), or custom `IXmlSignerTrustPolicy` enforcing validity windows, key usage (`DigitalSignature`), and minimum key sizes. Never trust unvalidated embedded `<ds:X509Certificate>` elements.
 3. **Bound resources explicitly:** Configure `XmlSecurityLimits` (`MaxInputBytes`, `MaxDepth`, `MaxAttributesPerElement`, `MaxReferences`, `MaxDecodedBase64Bytes`, `MaxExpandedCanonicalBytes`, `MaxAggregateWorkUnits`) and `XmlSecurityAdmissionGate` for concurrent endpoints.
 4. **Dispose results promptly:** `VerifiedXmlSelection`, `VerifiedBinarySelection`, `VerifiedXmlSignatureBundle`, `DecryptedXmlResult`, `DetachedEncryptedBinaryResult`, and `DetachedDecryptedBinaryResult` zero their pooled backing buffers with `CryptographicOperations.ZeroMemory` on `Dispose()`.
 

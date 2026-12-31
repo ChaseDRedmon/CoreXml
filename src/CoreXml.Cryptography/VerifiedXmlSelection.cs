@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using CoreXml.Dom;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -267,7 +268,7 @@ public sealed class VerifiedXmlSelection : IDisposable
     {
         if (buffer is null) return;
         if (_returnToPool)
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            ZeroingArrayPool.Return(buffer);
         else
             CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _length));
     }

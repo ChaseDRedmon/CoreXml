@@ -233,7 +233,7 @@ public sealed class XmlDocument : IDisposable
         }
         catch
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
             throw;
         }
         return ParseOwnedBuffer(rented, written, maxDocumentBytes, options, baseUri, xmlIdMode);
@@ -279,7 +279,7 @@ public sealed class XmlDocument : IDisposable
                     int nextSize = (int)Math.Min(maxDocumentBytes, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                     rented = grown;
                 }
                 int maxRead = Math.Min(rented.Length - total, maxDocumentBytes - total);
@@ -290,7 +290,7 @@ public sealed class XmlDocument : IDisposable
         }
         catch
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
             throw;
         }
 
@@ -337,7 +337,7 @@ public sealed class XmlDocument : IDisposable
                     int nextSize = (int)Math.Min(maxDocumentBytes, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                     rented = grown;
                 }
                 int maxRead = Math.Min(rented.Length - total, maxDocumentBytes - total);
@@ -348,7 +348,7 @@ public sealed class XmlDocument : IDisposable
         }
         catch
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
             throw;
         }
 
@@ -390,7 +390,7 @@ public sealed class XmlDocument : IDisposable
                             int nextSize = (int)Math.Min(maxDocumentBytes, Math.Max((long)rented.Length * 2, (long)total + chunkLen));
                             byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                             rented.AsSpan(0, total).CopyTo(grown);
-                            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                            ZeroingArrayPool.Return(rented);
                             rented = grown;
                         }
                         buffer.CopyTo(rented.AsSpan(total, chunkLen));
@@ -408,7 +408,7 @@ public sealed class XmlDocument : IDisposable
         }
         catch
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
             throw;
         }
 
@@ -757,7 +757,7 @@ public sealed class XmlDocument : IDisposable
         if (rows is not null)
             ArrayPool<Row>.Shared.Return(rows, clearArray: true);
         if (data is not null)
-            ArrayPool<byte>.Shared.Return(data, clearArray: true);
+            ZeroingArrayPool.Return(data);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -872,7 +872,7 @@ public sealed class XmlDocument : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1133,7 +1133,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1153,7 +1153,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1170,7 +1170,7 @@ public sealed class XmlDocument : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1867,7 +1867,7 @@ public sealed class XmlDocument : IDisposable
             }
             finally
             {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                if (rented is not null) ZeroingArrayPool.Return(rented);
             }
         }
         finally
@@ -1895,7 +1895,7 @@ public sealed class XmlDocument : IDisposable
             }
             finally
             {
-                if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                if (rented is not null) ZeroingArrayPool.Return(rented);
             }
         }
         finally
@@ -1925,7 +1925,7 @@ public sealed class XmlDocument : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -1948,7 +1948,7 @@ public sealed class XmlDocument : IDisposable
         }
         finally
         {
-            if (rented is not null) ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            if (rented is not null) ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -2271,7 +2271,7 @@ public sealed class XmlDocument : IDisposable
                     if (rentedBytes is null || rentedBytes.Length < raw.Length)
                     {
                         byte[] nextBytes = ArrayPool<byte>.Shared.Rent(raw.Length);
-                        if (rentedBytes is not null) ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+                        if (rentedBytes is not null) ZeroingArrayPool.Return(rentedBytes);
                         rentedBytes = nextBytes;
                     }
                     int len = Utf8XmlReader.UnescapeToUtf8(raw, kind, rentedBytes, _xml11);
@@ -2284,7 +2284,7 @@ public sealed class XmlDocument : IDisposable
                     int nextCap = Math.Max(dest.Length * 2, written + maxChars);
                     char[] grown = ArrayPool<char>.Shared.Rent(nextCap);
                     dest[..written].CopyTo(grown);
-                    if (rentedChars is not null) ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
+                    if (rentedChars is not null) ZeroingArrayPool.Return(rentedChars);
                     rentedChars = grown;
                     dest = grown;
                 }
@@ -2294,8 +2294,8 @@ public sealed class XmlDocument : IDisposable
         }
         finally
         {
-            if (rentedChars is not null) ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
-            if (rentedBytes is not null) ArrayPool<byte>.Shared.Return(rentedBytes, clearArray: true);
+            if (rentedChars is not null) ZeroingArrayPool.Return(rentedChars);
+            if (rentedBytes is not null) ZeroingArrayPool.Return(rentedBytes);
         }
     }
 

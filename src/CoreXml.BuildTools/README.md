@@ -1,5 +1,7 @@
 # CoreXml.BuildTools
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Minimal-diff, fail-closed, NativeAOT-compatible (`IsAotCompatible=true`) static editors and repository path-containment validation for build-system XML formats, built on `CoreXml` and `CoreXml.Trivia`.
 
 ## Requirements & Dependencies

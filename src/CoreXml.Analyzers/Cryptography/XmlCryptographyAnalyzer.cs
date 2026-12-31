@@ -52,9 +52,20 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
             ["XmlDsigExcC14NTransformUrl"] = "XmlSecurityAlgorithmUris.ExclusiveC14n10WithoutComments",
             ["XmlDsigExcC14NWithCommentsTransformUrl"] = "XmlSecurityAlgorithmUris.ExclusiveC14n10WithComments",
             ["XmlDsigC14NTransformUrl"] = "XmlSecurityAlgorithmUris.InclusiveC14n10WithoutComments",
+            ["XmlDsigC14NWithCommentsTransformUrl"] = "XmlSecurityAlgorithmUris.InclusiveC14n10WithComments",
             ["XmlDsigEnvelopedSignatureTransformUrl"] = "XmlSecurityAlgorithmUris.EnvelopedSignature",
             ["XmlDsigBase64TransformUrl"] = "XmlSecurityAlgorithmUris.Base64Transform",
             ["XmlDsigNamespaceUrl"] = "XmlSecurityAlgorithmUris.XmlDsigNamespace",
+        }.ToImmutableDictionary(StringComparer.Ordinal);
+
+    private static readonly ImmutableDictionary<string, string> s_encryptedXmlUriMap =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["XmlEncNamespaceUrl"] = "XmlSecurityAlgorithmUris.XmlEncNamespace",
+            ["XmlEncSHA256Url"] = "XmlSecurityAlgorithmUris.Sha256",
+            ["XmlEncSHA512Url"] = "XmlSecurityAlgorithmUris.Sha512",
+            ["XmlEncAES128KeyWrapUrl"] = "XmlSecurityAlgorithmUris.Aes128KeyWrap",
+            ["XmlEncAES256KeyWrapUrl"] = "XmlSecurityAlgorithmUris.Aes256KeyWrap",
         }.ToImmutableDictionary(StringComparer.Ordinal);
 
     private static readonly DiagnosticDescriptor s_undisposedCryptoResourceRule = new(
@@ -138,6 +149,15 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.MigrateLegacySignedAndEncryptedXml));
 
+    private static readonly DiagnosticDescriptor s_cryptoPlaintextUnzeroedBufferRule = new(
+        DiagnosticIds.CryptoPlaintextUnzeroedBuffer,
+        "Cryptographic or security plaintext materialized into unzeroed caller-owned buffer",
+        "{0}",
+        DiagnosticCategories.Security,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        helpLinkUri: DiagnosticIds.HelpLink(DiagnosticIds.CryptoPlaintextUnzeroedBuffer));
+
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
     [
         s_undisposedCryptoResourceRule,
@@ -149,6 +169,7 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         s_preferAsyncOrFusedCryptoRule,
         s_migrateC14nAndUrisRule,
         s_migrateSignedAndEncryptedXmlRule,
+        s_cryptoPlaintextUnzeroedBufferRule,
     ];
 
     public override void Initialize(AnalysisContext context)
@@ -185,11 +206,36 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
             bool hasStxCrypto = symbols.StxUtf8Canonicalizer is not null
                 || symbols.StxXmlEnvelopedSignature is not null
                 || symbols.StxXmlEncryption is not null;
+            bool hasSecurityCompanion = HasNamespace(startContext.Compilation, "CoreXml", "Cryptography")
+                || HasNamespace(startContext.Compilation, "CoreXml", "Saml2")
+                || HasNamespace(startContext.Compilation, "CoreXml", "As4")
+                || HasNamespace(startContext.Compilation, "CoreXml", "CoreWCF", "Security");
             bool hasBclCrypto = symbols.BclSignedXml is not null
                 || symbols.BclEncryptedXml is not null
                 || bclExcC14n is not null
                 || bclC14n is not null
                 || bclXPathTransform is not null;
+
+            if (!hasStxCrypto && !hasBclCrypto && !hasSecurityCompanion)
+            {
+                return;
+            }
+
+            if (hasStxCrypto || hasSecurityCompanion)
+            {
+                INamedTypeSymbol? memoryStreamType = startContext.Compilation.GetTypeByMetadataName("System.IO.MemoryStream");
+                INamedTypeSymbol? arrayBufferWriterOpen = startContext.Compilation.GetTypeByMetadataName("System.Buffers.ArrayBufferWriter`1");
+                INamedTypeSymbol? cryptoOpsType = startContext.Compilation.GetTypeByMetadataName("System.Security.Cryptography.CryptographicOperations");
+
+                startContext.RegisterOperationBlockAction(
+                    ctx => AnalyzeCryptoPlaintextBuffers(
+                        ctx,
+                        verifiedSelection,
+                        decryptedResult,
+                        memoryStreamType,
+                        arrayBufferWriterOpen,
+                        cryptoOpsType));
+            }
 
             if (!hasStxCrypto && !hasBclCrypto)
             {
@@ -250,13 +296,27 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                 }, OperationKind.PropertyReference);
             }
 
-            if (symbols.BclSignedXml is not null)
+            if (symbols.BclSignedXml is not null || symbols.BclEncryptedXml is not null)
             {
                 startContext.RegisterOperationAction(ctx =>
                 {
                     var fieldRef = (IFieldReferenceOperation)ctx.Operation;
-                    if (SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, symbols.BclSignedXml)
-                        && s_signedXmlUriMap.TryGetValue(fieldRef.Field.Name, out string? replacement))
+                    string? replacement = null;
+                    string? ownerName = null;
+                    if (symbols.BclSignedXml is not null
+                        && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, symbols.BclSignedXml)
+                        && s_signedXmlUriMap.TryGetValue(fieldRef.Field.Name, out replacement))
+                    {
+                        ownerName = "SignedXml";
+                    }
+                    else if (symbols.BclEncryptedXml is not null
+                        && SymbolEqualityComparer.Default.Equals(fieldRef.Field.ContainingType, symbols.BclEncryptedXml)
+                        && s_encryptedXmlUriMap.TryGetValue(fieldRef.Field.Name, out replacement))
+                    {
+                        ownerName = "EncryptedXml";
+                    }
+
+                    if (replacement is not null && ownerName is not null)
                     {
                         ImmutableDictionary<string, string?>.Builder props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
                         if (hasStxCrypto)
@@ -269,7 +329,7 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
                             s_migrateC14nAndUrisRule,
                             fieldRef.Syntax.GetLocation(),
                             props.ToImmutable(),
-                            $"Consider migrating 'SignedXml.{fieldRef.Field.Name}' to '{replacement}'"));
+                            $"Consider migrating '{ownerName}.{fieldRef.Field.Name}' to '{replacement}'"));
                     }
                 }, OperationKind.FieldReference);
             }
@@ -1164,5 +1224,420 @@ public sealed class XmlCryptographyAnalyzer : DiagnosticAnalyzer
         }
 
         return op;
+    }
+
+    private static bool HasNamespace(Compilation compilation, params string[] parts)
+    {
+        INamespaceSymbol current = compilation.GlobalNamespace;
+        foreach (string part in parts)
+        {
+            INamespaceSymbol? next = null;
+            foreach (INamespaceSymbol child in current.GetNamespaceMembers())
+            {
+                if (string.Equals(child.Name, part, StringComparison.Ordinal))
+                {
+                    next = child;
+                    break;
+                }
+            }
+
+            if (next is null)
+            {
+                return false;
+            }
+
+            current = next;
+        }
+
+        return true;
+    }
+
+    private static void AnalyzeCryptoPlaintextBuffers(
+        OperationBlockAnalysisContext context,
+        INamedTypeSymbol? verifiedSelection,
+        INamedTypeSymbol? decryptedResult,
+        INamedTypeSymbol? memoryStreamType,
+        INamedTypeSymbol? arrayBufferWriterOpen,
+        INamedTypeSymbol? cryptoOpsType)
+    {
+        var zeroedInFinallyPositions = new Dictionary<ILocalSymbol, int>(SymbolEqualityComparer.Default);
+        var finallyTryGetBufferAliases = new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+        foreach (IOperation block in context.OperationBlocks)
+        {
+            CollectZeroedInFinallyLocals(
+                block,
+                insideFinally: false,
+                currentFunction: context.OwningSymbol,
+                cryptoOpsType,
+                memoryStreamType,
+                zeroedInFinallyPositions,
+                finallyTryGetBufferAliases);
+        }
+
+        foreach (KeyValuePair<ILocalSymbol, ILocalSymbol> alias in finallyTryGetBufferAliases)
+        {
+            if (zeroedInFinallyPositions.TryGetValue(alias.Key, out int wipeEnd))
+            {
+                RecordMaxWipePosition(zeroedInFinallyPositions, alias.Value, wipeEnd);
+            }
+        }
+
+        foreach (IOperation block in context.OperationBlocks)
+        {
+            ReportCryptoPlaintextBufferDiagnostics(
+                block,
+                context,
+                verifiedSelection,
+                decryptedResult,
+                memoryStreamType,
+                arrayBufferWriterOpen,
+                zeroedInFinallyPositions);
+        }
+    }
+
+    private static void CollectZeroedInFinallyLocals(
+        IOperation op,
+        bool insideFinally,
+        ISymbol currentFunction,
+        INamedTypeSymbol? cryptoOpsType,
+        INamedTypeSymbol? memoryStreamType,
+        Dictionary<ILocalSymbol, int> zeroedInFinallyPositions,
+        Dictionary<ILocalSymbol, ILocalSymbol> finallyTryGetBufferAliases)
+    {
+        // Reset insideFinally when entering a lambda or local function and switch currentFunction to that nested
+        // function's symbol: outer locals captured by a callback cannot be credited as wiped by the callback, while
+        // locals declared inside the lambda/local function can be credited when wiped in its own finally block.
+        if (op is IAnonymousFunctionOperation anonFunc)
+        {
+            CollectZeroedInFinallyLocals(
+                anonFunc.Body,
+                insideFinally: false,
+                currentFunction: anonFunc.Symbol,
+                cryptoOpsType,
+                memoryStreamType,
+                zeroedInFinallyPositions,
+                finallyTryGetBufferAliases);
+            return;
+        }
+
+        if (op is ILocalFunctionOperation localFunc)
+        {
+            if (localFunc.Body is not null)
+            {
+                CollectZeroedInFinallyLocals(
+                    localFunc.Body,
+                    insideFinally: false,
+                    currentFunction: localFunc.Symbol,
+                    cryptoOpsType,
+                    memoryStreamType,
+                    zeroedInFinallyPositions,
+                    finallyTryGetBufferAliases);
+            }
+
+            return;
+        }
+
+        if (op is ITryOperation tryOp)
+        {
+            CollectZeroedInFinallyLocals(tryOp.Body, insideFinally, currentFunction, cryptoOpsType, memoryStreamType, zeroedInFinallyPositions, finallyTryGetBufferAliases);
+            foreach (ICatchClauseOperation catchClause in tryOp.Catches)
+            {
+                CollectZeroedInFinallyLocals(catchClause, insideFinally, currentFunction, cryptoOpsType, memoryStreamType, zeroedInFinallyPositions, finallyTryGetBufferAliases);
+            }
+
+            if (tryOp.Finally is not null)
+            {
+                CollectZeroedInFinallyLocals(tryOp.Finally, insideFinally: true, currentFunction, cryptoOpsType, memoryStreamType, zeroedInFinallyPositions, finallyTryGetBufferAliases);
+            }
+
+            return;
+        }
+
+        if (insideFinally && op is IInvocationOperation inv)
+        {
+            if (cryptoOpsType is not null
+                && inv.TargetMethod.IsStatic
+                && string.Equals(inv.TargetMethod.Name, "ZeroMemory", StringComparison.Ordinal)
+                && SymbolEqualityComparer.Default.Equals(inv.TargetMethod.ContainingType, cryptoOpsType)
+                && inv.Arguments.Length == 1
+                && TryExtractZeroMemoryTargetLocal(inv.Arguments[0].Value, out ILocalSymbol? wipedLocal)
+                && SymbolEqualityComparer.Default.Equals(wipedLocal!.ContainingSymbol, currentFunction))
+            {
+                RecordMaxWipePosition(zeroedInFinallyPositions, wipedLocal!, inv.Syntax.Span.End);
+            }
+            else if (memoryStreamType is not null
+                && !inv.TargetMethod.IsStatic
+                && string.Equals(inv.TargetMethod.Name, "TryGetBuffer", StringComparison.Ordinal)
+                && inv.TargetMethod.ContainingType is INamedTypeSymbol owner
+                && DerivesFromOrEquals(owner, memoryStreamType)
+                && inv.Instance is not null
+                && UnwrapConversion(inv.Instance) is ILocalReferenceOperation msRef
+                && inv.Arguments.Length == 1
+                && TryExtractOutLocal(inv.Arguments[0].Value, out ILocalSymbol? segLocal)
+                && SymbolEqualityComparer.Default.Equals(msRef.Local.ContainingSymbol, currentFunction)
+                && SymbolEqualityComparer.Default.Equals(segLocal!.ContainingSymbol, currentFunction))
+            {
+                finallyTryGetBufferAliases[segLocal!] = msRef.Local;
+            }
+        }
+
+        foreach (IOperation child in op.ChildOperations)
+        {
+            CollectZeroedInFinallyLocals(child, insideFinally, currentFunction, cryptoOpsType, memoryStreamType, zeroedInFinallyPositions, finallyTryGetBufferAliases);
+        }
+    }
+
+    private static void RecordMaxWipePosition(Dictionary<ILocalSymbol, int> map, ILocalSymbol local, int position)
+    {
+        if (!map.TryGetValue(local, out int existing) || position > existing)
+        {
+            map[local] = position;
+        }
+    }
+
+    private static bool TryExtractZeroMemoryTargetLocal(IOperation op, out ILocalSymbol? local)
+    {
+        IOperation current = UnwrapConversion(op);
+        switch (current)
+        {
+            case ILocalReferenceOperation localRef:
+                local = localRef.Local;
+                return true;
+
+            case IPropertyReferenceOperation propRef when propRef.Instance is not null
+                && propRef.Property.Name is "Array" or "Span" or "Memory":
+                return TryExtractZeroMemoryTargetLocal(propRef.Instance, out local);
+
+            case IInvocationOperation inv:
+                if (inv.Instance is not null
+                    && inv.TargetMethod.Name is "AsSpan" or "Slice" or "GetBuffer")
+                {
+                    return TryExtractZeroMemoryTargetLocal(inv.Instance, out local);
+                }
+
+                if (inv.TargetMethod.IsStatic
+                    && inv.Arguments.Length >= 1
+                    && inv.TargetMethod.Name is "AsSpan" or "AsBytes")
+                {
+                    return TryExtractZeroMemoryTargetLocal(inv.Arguments[0].Value, out local);
+                }
+                break;
+
+            case IObjectCreationOperation ctor when ctor.Arguments.Length >= 1
+                && ctor.Type is INamedTypeSymbol { Name: "Span" or "ArraySegment" }:
+                return TryExtractZeroMemoryTargetLocal(ctor.Arguments[0].Value, out local);
+        }
+
+        local = null;
+        return false;
+    }
+
+    private static bool TryExtractOutLocal(IOperation op, out ILocalSymbol? local)
+    {
+        IOperation unwrapped = UnwrapConversion(op);
+        if (unwrapped is IDeclarationExpressionOperation declExpr)
+        {
+            unwrapped = declExpr.Expression;
+        }
+
+        if (unwrapped is ILocalReferenceOperation localRef)
+        {
+            local = localRef.Local;
+            return true;
+        }
+
+        local = null;
+        return false;
+    }
+
+    private static void ReportCryptoPlaintextBufferDiagnostics(
+        IOperation op,
+        OperationBlockAnalysisContext context,
+        INamedTypeSymbol? verifiedSelection,
+        INamedTypeSymbol? decryptedResult,
+        INamedTypeSymbol? memoryStreamType,
+        INamedTypeSymbol? arrayBufferWriterOpen,
+        Dictionary<ILocalSymbol, int> zeroedInFinallyPositions)
+    {
+        switch (op)
+        {
+            case IInvocationOperation invocation:
+                CheckCryptoPlaintextInvocation(
+                    invocation,
+                    context,
+                    verifiedSelection,
+                    decryptedResult,
+                    memoryStreamType,
+                    arrayBufferWriterOpen,
+                    zeroedInFinallyPositions);
+                break;
+
+            case IObjectCreationOperation creation:
+                if (creation.Type is INamedTypeSymbol createdType && IsHighSensitivitySecurityNamespace(createdType.ContainingNamespace))
+                {
+                    CheckSecurityBufferArguments(
+                        creation.Arguments,
+                        createdType.Name,
+                        context,
+                        memoryStreamType,
+                        arrayBufferWriterOpen,
+                        zeroedInFinallyPositions);
+                }
+                break;
+        }
+
+        foreach (IOperation child in op.ChildOperations)
+        {
+            ReportCryptoPlaintextBufferDiagnostics(
+                child,
+                context,
+                verifiedSelection,
+                decryptedResult,
+                memoryStreamType,
+                arrayBufferWriterOpen,
+                zeroedInFinallyPositions);
+        }
+    }
+
+    private static void CheckCryptoPlaintextInvocation(
+        IInvocationOperation invocation,
+        OperationBlockAnalysisContext context,
+        INamedTypeSymbol? verifiedSelection,
+        INamedTypeSymbol? decryptedResult,
+        INamedTypeSymbol? memoryStreamType,
+        INamedTypeSymbol? arrayBufferWriterOpen,
+        Dictionary<ILocalSymbol, int> zeroedInFinallyPositions)
+    {
+        IMethodSymbol method = invocation.TargetMethod;
+        INamedTypeSymbol? owner = method.ContainingType;
+        if (owner is null)
+        {
+            return;
+        }
+
+        // Case 1: Plaintext materialization methods on DecryptedXmlResult and VerifiedXmlSelection
+        bool isDecryptedMaterialization = decryptedResult is not null
+            && SymbolEqualityComparer.Default.Equals(owner, decryptedResult)
+            && method.Name is "ToDecryptedUtf8Bytes" or "ToReconstructedDocumentUtf8Bytes";
+
+        bool isVerifiedMaterialization = verifiedSelection is not null
+            && SymbolEqualityComparer.Default.Equals(owner, verifiedSelection)
+            && string.Equals(method.Name, "ToUtf8Bytes", StringComparison.Ordinal);
+
+        if (isDecryptedMaterialization || isVerifiedMaterialization)
+        {
+            if (!IsAssignedToLocalZeroedAfter(invocation, zeroedInFinallyPositions))
+            {
+                string preferredApi = isDecryptedMaterialization
+                    ? "'DeserializeDecrypted<T>()' / 'OpenDecryptedDocument()'"
+                    : "'Deserialize<T>()'";
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_cryptoPlaintextUnzeroedBufferRule,
+                    invocation.Syntax.GetLocation(),
+                    $"'{owner.Name}.{method.Name}()' copies sensitive cryptographic plaintext into an unzeroed byte[]; prefer {preferredApi} or scoped span/stream APIs, or wipe the returned array with 'CryptographicOperations.ZeroMemory' in a 'finally' block"));
+            }
+
+            return;
+        }
+
+        // Case 2: Passing MemoryStream or ArrayBufferWriter<byte> to CoreXml.Cryptography / Saml2 / CoreWCF.Security / As4 APIs
+        if (IsHighSensitivitySecurityNamespace(owner.ContainingNamespace))
+        {
+            CheckSecurityBufferArguments(
+                invocation.Arguments,
+                $"{owner.Name}.{method.Name}",
+                context,
+                memoryStreamType,
+                arrayBufferWriterOpen,
+                zeroedInFinallyPositions);
+        }
+    }
+
+    private static void CheckSecurityBufferArguments(
+        ImmutableArray<IArgumentOperation> arguments,
+        string apiName,
+        OperationBlockAnalysisContext context,
+        INamedTypeSymbol? memoryStreamType,
+        INamedTypeSymbol? arrayBufferWriterOpen,
+        Dictionary<ILocalSymbol, int> zeroedInFinallyPositions)
+    {
+        foreach (IArgumentOperation arg in arguments)
+        {
+            IOperation unwrapped = UnwrapConversion(arg.Value);
+            if (unwrapped is ILocalReferenceOperation localRef
+                && zeroedInFinallyPositions.TryGetValue(localRef.Local, out int wipeEnd)
+                && wipeEnd > arg.Syntax.Span.End)
+            {
+                continue;
+            }
+
+            if (unwrapped.Type is not INamedTypeSymbol argType)
+            {
+                continue;
+            }
+
+            string? bufferTypeName = null;
+            if (memoryStreamType is not null && DerivesFromOrEquals(argType, memoryStreamType))
+            {
+                bufferTypeName = argType.Name;
+            }
+            else if (arrayBufferWriterOpen is not null
+                && SymbolEqualityComparer.Default.Equals(argType.OriginalDefinition, arrayBufferWriterOpen)
+                && argType.TypeArguments.Length == 1
+                && argType.TypeArguments[0].SpecialType == SpecialType.System_Byte)
+            {
+                bufferTypeName = "ArrayBufferWriter<byte>";
+            }
+
+            if (bufferTypeName is not null)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    s_cryptoPlaintextUnzeroedBufferRule,
+                    arg.Syntax.GetLocation(),
+                    $"Passing caller-owned '{bufferTypeName}' to '{apiName}' leaves security or cryptographic payloads unzeroed in caller memory; use 'XmlPooledBufferWriter' or wipe the buffer with 'CryptographicOperations.ZeroMemory' in a 'finally' block"));
+            }
+        }
+    }
+
+    private static bool IsHighSensitivitySecurityNamespace(INamespaceSymbol? ns)
+    {
+        if (ns is null || ns.IsGlobalNamespace)
+        {
+            return false;
+        }
+
+        string fullName = ns.ToDisplayString();
+        return string.Equals(fullName, "CoreXml.Cryptography", StringComparison.Ordinal)
+            || fullName.StartsWith("CoreXml.Cryptography.", StringComparison.Ordinal)
+            || string.Equals(fullName, "CoreXml.Saml2", StringComparison.Ordinal)
+            || fullName.StartsWith("CoreXml.Saml2.", StringComparison.Ordinal)
+            || string.Equals(fullName, "CoreXml.CoreWCF.Security", StringComparison.Ordinal)
+            || fullName.StartsWith("CoreXml.CoreWCF.Security.", StringComparison.Ordinal)
+            || string.Equals(fullName, "CoreXml.As4", StringComparison.Ordinal)
+            || fullName.StartsWith("CoreXml.As4.", StringComparison.Ordinal);
+    }
+
+    private static bool IsAssignedToLocalZeroedAfter(IOperation producerOp, Dictionary<ILocalSymbol, int> zeroedPositions)
+    {
+        IOperation? parent = producerOp.Parent;
+        while (parent is IConversionOperation)
+        {
+            parent = parent.Parent;
+        }
+
+        ILocalSymbol? assignedLocal = null;
+        if (parent is IVariableInitializerOperation { Parent: IVariableDeclaratorOperation declarator })
+        {
+            assignedLocal = declarator.Symbol;
+        }
+        else if (parent is ISimpleAssignmentOperation assignment
+            && UnwrapConversion(assignment.Target) is ILocalReferenceOperation targetRef)
+        {
+            assignedLocal = targetRef.Local;
+        }
+
+        return assignedLocal is not null
+            && zeroedPositions.TryGetValue(assignedLocal, out int wipeEnd)
+            && wipeEnd > producerOp.Syntax.Span.End;
     }
 }

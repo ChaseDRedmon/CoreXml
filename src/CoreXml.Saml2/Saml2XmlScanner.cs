@@ -20,6 +20,8 @@ internal static class Saml2XmlScanner
     internal static ReadOnlySpan<byte> MetadataNsUtf8 => "urn:oasis:names:tc:SAML:2.0:metadata"u8;
     internal static ReadOnlySpan<byte> XmlDsigNsUtf8 => "http://www.w3.org/2000/09/xmldsig#"u8;
     internal static ReadOnlySpan<byte> XmlEncNsUtf8 => "http://www.w3.org/2001/04/xmlenc#"u8;
+    private static ReadOnlySpan<byte> WsuNsUtf8 => "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8;
+    private static ReadOnlySpan<byte> XmlNsUtf8 => "http://www.w3.org/XML/1998/namespace"u8;
 
     internal readonly struct WireInspectionResult
     {
@@ -138,7 +140,13 @@ internal static class Saml2XmlScanner
                             if (!nsResolver.TryAddExpandedAttribute(attrNs, attrLocal))
                                 throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_DUPLICATE_ATTRIBUTE");
 
-                            if (attrNs.IsEmpty && attrLocal.SequenceEqual("ID"u8))
+                            bool isSamlId = attrNs.IsEmpty && attrLocal.SequenceEqual("ID"u8);
+                            bool isCrossId = !isSamlId &&
+                                ((attrNs.IsEmpty && attrLocal.SequenceEqual("Id"u8)) ||
+                                 (attrNs.SequenceEqual(XmlNsUtf8) && attrLocal.SequenceEqual("id"u8)) ||
+                                 (attrNs.SequenceEqual(WsuNsUtf8) && attrLocal.SequenceEqual("Id"u8)));
+
+                            if (isSamlId || isCrossId)
                             {
                                 ReadOnlySpan<byte> attrVal = tag.GetAttributeValueUtf8(i);
                                 if (IsWhiteSpaceOnlyUtf8(attrVal))
@@ -149,7 +157,8 @@ internal static class Saml2XmlScanner
                                     throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_LIMIT_IDS");
                                 if (!seenIds.TryAdd(attrVal))
                                     throw Saml2Exception.Create(Saml2FailureKind.AmbiguousTarget, "CXML_SAML2_DUPLICATE_ID");
-                                idAttrIndex = i;
+                                if (isSamlId)
+                                    idAttrIndex = i;
                             }
                         }
 
@@ -458,7 +467,7 @@ internal static class Saml2XmlScanner
                 {
                     if (_arenaUsed > 0)
                         _arena.AsSpan(0, _arenaUsed).CopyTo(next);
-                    ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
+                    ZeroingArrayPool.Return(_arena);
                 }
                 _arena = next;
             }
@@ -494,7 +503,7 @@ internal static class Saml2XmlScanner
         {
             if (_arena is not null)
             {
-                ArrayPool<byte>.Shared.Return(_arena, clearArray: true);
+                ZeroingArrayPool.Return(_arena);
                 _arena = null;
             }
             if (_buckets is not null)
@@ -575,7 +584,7 @@ internal static class Saml2XmlScanner
             finally
             {
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
             }
         }
         ReadOnlySequence<byte> seq = reader.ValueSequence;
@@ -592,8 +601,8 @@ internal static class Saml2XmlScanner
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rawBuf, clearArray: true);
-            ArrayPool<byte>.Shared.Return(destBuf, clearArray: true);
+            ZeroingArrayPool.Return(rawBuf);
+            ZeroingArrayPool.Return(destBuf);
         }
     }
 

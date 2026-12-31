@@ -3,6 +3,7 @@ mod common;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    fmt::Write as _,
     fs,
     io::{Read, Write},
     os::unix::fs::PermissionsExt,
@@ -10,6 +11,14 @@ use std::{
     process::{Command, Output},
     sync::atomic::{AtomicU64, Ordering},
 };
+
+fn hex_lower(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 const RUNTIME: &str = "CoreXml";
 const GENERATOR: &str = "CoreXml.SourceGeneration";
@@ -36,9 +45,9 @@ fn package(root: &Path, name: &str, configuration: &str) {
         ]
     };
     let description = if name == GENERATOR {
-        "Source generator for CoreXml contracts."
+        "[Core Tier] Source generator for CoreXml contracts."
     } else {
-        "XML-first serialization with cached and generated contracts."
+        "[Core Tier] XML-first serialization with cached and generated contracts."
     };
     let mut zip = ZipWriter::new(fs::File::create(root.join(format!("{name}.nupkg"))).unwrap());
     // Deliberately non-runtime mock DLL bytes, not a compiled package consumer.
@@ -299,7 +308,7 @@ fn mock_cli_preview_version_flows_and_stale_assets_stop_dependents() {
             assert!(xml.contains("Include=\"CoreXml\" Version=\"0.1.0-preview.1\""));
             assert_eq!(xml.contains("Include=\"CoreXml.SourceGeneration\" Version=\"0.1.0-preview.1\""), role != "missing-analyzer");
             assert!(!xml.contains("0.0.0-local"));
-            let hash = format!("{:x}", Sha256::digest(xml.as_bytes()));
+            let hash = hex_lower(&Sha256::digest(xml.as_bytes()));
             for phase in ["pre-restore", "post-restore"] {
                 let manifest = load(&root, &format!("{role}-{phase}-membership.json"));
                 assert_eq!(manifest["Consumer.csproj"]["sha256"], hash);

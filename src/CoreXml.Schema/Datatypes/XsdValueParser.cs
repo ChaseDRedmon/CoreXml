@@ -253,7 +253,7 @@ internal readonly struct XsdDecimalValue : IEquatable<XsdDecimalValue>
                 finally
                 {
                     if (rented is not null)
-                        ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                        ZeroingArrayPool.Return(rented);
                 }
             }
 
@@ -1101,7 +1101,7 @@ internal static class XsdValueParser
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 

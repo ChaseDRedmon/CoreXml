@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography.Legacy;
 
@@ -109,8 +110,7 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
                 CryptographicOperations.ZeroMemory(keyCopy);
             if (padded is not null)
             {
-                CryptographicOperations.ZeroMemory(padded.AsSpan(0, paddedLen));
-                ArrayPool<byte>.Shared.Return(padded, clearArray: true);
+                ZeroingArrayPool.Return(padded);
             }
         }
     }
@@ -167,8 +167,7 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
                 CryptographicOperations.ZeroMemory(keyCopy);
             if (decrypted is not null)
             {
-                CryptographicOperations.ZeroMemory(decrypted.AsSpan(0, bodyLen));
-                ArrayPool<byte>.Shared.Return(decrypted, clearArray: true);
+                ZeroingArrayPool.Return(decrypted);
             }
         }
     }

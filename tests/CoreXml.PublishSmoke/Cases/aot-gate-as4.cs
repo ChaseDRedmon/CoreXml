@@ -45,27 +45,35 @@ internal static class AotGateAs4
         }))
         {
             byte[] wire = await sent.ToWireBytesAsync();
-            using var ms = new MemoryStream(wire, writable: false);
-            using As4ValidatedMessage validated = await As4MessageValidator.ValidateAsync(
-                ms,
-                sent.ContentTypeHeader,
-                new As4ValidationOptions
-                {
-                    PMode = pMode115,
-                    ReplayCache = s_as4ReplayCache115,
-                    TrustPolicy = new PinnedCertificateTrustPolicy([senderCert]),
-                    RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(rxCert, "aot-rx"),
-                });
-            if (!validated.Attachments[0].ToArray().AsSpan().SequenceEqual(payload))
-                throw new InvalidOperationException("AS4 1.15 AOT attachment mismatch.");
+            using var ms = new MemoryStream(wire, 0, wire.Length, writable: false, publiclyVisible: true);
+            try
+            {
+                using As4ValidatedMessage validated = await As4MessageValidator.ValidateAsync(
+                    ms,
+                    sent.ContentTypeHeader,
+                    new As4ValidationOptions
+                    {
+                        PMode = pMode115,
+                        ReplayCache = s_as4ReplayCache115,
+                        TrustPolicy = new PinnedCertificateTrustPolicy([senderCert]),
+                        RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(rxCert, "aot-rx"),
+                    });
+                if (!validated.Attachments[0].ToArray().AsSpan().SequenceEqual(payload))
+                    throw new InvalidOperationException("AS4 1.15 AOT attachment mismatch.");
 
-            byte[] receiptSoap = await As4ReceiptBuilder.BuildReceiptSoapAsync(
-                validated,
-                "aot-rcpt-1@rx.example.invalid",
-                pMode115,
-                signingCredentials: XmlSigningCredentials.FromCertificate(rxCert));
-            if (receiptSoap.Length == 0)
-                throw new InvalidOperationException("AS4 1.15 AOT receipt empty.");
+                byte[] receiptSoap = await As4ReceiptBuilder.BuildReceiptSoapAsync(
+                    validated,
+                    "aot-rcpt-1@rx.example.invalid",
+                    pMode115,
+                    signingCredentials: XmlSigningCredentials.FromCertificate(rxCert));
+                if (receiptSoap.Length == 0)
+                    throw new InvalidOperationException("AS4 1.15 AOT receipt empty.");
+            }
+            finally
+            {
+                if (ms.TryGetBuffer(out ArraySegment<byte> seg))
+                    CryptographicOperations.ZeroMemory(seg);
+            }
         }
 
         // 2. eDelivery AS4 2.0 strict classical (ECDSA-P384 + ECDH-ES/HKDF-SHA384/AES-256-KW/AES-256-GCM) round-trip
@@ -86,19 +94,27 @@ internal static class AotGateAs4
         }))
         {
             byte[] wire20 = await sent20.ToWireBytesAsync();
-            using var ms20 = new MemoryStream(wire20, writable: false);
-            using As4ValidatedMessage validated20 = await As4MessageValidator.ValidateAsync(
-                ms20,
-                sent20.ContentTypeHeader,
-                new As4ValidationOptions
-                {
-                    PMode = pMode20,
-                    ReplayCache = s_as4ReplayCache20,
-                    TrustPolicy = new PinnedCertificateTrustPolicy([ecCert]),
-                    KeyAgreementDecryptionKeyResolver = StaticEcdhDecryptionKeyResolver.FromEcdh(ecdh, "aot-ecdh"),
-                });
-            if (!validated20.Attachments[0].ToArray().AsSpan().SequenceEqual(payload))
-                throw new InvalidOperationException("AS4 2.0 AOT attachment mismatch.");
+            using var ms20 = new MemoryStream(wire20, 0, wire20.Length, writable: false, publiclyVisible: true);
+            try
+            {
+                using As4ValidatedMessage validated20 = await As4MessageValidator.ValidateAsync(
+                    ms20,
+                    sent20.ContentTypeHeader,
+                    new As4ValidationOptions
+                    {
+                        PMode = pMode20,
+                        ReplayCache = s_as4ReplayCache20,
+                        TrustPolicy = new PinnedCertificateTrustPolicy([ecCert]),
+                        KeyAgreementDecryptionKeyResolver = StaticEcdhDecryptionKeyResolver.FromEcdh(ecdh, "aot-ecdh"),
+                    });
+                if (!validated20.Attachments[0].ToArray().AsSpan().SequenceEqual(payload))
+                    throw new InvalidOperationException("AS4 2.0 AOT attachment mismatch.");
+            }
+            finally
+            {
+                if (ms20.TryGetBuffer(out ArraySegment<byte> seg20))
+                    CryptographicOperations.ZeroMemory(seg20);
+            }
         }
 
         Console.WriteLine("  OK CoreXml.As4 (1.15 + 2.0 + GZip + NRR receipt)");

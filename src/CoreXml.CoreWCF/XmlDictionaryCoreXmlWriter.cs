@@ -22,6 +22,7 @@ namespace CoreXml.CoreWCF
         private static readonly XmlDictionaryString s_emptyAtom = s_atomDict.Add(string.Empty);
         private static int s_atomCount;
 
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Borrowed CoreWCF XmlDictionaryWriter owned by the message pipeline.")]
         private XmlDictionaryWriter _inner = null!;
         private string? _lastNs;
         private XmlDictionaryString? _lastNsAtom;

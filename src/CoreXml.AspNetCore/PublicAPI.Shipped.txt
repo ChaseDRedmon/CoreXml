@@ -19,3 +19,5 @@ CoreXml.AspNetCore.CoreXmlOptions.CoreXmlOptions(CoreXml.XmlSerializerOptions? s
 CoreXml.AspNetCore.CoreXmlOutputFormatter
 CoreXml.AspNetCore.CoreXmlOutputFormatter.CoreXmlOutputFormatter(CoreXml.AspNetCore.CoreXmlOptions? options = null) -> void
 CoreXml.AspNetCore.CoreXmlOutputFormatter.CoreXmlOutputFormatter(CoreXml.Serialization.XmlSerializerContext! context) -> void
+CoreXml.AspNetCore.CoreXmlOptions.IncludeDetailedErrorMessages.get -> bool
+CoreXml.AspNetCore.CoreXmlOptions.IncludeDetailedErrorMessages.init -> void

@@ -1,7 +1,10 @@
 using System.Buffers;
+using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
+using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -23,8 +26,11 @@ public sealed class As4ValidationOptions
     /// <summary>Gets or initializes an optional algorithm-agnostic key material resolver (used for post-quantum ML-KEM or custom key management providers).</summary>
     public IXmlKeyMaterialResolver? KeyMaterialResolver { get; init; }
 
-    /// <summary>Gets or initializes an optional bounded replay cache invoked only after signature verification succeeds.</summary>
-    public IAs4ReplayCache? ReplayCache { get; init; }
+    /// <summary>
+    /// Gets or initializes a bounded replay cache invoked only after signature verification succeeds.
+    /// Defaults to a new <see cref="BoundedAs4ReplayCache"/> so standalone options fail closed by default.
+    /// </summary>
+    public IAs4ReplayCache? ReplayCache { get; init; } = new BoundedAs4ReplayCache();
 
     /// <summary>Gets or initializes the clock used to validate <c>wsu:Timestamp</c>. Defaults to <see cref="TimeProvider.System"/>.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
@@ -34,6 +40,9 @@ public sealed class As4ValidationOptions
 
     /// <summary>Gets or initializes an optional custom key agreement provider (for example, X25519).</summary>
     public IXmlKeyAgreementProvider? KeyAgreementProvider { get; init; }
+
+    /// <summary>Gets or initializes an optional privacy-safe audit callback invoked for every validation outcome.</summary>
+    public Action<XmlSecurityAuditEvent>? AuditCallback { get; init; }
 }
 
 /// <summary>
@@ -44,20 +53,28 @@ public sealed class As4ValidationOptions
 public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
 {
     private readonly As4VerifiedAttachment[] _attachments;
-    private bool _disposed;
+    private byte[]? _bodyElementUtf8;
+    private int _disposed;
 
     /// <summary>Gets the validated ebMS 3.0 <c>eb:Messaging</c> header.</summary>
     public EbMs3Messaging Messaging { get; }
 
     /// <summary>Gets the UTF-8 bytes of the <c>s:Body</c> element (canonical verified bytes when signed; wire slice when unsigned).</summary>
-    public ReadOnlyMemory<byte> BodyElementUtf8 { get; }
+    public ReadOnlyMemory<byte> BodyElementUtf8
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            return _bodyElementUtf8;
+        }
+    }
 
     /// <summary>Gets all verified, decrypted, decompressed SwA attachments.</summary>
     public IReadOnlyList<As4VerifiedAttachment> Attachments
     {
         get
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             return _attachments;
         }
     }
@@ -95,7 +112,7 @@ public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
         bool wasEncrypted)
     {
         Messaging = messaging;
-        BodyElementUtf8 = bodyElementUtf8;
+        _bodyElementUtf8 = bodyElementUtf8;
         _attachments = attachments;
         VerifiedSigner = verifiedSigner;
         VerifiedReferences = verifiedReferences;
@@ -108,8 +125,10 @@ public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        byte[]? body = Interlocked.Exchange(ref _bodyElementUtf8, null);
+        if (body is not null)
+            CryptographicOperations.ZeroMemory(body);
         for (int i = 0; i < _attachments.Length; i++)
             _attachments[i].Dispose();
     }
@@ -117,8 +136,10 @@ public sealed class As4ValidatedMessage : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        byte[]? body = Interlocked.Exchange(ref _bodyElementUtf8, null);
+        if (body is not null)
+            CryptographicOperations.ZeroMemory(body);
         for (int i = 0; i < _attachments.Length; i++)
             await _attachments[i].DisposeAsync().ConfigureAwait(false);
     }
@@ -144,16 +165,37 @@ public static class As4MessageValidator
         ArgumentNullException.ThrowIfNull(options.PMode, nameof(options));
 
         As4PMode pMode = options.PMode;
-        pMode.ValidateRuntimeLimits();
-        As4Limits limits = pMode.Limits;
-
-        if (pMode.RequireSignature && options.TrustPolicy is null)
-            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
-
-        As4ParsedMimePackage package = await As4MimeCodec.ReadPackageAsync(multipartStream, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
-        await using (package.ConfigureAwait(false))
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = As4Telemetry.StartActivity("validate");
+        try
         {
-            return await ValidateCoreAsync(package.SoapEnvelopeUtf8, package.AttachmentsByCid, options, cancellationToken).ConfigureAwait(false);
+            pMode.ValidateRuntimeLimits();
+            As4Limits limits = pMode.Limits;
+
+            if (pMode.RequireSignature && options.TrustPolicy is null)
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
+
+            As4ParsedMimePackage package = await As4MimeCodec.ReadPackageAsync(multipartStream, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
+            await using (package.ConfigureAwait(false))
+            {
+                (As4ValidatedMessage result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier, string? replayHash) =
+                    await ValidateCoreAsync(package.SoapEnvelopeUtf8, package.AttachmentsByCid, options, cancellationToken).ConfigureAwait(false);
+                As4Telemetry.RecordSuccess(
+                    activity,
+                    pMode.SecurityProfile.Name,
+                    sigAlgUri,
+                    tier,
+                    result.VerifiedSigner?.ThumbprintSha256,
+                    replayHash,
+                    startTs,
+                    options);
+                return result;
+            }
+        }
+        catch (As4Exception ex)
+        {
+            As4Telemetry.RecordFailure(activity, ex, startTs, options);
+            throw;
         }
     }
 
@@ -165,15 +207,36 @@ public static class As4MessageValidator
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.PMode, nameof(options));
-        options.PMode.ValidateRuntimeLimits();
-        if (options.PMode.RequireSignature && options.TrustPolicy is null)
-            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = As4Telemetry.StartActivity("validate");
+        try
+        {
+            options.PMode.ValidateRuntimeLimits();
+            if (options.PMode.RequireSignature && options.TrustPolicy is null)
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_TRUST_POLICY");
 
-        var emptyAttachments = new Dictionary<string, As4RawMimePart>(StringComparer.Ordinal);
-        return await ValidateCoreAsync(soapEnvelopeUtf8.ToArray(), emptyAttachments, options, cancellationToken).ConfigureAwait(false);
+            var emptyAttachments = new Dictionary<string, As4RawMimePart>(StringComparer.Ordinal);
+            (As4ValidatedMessage result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier, string? replayHash) =
+                await ValidateCoreAsync(soapEnvelopeUtf8.ToArray(), emptyAttachments, options, cancellationToken).ConfigureAwait(false);
+            As4Telemetry.RecordSuccess(
+                activity,
+                options.PMode.SecurityProfile.Name,
+                sigAlgUri,
+                tier,
+                result.VerifiedSigner?.ThumbprintSha256,
+                replayHash,
+                startTs,
+                options);
+            return result;
+        }
+        catch (As4Exception ex)
+        {
+            As4Telemetry.RecordFailure(activity, ex, startTs, options);
+            throw;
+        }
     }
 
-    private static async ValueTask<As4ValidatedMessage> ValidateCoreAsync(
+    private static async ValueTask<(As4ValidatedMessage Message, string? AlgorithmUri, XmlAlgorithmSecurityTier? SecurityTier, string? ReplayKeyHashSha256)> ValidateCoreAsync(
         byte[] soapEnvelopeUtf8,
         Dictionary<string, As4RawMimePart> rawAttachments,
         As4ValidationOptions options,
@@ -359,7 +422,7 @@ public static class As4MessageValidator
                                         ? XmlEncryption.DecryptDetachedBinary(cipherBytes, encDesc, options.RsaDecryptionKeyResolver, decOpts)
                                         : throw As4Exception.Create(As4FailureKind.DecryptionFailed, "AS4_MISSING_RSA_RESOLVER");
 
-                            decryptedBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                            decryptedBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                             await decryptedBuffer.WriteAsync(decResult.Plaintext, cancellationToken).ConfigureAwait(false);
                         }
                         catch (XmlSecurityException ex)
@@ -375,7 +438,8 @@ public static class As4MessageValidator
                             limits.InMemoryThresholdBytes,
                             limits.MaxUncompressedBytes,
                             As4FailureKind.CompressionLimitExceeded,
-                            "AS4_GZIP_MAX_UNCOMPRESSED_BYTES");
+                            "AS4_GZIP_MAX_UNCOMPRESSED_BYTES",
+                            limits.StagingDirectory);
 
                         As4SpillBuffer sourceBuffer = decryptedBuffer ?? rawPart.Storage;
                         using Stream compressedStream = sourceBuffer.OpenReadStream();
@@ -400,7 +464,7 @@ public static class As4MessageValidator
                     else
                     {
                         // Unencrypted and uncompressed: copy into owned buffer so raw MIME package disposal is independent.
-                        finalBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes);
+                        finalBuffer = new As4SpillBuffer(limits.InMemoryThresholdBytes, limits.MaxAttachmentBytes, stagingDirectory: limits.StagingDirectory);
                         await rawPart.Storage.WritePayloadToAsync(finalBuffer, cancellationToken).ConfigureAwait(false);
                     }
 
@@ -418,6 +482,8 @@ public static class As4MessageValidator
 
             // STEP 3 (AS4 §3.1): Verify WS-Security signature covering eb:Messaging, s:Body, wsu:Timestamp, and ALL uncompressed cid: attachments!
             XmlVerifiedSigner? verifiedSigner = null;
+            string? verifiedSigAlgUri = null;
+            XmlAlgorithmSecurityTier? verifiedSecurityTier = null;
             byte[] verifiedBodyElementUtf8 = envInfo.BodyElementUtf8;
             byte[]? verifiedMessagingElementUtf8 = null;
             byte[]? verifiedTimestampElementUtf8 = null;
@@ -502,6 +568,8 @@ public static class As4MessageValidator
                         cancellationToken).ConfigureAwait(false);
 
                     verifiedSigner = bundle.Signer;
+                    verifiedSigAlgUri = bundle.AlgorithmUri;
+                    verifiedSecurityTier = bundle.SecurityTier;
                     string expectedMessagingRefUri = "#" + envInfo.MessagingWsuId;
                     string expectedBodyRefUri = "#" + envInfo.BodyWsuId;
                     string? expectedTimestampRefUri = envInfo.HasTimestamp ? "#" + envInfo.TimestampWsuId : null;
@@ -520,7 +588,12 @@ public static class As4MessageValidator
                         if (vr.XmlSelection is not null)
                         {
                             if (string.Equals(vr.ReferenceUri, expectedBodyRefUri, StringComparison.Ordinal))
+                            {
+                                byte[] replacedBody = verifiedBodyElementUtf8;
                                 verifiedBodyElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
+                                if (!ReferenceEquals(replacedBody, verifiedBodyElementUtf8))
+                                    CryptographicOperations.ZeroMemory(replacedBody);
+                            }
                             else if (string.Equals(vr.ReferenceUri, expectedMessagingRefUri, StringComparison.Ordinal))
                                 verifiedMessagingElementUtf8 = vr.XmlSelection.ToUtf8Bytes();
                             else if (expectedTimestampRefUri is not null && string.Equals(vr.ReferenceUri, expectedTimestampRefUri, StringComparison.Ordinal))
@@ -575,12 +648,24 @@ public static class As4MessageValidator
                 TimeSpan maxRetention = AddDurationClamped(pMode.MaxMessageAge, pMode.MaxTimestampSkew);
                 DateTimeOffset cappedExpiry = AddClamped(verifiedCreatedUtc ?? nowUtc, maxRetention);
                 DateTimeOffset expiry = verifiedExpiresUtc is { } ve && ve < cappedExpiry ? ve : cappedExpiry;
-                if (!options.ReplayCache.TryAccept(messageId, verifiedCreatedUtc ?? msgTimestamp, expiry))
+                bool accepted;
+                try
+                {
+                    accepted = await options.ReplayCache.TryAcceptAsync(messageId, verifiedCreatedUtc ?? msgTimestamp, expiry, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    throw As4Exception.Create(As4FailureKind.ReplayDetected, "AS4_REPLAY_CACHE_UNAVAILABLE", ex);
+                }
+                if (!accepted)
                     throw As4Exception.Create(As4FailureKind.ReplayDetected, "AS4_REPLAY_DETECTED");
             }
 
             ownershipTransferred = true;
-            return new As4ValidatedMessage(
+            string? replayKeyHash = options.ReplayCache is not null
+                ? BoundedXmlReplayCache.ComputeHashedKey("as4", messageId)
+                : null;
+            var message = new As4ValidatedMessage(
                 messaging,
                 verifiedBodyElementUtf8,
                 [.. stagedVerified],
@@ -590,6 +675,7 @@ public static class As4MessageValidator
                 verifiedExpiresUtc,
                 envInfo.HasSignature,
                 anyEncrypted);
+            return (message, verifiedSigAlgUri, verifiedSecurityTier, replayKeyHash);
         }
         finally
         {
@@ -755,7 +841,7 @@ public static class As4MessageValidator
                             }
                             finally
                             {
-                                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                                ZeroingArrayPool.Return(rented);
                             }
                         }
                     }

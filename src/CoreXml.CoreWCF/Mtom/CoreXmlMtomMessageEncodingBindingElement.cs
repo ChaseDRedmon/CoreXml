@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -295,22 +296,29 @@ namespace CoreXml.CoreWCF
                 ? (int)Math.Min(Math.Max(stream.Length - stream.Position, 0), maxBytes)
                 : 4096;
             var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes);
+            IMemoryOwner<byte>? lease = null;
             bool ownershipTransferred = false;
             try
             {
                 if (!await pooled.TryReadFromAsync(stream).ConfigureAwait(false))
                     throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"Message size exceeds MaxRootXmlBytes ({maxBytes})."));
 
-                if (!MemoryMarshal.TryGetArray(pooled.WrittenMemory, out ArraySegment<byte> segment) || segment.Array is null)
+                lease = pooled.LeaseWrittenMemory();
+                if (!MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)lease.Memory, out ArraySegment<byte> segment) || segment.Array is null)
                     throw new InvalidOperationException("Pooled buffer is not array-backed.");
 
+                IMemoryOwner<byte> ownedLease = lease;
                 XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(
                     segment.Array,
                     segment.Offset,
                     segment.Count,
                     encoding: null,
                     _readerQuotas,
-                    onClose: _ => pooled.Dispose());
+                    onClose: _ =>
+                    {
+                        ownedLease.Dispose();
+                        pooled.Dispose();
+                    });
                 ownershipTransferred = true;
                 try
                 {
@@ -325,7 +333,10 @@ namespace CoreXml.CoreWCF
             catch
             {
                 if (!ownershipTransferred)
+                {
+                    lease?.Dispose();
                     pooled.Dispose();
+                }
                 throw;
             }
         }
@@ -404,7 +415,7 @@ namespace CoreXml.CoreWCF
                     Stream rootStream = await package.OpenRootXmlStreamAsync().ConfigureAwait(false);
                     await using (rootStream.ConfigureAwait(false))
                     {
-                        await rootStream.WriteAsync(rootWriter.WrittenMemory).ConfigureAwait(false);
+                        await rootWriter.WriteToAsync(rootStream).ConfigureAwait(false);
                     }
                     await package.CompleteAsync().ConfigureAwait(false);
                 }

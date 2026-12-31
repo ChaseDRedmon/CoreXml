@@ -1,4 +1,4 @@
-using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -947,7 +947,7 @@ public static class Saml2MetadataWriter
     {
         ArgumentNullException.ThrowIfNull(entity);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(2048);
+        using var buffer = new XmlPooledBufferWriter(2048);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         WriteEntityCore(writer, entity, declareNamespaces: true);
         return buffer.WrittenSpan.ToArray();
@@ -958,7 +958,7 @@ public static class Saml2MetadataWriter
     {
         ArgumentNullException.ThrowIfNull(bundle);
         Saml2Limits effective = limits ?? Saml2Limits.FederationMetadata;
-        var buffer = new ArrayBufferWriter<byte>(Math.Min(bundle.Entities.Count * 1536 + 512, 16 * 1024 * 1024));
+        using var buffer = new XmlPooledBufferWriter(Math.Min(bundle.Entities.Count * 1536 + 512, 16 * 1024 * 1024));
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("md:EntitiesDescriptor");
         writer.Attribute("xmlns:md", Saml2Constants.MetadataNamespace);
@@ -1141,22 +1141,42 @@ public static class Saml2MetadataVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
-        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(metadataXml, effective.Limits);
-        if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.MetadataNamespace, StringComparison.Ordinal) ||
-            !string.Equals(wire.RootLocalName, "EntityDescriptor", StringComparison.Ordinal))
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity("verify-entity-metadata");
+        try
         {
-            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
-        }
-        if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
-            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
+            Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(metadataXml, effective.Limits);
+            if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.MetadataNamespace, StringComparison.Ordinal) ||
+                !string.Equals(wire.RootLocalName, "EntityDescriptor", StringComparison.Ordinal))
+            {
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+            }
+            if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
 
-        var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.EntityDescriptorElement, XmlIdAttributeRule.SamlId);
-        using VerifiedXmlSelection verified = Saml2ProtocolVerifier.VerifyXml(metadataXml, selector, trustPolicy, effective);
-        using XmlDocument doc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
-        Saml2EntityDescriptor entity = Saml2MetadataReader.ParseEntityDescriptor(doc.RootElement, effective.Limits);
-        if (effective.ValidateLifetime)
-            Saml2MetadataReader.ValidateValidity(entity.ValidUntil, effective.TimeProvider, effective.ClockSkew);
-        return new Saml2VerifiedMetadata<Saml2EntityDescriptor>(entity, verified.Signer, verified.ProfileName);
+            var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.EntityDescriptorElement, XmlIdAttributeRule.SamlId);
+            using VerifiedXmlSelection verified = Saml2ProtocolVerifier.VerifyXml(metadataXml, selector, trustPolicy, effective);
+            using XmlDocument doc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
+            Saml2EntityDescriptor entity = Saml2MetadataReader.ParseEntityDescriptor(doc.RootElement, effective.Limits);
+            if (effective.ValidateLifetime)
+                Saml2MetadataReader.ValidateValidity(entity.ValidUntil, effective.TimeProvider, effective.ClockSkew);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                "verify-entity-metadata",
+                verified.ProfileName,
+                verified.AlgorithmUri,
+                verified.SecurityTier,
+                verified.Signer.ThumbprintSha256,
+                replayKeyHashSha256: null,
+                startTs,
+                effective);
+            return new Saml2VerifiedMetadata<Saml2EntityDescriptor>(entity, verified.Signer, verified.ProfileName);
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "verify-entity-metadata", ex, startTs, effective);
+            throw;
+        }
     }
 
     /// <summary>Verifies a signed <c>md:EntitiesDescriptor</c> bundle, enforces <c>validUntil</c>, and parses strictly the verified bytes.</summary>
@@ -1167,25 +1187,45 @@ public static class Saml2MetadataVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? new Saml2VerificationOptions { Limits = Saml2Limits.FederationMetadata };
-        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(metadataXml, effective.Limits);
-        if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.MetadataNamespace, StringComparison.Ordinal) ||
-            !string.Equals(wire.RootLocalName, "EntitiesDescriptor", StringComparison.Ordinal))
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity("verify-entities-metadata");
+        try
         {
-            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
-        }
-        if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
-            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
+            Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(metadataXml, effective.Limits);
+            if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.MetadataNamespace, StringComparison.Ordinal) ||
+                !string.Equals(wire.RootLocalName, "EntitiesDescriptor", StringComparison.Ordinal))
+            {
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+            }
+            if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
 
-        var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.EntitiesDescriptorElement, XmlIdAttributeRule.SamlId);
-        using VerifiedXmlSelection verified = Saml2ProtocolVerifier.VerifyXml(metadataXml, selector, trustPolicy, effective);
-        byte[] verifiedBytes = verified.ToUtf8Bytes();
-        Saml2EntitiesDescriptor bundle = Saml2MetadataReader.ReadEntitiesDescriptor(
-            verifiedBytes,
-            effective.Limits,
-            effective.TimeProvider,
-            effective.ClockSkew,
-            effective.ValidateLifetime);
-        return new Saml2VerifiedMetadata<Saml2EntitiesDescriptor>(bundle, verified.Signer, verified.ProfileName);
+            var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.EntitiesDescriptorElement, XmlIdAttributeRule.SamlId);
+            using VerifiedXmlSelection verified = Saml2ProtocolVerifier.VerifyXml(metadataXml, selector, trustPolicy, effective);
+            byte[] verifiedBytes = verified.ToUtf8Bytes();
+            Saml2EntitiesDescriptor bundle = Saml2MetadataReader.ReadEntitiesDescriptor(
+                verifiedBytes,
+                effective.Limits,
+                effective.TimeProvider,
+                effective.ClockSkew,
+                effective.ValidateLifetime);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                "verify-entities-metadata",
+                verified.ProfileName,
+                verified.AlgorithmUri,
+                verified.SecurityTier,
+                verified.Signer.ThumbprintSha256,
+                replayKeyHashSha256: null,
+                startTs,
+                effective);
+            return new Saml2VerifiedMetadata<Saml2EntitiesDescriptor>(bundle, verified.Signer, verified.ProfileName);
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "verify-entities-metadata", ex, startTs, effective);
+            throw;
+        }
     }
 
     private static byte[] SignCore(

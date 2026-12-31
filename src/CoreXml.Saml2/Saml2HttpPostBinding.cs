@@ -52,6 +52,19 @@ public static class Saml2HttpPostBinding
         return Saml2ProtocolVerifier.VerifyResponse(xml, trustPolicy, effective);
     }
 
+    /// <summary>Decodes a Base64 HTTP-POST <c>SAMLResponse</c> and verifies it asynchronously via <see cref="Saml2ProtocolVerifier.VerifyResponseAsync"/>.</summary>
+    public static ValueTask<Saml2VerifiedResponse> DecodeAndVerifyResponseAsync(
+        string base64Response,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        byte[] xml = DecodeMessage(base64Response, effective.Limits);
+        return Saml2ProtocolVerifier.VerifyResponseAsync(xml, trustPolicy, effective, cancellationToken);
+    }
+
     /// <summary>Decodes a Base64 HTTP-POST <c>SAMLRequest</c> and verifies it via <see cref="Saml2ProtocolVerifier.VerifyAuthnRequest"/>.</summary>
     public static (Saml2AuthnRequest Request, XmlVerifiedSigner Signer) DecodeAndVerifyAuthnRequest(
         string base64Request,

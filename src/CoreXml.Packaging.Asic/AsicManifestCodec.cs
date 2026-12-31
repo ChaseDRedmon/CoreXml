@@ -1,4 +1,3 @@
-using System.Buffers;
 using CoreXml.Dom;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
 
@@ -20,7 +19,7 @@ internal static class AsicManifestCodec
 {
     public static byte[] WriteManifest(IReadOnlyList<AsicEntryInput> payloadEntries, string rootMediaType, AsicLimits limits)
     {
-        var buf = new ArrayBufferWriter<byte>(Math.Max(512, payloadEntries.Count * 128 + 256));
+        using var buf = new XmlPooledBufferWriter(Math.Max(512, payloadEntries.Count * 128 + 256));
         var opts = new XmlWriterOptions
         {
             MaxDepth = Math.Max(8, limits.MaxXmlDepth),

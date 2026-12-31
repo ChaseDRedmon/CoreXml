@@ -49,7 +49,7 @@ fn rows(root: &Path, inventory: &Path) -> Result<Vec<Value>> {
 }
 fn equal(bytes: &[u8], row: &Value) -> bool {
     row["bytes"].as_u64() == Some(bytes.len() as u64)
-        && row["sha256"] == format!("{:x}", Sha256::digest(bytes))
+        && row["sha256"] == crate::hex_lower(&Sha256::digest(bytes))
 }
 
 pub fn archive(root: &Path, inventory: &Path, destination: &Path) -> Result<()> {
@@ -153,7 +153,7 @@ pub fn remove(root: &Path, inventory: &Path, archive: &Path, receipt: &Path) -> 
     terminal.sync_all()?;
     save(
         &attempt_path,
-        &json!({"status":"STARTED_EXACT_ARCHIVED_SOURCE_CLEANUP","inventory":inventory,"archive":archive,"archive_sha256":format!("{:x}",Sha256::digest(fs::read(archive)?)),"files":rows,"historical_programs_executed":false,"automatic_retry":false}),
+        &json!({"status":"STARTED_EXACT_ARCHIVED_SOURCE_CLEANUP","inventory":inventory,"archive":archive,"archive_sha256":crate::hex_lower(&Sha256::digest(fs::read(archive)?)),"files":rows,"historical_programs_executed":false,"automatic_retry":false}),
     )?;
     for row in &rows {
         let path: PathBuf = root.join(row["path"].as_str().unwrap());

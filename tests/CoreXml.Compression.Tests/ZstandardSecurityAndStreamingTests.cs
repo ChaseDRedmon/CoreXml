@@ -823,6 +823,100 @@ public sealed class ZstandardSecurityAndStreamingTests
         (await DrainAsync(largeReader)).ShouldBe(incompressible);
     }
 
+    [Test]
+    public async Task Tampered_frame_content_size_declared_larger_smaller_or_one_gib_fails_closed_without_quota_bypass()
+    {
+        byte[] actualPayload = Encoding.ASCII.GetBytes("0123456789ABCDEF"); // 16 bytes
+
+        // Positive control: exact declared Frame_Content_Size decodes cleanly.
+        byte[] validFrame = BuildRawZstdFrameWithDeclaredContentSize(actualPayload, (uint)actualPayload.Length);
+        using (var okReader = new ZstandardPipeReader(
+            PipeReader.Create(new ReadOnlySequence<byte>(validFrame)),
+            leaveOpen: false,
+            maxDecompressedBytes: 1024))
+        {
+            (await DrainAsync(okReader)).ShouldBe(actualPayload);
+        }
+
+        // Case A: Declared Frame_Content_Size > actual decoded payload (1024 vs 16).
+        byte[] declaredLarger = BuildRawZstdFrameWithDeclaredContentSize(actualPayload, 1024);
+        using (var largerReader = new ZstandardPipeReader(
+            PipeReader.Create(Split(declaredLarger, 5)),
+            leaveOpen: false,
+            maxDecompressedBytes: 4096))
+        {
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(largerReader));
+        }
+
+        // Case B: Declared Frame_Content_Size < actual decoded payload (4 vs 16).
+        byte[] declaredSmaller = BuildRawZstdFrameWithDeclaredContentSize(actualPayload, 4);
+        using (var smallerReader = new ZstandardPipeReader(
+            PipeReader.Create(Split(declaredSmaller, 5)),
+            leaveOpen: false,
+            maxDecompressedBytes: 4096))
+        {
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(smallerReader));
+        }
+
+        // Case C: Declared Frame_Content_Size = 1 GiB against maxDecompressedBytes: 1024 -> fails closed without allocating 1 GiB.
+        byte[] declaredOneGiB = BuildRawZstdFrameWithDeclaredContentSize(actualPayload, 1_073_741_824u);
+        using (var hugeReader = new ZstandardPipeReader(
+            PipeReader.Create(Split(declaredOneGiB, 5)),
+            leaveOpen: false,
+            maxDecompressedBytes: 1024))
+        {
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => DrainAsync(hugeReader));
+        }
+    }
+
+    [Test]
+    public async Task ZstandardPipeWriter_And_ZstandardPipeReader_OverCanaryMemoryPoolBackedPipe_RoundTripAndZeroAllPipeBuffers()
+    {
+        var canaryMemPool = new CanaryMemoryPool();
+        var pipe = new Pipe(new PipeOptions(pool: canaryMemPool, pauseWriterThreshold: 8192, resumeWriterThreshold: 4096, useSynchronizationContext: false));
+        byte[] payload = Encoding.UTF8.GetBytes("<Record>" + string.Concat(Enumerable.Repeat("SECRET_ZSTD_PHI_BLOCK|", 200)) + "</Record>");
+
+        Task producer = Task.Run(async () =>
+        {
+            await using var writer = new ZstandardPipeWriter(pipe.Writer, leaveOpen: false, flushThreshold: 1024);
+            writer.SetSourceLength(payload.Length);
+            await writer.WriteAsync(payload);
+            await writer.CompleteAsync();
+        });
+
+        byte[] decompressed;
+        using (var reader = new ZstandardPipeReader(pipe.Reader, leaveOpen: false, maxDecompressedBytes: payload.Length + 64))
+        {
+            decompressed = await DrainAsync(reader);
+            await reader.CompleteAsync();
+        }
+
+        await producer;
+        decompressed.ShouldBe(payload);
+        decompressed.AsSpan().IndexOf(canaryMemPool.InnerPool.CanaryPattern[..10]).ShouldBe(-1);
+        canaryMemPool.InnerPool.TotalRents.ShouldBeGreaterThan(0);
+        canaryMemPool.AssertAllReturnedAndZeroed();
+    }
+
+    private static byte[] BuildRawZstdFrameWithDeclaredContentSize(byte[] payload, uint declaredContentSize)
+    {
+        // RFC 8878 §3.1.1: Magic (4) + FHD (1: 0x80 => 4-byte FCS, Window_Descriptor present) + Window_Descriptor (1: 0x00 => 1 KiB) + FCS (4) + Raw Block Header (3) + payload.
+        byte[] frame = new byte[4 + 1 + 1 + 4 + 3 + payload.Length];
+        frame[0] = 0x28;
+        frame[1] = 0xB5;
+        frame[2] = 0x2F;
+        frame[3] = 0xFD;
+        frame[4] = 0x80; // FCS_Field_Size = 2 (4 bytes), Single_Segment_Flag = 0, no checksum, no dict
+        frame[5] = 0x00; // Window_Descriptor = 1 KiB
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(6, 4), declaredContentSize);
+        uint blockHeader = ((uint)payload.Length << 3) | 1u; // Last_Block = 1, Block_Type = 0 (Raw_Block)
+        frame[10] = (byte)(blockHeader & 0xFF);
+        frame[11] = (byte)((blockHeader >> 8) & 0xFF);
+        frame[12] = (byte)((blockHeader >> 16) & 0xFF);
+        payload.CopyTo(frame.AsSpan(13));
+        return frame;
+    }
+
     private static byte[] BuildSkippableFrame(int payloadSize)
     {
         byte[] frame = new byte[8 + payloadSize];

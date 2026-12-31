@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.CoreWCF.Security;
 
@@ -110,7 +111,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rentedPlaintext is not null)
-                ArrayPool<byte>.Shared.Return(rentedPlaintext, clearArray: true);
+                ZeroingArrayPool.Return(rentedPlaintext);
         }
     }
 
@@ -241,7 +242,7 @@ public static partial class SoapAttachmentProcessor
         finally
         {
             if (rentedCipher is not null)
-                ArrayPool<byte>.Shared.Return(rentedCipher, clearArray: true);
+                ZeroingArrayPool.Return(rentedCipher);
         }
     }
 

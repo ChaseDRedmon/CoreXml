@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml;
 
@@ -388,14 +389,14 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         if (q is not null)
         {
             _quartetBuf = null;
-            ArrayPool<byte>.Shared.Return(q, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(q, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
 
         byte[]? d = _decodedBuf;
         if (d is not null)
         {
             _decodedBuf = null;
-            ArrayPool<byte>.Shared.Return(d, clearArray: _zeroBuffersOnDispose);
+            ZeroingArrayPool.Return(d, zeroBuffersOnDispose: _zeroBuffersOnDispose);
         }
 
         _quartetPos = 0;

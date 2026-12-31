@@ -70,7 +70,7 @@ public sealed partial class XmlElementNode : XmlNode
                 using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ParseFromReader(byteReader, options);
             }
-            finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+            finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
         }
         byte[] fallbackRented = System.Buffers.ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
         try
@@ -79,7 +79,7 @@ public sealed partial class XmlElementNode : XmlNode
             using var stream = new MemoryStream(fallbackRented, 0, utf8Xml.Length, writable: false);
             return ParseFromStream(stream, options);
         }
-        finally { System.Buffers.ArrayPool<byte>.Shared.Return(fallbackRented, clearArray: true); }
+        finally { CoreXml.Internal.ZeroingArrayPool.Return(fallbackRented); }
     }
 
     /// <summary>Parses a standalone XML string into an owned <see cref="XmlElementNode"/>.</summary>
@@ -120,7 +120,7 @@ public sealed partial class XmlElementNode : XmlNode
                     }
                     stream.Position = startPos;
                 }
-                finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
+                finally { CoreXml.Internal.ZeroingArrayPool.Return(rented); }
             }
         }
         using CoreXmlReader reader = options.CreateReader(stream);
@@ -704,7 +704,8 @@ public sealed partial class XmlElementNode : XmlNode
                 case XmlElementNode childElem:
                     if (childElem._prefix.Length != 0 || childElem._namespaceUri.Length != 0 || childElem._declarations is not null)
                         return false;
-                    if (childElem._localName.Length > maxNameLength)
+                    if (childElem._localName.Length > maxNameLength ||
+                        !Internal.XmlNameCharacters.IsNCName(childElem._localName, fourthEdition: false))
                         return false;
                     if (top + 1 > remainingDepth)
                         return false;
@@ -750,7 +751,8 @@ public sealed partial class XmlElementNode : XmlNode
                     break;
                 case XmlCDataNode cdata:
                     if (!Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(cdata.Value) ||
-                        cdata.Value.Contains('\r', StringComparison.Ordinal))
+                        cdata.Value.Contains('\r', StringComparison.Ordinal) ||
+                        cdata.Value.Contains("]]>", StringComparison.Ordinal))
                         return false;
                     sb.Write("<![CDATA["u8);
                     WriteUtf8Name(ref sb, cdata.Value);
@@ -758,7 +760,9 @@ public sealed partial class XmlElementNode : XmlNode
                     break;
                 case XmlCommentNode comment:
                     if (!Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(comment.Value) ||
-                        comment.Value.Contains('\r', StringComparison.Ordinal))
+                        comment.Value.Contains('\r', StringComparison.Ordinal) ||
+                        comment.Value.Contains("--", StringComparison.Ordinal) ||
+                        (comment.Value.Length > 0 && comment.Value[^1] == '-'))
                         return false;
                     sb.Write("<!--"u8);
                     WriteUtf8Name(ref sb, comment.Value);
@@ -766,8 +770,12 @@ public sealed partial class XmlElementNode : XmlNode
                     break;
                 case XmlProcessingInstructionNode pi:
                     if (pi.Target.Length > maxNameLength) return false;
-                    if (!Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(pi.Data) ||
-                        pi.Data.Contains('\r', StringComparison.Ordinal))
+                    if (!Internal.XmlNameCharacters.IsNCName(pi.Target, fourthEdition: false) ||
+                        string.Equals(pi.Target, "xml", StringComparison.OrdinalIgnoreCase) ||
+                        !Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(pi.Data) ||
+                        (pi.Data.Length != 0 && pi.Data[0] is ' ' or '\t' or '\n') ||
+                        pi.Data.Contains('\r', StringComparison.Ordinal) ||
+                        pi.Data.Contains("?>", StringComparison.Ordinal))
                         return false;
                     sb.Write("<?"u8);
                     WriteUtf8Name(ref sb, pi.Target);
@@ -795,16 +803,25 @@ public sealed partial class XmlElementNode : XmlNode
             case XmlAttributeNode single:
                 return maxAttributes >= 1 && single.Prefix.Length == 0 && single.NamespaceUri.Length == 0 &&
                     single.LocalName.Length <= maxNameLength &&
+                    !string.Equals(single.LocalName, "xmlns", StringComparison.Ordinal) &&
+                    Internal.XmlNameCharacters.IsNCName(single.LocalName, fourthEdition: false) &&
                     Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(single.Value);
             case List<XmlAttributeNode> list:
-                if (list.Count > maxAttributes) return false;
+                if (list.Count > maxAttributes || list.Count > 16) return false;
                 for (int i = 0; i < list.Count; i++)
                 {
                     XmlAttributeNode attr = list[i];
                     if (attr.Prefix.Length != 0 || attr.NamespaceUri.Length != 0 ||
                         attr.LocalName.Length > maxNameLength ||
+                        string.Equals(attr.LocalName, "xmlns", StringComparison.Ordinal) ||
+                        !Internal.XmlNameCharacters.IsNCName(attr.LocalName, fourthEdition: false) ||
                         !Internal.Utf8XmlPrimitives.HasOnlyValidXmlChars(attr.Value))
                         return false;
+                    for (int j = 0; j < i; j++)
+                    {
+                        if (string.Equals(list[j].LocalName, attr.LocalName, StringComparison.Ordinal))
+                            return false;
+                    }
                 }
                 return true;
             default:

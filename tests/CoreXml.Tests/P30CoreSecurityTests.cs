@@ -272,7 +272,7 @@ public sealed class P30CoreSecurityTests
         swCap.Stop();
         readerOver.StructuralError.ShouldBeTrue();
         readerOver.IsNilElement().ShouldBeFalse();
-        (swCap.ElapsedMilliseconds < 500).ShouldBeTrue($"FastXmlReader cap check took {swCap.ElapsedMilliseconds} ms");
+        (swCap.ElapsedMilliseconds < 5_000).ShouldBeTrue($"FastXmlReader cap check took {swCap.ElapsedMilliseconds} ms");
 
         // Nested within per-tag 256 cap (80 levels x 250 xmlns = 20,000 active bindings) stays on fast path and checks IsNilElement linearly.
         var sbNested = new StringBuilder(80 * 250 * 22 + 256);

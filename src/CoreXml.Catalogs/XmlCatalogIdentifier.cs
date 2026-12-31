@@ -110,7 +110,7 @@ internal static class XmlCatalogIdentifier
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -185,7 +185,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -211,7 +211,7 @@ internal static class XmlCatalogIdentifier
         }
         finally
         {
-            ArrayPool<char>.Shared.Return(buf, clearArray: true);
+            ZeroingArrayPool.Return(buf);
         }
     }
 
@@ -340,7 +340,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -371,7 +371,7 @@ internal static class XmlCatalogIdentifier
         finally
         {
             if (rented is not null)
-                ArrayPool<char>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -473,7 +473,7 @@ internal static class XmlCatalogIdentifier
             finally
             {
                 if (rentedChars is not null)
-                    ArrayPool<char>.Shared.Return(rentedChars, clearArray: true);
+                    ZeroingArrayPool.Return(rentedChars);
             }
         }
         finally

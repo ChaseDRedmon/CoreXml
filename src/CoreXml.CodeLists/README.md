@@ -1,5 +1,7 @@
 # CoreXml.CodeLists
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 NativeAOT-compatible (`IsAotCompatible=true`) OASIS genericode 1.0 streaming reader and Context/Value Association (CVA) 1.0 validator built directly over `Utf8XmlReader`, `CoreXml.XPath`, and `CoreXml.XPath2` targeting `net10.0` and `net11.0`.
 
 > Note: Exact OASIS approval dates for `genericode 1.0` and `CVA 1.0` remain unverified in this repository and should be confirmed against official OASIS records before final release freeze.

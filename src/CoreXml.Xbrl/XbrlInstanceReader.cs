@@ -1289,7 +1289,7 @@ public static class XbrlInstanceWriter
     /// <summary>Serializes <paramref name="instance"/> to a UTF-8 xBRL-XML byte array.</summary>
     public static byte[] ToUtf8Bytes(XbrlInstance instance)
     {
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         WriteXml(instance, buffer);
         return buffer.WrittenSpan.ToArray();
     }

@@ -24,7 +24,7 @@ public static class EbMs3HeaderSerializer
         ArgumentNullException.ThrowIfNull(messaging);
         ValidateMessaging(messaging);
 
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         var writerOptions = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -1168,7 +1168,7 @@ public static class EbMs3HeaderSerializer
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
             }
         }
     }

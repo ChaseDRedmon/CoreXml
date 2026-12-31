@@ -778,6 +778,10 @@ public sealed class AuthenticatedWsSecurityContext
     /// <summary>Gets the SOAP envelope version verified for this message.</summary>
     public SoapEnvelopeVersions DetectedSoapVersion { get; }
 
+    internal string? VerifiedSignatureAlgorithmUri { get; }
+
+    internal XmlAlgorithmSecurityTier? VerifiedSecurityTier { get; }
+
     internal AuthenticatedWsSecurityContext(
         string profileName,
         bool wasEncrypted,
@@ -794,7 +798,9 @@ public sealed class AuthenticatedWsSecurityContext
         string? verifiedReplyToAddress = null,
         string? verifiedFaultToAddress = null,
         string? verifiedFromAddress = null,
-        SoapEnvelopeVersions detectedSoapVersion = SoapEnvelopeVersions.Soap12)
+        SoapEnvelopeVersions detectedSoapVersion = SoapEnvelopeVersions.Soap12,
+        string? verifiedSignatureAlgorithmUri = null,
+        XmlAlgorithmSecurityTier? verifiedSecurityTier = null)
     {
         ProfileName = profileName;
         WasEncrypted = wasEncrypted;
@@ -812,5 +818,7 @@ public sealed class AuthenticatedWsSecurityContext
         ReplayKeyHashSha256 = replayKeyHashSha256;
         XuaContext = xuaContext;
         DetectedSoapVersion = detectedSoapVersion;
+        VerifiedSignatureAlgorithmUri = verifiedSignatureAlgorithmUri;
+        VerifiedSecurityTier = verifiedSecurityTier;
     }
 }

@@ -312,29 +312,56 @@ public sealed class As4ProtocolTests
         reorderedMs.Write(Encoding.ASCII.GetBytes($"--{boundary}--\r\n"));
         byte[] reorderedWire = reorderedMs.ToArray();
 
+        string stagingDir = Path.Combine(Path.GetTempPath(), "stx-as4-stage-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stagingDir);
         string? spillPath;
-        using (var nonSeekable = new NonSeekableStream(reorderedWire, maxReadChunk: 1024))
-        using (As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
-            nonSeekable,
-            sent.ContentTypeHeader,
-            new As4ValidationOptions
-            {
-                PMode = pMode,
-                TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
-                RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-ooo"),
-                TimeProvider = clock,
-            }))
+        ReadOnlyMemory<byte> capturedBody;
+        try
         {
-            As4VerifiedAttachment att = received.Attachments.ShouldHaveSingleItem();
-            att.IsSpilledToDisk.ShouldBeTrue();
-            spillPath = att.SpillFilePath;
-            spillPath.ShouldNotBeNull();
-            File.Exists(spillPath).ShouldBeTrue();
-            att.ToArray().ShouldBe(payload);
-        }
+            using (var nonSeekable = new NonSeekableStream(reorderedWire, maxReadChunk: 1024))
+            using (As4ValidatedMessage received = await As4MessageValidator.ValidateAsync(
+                nonSeekable,
+                sent.ContentTypeHeader,
+                new As4ValidationOptions
+                {
+                    PMode = As4PMode.CreateEDelivery115(
+                        "spill-mode",
+                        compressionEnabled: false,
+                        limits: new As4Limits
+                        {
+                            InMemoryThresholdBytes = pMode.Limits.InMemoryThresholdBytes,
+                            MaxAttachmentBytes = pMode.Limits.MaxAttachmentBytes,
+                            StagingDirectory = stagingDir,
+                        }),
+                    TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+                    RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-ooo"),
+                    TimeProvider = clock,
+                }))
+            {
+                As4VerifiedAttachment att = received.Attachments.ShouldHaveSingleItem();
+                att.IsSpilledToDisk.ShouldBeTrue();
+                spillPath = att.SpillFilePath;
+                spillPath.ShouldNotBeNull();
+                Path.GetDirectoryName(spillPath).ShouldBe(stagingDir);
+                File.Exists(spillPath).ShouldBeTrue();
+                ShouldlyTestExtensions.ShouldThrowExact<IOException>(() =>
+                    new FileStream(spillPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite));
+                att.ToArray().ShouldBe(payload);
+                capturedBody = received.BodyElementUtf8;
+                capturedBody.Length.ShouldBeGreaterThan(0);
+            }
 
-        // Spill file MUST be deleted deterministically on Dispose()!
-        File.Exists(spillPath).ShouldBeFalse();
+            // Spill file MUST be deleted deterministically on Dispose() and body bytes zeroed!
+            File.Exists(spillPath).ShouldBeFalse();
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
+            foreach (byte b in capturedBody.Span)
+                b.ShouldBe((byte)0);
+        }
+        finally
+        {
+            if (Directory.Exists(stagingDir))
+                Directory.Delete(stagingDir, recursive: true);
+        }
     }
 
     [Test]
@@ -417,5 +444,125 @@ public sealed class As4ProtocolTests
         {
             received.Attachments[0].ToArray().ShouldBe(payload);
         }
+    }
+
+    [Test]
+    public async Task ValidationOptions_DefaultReplayCache_AndAsyncAdapter_FailClosed()
+    {
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var clock = new FixedTimeProvider(now);
+        using RSA senderRsa = RSA.Create(2048);
+        using X509Certificate2 senderCert = As4TestFixtures.CreateRsaCert("CN=sender-replay.example.invalid", senderRsa, now);
+        using RSA receiverRsa = RSA.Create(2048);
+        using X509Certificate2 receiverCert = As4TestFixtures.CreateRsaCert("CN=receiver-replay.example.invalid", receiverRsa, now);
+        As4PMode pMode = As4PMode.CreateEDelivery115(compressionEnabled: false);
+
+        using As4ProtectedMessage sent = await As4MessageProtector.ProtectAsync(new As4ProtectRequest
+        {
+            Messaging = As4TestFixtures.CreateUserMessaging("replay-default@tx.example.invalid", timestamp: now),
+            PMode = pMode,
+            BodyInnerXmlUtf8 = "<Meta/>"u8.ToArray(),
+            Attachments = [new As4AttachmentInput("att-r@tx.example.invalid", "application/xml", "<Payload/>"u8.ToArray())],
+            SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
+            EncryptionRecipient = XmlEncryptionRecipient.FromCertificate(receiverCert, "rx-rsa"),
+            TimeProvider = clock,
+        });
+        byte[] wire = await sent.ToWireBytesAsync();
+
+        // Default As4ValidationOptions must populate a bounded replay cache (fail closed instead of null).
+        var defaultOpts = new As4ValidationOptions
+        {
+            PMode = pMode,
+            TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+            RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-rsa"),
+            TimeProvider = clock,
+        };
+        defaultOpts.ReplayCache.ShouldNotBeNull();
+
+        using (var first = new MemoryStream(wire))
+        using (await As4MessageValidator.ValidateAsync(first, sent.ContentTypeHeader, defaultOpts))
+        {
+        }
+
+        using (var second = new MemoryStream(wire))
+        {
+            As4Exception replayEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+                await As4MessageValidator.ValidateAsync(second, sent.ContentTypeHeader, defaultOpts));
+            replayEx.FailureKind.ShouldBe(As4FailureKind.ReplayDetected);
+            replayEx.FailureCode.ShouldBe("AS4_REPLAY_DETECTED");
+        }
+
+        // Async-only IXmlAsyncReplayCache bridged via AsyncAs4ReplayCacheAdapter executes non-blocking.
+        var asyncOnly = new AsyncOnlyAs4ReplayCache(new BoundedXmlReplayCache(maxEntries: 1));
+        var adapter = new AsyncAs4ReplayCacheAdapter(asyncOnly, clock);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => adapter.TryAccept("sync-fail", now, now.AddMinutes(5)));
+
+        var asyncOpts = new As4ValidationOptions
+        {
+            PMode = pMode,
+            TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+            RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-rsa"),
+            ReplayCache = adapter,
+            TimeProvider = clock,
+        };
+
+        using (var third = new MemoryStream(wire))
+        using (await As4MessageValidator.ValidateAsync(third, sent.ContentTypeHeader, asyncOpts))
+        {
+        }
+        asyncOnly.AsyncCalls.ShouldBe(1);
+
+        // Replay rejected
+        using (var fourth = new MemoryStream(wire))
+        {
+            As4Exception replayEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+                await As4MessageValidator.ValidateAsync(fourth, sent.ContentTypeHeader, asyncOpts));
+            replayEx.FailureKind.ShouldBe(As4FailureKind.ReplayDetected);
+            replayEx.FailureCode.ShouldBe("AS4_REPLAY_DETECTED");
+        }
+
+        // Throwing cache fails closed with AS4_REPLAY_CACHE_UNAVAILABLE
+        var throwingOpts = new As4ValidationOptions
+        {
+            PMode = pMode,
+            TrustPolicy = new PinnedCertificateTrustPolicy([senderCert], timeProvider: clock),
+            RsaDecryptionKeyResolver = StaticRsaDecryptionKeyResolver.FromCertificate(receiverCert, "rx-rsa"),
+            ReplayCache = new AsyncAs4ReplayCacheAdapter(new ThrowingAsyncReplayCache(), clock),
+            TimeProvider = clock,
+        };
+        using (var fifth = new MemoryStream(wire))
+        {
+            As4Exception failEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+                await As4MessageValidator.ValidateAsync(fifth, sent.ContentTypeHeader, throwingOpts));
+            failEx.FailureKind.ShouldBe(As4FailureKind.ReplayDetected);
+            failEx.FailureCode.ShouldBe("AS4_REPLAY_CACHE_UNAVAILABLE");
+        }
+    }
+
+    private sealed class AsyncOnlyAs4ReplayCache(BoundedXmlReplayCache inner) : IXmlAsyncReplayCache
+    {
+        public int AsyncCalls { get; private set; }
+
+        public async ValueTask<XmlReplayCheckOutcome> CheckAndRecordAsync(
+            string replayKey,
+            DateTimeOffset expiresAtUtc,
+            DateTimeOffset nowUtc,
+            CancellationToken cancellationToken = default)
+        {
+            AsyncCalls++;
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            return inner.CheckAndRecord(replayKey, expiresAtUtc, nowUtc);
+        }
+    }
+
+    private sealed class ThrowingAsyncReplayCache : IXmlAsyncReplayCache
+    {
+        public ValueTask<XmlReplayCheckOutcome> CheckAndRecordAsync(
+            string replayKey,
+            DateTimeOffset expiresAtUtc,
+            DateTimeOffset nowUtc,
+            CancellationToken cancellationToken = default) =>
+            throw new IOException("Simulated distributed replay store outage.");
     }
 }

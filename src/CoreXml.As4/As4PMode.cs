@@ -53,8 +53,18 @@ public sealed class As4Limits
     /// <summary>Gets or initializes the maximum permitted GZip decompression ratio (<c>uncompressed / compressed</c>). Defaults to 100.0.</summary>
     public double MaxCompressionRatio { get; init; } = 100.0;
 
-    /// <summary>Gets or initializes the in-memory threshold in bytes before an attachment spills to a private temp file (<c>0600</c> on Unix). Defaults to 1 MiB.</summary>
+    /// <summary>Gets or initializes the in-memory threshold in bytes before an attachment spills to an ephemeral AES-256-GCM encrypted temp file (<c>0600</c> on Unix). Defaults to 1 MiB.</summary>
     public int InMemoryThresholdBytes { get; init; } = 1024 * 1024;
+
+    /// <summary>
+    /// Gets or initializes an optional private directory for encrypted temporary payload spill files.
+    /// Defaults to <see cref="Path.GetTempPath"/> when <see langword="null"/> or whitespace.
+    /// </summary>
+    /// <remarks>
+    /// On Windows Services or IIS, set an explicit ACL-restricted directory because <see cref="Path.GetTempPath"/>
+    /// may resolve to a shared temporary directory.
+    /// </remarks>
+    public string? StagingDirectory { get; init; }
 
     /// <summary>Gets or initializes the maximum XML element nesting depth for SOAP and ebMS headers (default 32, range 1..1024).</summary>
     public int MaxXmlDepth

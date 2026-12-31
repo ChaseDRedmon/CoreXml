@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <RootNamespace>CoreXml.Interop.Tests</RootNamespace>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <Import Project="../NUnitMtp.props" />
+  <ItemGroup>
+    <PackageReference Include="DocumentFormat.OpenXml" />
+    <PackageReference Include="Hl7.Fhir.R4" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens.Saml" />
+    <PackageReference Include="System.Security.Cryptography.Xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../src/CoreXml.Json/CoreXml.Json.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Cryptography/CoreXml.Cryptography.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Saml2/CoreXml.Saml2.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Iso20022/CoreXml.Iso20022.csproj" />
+    <ProjectReference Include="../../src/CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <ProjectReference Include="../CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
+  </ItemGroup>
+</Project>

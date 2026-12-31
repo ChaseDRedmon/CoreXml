@@ -151,6 +151,7 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
             <ns0:DcFastOrder xmlns:ns0="urn:dc:fast:orders"
                              xmlns:c="urn:dc:fast:customers"
                              xmlns:a="http://schemas.microsoft.com/2003/10/Serialization/Arrays"
+                             xmlns:s="http://schemas.datacontract.org/2004/07/System"
                              xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
               <ns0:UnknownExtra><ns0:Inner>ignored</ns0:Inner></ns0:UnknownExtra>
               <ns0:Active>true</ns0:Active>
@@ -173,7 +174,7 @@ public sealed partial class SourceGenPrefixedAndDataContractFastPathTests
               <ns0:Payload>AQIDBA==</ns0:Payload>
               <ns0:Ratio>3.5</ns0:Ratio>
               <ns0:RequiredOmitDefault>0</ns0:RequiredOmitDefault>
-              <ns0:Scores><a:int>10</a:int><a:int i:nil="true" /><a:int>30</a:int></ns0:Scores>
+              <ns0:Scores><s:int>10</s:int><s:int i:nil="true" /><s:int>30</s:int></ns0:Scores>
               <ns0:Secret>555</ns0:Secret>
               <ns0:Tags><a:string>urgent</a:string><a:string /><a:string i:nil="true" /><a:string>vip</a:string></ns0:Tags>
               <ns0:Total>1234.56</ns0:Total>

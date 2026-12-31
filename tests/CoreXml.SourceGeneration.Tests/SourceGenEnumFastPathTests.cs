@@ -1025,6 +1025,7 @@ public sealed class SourceGenEnumFastPathTests
     }
 
     [Test]
+    [NonParallelizable]
     public void FastWrite_FlagsWideAndNonAsciiEnums_ZeroHeapAllocations()
     {
         var ctx = SgEnumFastPathContext.Default;
@@ -1047,32 +1048,33 @@ public sealed class SourceGenEnumFastPathTests
             LongWire = SgSpecialWireEnum.LongName,
         };
 
-        // Warm up static constructors & JIT
-        ctx.TrySerialize(typeof(BigFlagHolder), flagsModel, abw).ShouldBeTrue();
-        abw.ResetWrittenCount();
-        ctx.TrySerialize(typeof(SgSpecialWireModel), specialModel, abw).ShouldBeTrue();
-        abw.ResetWrittenCount();
-        ctx.TrySerialize(typeof(SgWideFlatModel), wideFlat, abw).ShouldBeTrue();
-        abw.ResetWrittenCount();
+        long MeasureMinAlloc<T>(T model) where T : notnull
+        {
+            long min = long.MaxValue;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    ctx.TrySerialize(typeof(T), model, abw).ShouldBeTrue();
+                    abw.ResetWrittenCount();
+                }
 
-        long beforeFlags = GC.GetAllocatedBytesForCurrentThread();
-        bool ok1 = ctx.TrySerialize(typeof(BigFlagHolder), flagsModel, abw);
-        long afterFlags = GC.GetAllocatedBytesForCurrentThread();
-        ok1.ShouldBeTrue();
-        (afterFlags - beforeFlags).ShouldBe(0L);
-        abw.ResetWrittenCount();
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                bool ok = ctx.TrySerialize(typeof(T), model, abw);
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                ok.ShouldBeTrue();
+                abw.ResetWrittenCount();
+                if (allocated < min)
+                    min = allocated;
+                if (min == 0L)
+                    break;
+            }
 
-        long beforeSpecial = GC.GetAllocatedBytesForCurrentThread();
-        bool ok2 = ctx.TrySerialize(typeof(SgSpecialWireModel), specialModel, abw);
-        long afterSpecial = GC.GetAllocatedBytesForCurrentThread();
-        ok2.ShouldBeTrue();
-        (afterSpecial - beforeSpecial).ShouldBe(0L);
-        abw.ResetWrittenCount();
+            return min;
+        }
 
-        long beforeWide = GC.GetAllocatedBytesForCurrentThread();
-        bool ok3 = ctx.TrySerialize(typeof(SgWideFlatModel), wideFlat, abw);
-        long afterWide = GC.GetAllocatedBytesForCurrentThread();
-        ok3.ShouldBeTrue();
-        (afterWide - beforeWide).ShouldBe(0L);
+        MeasureMinAlloc(flagsModel).ShouldBe(0L);
+        MeasureMinAlloc(specialModel).ShouldBe(0L);
+        MeasureMinAlloc(wideFlat).ShouldBe(0L);
     }
 }

@@ -3,6 +3,8 @@
 
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace CoreXml.Internal.Reader;
@@ -25,6 +27,7 @@ internal sealed class Utf16ParserInput : IDisposable
         internal bool IsExternalSubset;
     }
 
+    [SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the TextReader lifetime; Utf16ParserInput never disposes borrowed inputs.")]
     private readonly TextReader _source;
     private readonly int _bufferSize;
     private readonly bool _poolBuffer;
@@ -708,10 +711,13 @@ internal sealed class Utf16ParserInput : IDisposable
 
     internal void ReleaseReadBuffer()
     {
-        if (!_poolBuffer || _readBuffer.Length == 0) return;
+        if (_readBuffer.Length == 0) return;
         char[] buffer = _readBuffer;
         _readBuffer = [];
-        ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+        if (_poolBuffer)
+            ZeroingArrayPool.Return(buffer);
+        else
+            CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(buffer.AsSpan()));
     }
 
     public void Dispose()

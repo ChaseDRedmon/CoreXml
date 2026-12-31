@@ -1,4 +1,4 @@
-using System.Buffers;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using CoreXml.Cryptography;
 
@@ -52,7 +52,7 @@ public static class Saml2EncryptedAssertionProcessor
 
         try
         {
-            var buffer = new ArrayBufferWriter<byte>(encryptedDataElement.Length + 160);
+            using var buffer = new XmlPooledBufferWriter(encryptedDataElement.Length + 160);
             using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effectiveLimits));
             writer.StartElement("saml:EncryptedAssertion");
             writer.Attribute("xmlns:saml", Saml2Constants.AssertionNamespace);
@@ -82,7 +82,7 @@ public static class Saml2EncryptedAssertionProcessor
         ArgumentNullException.ThrowIfNull(status);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
 
-        var buffer = new ArrayBufferWriter<byte>(encryptedAssertionXml.Length + 512);
+        using var buffer = new XmlPooledBufferWriter(encryptedAssertionXml.Length + 512);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:Response");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -135,15 +135,12 @@ public static class Saml2EncryptedAssertionProcessor
         cancellationToken.ThrowIfCancellationRequested();
 
         Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
-        XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
-        {
-            Profile = Saml2EncryptionProfiles.Aes256GcmRsaOaepSha256V1,
-            Limits = effectiveVerify.Limits.ToXmlSecurityLimits(),
-        };
+        XmlDecryptionOptions effectiveDecrypt = ResolveDecryptionOptions(
+            decryptionOptions,
+            Saml2EncryptionProfiles.Aes256GcmRsaOaepSha256V1,
+            effectiveVerify);
 
-        ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
-
-        using DecryptedXmlResult decrypted = DecryptWithRsa(responseXml, decryptionKeyResolver, effectiveDecrypt, cancellationToken);
+        using DecryptedXmlResult decrypted = DecryptAndValidateStructure(responseXml, decryptionKeyResolver, effectiveDecrypt, effectiveVerify, DecryptWithRsa, cancellationToken);
         return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
     }
 
@@ -164,15 +161,12 @@ public static class Saml2EncryptedAssertionProcessor
         cancellationToken.ThrowIfCancellationRequested();
 
         Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
-        XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
-        {
-            Profile = Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfV1,
-            Limits = effectiveVerify.Limits.ToXmlSecurityLimits(),
-        };
+        XmlDecryptionOptions effectiveDecrypt = ResolveDecryptionOptions(
+            decryptionOptions,
+            Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfV1,
+            effectiveVerify);
 
-        ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
-
-        using DecryptedXmlResult decrypted = DecryptWithEcdh(responseXml, keyAgreementKeyResolver, effectiveDecrypt, cancellationToken);
+        using DecryptedXmlResult decrypted = DecryptAndValidateStructure(responseXml, keyAgreementKeyResolver, effectiveDecrypt, effectiveVerify, DecryptWithEcdh, cancellationToken);
         return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
     }
 
@@ -193,16 +187,82 @@ public static class Saml2EncryptedAssertionProcessor
         cancellationToken.ThrowIfCancellationRequested();
 
         Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
-        XmlDecryptionOptions effectiveDecrypt = decryptionOptions ?? new XmlDecryptionOptions
-        {
-            Profile = Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1,
-            Limits = effectiveVerify.Limits.ToXmlSecurityLimits(),
-        };
+        XmlDecryptionOptions effectiveDecrypt = ResolveDecryptionOptions(
+            decryptionOptions,
+            Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1,
+            effectiveVerify);
 
-        ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
-
-        using DecryptedXmlResult decrypted = DecryptWithKeyMaterial(responseXml, keyMaterialResolver, effectiveDecrypt, cancellationToken);
+        using DecryptedXmlResult decrypted = DecryptAndValidateStructure(responseXml, keyMaterialResolver, effectiveDecrypt, effectiveVerify, DecryptWithKeyMaterial, cancellationToken);
         return VerifyDecryptedAssertion(decrypted, trustPolicy, effectiveVerify);
+    }
+
+    private static XmlDecryptionOptions ResolveDecryptionOptions(
+        XmlDecryptionOptions? decryptionOptions,
+        XmlEncryptionProfile defaultProfile,
+        Saml2VerificationOptions effectiveVerify)
+    {
+        if (decryptionOptions is null)
+        {
+            return new XmlDecryptionOptions
+            {
+                Profile = defaultProfile,
+                Limits = effectiveVerify.Limits.ToXmlSecurityLimits(),
+                AuditCallback = effectiveVerify.AuditCallback,
+            };
+        }
+
+        if (decryptionOptions.AuditCallback is null && effectiveVerify.AuditCallback is not null)
+        {
+            return new XmlDecryptionOptions
+            {
+                Profile = decryptionOptions.Profile,
+                Limits = decryptionOptions.Limits,
+                AdmissionGate = decryptionOptions.AdmissionGate,
+                KeyAgreementProvider = decryptionOptions.KeyAgreementProvider,
+                AuditCallback = effectiveVerify.AuditCallback,
+            };
+        }
+
+        return decryptionOptions;
+    }
+
+    private delegate DecryptedXmlResult SpanDecryptDelegate<TResolver>(
+        ReadOnlySpan<byte> responseXml,
+        TResolver resolver,
+        XmlDecryptionOptions options,
+        CancellationToken cancellationToken);
+
+    private static DecryptedXmlResult DecryptAndValidateStructure<TResolver>(
+        ReadOnlySpan<byte> responseXml,
+        TResolver resolver,
+        XmlDecryptionOptions effectiveDecrypt,
+        Saml2VerificationOptions effectiveVerify,
+        SpanDecryptDelegate<TResolver> decrypt,
+        CancellationToken cancellationToken)
+    {
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity("decrypt-assertion");
+        try
+        {
+            ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
+            DecryptedXmlResult decrypted = decrypt(responseXml, resolver, effectiveDecrypt, cancellationToken);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                "decrypt-assertion",
+                decrypted.ProfileName,
+                decrypted.ContentEncryptionAlgorithmUri,
+                decrypted.SecurityTier,
+                signerThumbprintSha256: null,
+                replayKeyHashSha256: null,
+                startTs,
+                effectiveVerify);
+            return decrypted;
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "decrypt-assertion", ex, startTs, effectiveVerify);
+            throw;
+        }
     }
 
     private static void ValidateEncryptedResponseStructure(ReadOnlySpan<byte> responseXml, Saml2Limits limits)
@@ -269,6 +329,84 @@ public static class Saml2EncryptedAssertionProcessor
         }
     }
 
+    /// <summary>
+    /// Asynchronously decrypts <c>samlp:Response/saml:EncryptedAssertion</c> using RSA-OAEP-SHA256 + AES-GCM,
+    /// then verifies the inner signed <c>saml:Assertion</c> strictly from the decrypted authenticated bytes.
+    /// </summary>
+    public static async ValueTask<Saml2VerifiedAssertion> DecryptAndVerifyAssertionAsync(
+        ReadOnlyMemory<byte> responseXml,
+        IXmlDecryptionKeyResolver decryptionKeyResolver,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlDecryptionOptions? decryptionOptions = null,
+        Saml2VerificationOptions? verificationOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(decryptionKeyResolver);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
+        XmlDecryptionOptions effectiveDecrypt = ResolveDecryptionOptions(
+            decryptionOptions,
+            Saml2EncryptionProfiles.Aes256GcmRsaOaepSha256V1,
+            effectiveVerify);
+
+        using DecryptedXmlResult decrypted = DecryptAndValidateStructure(responseXml.Span, decryptionKeyResolver, effectiveDecrypt, effectiveVerify, DecryptWithRsa, cancellationToken);
+        return await VerifyDecryptedAssertionAsync(decrypted, trustPolicy, effectiveVerify, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asynchronously decrypts <c>samlp:Response/saml:EncryptedAssertion</c> using ECDH-ES + HKDF-SHA256 + AES-KW + AES-GCM,
+    /// then verifies the inner signed <c>saml:Assertion</c> strictly from the decrypted authenticated bytes.
+    /// </summary>
+    public static async ValueTask<Saml2VerifiedAssertion> DecryptAndVerifyAssertionAsync(
+        ReadOnlyMemory<byte> responseXml,
+        IXmlKeyAgreementDecryptionKeyResolver keyAgreementKeyResolver,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlDecryptionOptions? decryptionOptions = null,
+        Saml2VerificationOptions? verificationOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(keyAgreementKeyResolver);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
+        XmlDecryptionOptions effectiveDecrypt = ResolveDecryptionOptions(
+            decryptionOptions,
+            Saml2EncryptionProfiles.Aes256GcmEcdhEsHkdfV1,
+            effectiveVerify);
+
+        using DecryptedXmlResult decrypted = DecryptAndValidateStructure(responseXml.Span, keyAgreementKeyResolver, effectiveDecrypt, effectiveVerify, DecryptWithEcdh, cancellationToken);
+        return await VerifyDecryptedAssertionAsync(decrypted, trustPolicy, effectiveVerify, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Asynchronously decrypts <c>samlp:Response/saml:EncryptedAssertion</c> using an algorithm-agnostic <see cref="IXmlKeyMaterialResolver"/>
+    /// (for example, post-quantum <c>ML-KEM-768/1024</c>), then verifies the inner signed <c>saml:Assertion</c> strictly from the decrypted authenticated bytes.
+    /// </summary>
+    public static async ValueTask<Saml2VerifiedAssertion> DecryptAndVerifyAssertionAsync(
+        ReadOnlyMemory<byte> responseXml,
+        IXmlKeyMaterialResolver keyMaterialResolver,
+        IXmlSignerTrustPolicy trustPolicy,
+        XmlDecryptionOptions? decryptionOptions = null,
+        Saml2VerificationOptions? verificationOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(keyMaterialResolver);
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Saml2VerificationOptions effectiveVerify = verificationOptions ?? Saml2VerificationOptions.Default;
+        XmlDecryptionOptions effectiveDecrypt = ResolveDecryptionOptions(
+            decryptionOptions,
+            Saml2EncryptionProfiles.Aes256GcmRsaOaepStrictClassicalV1,
+            effectiveVerify);
+
+        using DecryptedXmlResult decrypted = DecryptAndValidateStructure(responseXml.Span, keyMaterialResolver, effectiveDecrypt, effectiveVerify, DecryptWithKeyMaterial, cancellationToken);
+        return await VerifyDecryptedAssertionAsync(decrypted, trustPolicy, effectiveVerify, cancellationToken).ConfigureAwait(false);
+    }
+
     private static Saml2VerifiedAssertion VerifyDecryptedAssertion(
         DecryptedXmlResult decrypted,
         IXmlSignerTrustPolicy trustPolicy,
@@ -278,6 +416,23 @@ public static class Saml2EncryptedAssertionProcessor
         try
         {
             return Saml2ProtocolVerifier.VerifyAssertion(decryptedBytes, trustPolicy, options);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(decryptedBytes);
+        }
+    }
+
+    private static async ValueTask<Saml2VerifiedAssertion> VerifyDecryptedAssertionAsync(
+        DecryptedXmlResult decrypted,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions options,
+        CancellationToken cancellationToken)
+    {
+        byte[] decryptedBytes = decrypted.ToDecryptedUtf8Bytes();
+        try
+        {
+            return await Saml2ProtocolVerifier.VerifyAssertionAsync(decryptedBytes, trustPolicy, options, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

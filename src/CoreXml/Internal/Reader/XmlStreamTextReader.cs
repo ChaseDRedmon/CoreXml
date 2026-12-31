@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Unicode;
 
@@ -21,6 +22,7 @@ internal sealed class XmlStreamTextReader : TextReader
         private char _element;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the Stream lifetime; XmlStreamTextReader never disposes borrowed streams.")]
     private readonly Stream _source;
     private readonly bool _strictUtf8Utf16;
     private readonly bool _allowLatin1AndWindows1252;
@@ -971,14 +973,14 @@ internal sealed class XmlStreamTextReader : TextReader
         byte[] bytes = _bytes;
         _bytes = [];
         _bytePosition = _byteLength = 0;
-        ArrayPool<byte>.Shared.Return(bytes, clearArray: true);
+        ZeroingArrayPool.Return(bytes);
     }
 
     private void ClearBuffers()
     {
         _bytePosition = _byteLength = _characterPosition = _characterLength = 0;
         if (_poolBytes) ReleaseBytes();
-        else Array.Clear(_bytes);
+        else if (_bytes.Length > 0) CryptographicOperations.ZeroMemory(_bytes);
         _characters = default;
         _firstUtf16Byte = null;
         _decoder = null;

@@ -45,7 +45,7 @@ internal static class DataContractFastEnum
         ulong raw = ToUInt64(value, Cache<T>.UnderlyingCode);
         if (contract.TryWriteBits(ref sb, raw, isAttribute))
             return;
-        ThrowInvalidWrite(contract, value.ToString() ?? string.Empty);
+        ThrowInvalidWrite(contract);
     }
 
     internal static void WriteBoxedUtf8(ref FastUtf8Buffer sb, Type enumType, object value, bool isAttribute = false)
@@ -54,16 +54,16 @@ internal static class DataContractFastEnum
         ulong raw = BoxedToUInt64(value, contract.UnderlyingCode);
         if (contract.TryWriteBits(ref sb, raw, isAttribute))
             return;
-        ThrowInvalidWrite(contract, value.ToString() ?? string.Empty);
+        ThrowInvalidWrite(contract);
     }
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static void ThrowInvalidWrite(Contract contract, string displayValue)
+    private static void ThrowInvalidWrite(Contract contract)
     {
         if (!contract.IsFlags)
-            throw new XmlProcessingException($"Enum value '{displayValue}' is not a valid DataContract enum member of '{contract.EnumType}'.");
-        throw new XmlProcessingException($"Flags enum value '{displayValue}' cannot be represented using DataContract enum members of '{contract.EnumType}'.");
+            throw new XmlProcessingException($"Enum value is not a valid DataContract enum member of '{contract.EnumType}'.");
+        throw new XmlProcessingException($"Flags enum value cannot be represented using DataContract enum members of '{contract.EnumType}'.");
     }
 
     internal static bool TryParseUtf8<T>(ReadOnlySpan<byte> rawUtf8, out T value) where T : struct

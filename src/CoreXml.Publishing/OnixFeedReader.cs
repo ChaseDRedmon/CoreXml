@@ -1030,7 +1030,7 @@ public sealed class OnixFeedReader : IDisposable
                 int nextSize = checked(dest.Length * 2);
                 byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                 if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 rented = grown;
                 dest = grown;
             }
@@ -1038,7 +1038,7 @@ public sealed class OnixFeedReader : IDisposable
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 }

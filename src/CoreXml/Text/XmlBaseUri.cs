@@ -213,7 +213,7 @@ public static class XmlBaseUri
         finally
         {
             if (rentedWork is not null)
-                ArrayPool<byte>.Shared.Return(rentedWork, clearArray: true);
+                ZeroingArrayPool.Return(rentedWork);
         }
     }
 
@@ -251,9 +251,9 @@ public static class XmlBaseUri
         }
         finally
         {
-            if (rentedBase is not null) ArrayPool<byte>.Shared.Return(rentedBase, clearArray: true);
-            if (rentedRel is not null) ArrayPool<byte>.Shared.Return(rentedRel, clearArray: true);
-            if (rentedOut is not null) ArrayPool<byte>.Shared.Return(rentedOut, clearArray: true);
+            if (rentedBase is not null) ZeroingArrayPool.Return(rentedBase);
+            if (rentedRel is not null) ZeroingArrayPool.Return(rentedRel);
+            if (rentedOut is not null) ZeroingArrayPool.Return(rentedOut);
         }
     }
 
@@ -421,8 +421,8 @@ public static class XmlBaseUri
         }
         finally
         {
-            if (rentedMerge is not null) ArrayPool<byte>.Shared.Return(rentedMerge, clearArray: true);
-            if (rentedNorm is not null) ArrayPool<byte>.Shared.Return(rentedNorm, clearArray: true);
+            if (rentedMerge is not null) ZeroingArrayPool.Return(rentedMerge);
+            if (rentedNorm is not null) ZeroingArrayPool.Return(rentedNorm);
         }
     }
 

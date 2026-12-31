@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.IO.Compression;
 using System.IO.Pipelines;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace CoreXml.Compression;
 
@@ -124,10 +126,14 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
     {
         string? candidate = Dictionary is null ? "zstd" : null;
         if (allowDictionary && Dictionary?.AvailableDictionary is { } expected &&
-            availableDictionary.AsSpan().Trim(" \t").SequenceEqual(expected))
+            FixedTimeEqualsHeaderValue(availableDictionary.AsSpan().Trim(" \t"), expected))
             candidate = "dcz";
         return CodingPreference.TrySelect(acceptEncoding, candidate, out contentEncoding);
     }
+
+    private static bool FixedTimeEqualsHeaderValue(ReadOnlySpan<char> actual, ReadOnlySpan<char> expected) =>
+        actual.Length == expected.Length &&
+        CryptographicOperations.FixedTimeEquals(MemoryMarshal.AsBytes(actual), MemoryMarshal.AsBytes(expected));
 
     private async ValueTask WriteAsync(PipeWriter output, ReadOnlyMemory<TKey>? keys, bool decompress,
         CancellationToken cancellationToken)

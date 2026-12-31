@@ -559,7 +559,7 @@ public sealed class AsicContainerReader : IDisposable
         {
             for (int i = 0; i < hashers.Length; i++)
                 hashers[i]?.Dispose();
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 

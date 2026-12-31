@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CoreXml.Cryptography;
 using Microsoft.AspNetCore.Http;
 
@@ -5,7 +6,8 @@ namespace CoreXml.CoreWCF.Security;
 
 /// <summary>
 /// Privacy-safe structured security audit record emitted for SOAP security middleware decisions.
-/// Contains only non-sensitive metadata (stage, outcome, constant failure code, SHA-256 key/signer hashes);
+/// Contains only non-sensitive metadata (stage, outcome, constant failure code, algorithm URI,
+/// security tier, trace correlation ID, and SHA-256 key/signer hashes);
 /// raw SAML assertions, claims, signatures, and patient/clinical payloads are never included.
 /// </summary>
 public sealed class SoapSecurityAuditEvent
@@ -31,6 +33,15 @@ public sealed class SoapSecurityAuditEvent
     /// <summary>Gets the verified signer certificate SHA-256 hex thumbprint, or <see langword="null"/> if authentication did not succeed.</summary>
     public string? SignerThumbprintSha256 { get; }
 
+    /// <summary>Gets the verified cryptographic signature algorithm URI, or <see langword="null"/> if authentication did not succeed.</summary>
+    public string? AlgorithmUri { get; }
+
+    /// <summary>Gets the security tier classification of the verified signature algorithm, or <see langword="null"/> if not reached.</summary>
+    public XmlAlgorithmSecurityTier? SecurityTier { get; }
+
+    /// <summary>Gets the distributed trace or HTTP request correlation identifier, if available.</summary>
+    public string? TraceId { get; }
+
     /// <summary>Gets the elapsed validation duration in microseconds.</summary>
     public double ElapsedMicroseconds { get; }
 
@@ -48,6 +59,36 @@ public sealed class SoapSecurityAuditEvent
         string? signerThumbprintSha256,
         double elapsedMicroseconds,
         DateTimeOffset timestampUtc)
+        : this(
+            succeeded,
+            stage,
+            failureKind,
+            failureCode,
+            endpointPath,
+            replayKeyHashSha256,
+            signerThumbprintSha256,
+            elapsedMicroseconds,
+            timestampUtc,
+            algorithmUri: null,
+            securityTier: null,
+            traceId: null)
+    {
+    }
+
+    /// <summary>Initializes a new <see cref="SoapSecurityAuditEvent"/> with algorithm compliance and trace correlation metadata.</summary>
+    public SoapSecurityAuditEvent(
+        bool succeeded,
+        string stage,
+        XmlSecurityFailureKind? failureKind,
+        string? failureCode,
+        string endpointPath,
+        string? replayKeyHashSha256,
+        string? signerThumbprintSha256,
+        double elapsedMicroseconds,
+        DateTimeOffset timestampUtc,
+        string? algorithmUri,
+        XmlAlgorithmSecurityTier? securityTier,
+        string? traceId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stage);
         ArgumentNullException.ThrowIfNull(endpointPath);
@@ -58,8 +99,71 @@ public sealed class SoapSecurityAuditEvent
         EndpointPath = endpointPath;
         ReplayKeyHashSha256 = replayKeyHashSha256;
         SignerThumbprintSha256 = signerThumbprintSha256;
+        AlgorithmUri = algorithmUri;
+        SecurityTier = securityTier;
+        TraceId = traceId;
         ElapsedMicroseconds = elapsedMicroseconds;
         TimestampUtc = timestampUtc;
+    }
+}
+
+internal static class SoapSecurityTelemetry
+{
+    internal static bool IsEnabled(Activity? activity, Action<SoapSecurityAuditEvent>? callback) =>
+        activity is not null || callback is not null || XmlSecurityTelemetry.IsMetricsEnabled;
+
+    internal static Activity? StartActivity(string component, string operation) =>
+        XmlSecurityTelemetry.StartActivity(component, operation);
+
+    internal static string? GetTraceId(HttpContext context)
+    {
+        string? traceId = XmlSecurityTelemetry.GetCurrentTraceId();
+        if (traceId is not null)
+            return traceId;
+
+        return string.IsNullOrWhiteSpace(context.TraceIdentifier) ? null : context.TraceIdentifier;
+    }
+
+    internal static void RecordMetricsAndActivity(
+        Activity? activity,
+        string component,
+        string operation,
+        bool succeeded,
+        string stage,
+        string? failureCode,
+        string? algorithmUri,
+        XmlAlgorithmSecurityTier? securityTier,
+        double elapsedMicroseconds) =>
+        XmlSecurityTelemetry.RecordMetricsAndActivity(
+            activity,
+            component,
+            operation,
+            succeeded,
+            stage,
+            failureCode,
+            algorithmUri,
+            securityTier,
+            elapsedMicroseconds);
+
+    internal static void Record(
+        Activity? activity,
+        string component,
+        string operation,
+        SoapSecurityAuditEvent auditEvent,
+        Action<SoapSecurityAuditEvent>? callback)
+    {
+        XmlSecurityTelemetry.RecordMetricsAndActivity(
+            activity,
+            component,
+            operation,
+            auditEvent.Succeeded,
+            auditEvent.Stage,
+            auditEvent.FailureCode,
+            auditEvent.AlgorithmUri,
+            auditEvent.SecurityTier,
+            auditEvent.ElapsedMicroseconds);
+
+        callback?.Invoke(auditEvent);
     }
 }
 

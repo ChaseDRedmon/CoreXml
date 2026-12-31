@@ -96,7 +96,7 @@ internal ref struct Base64Accumulator
             _total += read;
             return true;
         }
-        finally { ArrayPool<byte>.Shared.Return(probe, clearArray: true); }
+        finally { ZeroingArrayPool.Return(probe); }
     }
 
     internal readonly byte[] ToArray()
@@ -116,11 +116,11 @@ internal ref struct Base64Accumulator
 
     public void Dispose()
     {
-        if (_current is not null) ArrayPool<byte>.Shared.Return(_current, clearArray: true);
+        if (_current is not null) ZeroingArrayPool.Return(_current);
         if (_full is not null)
         {
             for (int i = 0; i < _count; i++)
-                ArrayPool<byte>.Shared.Return(_full[i], clearArray: true);
+                ZeroingArrayPool.Return(_full[i]);
             ArrayPool<byte[]>.Shared.Return(_full, clearArray: true);
         }
         this = default;

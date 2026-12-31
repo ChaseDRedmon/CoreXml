@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -267,23 +268,25 @@ public static class XmlEnvelopedSignature
         XmlVerificationOptions effectiveOptions = options ?? XmlVerificationOptions.Default;
         XmlSignatureProfile profile = effectiveOptions.Profile;
         XmlSecurityLimits limits = effectiveOptions.Limits;
+        long startTimestamp = Stopwatch.GetTimestamp();
+        using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", "verify-enveloped");
 
-        ValidateVerificationProfile(targetSelector, profile);
-
-        using XmlSecurityAdmissionLease? lease = effectiveOptions.AdmissionGate?.AcquireImmediate();
-
-        if (xmlBytes.IsEmpty)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
-        if (xmlBytes.Length > limits.MaxInputBytes)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
-
-        XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
-        using XmlPooledBufferWriter? transcodedUtf8 = XmlEncodingTranscoder.IsUtf16(detectedEncoding)
-            ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out _)
-            : null;
-        ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
-
+        try
         {
+            ValidateVerificationProfile(targetSelector, profile);
+
+            using XmlSecurityAdmissionLease? lease = effectiveOptions.AdmissionGate?.AcquireImmediate();
+
+            if (xmlBytes.IsEmpty)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_EMPTY_INPUT");
+            if (xmlBytes.Length > limits.MaxInputBytes)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+
+            XmlDetectedEncoding detectedEncoding = XmlEncodingTranscoder.DetectEncoding(xmlBytes);
+            using XmlPooledBufferWriter? transcodedUtf8 = XmlEncodingTranscoder.IsUtf16(detectedEncoding)
+                ? XmlEncodingTranscoder.TranscodeUtf16ToPreflightUtf8(xmlBytes, detectedEncoding, limits, out _)
+                : null;
+            ReadOnlySpan<byte> utf8 = transcodedUtf8 is not null ? transcodedUtf8.WrittenSpan : xmlBytes;
 
             // Stage 1: Single-pass bounded UTF-8 preflight + structural signature inspection (zero DOM, zero StringBuilder Base64).
             var extraction = new PreflightExtractionState
@@ -433,7 +436,7 @@ public static class XmlEnvelopedSignature
                         ? desc.SecurityTier
                         : XmlSecurityAlgorithmUris.GetSecurityTier(sigAlgUri, verifiedRsaBits);
 
-                    return VerifiedXmlSelection.CreateFromSlice(
+                    VerifiedXmlSelection selection = VerifiedXmlSelection.CreateFromSlice(
                         canonicalTargetWriter.WrittenSpan,
                         profile.Name,
                         targetName,
@@ -443,6 +446,18 @@ public static class XmlEnvelopedSignature
                         sigAlgUri,
                         digAlgUri,
                         tier);
+                    XmlSecurityTelemetry.RecordSuccess(
+                        activity,
+                        "xmldsig",
+                        "verify-enveloped",
+                        profile.Name,
+                        sigAlgUri,
+                        tier,
+                        verifiedSigner.ThumbprintSha256,
+                        replayKeyHashSha256: null,
+                        startTimestamp,
+                        effectiveOptions.AuditCallback);
+                    return selection;
                 }
                 finally
                 {
@@ -453,6 +468,20 @@ public static class XmlEnvelopedSignature
             {
                 trustedCandidates.Dispose();
             }
+        }
+        catch (XmlSecurityException ex)
+        {
+            XmlSecurityTelemetry.RecordFailure(
+                activity,
+                "xmldsig",
+                "verify-enveloped",
+                "verify",
+                ex.FailureKind,
+                ex.FailureCode,
+                profile.Name,
+                startTimestamp,
+                effectiveOptions.AuditCallback);
+            throw;
         }
     }
 

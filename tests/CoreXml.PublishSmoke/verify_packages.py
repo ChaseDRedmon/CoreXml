@@ -286,7 +286,7 @@ internal static class Binding
 
 def serviced_versions(tfm):
     return {
-        "Microsoft.AspNetCore.WebUtilities": "2.3.15",
+        "Microsoft.AspNetCore.WebUtilities": "10.0.16",
         "Microsoft.Bcl.Cryptography": {"net10.0": "10.0.16", "net11.0": "11.0.1"}[tfm],
     }
 

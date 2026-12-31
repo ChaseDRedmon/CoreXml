@@ -1503,7 +1503,7 @@ public static partial class XmlSecurityPreflight
                     finally
                     {
                         if (rentedName is not null)
-                            ArrayPool<byte>.Shared.Return(rentedName, clearArray: true);
+                            ZeroingArrayPool.Return(rentedName);
                     }
                 }
             }

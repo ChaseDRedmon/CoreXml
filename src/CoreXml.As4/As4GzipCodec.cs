@@ -10,6 +10,11 @@ namespace CoreXml.As4;
 /// <c>MaxCompressionRatio</c> incrementally during inflation. Rejects concatenated multi-member
 /// trick payloads, trailing garbage, invalid flags, and CRC-32 / ISIZE mismatches fail-closed.
 /// </summary>
+/// <remarks>
+/// <b>BREACH / CRIME warning:</b> Compressing data before encryption can leak length side-channels.
+/// Do not compress attacker-controlled text together with secrets, bearer tokens, or sensitive ePHI
+/// in the same encrypted AS4 attachment or TLS response.
+/// </remarks>
 public static class As4GzipCodec
 {
     private const byte GzipId1 = 0x1F;
@@ -98,7 +103,7 @@ public static class As4GzipCodec
             }
             finally
             {
-                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+                ZeroingArrayPool.Return(buffer);
             }
         }
     }
@@ -195,7 +200,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
+            ZeroingArrayPool.Return(outBuf);
         }
     }
 
@@ -242,7 +247,7 @@ public static class As4GzipCodec
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(outBuf, clearArray: true);
+            ZeroingArrayPool.Return(outBuf);
         }
     }
 
@@ -426,11 +431,13 @@ public static class As4GzipCodec
     /// </summary>
     private sealed class TrailerHoldbackStream : Stream
     {
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the underlying stream lifetime; TrailerHoldbackStream leaves _inner open.")]
         private readonly Stream _inner;
         private readonly byte[] _buf;
         private int _pos;
         private int _filled;
         private bool _eof;
+        private int _disposed;
         private long _deflateBytesFed;
 
         public long TotalBytesReadFromUnderlying { get; private set; }
@@ -438,7 +445,7 @@ public static class As4GzipCodec
         public TrailerHoldbackStream(Stream inner)
         {
             _inner = inner;
-            _buf = ArrayPool<byte>.Shared.Rent(ChunkSize + 8);
+            _buf = ArrayPool<byte>.Shared.Rent(ChunkSize);
         }
 
         public void ResetDeflateCount() => _deflateBytesFed = 0;
@@ -507,6 +514,12 @@ public static class As4GzipCodec
             _pos += take;
             _deflateBytesFed += take;
             return take;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            ValidateBufferArguments(buffer, offset, count);
+            return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
         }
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
@@ -651,8 +664,8 @@ public static class As4GzipCodec
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-                ArrayPool<byte>.Shared.Return(_buf, clearArray: true);
+            if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
+                ZeroingArrayPool.Return(_buf);
             base.Dispose(disposing);
         }
 

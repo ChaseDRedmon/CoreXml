@@ -2,8 +2,8 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Fail-closed, NativeAOT-compatible .resx, OASIS XLIFF 1.2/2.x, and Android resource XML readers and minimal-diff editors over CoreXml.Trivia on .NET 10 and .NET 11.</Description>
-    <PackageTags>xml;localization;resx;xliff;android;axml;trivia;aot;security</PackageTags>
+    <Description>[Domain Companion] Fail-closed, NativeAOT-compatible .resx, OASIS XLIFF 1.2/2.x, and Android resource XML readers and minimal-diff editors over CoreXml.Trivia on .NET 10 and .NET 11.</Description>
+    <PackageTags>xml;localization;resx;xliff;android;axml;trivia;aot;security;domain-companion</PackageTags>
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

@@ -2,6 +2,30 @@
 
 Measured on `.NET 11.0.1` and `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2). For full reproduction steps and BenchmarkDotNet harnesses, see [`benchmarks/CoreXml.Benchmarks/README.md`](../benchmarks/CoreXml.Benchmarks/README.md), the [PubMed Cross-Language Report](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md), and the [TechEmpower Serialization Benchmark](../benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
 
+## `0.4.0` Firely FHIR R4 Parity & Throughput Benchmarks (`.NET 10.0.16`)
+
+Measured on `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2, BenchmarkDotNet `v0.15.8`, `ShortRun`) via `benchmarks/CoreXml.Fhir.Benchmarks` (`--verify` passing 4/4 payloads with `IsExactly` Firely semantic parity) comparing `Hl7.Fhir.R4` (`System.Xml`) against `CoreXml`'s Firely POCO bridge (`CoreXmlFirelyXmlEngine`), source-generated typed DTOs (`CoreXml_SourceGen`), and reflection (`CoreXml_Reflection`).
+
+### FHIR R4 Deserialization (`FhirDeserializeBenchmarks`)
+
+| Payload | `Firely_SystemXml` (Baseline) | `CoreXml_FirelyPoco_Utf8` | Speedup / Alloc vs. Firely | `CoreXml_SourceGen` | `CoreXml_Reflection` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **`Patient`** (`474 B`) | `20.830 µs` (`45.04 KB`) | **`3.206 µs`** (`3.02 KB`) | **6.50× faster** (`-93.3%` alloc) | `9.140 µs` (`8.02 KB`, **2.28×**) | `9.330 µs` (`8.02 KB`, **2.23×**) |
+| **`Bundle-50`** (`27.1 KB`) | `1,313.096 µs` (`1,902.96 KB`) | **`165.323 µs`** (`152.76 KB`) | **7.94× faster** (`-92.0%` alloc) | `397.809 µs` (`123.54 KB`, **3.30×**) | `407.158 µs` (`121.11 KB`, **3.23×**) |
+| **`Bundle-250`** (`135.6 KB`) | `6,557.692 µs` (`9,424.24 KB`) | **`824.889 µs`** (`760.30 KB`) | **7.95× faster** (`-91.9%` alloc) | `2,029.136 µs` (`592.83 KB`, **3.23×**) | `2,070.018 µs` (`581.00 KB`, **3.17×**) |
+
+### FHIR R4 Serialization (`FhirSerializeBenchmarks`)
+
+| Payload | `Firely_SystemXml` (Baseline) | `CoreXml_FirelyPoco_Utf8` | Speedup / Alloc vs. Firely | `CoreXml_SourceGen` | `CoreXml_Reflection` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **`Patient`** (`474 B`) | `7.750 µs` (`23,552 B`) | **`3.882 µs`** (`760 B`) | **2.00× faster** (`-96.8%` alloc) | `9.709 µs` (`5,280 B`, `-77.6%` alloc) | `10.413 µs` (`5,280 B`, `-77.6%` alloc) |
+| **`Bundle-50`** (`27.1 KB`) | `464.733 µs` (`1,008,120 B`) | **`200.163 µs`** (`29,504 B`) | **2.32× faster** (`-97.1%` alloc) | `508.480 µs` (`37,979 B`, `-96.2%` alloc) | `533.358 µs` (`34,690 B`, `-96.6%` alloc) |
+| **`Bundle-250`** (`135.6 KB`) | `2,482.648 µs` (`4,918,196 B`) | **`1,046.937 µs`** (`146,817 B`) | **2.37× faster** (`-97.0%` alloc) | `2,671.191 µs` (`168,836 B`, `-96.6%` alloc) | `2,815.578 µs` (`152,732 B`, `-96.9%` alloc) |
+
+*(Note: `CoreXml_SourceGen` and `CoreXml_Reflection` serialize FHIR `Narrative.Div` via nested `XmlElementNode` subtrees on the general node writer, cutting serialization allocations by **77.6%–96.9%** while `CoreXml_FirelyPoco_Utf8` writes directly through `Utf8XmlWriter` for **2.00×–2.37×** faster serialization and **6.50×–7.95×** faster deserialization with full Firely POCO parity.)*
+
+**`0.4.0` `ZeroingArrayPool` Tier-1 Spot-Check (`.NET 10.0.16`, `ShortRun`):** Replacing `ArrayPool<byte>.Return(..., clearArray: true)` with `ZeroingArrayPool` (`CryptographicOperations.ZeroMemory` before return) preserved `0.3.0` Tier-1 latency and allocations (`FlatBench.GeneratedDefaultRead`: `191.27 ns` / `72 B`; `FlatBench.GeneratedDefaultWrite`: `74.31 ns` / `96 B`; `BorrowedFlatBench.GeneratedDefaultRead`: `201.27 ns` / `72 B`; `BorrowedFlatBench.GeneratedDefaultWrite`: `68.53 ns` / `0 B`).
+
 ## `0.3.0` vs. `0.2.0` Serializer, Routing & E2E Throughput Improvements (`.NET 10.0.16`)
 
 Measured on `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2) comparing tagged `v0.2.0` (`fdabe124`) against `0.3.0` (`8142499e`, including Tier-1 prolog routing, polymorphic/dictionary/case-insensitive fast paths, and multi-model `[MethodImpl(NoInlining)]` read-frame extraction):

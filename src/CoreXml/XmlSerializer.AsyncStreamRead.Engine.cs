@@ -204,7 +204,7 @@ public static partial class XmlSerializer
             public void Dispose()
             {
                 if (Parser._tagScratch is null) return;
-                ArrayPool<byte>.Shared.Return(Parser._tagScratch, clearArray: true);
+                CoreXml.Internal.ZeroingArrayPool.Return(Parser._tagScratch);
                 Parser._base64.Dispose();
                 Parser._textBuffer.Dispose();
                 Parser = default;
@@ -215,7 +215,10 @@ public static partial class XmlSerializer
                     Bindings.Capacity > 64 || Watermarks.Capacity > 64 || Attributes.Capacity > 64 ||
                     PrefixIndex.Capacity > 64 || ResolvedAttrs.Capacity > 64 ||
                     DuplicateAttributeSet is { Capacity: > 64 })
+                {
+                    DecodedInput = null;
                     return;
+                }
 
                 Array.Clear(Frames);
                 Unwrapped.Clear();
@@ -390,7 +393,7 @@ public static partial class XmlSerializer
             int newSize = Math.Max(_tagScratch.Length * 2, required);
             byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
             if (_tagScratchLen > 0) _tagScratch.AsSpan(0, _tagScratchLen).CopyTo(next);
-            ArrayPool<byte>.Shared.Return(_tagScratch, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(_tagScratch);
             _tagScratch = next;
         }
 

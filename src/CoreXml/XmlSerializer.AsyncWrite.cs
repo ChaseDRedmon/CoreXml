@@ -144,23 +144,23 @@ public static partial class XmlSerializer
         token.ThrowIfCancellationRequested();
         if (value is not null && value.GetType() != info.Type)
             throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
-        if (CanWriteFlatCandidate(info, options, out int maxAttributes))
-        {
-            // Selection proves pending tags and their next operations fit the stage.
-            // This is not a document cap; residual contracts use the bounded owned adapter.
-            candidate = new Utf8XmlStreamWriter(destination, options.MaxDepth, AsyncFlatMaxNameLength,
-                maxAttributes: maxAttributes, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
-                namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true,
-                fourthEdition: options.FourthEdition);
-            scalarScratch = ArrayPool<byte>.Shared.Rent(128);
-        }
-        else
-        {
-            stage = new Utf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget + 4096);
-            writer = CoreUtf8XmlWriter.CreateAsyncStage(stage, options);
-        }
         try
         {
+            if (CanWriteFlatCandidate(info, options, out int maxAttributes))
+            {
+                // Selection proves pending tags and their next operations fit the stage.
+                // This is not a document cap; residual contracts use the bounded owned adapter.
+                candidate = new Utf8XmlStreamWriter(destination, options.MaxDepth, AsyncFlatMaxNameLength,
+                    maxAttributes: maxAttributes, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
+                    namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true,
+                    fourthEdition: options.FourthEdition);
+                scalarScratch = ArrayPool<byte>.Shared.Rent(128);
+            }
+            else
+            {
+                stage = new Utf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget + 4096);
+                writer = CoreUtf8XmlWriter.CreateAsyncStage(stage, options);
+            }
             if (0 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
             await StartElementAsync(info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
@@ -315,10 +315,13 @@ public static partial class XmlSerializer
         }
         finally
         {
-            if (scalarScratch is not null) ArrayPool<byte>.Shared.Return(scalarScratch, clearArray: true);
+            if (scalarScratch is not null) CoreXml.Internal.ZeroingArrayPool.Return(scalarScratch);
+            candidate?.Dispose();
+            writer?.AbortAndDispose();
             stage?.Dispose();
         }
-        // Never Close/Dispose: success completes explicitly; failure has no cleanup tail.
+        // candidate.Dispose() and writer.AbortAndDispose() release pooled staging/attribute arenas
+        // without flushing partial bytes or closing the borrowed destination Stream.
 
         ValueTask StartElementAsync(string name, string ns)
         {

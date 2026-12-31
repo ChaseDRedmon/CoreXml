@@ -1,7 +1,7 @@
 use crate::Result;
 #[cfg(test)]
 mod tests;
-use quick_xml::{NsReader, events::Event, name::ResolveResult};
+use quick_xml::{NsReader, XmlVersion, events::Event, name::ResolveResult};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -10,7 +10,7 @@ use std::{
 };
 
 type Attributes = BTreeMap<String, String>;
-const NS: &[u8] = b"http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+const NS: &str = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
 const COUNTERS: [&str; 16] = [
     "total",
     "executed",
@@ -46,10 +46,12 @@ fn xml_chars(text: &str) -> bool {
     text.chars().all(|c| matches!(c, '\u{9}' | '\u{a}' | '\u{d}' | '\u{20}'..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}'))
 }
 
-fn native_name(name: &[u8]) -> bool {
-    name.first()
+fn native_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    bytes
+        .first()
         .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-        && name
+        && bytes
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
 }
@@ -122,7 +124,7 @@ pub fn check(path: &Path, expected: usize, code_base: &Path) -> Result<Report> {
                 if !native_name(e.name().as_ref()) {
                     return Err("Unsupported TRX XML name".into());
                 }
-                let local = std::str::from_utf8(e.local_name().as_ref())?.to_owned();
+                let local = e.local_name().as_ref().to_owned();
                 if !matches!(namespace, ResolveResult::Bound(uri) if uri.as_ref() == NS) {
                     return Err("Unexpected TRX namespace".into());
                 }
@@ -134,7 +136,7 @@ pub fn check(path: &Path, expected: usize, code_base: &Path) -> Result<Report> {
                 }
                 let mut quote = None;
                 let mut separator_required = false;
-                for &byte in e.attributes_raw() {
+                for &byte in e.attributes_raw().as_bytes() {
                     if let Some(delimiter) = quote {
                         if byte == delimiter {
                             quote = None;
@@ -152,11 +154,11 @@ pub fn check(path: &Path, expected: usize, code_base: &Path) -> Result<Report> {
                 let mut a = Attributes::new();
                 for attribute in e.attributes() {
                     let attribute = attribute?;
-                    if !native_name(attribute.key.as_ref()) || attribute.value.contains(&b'<') {
+                    if !native_name(attribute.key.as_ref()) || attribute.value.contains('<') {
                         return Err("Invalid native TRX attribute".into());
                     }
-                    let name = std::str::from_utf8(attribute.key.as_ref())?.to_owned();
-                    let value = attribute.unescape_value()?.into_owned();
+                    let name = attribute.key.as_ref().to_owned();
+                    let value = attribute.normalized_value(XmlVersion::Explicit1_0)?.into_owned();
                     if !xml_chars(&value) || a.insert(name, value).is_some() {
                         return Err("Invalid or duplicate TRX attribute".into());
                     }
@@ -237,7 +239,7 @@ pub fn check(path: &Path, expected: usize, code_base: &Path) -> Result<Report> {
             }
             Event::End(e) => {
                 let local = e.local_name();
-                let name = std::str::from_utf8(local.as_ref())?;
+                let name = local.as_ref();
                 if stack.pop().as_deref() != Some(name) {
                     return Err("Malformed TRX nesting".into());
                 }
@@ -246,18 +248,18 @@ pub fn check(path: &Path, expected: usize, code_base: &Path) -> Result<Report> {
                 }
             }
             Event::Text(text) => {
-                let raw: &[u8] = &text;
+                let raw: &str = text.as_ref();
                 if stack.is_empty()
                     && !raw
-                        .iter()
+                        .bytes()
                         .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
                 {
                     return Err("Nonwhitespace outside TRX root".into());
                 }
-                if raw.windows(3).any(|s| s == b"]]>") {
+                if raw.contains("]]>") {
                     return Err("Invalid TRX character data".into());
                 }
-                let text = text.unescape()?;
+                let text = text.xml10_content();
                 if !xml_chars(&text)
                     || (stack.is_empty()
                         && !text
@@ -267,11 +269,26 @@ pub fn check(path: &Path, expected: usize, code_base: &Path) -> Result<Report> {
                     return Err("Invalid TRX text".into());
                 }
             }
+            Event::GeneralRef(reference) => {
+                if stack.is_empty() {
+                    return Err("Nonwhitespace outside TRX root".into());
+                }
+                let resolved = if let Some(ch) = reference.resolve_char_ref()? {
+                    ch.to_string()
+                } else {
+                    quick_xml::escape::resolve_predefined_entity(reference.as_ref())
+                        .map(str::to_owned)
+                        .ok_or("Invalid TRX entity reference")?
+                };
+                if !xml_chars(&resolved) {
+                    return Err("Invalid TRX text".into());
+                }
+            }
             Event::Decl(decl) => {
-                let raw: &[u8] = &decl;
+                let raw: &str = decl.as_ref();
                 if !declaration_possible
-                    || (raw != b"xml version=\"1.0\" encoding=\"utf-8\""
-                        && raw != b"xml version=\"1.0\" encoding=\"UTF-8\"")
+                    || (raw != "xml version=\"1.0\" encoding=\"utf-8\""
+                        && raw != "xml version=\"1.0\" encoding=\"UTF-8\"")
                 {
                     return Err("Unsupported native TRX XML declaration".into());
                 }

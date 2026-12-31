@@ -267,9 +267,10 @@ public static partial class XmlSerializer
                     stream.ReadExactly(exact);
                 return WrapBinaryResult(exact, actualType);
             }
-            using var ms = new MemoryStream();
-            stream.CopyTo(ms);
-            return WrapBinaryResult(ms.ToArray(), actualType);
+            using var pooled = new XmlPooledBufferWriter(4096);
+            using (Stream ws = pooled.AsWriteStream())
+                stream.CopyTo(ws);
+            return WrapBinaryResult(pooled.ToArray(), actualType);
         }
     }
 
@@ -309,7 +310,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 }

@@ -22,7 +22,7 @@ public static partial class XmlSerializer
         private static readonly StreamPipeReaderOptions s_default = Create(DefaultSize);
 
         private static StreamPipeReaderOptions Create(int bufferSize) =>
-            new(bufferSize: bufferSize, minimumReadSize: Math.Min(1024, bufferSize), leaveOpen: true);
+            new(pool: XmlZeroingMemoryPool.Shared, bufferSize: bufferSize, minimumReadSize: Math.Min(1024, bufferSize), leaveOpen: true);
 
         internal static StreamPipeReaderOptions Get(int bufferSize) =>
             bufferSize == s_default.BufferSize ? s_default : Create(bufferSize);
@@ -269,7 +269,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -358,7 +358,7 @@ public static partial class XmlSerializer
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -783,8 +783,12 @@ public static partial class XmlSerializer
     {
         // One operation writes a single block and consumes it before the next
         // read. A flush must never wait for the consumer on the same call stack.
-        internal static readonly PipeOptions Instance = new(pauseWriterThreshold: 0, resumeWriterThreshold: 0,
-            minimumSegmentSize: StreamReaderOptions.DefaultSize, useSynchronizationContext: false);
+        internal static readonly PipeOptions Instance = new(
+            pool: XmlZeroingMemoryPool.Shared,
+            pauseWriterThreshold: 0,
+            resumeWriterThreshold: 0,
+            minimumSegmentSize: StreamReaderOptions.DefaultSize,
+            useSynchronizationContext: false);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

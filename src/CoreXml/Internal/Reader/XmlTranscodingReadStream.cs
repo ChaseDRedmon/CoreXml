@@ -16,6 +16,7 @@ internal sealed class XmlTranscodingReadStream : Stream
     [ThreadStatic]
     private static XmlTranscodingReadStream? t_spare;
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "Caller owns the Stream lifetime; XmlTranscodingReadStream leaves the underlying stream open.")]
     private Stream _source;
     private bool _explicitEndian;
     private Encoding _encoding;
@@ -281,9 +282,9 @@ internal sealed class XmlTranscodingReadStream : Stream
 
         _disposed = true;
         _output = default;
-        if (_input is not null) ArrayPool<byte>.Shared.Return(_input, clearArray: true);
-        if (_chars is not null) ArrayPool<char>.Shared.Return(_chars, clearArray: true);
-        if (_encoded is not null) ArrayPool<byte>.Shared.Return(_encoded, clearArray: true);
+        if (_input is not null) ZeroingArrayPool.Return(_input);
+        if (_chars is not null) ZeroingArrayPool.Return(_chars);
+        if (_encoded is not null) ZeroingArrayPool.Return(_encoded);
         _input = _encoded = null;
         _chars = null;
         _source = Stream.Null;

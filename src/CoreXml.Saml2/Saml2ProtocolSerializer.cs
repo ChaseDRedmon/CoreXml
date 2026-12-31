@@ -1,4 +1,4 @@
-using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using CoreXml.Cryptography;
 using CoreXml.Dom;
@@ -19,7 +19,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(request);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:AuthnRequest");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -59,7 +59,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(response);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(2048);
+        using var buffer = new XmlPooledBufferWriter(2048);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:Response");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -92,7 +92,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(request);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:LogoutRequest");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -126,7 +126,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(response);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1024);
+        using var buffer = new XmlPooledBufferWriter(1024);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("samlp:LogoutResponse");
         writer.Attribute("xmlns:samlp", Saml2Constants.ProtocolNamespace);
@@ -153,7 +153,7 @@ public static class Saml2ProtocolSerializer
     {
         ArgumentNullException.ThrowIfNull(assertion);
         Saml2Limits effective = limits ?? Saml2Limits.Default;
-        var buffer = new ArrayBufferWriter<byte>(1536);
+        using var buffer = new XmlPooledBufferWriter(1536);
         using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
         WriteAssertionCore(writer, assertion, declareNamespaces: true);
         return buffer.WrittenSpan.ToArray();
@@ -948,7 +948,7 @@ public static class Saml2ProtocolVerifier
         SignCore(logoutResponseXml, Saml2Constants.LogoutResponseElement, null, credentials, algorithm, digestAlgorithm, limits);
 
     /// <summary>
-    /// Verifies a standalone signed <c>saml:Assertion</c> with comment-injection, duplicate-ID, and condition checks.
+    /// Verifies a standalone signed <c>saml:Assertion</c> with comment-injection, duplicate-ID, condition, and replay checks.
     /// </summary>
     public static Saml2VerifiedAssertion VerifyAssertion(
         ReadOnlySpan<byte> assertionXml,
@@ -957,7 +957,79 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity("verify-assertion");
 
+        try
+        {
+            (Saml2VerifiedAssertion result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier) =
+                VerifyAssertionWithoutReplay(assertionXml, trustPolicy, effective, CancellationToken.None);
+            CheckAssertionReplaySync(result.Assertion, effective);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                "verify-assertion",
+                result.ProfileName,
+                sigAlgUri,
+                tier,
+                result.Signer.ThumbprintSha256,
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
+                startTs,
+                effective);
+            return result;
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "verify-assertion", ex, startTs, effective);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Asynchronously verifies a standalone signed <c>saml:Assertion</c> with comment-injection, duplicate-ID, condition,
+    /// and non-blocking replay checks.
+    /// </summary>
+    public static async ValueTask<Saml2VerifiedAssertion> VerifyAssertionAsync(
+        ReadOnlyMemory<byte> assertionXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity("verify-assertion");
+
+        try
+        {
+            (Saml2VerifiedAssertion result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier) =
+                VerifyAssertionWithoutReplay(assertionXml.Span, trustPolicy, effective, cancellationToken);
+            await CheckAssertionReplayAsync(result.Assertion, effective, cancellationToken).ConfigureAwait(false);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                "verify-assertion",
+                result.ProfileName,
+                sigAlgUri,
+                tier,
+                result.Signer.ThumbprintSha256,
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
+                startTs,
+                effective);
+            return result;
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "verify-assertion", ex, startTs, effective);
+            throw;
+        }
+    }
+
+    private static (Saml2VerifiedAssertion Result, string? AlgorithmUri, XmlAlgorithmSecurityTier? SecurityTier) VerifyAssertionWithoutReplay(
+        ReadOnlySpan<byte> assertionXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions effective,
+        CancellationToken cancellationToken)
+    {
         Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(assertionXml, effective.Limits);
         if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.AssertionNamespace, StringComparison.Ordinal) ||
             !string.Equals(wire.RootLocalName, "Assertion", StringComparison.Ordinal))
@@ -971,16 +1043,16 @@ public static class Saml2ProtocolVerifier
             throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_XSW_DETECTED");
 
         var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.AssertionElement, XmlIdAttributeRule.SamlId);
-        using VerifiedXmlSelection verified = VerifyXml(assertionXml, selector, trustPolicy, effective);
+        using VerifiedXmlSelection verified = VerifyXml(assertionXml, selector, trustPolicy, effective, cancellationToken);
         using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
         Saml2Assertion assertion = Saml2ProtocolSerializer.ParseAssertion(verifiedDoc.RootElement, effective.Limits);
         ValidateAssertionConditions(assertion, effective, inResponseToOverride: null);
-        return new Saml2VerifiedAssertion(assertion, verified.Signer, verified.ProfileName);
+        return (new Saml2VerifiedAssertion(assertion, verified.Signer, verified.ProfileName), verified.AlgorithmUri, verified.SecurityTier);
     }
 
     /// <summary>
     /// Verifies a <c>samlp:Response</c> where either the <c>Response</c> or its direct <c>saml:Assertion</c> child carries
-    /// the single enveloped XMLDSig signature. Defends against XSW 1-8 and comment injection.
+    /// the single enveloped XMLDSig signature. Defends against XSW 1-8, comment injection, and assertion replay.
     /// </summary>
     public static Saml2VerifiedResponse VerifyResponse(
         ReadOnlySpan<byte> responseXml,
@@ -989,7 +1061,79 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity("verify-response");
 
+        try
+        {
+            (Saml2VerifiedResponse result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier) =
+                VerifyResponseWithoutReplay(responseXml, trustPolicy, effective, CancellationToken.None);
+            CheckAssertionReplaySync(result.Assertion, effective);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                "verify-response",
+                result.ProfileName,
+                sigAlgUri,
+                tier,
+                result.Signer.ThumbprintSha256,
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
+                startTs,
+                effective);
+            return result;
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "verify-response", ex, startTs, effective);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Asynchronously verifies a <c>samlp:Response</c> where either the <c>Response</c> or its direct <c>saml:Assertion</c> child carries
+    /// the single enveloped XMLDSig signature. Defends against XSW 1-8, comment injection, and assertion replay without blocking.
+    /// </summary>
+    public static async ValueTask<Saml2VerifiedResponse> VerifyResponseAsync(
+        ReadOnlyMemory<byte> responseXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(trustPolicy);
+        cancellationToken.ThrowIfCancellationRequested();
+        Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity("verify-response");
+
+        try
+        {
+            (Saml2VerifiedResponse result, string? sigAlgUri, XmlAlgorithmSecurityTier? tier) =
+                VerifyResponseWithoutReplay(responseXml.Span, trustPolicy, effective, cancellationToken);
+            await CheckAssertionReplayAsync(result.Assertion, effective, cancellationToken).ConfigureAwait(false);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                "verify-response",
+                result.ProfileName,
+                sigAlgUri,
+                tier,
+                result.Signer.ThumbprintSha256,
+                BoundedXmlReplayCache.ComputeHashedKey(result.Assertion.Issuer.Value, result.Assertion.Id),
+                startTs,
+                effective);
+            return result;
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "verify-response", ex, startTs, effective);
+            throw;
+        }
+    }
+
+    private static (Saml2VerifiedResponse Result, string? AlgorithmUri, XmlAlgorithmSecurityTier? SecurityTier) VerifyResponseWithoutReplay(
+        ReadOnlySpan<byte> responseXml,
+        IXmlSignerTrustPolicy trustPolicy,
+        Saml2VerificationOptions effective,
+        CancellationToken cancellationToken)
+    {
         Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(responseXml, effective.Limits);
         if (!string.Equals(wire.RootNamespaceUri, Saml2Constants.ProtocolNamespace, StringComparison.Ordinal) ||
             !string.Equals(wire.RootLocalName, "Response", StringComparison.Ordinal))
@@ -1005,14 +1149,14 @@ public static class Saml2ProtocolVerifier
         if (wire.RootHasDirectSignature)
         {
             var selector = XmlTargetSelector.ForIdentifiedElement(Saml2Constants.ResponseElement, XmlIdAttributeRule.SamlId);
-            using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective);
+            using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective, cancellationToken);
             using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
             Saml2Response response = Saml2ProtocolSerializer.ParseResponse(verifiedDoc.RootElement, effective.Limits);
             if (response.Assertions is not { Count: 1 })
                 throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_XSW_DETECTED");
             Saml2Assertion assertion = response.Assertions[0];
             ValidateAssertionConditions(assertion, effective, response.InResponseTo);
-            return new Saml2VerifiedResponse(response, assertion, verified.Signer, IsResponseSigned: true, verified.ProfileName);
+            return (new Saml2VerifiedResponse(response, assertion, verified.Signer, IsResponseSigned: true, verified.ProfileName), verified.AlgorithmUri, verified.SecurityTier);
         }
 
         if (wire.DirectAssertionHasDirectSignature)
@@ -1021,7 +1165,7 @@ public static class Saml2ProtocolVerifier
                 Saml2Constants.AssertionElement,
                 XmlIdAttributeRule.SamlId,
                 [Saml2Constants.ResponseElement]);
-            using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective);
+            using VerifiedXmlSelection verified = VerifyXml(responseXml, selector, trustPolicy, effective, cancellationToken);
             using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(effective.Limits));
             Saml2Assertion assertion = Saml2ProtocolSerializer.ParseAssertion(verifiedDoc.RootElement, effective.Limits);
             ValidateAssertionConditions(assertion, effective, inResponseToOverride: null);
@@ -1032,7 +1176,7 @@ public static class Saml2ProtocolVerifier
                 Status: new Saml2Status(new Saml2StatusCode(Saml2Constants.StatusSuccess)),
                 Issuer: assertion.Issuer,
                 Assertions: [assertion]);
-            return new Saml2VerifiedResponse(verifiedOnlyResponse, assertion, verified.Signer, IsResponseSigned: false, verified.ProfileName);
+            return (new Saml2VerifiedResponse(verifiedOnlyResponse, assertion, verified.Signer, IsResponseSigned: false, verified.ProfileName), verified.AlgorithmUri, verified.SecurityTier);
         }
 
         throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
@@ -1046,7 +1190,7 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
-        Saml2AuthnRequest req = VerifyRootProtocolMessage(authnRequestXml, Saml2Constants.AuthnRequestElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseAuthnRequest, out XmlVerifiedSigner signer);
+        Saml2AuthnRequest req = VerifyRootProtocolMessage(authnRequestXml, Saml2Constants.AuthnRequestElement, "verify-authn-request", trustPolicy, effective, Saml2ProtocolSerializer.ParseAuthnRequest, out XmlVerifiedSigner signer);
         return (req, signer);
     }
 
@@ -1058,7 +1202,7 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
-        Saml2LogoutRequest req = VerifyRootProtocolMessage(logoutRequestXml, Saml2Constants.LogoutRequestElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutRequest, out XmlVerifiedSigner signer);
+        Saml2LogoutRequest req = VerifyRootProtocolMessage(logoutRequestXml, Saml2Constants.LogoutRequestElement, "verify-logout-request", trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutRequest, out XmlVerifiedSigner signer);
         return (req, signer);
     }
 
@@ -1070,7 +1214,7 @@ public static class Saml2ProtocolVerifier
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
         Saml2VerificationOptions effective = options ?? Saml2VerificationOptions.Default;
-        Saml2LogoutResponse resp = VerifyRootProtocolMessage(logoutResponseXml, Saml2Constants.LogoutResponseElement, trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutResponse, out XmlVerifiedSigner signer);
+        Saml2LogoutResponse resp = VerifyRootProtocolMessage(logoutResponseXml, Saml2Constants.LogoutResponseElement, "verify-logout-response", trustPolicy, effective, Saml2ProtocolSerializer.ParseLogoutResponse, out XmlVerifiedSigner signer);
         return (resp, signer);
     }
 
@@ -1091,6 +1235,14 @@ public static class Saml2ProtocolVerifier
             {
                 if (cond.NotBefore.HasValue && cond.NotOnOrAfter.HasValue && cond.NotBefore.Value >= cond.NotOnOrAfter.Value)
                     throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_INVALID_VALIDITY_WINDOW");
+                if (cond.NotOnOrAfter.HasValue)
+                {
+                    long startTicks = (cond.NotBefore ?? assertion.IssueInstant).UtcTicks;
+                    if (cond.NotOnOrAfter.Value.UtcTicks <= startTicks)
+                        throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_INVALID_VALIDITY_WINDOW");
+                    if (cond.NotOnOrAfter.Value.UtcTicks - startTicks > options.MaxAssertionLifetime.Ticks)
+                        throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_ASSERTION_LIFETIME_EXCEEDED");
+                }
                 if (cond.NotBefore.HasValue && notBeforeNow < cond.NotBefore.Value)
                     throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_ASSERTION_NOT_YET_VALID");
                 if (cond.NotOnOrAfter.HasValue && notAfterNow >= cond.NotOnOrAfter.Value)
@@ -1105,6 +1257,14 @@ public static class Saml2ProtocolVerifier
                     {
                         if (scd.NotBefore.HasValue && scd.NotOnOrAfter.HasValue && scd.NotBefore.Value >= scd.NotOnOrAfter.Value)
                             throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_INVALID_VALIDITY_WINDOW");
+                        if (scd.NotOnOrAfter.HasValue)
+                        {
+                            long scStartTicks = (scd.NotBefore ?? assertion.IssueInstant).UtcTicks;
+                            if (scd.NotOnOrAfter.Value.UtcTicks <= scStartTicks)
+                                throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_INVALID_VALIDITY_WINDOW");
+                            if (scd.NotOnOrAfter.Value.UtcTicks - scStartTicks > options.MaxAssertionLifetime.Ticks)
+                                throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_ASSERTION_LIFETIME_EXCEEDED");
+                        }
                         if (scd.NotBefore.HasValue && notBeforeNow < scd.NotBefore.Value)
                             throw Saml2Exception.Create(Saml2FailureKind.ValidityWindowFailed, "CXML_SAML2_CONFIRMATION_NOT_YET_VALID");
                         if (scd.NotOnOrAfter.HasValue && notAfterNow >= scd.NotOnOrAfter.Value)
@@ -1197,26 +1357,48 @@ public static class Saml2ProtocolVerifier
     private static T VerifyRootProtocolMessage<T>(
         ReadOnlySpan<byte> xml,
         XmlExpandedName expectedRoot,
+        string auditOperation,
         IXmlSignerTrustPolicy trustPolicy,
         Saml2VerificationOptions options,
         Func<XmlElementView, T> parser,
         out XmlVerifiedSigner signer)
     {
-        Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(xml, options.Limits);
-        if (!string.Equals(wire.RootNamespaceUri, expectedRoot.Namespace, StringComparison.Ordinal) ||
-            !string.Equals(wire.RootLocalName, expectedRoot.Name, StringComparison.Ordinal))
+        long startTs = Stopwatch.GetTimestamp();
+        using Activity? activity = Saml2Telemetry.StartActivity(auditOperation);
+        try
         {
-            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+            Saml2XmlScanner.WireInspectionResult wire = Saml2XmlScanner.InspectWireSafety(xml, options.Limits);
+            if (!string.Equals(wire.RootNamespaceUri, expectedRoot.Namespace, StringComparison.Ordinal) ||
+                !string.Equals(wire.RootLocalName, expectedRoot.Name, StringComparison.Ordinal))
+            {
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_UNEXPECTED_ROOT");
+            }
+
+            if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
+                throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
+
+            var selector = XmlTargetSelector.ForIdentifiedElement(expectedRoot, XmlIdAttributeRule.SamlId);
+            using VerifiedXmlSelection verified = VerifyXml(xml, selector, trustPolicy, options);
+            signer = verified.Signer;
+            using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(options.Limits));
+            T parsed = parser(verifiedDoc.RootElement);
+            Saml2Telemetry.RecordSuccess(
+                activity,
+                auditOperation,
+                verified.ProfileName,
+                verified.AlgorithmUri,
+                verified.SecurityTier,
+                verified.Signer.ThumbprintSha256,
+                replayKeyHashSha256: null,
+                startTs,
+                options);
+            return parsed;
         }
-
-        if (wire.SignatureCount != 1 || !wire.RootHasDirectSignature)
-            throw Saml2Exception.Create(Saml2FailureKind.SecurityViolation, "CXML_SAML2_INVALID_SIGNATURE_SLOT");
-
-        var selector = XmlTargetSelector.ForIdentifiedElement(expectedRoot, XmlIdAttributeRule.SamlId);
-        using VerifiedXmlSelection verified = VerifyXml(xml, selector, trustPolicy, options);
-        signer = verified.Signer;
-        using XmlDocument verifiedDoc = verified.OpenVerifiedDocument(Saml2XmlScanner.CreateStrictReaderOptions(options.Limits));
-        return parser(verifiedDoc.RootElement);
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, auditOperation, ex, startTs, options);
+            throw;
+        }
     }
 
     private static byte[] SignCore(
@@ -1275,11 +1457,89 @@ public static class Saml2ProtocolVerifier
         }
     }
 
+    private static (string KeyHash, DateTimeOffset ReplayExpiryUtc, DateTimeOffset NowUtc) BuildReplayCheckArgs(
+        Saml2Assertion assertion,
+        Saml2VerificationOptions options)
+    {
+        DateTimeOffset nowUtc = options.TimeProvider.GetUtcNow();
+        DateTimeOffset maxReplayExpiry = Saml2ProtocolSerializer.AddSkewClamped(
+            Saml2ProtocolSerializer.AddSkewClamped(
+                Saml2ProtocolSerializer.AddSkewClamped(nowUtc, options.MaxAssertionLifetime),
+                options.ClockSkew),
+            options.ClockSkew);
+
+        DateTimeOffset replayExpiry = assertion.Conditions?.NotOnOrAfter is { } condExp
+            ? Saml2ProtocolSerializer.AddSkewClamped(condExp, options.ClockSkew)
+            : maxReplayExpiry;
+        if (replayExpiry > maxReplayExpiry || replayExpiry <= nowUtc)
+            replayExpiry = maxReplayExpiry;
+
+        string keyHash = BoundedXmlReplayCache.ComputeHashedKey(assertion.Issuer.Value, assertion.Id);
+        return (keyHash, replayExpiry, nowUtc);
+    }
+
+    private static void ThrowForReplayOutcome(XmlReplayCheckOutcome outcome)
+    {
+        if (outcome == XmlReplayCheckOutcome.Replayed)
+            throw Saml2Exception.Create(Saml2FailureKind.ReplayDetected, "CXML_SAML2_REPLAY_DETECTED");
+        if (outcome != XmlReplayCheckOutcome.Accepted)
+            throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_REPLAY_CACHE_UNAVAILABLE");
+    }
+
+    private static void CheckAssertionReplaySync(Saml2Assertion assertion, Saml2VerificationOptions options)
+    {
+        IXmlAsyncReplayCache? cache = options.ReplayCache;
+        if (cache is null)
+            return;
+
+        (string keyHash, DateTimeOffset replayExpiry, DateTimeOffset nowUtc) = BuildReplayCheckArgs(assertion, options);
+        XmlReplayCheckOutcome outcome;
+        bool requiresAsync = false;
+        try
+        {
+            if (!cache.TryCheckAndRecordSynchronously(keyHash, replayExpiry, nowUtc, out outcome))
+                requiresAsync = true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_REPLAY_CACHE_UNAVAILABLE", ex);
+        }
+
+        if (requiresAsync)
+            throw new InvalidOperationException("The configured IXmlAsyncReplayCache requires asynchronous execution; call VerifyAssertionAsync or VerifyResponseAsync instead.");
+
+        ThrowForReplayOutcome(outcome);
+    }
+
+    private static async ValueTask CheckAssertionReplayAsync(
+        Saml2Assertion assertion,
+        Saml2VerificationOptions options,
+        CancellationToken cancellationToken)
+    {
+        IXmlAsyncReplayCache? cache = options.ReplayCache;
+        if (cache is null)
+            return;
+
+        (string keyHash, DateTimeOffset replayExpiry, DateTimeOffset nowUtc) = BuildReplayCheckArgs(assertion, options);
+        XmlReplayCheckOutcome outcome;
+        try
+        {
+            outcome = await cache.CheckAndRecordAsync(keyHash, replayExpiry, nowUtc, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw Saml2Exception.Create(Saml2FailureKind.LimitExceeded, "CXML_SAML2_REPLAY_CACHE_UNAVAILABLE", ex);
+        }
+
+        ThrowForReplayOutcome(outcome);
+    }
+
     internal static VerifiedXmlSelection VerifyXml(
         ReadOnlySpan<byte> xml,
         XmlTargetSelector selector,
         IXmlSignerTrustPolicy trustPolicy,
-        Saml2VerificationOptions options)
+        Saml2VerificationOptions options,
+        CancellationToken cancellationToken = default)
     {
         try
         {
@@ -1291,7 +1551,8 @@ public static class Saml2ProtocolVerifier
                 {
                     Profile = options.SignatureProfile,
                     Limits = options.Limits.ToXmlSecurityLimits(),
-                });
+                },
+                cancellationToken);
         }
         catch (XmlSecurityException ex)
         {

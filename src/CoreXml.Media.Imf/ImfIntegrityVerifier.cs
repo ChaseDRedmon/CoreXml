@@ -44,7 +44,7 @@ public static class ImfIntegrityVerifier
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -75,7 +75,7 @@ public static class ImfIntegrityVerifier
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -116,7 +116,7 @@ public static class ImfIntegrityVerifier
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -252,7 +252,7 @@ public static class ImfIntegrityVerifier
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
         }
     }
 

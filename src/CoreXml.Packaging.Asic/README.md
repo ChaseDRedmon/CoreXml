@@ -1,5 +1,7 @@
 # CoreXml.Packaging.Asic
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Offline-first, NativeAOT-compatible ETSI EN 319 162-1 V1.1.1 ASiC-S and ASiC-E signed container writer and verifier for `net10.0` and `net11.0`, built on `CoreXml`, `CoreXml.Packaging.Zip`, `CoreXml.Cryptography`, and `CoreXml.Cryptography.XAdES`.
 
 ## Capabilities

@@ -3,13 +3,14 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // See src/CoreXml/DOTNET-LICENSE.txt.
 
+using System.Buffers;
+
 namespace CoreXml;
 
 /// <summary>A synchronous, forward-only XML writer with owned cursor-copy helpers.</summary>
 public abstract class CoreXmlWriter : IDisposable
 {
     private const int WriteNodeBufferSize = 1024;
-    private char[]? _writeNodeBuffer;
 
     public virtual CoreXmlWriterSettings? Settings => null;
     /// <summary>Optional active MTOM/XOP attachment resolver associated with this writer.</summary>
@@ -197,50 +198,59 @@ public abstract class CoreXmlWriter : IDisposable
         ArgumentNullException.ThrowIfNull(reader);
         bool canReadChunk = reader.CanReadValueChunk;
         int depth = reader.NodeType == CoreXmlNodeType.None ? -1 : reader.Depth;
-        do
+        char[]? chunkBuffer = null;
+        try
         {
-            switch (reader.NodeType)
+            do
             {
-                case CoreXmlNodeType.Element:
-                    WriteStartElement(reader.Prefix, reader.LocalName, reader.NamespaceURI);
-                    WriteAttributes(reader, defattr);
-                    if (reader.IsEmptyElement) WriteEndElement();
-                    break;
-                case CoreXmlNodeType.Text:
-                    if (canReadChunk)
-                    {
-                        _writeNodeBuffer ??= new char[WriteNodeBufferSize];
-                        int read;
-                        while ((read = reader.ReadValueChunk(_writeNodeBuffer, 0, WriteNodeBufferSize)) > 0)
-                            WriteChars(_writeNodeBuffer, 0, read);
-                    }
-                    else WriteString(reader.Value);
-                    break;
-                case CoreXmlNodeType.Whitespace:
-                case CoreXmlNodeType.SignificantWhitespace:
-                    WriteWhitespace(reader.Value);
-                    break;
-                case CoreXmlNodeType.CDATA:
-                    WriteCData(reader.Value);
-                    break;
-                case CoreXmlNodeType.EntityReference:
-                    WriteEntityRef(reader.Name);
-                    break;
-                case CoreXmlNodeType.XmlDeclaration:
-                case CoreXmlNodeType.ProcessingInstruction:
-                    WriteProcessingInstruction(reader.Name, reader.Value);
-                    break;
-                case CoreXmlNodeType.DocumentType:
-                    WriteDocType(reader.Name, reader.GetAttribute("PUBLIC"), reader.GetAttribute("SYSTEM"), reader.Value);
-                    break;
-                case CoreXmlNodeType.Comment:
-                    WriteComment(reader.Value);
-                    break;
-                case CoreXmlNodeType.EndElement:
-                    WriteFullEndElement();
-                    break;
-            }
-        } while (reader.Read() && (depth < reader.Depth ||
-            (depth == reader.Depth && reader.NodeType == CoreXmlNodeType.EndElement)));
+                switch (reader.NodeType)
+                {
+                    case CoreXmlNodeType.Element:
+                        WriteStartElement(reader.Prefix, reader.LocalName, reader.NamespaceURI);
+                        WriteAttributes(reader, defattr);
+                        if (reader.IsEmptyElement) WriteEndElement();
+                        break;
+                    case CoreXmlNodeType.Text:
+                        if (canReadChunk)
+                        {
+                            chunkBuffer ??= ArrayPool<char>.Shared.Rent(WriteNodeBufferSize);
+                            int read;
+                            while ((read = reader.ReadValueChunk(chunkBuffer, 0, WriteNodeBufferSize)) > 0)
+                                WriteChars(chunkBuffer, 0, read);
+                        }
+                        else WriteString(reader.Value);
+                        break;
+                    case CoreXmlNodeType.Whitespace:
+                    case CoreXmlNodeType.SignificantWhitespace:
+                        WriteWhitespace(reader.Value);
+                        break;
+                    case CoreXmlNodeType.CDATA:
+                        WriteCData(reader.Value);
+                        break;
+                    case CoreXmlNodeType.EntityReference:
+                        WriteEntityRef(reader.Name);
+                        break;
+                    case CoreXmlNodeType.XmlDeclaration:
+                    case CoreXmlNodeType.ProcessingInstruction:
+                        WriteProcessingInstruction(reader.Name, reader.Value);
+                        break;
+                    case CoreXmlNodeType.DocumentType:
+                        WriteDocType(reader.Name, reader.GetAttribute("PUBLIC"), reader.GetAttribute("SYSTEM"), reader.Value);
+                        break;
+                    case CoreXmlNodeType.Comment:
+                        WriteComment(reader.Value);
+                        break;
+                    case CoreXmlNodeType.EndElement:
+                        WriteFullEndElement();
+                        break;
+                }
+            } while (reader.Read() && (depth < reader.Depth ||
+                (depth == reader.Depth && reader.NodeType == CoreXmlNodeType.EndElement)));
+        }
+        finally
+        {
+            if (chunkBuffer is not null)
+                Internal.ZeroingArrayPool.Return(chunkBuffer);
+        }
     }
 }

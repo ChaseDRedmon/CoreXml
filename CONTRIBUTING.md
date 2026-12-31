@@ -4,8 +4,8 @@ Thank you for your interest in contributing to `CoreXml`!
 
 ## Prerequisites
 
-- **.NET 11 SDK** builds all three solutions. `global.json` selects `11.0.101` with `latestPatch` roll-forward. Run `dotnet --version` from the checkout to verify the selection.
-- Install **.NET 10 SDK 10.0.405** alongside it for the .NET 10 runtime, ASP.NET Core runtime (`10.0.16`) and the pinned `Microsoft.NETCore.App.Ref` 10.0.16 reference pack. All three solutions exercise `net10.0` and `net11.0`. Check `dotnet --list-sdks` and `dotnet --list-runtimes`.
+- **.NET 11 SDK** builds all five solutions (`CoreXml.Libraries.slnx`, `CoreXml.slnx`, `CoreXml.CoreWCF.slnx`, `CoreXml.Benchmarks.slnx`, and `CoreXml.Samples.slnx`). `global.json` selects `11.0.101` with `latestPatch` roll-forward. Run `dotnet --version` from the checkout to verify the selection.
+- Install **.NET 10 SDK 10.0.405** alongside it for the .NET 10 runtime, ASP.NET Core runtime (`10.0.16`) and the pinned `Microsoft.NETCore.App.Ref` 10.0.16 reference pack. All five solutions exercise `net10.0` and `net11.0`. Check `dotnet --list-sdks` and `dotnet --list-runtimes`.
 - For the official Linux x64 SDK 10.0.405 reference pack, set `STX_XML_AUDIT_REFERENCE_PROFILE=official-sdk-10.0.405-linux-x64` before running tests, as in CI. Leave it unset for the separately pinned local pack. See the [audit profile instructions](docs/ENGINEERING.md#additive-official-hosted-audit-profile).
 - **Rust / Cargo** only if running `tools/stx-workflow` locally (e.g., `fetch-conformance` or `verify-packages`).
 
@@ -25,6 +25,7 @@ dotnet build CoreXml.Libraries.slnx -c Release     # libraries only
 dotnet build CoreXml.slnx -c Release
 dotnet build CoreXml.CoreWCF.slnx -c Release
 dotnet build CoreXml.Benchmarks.slnx -c Release
+dotnet build CoreXml.Samples.slnx -c Release
 
 # Core, serialization, source-generation, conformance, HTTP, integration, and analyzer suites (NUnit 5 + MTP)
 dotnet test --project tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release
@@ -35,10 +36,11 @@ dotnet test --project tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj -c Rele
 dotnet test --project tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj -c Release
 
-# Remaining companion suites (58 active test suites total: 57 dual-TFM + Compression.Tests net11.0-only, 0 warnings)
+# Remaining companion suites (59 active test suites total: 58 dual-TFM + Compression.Tests net11.0-only, 0 warnings)
 dotnet test --project tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.CoreWCF.Tests/CoreXml.CoreWCF.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.CoreWCF.Security.Tests/CoreXml.CoreWCF.Security.Tests.csproj -c Release
+dotnet test --project tests/CoreXml.Interop.Tests/CoreXml.Interop.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj -c Release
 dotnet test --project tests/CoreXml.Json.Tests/CoreXml.Json.Tests.csproj -c Release
@@ -54,7 +56,7 @@ dotnet test --project tests/CoreXml.BclParity.Tests/CoreXml.BclParity.Tests.cspr
 dotnet test --project tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj -c Release
 ```
 
-See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 11-target / 8-corpus fuzzing harness (`tools/CoreXml.Fuzzing`) and [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger.
+See [docs/ENGINEERING.md](docs/ENGINEERING.md#fuzzing-and-security-audit-runbook) for running the 11-target / 8-corpus fuzzing harness (`tools/CoreXml.Fuzzing`), [docs/CONFORMANCE.md](docs/CONFORMANCE.md#bcl-systemxml-parity-and-intentional-divergences) for the BCL parity triage ledger, and [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md) for the full pre-deployment release verification checklist.
 
 ### Running the Full W3C 20130923 Corpus Locally
 Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `corpus/w3c-20130923/original.zip` (extracted read-only at `corpus/w3c-20130923/xmlconf`, pointed to by `STX_XML5_CORPUS_ROOT`) or `artifacts/w3c-20130923.zip` for the embedded test assembly fixture:

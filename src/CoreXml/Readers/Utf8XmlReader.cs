@@ -1987,7 +1987,7 @@ public ref partial struct Utf8XmlReader
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 }
             }
         }
@@ -2610,7 +2610,7 @@ public ref partial struct Utf8XmlReader
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 }
             }
         }
@@ -2733,7 +2733,7 @@ public ref partial struct Utf8XmlReader
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 }
             }
         }
@@ -3066,7 +3066,7 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -3136,7 +3136,7 @@ public ref partial struct Utf8XmlReader
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -3147,18 +3147,58 @@ public ref partial struct Utf8XmlReader
         int length;
         if (suffix.StartsWith("#"u8))
         {
-            // The 64-byte body includes '#'. Search at most 63 more bytes and the terminator.
-            ReadOnlySpan<byte> digits = suffix[1..];
-            int semi = digits[..Math.Min(digits.Length, 64)].IndexOf((byte)';');
-            if (semi < 0)
+            // Numeric character references allow arbitrary W3C XML 1.0 leading-zero padding in O(1) space
+            // (bounded overall by MaxCharactersInDocument / MaxBufferedBytes).
+            if (suffix.Length == 1)
             {
-                needMore = !isFinalBlock && suffix.Length <= 64;
+                needMore = !isFinalBlock;
                 return false;
             }
-            if (!Utf8XmlPrimitives.TryDecodeCharacterReference(digits[..semi], xml11, out _)) return false;
-            length = semi + 2;
+
+            bool hex = suffix[1] == (byte)'x';
+            int pos = hex ? 2 : 1;
+            bool sawDigit = false;
+            int val = 0;
+
+            while (pos < suffix.Length)
+            {
+                byte b = suffix[pos];
+                if (b == (byte)';')
+                {
+                    if (!sawDigit) return false;
+                    if (!(xml11 ? Utf8XmlPrimitives.IsXml11Char(val) : Utf8XmlPrimitives.IsXmlChar(val)))
+                        return false;
+                    index += pos + 2;
+                    return true;
+                }
+
+                if (hex)
+                {
+                    int d = b switch
+                    {
+                        >= (byte)'0' and <= (byte)'9' => b - '0',
+                        >= (byte)'a' and <= (byte)'f' => b - 'a' + 10,
+                        >= (byte)'A' and <= (byte)'F' => b - 'A' + 10,
+                        _ => -1,
+                    };
+                    if (d < 0) return false;
+                    val = (val << 4) | d;
+                }
+                else
+                {
+                    if (b is < (byte)'0' or > (byte)'9') return false;
+                    val = val * 10 + (b - '0');
+                }
+
+                if (val > 0x10FFFF) return false;
+                sawDigit = true;
+                pos++;
+            }
+
+            needMore = !isFinalBlock;
+            return false;
         }
-        else if (suffix.StartsWith("amp;"u8)) length = 4;
+        if (suffix.StartsWith("amp;"u8)) length = 4;
         else if (suffix.StartsWith("lt;"u8) || suffix.StartsWith("gt;"u8)) length = 3;
         else if (suffix.StartsWith("quot;"u8) || suffix.StartsWith("apos;"u8)) length = 5;
         else
@@ -3174,7 +3214,74 @@ public ref partial struct Utf8XmlReader
     private static long ValidateReferenceInSequence(ref SequenceReader<byte> reader, bool isFinalBlock, bool xml11, out bool needMore)
     {
         needMore = false;
-        // Keep a reference contained in one segment on the span path.
+        if (!reader.TryPeek(out byte first))
+        {
+            if (!isFinalBlock) needMore = true;
+            return -1;
+        }
+
+        if (first == (byte)'#')
+        {
+            reader.Advance(1);
+            long consumed = 1;
+            if (!reader.TryRead(out byte next))
+            {
+                if (!isFinalBlock) needMore = true;
+                return -1;
+            }
+            consumed++;
+
+            bool hex = next == (byte)'x';
+            bool sawDigit = false;
+            int val = 0;
+            byte current = next;
+            bool hasCurrent = !hex;
+
+            while (true)
+            {
+                if (!hasCurrent)
+                {
+                    if (!reader.TryRead(out current))
+                    {
+                        if (!isFinalBlock) needMore = true;
+                        return -1;
+                    }
+                    consumed++;
+                }
+                hasCurrent = false;
+
+                if (current == (byte)';')
+                {
+                    if (!sawDigit) return -1;
+                    if (!(xml11 ? Utf8XmlPrimitives.IsXml11Char(val) : Utf8XmlPrimitives.IsXmlChar(val)))
+                        return -1;
+                    return consumed;
+                }
+
+                if (hex)
+                {
+                    int d = current switch
+                    {
+                        >= (byte)'0' and <= (byte)'9' => current - '0',
+                        >= (byte)'a' and <= (byte)'f' => current - 'a' + 10,
+                        >= (byte)'A' and <= (byte)'F' => current - 'A' + 10,
+                        _ => -1,
+                    };
+                    if (d < 0) return -1;
+                    val = (val << 4) | d;
+                }
+                else
+                {
+                    if (current is < (byte)'0' or > (byte)'9') return -1;
+                    val = val * 10 + (current - '0');
+                }
+
+                if (val > 0x10FFFF) return -1;
+                sawDigit = true;
+            }
+        }
+
+        // Keep a named reference contained in one segment on the span path.
         ReadOnlySpan<byte> available = reader.UnreadSpan;
         int semi = available[..Math.Min(65, available.Length)].IndexOf((byte)';');
         if (semi >= 0)

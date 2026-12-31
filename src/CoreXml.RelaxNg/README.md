@@ -1,5 +1,7 @@
 # CoreXml.RelaxNg
 
+> **Package Tier:** **Preview Platform / Protocol Companion** (pre-1.0) — opt-in companion built on Core Tier primitives; APIs may evolve more rapidly before 1.0. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Streaming, bounded-memory, NativeAOT-compatible (`IsAotCompatible=true`) ISO/IEC 19757-2 RELAX NG (XML `.rng` and Compact `.rnc` syntax) schema compiler and validator, plus ISO/IEC 19757-4 NVDL multi-namespace dispatcher, built directly over `Utf8XmlReader`, `CoreXml.Catalogs`, `CoreXml.Schema`, and `CoreXml.Schematron`, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

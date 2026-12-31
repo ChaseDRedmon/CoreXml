@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
+using CoreXml.Internal;
 
 namespace CoreXml.Mtom;
 
@@ -130,6 +131,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
     }
 
     private readonly Stream _input;
+    private readonly ArrayPool<byte> _pool;
     private readonly byte[] _dashBoundary;
     private readonly XmlMultipartReaderOptions _options;
     private readonly bool _leaveOpen;
@@ -140,6 +142,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
     private bool _foundFirstBoundary;
     private bool _reachedFinalBoundary;
     private int _partCount;
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213:Disposable fields should be disposed", Justification = "SectionBodyStream is returned to callers and holds no unmanaged/pooled resources; generation increment invalidates it on Dispose.")]
     private SectionBodyStream? _activeBody;
     private int _sectionGeneration;
     private int _busy;
@@ -155,8 +158,19 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         string boundary,
         XmlMultipartReaderOptions? options = null,
         bool leaveOpen = true)
+        : this(input, boundary, ArrayPool<byte>.Shared, options, leaveOpen)
+    {
+    }
+
+    internal XmlMultipartReader(
+        Stream input,
+        string boundary,
+        ArrayPool<byte> pool,
+        XmlMultipartReaderOptions? options = null,
+        bool leaveOpen = true)
     {
         ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(pool);
         if (!input.CanRead)
             throw new ArgumentException("Multipart input stream must be readable.", nameof(input));
         ArgumentException.ThrowIfNullOrEmpty(boundary);
@@ -164,10 +178,11 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             throw new ArgumentException("MIME multipart boundary is invalid or exceeds maximum permitted length (256).", nameof(boundary));
 
         _input = input;
+        _pool = pool;
         _dashBoundary = Encoding.ASCII.GetBytes("--" + boundary);
         _options = options?.Clone() ?? new XmlMultipartReaderOptions();
         _leaveOpen = leaveOpen;
-        _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(ScanBufferSize, (_dashBoundary.Length * 4) + 1024));
+        _buffer = _pool.Rent(Math.Max(ScanBufferSize, (_dashBoundary.Length * 4) + 1024));
     }
 
     internal static bool IsValidBoundary([NotNullWhen(true)] string? boundary) =>
@@ -327,7 +342,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             byte[]? buf = Interlocked.Exchange(ref _buffer, null);
             if (buf is not null)
             {
-                ArrayPool<byte>.Shared.Return(buf, clearArray: _options.ZeroBuffersOnDispose);
+                ZeroingArrayPool.Return(buf, _pool, zeroBuffersOnDispose: _options.ZeroBuffersOnDispose);
                 _pos = 0;
                 _filled = 0;
             }
@@ -522,16 +537,11 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 }
 
                 // Entire scan buffer is filled with transport padding after "--boundary":
-                // if that exceeds MaxHeaderBytes, accept as match so ConsumeBoundaryLineBreak enforces MaxSizeExceeded.
-                if (p - after > _options.MaxHeaderBytes)
-                {
-                    matchIndex = idx;
-                    safePrefixLength = safe;
-                    return BoundaryMatchResult.Matched;
-                }
-
-                searchOffset = idx + 1;
-                continue;
+                // accept as match so ConsumeBoundaryLineBreak consumes remaining padding across refills
+                // and enforces MaxHeaderBytes and trailing-character validation accurately.
+                matchIndex = idx;
+                safePrefixLength = safe;
+                return BoundaryMatchResult.Matched;
             }
 
             if (avail[p] is (byte)'\r' or (byte)'\n')
@@ -733,7 +743,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
 
     private Dictionary<string, string> ReadPartHeadersSync()
     {
-        using var headerBuf = new XmlPooledBufferWriter(256, _options.ZeroBuffersOnDispose);
+        using var headerBuf = new XmlPooledBufferWriter(_pool, 256, _options.ZeroBuffersOnDispose);
         while (true)
         {
             if (Available < 4)
@@ -774,12 +784,12 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             EnsureFilledSync(Math.Min(_buffer!.Length, Math.Max(4, Available + 1)));
         }
 
-        return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders, _options.ZeroBuffersOnDispose);
+        return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders, _options.ZeroBuffersOnDispose, _pool);
     }
 
     private async ValueTask<Dictionary<string, string>> ReadPartHeadersAsync(CancellationToken cancellationToken)
     {
-        using var headerBuf = new XmlPooledBufferWriter(256, _options.ZeroBuffersOnDispose);
+        using var headerBuf = new XmlPooledBufferWriter(_pool, 256, _options.ZeroBuffersOnDispose);
         while (true)
         {
             if (Available < 4)
@@ -820,7 +830,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             await EnsureFilledAsync(Math.Min(_buffer!.Length, Math.Max(4, Available + 1)), cancellationToken).ConfigureAwait(false);
         }
 
-        return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders, _options.ZeroBuffersOnDispose);
+        return ParseHeaderBlock(headerBuf.WrittenSpan, _options.MaxHeadersPerPart, _options.RejectDuplicateHeaders, _options.ZeroBuffersOnDispose, _pool);
     }
 
     private static int FindHeaderTerminator(ReadOnlySpan<byte> span, bool allowEmptyHeader, out int termLen)
@@ -851,7 +861,8 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         ReadOnlySpan<byte> headerBytes,
         int maxHeadersPerPart,
         bool rejectDuplicateHeaders,
-        bool zeroBuffersOnDispose)
+        bool zeroBuffersOnDispose,
+        ArrayPool<byte> pool)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (headerBytes.IsEmpty)
@@ -886,9 +897,9 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                     if (foldLen == 0)
                     {
                         int needed = currentLen + 1 + trimmedCont.Length;
-                        foldBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max(256, needed));
+                        foldBuf ??= pool.Rent(Math.Max(256, needed));
                         if (needed > foldBuf.Length)
-                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose);
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose, pool);
                         headerBytes.Slice(currentStart, currentLen).CopyTo(foldBuf);
                         foldLen = currentLen;
                         currentStart = -1;
@@ -898,7 +909,7 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                     {
                         int needed = foldLen + 1 + trimmedCont.Length;
                         if (needed > foldBuf!.Length)
-                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose);
+                            GrowFoldBuffer(ref foldBuf, foldLen, needed, zeroBuffersOnDispose, pool);
                     }
                     foldBuf[foldLen++] = (byte)' ';
                     trimmedCont.CopyTo(foldBuf.AsSpan(foldLen));
@@ -939,16 +950,16 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
         finally
         {
             if (foldBuf is not null)
-                ArrayPool<byte>.Shared.Return(foldBuf, clearArray: zeroBuffersOnDispose);
+                ZeroingArrayPool.Return(foldBuf, pool, zeroBuffersOnDispose: zeroBuffersOnDispose);
         }
 
         return headers;
 
-        static void GrowFoldBuffer(ref byte[] buf, int used, int needed, bool zero)
+        static void GrowFoldBuffer(ref byte[] buf, int used, int needed, bool zero, ArrayPool<byte> arrayPool)
         {
-            byte[] next = ArrayPool<byte>.Shared.Rent(Math.Max(buf.Length * 2, needed));
+            byte[] next = arrayPool.Rent(Math.Max(buf.Length * 2, needed));
             if (used > 0) buf.AsSpan(0, used).CopyTo(next);
-            ArrayPool<byte>.Shared.Return(buf, clearArray: zero);
+            ZeroingArrayPool.Return(buf, arrayPool, zeroBuffersOnDispose: zero);
             buf = next;
         }
 

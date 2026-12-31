@@ -133,7 +133,7 @@ internal sealed class BufferedEntryWriteStream : Stream
                 byte[] buf = _buffer;
                 _buffer = [];
                 if (buf.Length > 0)
-                    ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+                    CoreXml.Internal.ZeroingArrayPool.Return(buf);
             }
         }
         base.Dispose(disposing);

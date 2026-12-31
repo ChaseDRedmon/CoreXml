@@ -1,5 +1,7 @@
 # CoreXml.S1000D
 
+> **Package Tier:** **Preview Domain Vertical Companion** (pre-1.0) — bounded industry-format companion tested against synthetic in-repo fixtures; external conformance suites are unbundled. See [Package Tiers](https://github.com/ChaseDRedmon/CoreXml/blob/main/docs/PACKAGES.md#package-tiers).
+
 Air-gapped, NativeAOT-compatible (`IsAotCompatible=true`) S1000D (Issues 4.1-6.0) companion library built directly on `CoreXml` and its S1-S3 companion packages, targeting `net10.0` and `net11.0`.
 
 ## Requirements & Dependencies

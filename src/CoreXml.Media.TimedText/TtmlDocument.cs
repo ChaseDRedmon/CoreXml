@@ -217,7 +217,7 @@ public sealed class TtmlDocument
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -237,7 +237,7 @@ public sealed class TtmlDocument
     public void WriteUtf8(IBufferWriter<byte> destination)
     {
         ArgumentNullException.ThrowIfNull(destination);
-        var writer = new Utf8XmlWriter(destination, maxDepth: 64, maxNameLength: 256, maxAttributes: 128, maxDocumentBytes: 64 * 1024 * 1024, namespaceMode: true, lexicalMode: true);
+        using var writer = new Utf8XmlWriter(destination, maxDepth: 64, maxNameLength: 256, maxAttributes: 128, maxDocumentBytes: 64 * 1024 * 1024, namespaceMode: true, lexicalMode: true);
         writer.XmlDeclaration(includeEncoding: true, standalone: null);
         writer.StartElement("tt");
         writer.Attribute("xmlns", NamespaceUri);
@@ -749,7 +749,7 @@ public sealed class TtmlDocument
                 }
                 finally
                 {
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                    ZeroingArrayPool.Return(rented);
                 }
             }
 

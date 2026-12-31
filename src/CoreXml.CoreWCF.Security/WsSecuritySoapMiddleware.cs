@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
@@ -60,7 +61,7 @@ public sealed class WsSecuritySoapMiddleware
         }
 
         long startTs = Stopwatch.GetTimestamp();
-        string endpointPath = context.Request.Path.Value ?? "/";
+        using Activity? activity = SoapSecurityTelemetry.StartActivity("ws-security", "validate");
 
         using var bodyBuffer = new XmlPooledBufferWriter(
             Math.Min(_options.Limits.MaxInputBytes, 16 * 1024),
@@ -107,24 +108,30 @@ public sealed class WsSecuritySoapMiddleware
             if (!await bodyBuffer.TryReadFromAsync(context.Request.Body, context.RequestAborted).ConfigureAwait(false))
                 throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
-            (validated, _, _) = await WsSecuritySoapProtector.ValidateCoreWithStageAsync(
-                bodyBuffer.WrittenMemory,
-                _options,
-                httpAction,
-                context.RequestAborted,
-                context.Connection.ClientCertificate,
-                soap11Action,
-                soap11ActionError).ConfigureAwait(false);
+            using (IMemoryOwner<byte> bodyLease = bodyBuffer.LeaseWrittenMemory())
+            {
+                (validated, _, _) = await WsSecuritySoapProtector.ValidateCoreWithStageAsync(
+                    bodyLease.Memory,
+                    _options,
+                    httpAction,
+                    context.RequestAborted,
+                    context.Connection.ClientCertificate,
+                    soap11Action,
+                    soap11ActionError).ConfigureAwait(false);
+            }
         }
         catch (WsSecurityStageException stageEx)
         {
             EmitAudit(
+                context,
+                activity,
                 false,
                 stageEx.Stage,
                 stageEx.InnerSecurityException.FailureKind,
                 stageEx.InnerSecurityException.FailureCode,
-                endpointPath,
                 stageEx.ReplayKeyHash,
+                null,
+                null,
                 null,
                 startTs);
             bool isVersionMismatch = string.Equals(stageEx.InnerSecurityException.FailureCode, "CXML_WSSEC_SOAP_VERSION_MISMATCH", StringComparison.Ordinal);
@@ -148,7 +155,7 @@ public sealed class WsSecuritySoapMiddleware
         }
         catch (XmlSecurityException ex)
         {
-            EmitAudit(false, "preflight", ex.FailureKind, ex.FailureCode, endpointPath, null, null, startTs);
+            EmitAudit(context, activity, false, "preflight", ex.FailureKind, ex.FailureCode, null, null, null, null, startTs);
             if (allowSoap11 && (soap11Only || requestIsSoap11))
             {
                 await Soap11FaultWriter.WriteSecurityFaultAsync(
@@ -171,13 +178,16 @@ public sealed class WsSecuritySoapMiddleware
         {
             AuthenticatedWsSecurityContext auth = validated.Context;
             EmitAudit(
+                context,
+                activity,
                 true,
                 "accepted",
                 null,
                 null,
-                endpointPath,
                 auth.ReplayKeyHashSha256,
                 auth.Signer.ThumbprintSha256,
+                auth.VerifiedSignatureAlgorithmUri,
+                auth.VerifiedSecurityTier,
                 startTs);
 
             byte[] dispatchBytes = validated.CreateDispatchEnvelopeUtf8(_options.StripVerifiedSecurityHeader, context.RequestAborted);
@@ -221,10 +231,13 @@ public sealed class WsSecuritySoapMiddleware
                         byte[]? protectedResp = null;
                         try
                         {
-                            protectedResp = await WsSecuritySoapProtector.ProtectAsync(
-                                capturedResp.WrittenMemory,
-                                respProtection,
-                                context.RequestAborted).ConfigureAwait(false);
+                            using (IMemoryOwner<byte> respLease = capturedResp.LeaseWrittenMemory())
+                            {
+                                protectedResp = await WsSecuritySoapProtector.ProtectAsync(
+                                    respLease.Memory,
+                                    respProtection,
+                                    context.RequestAborted).ConfigureAwait(false);
+                            }
 
                             context.Response.ContentLength = protectedResp.Length;
                             await context.Response.Body.WriteAsync(protectedResp, context.RequestAborted).ConfigureAwait(false);
@@ -238,7 +251,7 @@ public sealed class WsSecuritySoapMiddleware
                     else if (capturedResp.WrittenCount > 0)
                     {
                         context.Response.ContentLength = capturedResp.WrittenCount;
-                        await context.Response.Body.WriteAsync(capturedResp.WrittenMemory, context.RequestAborted).ConfigureAwait(false);
+                        await capturedResp.WriteToAsync(context.Response.Body, context.RequestAborted).ConfigureAwait(false);
                     }
                 }
             }
@@ -255,13 +268,16 @@ public sealed class WsSecuritySoapMiddleware
                     originalBodyFeature = null;
                 }
                 EmitAudit(
+                    context,
+                    activity,
                     false,
                     "response-protection",
                     secEx.FailureKind,
                     secEx.FailureCode,
-                    endpointPath,
                     auth.ReplayKeyHashSha256,
                     auth.Signer.ThumbprintSha256,
+                    auth.VerifiedSignatureAlgorithmUri,
+                    auth.VerifiedSecurityTier,
                     startTs);
                 if (!context.Response.HasStarted)
                 {
@@ -310,21 +326,41 @@ public sealed class WsSecuritySoapMiddleware
     }
 
     private void EmitAudit(
+        HttpContext context,
+        Activity? activity,
         bool succeeded,
         string stage,
         XmlSecurityFailureKind? failureKind,
         string? failureCode,
-        string endpointPath,
         string? replayKeyHash,
         string? signerThumbprint,
+        string? algorithmUri,
+        XmlAlgorithmSecurityTier? securityTier,
         long startTimestamp)
     {
         Action<SoapSecurityAuditEvent>? callback = _options.AuditCallback;
-        if (callback is null)
+        if (!SoapSecurityTelemetry.IsEnabled(activity, callback))
             return;
 
         double elapsedUs = Stopwatch.GetElapsedTime(startTimestamp).TotalMicroseconds;
-        callback(new SoapSecurityAuditEvent(
+        if (callback is null)
+        {
+            SoapSecurityTelemetry.RecordMetricsAndActivity(
+                activity,
+                "ws-security",
+                "validate",
+                succeeded,
+                stage,
+                failureCode,
+                algorithmUri,
+                securityTier,
+                elapsedUs);
+            return;
+        }
+
+        string endpointPath = context.Request.Path.Value ?? "/";
+        string? traceId = SoapSecurityTelemetry.GetTraceId(context);
+        var auditEvent = new SoapSecurityAuditEvent(
             succeeded,
             stage,
             failureKind,
@@ -333,7 +369,11 @@ public sealed class WsSecuritySoapMiddleware
             replayKeyHash,
             signerThumbprint,
             elapsedUs,
-            _options.TimeProvider.GetUtcNow()));
+            _options.TimeProvider.GetUtcNow(),
+            algorithmUri,
+            securityTier,
+            traceId);
+        SoapSecurityTelemetry.Record(activity, "ws-security", "validate", auditEvent, callback);
     }
 
     private static string? ExtractSoap12ContentTypeAction(string? contentType, bool strict)
@@ -418,6 +458,7 @@ public sealed class WsSecuritySoapMiddleware
 
     private sealed class BufferingResponseBodyFeature : IHttpResponseBodyFeature, IDisposable
     {
+        private static readonly StreamPipeWriterOptions s_pipeWriterOptions = new(pool: XmlZeroingMemoryPool.Shared, leaveOpen: true);
         private readonly XmlPooledBufferWriter _buffer;
         private readonly OverflowTrackingStream _stream;
         private PipeWriter? _writer;
@@ -437,7 +478,7 @@ public sealed class WsSecuritySoapMiddleware
 
         public Stream Stream => _stream;
 
-        public PipeWriter Writer => _writer ??= PipeWriter.Create(_stream, new StreamPipeWriterOptions(leaveOpen: true));
+        public PipeWriter Writer => _writer ??= PipeWriter.Create(_stream, s_pipeWriterOptions);
 
         public void DisableBuffering() { }
 

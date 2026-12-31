@@ -20,6 +20,7 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
 {
     private readonly XmlSerializerOptions _options;
     private readonly XmlSerializerContext? _context;
+    private readonly bool _includeDetailedErrorMessages;
 
     /// <summary>
     /// Creates a formatter. When no options are supplied, fresh library defaults are used,
@@ -33,6 +34,7 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
         CoreXmlOptions resolved = options ?? new CoreXmlOptions();
         _options = resolved.SerializerOptions;
         _context = CoreXmlValidation.ResolveContext(options, _options);
+        _includeDetailedErrorMessages = resolved.IncludeDetailedErrorMessages;
         ConfigureDefaults();
     }
 
@@ -157,7 +159,10 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
             or InvalidOperationException
             or NotSupportedException)
         {
-            context.ModelState.TryAddModelError(string.Empty, ex, context.Metadata);
+            if (_includeDetailedErrorMessages)
+                context.ModelState.TryAddModelError(string.Empty, ex, context.Metadata);
+            else
+                context.ModelState.TryAddModelError(string.Empty, "The XML request body could not be parsed or deserialized.");
             return InputFormatterResult.Failure();
         }
         finally

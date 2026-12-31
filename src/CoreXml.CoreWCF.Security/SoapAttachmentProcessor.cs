@@ -299,7 +299,7 @@ public static partial class SoapAttachmentProcessor
                 closingBuf.Write("--"u8);
                 WriteAsciiString(closingBuf, boundary);
                 closingBuf.Write("--\r\n"u8);
-                await destination.WriteAsync(closingBuf.WrittenMemory, cancellationToken).ConfigureAwait(false);
+                await closingBuf.WriteToAsync(destination, cancellationToken).ConfigureAwait(false);
             }
 
             return options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized
@@ -614,7 +614,7 @@ public static partial class SoapAttachmentProcessor
                 XmlReplayCheckResult replayResult;
                 try
                 {
-                    replayResult = options.ReplayCache.CheckAndRecord(keyHash, replayExp, nowUtc);
+                    replayResult = await options.ReplayCache.CheckAndRecordAsync(keyHash, replayExp, nowUtc, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -671,7 +671,9 @@ public static partial class SoapAttachmentProcessor
                         createdUtc,
                         expiresUtc,
                         keyHash,
-                        xuaContext: null);
+                        xuaContext: null,
+                        verifiedSignatureAlgorithmUri: bundle.AlgorithmUri,
+                        verifiedSecurityTier: bundle.SecurityTier);
 
                     var verifiedHeaders = new List<byte[]>(4);
                     byte[][] verifiedHeaderArray;

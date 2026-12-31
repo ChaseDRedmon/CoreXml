@@ -126,7 +126,7 @@ public static class Saml2HttpRedirectBinding
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            CoreXml.Internal.ZeroingArrayPool.Return(chunk);
         }
 
         return output.ToArray();

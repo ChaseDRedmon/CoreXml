@@ -262,3 +262,5 @@ CoreXml.Cryptography.XAdES.XadesVerificationOptions.CryptoProviders.init -> void
 [CXMLPQC001]static CoreXml.Cryptography.XAdES.XadesSigningOptions.CreateCnsa20(CoreXml.Cryptography.XAdES.XadesLevel level = CoreXml.Cryptography.XAdES.XadesLevel.BaselineB, CoreXml.Cryptography.XAdES.XadesPackaging packaging = CoreXml.Cryptography.XAdES.XadesPackaging.Enveloped, CoreXml.Cryptography.XmlDigestAlgorithm digestAlgorithm = CoreXml.Cryptography.XmlDigestAlgorithm.Sha384, CoreXml.Cryptography.XmlCanonicalizationAlgorithm canonicalizationAlgorithm = CoreXml.Cryptography.XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments) -> CoreXml.Cryptography.XAdES.XadesSigningOptions!
 [CXMLPQC001]static CoreXml.Cryptography.XAdES.XadesVerificationOptions.Cnsa20.get -> CoreXml.Cryptography.XAdES.XadesVerificationOptions!
 [CXMLPQC001]static CoreXml.Cryptography.XAdES.XadesVerificationOptions.PostQuantum.get -> CoreXml.Cryptography.XAdES.XadesVerificationOptions!
+CoreXml.Cryptography.XAdES.XadesVerificationOptions.AuditCallback.get -> System.Action<CoreXml.Cryptography.XmlSecurityAuditEvent!>?
+CoreXml.Cryptography.XAdES.XadesVerificationOptions.AuditCallback.init -> void

@@ -5,6 +5,8 @@ using CoreXml.Saml2;
 
 internal static class Saml2AotGate
 {
+    private static readonly BoundedXmlReplayCache s_saml2ReplayCache = new();
+
     public static void Run()
     {
         DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
@@ -22,6 +24,8 @@ internal static class Saml2AotGate
         {
             TimeProvider = clock,
             ExpectedAudience = "https://sp.example.invalid",
+            SignatureProfile = Saml2SignatureProfiles.StrictClassicalV1,
+            ReplayCache = s_saml2ReplayCache,
         };
 
         // Metadata round-trip + sign + verify
@@ -35,7 +39,9 @@ internal static class Saml2AotGate
                 [new Saml2Endpoint(Saml2Constants.HttpRedirectBinding, "https://idp.example.invalid/sso")]));
         byte[] signedMeta = Saml2MetadataVerifier.SignEntityDescriptor(
             Saml2MetadataWriter.WriteEntityDescriptor(entity),
-            XmlSigningCredentials.FromCertificate(cert));
+            XmlSigningCredentials.FromCertificate(cert),
+            XmlSignatureAlgorithm.RsaPssSha384,
+            XmlDigestAlgorithm.Sha384);
         Saml2VerifiedMetadata<Saml2EntityDescriptor> verifiedMeta = Saml2MetadataVerifier.VerifyEntityDescriptor(signedMeta, rsaTrust, verifyOpts);
         if (!string.Equals(verifiedMeta.Metadata.EntityId, "https://idp.example.invalid/metadata", StringComparison.Ordinal))
             throw new InvalidOperationException("SAML2 metadata AOT check failed.");
@@ -72,6 +78,7 @@ internal static class Saml2AotGate
                 ExpectedAudience = "https://sp.example.invalid",
                 ExpectedRecipient = "https://sp.example.invalid/acs",
                 SignatureProfile = Saml2SignatureProfiles.StrictClassicalV1,
+                ReplayCache = s_saml2ReplayCache,
             });
         if (!string.Equals(va.Assertion.Subject?.NameId?.Value, "aot@example.invalid", StringComparison.Ordinal))
             throw new InvalidOperationException("SAML2 EncryptedAssertion AOT check failed.");

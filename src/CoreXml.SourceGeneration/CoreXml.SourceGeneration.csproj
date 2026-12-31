@@ -8,8 +8,8 @@
     <IsPackable>true</IsPackable>
     <DevelopmentDependency>true</DevelopmentDependency>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Description>Source generator for CoreXml contracts.</Description>
-    <PackageTags>xml;serializer;source-generator;roslyn;aot;trimming;performance</PackageTags>
+    <Description>[Core Tier] Source generator for CoreXml contracts.</Description>
+    <PackageTags>xml;serializer;source-generator;roslyn;aot;trimming;performance;core-tier</PackageTags>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <Nullable>enable</Nullable>

@@ -106,7 +106,7 @@ internal static partial class ReflectionFastWrite
             int next = (int)Math.Min(Math.Max(doubled, required), Array.MaxLength);
             byte[] rented = ArrayPool<byte>.Shared.Rent(next);
             Buffer.AsSpan(0, Pos).CopyTo(rented);
-            ArrayPool<byte>.Shared.Return(Buffer, clearArray: true);
+            ZeroingArrayPool.Return(Buffer);
             Buffer = rented;
         }
 
@@ -162,7 +162,7 @@ internal static partial class ReflectionFastWrite
             Buffer = [];
             Pos = 0;
             if (buf.Length > 0)
-                ArrayPool<byte>.Shared.Return(buf, clearArray: true);
+                ZeroingArrayPool.Return(buf);
             Sink.Dispose();
         }
     }
@@ -553,19 +553,19 @@ internal static partial class ReflectionFastWrite
             if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
             if (indented) WriteLayoutToStage(stage, options, depth + 1);
             bool sameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-            byte[] effOpenTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + ">") : p.OpenTag;
-            byte[] effOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
-            byte[] effCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
-            byte[] effEmptyTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + " />") : p.EmptyTag;
             if (p.Scalar is FastScalarKind.String or FastScalarKind.Uri)
             {
                 string str = p.Scalar == FastScalarKind.String ? (string)member : ((Uri)member).OriginalString;
                 if (str.Length == 0)
                 {
+                    byte[] effEmptyTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + " />") : p.EmptyTag;
                     stage.WriteBytes(sameNs ? effEmptyTag : p.EmptyWithNsTag);
                 }
                 else if (str.Length > StreamingStringChunkChars)
                 {
+                    byte[] effOpenTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + ">") : p.OpenTag;
+                    byte[] effOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+                    byte[] effCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
                     await WriteLargeStringElementAsync(
                         stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, str, cancellationToken).ConfigureAwait(false);
                     if (stage.Sink.IsCompleted) return wrote;
@@ -590,10 +590,14 @@ internal static partial class ReflectionFastWrite
                             : ((ArraySegment<byte>)member).AsMemory();
                 if (rom.IsEmpty)
                 {
+                    byte[] effEmptyTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + " />") : p.EmptyTag;
                     stage.WriteBytes(sameNs ? effEmptyTag : p.EmptyWithNsTag);
                 }
                 else if (rom.Length > StreamingBase64ChunkBytes)
                 {
+                    byte[] effOpenTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + ">") : p.OpenTag;
+                    byte[] effOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+                    byte[] effCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
                     await WriteLargeBase64ElementAsync(
                         stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, rom, cancellationToken).ConfigureAwait(false);
                     if (stage.Sink.IsCompleted) return wrote;
@@ -609,6 +613,9 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Scalar == FastScalarKind.BigInteger && ((BigInteger)member).GetBitLength() > 12_000)
             {
+                byte[] effOpenTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + ">") : p.OpenTag;
+                byte[] effOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+                byte[] effCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
                 string bigStr = ScalarExtended.FormatBigInteger((BigInteger)member);
                 await WriteLargeStringElementAsync(
                     stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, bigStr, cancellationToken).ConfigureAwait(false);

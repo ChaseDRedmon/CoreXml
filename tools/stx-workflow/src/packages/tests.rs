@@ -23,19 +23,84 @@ fn preview_versions_are_lexical_and_options_are_strict() {
 #[test]
 fn nuspec_identity_is_required_once_for_both_packages() {
     for name in [RUNTIME, GENERATOR] {
-        let description = if name == GENERATOR { "Source generator for CoreXml contracts." }
-            else { "XML-first serialization with cached and generated contracts." };
+        let description = if name == GENERATOR {
+            "[Core Tier] Source generator for CoreXml contracts."
+        } else {
+            "[Core Tier] XML-first serialization with cached and generated contracts."
+        };
         for version in [VERSION, "0.1.0-preview.1"] {
             let identity = format!("<id>{name}</id><version>{version}</version>");
             let document = format!("<package><metadata>{identity}<readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>{description}</description></metadata></package>");
-            assert!(nuspec(document.as_bytes(), name, version).is_ok());
+            assert!(nuspec(document.as_bytes(), name, version, description).is_ok());
             for bad in [format!("<version>{version}</version>"), format!("<id>{name}</id>"),
                 format!("<id>Wrong</id><version>{version}</version>"),
                 format!("<id>{name}</id><version>9.9.9-preview.9</version>"),
                 format!("{identity}<id>{name}</id>"), format!("{identity}<version>{version}</version>")] {
-                assert!(nuspec(document.replace(&identity, &bad).as_bytes(), name, version).is_err(), "{bad}");
+                assert!(nuspec(document.replace(&identity, &bad).as_bytes(), name, version, description).is_err(), "{bad}");
             }
         }
+    }
+}
+
+#[test]
+fn project_description_reads_core_tier_csproj_and_rejects_invalid() {
+    let root = crate::tests::dir("project-description");
+    let good_dir = root.join("src/CoreXml");
+    fs::create_dir_all(&good_dir).unwrap();
+    fs::write(
+        good_dir.join("CoreXml.csproj"),
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] XML-first serialization.</Description></PropertyGroup></Project>",
+    )
+    .unwrap();
+    assert_eq!(
+        project_description(&root, "CoreXml").unwrap(),
+        "[Core Tier] XML-first serialization."
+    );
+
+    let cdata_dir = root.join("src/CDataDesc");
+    fs::create_dir_all(&cdata_dir).unwrap();
+    fs::write(
+        cdata_dir.join("CDataDesc.csproj"),
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description><![CDATA[[Core Tier] XML & fast.]]></Description></PropertyGroup></Project>",
+    )
+    .unwrap();
+    assert_eq!(
+        project_description(&root, "CDataDesc").unwrap(),
+        "[Core Tier] XML & fast."
+    );
+
+    let entity_dir = root.join("src/EntityDesc");
+    fs::create_dir_all(&entity_dir).unwrap();
+    fs::write(
+        entity_dir.join("EntityDesc.csproj"),
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] XML &amp; &#65;.</Description></PropertyGroup></Project>",
+    )
+    .unwrap();
+    assert_eq!(
+        project_description(&root, "EntityDesc").unwrap(),
+        "[Core Tier] XML & A."
+    );
+
+    for (name, xml) in [
+        ("Missing", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup></PropertyGroup></Project>"),
+        ("Empty", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>   </Description></PropertyGroup></Project>"),
+        ("Unprefixed", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>XML-first serialization.</Description></PropertyGroup></Project>"),
+        ("PrefixOnly", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] </Description></PropertyGroup></Project>"),
+        ("Duplicate", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] A</Description><Description>[Core Tier] B</Description></PropertyGroup></Project>"),
+        ("Truncated", "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] Truncated</Description>"),
+        ("Dtd", "<!DOCTYPE Project><Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><Description>[Core Tier] Bad</Description></PropertyGroup></Project>"),
+        ("MultiRoot", "<Project><PropertyGroup><Description>[Core Tier] One</Description></PropertyGroup></Project><Project/>"),
+        ("TrailingText", "<Project><PropertyGroup><Description>[Core Tier] One</Description></PropertyGroup></Project>junk"),
+        ("UnknownEntity", "<Project><PropertyGroup><Description>[Core Tier] &unknown;</Description></PropertyGroup></Project>"),
+        ("NulCharRef", "<Project><PropertyGroup><Description>[Core Tier] &#0;</Description></PropertyGroup></Project>"),
+        ("C0DecCharRef", "<Project><PropertyGroup><Description>[Core Tier] &#1;</Description></PropertyGroup></Project>"),
+        ("C0HexCharRef", "<Project><PropertyGroup><Description>[Core Tier] &#x1B;</Description></PropertyGroup></Project>"),
+        ("RefOutsideRoot", "<Project><PropertyGroup><Description>[Core Tier] Ok</Description></PropertyGroup></Project>&amp;"),
+    ] {
+        let dir = root.join("src").join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(format!("{name}.csproj")), xml).unwrap();
+        assert!(project_description(&root, name).is_err(), "{name}");
     }
 }
 
@@ -78,24 +143,28 @@ fn configurations_are_independent_and_strict() {
 
 #[test]
 fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
+    let expected = "[Core Tier] XML-first serialization with cached and generated contracts.";
     let valid = |extra: &str| {
         format!(
-            "<package><metadata><id>CoreXml</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>XML-first serialization with cached and generated contracts.</description>{extra}</metadata></package>"
+            "<package><metadata><id>CoreXml</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>{expected}</description>{extra}</metadata></package>"
         )
     };
     let bytes = valid("");
     let old_complete = bytes.replace("<id>CoreXml</id><version>0.0.0-local</version>", "");
-    assert!(nuspec(old_complete.as_bytes(), RUNTIME, VERSION).is_err());
-    assert!(nuspec(bytes.as_bytes(), RUNTIME, VERSION).is_ok());
+    assert!(nuspec(old_complete.as_bytes(), RUNTIME, VERSION, expected).is_err());
+    assert!(nuspec(bytes.as_bytes(), RUNTIME, VERSION, expected).is_ok());
+    assert!(nuspec(bytes.as_bytes(), RUNTIME, VERSION, "").is_err());
     assert!(
         nuspec(
             bytes.trim_end_matches("</metadata></package>").as_bytes(),
-            RUNTIME, VERSION
+            RUNTIME, VERSION, expected
         )
         .is_err()
     );
-    assert!(nuspec(format!("{bytes}{bytes}").as_bytes(), RUNTIME, VERSION).is_err());
-    assert!(nuspec(format!("{bytes}outside").as_bytes(), RUNTIME, VERSION).is_err());
+    assert!(nuspec(format!("{bytes}{bytes}").as_bytes(), RUNTIME, VERSION, expected).is_err());
+    assert!(nuspec(format!("{bytes}outside").as_bytes(), RUNTIME, VERSION, expected).is_err());
+    let entity_desc = "<package><metadata><id>CoreXml</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/CoreXml\"/><description>[Core Tier] XML &amp; &#65;.</description></metadata></package>";
+    assert!(nuspec(entity_desc.as_bytes(), RUNTIME, VERSION, "[Core Tier] XML & A.").is_ok());
     for xml in [
         valid("<readme>README.md</readme>"),
         valid("<readme>ABOUT.md</readme>"),
@@ -103,10 +172,15 @@ fn nuspec_requires_exact_readme_repository_description_and_no_dependencies() {
         valid("<repository type=\"git\" url=\"https://example.invalid\"/>"),
         valid("<description>Package Description</description>"),
         valid("<dependencies><dependency id=\"x\"/></dependencies>"),
+        valid("<title>&unknown;</title>"),
+        valid("<title>&#0;</title>"),
+        valid("<title>&#1;</title>"),
+        valid("<title>&#x1B;</title>"),
+        format!("{bytes}&amp;"),
         "<package><metadata>".into(),
         "<!DOCTYPE package><package><metadata/></package>".into(),
     ] {
-        assert!(nuspec(xml.as_bytes(), RUNTIME, VERSION).is_err(), "{xml}");
+        assert!(nuspec(xml.as_bytes(), RUNTIME, VERSION, expected).is_err(), "{xml}");
     }
 }
 

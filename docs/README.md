@@ -1,19 +1,23 @@
 # CoreXml Documentation Hub
 
-Welcome to the documentation index for `CoreXml` (`0.3.0`, SDK `11.0.101`, 52 `src/*` projects / **51** packable NuGet packages targeting `net10.0` and `net11.0` — 50 on `net10.0`, all 51 on `net11.0`, strong-name signed with `PublicKeyToken=cb1b1974a756f606`).
+Welcome to the documentation index for `CoreXml` (`0.4.0`, SDK `11.0.101`, 52 `src/*` projects / **51** packable NuGet packages targeting `net10.0` and `net11.0` — 50 on `net10.0`, all 51 on `net11.0`, strong-name signed with `PublicKeyToken=cb1b1974a756f606`).
 
 ---
 
 ## Core Guides
 
-- [Getting Started](GETTING-STARTED.md) — referencing the packages, defining contracts, options, and source generation.
-- [Package Catalog](PACKAGES.md) — all 51 packable NuGet packages grouped by domain with targets and links.
+- [Getting Started](GETTING-STARTED.md) — choosing a package, referencing, defining contracts, options, and source generation.
+- [Runnable Samples](../samples/README.md) — copy-pasteable projects covering ASP.NET Core, CoreWCF + WS-Security, NativeAOT, streaming pipes, XMLDSig/SAML 2.0, FHIR R4, and ISO 20022.
+- [Migration Guide](MIGRATION.md) — side-by-side Before/After guides for `System.Xml`, `DataContractSerializer`, `XDocument`/`XmlDocument`, and `SignedXml`.
+- [Package Catalog & Tiers](PACKAGES.md) — all 51 packable NuGet packages grouped into Core Tier (10), Preview Companions (19), and Domain Vertical Companions (22).
 - [Feature Map & Guide](FEATURES.md) — capability matrix, reading/writing, UTF-8 token APIs, `XmlElementNode` editable trees, wildcards, collections, dictionaries, scalars, `DataContract`, polymorphism, and async streaming.
 - [XML Cryptography & SOAP Security](CRYPTOGRAPHY.md) — streaming Exc-C14N / C14N 1.0 / C14N 1.1, XPath Filter 2.0, XMLDSig 1.1, XML Encryption 1.1, post-quantum ML-DSA/ML-KEM, quarantined legacy interop, IHE XUA SAML 2.0, WS-Security 1.1.1, WS-Trust 1.3/1.4, and SwA/MTOM attachments.
 - [Conformance & BCL Parity](CONFORMANCE.md) — XML 1.0/1.1 profiles, W3C 20130923 corpus setup, test coverage, and intentional `System.Xml` divergences (`DIV-01`–`DIV-10`).
 - [Benchmarks Overview](BENCHMARKS.md) — cross-language PubMed, E2E HTTP/MVC/CoreWCF, serializer/DOM, companion, cryptography, and SIMD comparisons.
 - [Engineering Workflow](ENGINEERING.md) — SDK/TFM policy, zero-`#if` multi-targeting, PublicApiAnalyzers, NativeAOT/trim checks, fuzzing runbook, and signed release provenance.
-- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 145 diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`), 11 generator diagnostics (`CXMLG001`–`CXMLG011`), 86 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
+- [Pre-Deployment & Release Checklist](RELEASE-CHECKLIST.md) — 10-stage verification runbook covering unit, integration, CoreWCF, W3C conformance, fuzzing, packaging/NativeAOT, benchmarks, docs/wiki sync, and release publishing.
+- [Regulated Healthcare & Enterprise Hardening](REGULATED-HARDENING.md) — managed .NET SC-4 memory boundaries, library vs. host/OS controls, FIPS/HSM/SIEM checklist, and non-certification disclaimer.
+- [Roslyn Analyzers, Code Fixes & Migration](analyzers/README.md) — 147 diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`), 11 generator diagnostics (`CXMLG001`–`CXMLG011`), 87 automated code fixes, `.editorconfig` migration presets, and per-rule documentation.
 
 ---
 

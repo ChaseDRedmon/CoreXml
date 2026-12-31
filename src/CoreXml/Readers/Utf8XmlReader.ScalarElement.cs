@@ -165,7 +165,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
     }
 
@@ -335,7 +335,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+                ZeroingArrayPool.Return(rented);
         }
         _consumed = savedConsumed;
         return false;

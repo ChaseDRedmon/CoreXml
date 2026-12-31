@@ -199,6 +199,25 @@ jobs:
           dotnet build CoreXml.slnx -c Release --no-restore
           dotnet build CoreXml.CoreWCF.slnx -c Release --no-restore
           dotnet build CoreXml.Benchmarks.slnx -c Release --no-restore
+      - name: Restore, build, and smoke-run samples/ (Release, net10.0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet restore CoreXml.Samples.slnx
+          dotnet build CoreXml.Samples.slnx -c Release --no-restore
+          samples=(
+            samples/CoreXml.AspNetCore.Sample/CoreXml.AspNetCore.Sample.csproj
+            samples/CoreXml.CoreWCF.Sample/CoreXml.CoreWCF.Sample.csproj
+            samples/CoreXml.CoreWCF.WsSecurity.Sample/CoreXml.CoreWCF.WsSecurity.Sample.csproj
+            samples/CoreXml.CryptoAndVerticals.Sample/CoreXml.CryptoAndVerticals.Sample.csproj
+            samples/CoreXml.NativeAot.Sample/CoreXml.NativeAot.Sample.csproj
+            samples/CoreXml.Streaming.Sample/CoreXml.Streaming.Sample.csproj
+          )
+          for proj in "${samples[@]}"; do
+            echo "::group::dotnet run --project $proj -c Release -f net10.0 --no-build"
+            dotnet run --project "$proj" -c Release -f net10.0 --no-build
+            echo "::endgroup::"
+          done
       - name: Test all companion, analyzer, F#, fuzz, query/validation, JSON, compression, and BCL parity suites
         shell: bash
         run: |
@@ -224,6 +243,7 @@ jobs:
             tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj
             tests/CoreXml.Saml2.Tests/CoreXml.Saml2.Tests.csproj
             tests/CoreXml.As4.Tests/CoreXml.As4.Tests.csproj
+            tests/CoreXml.Interop.Tests/CoreXml.Interop.Tests.csproj
             tests/CoreXml.Iso20022.Tests/CoreXml.Iso20022.Tests.csproj
             tests/CoreXml.XPath2.Tests/CoreXml.XPath2.Tests.csproj
             tests/CoreXml.RelaxNg.Tests/CoreXml.RelaxNg.Tests.csproj

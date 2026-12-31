@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Immutable;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
+using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -615,7 +616,7 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            ZeroingArrayPool.Return(chunk);
         }
     }
 
@@ -695,7 +696,7 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            ZeroingArrayPool.Return(chunk);
         }
     }
 
@@ -767,7 +768,7 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            ZeroingArrayPool.Return(chunk);
         }
     }
 
@@ -797,7 +798,7 @@ public sealed class XmlDetachedResource
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(chunk, clearArray: true);
+            ZeroingArrayPool.Return(chunk);
         }
     }
 

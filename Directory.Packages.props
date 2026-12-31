@@ -10,9 +10,10 @@
     <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageVersion Include="EPPlus" Version="8.7.2" />
     <PackageVersion Include="FSharp.Core" Version="11.0.102" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.346" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.2" />
-    <PackageVersion Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.15" />
+    <PackageVersion Include="Hl7.Fhir.R4" Version="6.2.0" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.359" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.AspNetCore.WebUtilities" Version="10.0.16" />
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.IdentityModel.Tokens.Saml" Version="8.25.0" />
