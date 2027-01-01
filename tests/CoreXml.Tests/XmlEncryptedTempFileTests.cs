@@ -24,6 +24,7 @@ public sealed class XmlEncryptedTempFileTests
     public async Task RoundTrip_Empty_Small_ExactChunk_And_MultiChunk_Encrypts_On_Disk_And_Deletes_On_Dispose()
     {
         string dir = CreateTempDir();
+        string expectedDir = XmlPathConfinement.CanonicalizeRoot(dir, XmlSymlinkRootPolicy.ResolveCanonical).CanonicalPath!;
         try
         {
             foreach (int size in new[] { 0, 128, 65_520, 65_536, 65_520 * 2, 200_000 })
@@ -40,7 +41,7 @@ public sealed class XmlEncryptedTempFileTests
                 using (var spill = new XmlEncryptedTempFile("test-spill", dir))
                 {
                     path = spill.FilePath;
-                    Path.GetDirectoryName(path).ShouldBe(dir);
+                    Path.GetDirectoryName(path).ShouldBe(expectedDir);
                     File.Exists(path).ShouldBeTrue();
 
                     // Exclusive lock: FileShare.None must block other writers.
@@ -438,6 +439,80 @@ public sealed class XmlEncryptedTempFileTests
         {
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    public void StagingDirectory_Confinement_RejectsUncDeviceControlCharsAndDanglingSymlink_AllowsNestedAndValidSymlinkRoot()
+    {
+        string[] rejectedPaths =
+        [
+            @"\\server\share\corexml-secret-unc",
+            "//server/share/corexml-secret-unc2",
+            @"\\.\NUL",
+            "bad\0secret-dir",
+            "bad\nsecret-dir",
+        ];
+
+        foreach (string badPath in rejectedPaths)
+        {
+            ArgumentException ex = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlEncryptedTempFile("confine", badPath));
+            ex.Message.ShouldNotContain("corexml-secret");
+            ex.Message.ShouldNotContain("secret-dir");
+        }
+
+        string root = CreateTempDir();
+        try
+        {
+            // Non-existent nested subdirectory is created cleanly
+            string nested = Path.Combine(root, "sub", "nested");
+            using (var spill = new XmlEncryptedTempFile("nested-ok", nested))
+            {
+                spill.Write("ok"u8);
+                spill.CompleteWriting();
+                spill.ToArray().ShouldBe("ok"u8.ToArray());
+            }
+
+            // Symlink tests on Unix (mirrors macOS /var -> /private/var ancestor symlink handling)
+            if (!OperatingSystem.IsWindows())
+            {
+                string realTarget = Path.Combine(root, "real-target");
+                Directory.CreateDirectory(realTarget);
+                string linkDir = Path.Combine(root, "sym-link");
+                Directory.CreateSymbolicLink(linkDir, realTarget);
+                string viaSymlinkNested = Path.Combine(linkDir, "child");
+
+                using (var spill = new XmlEncryptedTempFile("sym-ok", viaSymlinkNested))
+                {
+                    spill.Write("sym"u8);
+                    spill.CompleteWriting();
+                    spill.ToArray().ShouldBe("sym"u8.ToArray());
+                }
+
+                string danglingLink = Path.Combine(root, "dangling-link");
+                Directory.CreateSymbolicLink(danglingLink, Path.Combine(root, "does-not-exist-target"));
+                ArgumentException symEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlEncryptedTempFile("sym-bad", danglingLink));
+                symEx.Message.ShouldNotContain("dangling-link");
+
+                string loopA = Path.Combine(root, "loop-a");
+                string loopB = Path.Combine(root, "loop-b");
+                Directory.CreateSymbolicLink(loopA, loopB);
+                Directory.CreateSymbolicLink(loopB, loopA);
+                ArgumentException loopEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlEncryptedTempFile("sym-loop", loopA));
+                loopEx.Message.ShouldNotContain("loop-a");
+
+                string existingFile = Path.Combine(root, "existing-file.txt");
+                File.WriteAllText(existingFile, "x");
+                string fileLink = Path.Combine(root, "sym-file-link");
+                File.CreateSymbolicLink(fileLink, existingFile);
+                ArgumentException fileLinkEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XmlEncryptedTempFile("sym-file", fileLink));
+                fileLinkEx.Message.ShouldNotContain("sym-file-link");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
         }
     }
 }

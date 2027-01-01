@@ -999,38 +999,30 @@ internal sealed class RelaxNgValidationState : IDisposable
         int prefixLen = reader.PrefixByteLength;
         int localLen = reader.LocalNameByteLength;
 
-        if (prefixLen == 0 && localLen == 5)
+        if (prefixLen == 0 && reader.LocalNameEquals(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
         {
-            StackBuffer8<byte> bufStorage = default;
-            Span<byte> buf = bufStorage.AsSpan(5);
-            if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
-            {
-                _ = _namespaces.DeclareAttributeValue([], ref reader);
-                return;
-            }
+            _ = _namespaces.DeclareAttributeValue([], ref reader);
+            return;
         }
-        else if (prefixLen == 5)
+        if (prefixLen == 5 && reader.PrefixEquals(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
         {
-            StackBuffer8<byte> bufStorage = default;
-            Span<byte> buf = bufStorage.AsSpan(5);
-            if (reader.TryCopyPrefixTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
+            byte[]? rented = localLen > StackCharThreshold ? ArrayPool<byte>.Shared.Rent(localLen) : null;
+            StackBuffer256<byte> localBufStorage = default;
+            Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : localBufStorage.AsSpan(localLen);
+            try
             {
-                byte[]? rented = localLen > StackCharThreshold ? ArrayPool<byte>.Shared.Rent(localLen) : null;
-                StackBuffer256<byte> localBufStorage = default;
-                Span<byte> localBuf = rented is not null ? rented.AsSpan(0, localLen) : localBufStorage.AsSpan(localLen);
-                try
-                {
-                    if (!reader.TryCopyLocalNameTo(localBuf, out int lw) || lw != localLen)
-                        throw new InvalidOperationException("Failed to copy namespace prefix.");
-                    _ = _namespaces.DeclareAttributeValue(localBuf, ref reader);
-                }
-                finally
-                {
-                    if (rented is not null)
-                        ZeroingArrayPool.Return(rented);
-                }
-                return;
+                if (!reader.TryCopyLocalNameTo(localBuf, out int lw) || lw != localLen)
+                    throw new InvalidOperationException("Failed to copy namespace prefix.");
+                _ = _namespaces.DeclareAttributeValue(localBuf, ref reader);
             }
+            finally
+            {
+                if (rented is not null)
+                    ZeroingArrayPool.Return(rented);
+                else
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(localBufStorage.AsSpan(localLen));
+            }
+            return;
         }
 
         int rawValLen = reader.HasValueSequence ? checked((int)reader.ValueSequence.Length) : reader.ValueSpan.Length;
