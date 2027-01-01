@@ -207,9 +207,10 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
 
     private void ReturnScratch()
     {
-        if (_scratch is null) return;
-        CoreXml.Internal.ZeroingArrayPool.Return(_scratch);
+        byte[]? scratch = _scratch;
         _scratch = null;
+        if (scratch is not null)
+            CoreXml.Internal.ZeroingArrayPool.Return(scratch);
     }
 
     /// <summary>Releases the construction codec and scratch buffer. A completed snapshot owns its own resources.</summary>
@@ -219,10 +220,29 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
         _index = null;
         _entries.Clear();
         _remaining = default;
-        _xmlBuffer?.Dispose();
+        XmlPooledBufferWriter? xmlBuffer = _xmlBuffer;
         _xmlBuffer = null;
-        ReturnScratch();
-        _encoder.Dispose();
-        _nativeDictionary?.Dispose();
+        try
+        {
+            xmlBuffer?.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                ReturnScratch();
+            }
+            finally
+            {
+                try
+                {
+                    _encoder.Dispose();
+                }
+                finally
+                {
+                    _nativeDictionary?.Dispose();
+                }
+            }
+        }
     }
 }

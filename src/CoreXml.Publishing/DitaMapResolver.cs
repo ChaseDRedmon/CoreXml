@@ -127,18 +127,18 @@ public sealed class DitavalFilter
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.DtdProhibited, "DTD declarations are prohibited in DITAVAL XML.", innerException: ex);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, "Invalid DITAVAL XML document.", innerException: ex);
         }
 
         using (doc)
         {
             XmlElementView root = doc.RootElement;
             if (!root.LocalNameEquals("val"u8))
-                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Expected DITAVAL root <val>, found '{root.LocalName}'.");
+                throw new PublishingException(PublishingFailureKind.InvalidXml, "Expected DITAVAL root <val> element.");
 
             var specific = new Dictionary<string, Dictionary<string, DitavalAction>>(StringComparer.Ordinal);
             var defaultByAtt = new Dictionary<string, DitavalAction>(StringComparer.Ordinal);
@@ -160,7 +160,7 @@ public sealed class DitavalFilter
                     "exclude" => DitavalAction.Exclude,
                     "passthrough" => DitavalAction.Passthrough,
                     "flag" => DitavalAction.Flag,
-                    _ => throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL action '{actionText ?? "<missing>"}'."),
+                    _ => throw new PublishingException(PublishingFailureKind.InvalidXml, "Invalid or missing DITAVAL action."),
                 };
 
                 if (string.IsNullOrEmpty(att))
@@ -177,14 +177,14 @@ public sealed class DitavalFilter
                 if (string.IsNullOrEmpty(val))
                 {
                     if (!defaultByAtt.TryAdd(att, action))
-                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, $"Duplicate default DITAVAL <prop> rule for attribute '{att}'.");
+                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, "Duplicate default DITAVAL <prop> rule for attribute.");
                 }
                 else
                 {
                     ref Dictionary<string, DitavalAction>? byVal = ref CollectionsMarshal.GetValueRefOrAddDefault(specific, att, out _);
                     byVal ??= [with(StringComparer.Ordinal)];
                     if (!byVal.TryAdd(val, action))
-                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, $"Duplicate DITAVAL <prop> rule for '{att}={val}'.");
+                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, "Duplicate DITAVAL <prop> rule for attribute value.");
                 }
             }
 
@@ -203,7 +203,7 @@ public sealed class DitavalFilter
         }
         catch (EncoderFallbackException ex)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid DITAVAL XML: {ex.Message}", innerException: ex);
+            throw new PublishingException(PublishingFailureKind.InvalidXml, "Invalid UTF-16 characters in DITAVAL XML.", innerException: ex);
         }
 
         return Parse(utf8, maxBytes);

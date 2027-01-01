@@ -1057,7 +1057,7 @@ internal static class XPath2Functions
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidExpression,
                 "CXML_XPATH2_UNSUPPORTED_REGEX",
-                $"Regex pattern is invalid or unsupported under NonBacktracking mode: {ex.Message}",
+                "Regex pattern is invalid or unsupported under NonBacktracking mode.",
                 innerException: ex);
         }
 

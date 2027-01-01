@@ -605,7 +605,7 @@ public sealed class AsicContainerReader : IDisposable
             else if (string.Equals(detected, AsicConstants.AsicEMediaType, StringComparison.Ordinal))
                 kind = AsicContainerKind.AsicE;
             else
-                throw new AsicException(AsicFailureKind.InvalidMimetype, "CXML_ASIC_MIMETYPE_UNKNOWN", $"Unrecognized ASiC mimetype '{detected}'.", AsicConstants.MimetypeEntryPath);
+                throw new AsicException(AsicFailureKind.InvalidMimetype, "CXML_ASIC_MIMETYPE_UNKNOWN", "Unrecognized ASiC mimetype.", AsicConstants.MimetypeEntryPath);
 
             _zipReader.ValidateStoredFirstEntry(detected);
             return (kind, detected);

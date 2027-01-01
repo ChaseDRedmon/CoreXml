@@ -270,9 +270,10 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             if (_buffer.Length - _written >= needed) return;
             int required = checked(_written + needed);
             byte[] next = ArrayPool<byte>.Shared.Rent(required);
-            if (_written > 0) _buffer.AsSpan(0, _written).CopyTo(next);
-            ZeroingArrayPool.Return(_buffer);
+            byte[] old = _buffer;
+            if (_written > 0) old.AsSpan(0, _written).CopyTo(next);
             _buffer = next;
+            ZeroingArrayPool.Return(old);
         }
 
         public void Advance(int count)
@@ -336,12 +337,11 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
 
         public void ReleaseBuffer()
         {
-            if (_buffer is not null)
-            {
-                ZeroingArrayPool.Return(_buffer);
-                _buffer = null;
-                _written = 0;
-            }
+            byte[]? buffer = _buffer;
+            _buffer = null;
+            _written = 0;
+            if (buffer is not null)
+                ZeroingArrayPool.Return(buffer);
         }
     }
 

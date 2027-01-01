@@ -917,20 +917,25 @@ public ref struct FastUtf8Buffer
 
     public void Dispose()
     {
-        if (_rented is not null)
-        {
-            ZeroingArrayPool.Return(_rented, _rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
-            _rented = null;
-        }
-        else if (_zeroInitialBuffer && !_span.IsEmpty)
-        {
-            int clearLen = Math.Min(Math.Max(_pos, _highWaterMark), _span.Length);
-            if (clearLen > 0)
-                CryptographicOperations.ZeroMemory(_span[..clearLen]);
-        }
+        byte[]? rented = _rented;
+        _rented = null;
+        Span<byte> span = _span;
+        int pos = _pos;
+        int highWaterMark = _highWaterMark;
         _span = default;
         _pos = 0;
         _highWaterMark = 0;
+
+        if (rented is not null)
+        {
+            ZeroingArrayPool.Return(rented, rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
+        }
+        else if (_zeroInitialBuffer && !span.IsEmpty)
+        {
+            int clearLen = Math.Min(Math.Max(pos, highWaterMark), span.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(span[..clearLen]);
+        }
     }
 
     /// <summary>
@@ -939,20 +944,25 @@ public ref struct FastUtf8Buffer
     /// </summary>
     public void AbortAndDispose()
     {
-        if (_rented is not null)
-        {
-            ZeroingArrayPool.Return(_rented, _rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
-            _rented = null;
-        }
-        else if (!_span.IsEmpty)
-        {
-            int clearLen = Math.Min(Math.Max(_pos, _highWaterMark), _span.Length);
-            if (clearLen > 0)
-                CryptographicOperations.ZeroMemory(_span[..clearLen]);
-        }
+        byte[]? rented = _rented;
+        _rented = null;
+        Span<byte> span = _span;
+        int pos = _pos;
+        int highWaterMark = _highWaterMark;
         _span = default;
         _pos = 0;
         _highWaterMark = 0;
+
+        if (rented is not null)
+        {
+            ZeroingArrayPool.Return(rented, rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
+        }
+        else if (!span.IsEmpty)
+        {
+            int clearLen = Math.Min(Math.Max(pos, highWaterMark), span.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(span[..clearLen]);
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -963,17 +973,20 @@ public ref struct FastUtf8Buffer
         if (next < required) next = required;
         byte[] nextArr = (next > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Rent(next);
         _span[.._pos].CopyTo(nextArr);
-        if (_rented is not null)
-            ZeroingArrayPool.Return(_rented, _rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
-        else if (!_span.IsEmpty)
-        {
-            // Always scrub uncommitted prefix bytes in the initial destination/stack span before abandoning it.
-            int clearLen = Math.Min(Math.Max(_pos, _highWaterMark), _span.Length);
-            if (clearLen > 0)
-                CryptographicOperations.ZeroMemory(_span[..clearLen]);
-        }
+        byte[]? oldRented = _rented;
+        Span<byte> oldSpan = _span;
+        int oldHwm = _highWaterMark;
         _rented = nextArr;
         _span = nextArr;
         _highWaterMark = _pos;
+        if (oldRented is not null)
+            ZeroingArrayPool.Return(oldRented, oldRented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
+        else if (!oldSpan.IsEmpty)
+        {
+            // Always scrub uncommitted prefix bytes in the initial destination/stack span before abandoning it.
+            int clearLen = Math.Min(Math.Max(_pos, oldHwm), oldSpan.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(oldSpan[..clearLen]);
+        }
     }
 }

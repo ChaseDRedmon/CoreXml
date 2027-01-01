@@ -83,7 +83,7 @@ internal static class XsdSchemaParser
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
             {
-                throw new XmlSchemaException($"Malformed XSD schema XML: {ex.Message}", XmlSchemaErrorCode.XmlSyntaxError, Location, innerException: ex);
+                throw new XmlSchemaException("Malformed XSD schema XML.", XmlSchemaErrorCode.XmlSyntaxError, Location, innerException: ex);
             }
         }
     }
@@ -1030,7 +1030,7 @@ internal static class XsdSchemaParser
                 }
                 catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
                 {
-                    throw new XmlSchemaException($"Invalid XML namespace declaration in schema: {ex.Message}", XmlSchemaErrorCode.XmlSyntaxError, stream.Location, innerException: ex);
+                    throw new XmlSchemaException("Invalid XML namespace declaration in schema.", XmlSchemaErrorCode.XmlSyntaxError, stream.Location, innerException: ex);
                 }
             }
             else if (prefixUtf8.IsEmpty)
@@ -1042,7 +1042,7 @@ internal static class XsdSchemaParser
                 }
                 catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
                 {
-                    throw new XmlSchemaException($"Malformed XSD schema attribute: {ex.Message}", XmlSchemaErrorCode.XmlSyntaxError, stream.Location, innerException: ex);
+                    throw new XmlSchemaException("Malformed XSD schema attribute.", XmlSchemaErrorCode.XmlSyntaxError, stream.Location, innerException: ex);
                 }
             }
         }

@@ -192,10 +192,12 @@ internal static class PrologRewriter
         bool allowInternalSubset,
         bool hasNamedEntities,
         bool wrapCustomExternalDoctype,
-        long maxCharactersInDocument)
+        long maxCharactersInDocument,
+        ArrayPool<char>? charPool = null)
     {
+        ArrayPool<char> pool = charPool ?? ArrayPool<char>.Shared;
         int scanCap = ComputeScanCharCap(maxCharactersInDocument);
-        char[] buffer = ArrayPool<char>.Shared.Rent(Math.Min(2048, scanCap));
+        char[] buffer = pool.Rent(Math.Min(2048, scanCap));
         int filled = 0;
         bool transferred = false;
 
@@ -213,7 +215,7 @@ internal static class PrologRewriter
                             ThrowPrologVerificationLimitExceeded();
                         }
 
-                        var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true);
+                        var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true, pool);
                         transferred = true;
                         return new RewriteResult<TextReader>(
                             wrapped,
@@ -223,10 +225,11 @@ internal static class PrologRewriter
                     }
 
                     int nextSize = Math.Min(cap * 2, scanCap);
-                    char[] grown = ArrayPool<char>.Shared.Rent(nextSize);
+                    char[] grown = pool.Rent(nextSize);
                     buffer.AsSpan(0, filled).CopyTo(grown);
-                    ZeroingArrayPool.Return(buffer);
+                    char[] oldBuffer = buffer;
                     buffer = grown;
+                    ZeroingArrayPool.Return(oldBuffer, pool);
                     cap = Math.Min(buffer.Length, scanCap);
                 }
 
@@ -240,7 +243,7 @@ internal static class PrologRewriter
                         hasNamedEntities,
                         wrapCustomExternalDoctype,
                         out RewritePlan plan);
-                    return ApplyCharPlan(buffer, filled, reader, plan, out transferred);
+                    return ApplyCharPlan(buffer, filled, reader, plan, pool, out transferred);
                 }
 
                 filled += read;
@@ -252,7 +255,7 @@ internal static class PrologRewriter
                         wrapCustomExternalDoctype,
                         out RewritePlan plan2))
                 {
-                    return ApplyCharPlan(buffer, filled, reader, plan2, out transferred);
+                    return ApplyCharPlan(buffer, filled, reader, plan2, pool, out transferred);
                 }
             }
         }
@@ -260,7 +263,7 @@ internal static class PrologRewriter
         {
             if (!transferred)
             {
-                ZeroingArrayPool.Return(buffer);
+                ZeroingArrayPool.Return(buffer, pool);
             }
         }
     }
@@ -392,11 +395,11 @@ internal static class PrologRewriter
             OwnsInput: true);
     }
 
-    private static RewriteResult<TextReader> ApplyCharPlan(char[] buffer, int filled, TextReader reader, RewritePlan plan, out bool transferred)
+    private static RewriteResult<TextReader> ApplyCharPlan(char[] buffer, int filled, TextReader reader, RewritePlan plan, ArrayPool<char> pool, out bool transferred)
     {
         if (plan.ReplacementText is null)
         {
-            var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true);
+            var wrapped = new PrefixChainTextReader(buffer, filled, reader, pooled: true, pool);
             transferred = true;
             return new RewriteResult<TextReader>(
                 wrapped,
@@ -408,14 +411,14 @@ internal static class PrologRewriter
         transferred = false;
         ReadOnlySpan<char> replacement = plan.ReplacementText.AsSpan();
         int combinedLen = plan.ReplaceStart + replacement.Length + (filled - plan.ReplaceEnd);
-        char[] combined = ArrayPool<char>.Shared.Rent(combinedLen);
+        char[] combined = pool.Rent(combinedLen);
         bool combinedTransferred = false;
         try
         {
             buffer.AsSpan(0, plan.ReplaceStart).CopyTo(combined);
             replacement.CopyTo(combined.AsSpan(plan.ReplaceStart));
             buffer.AsSpan(plan.ReplaceEnd, filled - plan.ReplaceEnd).CopyTo(combined.AsSpan(plan.ReplaceStart + replacement.Length));
-            var wrapped = new PrefixChainTextReader(combined, combinedLen, reader, pooled: true);
+            var wrapped = new PrefixChainTextReader(combined, combinedLen, reader, pooled: true, pool);
             combinedTransferred = true;
             return new RewriteResult<TextReader>(
                 wrapped,
@@ -427,7 +430,7 @@ internal static class PrologRewriter
         {
             if (!combinedTransferred)
             {
-                ZeroingArrayPool.Return(combined);
+                ZeroingArrayPool.Return(combined, pool);
             }
         }
     }
@@ -1625,7 +1628,7 @@ internal static class PrologRewriter
         return span[valueStart..pos].SequenceEqual("yes".AsSpan());
     }
 
-    private sealed class PrefixChainTextReader(char[] prefix, int prefixLength, TextReader tail, bool pooled) : TextReader
+    private sealed class PrefixChainTextReader(char[] prefix, int prefixLength, TextReader tail, bool pooled, ArrayPool<char>? charPool = null) : TextReader
     {
         private char[]? _prefix = prefix;
         private int _prefixOffset;
@@ -1698,7 +1701,7 @@ internal static class PrologRewriter
             {
                 if (pooled)
                 {
-                    ZeroingArrayPool.Return(arr);
+                    ZeroingArrayPool.Return(arr, charPool ?? ArrayPool<char>.Shared);
                 }
                 else if (arr.Length > 0)
                 {

@@ -131,7 +131,7 @@ public sealed class DictionaryRelaxNgResourceResolver : IRelaxNgResourceResolver
         catch (EncoderFallbackException ex)
         {
             throw new RelaxNgException(
-                $"Invalid UTF-16 surrogate in RELAX NG resource '{href}': {ex.Message}",
+                "Invalid UTF-16 surrogate in RELAX NG resource.",
                 RelaxNgErrorCode.XmlSyntaxError,
                 href,
                 innerException: ex);
@@ -478,7 +478,7 @@ public sealed class RelaxNgSchema
         catch (EncoderFallbackException ex)
         {
             throw new RelaxNgException(
-                $"Invalid UTF-16 surrogate in RELAX NG schema: {ex.Message}",
+                "Invalid UTF-16 surrogate in RELAX NG schema.",
                 syntax == RelaxNgSyntax.Compact ? RelaxNgErrorCode.CompactSyntaxError : RelaxNgErrorCode.XmlSyntaxError,
                 opts.BaseUri,
                 innerException: ex);

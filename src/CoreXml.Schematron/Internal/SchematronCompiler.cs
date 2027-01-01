@@ -107,7 +107,7 @@ internal static class SchematronCompiler
         }
         catch (ArgumentException ex)
         {
-            throw new SchematronException("CXML_SCH_INVALID_NS", $"Invalid Schematron <ns> declaration: {ex.Message}", ex);
+            throw new SchematronException("CXML_SCH_INVALID_NS", "Invalid Schematron <ns> declaration.", ex);
         }
 
         // Compile schema-level <let>
@@ -1252,7 +1252,7 @@ internal static class SchematronCompiler
         {
             throw new SchematronException(
                 "CXML_SCH_INVALID_XPATH",
-                $"Invalid expression in rule/@context ('{rawContext}'): {ex.Message}",
+                "Invalid expression in rule/@context.",
                 ex);
         }
     }
@@ -1278,7 +1278,7 @@ internal static class SchematronCompiler
         {
             throw new SchematronException(
                 "CXML_SCH_INVALID_XPATH",
-                $"Invalid expression in {site} ('{expr}'): {ex.Message}",
+                $"Invalid expression in {site}.",
                 ex);
         }
     }
@@ -1295,7 +1295,7 @@ internal static class SchematronCompiler
         {
             throw new SchematronException(
                 "CXML_SCH_INVALID_XPATH",
-                $"Invalid XPath 1.0 expression in {site} ('{expr}'): {ex.Message}",
+                $"Invalid XPath 1.0 expression in {site}.",
                 ex);
         }
     }

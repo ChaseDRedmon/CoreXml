@@ -313,12 +313,17 @@ public static partial class XmlSerializer
             {
                 if (_pages is not null && _count < _pages.Length) return;
                 Array[] next = ArrayPool<Array>.Shared.Rent(Math.Max(4, _count * 2));
-                if (_pages is not null)
+                Array[]? old = _pages;
+                if (old is not null)
                 {
-                    _pages.AsSpan(0, _count).CopyTo(next);
-                    ArrayPool<Array>.Shared.Return(_pages, clearArray: true);
+                    old.AsSpan(0, _count).CopyTo(next);
+                    _pages = next;
+                    ArrayPool<Array>.Shared.Return(old, clearArray: true);
                 }
-                _pages = next;
+                else
+                {
+                    _pages = next;
+                }
             }
 
             private Span<char> Tail()
@@ -398,10 +403,24 @@ public static partial class XmlSerializer
 
             public void Dispose()
             {
-                ReturnPages(0);
-                if (_pages is not null) ArrayPool<Array>.Shared.Return(_pages, clearArray: true);
-                if (_first is not null) ZeroingArrayPool.Return(_first);
-                this = default;
+                Array[]? pages = _pages;
+                char[]? first = _first;
+                try
+                {
+                    ReturnPages(0);
+                }
+                finally
+                {
+                    this = default;
+                    try
+                    {
+                        if (pages is not null) ArrayPool<Array>.Shared.Return(pages, clearArray: true);
+                    }
+                    finally
+                    {
+                        if (first is not null) ZeroingArrayPool.Return(first);
+                    }
+                }
             }
         }
     }

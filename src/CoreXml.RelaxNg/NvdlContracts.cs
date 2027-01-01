@@ -257,7 +257,7 @@ public sealed class NvdlSchema
         catch (EncoderFallbackException ex)
         {
             throw new RelaxNgException(
-                $"Invalid NVDL XML schema: {ex.Message}",
+                "Invalid UTF-16 characters in NVDL XML schema.",
                 RelaxNgErrorCode.XmlSyntaxError,
                 opts.BaseUri,
                 innerException: ex);

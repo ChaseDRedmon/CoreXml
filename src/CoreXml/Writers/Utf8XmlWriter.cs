@@ -476,18 +476,22 @@ public sealed class Utf8XmlWriter : IDisposable
         if (_disposed) return;
         _disposed = true;
         ResetStateCore(zeroArenas: false);
-        if (_elementNameArena is not null)
-        {
-            ZeroingArrayPool.Return(_elementNameArena);
-            _elementNameArena = null;
-        }
-        if (_pendingAttrArena is not null)
-        {
-            ZeroingArrayPool.Return(_pendingAttrArena);
-            _pendingAttrArena = null;
-        }
+        byte[]? elementNameArena = _elementNameArena;
+        _elementNameArena = null;
+        byte[]? pendingAttrArena = _pendingAttrArena;
+        _pendingAttrArena = null;
         _namespaceScope = null;
         _sink = null!;
+        try
+        {
+            if (elementNameArena is not null)
+                ZeroingArrayPool.Return(elementNameArena);
+        }
+        finally
+        {
+            if (pendingAttrArena is not null)
+                ZeroingArrayPool.Return(pendingAttrArena);
+        }
     }
 
     private void EnsureNotDisposedOrReentering()

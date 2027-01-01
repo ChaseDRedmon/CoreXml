@@ -51,11 +51,19 @@ internal sealed class PipeCancellation : IDisposable
     {
         lock (_gate)
         {
-            _linked?.Dispose();
+            CancellationTokenSource? linked = _linked;
             _linked = null;
             _caller = default;
-            _signal?.Dispose();
+            CancellationTokenSource? signal = _signal;
             _signal = null;
+            try
+            {
+                linked?.Dispose();
+            }
+            finally
+            {
+                signal?.Dispose();
+            }
         }
     }
 }

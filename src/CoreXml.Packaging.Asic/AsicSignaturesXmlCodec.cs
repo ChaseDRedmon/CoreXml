@@ -105,7 +105,7 @@ internal static class AsicSignaturesXmlCodec
                         || (attr.NamespaceUriEquals(XmlNamespace) && attr.LocalNameEquals("id"u8))
                         || (attr.NamespaceUriEquals(WsuNamespace) && attr.LocalNameEquals("Id"u8));
                     if (isId && !seenIds.Add(attr.Value))
-                        throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_DUPLICATE_ID", $"Duplicate ID attribute '{attr.Value}' detected inside '{entryPath}'.", entryPath);
+                        throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_DUPLICATE_ID", $"Duplicate ID attribute detected inside '{entryPath}'.", entryPath);
                 }
             }
 

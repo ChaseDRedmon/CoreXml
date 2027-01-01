@@ -203,11 +203,31 @@ public static partial class XmlSerializer
 
             public void Dispose()
             {
-                if (Parser._tagScratch is null) return;
-                CoreXml.Internal.ZeroingArrayPool.Return(Parser._tagScratch);
-                Parser._base64.Dispose();
-                Parser._textBuffer.Dispose();
-                Parser = default;
+                byte[]? tagScratch = Parser._tagScratch;
+                if (tagScratch is null) return;
+                Parser._tagScratch = null!;
+                try
+                {
+                    CoreXml.Internal.ZeroingArrayPool.Return(tagScratch);
+                }
+                finally
+                {
+                    try
+                    {
+                        Parser._base64.Dispose();
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            Parser._textBuffer.Dispose();
+                        }
+                        finally
+                        {
+                            Parser = default;
+                        }
+                    }
+                }
 
                 // Keep one small workspace per thread, never a graph, unfinished builder,
                 // namespace or a high-water allocation from a deep or very wide document.
@@ -392,9 +412,10 @@ public static partial class XmlSerializer
             if (required <= _tagScratch.Length) return;
             int newSize = Math.Max(_tagScratch.Length * 2, required);
             byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
-            if (_tagScratchLen > 0) _tagScratch.AsSpan(0, _tagScratchLen).CopyTo(next);
-            CoreXml.Internal.ZeroingArrayPool.Return(_tagScratch);
+            byte[] old = _tagScratch;
+            if (_tagScratchLen > 0) old.AsSpan(0, _tagScratchLen).CopyTo(next);
             _tagScratch = next;
+            CoreXml.Internal.ZeroingArrayPool.Return(old);
         }
 
         private int AppendNamePartsToScratch(ref Utf8XmlReader reader, out int prefixOff, out int prefixLen, out int localLen)

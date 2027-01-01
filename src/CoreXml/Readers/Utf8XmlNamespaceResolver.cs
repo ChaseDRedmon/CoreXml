@@ -887,6 +887,8 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         _attrCount = 0;
         _attrBytesUsed = 0;
         _attrBucketCapacity = 0;
+        _attrBytesUsed = 0;
+        _attrBucketCapacity = 0;
     }
 
     /// <inheritdoc />
@@ -895,36 +897,18 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        if (_byteBuffer is not null)
-        {
-            ZeroingArrayPool.Return(_byteBuffer);
-            _byteBuffer = null;
-        }
-        if (_bindings is not null)
-        {
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
-            _bindings = null;
-        }
-        if (_prefixBuckets is not null)
-        {
-            ArrayPool<int>.Shared.Return(_prefixBuckets, clearArray: true);
-            _prefixBuckets = null;
-        }
-        if (_attrBytes is not null)
-        {
-            ZeroingArrayPool.Return(_attrBytes);
-            _attrBytes = null;
-        }
-        if (_attrs is not null)
-        {
-            ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
-            _attrs = null;
-        }
-        if (_attrBuckets is not null)
-        {
-            ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
-            _attrBuckets = null;
-        }
+        byte[]? byteBuffer = _byteBuffer;
+        _byteBuffer = null;
+        Binding[]? bindings = _bindings;
+        _bindings = null;
+        int[]? prefixBuckets = _prefixBuckets;
+        _prefixBuckets = null;
+        byte[]? attrBytes = _attrBytes;
+        _attrBytes = null;
+        ExpandedAttr[]? attrs = _attrs;
+        _attrs = null;
+        int[]? attrBuckets = _attrBuckets;
+        _attrBuckets = null;
 
         _depth = 0;
         _bindingCount = 0;
@@ -935,6 +919,28 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         _attrCount = 0;
         _attrBytesUsed = 0;
         _attrBucketCapacity = 0;
+
+        try { if (byteBuffer is not null) ZeroingArrayPool.Return(byteBuffer); }
+        finally
+        {
+            try { if (bindings is not null) ArrayPool<Binding>.Shared.Return(bindings, clearArray: true); }
+            finally
+            {
+                try { if (prefixBuckets is not null) ArrayPool<int>.Shared.Return(prefixBuckets, clearArray: true); }
+                finally
+                {
+                    try { if (attrBytes is not null) ZeroingArrayPool.Return(attrBytes); }
+                    finally
+                    {
+                        try { if (attrs is not null) ArrayPool<ExpandedAttr>.Shared.Return(attrs, clearArray: true); }
+                        finally
+                        {
+                            if (attrBuckets is not null) ArrayPool<int>.Shared.Return(attrBuckets, clearArray: true);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -962,12 +968,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
         int nextLen = _byteBuffer is null ? Math.Max(InitialByteCapacity, required) : Math.Max(_byteBuffer.Length * 2, required);
         byte[] next = ArrayPool<byte>.Shared.Rent(nextLen);
-        if (_byteBuffer is not null)
+        byte[]? old = _byteBuffer;
+        if (old is not null)
         {
-            _byteBuffer.AsSpan(0, _bytesUsed).CopyTo(next);
-            ZeroingArrayPool.Return(_byteBuffer);
+            old.AsSpan(0, _bytesUsed).CopyTo(next);
+            _byteBuffer = next;
+            ZeroingArrayPool.Return(old);
         }
-        _byteBuffer = next;
+        else
+        {
+            _byteBuffer = next;
+        }
     }
 
     private void EnsureBindingCapacity(int required)
@@ -977,12 +988,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
 
         int nextLen = _bindings is null ? Math.Max(InitialBindingCapacity, required) : Math.Max(_bindings.Length * 2, required);
         Binding[] next = ArrayPool<Binding>.Shared.Rent(nextLen);
-        if (_bindings is not null)
+        Binding[]? old = _bindings;
+        if (old is not null)
         {
-            _bindings.AsSpan(0, _bindingCount).CopyTo(next);
-            ArrayPool<Binding>.Shared.Return(_bindings, clearArray: true);
+            old.AsSpan(0, _bindingCount).CopyTo(next);
+            _bindings = next;
+            ArrayPool<Binding>.Shared.Return(old, clearArray: true);
         }
-        _bindings = next;
+        else
+        {
+            _bindings = next;
+        }
     }
 
     private void RebuildPrefixBuckets(int minEntries)
@@ -995,9 +1011,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_prefixBuckets is null || _prefixBuckets.Length < targetSize)
         {
             int[] next = ArrayPool<int>.Shared.Rent(targetSize);
-            if (_prefixBuckets is not null)
-                ArrayPool<int>.Shared.Return(_prefixBuckets, clearArray: true);
+            int[]? old = _prefixBuckets;
             _prefixBuckets = next;
+            if (old is not null)
+                ArrayPool<int>.Shared.Return(old, clearArray: true);
         }
 
         _prefixBucketCapacity = targetSize;
@@ -1027,12 +1044,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         {
             int nextLen = _attrBytes is null ? Math.Max(InitialByteCapacity, reqBytes) : Math.Max(_attrBytes.Length * 2, reqBytes);
             byte[] next = ArrayPool<byte>.Shared.Rent(nextLen);
-            if (_attrBytes is not null)
+            byte[]? old = _attrBytes;
+            if (old is not null)
             {
-                _attrBytes.AsSpan(0, _attrBytesUsed).CopyTo(next);
-                ZeroingArrayPool.Return(_attrBytes);
+                old.AsSpan(0, _attrBytesUsed).CopyTo(next);
+                _attrBytes = next;
+                ZeroingArrayPool.Return(old);
             }
-            _attrBytes = next;
+            else
+            {
+                _attrBytes = next;
+            }
         }
 
         int reqAttrs = _attrCount + 1;
@@ -1040,12 +1062,17 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         {
             int nextLen = _attrs is null ? Math.Max(InitialAttrCapacity, reqAttrs) : Math.Max(_attrs.Length * 2, reqAttrs);
             ExpandedAttr[] next = ArrayPool<ExpandedAttr>.Shared.Rent(nextLen);
-            if (_attrs is not null)
+            ExpandedAttr[]? old = _attrs;
+            if (old is not null)
             {
-                _attrs.AsSpan(0, _attrCount).CopyTo(next);
-                ArrayPool<ExpandedAttr>.Shared.Return(_attrs, clearArray: true);
+                old.AsSpan(0, _attrCount).CopyTo(next);
+                _attrs = next;
+                ArrayPool<ExpandedAttr>.Shared.Return(old, clearArray: true);
             }
-            _attrs = next;
+            else
+            {
+                _attrs = next;
+            }
         }
 
         int nsOff = _attrBytesUsed;
@@ -1071,9 +1098,10 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         if (_attrBuckets is null || _attrBuckets.Length < targetSize)
         {
             int[] next = ArrayPool<int>.Shared.Rent(targetSize);
-            if (_attrBuckets is not null)
-                ArrayPool<int>.Shared.Return(_attrBuckets, clearArray: true);
+            int[]? old = _attrBuckets;
             _attrBuckets = next;
+            if (old is not null)
+                ArrayPool<int>.Shared.Return(old, clearArray: true);
         }
 
         _attrBucketCapacity = targetSize;
