@@ -148,8 +148,8 @@ public sealed partial class XmlSerializerGenerator
     }
 
     /// <summary>
-    /// Removes pure non-polymorphic/non-union cycles (preserving existing non-polymorphic fallback behavior)
-    /// and identifies all write-supported models that participate in or can reach a polymorphic or union cycle.
+    /// Identifies all write-supported models that participate in, can reach, or are reachable from any cycle
+    /// (polymorphic, C# union, or pure concrete cycles) so every reachable model enforces depth limits and cycle tracking.
     /// </summary>
     private static HashSet<INamedTypeSymbol> FilterCyclesAndComputeCyclicWriteModels(
         IAssemblySymbol coreAssembly,
@@ -160,122 +160,7 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy,
         Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
-        bool IsCycleAnchor(INamedTypeSymbol m) =>
-            (polyPlans is not null && polyPlans.ContainsKey(m)) ||
-            (unionPlans is not null && unionPlans.ContainsKey(m));
-
-        // 1. Detect and prune pure non-polymorphic/non-union cycles.
-        var nonPolyState = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
-        var inNonPolyCycle = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-
-        bool DfsNonPoly(INamedTypeSymbol u)
-        {
-            if (nonPolyState.TryGetValue(u, out int st))
-                return st == 1;
-            nonPolyState[u] = 1;
-            var next = new List<INamedTypeSymbol>();
-            AddReferencedFastModels(coreAssembly, module, u, supported, polyPlans: null, next, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false, unionPlans: null);
-            bool bad = false;
-            for (int i = 0; i < next.Count; i++)
-            {
-                var v = next[i];
-                if (IsCycleAnchor(v)) continue;
-                if (DfsNonPoly(v))
-                    bad = true;
-            }
-            nonPolyState[u] = 2;
-            if (bad)
-                inNonPolyCycle.Add(u);
-            return bad;
-        }
-
-        foreach (var m in supported)
-        {
-            if (!IsCycleAnchor(m) && !nonPolyState.ContainsKey(m))
-                DfsNonPoly(m);
-        }
-
-        if (inNonPolyCycle.Count > 0)
-        {
-            foreach (var bad in inNonPolyCycle)
-                supported.Remove(bad);
-
-            // Fixed-point prune anything referencing a removed model.
-            bool changed = true;
-            while (changed)
-            {
-                changed = false;
-                foreach (var m in supported.ToArray())
-                {
-                    bool keep = true;
-                    if (unionPlans is not null && unionPlans.TryGetValue(m, out var up))
-                    {
-                        for (int ci = 0; ci < up.Cases.Length && keep; ci++)
-                        {
-                            var uLeaves = new List<ITypeSymbol>(1);
-                            CollectNestedFastLeafTypes(coreAssembly, module, up.Cases[ci].NonNullCaseType, uLeaves);
-                            for (int li = 0; li < uLeaves.Count; li++)
-                            {
-                                if (UnwrapNullable(coreAssembly, uLeaves[li]) is INamedTypeSymbol rawChild)
-                                {
-                                    var child = NormalizeTupleNamedType(rawChild);
-                                    if (IsFastEligibleModelKind(coreAssembly, module, child) &&
-                                        !IsWriteSupportedScalarOrEnum(coreAssembly, child, extendedWriteScalars: true) &&
-                                        !supported.Contains(child))
-                                    {
-                                        keep = false;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    else if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
-                    {
-                        for (int i = 0; i < pp.DerivedEntries.Length; i++)
-                        {
-                            if (!supported.Contains(pp.DerivedEntries[i].DerivedType))
-                            {
-                                keep = false;
-                                break;
-                            }
-                        }
-                    }
-                    if (keep && !IsAbstractOrInterface(m) && (unionPlans is null || !unionPlans.ContainsKey(m)) && GetTextMember(coreAssembly, m) is null)
-                    {
-                        foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
-                        {
-                            if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter)
-                                continue;
-                            var leaves = new List<ITypeSymbol>(1);
-                            CollectFastMemberLeafTypes(coreAssembly, module, elem, leaves);
-                            for (int li = 0; li < leaves.Count; li++)
-                            {
-                                if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol rawChild)
-                                {
-                                    var child = NormalizeTupleNamedType(rawChild);
-                                    if (IsFastEligibleModelKind(coreAssembly, module, child) &&
-                                        !IsWriteSupportedScalarOrEnum(coreAssembly, child, extendedWriteScalars: true) &&
-                                        !supported.Contains(child))
-                                    {
-                                        keep = false;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (!keep) break;
-                        }
-                    }
-                    if (!keep)
-                    {
-                        supported.Remove(m);
-                        changed = true;
-                    }
-                }
-            }
-        }
-
-        // 2. Find all remaining models that can reach ANY cycle (all remaining cycles pass through a polymorphic base or C# union).
+        // Find all models that can reach ANY cycle (polymorphic, C# union, or pure concrete cycles).
         var fullEdges = new Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         foreach (var m in supported)
         {
@@ -311,22 +196,33 @@ public sealed partial class XmlSerializerGenerator
                 DfsFull(m);
         }
 
-        // Propagate cyclic upward until fixpoint (handles DAG diamonds into cycles).
+        // Propagate cyclic upward (DAG ancestors of cycles) and downward (non-cyclic descendants
+        // reachable at arbitrary depth from a cyclic parent) until fixpoint.
         bool propChanged = true;
         while (propChanged)
         {
             propChanged = false;
             foreach (var m in supported)
             {
-                if (cyclic.Contains(m)) continue;
                 var next = fullEdges[m];
-                for (int i = 0; i < next.Count; i++)
+                if (cyclic.Contains(m))
                 {
-                    if (cyclic.Contains(next[i]))
+                    for (int i = 0; i < next.Count; i++)
                     {
-                        cyclic.Add(m);
-                        propChanged = true;
-                        break;
+                        if (cyclic.Add(next[i]))
+                            propChanged = true;
+                    }
+                }
+                else
+                {
+                    for (int i = 0; i < next.Count; i++)
+                    {
+                        if (cyclic.Contains(next[i]))
+                        {
+                            cyclic.Add(m);
+                            propChanged = true;
+                            break;
+                        }
                     }
                 }
             }
@@ -344,11 +240,13 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionPlans = null,
-        HashSet<INamedTypeSymbol>? choiceOrArrayColModels = null)
+        HashSet<INamedTypeSymbol>? choiceOrArrayColModels = null,
+        HashSet<INamedTypeSymbol>? cyclicWriteModels = null)
     {
         bool hasUnions = activeUnionPlans is { Count: > 0 };
         bool hasChoiceOrArrayCols = choiceOrArrayColModels is { Count: > 0 };
-        if (activePolyPlans.Count == 0 && !hasUnions && !hasChoiceOrArrayCols)
+        bool hasCyclic = cyclicWriteModels is { Count: > 0 };
+        if (activePolyPlans.Count == 0 && !hasUnions && !hasChoiceOrArrayCols && !hasCyclic)
             return qNameScopeModels;
 
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
@@ -372,6 +270,14 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (writeSet.Contains(cm))
                     scope.Add(cm);
+            }
+        }
+        if (cyclicWriteModels is not null)
+        {
+            foreach (var cyc in cyclicWriteModels)
+            {
+                if (writeSet.Contains(cyc))
+                    scope.Add(cyc);
             }
         }
 

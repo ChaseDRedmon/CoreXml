@@ -784,6 +784,20 @@ internal sealed class CoreAssemblyCache
             return hasWriteGeneric && hasWriteNonGeneric && hasReadGeneric && hasReadNonGeneric;
         });
 
+    public bool CanEmitElementNodeFastBridge =>
+        GetCapability("CanEmitElementNodeFastBridge", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastConverterBridge") is not INamedTypeSymbol bridgeType) return false;
+            bool hasWriteCoreElem = bridgeType.GetMembers("WriteCoreElementNode").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 6);
+            bool hasBeginBudget = bridgeType.GetMembers("BeginElementNodeBudget").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1);
+            bool hasEndBudget = bridgeType.GetMembers("EndElementNodeBudget").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1);
+            return hasWriteCoreElem && hasBeginBudget && hasEndBudget;
+        });
+
     public bool CanEmitFastDictionaryEntryTags =>
         GetCapability("CanEmitFastDictionaryEntryTags", static asm =>
         {

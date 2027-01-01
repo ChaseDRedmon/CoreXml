@@ -314,8 +314,9 @@ internal static class ReflectionFastCommon
         return false;
     }
 
-    internal static bool IsEligibleLeafConverter(XmlConverter converter) =>
-        converter is not Nodes.XmlElementNodeConverter and not IDataContractReferenceAwareConverter;
+    internal static bool IsEligibleLeafConverter(XmlConverter converter, bool allowElementNode = false) =>
+        converter is not IDataContractReferenceAwareConverter &&
+        (allowElementNode || converter is not Nodes.XmlElementNodeConverter);
 
     internal static bool TryFindLeafConverter(XmlPropertyInfo prop, XmlSerializerOptions options, bool allowNested, out XmlConverter? converter)
     {

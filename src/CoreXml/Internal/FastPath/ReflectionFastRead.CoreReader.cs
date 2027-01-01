@@ -66,7 +66,23 @@ internal static partial class ReflectionFastRead
             return true;
         }
 
-        object parsed = ReadObjectFromCoreReader(plan, reader, currentDepth: 0, options.MaxDepth, options);
+        object parsed;
+        if (plan.HasLeafConverters)
+        {
+            long prevBudget = FastConverterBridge.BeginElementNodeBudget(options.MaxCharactersInDocument);
+            try
+            {
+                parsed = ReadObjectFromCoreReader(plan, reader, currentDepth: 0, options.MaxDepth, options);
+            }
+            finally
+            {
+                FastConverterBridge.EndElementNodeBudget(prevBudget);
+            }
+        }
+        else
+        {
+            parsed = ReadObjectFromCoreReader(plan, reader, currentDepth: 0, options.MaxDepth, options);
+        }
         if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
             CoreXmlFastHelper.ThrowError(reader, "The XML reader is in an error state.");
         if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
@@ -696,6 +712,9 @@ internal static partial class ReflectionFastRead
             XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
         if (p.Kind == FastPropKind.LeafConverter)
         {
+            if (p.LeafConverter is Nodes.XmlElementNodeConverter)
+                return FastConverterBridge.ReadCoreLeafWithConverter(reader, p.LeafConverter, currentDepth, options);
+
             int remainingDepth = maxDepth - currentDepth;
             if (remainingDepth <= 0)
                 XmlSerializer.ThrowDepthExceeded(reader, maxDepth);

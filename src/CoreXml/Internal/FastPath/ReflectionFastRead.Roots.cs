@@ -245,7 +245,16 @@ internal static partial class ReflectionFastRead
             {
                 if (!TryReadPendingDictionary(p, ref r, out PendingDictionary? pendingDict) || r.StructuralError || !r.AtDocumentEnd())
                     return false;
-                value = MaterializePendingDictionary(pendingDict!, utf8Xml, options);
+                if (entry.HasLeafConverters)
+                {
+                    long prevBudget = FastConverterBridge.BeginElementNodeBudget(options.MaxCharactersInDocument);
+                    try { value = MaterializePendingDictionary(pendingDict!, utf8Xml, options); }
+                    finally { FastConverterBridge.EndElementNodeBudget(prevBudget); }
+                }
+                else
+                {
+                    value = MaterializePendingDictionary(pendingDict!, utf8Xml, options);
+                }
                 return true;
             }
             if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
@@ -257,7 +266,16 @@ internal static partial class ReflectionFastRead
             }
             if (!TryReadNestedPendingCollection(p, ref r, out List<PendingObject?>? pendingItems) || r.StructuralError || !r.AtDocumentEnd())
                 return false;
-            value = MaterializeNestedCollection(p.CollectionShape!, pendingItems!, utf8Xml, options);
+            if (entry.HasLeafConverters)
+            {
+                long prevBudget = FastConverterBridge.BeginElementNodeBudget(options.MaxCharactersInDocument);
+                try { value = MaterializeNestedCollection(p.CollectionShape!, pendingItems!, utf8Xml, options); }
+                finally { FastConverterBridge.EndElementNodeBudget(prevBudget); }
+            }
+            else
+            {
+                value = MaterializeNestedCollection(p.CollectionShape!, pendingItems!, utf8Xml, options);
+            }
             return true;
         }
 
