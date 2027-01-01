@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -54,6 +55,7 @@ public sealed class StepXmlIndex : IDisposable
     private readonly List<LeafHandleEntry> _openHandleCache = [with(MaxOpenLeafHandlePairs)];
 
     private string? _spillRunDirectory;
+    private string? _pendingCleanupDir;
     private FileStream?[]? _bucketWriters;
     private PartitionNode?[]? _partitions;
     private int _nextSubFileId;
@@ -153,16 +155,6 @@ public sealed class StepXmlIndex : IDisposable
                 return;
             }
 
-            FileStream?[]? writers = Interlocked.Exchange(ref _bucketWriters, null);
-            if (writers is not null)
-            {
-                for (int i = 0; i < writers.Length; i++)
-                {
-                    FileStream? writer = Interlocked.Exchange(ref writers[i], null);
-                    writer?.Dispose();
-                }
-            }
-
             long maxPartitionRecords = Math.Max((long)_inMemoryThreshold, MinMaxPartitionRecords);
             var builtPartitions = new PartitionNode?[BucketCount];
 
@@ -171,6 +163,29 @@ public sealed class StepXmlIndex : IDisposable
             var seen = new HashSet<string>(StringComparer.Ordinal);
             try
             {
+                FileStream?[]? writers = Interlocked.Exchange(ref _bucketWriters, null);
+                if (writers is not null)
+                {
+                    IOException? firstDisposeError = null;
+                    for (int i = 0; i < writers.Length; i++)
+                    {
+                        FileStream? writer = Interlocked.Exchange(ref writers[i], null);
+                        if (writer is null)
+                            continue;
+                        try
+                        {
+                            writer.Dispose();
+                        }
+                        catch (IOException ex)
+                        {
+                            firstDisposeError ??= ex;
+                        }
+                    }
+
+                    if (firstDisposeError is not null)
+                        ExceptionDispatchInfo.Capture(firstDisposeError).Throw();
+                }
+
                 for (int b = 0; b < BucketCount; b++)
                 {
                     if (_bucketCounts[b] == 0)
@@ -252,6 +267,7 @@ public sealed class StepXmlIndex : IDisposable
         var childWriters = new FileStream?[BucketCount];
         var childPaths = new string?[BucketCount];
         var childCounts = new long[BucketCount];
+        IOException? firstDisposeError = null;
 
         try
         {
@@ -293,10 +309,23 @@ public sealed class StepXmlIndex : IDisposable
         {
             for (int i = 0; i < childWriters.Length; i++)
             {
-                childWriters[i]?.Dispose();
+                FileStream? writer = childWriters[i];
                 childWriters[i] = null;
+                if (writer is null)
+                    continue;
+                try
+                {
+                    writer.Dispose();
+                }
+                catch (IOException ex)
+                {
+                    firstDisposeError ??= ex;
+                }
             }
         }
+
+        if (firstDisposeError is not null)
+            ExceptionDispatchInfo.Capture(firstDisposeError).Throw();
 
         // Parent bucket file has been completely redistributed into sub-buckets; delete it to bound disk usage.
         try
@@ -354,13 +383,15 @@ public sealed class StepXmlIndex : IDisposable
         AccountSpillBytes(idxBytes);
 
         ulong slotMask = (ulong)(slotCount - 1);
-        ulong[] slotHashes = ArrayPool<ulong>.Shared.Rent(slotCount);
-        long[] slotOffsets = ArrayPool<long>.Shared.Rent(slotCount);
+        ulong[]? slotHashes = null;
+        long[]? slotOffsets = null;
         long dataLength;
         string idxPath = dataPath + ".idx";
 
         try
         {
+            slotHashes = ArrayPool<ulong>.Shared.Rent(slotCount);
+            slotOffsets = ArrayPool<long>.Shared.Rent(slotCount);
             slotHashes.AsSpan(0, slotCount).Clear();
             slotOffsets.AsSpan(0, slotCount).Fill(EmptySlotOffset);
             seen.Clear();
@@ -423,8 +454,10 @@ public sealed class StepXmlIndex : IDisposable
         finally
         {
             seen.Clear();
-            ArrayPool<ulong>.Shared.Return(slotHashes, clearArray: true);
-            ArrayPool<long>.Shared.Return(slotOffsets, clearArray: true);
+            if (slotHashes is not null)
+                ArrayPool<ulong>.Shared.Return(slotHashes, clearArray: true);
+            if (slotOffsets is not null)
+                ArrayPool<long>.Shared.Return(slotOffsets, clearArray: true);
         }
 
         return new PartitionNode
@@ -608,42 +641,51 @@ public sealed class StepXmlIndex : IDisposable
 
                 SafeFileHandle dataHandle = File.OpenHandle(leaf.DataPath!, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
                 SafeFileHandle? idxHandle = null;
+                LeafHandleEntry? created = null;
                 try
                 {
                     idxHandle = File.OpenHandle(leaf.IndexPath!, FileMode.Open, FileAccess.Read, FileShare.Read, FileOptions.RandomAccess);
+                    created = new LeafHandleEntry(leaf, dataHandle, idxHandle)
+                    {
+                        ActiveReaders = 1,
+                    };
+
+                    if (_openHandleCache.Count >= MaxOpenLeafHandlePairs)
+                    {
+                        int evictIdx = 0;
+                        for (int i = 0; i < _openHandleCache.Count; i++)
+                        {
+                            if (_openHandleCache[i].ActiveReaders == 0)
+                            {
+                                evictIdx = i;
+                                break;
+                            }
+                        }
+
+                        LeafHandleEntry evicted = _openHandleCache[evictIdx];
+                        _openHandleCache.RemoveAt(evictIdx);
+                        evicted.Retired = true;
+                        if (evicted.ActiveReaders == 0)
+                            evictedToDispose = evicted;
+                    }
+
+                    _openHandleCache.Add(created);
+                    return created;
                 }
                 catch
                 {
-                    idxHandle?.Dispose();
-                    dataHandle.Dispose();
-                    throw;
-                }
-
-                if (_openHandleCache.Count >= MaxOpenLeafHandlePairs)
-                {
-                    int evictIdx = 0;
-                    for (int i = 0; i < _openHandleCache.Count; i++)
+                    if (created is not null)
                     {
-                        if (_openHandleCache[i].ActiveReaders == 0)
-                        {
-                            evictIdx = i;
-                            break;
-                        }
+                        created.Dispose();
+                    }
+                    else
+                    {
+                        idxHandle?.Dispose();
+                        dataHandle.Dispose();
                     }
 
-                    LeafHandleEntry evicted = _openHandleCache[evictIdx];
-                    _openHandleCache.RemoveAt(evictIdx);
-                    evicted.Retired = true;
-                    if (evicted.ActiveReaders == 0)
-                        evictedToDispose = evicted;
+                    throw;
                 }
-
-                var created = new LeafHandleEntry(leaf, dataHandle, idxHandle)
-                {
-                    ActiveReaders = 1,
-                };
-                _openHandleCache.Add(created);
-                return created;
             }
         }
         finally
@@ -663,8 +705,25 @@ public sealed class StepXmlIndex : IDisposable
                 shouldDispose = true;
         }
 
-        if (shouldDispose)
-            DisposeHandleEntryBestEffort(entry);
+        if (!shouldDispose)
+            return;
+
+        DisposeHandleEntryBestEffort(entry);
+
+        string? pendingDir;
+        lock (_handleLock)
+        {
+            pendingDir = _pendingCleanupDir;
+        }
+
+        if (pendingDir is not null && TryDeleteSpillDirectory(pendingDir))
+        {
+            lock (_handleLock)
+            {
+                if (string.Equals(_pendingCleanupDir, pendingDir, StringComparison.Ordinal))
+                    _pendingCleanupDir = null;
+            }
+        }
     }
 
     private static void DisposeHandleEntryBestEffort(LeafHandleEntry entry)
@@ -944,28 +1003,36 @@ public sealed class StepXmlIndex : IDisposable
         bool privacySafe)
     {
         StackBuffer512<byte> windowStorage = default;
-        var reader = new RandomAccessRecordReader(handle, dataLength, recordOffset, windowStorage.AsSpan(), privacySafe);
-
-        string id = reader.ReadLengthPrefixedString();
-        string entityType = reader.ReadLengthPrefixedString();
-        int refCount = reader.ReadInt32();
-        if (refCount < 0 || refCount > 1_000_000)
+        Span<byte> window = windowStorage.AsSpan();
+        try
         {
-            throw ManufacturingDiagnostics.Create(
-                ManufacturingFailureKind.SpillIoFailure,
-                "MFG_STEP_SPILL_CORRUPT",
-                "STEP-XML spill store contained an invalid reference count.",
-                privacySafe);
+            var reader = new RandomAccessRecordReader(handle, dataLength, recordOffset, window, privacySafe);
+
+            string id = reader.ReadLengthPrefixedString();
+            string entityType = reader.ReadLengthPrefixedString();
+            int refCount = reader.ReadInt32();
+            if (refCount < 0 || refCount > 1_000_000)
+            {
+                throw ManufacturingDiagnostics.Create(
+                    ManufacturingFailureKind.SpillIoFailure,
+                    "MFG_STEP_SPILL_CORRUPT",
+                    "STEP-XML spill store contained an invalid reference count.",
+                    privacySafe);
+            }
+
+            if (refCount == 0)
+                return new StepEntityInfo(id, entityType, []);
+
+            var refs = new string[refCount];
+            for (int i = 0; i < refCount; i++)
+                refs[i] = reader.ReadLengthPrefixedString();
+
+            return new StepEntityInfo(id, entityType, refs);
         }
-
-        if (refCount == 0)
-            return new StepEntityInfo(id, entityType, []);
-
-        var refs = new string[refCount];
-        for (int i = 0; i < refCount; i++)
-            refs[i] = reader.ReadLengthPrefixedString();
-
-        return new StepEntityInfo(id, entityType, refs);
+        finally
+        {
+            CryptographicOperations.ZeroMemory(window);
+        }
     }
 
     private static void ReadExactlyRandomAccess(
@@ -1004,9 +1071,16 @@ public sealed class StepXmlIndex : IDisposable
         {
             StackBuffer256<byte> tmpStorage = default;
             Span<byte> tmp = tmpStorage.AsSpan();
-            int n = Encoding.UTF8.GetBytes(value.AsSpan(), tmp);
-            stream.Write(tmp[..n]);
-            return 4 + n;
+            try
+            {
+                int n = Encoding.UTF8.GetBytes(value.AsSpan(), tmp);
+                stream.Write(tmp[..n]);
+                return 4 + n;
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(tmp);
+            }
         }
 
         byte[] rented = ArrayPool<byte>.Shared.Rent(byteCount);
@@ -1055,6 +1129,7 @@ public sealed class StepXmlIndex : IDisposable
     private void CleanupSpillFiles()
     {
         List<LeafHandleEntry>? handlesToDispose = null;
+        string? spillDir = Interlocked.Exchange(ref _spillRunDirectory, null);
         lock (_handleLock)
         {
             if (_openHandleCache.Count > 0)
@@ -1069,6 +1144,9 @@ public sealed class StepXmlIndex : IDisposable
                 }
                 _openHandleCache.Clear();
             }
+
+            if (spillDir is not null)
+                _pendingCleanupDir = spillDir;
         }
 
         if (handlesToDispose is not null)
@@ -1099,25 +1177,38 @@ public sealed class StepXmlIndex : IDisposable
             }
         }
 
-        string? spillDir = Interlocked.Exchange(ref _spillRunDirectory, null);
-        if (spillDir is not null)
+        if (spillDir is not null && TryDeleteSpillDirectory(spillDir))
         {
-            try
+            lock (_handleLock)
             {
-                if (Directory.Exists(spillDir))
-                    Directory.Delete(spillDir, recursive: true);
-            }
-            catch (IOException)
-            {
-                // Best-effort cleanup during disposal.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Best-effort cleanup during disposal.
+                if (string.Equals(_pendingCleanupDir, spillDir, StringComparison.Ordinal))
+                    _pendingCleanupDir = null;
             }
         }
 
         Volatile.Write(ref _spillFileCount, 0);
+    }
+
+    private static bool TryDeleteSpillDirectory(string spillDir)
+    {
+        try
+        {
+            if (Directory.Exists(spillDir))
+                Directory.Delete(spillDir, recursive: true);
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <inheritdoc />
@@ -1158,8 +1249,14 @@ public sealed class StepXmlIndex : IDisposable
 
         public void Dispose()
         {
-            IndexHandle.Dispose();
-            DataHandle.Dispose();
+            try
+            {
+                IndexHandle.Dispose();
+            }
+            finally
+            {
+                DataHandle.Dispose();
+            }
         }
     }
 

@@ -1,1 +1,5 @@
 #nullable enable
+CoreXml.Epub.EpubPackageLimits.PrivacySafeDiagnostics.get -> bool
+CoreXml.Epub.EpubPackageLimits.PrivacySafeDiagnostics.set -> void
+CoreXml.Epub.EpubValidationOptions.PrivacySafeDiagnostics.get -> bool
+CoreXml.Epub.EpubValidationOptions.PrivacySafeDiagnostics.set -> void

@@ -86,7 +86,15 @@ public static class QifDocumentReader
 
             return state.Complete();
         }
-        catch (Exception ex)
+        catch (ManufacturingException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (!state.InUserCallback && ex is XmlProcessingException or FormatException or InvalidOperationException or IOException or InvalidDataException or OverflowException or ArgumentException)
         {
             throw ManufacturingDiagnostics.WrapUnexpected(
                 ManufacturingDiagnostics.ClassifyXmlException(ex),
@@ -562,15 +570,28 @@ public static class QifDocumentReader
             else if (string.Equals(_charStatus, "FAIL", StringComparison.OrdinalIgnoreCase))
                 _failCount++;
 
-            opts.OnCharacteristic?.Invoke(new QifCharacteristic(
-                _charId,
-                _charName ?? string.Empty,
-                _charNominal,
-                _charValue,
-                _charTolPlus,
-                _charTolMinus,
-                _charStatus));
+            if (opts.OnCharacteristic is { } onChar)
+            {
+                InUserCallback = true;
+                try
+                {
+                    onChar(new QifCharacteristic(
+                        _charId,
+                        _charName ?? string.Empty,
+                        _charNominal,
+                        _charValue,
+                        _charTolPlus,
+                        _charTolMinus,
+                        _charStatus));
+                }
+                finally
+                {
+                    InUserCallback = false;
+                }
+            }
         }
+
+        internal bool InUserCallback { get; private set; }
 
         private void EnsureUnique(ref bool flag, string code, string safeMessage)
         {
