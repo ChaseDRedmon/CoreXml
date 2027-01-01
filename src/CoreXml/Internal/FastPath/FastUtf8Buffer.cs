@@ -24,6 +24,7 @@ public ref struct FastUtf8Buffer
     private Span<byte> _span;
     private byte[]? _rented;
     private int _pos;
+    private int _highWaterMark;
     private readonly bool _zeroInitialBuffer;
     internal bool Declined;
 
@@ -32,6 +33,7 @@ public ref struct FastUtf8Buffer
         _span = initialBuffer;
         _rented = null;
         _pos = 0;
+        _highWaterMark = 0;
         _zeroInitialBuffer = false;
         Declined = false;
     }
@@ -46,6 +48,7 @@ public ref struct FastUtf8Buffer
         _span = initialBuffer;
         _rented = null;
         _pos = 0;
+        _highWaterMark = 0;
         _zeroInitialBuffer = zeroInitialBufferOnDispose;
         Declined = false;
     }
@@ -55,7 +58,12 @@ public ref struct FastUtf8Buffer
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         readonly get => _pos;
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        set => _pos = value;
+        set
+        {
+            _pos = value;
+            if (value > _highWaterMark)
+                _highWaterMark = value;
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -64,6 +72,7 @@ public ref struct FastUtf8Buffer
         if (utf8.Length > _span.Length - _pos) Grow(utf8.Length);
         utf8.CopyTo(_span[_pos..]);
         _pos += utf8.Length;
+        if (_pos > _highWaterMark) _highWaterMark = _pos;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -73,6 +82,7 @@ public ref struct FastUtf8Buffer
         if (len > _span.Length - _pos) Grow(len);
         utf8.AsSpan().CopyTo(_span[_pos..]);
         _pos += len;
+        if (_pos > _highWaterMark) _highWaterMark = _pos;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -80,17 +90,23 @@ public ref struct FastUtf8Buffer
     {
         if (_pos >= _span.Length) Grow(1);
         _span[_pos++] = value;
+        if (_pos > _highWaterMark) _highWaterMark = _pos;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Span<byte> GetSpan(int sizeHint)
     {
         if (sizeHint > _span.Length - _pos) Grow(sizeHint);
+        _highWaterMark = _span.Length;
         return _span[_pos..];
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Advance(int count) => _pos += count;
+    public void Advance(int count)
+    {
+        _pos += count;
+        if (_pos > _highWaterMark) _highWaterMark = _pos;
+    }
 
     [OverloadResolutionPriority(1)]
     public void WriteBase64(ReadOnlySpan<byte> bytes)
@@ -583,7 +599,7 @@ public ref struct FastUtf8Buffer
         if (localName.Length == 0)
             ThrowHelper.ThrowArgumentException("A qualified name with a non-empty namespace must have a non-empty local name.", nameof(localName));
         if (!XmlName.IsValidNCName(localName, edition))
-            ThrowHelper.ThrowArgumentException($"'{localName}' is not a valid XML NCName.", nameof(localName));
+            ThrowHelper.ThrowArgumentException("Value is not a valid XML NCName.", nameof(localName));
         if (string.Equals(ns, ReflectionFastCommon.XmlnsNamespace, StringComparison.Ordinal))
             ThrowHelper.ThrowArgumentException("The reserved xmlns namespace URI cannot qualify an XML qualified name.", nameof(ns));
         if (ns.Length != 0)
@@ -908,9 +924,35 @@ public ref struct FastUtf8Buffer
         }
         else if (_zeroInitialBuffer && !_span.IsEmpty)
         {
-            CryptographicOperations.ZeroMemory(_span);
+            int clearLen = Math.Min(Math.Max(_pos, _highWaterMark), _span.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(_span[..clearLen]);
         }
         _span = default;
+        _pos = 0;
+        _highWaterMark = 0;
+    }
+
+    /// <summary>
+    /// Zeroes any uncommitted bytes written to the initial buffer (even when <c>zeroInitialBufferOnDispose</c>
+    /// was <see langword="false"/> for destination-wrapping callers) and returns any rented pool buffer.
+    /// </summary>
+    public void AbortAndDispose()
+    {
+        if (_rented is not null)
+        {
+            ZeroingArrayPool.Return(_rented, _rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
+            _rented = null;
+        }
+        else if (!_span.IsEmpty)
+        {
+            int clearLen = Math.Min(Math.Max(_pos, _highWaterMark), _span.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(_span[..clearLen]);
+        }
+        _span = default;
+        _pos = 0;
+        _highWaterMark = 0;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -923,9 +965,15 @@ public ref struct FastUtf8Buffer
         _span[.._pos].CopyTo(nextArr);
         if (_rented is not null)
             ZeroingArrayPool.Return(_rented, _rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared);
-        else if (_zeroInitialBuffer && !_span.IsEmpty)
-            CryptographicOperations.ZeroMemory(_span);
+        else if (!_span.IsEmpty)
+        {
+            // Always scrub uncommitted prefix bytes in the initial destination/stack span before abandoning it.
+            int clearLen = Math.Min(Math.Max(_pos, _highWaterMark), _span.Length);
+            if (clearLen > 0)
+                CryptographicOperations.ZeroMemory(_span[..clearLen]);
+        }
         _rented = nextArr;
         _span = nextArr;
+        _highWaterMark = _pos;
     }
 }

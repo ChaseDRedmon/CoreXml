@@ -106,13 +106,16 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_faulted || _completed)
                 ThrowHelper.ThrowInvalidOperationException(_faulted ? "The writer is faulted." : "The writer is completed.");
-            _writer.AddInheritedNamespace(prefix, namespaceUri);
-        }
-        catch
-        {
-            _faulted = true;
-            _stage.Dispose();
-            throw;
+            try
+            {
+                _writer.AddInheritedNamespace(prefix, namespaceUri);
+            }
+            catch
+            {
+                _faulted = true;
+                _stage.Dispose();
+                throw;
+            }
         }
         finally { Volatile.Write(ref _busy, 0); }
     }
@@ -127,13 +130,16 @@ public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_faulted || _completed)
                 ThrowHelper.ThrowInvalidOperationException(_faulted ? "The writer is faulted." : "The writer is completed.");
-            _writer.AddInheritedNamespaceUtf8(prefixUtf8, namespaceUriUtf8);
-        }
-        catch
-        {
-            _faulted = true;
-            _stage.Dispose();
-            throw;
+            try
+            {
+                _writer.AddInheritedNamespaceUtf8(prefixUtf8, namespaceUriUtf8);
+            }
+            catch
+            {
+                _faulted = true;
+                _stage.Dispose();
+                throw;
+            }
         }
         finally { Volatile.Write(ref _busy, 0); }
     }

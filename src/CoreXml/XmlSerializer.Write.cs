@@ -1061,7 +1061,7 @@ public static partial class XmlSerializer
         if (keyPolicy is null) return rawKey;
         ArgumentNullException.ThrowIfNull(rawKey);
         string converted = keyPolicy.ConvertName(rawKey) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-        if (!keys!.Add(converted)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{converted}'.");
+        if (!keys!.Add(converted)) ThrowHelper.ThrowXmlProcessingException("Dictionary key naming policy produced a duplicate key.");
         return converted;
     }
 
@@ -1093,7 +1093,7 @@ public static partial class XmlSerializer
                 ArgumentNullException.ThrowIfNull(key);
 #pragma warning restore MA0015
                 key = keyPolicy!.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-                if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+                if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException("Dictionary key naming policy produced a duplicate key.");
                 attrKey = key;
             }
             else

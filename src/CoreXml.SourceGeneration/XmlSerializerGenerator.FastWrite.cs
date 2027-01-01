@@ -3468,7 +3468,7 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                    w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                    w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                     using (w.Try())
                     {
                         emitBody();
@@ -3953,7 +3953,7 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine("global::System.ArgumentNullException.ThrowIfNull(rawKey, \"key\");");
                     w.WriteLine("string converted = keyPolicy.ConvertName(rawKey) ?? throw new global::System.InvalidOperationException(\"The dictionary key naming policy returned null.\");");
                     w.WriteLine("seenKeys ??= new global::System.Collections.Generic.HashSet<string>(global::System.StringComparer.Ordinal);");
-                    w.WriteLine("if (!seenKeys.Add(converted)) throw new global::CoreXml.XmlProcessingException(\"Dictionary key naming policy produced duplicate key '\" + converted + \"'.\");");
+                    w.WriteLine("if (!seenKeys.Add(converted)) throw new global::CoreXml.XmlProcessingException(\"Dictionary key naming policy produced a duplicate key.\");");
                     w.WriteLine("return converted;");
                 }
             }

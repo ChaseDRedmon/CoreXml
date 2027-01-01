@@ -1111,7 +1111,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan!, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1157,7 +1157,7 @@ internal static partial class ReflectionFastWrite
         }
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan!, value!, options, ref sb))
@@ -1199,7 +1199,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan!, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1243,7 +1243,7 @@ internal static partial class ReflectionFastWrite
         }
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan!, value!, options, ref sb))
@@ -1296,7 +1296,7 @@ internal static partial class ReflectionFastWrite
 
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1352,7 +1352,7 @@ internal static partial class ReflectionFastWrite
             return false;
         StackBuffer512<byte> initStorage = default;
         Span<byte> init = initStorage.AsSpan();
-        var sb = new FastUtf8Buffer(init);
+        var sb = new FastUtf8Buffer(init, zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan, value!, options, ref sb))
@@ -1400,6 +1400,7 @@ internal static partial class ReflectionFastWrite
         if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
         var sb = new FastUtf8Buffer(destSpan);
+        bool committed = false;
         try
         {
             if (!TryWriteRoot(plan, value, options, ref sb))
@@ -1411,11 +1412,13 @@ internal static partial class ReflectionFastWrite
                 destination.Advance(len);
             else
                 sb.CopyTo(destination);
+            committed = true;
             return true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 
@@ -1424,7 +1427,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan plan, object value, XmlSerializerOptions options, IBufferWriter<byte> destination, int maxBytes)
     {
         StackBuffer512<byte> fallbackStorage = default;
-        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRoot(plan, value, options, ref sb))
@@ -1471,6 +1474,7 @@ internal static partial class ReflectionFastWrite
         if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
         var sb = new FastUtf8Buffer(destSpan);
+        bool committed = false;
         try
         {
             if (!TryWriteRootWithOverride(plan, value!, rootName, rootNs, options, ref sb))
@@ -1479,11 +1483,13 @@ internal static partial class ReflectionFastWrite
                 destination.Advance(sb.Length);
             else
                 sb.CopyTo(destination);
+            committed = true;
             return true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 
@@ -1492,7 +1498,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan plan, object value, string rootName, string rootNs, XmlSerializerOptions options, IBufferWriter<byte> destination)
     {
         StackBuffer512<byte> fallbackStorage = default;
-        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootWithOverride(plan, value, rootName, rootNs, options, ref sb))
@@ -1620,6 +1626,7 @@ internal static partial class ReflectionFastWrite
         if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
             pooled.RecordScratchExtent(destSpan.Length);
         var sb = new FastUtf8Buffer(destSpan);
+        bool committed = false;
         try
         {
             if (!TryWriteRootTyped(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
@@ -1629,11 +1636,13 @@ internal static partial class ReflectionFastWrite
                 destination.Advance(len);
             else
                 sb.CopyTo(destination);
+            committed = true;
             return true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 
@@ -1642,7 +1651,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan plan, in T value, bool isNullable, XmlSerializerOptions options, IBufferWriter<byte> destination)
     {
         StackBuffer512<byte> fallbackStorage = default;
-        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan(), zeroInitialBufferOnDispose: true);
         try
         {
             if (!TryWriteRootTyped(plan, in value, isNullable, options, ref sb))

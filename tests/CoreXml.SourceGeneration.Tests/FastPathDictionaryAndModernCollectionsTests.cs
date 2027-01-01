@@ -787,7 +787,7 @@ public sealed class FastPathDictionaryAndModernCollectionsTests
         };
         var colliding = new Dictionary<string, int>(StringComparer.Ordinal) { ["Key"] = 1, ["key"] = 2 };
         XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(colliding, collideOpts));
-        ex.Message.ShouldBe("Dictionary key naming policy produced duplicate key 'key'.");
+        ex.Message.ShouldBe("Dictionary key naming policy produced a duplicate key.");
 
         // Null policy return throws exact InvalidOperationException
         var nullPolicyOpts = new XmlSerializerOptions { DictionaryKeyPolicy = new DelegateKeyPolicy(_ => null!) };

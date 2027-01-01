@@ -50,15 +50,18 @@ public static class PipeStreamingHelper
         int maxBytes = Encoding.UTF8.GetMaxByteCount(newLine.Length) + indentCount;
         Span<byte> dst = writer.GetSpan(maxBytes);
         var sb = new FastUtf8Buffer(dst);
+        bool committed = false;
         try
         {
             if (indentCount == 0) sb.WriteNewLine(newLine);
             else sb.WriteNewLineAndIndent(newLine, options.IndentCharacter, indentCount);
             CommitBuffer(writer, ref sb);
+            committed = true;
         }
         finally
         {
-            sb.Dispose();
+            if (committed) sb.Dispose();
+            else sb.AbortAndDispose();
         }
     }
 

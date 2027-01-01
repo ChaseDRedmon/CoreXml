@@ -225,7 +225,7 @@ public sealed partial class XmlSerializerGenerator
         if (needSegmentStreamHelper)
             EmitPipeArraySegmentStreamingHelpers(w);
         if (needBigIntStreamHelper)
-            EmitPipeBigIntegerStreamingHelpers(w);
+            EmitPipeBigIntegerStreamingHelpers(w, coreAssembly);
 
         foreach (var m in streamableList)
         {
@@ -317,6 +317,11 @@ public sealed partial class XmlSerializerGenerator
                                     w.WriteReturn("true");
                                 }
                             }
+                            using (w.Catch("global::System.OperationCanceledException __oce"))
+                            {
+                                w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(__oce.CancellationToken.IsCancellationRequested ? __oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new global::System.Threading.CancellationToken(true)));");
+                                w.WriteReturn("true");
+                            }
                             using (w.Catch("global::System.Exception __ex"))
                             {
                                 w.WriteLine("task = global::System.Threading.Tasks.Task.FromException(__ex);");
@@ -366,6 +371,11 @@ public sealed partial class XmlSerializerGenerator
                                 w.WriteLine("task = global::CoreXml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);");
                                 w.WriteReturn("true");
                             }
+                        }
+                        using (w.Catch("global::System.OperationCanceledException __oce"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(__oce.CancellationToken.IsCancellationRequested ? __oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new global::System.Threading.CancellationToken(true)));");
+                            w.WriteReturn("true");
                         }
                         using (w.Catch("global::System.Exception __ex"))
                         {
@@ -422,6 +432,11 @@ public sealed partial class XmlSerializerGenerator
                                 w.WriteLine("task = global::CoreXml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);");
                                 w.WriteReturn("true");
                             }
+                        }
+                        using (w.Catch("global::System.OperationCanceledException __oce"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(__oce.CancellationToken.IsCancellationRequested ? __oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new global::System.Threading.CancellationToken(true)));");
+                            w.WriteReturn("true");
                         }
                         using (w.Catch("global::System.Exception __ex"))
                         {
@@ -865,7 +880,10 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method($"private void __WriteSmallPipe_{simple}(global::System.IO.Pipelines.PipeWriter writer, {syncParamPrefix}{full} __v, bool __ignoreNull, bool __ignoreDefault)"))
             {
                 string vArg = isModelStruct ? "in __v" : "__v";
+                bool canAbort = CanEmitFastUtf8BufferAbortAndDispose(coreAssembly);
                 w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(writer.GetSpan(512));");
+                if (canAbort)
+                    w.WriteLine("bool __committed = false;");
                 using (w.Try())
                 {
                     if (HasAttributeProperties(coreAssembly, m))
@@ -889,10 +907,12 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine($"else {{ sb.Length = __bodyC - 1; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
                     }
                     w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                    if (canAbort)
+                        w.WriteLine("__committed = true;");
                 }
                 using (w.Finally())
                 {
-                    w.WriteLine("sb.Dispose();");
+                    w.WriteLine(FastUtf8BufferCommitFinallyExpr(coreAssembly));
                 }
             }
         }
@@ -901,7 +921,10 @@ public sealed partial class XmlSerializerGenerator
         using (w.Method($"private void __WritePipeOpenPrefix_{simple}(global::System.IO.Pipelines.PipeWriter writer, {syncParamPrefix}{full} o, global::System.ReadOnlySpan<byte> openPrefix, global::System.ReadOnlySpan<byte> nsDecl, bool ignoreDefault)"))
         {
             string oArg = isModelStruct ? "in o" : "o";
+            bool canAbort = CanEmitFastUtf8BufferAbortAndDispose(coreAssembly);
             w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(writer.GetSpan(256));");
+            if (canAbort)
+                w.WriteLine("bool __committed = false;");
             using (w.Try())
             {
                 w.WriteLine("sb.Write(openPrefix);");
@@ -909,10 +932,12 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine($"AppendAttributes{simple}(ref sb, {oArg}, ignoreDefault);");
                 w.WriteLine("if (!nsDecl.IsEmpty) sb.Write(nsDecl);");
                 w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                if (canAbort)
+                    w.WriteLine("__committed = true;");
             }
             using (w.Finally())
             {
-                w.WriteLine("sb.Dispose();");
+                w.WriteLine(FastUtf8BufferCommitFinallyExpr(coreAssembly));
             }
         }
 
@@ -1135,7 +1160,10 @@ public sealed partial class XmlSerializerGenerator
 
         using (w.Method($"private void __WritePipeSlice_{simple}_{segIdx.ToString(CultureInfo.InvariantCulture)}(global::System.IO.Pipelines.PipeWriter writer, {paramPrefix}{full} o, ref bool opened{depthParam}{nsParam}, bool ignoreNull, bool ignoreDefault)"))
         {
+            bool canAbort = CanEmitFastUtf8BufferAbortAndDispose(coreAssembly);
             w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(writer.GetSpan(512));");
+            if (canAbort)
+                w.WriteLine("bool __committed = false;");
             using (w.Try())
             {
                 w.WriteLine("int __start = 0;");
@@ -1161,11 +1189,13 @@ public sealed partial class XmlSerializerGenerator
                 {
                     w.WriteLine("opened = true;");
                     w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                    if (canAbort)
+                        w.WriteLine("__committed = true;");
                 }
             }
             using (w.Finally())
             {
-                w.WriteLine("sb.Dispose();");
+                w.WriteLine(FastUtf8BufferCommitFinallyExpr(coreAssembly));
             }
         }
     }
@@ -1208,6 +1238,7 @@ public sealed partial class XmlSerializerGenerator
             ? $"private int __WritePipeBatch_{simple}_{propIdxText}(global::System.IO.Pipelines.PipeWriter writer, {colFull} col, int idx, int count{depthParam}{nsParam}, bool ignoreNull, bool ignoreDefault, int flushThreshold)"
             : $"private bool __WritePipeBatch_{simple}_{propIdxText}(global::System.IO.Pipelines.PipeWriter writer, global::System.Collections.Generic.IEnumerator<{itemFull}> en{depthParam}{nsParam}, bool ignoreNull, bool ignoreDefault, int flushThreshold)";
 
+        bool canAbort = CanEmitFastUtf8BufferAbortAndDispose(coreAssembly);
         var memberCopy = member;
         void EmitBatchLoop(bool usePropNameAsItem)
         {
@@ -1224,6 +1255,8 @@ public sealed partial class XmlSerializerGenerator
                     }
                 }
                 w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                if (canAbort)
+                    w.WriteLine("__committed = true;");
                 w.WriteReturn("idx");
             }
             else
@@ -1240,6 +1273,8 @@ public sealed partial class XmlSerializerGenerator
                     }
                 }
                 w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                if (canAbort)
+                    w.WriteLine("__committed = true;");
                 w.WriteReturn("__hasMore");
             }
         }
@@ -1247,6 +1282,8 @@ public sealed partial class XmlSerializerGenerator
         using (w.Method(sig))
         {
             w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(writer.GetSpan(flushThreshold));");
+            if (canAbort)
+                w.WriteLine("bool __committed = false;");
             using (w.Try())
             {
                 if (variesByOption)
@@ -1267,7 +1304,7 @@ public sealed partial class XmlSerializerGenerator
             }
             using (w.Finally())
             {
-                w.WriteLine("sb.Dispose();");
+                w.WriteLine(FastUtf8BufferCommitFinallyExpr(coreAssembly));
             }
         }
     }
@@ -1708,7 +1745,10 @@ public sealed partial class XmlSerializerGenerator
 
         using (w.Method(sig))
         {
+            bool canAbort = CanEmitFastUtf8BufferAbortAndDispose(coreAssembly);
             w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(writer.GetSpan(flushThreshold));");
+            if (canAbort)
+                w.WriteLine("bool __committed = false;");
             using (w.Try())
             {
                 if (canDictKeyPolicy)
@@ -1787,11 +1827,13 @@ public sealed partial class XmlSerializerGenerator
                     }
                 }
                 w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                if (canAbort)
+                    w.WriteLine("__committed = true;");
                 w.WriteReturn("__hasMore");
             }
             using (w.Finally())
             {
-                w.WriteLine("sb.Dispose();");
+                w.WriteLine(FastUtf8BufferCommitFinallyExpr(coreAssembly));
             }
         }
     }
@@ -2068,19 +2110,24 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitPipeBigIntegerStreamingHelpers(SourceWriter w)
+    private static void EmitPipeBigIntegerStreamingHelpers(SourceWriter w, IAssemblySymbol coreAssembly)
     {
         using (w.Method("private static void __WriteSmallBigIntSync(global::System.IO.Pipelines.PipeWriter writer, global::System.Numerics.BigInteger v)"))
         {
+            bool canAbort = CanEmitFastUtf8BufferAbortAndDispose(coreAssembly);
             w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(writer.GetSpan(256));");
+            if (canAbort)
+                w.WriteLine("bool __committed = false;");
             using (w.Try())
             {
                 w.WriteLine("sb.WriteFormat(v);");
                 w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                if (canAbort)
+                    w.WriteLine("__committed = true;");
             }
             using (w.Finally())
             {
-                w.WriteLine("sb.Dispose();");
+                w.WriteLine(FastUtf8BufferCommitFinallyExpr(coreAssembly));
             }
         }
 

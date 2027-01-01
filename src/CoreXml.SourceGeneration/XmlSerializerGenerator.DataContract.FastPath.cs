@@ -628,13 +628,13 @@ public sealed partial class XmlSerializerGenerator
                 string full = plans[idx].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 bool inWrite = writeSet.Contains(idx);
                 bool inRead = readSet.Contains(idx);
-                EmitDcTypedFastPathImpl(w, full, idx, isNullable: false, inWrite, inRead);
-                EmitDcTypedFastPathImpl(w, full, idx, isNullable: true, inWrite, inRead);
+                EmitDcTypedFastPathImpl(w, coreAssembly, full, idx, isNullable: false, inWrite, inRead);
+                EmitDcTypedFastPathImpl(w, coreAssembly, full, idx, isNullable: true, inWrite, inRead);
             }
         }
     }
 
-    private static void EmitDcTypedFastPathImpl(SourceWriter w, string full, int modelIdx, bool isNullable, bool inWrite, bool inRead)
+    private static void EmitDcTypedFastPathImpl(SourceWriter w, IAssemblySymbol coreAssembly, string full, int modelIdx, bool isNullable, bool inWrite, bool inRead)
     {
         string targetType = isNullable ? full + "?" : full;
         string iface = "global::CoreXml.Internal.IXmlTypedFastPath<" + targetType + ">";
@@ -650,7 +650,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method($"bool {iface}.TrySerialize(in {targetType} value, out byte[]? bytes)"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteLine($"if (!{writeCoreMethod}(in value, ref sb)) {{ bytes = null; return false; }}");
@@ -664,7 +664,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf($"!{writeCoreMethod}(in value, ref sb)", "return false;");
@@ -678,7 +678,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf($"!{writeCoreMethod}(in value, ref sb)", "return false;");
@@ -691,7 +691,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method($"bool {iface}.TrySerializeToString(in {targetType} value, out string? xml)"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteLine($"if (!{writeCoreMethod}(in value, ref sb)) {{ xml = null; return false; }}");
@@ -2339,7 +2339,7 @@ public sealed partial class XmlSerializerGenerator
         using (w.Method("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes)"))
         {
             w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-            w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+            w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
             using (w.Try())
             {
                 w.WriteLine("if (!__xmlDcTrySerializeCore(type, value, ref sb)) { bytes = null; return false; }");
@@ -2356,7 +2356,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf("!__xmlDcTrySerializeCore(type, value, ref sb)", "return false;");
@@ -2374,7 +2374,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteThrowIfNull("destination");
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteIf("!__xmlDcTrySerializeCore(type, value, ref sb)", "return false;");
@@ -2391,7 +2391,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method("public override bool TrySerializeToString(global::System.Type type, global::System.Object? value, out string? xml)"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                w.WriteLine($"var sb = {FastUtf8BufferZeroCtorExpr(coreAssembly, "__init.AsSpan()")};");
                 using (w.Try())
                 {
                     w.WriteLine("if (!__xmlDcTrySerializeCore(type, value, ref sb)) { xml = null; return false; }");
@@ -2489,6 +2489,11 @@ public sealed partial class XmlSerializerGenerator
                                 w.WriteReturn("true");
                             }
                         }
+                        using (w.Catch("global::System.OperationCanceledException __oce"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(__oce.CancellationToken.IsCancellationRequested ? __oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new global::System.Threading.CancellationToken(true)));");
+                            w.WriteReturn("true");
+                        }
                         using (w.Catch("global::System.Exception __ex"))
                         {
                             w.WriteLine("task = global::System.Threading.Tasks.Task.FromException(__ex);");
@@ -2533,6 +2538,11 @@ public sealed partial class XmlSerializerGenerator
                                 w.WriteLine("task = global::CoreXml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);");
                                 w.WriteReturn("true");
                             }
+                        }
+                        using (w.Catch("global::System.OperationCanceledException __oce"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(__oce.CancellationToken.IsCancellationRequested ? __oce.CancellationToken : (cancellationToken.IsCancellationRequested ? cancellationToken : new global::System.Threading.CancellationToken(true)));");
+                            w.WriteReturn("true");
                         }
                         using (w.Catch("global::System.Exception __ex"))
                         {

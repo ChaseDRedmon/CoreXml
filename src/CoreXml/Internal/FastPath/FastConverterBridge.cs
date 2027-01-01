@@ -396,7 +396,7 @@ public static class FastConverterBridge
             else
             {
                 StackBuffer512<byte> initStorage = default;
-                var buf = new FastUtf8Buffer(initStorage.AsSpan());
+                var buf = new FastUtf8Buffer(initStorage.AsSpan(), zeroInitialBufferOnDispose: true);
                 try
                 {
                     buf.Write("<_"u8);
