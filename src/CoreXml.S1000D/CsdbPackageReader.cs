@@ -167,7 +167,7 @@ public sealed class CsdbPackageReader : IDisposable
         {
             zip = XmlZipPackageReader.Open(stream, opts.ZipLimits, leaveOpen);
         }
-        catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidDataException or InvalidOperationException)
         {
             throw S1000DDiagnostics.WrapUnexpected(
                 S1000DFailureKind.InvalidPackage,
@@ -529,7 +529,7 @@ public sealed class CsdbPackageReader : IDisposable
             {
                 throw;
             }
-            catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidOperationException)
+            catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidDataException or InvalidOperationException)
             {
                 throw S1000DDiagnostics.WrapUnexpected(
                     S1000DFailureKind.InvalidPackage,
@@ -634,7 +634,7 @@ public sealed class CsdbPackageReader : IDisposable
             byte[] bytes = ReadStreamBounded(stream, catalogOpts.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
             return XmlCatalog.Parse(bytes, catalogOpts, baseUri: null, key => TryReadZipEntryForCatalog(zip, key, opts, catalogOpts));
         }
-        catch (Exception ex) when (ex is XmlCatalogException or XmlZipPackageException or IOException)
+        catch (Exception ex) when (ex is XmlCatalogException or XmlZipPackageException or IOException or InvalidDataException)
         {
             throw S1000DDiagnostics.WrapUnexpected(
                 S1000DFailureKind.InvalidPackage,
@@ -651,8 +651,24 @@ public sealed class CsdbPackageReader : IDisposable
         if (!zip.EntryExists(normalized))
             return null;
 
-        using Stream stream = zip.OpenEntryStream(normalized);
-        return ReadStreamBounded(stream, catalogOpts.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
+        try
+        {
+            using Stream stream = zip.OpenEntryStream(normalized);
+            return ReadStreamBounded(stream, catalogOpts.MaxCatalogBytes, opts.PrivacySafeDiagnostics);
+        }
+        catch (S1000DException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidDataException or InvalidOperationException)
+        {
+            throw S1000DDiagnostics.WrapUnexpected(
+                S1000DFailureKind.InvalidPackage,
+                "S1000D_CSDB_CATALOG_INVALID",
+                "Failed to read OASIS XML Catalog entry inside ZIP CSDB.",
+                ex,
+                opts.PrivacySafeDiagnostics);
+        }
     }
 
     private static XmlCatalog LoadDirectoryCatalog(string canonicalRootWithSep, CsdbPackageOptions opts, XmlCatalogOptions catalogOpts)

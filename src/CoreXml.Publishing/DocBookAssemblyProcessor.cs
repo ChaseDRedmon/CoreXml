@@ -29,6 +29,9 @@ public sealed class DocBookProcessOptions
 
     /// <summary>Gets or sets whether DocBook <c>assembly</c> <c>resourceref</c> integrity and cycles are validated. Defaults to <see langword="true"/>.</summary>
     public bool ValidateAssemblyReferences { get; set; } = true;
+
+    /// <summary>Gets or sets whether exceptions and diagnostics suppress untrusted wire values, URIs, and raw inner exceptions. Defaults to <see langword="true"/>.</summary>
+    public bool PrivacySafeDiagnostics { get; set; } = true;
 }
 
 /// <summary>Result produced by <see cref="DocBookAssemblyProcessor"/>.</summary>
@@ -173,19 +176,19 @@ public static class DocBookAssemblyProcessor
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new PublishingException(PublishingFailureKind.DtdProhibited, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
+            throw CreateDocBookException(PublishingFailureKind.DtdProhibited, "DocBook XInclude processing rejected prohibited DTD.", opts, ex);
         }
         catch (XmlProcessingException ex)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
+            throw CreateDocBookException(PublishingFailureKind.InvalidXml, "DocBook XInclude processing failed.", opts, ex);
         }
         catch (FormatException ex)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"DocBook XInclude processing failed: {ex.Message}", opts.BaseUri, ex);
+            throw CreateDocBookException(PublishingFailureKind.InvalidXml, "DocBook XInclude processing failed.", opts, ex);
         }
         catch (InvalidOperationException ex)
         {
-            throw new PublishingException(PublishingFailureKind.UnresolvedReference, $"DocBook XInclude processing rejected input: {ex.Message}", opts.BaseUri, ex);
+            throw CreateDocBookException(PublishingFailureKind.UnresolvedReference, "DocBook XInclude processing rejected input.", opts, ex);
         }
         catch (XmlCatalogException ex)
         {
@@ -196,15 +199,45 @@ public static class DocBookAssemblyProcessor
                 XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
                 _ => PublishingFailureKind.UnresolvedReference,
             };
-            throw new PublishingException(fk, ex.Message, opts.BaseUri, ex);
+            throw CreateDocBookException(fk, "DocBook catalog resolution failed.", opts, ex);
         }
 
         if (opts.ValidateAssemblyReferences)
         {
-            using XmlDocument doc = XmlDocument.Parse(expanded, new Utf8XmlReaderOptions(), (int)Math.Min(opts.MaxOutputBytes, int.MaxValue));
-            if (doc.RootElement.NamespaceUriEquals(DocBookNamespace) && doc.RootElement.LocalNameEquals("assembly"u8))
+            XmlDocument doc;
+            try
             {
-                ValidateAssembly(doc.RootElement, opts.BaseUri, includeResolver.Resolver, diagnostics);
+                doc = XmlDocument.Parse(expanded, new Utf8XmlReaderOptions(), (int)Math.Min(opts.MaxOutputBytes, int.MaxValue));
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+            {
+                throw CreateDocBookException(PublishingFailureKind.DtdProhibited, "DTD declarations are prohibited in DocBook documents.", opts, ex);
+            }
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw CreateDocBookException(PublishingFailureKind.InvalidXml, "Failed to parse expanded DocBook XML document.", opts, ex);
+            }
+
+            using (doc)
+            {
+                if (doc.RootElement.NamespaceUriEquals(DocBookNamespace) && doc.RootElement.LocalNameEquals("assembly"u8))
+                {
+                    try
+                    {
+                        ValidateAssembly(doc.RootElement, opts.BaseUri, includeResolver.Resolver, diagnostics, opts.PrivacySafeDiagnostics);
+                    }
+                    catch (XmlCatalogException ex)
+                    {
+                        PublishingFailureKind fk = ex.FailureKind switch
+                        {
+                            XmlCatalogFailureKind.NetworkSchemeProhibited => PublishingFailureKind.NetworkSchemeProhibited,
+                            XmlCatalogFailureKind.PathTraversal or XmlCatalogFailureKind.SymlinkEscape or XmlCatalogFailureKind.UncPathProhibited => PublishingFailureKind.PathTraversal,
+                            XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
+                            _ => PublishingFailureKind.UnresolvedReference,
+                        };
+                        throw CreateDocBookException(fk, "DocBook assembly reference resolution failed.", opts, ex);
+                    }
+                }
             }
         }
 
@@ -212,41 +245,61 @@ public static class DocBookAssemblyProcessor
         if (opts.RelaxNgSchema is not null || opts.NvdlSchema is null)
         {
             RelaxNgSchema rngSchema = opts.RelaxNgSchema ?? DefaultRelaxNgSchema;
-            rngResult = rngSchema.Validate(expanded);
+            try
+            {
+                rngResult = rngSchema.Validate(expanded);
+            }
+            catch (Exception ex) when (ex is RelaxNgException or XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw CreateDocBookException(PublishingFailureKind.InvalidXml, "DocBook RELAX NG validation failed.", opts, ex);
+            }
+
             for (int i = 0; i < rngResult.Diagnostics.Count; i++)
             {
                 RelaxNgDiagnostic d = rngResult.Diagnostics[i];
                 diagnostics.Add(new PublishingDiagnostic(
                     d.Severity == RelaxNgSeverity.Error ? PublishingDiagnosticSeverity.Error : PublishingDiagnosticSeverity.Warning,
                     $"DOCBOOK_RNG_{d.ErrorCode}",
-                    d.Message,
-                    d.Path));
+                    opts.PrivacySafeDiagnostics ? $"RELAX NG validation failed ({d.ErrorCode})." : d.Message,
+                    opts.PrivacySafeDiagnostics ? null : d.Path));
             }
         }
 
         NvdlValidationResult? nvdlResult = null;
         if (opts.NvdlSchema is not null)
         {
-            nvdlResult = opts.NvdlSchema.Validate(expanded);
+            try
+            {
+                nvdlResult = opts.NvdlSchema.Validate(expanded);
+            }
+            catch (Exception ex) when (ex is RelaxNgException or XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw CreateDocBookException(PublishingFailureKind.InvalidXml, "DocBook NVDL validation failed.", opts, ex);
+            }
+
             for (int i = 0; i < nvdlResult.Diagnostics.Count; i++)
             {
                 NvdlDiagnostic d = nvdlResult.Diagnostics[i];
                 diagnostics.Add(new PublishingDiagnostic(
                     d.Severity == RelaxNgSeverity.Error ? PublishingDiagnosticSeverity.Error : PublishingDiagnosticSeverity.Warning,
                     $"DOCBOOK_NVDL_{d.Code}",
-                    d.Message,
-                    d.Path));
+                    opts.PrivacySafeDiagnostics ? $"NVDL validation failed ({d.Code})." : d.Message,
+                    opts.PrivacySafeDiagnostics ? null : d.Path));
             }
         }
 
         return new DocBookProcessResult(expanded, rngResult, nvdlResult, diagnostics);
     }
 
+    private static PublishingException CreateDocBookException(PublishingFailureKind kind, string safeMessage, DocBookProcessOptions opts, Exception ex) =>
+        new(kind, opts.PrivacySafeDiagnostics ? safeMessage : $"{safeMessage} {ex.Message}", opts.PrivacySafeDiagnostics ? null : opts.BaseUri, opts.PrivacySafeDiagnostics ? null : ex);
+
     private static void ValidateAssembly(
         XmlElementView assemblyRoot,
         string baseUri,
         CatalogRestrictedResolver resolver,
-        List<PublishingDiagnostic> diagnostics)
+        List<PublishingDiagnostic> diagnostics,
+        bool privacySafe)
     {
         var resourceIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (XmlElementView resourcesEl in assemblyRoot.EnumerateElements("resources", DocBookNamespace))
@@ -262,7 +315,11 @@ public static class DocBookAssemblyProcessor
 
                 if (!resourceIds.Add(id))
                 {
-                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "DOCBOOK_ASSEMBLY_DUPLICATE_ID", $"Duplicate assembly resource xml:id '{id}'.", id));
+                    diagnostics.Add(new PublishingDiagnostic(
+                        PublishingDiagnosticSeverity.Error,
+                        "DOCBOOK_ASSEMBLY_DUPLICATE_ID",
+                        privacySafe ? "Duplicate assembly resource xml:id." : $"Duplicate assembly resource xml:id '{id}'.",
+                        privacySafe ? null : id));
                 }
 
                 string? fileref = res.GetAttribute("fileref");
@@ -270,7 +327,11 @@ public static class DocBookAssemblyProcessor
                 {
                     if (!PublishingPathGuard.TryResolveVirtualReference(baseUri, fileref, 1024, out string? norm, out _, out string? err, out PublishingFailureKind fk))
                     {
-                        diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, $"DOCBOOK_ASSEMBLY_{fk}", $"Invalid resource fileref '{fileref}': {err}", id));
+                        diagnostics.Add(new PublishingDiagnostic(
+                            PublishingDiagnosticSeverity.Error,
+                            $"DOCBOOK_ASSEMBLY_{fk}",
+                            privacySafe ? "Invalid assembly resource fileref." : $"Invalid resource fileref '{fileref}': {err}",
+                            privacySafe ? null : id));
                         continue;
                     }
 
@@ -278,7 +339,11 @@ public static class DocBookAssemblyProcessor
                     {
                         if (resolver.ResolveUriOrSystemBytes(norm, out _, out _) != CatalogResolutionStatus.Resolved)
                         {
-                            diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "DOCBOOK_ASSEMBLY_MISSING_RESOURCE", $"Assembly resource '{id}' fileref '{fileref}' could not be resolved offline.", id));
+                            diagnostics.Add(new PublishingDiagnostic(
+                                PublishingDiagnosticSeverity.Error,
+                                "DOCBOOK_ASSEMBLY_MISSING_RESOURCE",
+                                privacySafe ? "Assembly resource fileref could not be resolved offline." : $"Assembly resource '{id}' fileref '{fileref}' could not be resolved offline.",
+                                privacySafe ? null : id));
                         }
                     }
                     catch (XmlCatalogException ex)
@@ -290,7 +355,11 @@ public static class DocBookAssemblyProcessor
                             XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
                             _ => PublishingFailureKind.UnresolvedReference,
                         };
-                        diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, $"DOCBOOK_ASSEMBLY_{catFk}", $"Assembly resource '{id}' fileref '{fileref}' rejected: {ex.Message}", id));
+                        diagnostics.Add(new PublishingDiagnostic(
+                            PublishingDiagnosticSeverity.Error,
+                            $"DOCBOOK_ASSEMBLY_{catFk}",
+                            privacySafe ? "Assembly resource fileref was rejected by catalog policy." : $"Assembly resource '{id}' fileref '{fileref}' rejected: {ex.Message}",
+                            privacySafe ? null : id));
                     }
                 }
             }
@@ -298,7 +367,7 @@ public static class DocBookAssemblyProcessor
 
         foreach (XmlElementView structure in assemblyRoot.EnumerateElements("structure", DocBookNamespace))
         {
-            ValidateModuleRefs(structure, resourceIds, activeStack: [with(StringComparer.Ordinal)], depth: 0, diagnostics);
+            ValidateModuleRefs(structure, resourceIds, activeStack: [with(StringComparer.Ordinal)], depth: 0, diagnostics, privacySafe);
         }
     }
 
@@ -307,7 +376,8 @@ public static class DocBookAssemblyProcessor
         HashSet<string> resourceIds,
         HashSet<string> activeStack,
         int depth,
-        List<PublishingDiagnostic> diagnostics)
+        List<PublishingDiagnostic> diagnostics,
+        bool privacySafe)
     {
         if (depth > 64)
         {
@@ -321,11 +391,19 @@ public static class DocBookAssemblyProcessor
         {
             if (!resourceIds.Contains(resRef))
             {
-                diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "DOCBOOK_ASSEMBLY_UNKNOWN_REF", $"Assembly resourceref '{resRef}' does not match any declared <resource xml:id>.", resRef));
+                diagnostics.Add(new PublishingDiagnostic(
+                    PublishingDiagnosticSeverity.Error,
+                    "DOCBOOK_ASSEMBLY_UNKNOWN_REF",
+                    privacySafe ? "Assembly resourceref does not match any declared <resource xml:id>." : $"Assembly resourceref '{resRef}' does not match any declared <resource xml:id>.",
+                    privacySafe ? null : resRef));
             }
             else if (!activeStack.Add(resRef))
             {
-                diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "DOCBOOK_ASSEMBLY_CYCLE", $"Cyclic assembly resourceref involving '{resRef}'.", resRef));
+                diagnostics.Add(new PublishingDiagnostic(
+                    PublishingDiagnosticSeverity.Error,
+                    "DOCBOOK_ASSEMBLY_CYCLE",
+                    privacySafe ? "Cyclic assembly resourceref detected." : $"Cyclic assembly resourceref involving '{resRef}'.",
+                    privacySafe ? null : resRef));
                 return;
             }
             else
@@ -338,7 +416,7 @@ public static class DocBookAssemblyProcessor
         {
             foreach (XmlElementView module in parent.EnumerateElements("module", DocBookNamespace))
             {
-                ValidateModuleRefs(module, resourceIds, activeStack, depth + 1, diagnostics);
+                ValidateModuleRefs(module, resourceIds, activeStack, depth + 1, diagnostics, privacySafe);
             }
         }
         finally

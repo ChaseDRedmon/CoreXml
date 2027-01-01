@@ -103,7 +103,17 @@ public static class StepXmlReader
 
             return index;
         }
-        catch (Exception ex)
+        catch (ManufacturingException)
+        {
+            index.Dispose();
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            index.Dispose();
+            throw;
+        }
+        catch (Exception ex) when (!state.InUserCallback && ex is XmlProcessingException or FormatException or InvalidOperationException or IOException or InvalidDataException or OverflowException or ArgumentException)
         {
             index.Dispose();
             throw ManufacturingDiagnostics.WrapUnexpected(
@@ -112,6 +122,11 @@ public static class StepXmlReader
                 "Failed to parse STEP-XML document safely.",
                 ex,
                 opts.PrivacySafeDiagnostics);
+        }
+        catch
+        {
+            index.Dispose();
+            throw;
         }
     }
 
@@ -127,7 +142,7 @@ public static class StepXmlReader
         {
             zip = XmlZipPackageReader.Open(stream, opts.ZipLimits, leaveOpen);
         }
-        catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidDataException or InvalidOperationException)
         {
             throw ManufacturingDiagnostics.WrapUnexpected(
                 ManufacturingFailureKind.InvalidPackage,
@@ -168,23 +183,36 @@ public static class StepXmlReader
                     opts.PrivacySafeDiagnostics);
             }
 
+            Stream entryStream;
             try
             {
-                using Stream entryStream = zip.OpenEntryStream(targetEntry);
-                return ReadStpx(entryStream, opts);
+                entryStream = zip.OpenEntryStream(targetEntry);
             }
-            catch (ManufacturingException)
-            {
-                throw;
-            }
-            catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidOperationException)
+            catch (Exception ex) when (ex is XmlZipPackageException or IOException or InvalidDataException or InvalidOperationException)
             {
                 throw ManufacturingDiagnostics.WrapUnexpected(
                     ManufacturingFailureKind.InvalidPackage,
                     "MFG_STEP_ZIP_READ_FAILED",
-                    "Failed to read .stpxz STEP-XML entry safely.",
+                    "Failed to open .stpxz STEP-XML entry safely.",
                     ex,
                     opts.PrivacySafeDiagnostics);
+            }
+
+            using (entryStream)
+            {
+                try
+                {
+                    return ReadStpx(entryStream, opts);
+                }
+                catch (XmlZipPackageException ex)
+                {
+                    throw ManufacturingDiagnostics.WrapUnexpected(
+                        ManufacturingFailureKind.InvalidPackage,
+                        "MFG_STEP_ZIP_READ_FAILED",
+                        "Failed to read .stpxz STEP-XML entry safely.",
+                        ex,
+                        opts.PrivacySafeDiagnostics);
+                }
             }
         }
     }
@@ -521,10 +549,17 @@ public static class StepXmlReader
             _entityId = null;
             _entityRefs.Clear();
 
-            opts.OnEntity?.Invoke(info);
+            if (opts.OnEntity is { } onEntity)
+            {
+                InUserCallback = true;
+                try { onEntity(info); }
+                finally { InUserCallback = false; }
+            }
             if (opts.BuildReferenceIndex)
                 index.Add(info);
         }
+
+        internal bool InUserCallback { get; private set; }
 
         internal void Finish()
         {

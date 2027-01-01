@@ -4,6 +4,7 @@ using System.Numerics;
 using CoreXml.Cryptography;
 using CoreXml.Dom;
 using CoreXml.Linking;
+using CoreXml.Packaging.Zip;
 using CoreXml.Svg.Sanitizer;
 
 namespace CoreXml.Epub;
@@ -123,9 +124,9 @@ public static class EpubValidator
         ArgumentNullException.ThrowIfNull(package);
         EpubValidationOptions opts = options ?? new EpubValidationOptions();
         (List<EpubDiagnostic> diagnostics, Dictionary<string, EpubManifestItem> manifestById, bool hasValidNavToc, bool hasNavTitle) =
-            ValidateBeforeSignatures(package, opts);
+            ValidateBeforeSignatures(package, opts, CancellationToken.None);
         int verifiedSignatures = ValidateSignaturesXml(package, opts, diagnostics);
-        return FinalizeValidation(package, opts, manifestById, hasValidNavToc, hasNavTitle, verifiedSignatures, diagnostics);
+        return FinalizeValidation(package, opts, manifestById, hasValidNavToc, hasNavTitle, verifiedSignatures, diagnostics, CancellationToken.None);
     }
 
     /// <summary>Asynchronously validates an opened <see cref="EpubPackage"/>.</summary>
@@ -139,15 +140,17 @@ public static class EpubValidator
 
         EpubValidationOptions opts = options ?? new EpubValidationOptions();
         (List<EpubDiagnostic> diagnostics, Dictionary<string, EpubManifestItem> manifestById, bool hasValidNavToc, bool hasNavTitle) =
-            ValidateBeforeSignatures(package, opts);
+            ValidateBeforeSignatures(package, opts, cancellationToken);
         int verifiedSignatures = await ValidateSignaturesXmlAsync(package, opts, diagnostics, cancellationToken).ConfigureAwait(false);
-        return FinalizeValidation(package, opts, manifestById, hasValidNavToc, hasNavTitle, verifiedSignatures, diagnostics);
+        return FinalizeValidation(package, opts, manifestById, hasValidNavToc, hasNavTitle, verifiedSignatures, diagnostics, cancellationToken);
     }
 
     private static (List<EpubDiagnostic> Diagnostics, Dictionary<string, EpubManifestItem> ManifestById, bool HasValidNavToc, bool HasNavTitle) ValidateBeforeSignatures(
         EpubPackage package,
-        EpubValidationOptions opts)
+        EpubValidationOptions opts,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var diagnostics = new List<EpubDiagnostic>();
         diagnostics.AddRange(package.ContainerDiagnostics);
         diagnostics.AddRange(package.PackageDocument.ParseDiagnostics);
@@ -157,26 +160,35 @@ public static class EpubValidator
         {
             package.ZipReader.ValidateStoredFirstEntry(EpubConstants.MediaType);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is XmlZipPackageException or InvalidDataException or IOException or EpubException)
         {
-            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OCF_INVALID_MIMETYPE", ex.Message, EpubConstants.MimetypePath));
+            string msg = opts.PrivacySafeDiagnostics ? "Invalid EPUB OCF stored-first mimetype entry." : ex.Message;
+            diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OCF_INVALID_MIMETYPE", msg, EpubConstants.MimetypePath));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         // 2. Validate OPF 3.x package document, manifest, fallbacks, spine, and container/OPF stylesheet PIs.
-        ValidateEntryXmlStylesheetInstructions(package, EpubConstants.ContainerPath, opts.LinkPolicy, diagnostics);
-        ValidateEntryXmlStylesheetInstructions(package, package.RootfilePath, opts.LinkPolicy, diagnostics);
+        ValidateEntryXmlStylesheetInstructions(package, EpubConstants.ContainerPath, opts, diagnostics);
+        ValidateEntryXmlStylesheetInstructions(package, package.RootfilePath, opts, diagnostics);
         (Dictionary<string, EpubManifestItem> manifestById, EpubManifestItem? navItem) =
-            ValidateOpf(package, opts, diagnostics);
+            ValidateOpf(package, opts, diagnostics, cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         // 3. Validate XHTML5 Navigation Document.
         (bool hasValidNavToc, bool hasNavTitle) =
-            ValidateNavigationDocument(package, navItem, opts, diagnostics);
+            ValidateNavigationDocument(package, navItem, opts, diagnostics, cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         // 4. Validate SMIL 3.0 Media Overlays (SSRF-hardened).
-        ValidateMediaOverlays(package, manifestById, opts, diagnostics);
+        ValidateMediaOverlays(package, manifestById, opts, diagnostics, cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         // 5. Validate META-INF/encryption.xml (fail-closed legacy DRM & forbidden target protection).
-        ValidateEncryptionXml(package, manifestById, opts.LinkPolicy, diagnostics);
+        ValidateEncryptionXml(package, manifestById, opts.LinkPolicy, diagnostics, cancellationToken);
 
         return (diagnostics, manifestById, hasValidNavToc, hasNavTitle);
     }
@@ -188,15 +200,17 @@ public static class EpubValidator
         bool hasValidNavToc,
         bool hasNavTitle,
         int verifiedSignatures,
-        List<EpubDiagnostic> diagnostics)
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var sanitizedSvgs = new Dictionary<string, SvgSanitizationReport>(StringComparer.Ordinal);
         bool requiresDownstreamCsp = false;
 
         // 7. Validate & sanitize XHTML5 / SVG content documents.
         if (opts.ValidateContentDocuments)
         {
-            requiresDownstreamCsp = ValidateAndSanitizeContentDocuments(package, manifestById, opts, sanitizedSvgs, diagnostics);
+            requiresDownstreamCsp = ValidateAndSanitizeContentDocuments(package, manifestById, opts, sanitizedSvgs, diagnostics, cancellationToken);
         }
         else
         {
@@ -239,8 +253,10 @@ public static class EpubValidator
     private static (Dictionary<string, EpubManifestItem> ById, EpubManifestItem? NavItem) ValidateOpf(
         EpubPackage package,
         EpubValidationOptions opts,
-        List<EpubDiagnostic> diagnostics)
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         EpubPackageDocument opf = package.PackageDocument;
         if (!opf.Version.StartsWith("3.", StringComparison.Ordinal))
         {
@@ -503,8 +519,10 @@ public static class EpubValidator
         EpubPackage package,
         EpubManifestItem? navItem,
         EpubValidationOptions opts,
-        List<EpubDiagnostic> diagnostics)
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (navItem is null || string.IsNullOrEmpty(navItem.ResolvedPath) || !package.EntryExists(navItem.ResolvedPath))
             return (false, false);
 
@@ -606,10 +624,12 @@ public static class EpubValidator
         EpubPackage package,
         Dictionary<string, EpubManifestItem> manifestById,
         EpubValidationOptions opts,
-        List<EpubDiagnostic> diagnostics)
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
     {
         foreach (EpubManifestItem item in manifestById.Values)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!string.Equals(item.MediaType, "application/smil+xml", StringComparison.OrdinalIgnoreCase))
                 continue;
             if (string.IsNullOrEmpty(item.ResolvedPath) || !package.EntryExists(item.ResolvedPath))
@@ -931,8 +951,10 @@ public static class EpubValidator
         EpubPackage package,
         Dictionary<string, EpubManifestItem> manifestById,
         AllowlistedLinkResolverPolicy? linkPolicy,
-        List<EpubDiagnostic> diagnostics)
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!package.EntryExists(EpubConstants.EncryptionPath))
             return;
 
@@ -1171,7 +1193,7 @@ public static class EpubValidator
                     return verifiedCount;
                 }
 
-                if (!TryPrepareSignature(sig, sigCount, package, opts, profile, diagnostics, out byte[]? signatureUtf8, out List<XmlDetachedResource>? boundResources))
+                if (!TryPrepareSignature(sig, sigCount, package, opts, profile, diagnostics, out byte[]? signatureUtf8, out List<XmlDetachedResource>? boundResources, CancellationToken.None))
                     continue;
 
                 try
@@ -1186,7 +1208,7 @@ public static class EpubValidator
                 }
                 catch (XmlSecurityException ex)
                 {
-                    AddSignatureVerificationFailedDiagnostic(sigCount, ex, diagnostics);
+                    AddSignatureVerificationFailedDiagnostic(sigCount, ex, opts.PrivacySafeDiagnostics, diagnostics);
                 }
             }
 
@@ -1215,6 +1237,7 @@ public static class EpubValidator
 
             foreach (XmlElementView sig in doc!.RootElement.EnumerateElements())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!sig.NamespaceUriEquals(EpubConstants.XmlDsigNamespace) || !sig.LocalNameEquals("Signature"u8))
                     continue;
 
@@ -1225,7 +1248,7 @@ public static class EpubValidator
                     return verifiedCount;
                 }
 
-                if (!TryPrepareSignature(sig, sigCount, package, opts, profile, diagnostics, out byte[]? signatureUtf8, out List<XmlDetachedResource>? boundResources))
+                if (!TryPrepareSignature(sig, sigCount, package, opts, profile, diagnostics, out byte[]? signatureUtf8, out List<XmlDetachedResource>? boundResources, cancellationToken))
                     continue;
 
                 try
@@ -1241,7 +1264,7 @@ public static class EpubValidator
                 }
                 catch (XmlSecurityException ex)
                 {
-                    AddSignatureVerificationFailedDiagnostic(sigCount, ex, diagnostics);
+                    AddSignatureVerificationFailedDiagnostic(sigCount, ex, opts.PrivacySafeDiagnostics, diagnostics);
                 }
             }
 
@@ -1295,11 +1318,13 @@ public static class EpubValidator
             string.Create(CultureInfo.InvariantCulture, $"Signature count exceeded MaxSignatures ({package.Limits.MaxSignatures})."),
             EpubConstants.SignaturesPath));
 
-    private static void AddSignatureVerificationFailedDiagnostic(int sigCount, XmlSecurityException ex, List<EpubDiagnostic> diagnostics) =>
+    private static void AddSignatureVerificationFailedDiagnostic(int sigCount, XmlSecurityException ex, bool privacySafe, List<EpubDiagnostic> diagnostics) =>
         diagnostics.Add(new EpubDiagnostic(
             EpubSeverity.Error,
             "EPUB_SIG_VERIFICATION_FAILED",
-            string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} failed cryptographic verification ({ex.FailureCode}): {ex.Message}"),
+            privacySafe
+                ? string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} failed cryptographic verification ({ex.FailureCode}).")
+                : string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} failed cryptographic verification ({ex.FailureCode}): {ex.Message}"),
             EpubConstants.SignaturesPath));
 
     private static void AddEmptySignaturesDiagnostic(List<EpubDiagnostic> diagnostics) =>
@@ -1317,7 +1342,8 @@ public static class EpubValidator
         XmlSignatureProfile profile,
         List<EpubDiagnostic> diagnostics,
         out byte[]? signatureUtf8,
-        out List<XmlDetachedResource>? boundResources)
+        out List<XmlDetachedResource>? boundResources,
+        CancellationToken cancellationToken)
     {
         signatureUtf8 = null;
         boundResources = null;
@@ -1328,6 +1354,7 @@ public static class EpubValidator
 
         foreach (XmlElementView sub in sig.EnumerateDescendants())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (sub.NamespaceUriEquals(EpubConstants.XmlDsigNamespace))
             {
                 if (sub.LocalNameEquals("SignatureMethod"u8))
@@ -1457,9 +1484,25 @@ public static class EpubValidator
         var resources = new List<XmlDetachedResource>(refUris.Count);
         for (int i = 0; i < refUris.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string rawUri = refUris[i];
             _ = EpubPathGuard.TryNormalizeContainerPath(rawUri, package.Limits.ZipLimits.MaxPathLength, out string? norm, out _);
-            byte[] payload = package.ReadEntryBytes(norm!);
+            byte[] payload;
+            try
+            {
+                payload = package.ReadEntryBytes(norm!);
+            }
+            catch (EpubException ex)
+            {
+                diagnostics.Add(new EpubDiagnostic(
+                    EpubSeverity.Error,
+                    "EPUB_SIG_READ_FAILED",
+                    opts.PrivacySafeDiagnostics
+                        ? string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} referenced archive entry could not be read.")
+                        : string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} referenced entry '{norm}' could not be read: {ex.Message}"),
+                    opts.PrivacySafeDiagnostics ? EpubConstants.SignaturesPath : norm));
+                return false;
+            }
             resources.Add(XmlDetachedResource.FromBinary(rawUri, payload));
         }
 
@@ -1473,7 +1516,9 @@ public static class EpubValidator
             diagnostics.Add(new EpubDiagnostic(
                 EpubSeverity.Error,
                 code,
-                string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} could not be serialized with in-scope namespaces: {ex.Message}"),
+                opts.PrivacySafeDiagnostics
+                    ? string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} could not be serialized with in-scope namespaces.")
+                    : string.Create(CultureInfo.InvariantCulture, $"Signature #{sigCount} could not be serialized with in-scope namespaces: {ex.Message}"),
                 EpubConstants.SignaturesPath));
             return false;
         }
@@ -1618,7 +1663,8 @@ public static class EpubValidator
         Dictionary<string, EpubManifestItem> manifestById,
         EpubValidationOptions opts,
         Dictionary<string, SvgSanitizationReport> sanitizedSvgs,
-        List<EpubDiagnostic> diagnostics)
+        List<EpubDiagnostic> diagnostics,
+        CancellationToken cancellationToken)
     {
         bool requiresDownstreamCsp = false;
         SvgSanitizer? sanitizer = opts.SanitizeEmbeddedSvg
@@ -1627,6 +1673,7 @@ public static class EpubValidator
 
         foreach (EpubManifestItem item in manifestById.Values)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrEmpty(item.ResolvedPath) || !package.EntryExists(item.ResolvedPath))
                 continue;
 
@@ -1636,7 +1683,7 @@ public static class EpubValidator
                 byte[] svgBytes;
                 try
                 {
-                    svgBytes = EpubPackage.ReadBoundedEntryBytes(package.ZipReader, item.ResolvedPath, package.Limits.MaxSvgBytes);
+                    svgBytes = EpubPackage.ReadBoundedEntryBytes(package.ZipReader, item.ResolvedPath, package.Limits.MaxSvgBytes, opts.PrivacySafeDiagnostics);
                 }
                 catch (EpubException ex)
                 {
@@ -1644,11 +1691,28 @@ public static class EpubValidator
                     continue;
                 }
 
+                // Always parse standalone SVG strictly with MaxSvgBytes (DTD prohibited) and inspect xml-stylesheet PIs,
+                // even when SanitizeEmbeddedSvg is false or MaxXmlBytes < svgBytes.Length <= MaxSvgBytes.
+                try
+                {
+                    using XmlDocument svgDoc = EpubPackage.ParseXmlStrict(
+                        svgBytes,
+                        item.ResolvedPath,
+                        package.Limits.MaxSvgBytes,
+                        EpubFailureKind.InvalidPackageDocument,
+                        opts.PrivacySafeDiagnostics);
+                    ValidateXmlStylesheetInstructions(svgDoc, item.ResolvedPath, package, opts.LinkPolicy, diagnostics);
+                }
+                catch (EpubException ex)
+                {
+                    diagnostics.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_SVG_INVALID_XML", ex.Message, item.ResolvedPath));
+                    continue;
+                }
+
                 if (sanitizer is not null)
                 {
-                    SanitizeSvgBytes(sanitizer, svgBytes, item.ResolvedPath, sanitizedSvgs, diagnostics);
+                    SanitizeSvgBytes(sanitizer, svgBytes, item.ResolvedPath, opts.PrivacySafeDiagnostics, sanitizedSvgs, diagnostics);
                 }
-                ValidateEntryXmlStylesheetInstructions(package, item.ResolvedPath, opts.LinkPolicy, diagnostics);
             }
             else if (string.Equals(item.MediaType, "application/mathml+xml", StringComparison.OrdinalIgnoreCase))
             {
@@ -1684,6 +1748,7 @@ public static class EpubValidator
                     int inlineSvgIndex = 0;
                     foreach (XmlElementView el in doc.RootElement.EnumerateDescendants(includeSelf: true))
                     {
+                        cancellationToken.ThrowIfCancellationRequested();
                         if (el.NamespaceUriEquals(EpubConstants.SvgNamespace) && el.LocalNameEquals("svg"u8))
                         {
                             inlineSvgIndex++;
@@ -1710,13 +1775,15 @@ public static class EpubValidator
                                         diagnostics.Add(new EpubDiagnostic(
                                             EpubSeverity.Error,
                                             "EPUB_SVG_SANITIZATION_FAILED",
-                                            string.Create(CultureInfo.InvariantCulture, $"Inline SVG #{inlineSvgIndex} could not be serialized with in-scope namespaces: {ex.Message}"),
+                                            opts.PrivacySafeDiagnostics
+                                                ? string.Create(CultureInfo.InvariantCulture, $"Inline SVG #{inlineSvgIndex} could not be serialized with in-scope namespaces.")
+                                                : string.Create(CultureInfo.InvariantCulture, $"Inline SVG #{inlineSvgIndex} could not be serialized with in-scope namespaces: {ex.Message}"),
                                             svgKey));
                                     }
                                     continue;
                                 }
 
-                                SanitizeSvgBytes(sanitizer, inlineSvgBytes, svgKey, sanitizedSvgs, diagnostics);
+                                SanitizeSvgBytes(sanitizer, inlineSvgBytes, svgKey, opts.PrivacySafeDiagnostics, sanitizedSvgs, diagnostics);
                             }
                         }
                     }
@@ -1729,7 +1796,7 @@ public static class EpubValidator
 
     private static byte[] SerializeElementWithInScopeNamespaces(XmlElementView element, long maxDocumentBytes, int maxDepth)
     {
-        using var buffer = new XmlPooledBufferWriter(256);
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using (var writer = new Utf8XmlWriter(
             buffer,
             new XmlWriterOptions
@@ -1754,6 +1821,7 @@ public static class EpubValidator
         SvgSanitizer sanitizer,
         ReadOnlySpan<byte> svgUtf8,
         string key,
+        bool privacySafe,
         Dictionary<string, SvgSanitizationReport> sanitizedSvgs,
         List<EpubDiagnostic> diagnostics)
     {
@@ -1775,7 +1843,7 @@ public static class EpubValidator
             diagnostics.Add(new EpubDiagnostic(
                 EpubSeverity.Error,
                 "EPUB_SVG_SANITIZATION_FAILED",
-                $"SVG sanitization rejected '{key}' ({ex.FailureKind}): {ex.Message}",
+                privacySafe ? $"SVG sanitization rejected entry ({ex.FailureKind})." : $"SVG sanitization rejected '{key}' ({ex.FailureKind}): {ex.Message}",
                 key));
         }
     }
@@ -1783,7 +1851,7 @@ public static class EpubValidator
     private static void ValidateEntryXmlStylesheetInstructions(
         EpubPackage package,
         string entryPath,
-        AllowlistedLinkResolverPolicy? linkPolicy,
+        EpubValidationOptions opts,
         List<EpubDiagnostic> diagnostics)
     {
         if (string.IsNullOrEmpty(entryPath) || !package.EntryExists(entryPath))
@@ -1792,11 +1860,15 @@ public static class EpubValidator
         try
         {
             using XmlDocument doc = package.ReadXmlDocument(entryPath);
-            ValidateXmlStylesheetInstructions(doc, entryPath, package, linkPolicy, diagnostics);
+            ValidateXmlStylesheetInstructions(doc, entryPath, package, opts.LinkPolicy, diagnostics);
         }
-        catch (EpubException)
+        catch (EpubException ex)
         {
-            // Malformed XML is reported by the dedicated document parser.
+            diagnostics.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_XML_STYLESHEET_CHECK_FAILED",
+                opts.PrivacySafeDiagnostics ? "Failed to parse XML entry while inspecting xml-stylesheet processing instructions." : ex.Message,
+                entryPath));
         }
     }
 

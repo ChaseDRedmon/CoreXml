@@ -1,1 +1,7 @@
 #nullable enable
+CoreXml.Publishing.DitaMapOptions.PrivacySafeDiagnostics.get -> bool
+CoreXml.Publishing.DitaMapOptions.PrivacySafeDiagnostics.set -> void
+CoreXml.Publishing.DocBookProcessOptions.PrivacySafeDiagnostics.get -> bool
+CoreXml.Publishing.DocBookProcessOptions.PrivacySafeDiagnostics.set -> void
+CoreXml.Publishing.OnixFeedReaderOptions.PrivacySafeDiagnostics.get -> bool
+CoreXml.Publishing.OnixFeedReaderOptions.PrivacySafeDiagnostics.set -> void

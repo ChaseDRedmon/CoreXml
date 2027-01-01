@@ -34,6 +34,9 @@ public sealed class OnixFeedReaderOptions
     /// <summary>Gets or sets whether Codelist 196 EAA baseline accessibility checks are evaluated for each product. Defaults to <see langword="true"/>.</summary>
     public bool ValidateAccessibilityList196 { get; set; } = true;
 
+    /// <summary>Gets or sets whether exceptions suppress untrusted wire values and raw inner exceptions. Defaults to <see langword="true"/>.</summary>
+    public bool PrivacySafeDiagnostics { get; set; } = true;
+
     internal OnixFeedReaderOptions CloneValidated()
     {
         if (BufferSize < 4096)
@@ -58,6 +61,7 @@ public sealed class OnixFeedReaderOptions
             MaxFieldLength = MaxFieldLength,
             MaxItemsPerProduct = MaxItemsPerProduct,
             ValidateAccessibilityList196 = ValidateAccessibilityList196,
+            PrivacySafeDiagnostics = PrivacySafeDiagnostics,
         };
     }
 }
@@ -139,6 +143,7 @@ public sealed class OnixFeedReader : IDisposable
     private bool _rootClosed;
     private bool _sawHeader;
     private bool _hasLookahead;
+    private bool _faulted;
     private long _productCount;
     private Utf8XmlReaderState _state;
 
@@ -195,56 +200,67 @@ public sealed class OnixFeedReader : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         product = null;
 
+        if (_faulted)
+            throw new PublishingException(PublishingFailureKind.InvalidXml, "ONIX reader is in a faulted state after a previous error.");
+
         if (_rootClosed)
             return false;
 
-        if (!_rootEntered)
+        try
         {
-            EnterRootElement();
-            if (_rootClosed)
-                return false;
-        }
-
-        while (NextToken())
-        {
-            if (_tokenType == XmlTokenType.EndElement && _currentDepth == 0)
+            if (!_rootEntered)
             {
-                _rootClosed = true;
-                return false;
+                EnterRootElement();
+                if (_rootClosed)
+                    return false;
             }
 
-            if (_tokenType != XmlTokenType.StartElement)
-                continue;
-
-            if (LocalNameEquals("Header"u8) || LocalNameEquals("header"u8))
+            while (NextToken())
             {
-                if (_sawHeader)
-                    throw new PublishingException(PublishingFailureKind.DuplicateDefinition, "Duplicate ONIX <Header> element is prohibited.");
-
-                _sawHeader = true;
-                Header = ReadHeaderElement(_currentDepth);
-                continue;
-            }
-
-            if (LocalNameEquals("Product"u8) || LocalNameEquals("product"u8))
-            {
-                if (_options.MaxProducts > 0 && _productCount >= _options.MaxProducts)
+                if (_tokenType == XmlTokenType.EndElement && _currentDepth == 0)
                 {
-                    throw new PublishingException(
-                        PublishingFailureKind.LimitExceeded,
-                        string.Create(CultureInfo.InvariantCulture, $"ONIX feed exceeded MaxProducts ({_options.MaxProducts})."));
+                    _rootClosed = true;
+                    return false;
                 }
 
-                product = ReadProductElement(_currentDepth);
-                _productCount++;
-                return true;
+                if (_tokenType != XmlTokenType.StartElement)
+                    continue;
+
+                if (LocalNameEquals("Header"u8) || LocalNameEquals("header"u8))
+                {
+                    if (_sawHeader)
+                        throw new PublishingException(PublishingFailureKind.DuplicateDefinition, "Duplicate ONIX <Header> element is prohibited.");
+
+                    _sawHeader = true;
+                    Header = ReadHeaderElement(_currentDepth);
+                    continue;
+                }
+
+                if (LocalNameEquals("Product"u8) || LocalNameEquals("product"u8))
+                {
+                    if (_options.MaxProducts > 0 && _productCount >= _options.MaxProducts)
+                    {
+                        throw new PublishingException(
+                            PublishingFailureKind.LimitExceeded,
+                            string.Create(CultureInfo.InvariantCulture, $"ONIX feed exceeded MaxProducts ({_options.MaxProducts})."));
+                    }
+
+                    product = ReadProductElement(_currentDepth);
+                    _productCount++;
+                    return true;
+                }
+
+                // Always skip unknown extension elements cleanly so siblings are never truncated.
+                SkipElementBody(_currentDepth);
             }
 
-            // Always skip unknown extension elements cleanly so siblings are never truncated.
-            SkipElementBody(_currentDepth);
+            return false;
         }
-
-        return false;
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
     }
 
     /// <summary>Lazily enumerates all <c>Product</c> records in streaming <c>O(1)</c> heap order.</summary>
@@ -278,7 +294,7 @@ public sealed class OnixFeedReader : IDisposable
                 {
                     throw new PublishingException(
                         PublishingFailureKind.InvalidXml,
-                        $"Expected ONIXMessage root element, found '{GetLocalName()}'.");
+                        _options.PrivacySafeDiagnostics ? "Expected ONIXMessage root element." : $"Expected ONIXMessage root element, found '{GetLocalName()}'.");
                 }
 
                 int rootDepth = _currentDepth;
@@ -310,7 +326,9 @@ public sealed class OnixFeedReader : IDisposable
                 {
                     throw new PublishingException(
                         PublishingFailureKind.InvalidProfile,
-                        $"Unsupported ONIX release '{release}'. Expected '3.0' or '3.1'.");
+                        _options.PrivacySafeDiagnostics
+                            ? "Unsupported ONIX release. Expected '3.0' or '3.1'."
+                            : $"Unsupported ONIX release '{release}'. Expected '3.0' or '3.1'.");
                 }
 
                 Release = release ?? "3.0";
@@ -380,7 +398,12 @@ public sealed class OnixFeedReader : IDisposable
                 ThrowIfDuplicate(ref seenSentDateTime, "SentDateTime");
                 sentDateTime = ReadSimpleText(_currentDepth);
                 if (!IsValidOnixDateOrDateTime(sentDateTime.AsSpan()))
-                    throw new PublishingException(PublishingFailureKind.InvalidProfile, $"Invalid ONIX SentDateTime value '{sentDateTime}'.", "Header/SentDateTime");
+                    throw new PublishingException(
+                        PublishingFailureKind.InvalidProfile,
+                        _options.PrivacySafeDiagnostics
+                            ? "Invalid ONIX SentDateTime value."
+                            : $"Invalid ONIX SentDateTime value '{sentDateTime}'.",
+                        "Header/SentDateTime");
             }
             else if (LocalNameEquals("DefaultLanguageOfText"u8) || LocalNameEquals("m184"u8))
             {
@@ -961,19 +984,23 @@ public sealed class OnixFeedReader : IDisposable
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
             {
-                throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
+                throw CreateOnixException(PublishingFailureKind.DtdProhibited, "DTD declarations are prohibited in ONIX XML.", ex);
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
+            {
+                throw CreateOnixException(PublishingFailureKind.LimitExceeded, "ONIX XML exceeded MaxDepth.", ex);
             }
             catch (XmlProcessingException ex)
             {
-                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
+                throw CreateOnixException(PublishingFailureKind.InvalidXml, "Invalid ONIX XML.", ex);
             }
             catch (FormatException ex)
             {
-                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid ONIX XML: {ex.Message}", innerException: ex);
+                throw CreateOnixException(PublishingFailureKind.InvalidXml, "Invalid ONIX XML.", ex);
             }
             catch (InvalidOperationException ex)
             {
-                throw new PublishingException(PublishingFailureKind.InvalidXml, $"Rejected ONIX XML: {ex.Message}", innerException: ex);
+                throw CreateOnixException(PublishingFailureKind.InvalidXml, "Rejected ONIX XML.", ex);
             }
 
             if (_streamBuffer.IsEndOfStream)
@@ -982,6 +1009,9 @@ public sealed class OnixFeedReader : IDisposable
             FillBuffer();
         }
     }
+
+    private PublishingException CreateOnixException(PublishingFailureKind kind, string safeMessage, Exception ex) =>
+        new(kind, _options.PrivacySafeDiagnostics ? safeMessage : $"{safeMessage} {ex.Message}", innerException: _options.PrivacySafeDiagnostics ? null : ex);
 
     private void FillBuffer()
     {

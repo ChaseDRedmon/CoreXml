@@ -1,3 +1,4 @@
+using CoreXml.Catalogs;
 using CoreXml.Dom;
 using CoreXml.DtdInfoset;
 using CoreXml.Schematron;
@@ -161,15 +162,15 @@ public static class PublishingProfileValidator
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new PublishingException(PublishingFailureKind.DtdProhibited, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
+            throw CreateProfileException(PublishingFailureKind.DtdProhibited, $"DTD/DOCTYPE declarations are prohibited for profile '{profile}'.");
         }
-        catch (XmlProcessingException ex)
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
+            throw CreateProfileException(PublishingFailureKind.LimitExceeded, $"Document exceeds MaxDocumentBytes for profile '{profile}'.");
         }
-        catch (FormatException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
-            throw new PublishingException(PublishingFailureKind.InvalidXml, $"Invalid XML for profile '{profile}': {ex.Message}", innerException: ex);
+            throw CreateProfileException(PublishingFailureKind.InvalidXml, $"Invalid XML for profile '{profile}'.");
         }
 
         using (doc)
@@ -201,9 +202,43 @@ public static class PublishingProfileValidator
             MaxDepth = 128,
         };
 
-        using DtdInfosetDocument infoset = DtdInfosetReader.Parse(utf8Xml, opts);
-        return ValidateDocument(infoset.Document, PublishingProfileKind.Jats14, overrideSchematron);
+        DtdInfosetDocument infoset;
+        try
+        {
+            infoset = DtdInfosetReader.Parse(utf8Xml, opts);
+        }
+        catch (XmlCatalogException ex)
+        {
+            PublishingFailureKind fk = ex.FailureKind switch
+            {
+                XmlCatalogFailureKind.NetworkSchemeProhibited => PublishingFailureKind.NetworkSchemeProhibited,
+                XmlCatalogFailureKind.PathTraversal or XmlCatalogFailureKind.SymlinkEscape or XmlCatalogFailureKind.UncPathProhibited => PublishingFailureKind.PathTraversal,
+                XmlCatalogFailureKind.DtdProhibited => PublishingFailureKind.DtdProhibited,
+                _ => PublishingFailureKind.UnresolvedReference,
+            };
+            throw CreateProfileException(fk, "Rejected JATS DTD catalog resource.");
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw CreateProfileException(PublishingFailureKind.DtdProhibited, "Prohibited DTD construct in JATS document.");
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxSizeExceeded or XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxNameLengthExceeded or XmlProcessingFailureKind.MaxAttributesExceeded or XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded)
+        {
+            throw CreateProfileException(PublishingFailureKind.LimitExceeded, "JATS document exceeded configured XML or DTD resource limits.");
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
+        {
+            throw CreateProfileException(PublishingFailureKind.InvalidXml, "Failed to parse JATS document with DTD Infoset.");
+        }
+
+        using (infoset)
+        {
+            return ValidateDocument(infoset.Document, PublishingProfileKind.Jats14, overrideSchematron);
+        }
     }
+
+    private static PublishingException CreateProfileException(PublishingFailureKind kind, string message) =>
+        new(kind, message);
 
     /// <summary>Validates an already-parsed <see cref="XmlDocument"/> against the selected profile (reuses the parsed document with zero re-parse).</summary>
     public static PublishingProfileValidationResult ValidateDocument(
@@ -220,22 +255,22 @@ public static class PublishingProfileValidator
         {
             case PublishingProfileKind.Jats14:
                 if (!root.LocalNameEquals("article"u8))
-                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_JATS_INVALID_ROOT", $"Expected <article> root for JATS 1.4, found '{root.LocalName}'."));
+                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_JATS_INVALID_ROOT", "Expected <article> root for JATS 1.4."));
                 CheckDuplicateIds(root, diagnostics);
                 break;
             case PublishingProfileKind.Bits22:
                 if (!root.LocalNameEquals("book"u8))
-                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_BITS_INVALID_ROOT", $"Expected <book> root for BITS 2.2, found '{root.LocalName}'."));
+                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_BITS_INVALID_ROOT", "Expected <book> root for BITS 2.2."));
                 CheckDuplicateIds(root, diagnostics);
                 break;
             case PublishingProfileKind.Crossref550:
                 if (!root.LocalNameEquals("doi_batch"u8) || !root.NamespaceUriEquals("http://www.crossref.org/schema/5.5.0"))
-                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_CROSSREF_INVALID_ROOT", $"Expected <doi_batch xmlns='http://www.crossref.org/schema/5.5.0'>, found '{root.LocalName}' ({root.NamespaceUri})."));
+                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_CROSSREF_INVALID_ROOT", "Expected <doi_batch xmlns='http://www.crossref.org/schema/5.5.0'> root for Crossref 5.5.0."));
                 CheckDuplicateDois(root, "http://www.crossref.org/schema/5.5.0", "doi", diagnostics);
                 break;
             case PublishingProfileKind.DataCite46:
                 if (!root.LocalNameEquals("resource"u8) || !root.NamespaceUriEquals("http://datacite.org/schema/kernel-4"))
-                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_DATACITE_INVALID_ROOT", $"Expected <resource xmlns='http://datacite.org/schema/kernel-4'>, found '{root.LocalName}' ({root.NamespaceUri})."));
+                    diagnostics.Add(new PublishingDiagnostic(PublishingDiagnosticSeverity.Error, "PUB_DATACITE_INVALID_ROOT", "Expected <resource xmlns='http://datacite.org/schema/kernel-4'> root for DataCite 4.6."));
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(profile), profile, "Unknown publishing profile.");

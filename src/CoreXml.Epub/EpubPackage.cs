@@ -63,7 +63,15 @@ public sealed class EpubPackage : IDisposable
         }
         catch (XmlZipPackageException ex)
         {
-            throw MapZipException(ex);
+            if (!leaveOpen)
+                stream.Dispose();
+            throw MapZipException(ex, effective.PrivacySafeDiagnostics);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            if (!leaveOpen)
+                stream.Dispose();
+            throw CreateIoException(EpubFailureKind.InvalidContainer, "Failed to open EPUB archive.", null, ex, effective.PrivacySafeDiagnostics);
         }
 
         try
@@ -72,9 +80,9 @@ public sealed class EpubPackage : IDisposable
             {
                 zipReader.ValidateStoredFirstEntry(EpubConstants.MediaType);
             }
-            catch (XmlZipPackageException ex)
+            catch (Exception ex) when (ex is XmlZipPackageException or InvalidDataException or IOException)
             {
-                throw new EpubException(EpubFailureKind.InvalidMimetype, ex.Message, EpubConstants.MimetypePath, ex);
+                throw CreateIoException(EpubFailureKind.InvalidMimetype, "Invalid EPUB OCF stored-first mimetype entry.", EpubConstants.MimetypePath, ex, effective.PrivacySafeDiagnostics);
             }
 
             if (!zipReader.EntryExists(EpubConstants.ContainerPath))
@@ -85,11 +93,11 @@ public sealed class EpubPackage : IDisposable
                     EpubConstants.ContainerPath);
             }
 
-            byte[] containerBytes = ReadBoundedEntryBytes(zipReader, EpubConstants.ContainerPath, effective.MaxXmlBytes);
+            byte[] containerBytes = ReadBoundedEntryBytes(zipReader, EpubConstants.ContainerPath, effective.MaxXmlBytes, effective.PrivacySafeDiagnostics);
             (string primaryRootfile, List<string> additionalRootfiles, List<EpubDiagnostic> containerDiags) =
                 ParseContainerXml(containerBytes, zipReader, effective);
 
-            byte[] opfBytes = ReadBoundedEntryBytes(zipReader, primaryRootfile, effective.MaxXmlBytes);
+            byte[] opfBytes = ReadBoundedEntryBytes(zipReader, primaryRootfile, effective.MaxXmlBytes, effective.PrivacySafeDiagnostics);
             EpubPackageDocument packageDoc = ParseOpfDocument(opfBytes, primaryRootfile, effective);
 
             return new EpubPackage(zipReader, effective, primaryRootfile, additionalRootfiles, packageDoc, containerDiags);
@@ -118,7 +126,11 @@ public sealed class EpubPackage : IDisposable
         }
         catch (XmlZipPackageException ex)
         {
-            throw MapZipException(ex);
+            throw MapZipException(ex, Limits.PrivacySafeDiagnostics);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            throw CreateIoException(EpubFailureKind.InvalidContainer, "Failed to open EPUB archive entry stream.", Limits.PrivacySafeDiagnostics ? null : normalizedPath, ex, Limits.PrivacySafeDiagnostics);
         }
     }
 
@@ -132,7 +144,11 @@ public sealed class EpubPackage : IDisposable
         }
         catch (XmlZipPackageException ex)
         {
-            throw MapZipException(ex);
+            throw MapZipException(ex, Limits.PrivacySafeDiagnostics);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            throw CreateIoException(EpubFailureKind.InvalidContainer, "Failed to read EPUB archive entry.", Limits.PrivacySafeDiagnostics ? null : normalizedPath, ex, Limits.PrivacySafeDiagnostics);
         }
     }
 
@@ -146,7 +162,11 @@ public sealed class EpubPackage : IDisposable
         }
         catch (XmlZipPackageException ex)
         {
-            throw MapZipException(ex);
+            throw MapZipException(ex, Limits.PrivacySafeDiagnostics);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            throw CreateIoException(EpubFailureKind.InvalidContainer, "Failed to read EPUB archive entry.", Limits.PrivacySafeDiagnostics ? null : normalizedPath, ex, Limits.PrivacySafeDiagnostics);
         }
     }
 
@@ -154,8 +174,8 @@ public sealed class EpubPackage : IDisposable
     public XmlDocument ReadXmlDocument(string normalizedPath)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        byte[] bytes = ReadBoundedEntryBytes(ZipReader, normalizedPath, Limits.MaxXmlBytes);
-        return ParseXmlStrict(bytes, normalizedPath, Limits.MaxXmlBytes, EpubFailureKind.InvalidPackageDocument);
+        byte[] bytes = ReadBoundedEntryBytes(ZipReader, normalizedPath, Limits.MaxXmlBytes, Limits.PrivacySafeDiagnostics);
+        return ParseXmlStrict(bytes, normalizedPath, Limits.MaxXmlBytes, EpubFailureKind.InvalidPackageDocument, Limits.PrivacySafeDiagnostics);
     }
 
     /// <inheritdoc />
@@ -168,48 +188,69 @@ public sealed class EpubPackage : IDisposable
         }
     }
 
-    internal static byte[] ReadBoundedEntryBytes(XmlZipPackageReader zipReader, string normalizedPath, int maxBytes)
+    internal static byte[] ReadBoundedEntryBytes(XmlZipPackageReader zipReader, string normalizedPath, int maxBytes, bool privacySafe = true)
     {
         if (!zipReader.TryGetEntry(normalizedPath, out XmlZipEntryInfo? info) || info is null)
         {
             throw new EpubException(
                 EpubFailureKind.InvalidPath,
-                $"Required entry '{normalizedPath}' was not found in the EPUB archive.",
-                normalizedPath);
+                privacySafe ? "Required EPUB archive entry was not found." : $"Required entry '{normalizedPath}' was not found in the EPUB archive.",
+                privacySafe ? null : normalizedPath);
         }
 
         if (info.UncompressedLength > maxBytes)
         {
             throw new EpubException(
                 EpubFailureKind.LimitExceeded,
-                string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeds MaxXmlBytes ({maxBytes})."),
-                normalizedPath);
+                privacySafe
+                    ? string.Create(CultureInfo.InvariantCulture, $"EPUB archive entry exceeds configured byte limit ({maxBytes}).")
+                    : string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeds MaxXmlBytes ({maxBytes})."),
+                privacySafe ? null : normalizedPath);
         }
 
-        using Stream stream = zipReader.OpenEntryStream(normalizedPath);
-        int initialCapacity = info.UncompressedLength > 0 && info.UncompressedLength <= 1024 * 1024
-            ? (int)info.UncompressedLength
-            : 0;
-        using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: maxBytes);
-        if (!pooled.TryReadFrom(stream))
+        try
         {
-            throw new EpubException(
-                EpubFailureKind.LimitExceeded,
-                string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeded MaxXmlBytes ({maxBytes}) during decompression."),
-                normalizedPath);
-        }
+            using Stream stream = zipReader.OpenEntryStream(normalizedPath);
+            int initialCapacity = info.UncompressedLength > 0 && info.UncompressedLength <= 1024 * 1024
+                ? (int)info.UncompressedLength
+                : 0;
+            using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: maxBytes);
+            if (!pooled.TryReadFrom(stream))
+            {
+                throw new EpubException(
+                    EpubFailureKind.LimitExceeded,
+                    privacySafe
+                        ? string.Create(CultureInfo.InvariantCulture, $"EPUB archive entry exceeded configured byte limit ({maxBytes}) during decompression.")
+                        : string.Create(CultureInfo.InvariantCulture, $"Entry '{normalizedPath}' exceeded MaxXmlBytes ({maxBytes}) during decompression."),
+                    privacySafe ? null : normalizedPath);
+            }
 
-        return pooled.ToArray();
+            return pooled.ToArray();
+        }
+        catch (EpubException)
+        {
+            throw;
+        }
+        catch (XmlZipPackageException ex)
+        {
+            throw MapZipException(ex, privacySafe);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException)
+        {
+            throw CreateIoException(EpubFailureKind.InvalidContainer, "Failed to decompress EPUB archive entry.", privacySafe ? null : normalizedPath, ex, privacySafe);
+        }
     }
 
-    internal static XmlDocument ParseXmlStrict(byte[] utf8Bytes, string entryPath, int maxBytes, EpubFailureKind failureKind)
+    internal static XmlDocument ParseXmlStrict(byte[] utf8Bytes, string entryPath, int maxBytes, EpubFailureKind failureKind, bool privacySafe = true)
     {
         if (utf8Bytes.Length > maxBytes)
         {
             throw new EpubException(
                 EpubFailureKind.LimitExceeded,
-                string.Create(CultureInfo.InvariantCulture, $"XML entry '{entryPath}' exceeds MaxXmlBytes ({maxBytes})."),
-                entryPath);
+                privacySafe
+                    ? string.Create(CultureInfo.InvariantCulture, $"EPUB XML entry exceeds configured byte limit ({maxBytes}).")
+                    : string.Create(CultureInfo.InvariantCulture, $"XML entry '{entryPath}' exceeds MaxXmlBytes ({maxBytes})."),
+                privacySafe ? null : entryPath);
         }
 
         var options = new Utf8XmlReaderOptions
@@ -223,19 +264,19 @@ public sealed class EpubPackage : IDisposable
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new EpubException(EpubFailureKind.SecurityViolation, $"Malformed or prohibited XML in '{entryPath}': {ex.Message}", entryPath, ex);
+            throw CreateXmlException(EpubFailureKind.SecurityViolation, "DTD/DOCTYPE declarations are prohibited in EPUB XML.", entryPath, ex, privacySafe);
         }
         catch (XmlProcessingException ex)
         {
-            throw new EpubException(failureKind, $"Malformed or prohibited XML in '{entryPath}': {ex.Message}", entryPath, ex);
+            throw CreateXmlException(failureKind, "Malformed or prohibited EPUB XML entry.", entryPath, ex, privacySafe);
         }
         catch (FormatException ex)
         {
-            throw new EpubException(failureKind, $"Malformed or prohibited XML in '{entryPath}': {ex.Message}", entryPath, ex);
+            throw CreateXmlException(failureKind, "Malformed or prohibited EPUB XML entry.", entryPath, ex, privacySafe);
         }
         catch (InvalidOperationException ex)
         {
-            throw new EpubException(EpubFailureKind.SecurityViolation, $"Rejected XML in '{entryPath}': {ex.Message}", entryPath, ex);
+            throw CreateXmlException(EpubFailureKind.SecurityViolation, "Rejected EPUB XML entry.", entryPath, ex, privacySafe);
         }
     }
 
@@ -244,7 +285,7 @@ public sealed class EpubPackage : IDisposable
         XmlZipPackageReader zipReader,
         EpubPackageLimits limits)
     {
-        using XmlDocument doc = ParseXmlStrict(containerBytes, EpubConstants.ContainerPath, limits.MaxXmlBytes, EpubFailureKind.InvalidContainer);
+        using XmlDocument doc = ParseXmlStrict(containerBytes, EpubConstants.ContainerPath, limits.MaxXmlBytes, EpubFailureKind.InvalidContainer, limits.PrivacySafeDiagnostics);
         XmlElementView root = doc.RootElement;
         if (!root.LocalNameEquals("container"u8) || !root.NamespaceUriEquals(EpubConstants.ContainerNamespace))
         {
@@ -261,7 +302,9 @@ public sealed class EpubPackage : IDisposable
             diags.Add(new EpubDiagnostic(
                 EpubSeverity.Warning,
                 "EPUB_CONTAINER_VERSION",
-                $"OCF container version is '{version ?? "<missing>"}'; expected '1.0'.",
+                limits.PrivacySafeDiagnostics
+                    ? "OCF container version is not '1.0'."
+                    : $"OCF container version is '{version ?? "<missing>"}'; expected '1.0'.",
                 EpubConstants.ContainerPath));
         }
 
@@ -304,7 +347,9 @@ public sealed class EpubPackage : IDisposable
             {
                 throw new EpubException(
                     EpubFailureKind.InvalidPath,
-                    $"Invalid rootfile full-path '{fullPath}': {reason}",
+                    limits.PrivacySafeDiagnostics
+                        ? "Invalid rootfile full-path in container.xml."
+                        : $"Invalid rootfile full-path '{fullPath}': {reason}",
                     EpubConstants.ContainerPath);
             }
 
@@ -312,7 +357,9 @@ public sealed class EpubPackage : IDisposable
             {
                 throw new EpubException(
                     EpubFailureKind.DuplicateHref,
-                    $"Duplicate rootfile path '{normalized}' in '{EpubConstants.ContainerPath}'.",
+                    limits.PrivacySafeDiagnostics
+                        ? "Duplicate rootfile path in container.xml."
+                        : $"Duplicate rootfile path '{normalized}' in '{EpubConstants.ContainerPath}'.",
                     EpubConstants.ContainerPath);
             }
 
@@ -321,7 +368,9 @@ public sealed class EpubPackage : IDisposable
                 diags.Add(new EpubDiagnostic(
                     EpubSeverity.Warning,
                     "EPUB_CONTAINER_ROOTFILE_MEDIATYPE",
-                    $"Rootfile '{normalized}' declares media-type '{mediaType ?? "<missing>"}' instead of '{EpubConstants.PackageMediaType}'.",
+                    limits.PrivacySafeDiagnostics
+                        ? $"Rootfile declares unexpected media-type instead of '{EpubConstants.PackageMediaType}'."
+                        : $"Rootfile '{normalized}' declares media-type '{mediaType ?? "<missing>"}' instead of '{EpubConstants.PackageMediaType}'.",
                     EpubConstants.ContainerPath));
                 continue;
             }
@@ -330,8 +379,10 @@ public sealed class EpubPackage : IDisposable
             {
                 throw new EpubException(
                     EpubFailureKind.InvalidContainer,
-                    $"Declared OPF rootfile '{normalized}' does not exist in the archive.",
-                    normalized);
+                    limits.PrivacySafeDiagnostics
+                        ? "Declared OPF rootfile does not exist in the archive."
+                        : $"Declared OPF rootfile '{normalized}' does not exist in the archive.",
+                    limits.PrivacySafeDiagnostics ? null : normalized);
             }
 
             packagePaths.Add(normalized);
@@ -352,14 +403,16 @@ public sealed class EpubPackage : IDisposable
 
     private static EpubPackageDocument ParseOpfDocument(byte[] opfBytes, string opfPath, EpubPackageLimits limits)
     {
-        using XmlDocument doc = ParseXmlStrict(opfBytes, opfPath, limits.MaxXmlBytes, EpubFailureKind.InvalidPackageDocument);
+        using XmlDocument doc = ParseXmlStrict(opfBytes, opfPath, limits.MaxXmlBytes, EpubFailureKind.InvalidPackageDocument, limits.PrivacySafeDiagnostics);
         XmlElementView root = doc.RootElement;
         if (!root.LocalNameEquals("package"u8) || !root.NamespaceUriEquals(EpubConstants.OpfNamespace))
         {
             throw new EpubException(
                 EpubFailureKind.InvalidPackageDocument,
-                $"Expected <package xmlns='{EpubConstants.OpfNamespace}'> in '{opfPath}'.",
-                opfPath);
+                limits.PrivacySafeDiagnostics
+                    ? $"Expected <package xmlns='{EpubConstants.OpfNamespace}'> root element."
+                    : $"Expected <package xmlns='{EpubConstants.OpfNamespace}'> in '{opfPath}'.",
+                limits.PrivacySafeDiagnostics ? null : opfPath);
         }
 
         var diags = new List<EpubDiagnostic>();
@@ -461,7 +514,13 @@ public sealed class EpubPackage : IDisposable
 
         if (uniqueIdMatches > 1)
         {
-            diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_DUPLICATE_UNIQUE_ID", $"Multiple <dc:identifier> elements match unique-identifier '{uniqueIdAttr}'.", opfPath));
+            diags.Add(new EpubDiagnostic(
+                EpubSeverity.Error,
+                "EPUB_OPF_DUPLICATE_UNIQUE_ID",
+                limits.PrivacySafeDiagnostics
+                    ? "Multiple <dc:identifier> elements match unique-identifier."
+                    : $"Multiple <dc:identifier> elements match unique-identifier '{uniqueIdAttr}'.",
+                limits.PrivacySafeDiagnostics ? null : opfPath));
         }
 
         var manifest = new List<EpubManifestItem>();
@@ -492,7 +551,13 @@ public sealed class EpubPackage : IDisposable
                 }
                 else if (!EpubPathGuard.TryResolveRelativePath(opfDir, href, limits.ZipLimits.MaxPathLength, out string? norm, out _, out string? reason, allowFragment: false))
                 {
-                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_MANIFEST_INVALID_HREF", $"Manifest item '{id}' has invalid href '{href}': {reason}", opfPath));
+                    diags.Add(new EpubDiagnostic(
+                        EpubSeverity.Error,
+                        "EPUB_MANIFEST_INVALID_HREF",
+                        limits.PrivacySafeDiagnostics
+                            ? "Manifest item has an invalid href."
+                            : $"Manifest item '{id}' has invalid href '{href}': {reason}",
+                        limits.PrivacySafeDiagnostics ? null : opfPath));
                 }
                 else
                 {
@@ -546,7 +611,7 @@ public sealed class EpubPackage : IDisposable
             diags);
     }
 
-    private static EpubException MapZipException(XmlZipPackageException ex)
+    private static EpubException MapZipException(XmlZipPackageException ex, bool privacySafe)
     {
         EpubFailureKind kind = ex.FailureKind switch
         {
@@ -557,6 +622,16 @@ public sealed class EpubPackage : IDisposable
                 or XmlZipPackageFailureKind.MaxTotalBytesExceeded or XmlZipPackageFailureKind.CompressionRatioExceeded => EpubFailureKind.LimitExceeded,
             _ => EpubFailureKind.InvalidContainer,
         };
-        return new EpubException(kind, ex.Message, ex.EntryPath, ex);
+        return new EpubException(
+            kind,
+            privacySafe ? $"EPUB ZIP archive validation failed ({ex.FailureKind})." : ex.Message,
+            privacySafe ? null : ex.EntryPath,
+            privacySafe ? null : ex);
     }
+
+    private static EpubException CreateIoException(EpubFailureKind kind, string safeMessage, string? entryPath, Exception ex, bool privacySafe) =>
+        new(kind, privacySafe ? safeMessage : $"{safeMessage} {ex.Message}", privacySafe ? null : entryPath, privacySafe ? null : ex);
+
+    private static EpubException CreateXmlException(EpubFailureKind kind, string safeMessage, string entryPath, Exception ex, bool privacySafe) =>
+        new(kind, privacySafe ? safeMessage : $"{safeMessage} ('{entryPath}'): {ex.Message}", privacySafe ? null : entryPath, privacySafe ? null : ex);
 }

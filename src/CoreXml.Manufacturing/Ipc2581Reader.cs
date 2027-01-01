@@ -116,7 +116,15 @@ public static class Ipc2581Reader
 
             return state.Complete(sliding.TotalBytesRead);
         }
-        catch (Exception ex)
+        catch (ManufacturingException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (!state.InUserCallback && ex is XmlProcessingException or FormatException or InvalidOperationException or IOException or InvalidDataException or OverflowException or ArgumentException)
         {
             throw ManufacturingDiagnostics.WrapUnexpected(
                 ManufacturingDiagnostics.ClassifyXmlException(ex),
@@ -554,7 +562,12 @@ public static class Ipc2581Reader
 
             _bomItemCount++;
             _totalRefDes += _bomRefDesCount;
-            opts.OnBomItem?.Invoke(new Ipc2581BomItem(_bomOemRef, _bomDesc, qty, _bomCategory, _bomRefDesCount));
+            if (opts.OnBomItem is { } onBom)
+            {
+                InUserCallback = true;
+                try { onBom(new Ipc2581BomItem(_bomOemRef, _bomDesc, qty, _bomCategory, _bomRefDesCount)); }
+                finally { InUserCallback = false; }
+            }
         }
 
         private void CommitLayer()
@@ -570,7 +583,12 @@ public static class Ipc2581Reader
             }
 
             _stackupLayerCount++;
-            opts.OnStackupLayer?.Invoke(new Ipc2581StackupLayer(_layerName, _layerFunc, _layerSide, _layerPolarity, _layerThickness));
+            if (opts.OnStackupLayer is { } onLayer)
+            {
+                InUserCallback = true;
+                try { onLayer(new Ipc2581StackupLayer(_layerName, _layerFunc, _layerSide, _layerPolarity, _layerThickness)); }
+                finally { InUserCallback = false; }
+            }
         }
 
         private void CommitNet()
@@ -587,7 +605,12 @@ public static class Ipc2581Reader
 
             _logicalNetCount++;
             _totalPinRefs += _netPinRefs;
-            opts.OnNet?.Invoke(new Ipc2581Net(_netName, _netPinRefs));
+            if (opts.OnNet is { } onNet)
+            {
+                InUserCallback = true;
+                try { onNet(new Ipc2581Net(_netName, _netPinRefs)); }
+                finally { InUserCallback = false; }
+            }
         }
 
         private void CommitDfx()
@@ -615,8 +638,15 @@ public static class Ipc2581Reader
             {
                 CollectionsMarshal.GetValueRefOrAddDefault(_severityCounts, "OTHER", out _)++;
             }
-            opts.OnDfxMeasurement?.Invoke(new Ipc2581DfxMeasurement(_dfxId, _dfxSeverity, _dfxCategory, _dfxMode, _dfxRevC));
+            if (opts.OnDfxMeasurement is { } onDfx)
+            {
+                InUserCallback = true;
+                try { onDfx(new Ipc2581DfxMeasurement(_dfxId, _dfxSeverity, _dfxCategory, _dfxMode, _dfxRevC)); }
+                finally { InUserCallback = false; }
+            }
         }
+
+        internal bool InUserCallback { get; private set; }
 
         private void EnsureUnique(ref bool flag, string code, string safeMessage)
         {
