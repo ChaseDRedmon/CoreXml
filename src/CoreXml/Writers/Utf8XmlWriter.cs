@@ -2760,6 +2760,230 @@ public sealed class Utf8XmlWriter : IDisposable
         _ => "&#x9;"u8
     };
 
+    /// <summary>
+    /// Writes a single leading-space-prefixed XML attribute fragment (<c> name="escapedValue"</c>) directly
+    /// into <paramref name="destination"/> without wrapping in a dummy element, enforcing XML 1.0 QName and
+    /// character validation and exact attribute value escaping.
+    /// </summary>
+    public static void WriteAttributeFragment(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<byte> nameUtf8,
+        ReadOnlySpan<byte> valueUtf8)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!IsValidUtf8QName(nameUtf8))
+            ThrowHelper.ThrowArgumentException("An XML 1.0 Fifth Edition QName is required.", nameof(nameUtf8));
+
+        WriteValidatedAttributeFragment(destination, nameUtf8, valueUtf8);
+    }
+
+    /// <summary>
+    /// Writes a single leading-space-prefixed XML attribute fragment (<c> localName="escapedValue"</c> or
+    /// <c> prefix:localName="escapedValue"</c>) directly into <paramref name="destination"/> without allocating
+    /// concatenated strings or wrapping in a dummy element.
+    /// </summary>
+    public static void WriteAttributeFragment(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<char> prefix,
+        ReadOnlySpan<char> localName,
+        ReadOnlySpan<char> value)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!XmlName.IsValidNCName(localName))
+            ThrowHelper.ThrowArgumentException("An XML 1.0 Fifth Edition NCName is required.", nameof(localName));
+        if (!prefix.IsEmpty && !XmlName.IsValidNCName(prefix))
+            ThrowHelper.ThrowArgumentException("An XML 1.0 Fifth Edition NCName prefix is required.", nameof(prefix));
+
+        StackBuffer128<byte> nameStorage = default;
+        Span<byte> nameStack = nameStorage.AsSpan();
+        StackBuffer256<byte> valStorage = default;
+        Span<byte> valStack = valStorage.AsSpan();
+        byte[]? rentedName = null;
+        byte[]? rentedVal = null;
+        try
+        {
+            scoped ReadOnlySpan<byte> nameUtf8;
+            if (prefix.IsEmpty)
+            {
+                nameUtf8 = EncodeStrictUtf8(localName, nameStack, ref rentedName, nameof(localName));
+            }
+            else
+            {
+                int pfxBytes = GetStrictUtf8ByteCount(prefix, nameof(prefix));
+                int locBytes = GetStrictUtf8ByteCount(localName, nameof(localName));
+                int totalNameBytes = checked(pfxBytes + 1 + locBytes);
+                Span<byte> nameBuf = totalNameBytes <= nameStack.Length
+                    ? nameStack[..totalNameBytes]
+                    : (rentedName = ArrayPool<byte>.Shared.Rent(totalNameBytes)).AsSpan(0, totalNameBytes);
+                Utf8.GetBytes(prefix, nameBuf[..pfxBytes]);
+                nameBuf[pfxBytes] = (byte)':';
+                Utf8.GetBytes(localName, nameBuf[(pfxBytes + 1)..]);
+                nameUtf8 = nameBuf;
+            }
+
+            ReadOnlySpan<byte> valueUtf8 = EncodeStrictUtf8(value, valStack, ref rentedVal, nameof(value));
+            WriteValidatedAttributeFragment(destination, nameUtf8, valueUtf8);
+        }
+        finally
+        {
+            if (rentedName is not null)
+                ZeroingArrayPool.Return(rentedName);
+            else
+                CryptographicOperations.ZeroMemory(nameStack);
+            if (rentedVal is not null)
+                ZeroingArrayPool.Return(rentedVal);
+            else
+                CryptographicOperations.ZeroMemory(valStack);
+        }
+    }
+
+    internal static void WriteValidatedAttributeFragment(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<byte> nameUtf8,
+        ReadOnlySpan<byte> valueUtf8)
+    {
+        long escapedBytes = ValidateAndMeasureUtf8Attribute(valueUtf8);
+        long totalBytes = checked(4L + nameUtf8.Length + escapedBytes);
+
+        if (totalBytes <= 1024)
+        {
+            int len = (int)totalBytes;
+            Span<byte> dst = GetValidatedSpan(destination, len);
+            dst[0] = (byte)' ';
+            nameUtf8.CopyTo(dst[1..]);
+            int pos = 1 + nameUtf8.Length;
+            dst[pos++] = (byte)'=';
+            dst[pos++] = (byte)'"';
+            if (escapedBytes == valueUtf8.Length)
+            {
+                valueUtf8.CopyTo(dst[pos..]);
+                pos += valueUtf8.Length;
+            }
+            else
+            {
+                pos = WriteEscapedAttributeToSpan(valueUtf8, dst, pos);
+            }
+            dst[pos++] = (byte)'"';
+            destination.Advance(pos);
+            return;
+        }
+
+        // Streaming path for large attribute values.
+        int prefixLen = checked(3 + nameUtf8.Length);
+        Span<byte> hdr = GetValidatedSpan(destination, prefixLen);
+        hdr[0] = (byte)' ';
+        nameUtf8.CopyTo(hdr[1..]);
+        hdr[1 + nameUtf8.Length] = (byte)'=';
+        hdr[2 + nameUtf8.Length] = (byte)'"';
+        destination.Advance(prefixLen);
+
+        ReadOnlySpan<byte> rem = valueUtf8;
+        while (!rem.IsEmpty)
+        {
+            int idx = XmlEscapeScan.IndexOf(rem, attribute: true);
+            int plainLen = idx < 0 ? rem.Length : idx;
+            while (plainLen > 0)
+            {
+                int requested = Math.Min(plainLen, 4096);
+                Span<byte> chunk = GetValidatedSpan(destination, requested);
+                int copy = Math.Min(plainLen, chunk.Length);
+                if (copy < plainLen)
+                {
+                    while (copy > 0 && (rem[copy] & 0xC0) == 0x80)
+                        copy--;
+                }
+                rem[..copy].CopyTo(chunk);
+                destination.Advance(copy);
+                rem = rem[copy..];
+                plainLen -= copy;
+            }
+            if (idx < 0)
+                break;
+            ReadOnlySpan<byte> entity = EscapeEntity(rem[0]);
+            Span<byte> entDst = GetValidatedSpan(destination, entity.Length);
+            entity.CopyTo(entDst);
+            destination.Advance(entity.Length);
+            rem = rem[1..];
+        }
+
+        Span<byte> closeQuote = GetValidatedSpan(destination, 1);
+        closeQuote[0] = (byte)'"';
+        destination.Advance(1);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Span<byte> GetValidatedSpan(IBufferWriter<byte> destination, int requested)
+    {
+        Span<byte> span = destination.GetSpan(requested);
+        if (span.Length < requested)
+            ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
+        return span;
+    }
+
+    private static int WriteEscapedAttributeToSpan(ReadOnlySpan<byte> value, Span<byte> dst, int pos)
+    {
+        while (!value.IsEmpty)
+        {
+            int idx = XmlEscapeScan.IndexOf(value, attribute: true);
+            if (idx < 0)
+            {
+                value.CopyTo(dst[pos..]);
+                return pos + value.Length;
+            }
+            if (idx > 0)
+            {
+                value[..idx].CopyTo(dst[pos..]);
+                pos += idx;
+            }
+            ReadOnlySpan<byte> entity = EscapeEntity(value[idx]);
+            entity.CopyTo(dst[pos..]);
+            pos += entity.Length;
+            value = value[(idx + 1)..];
+        }
+        return pos;
+    }
+
+    private static bool IsValidUtf8QName(ReadOnlySpan<byte> nameUtf8)
+    {
+        if (nameUtf8.IsEmpty)
+            return false;
+        int colon = nameUtf8.IndexOf((byte)':');
+        if (colon < 0)
+            return XmlName.IsValidNCName(nameUtf8);
+        if (colon == 0 || colon == nameUtf8.Length - 1)
+            return false;
+        return XmlName.IsValidNCName(nameUtf8[..colon]) && XmlName.IsValidNCName(nameUtf8[(colon + 1)..]);
+    }
+
+    internal static int GetStrictUtf8ByteCount(ReadOnlySpan<char> source, string paramName)
+    {
+        try
+        {
+            return Utf8.GetByteCount(source);
+        }
+        catch (EncoderFallbackException ex)
+        {
+            throw new ArgumentException("Invalid or unpaired UTF-16 surrogate was supplied.", paramName, ex);
+        }
+    }
+
+    internal static ReadOnlySpan<byte> EncodeStrictUtf8(
+        scoped ReadOnlySpan<char> source,
+        Span<byte> stackBuffer,
+        ref byte[]? rented,
+        string paramName)
+    {
+        if (source.IsEmpty)
+            return [];
+
+        int byteCount = GetStrictUtf8ByteCount(source, paramName);
+        Span<byte> dest = byteCount <= stackBuffer.Length
+            ? stackBuffer[..byteCount]
+            : (rented = ArrayPool<byte>.Shared.Rent(byteCount)).AsSpan(0, byteCount);
+        int written = Utf8.GetBytes(source, dest);
+        return dest[..written];
+    }
+
     private void WriteEscapedUtf8(ReadOnlySpan<byte> value, bool attribute)
     {
         if (value.IsEmpty) return;

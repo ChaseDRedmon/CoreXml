@@ -236,44 +236,27 @@ internal static class AsicSignaturesXmlCodec
         }
 
         int extraCount = 0;
-        int maxNameLen = 4096;
         foreach ((string prefix, _) in bindings)
         {
             if (ownDeclared.Contains(prefix))
                 continue;
             extraCount++;
-            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
-            if (nameLen > maxNameLen)
-                maxNameLen = nameLen;
         }
 
         if (extraCount == 0)
             return raw.ToArray();
 
         using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min(extraCount * 48L, 65536L), zeroBuffersOnDispose: true);
-        using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
+        foreach ((string prefix, string uri) in bindings)
         {
-            MaxDepth = 1,
-            MaxNameLength = maxNameLen,
-            MaxAttributes = extraCount,
-            MaxDocumentBytes = Math.Max(docUtf8.Length * 6L + 1024L, 65536L),
-            NamespaceMode = true,
-        }))
-        {
-            xmlWriter.StartElementUtf8("_"u8);
-            foreach ((string prefix, string uri) in bindings)
-            {
-                if (ownDeclared.Contains(prefix))
-                    continue;
-                xmlWriter.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
-            }
-            xmlWriter.EndElement();
-            xmlWriter.Complete();
+            if (ownDeclared.Contains(prefix))
+                continue;
+            Utf8XmlNamespaceResolver.WriteDeclaration(attrBuffer, prefix.AsSpan(), uri.AsSpan());
         }
 
         bool selfClosing = firstTagEnd >= 2 && raw[firstTagEnd - 2] == (byte)'/';
         int insertNsAt = selfClosing ? firstTagEnd - 2 : firstTagEnd - 1;
-        ReadOnlySpan<byte> extraBytes = attrBuffer.WrittenSpan[2..^2];
+        ReadOnlySpan<byte> extraBytes = attrBuffer.WrittenSpan;
         byte[] result = new byte[raw.Length + extraBytes.Length];
         raw[..insertNsAt].CopyTo(result);
         extraBytes.CopyTo(result.AsSpan(insertNsAt));

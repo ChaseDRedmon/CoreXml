@@ -157,7 +157,6 @@ public static class WsTrustSerializer
         using var nsResolver = new Utf8XmlNamespaceResolver(effectiveLimits.MaxNamespaceBindings);
         using var textBuffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using var sliceScratch = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
-        var ancestorNs = new List<(int Depth, byte[] Prefix, byte[] Uri)>(4);
 
         WsTrustRequestSecurityToken? result = null;
         string? requestType = null;
@@ -175,7 +174,6 @@ public static class WsTrustSerializer
         int useKeyChildStart = -1;
         int useKeyChildNameEnd = -1;
         bool useKeyChildIsKeyInfo = false;
-        int useKeyBindingCount = 0;
         bool useKeyDone = false;
 
         // Singleton element tracking
@@ -191,7 +189,6 @@ public static class WsTrustSerializer
         bool hasAppliesToEpr = false;
         int eprStart = -1;
         int eprNameEnd = -1;
-        int eprBindingCount = 0;
         bool eprRequiresFullReader = false;
         string? eprAddress = null;
         bool seenEprAddress = false;
@@ -217,7 +214,7 @@ public static class WsTrustSerializer
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int start = checked((int)reader.TokenStartIndex);
-                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: false))
                         break;
 
                     depth++;
@@ -227,9 +224,6 @@ public static class WsTrustSerializer
 
                     ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
                     ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
-
-                    if (depth <= 4)
-                        CaptureNamespaceDeclarations(tag, depth, ancestorNs);
 
                     if (depth == 1)
                     {
@@ -355,7 +349,6 @@ public static class WsTrustSerializer
                             useKeyChildStart = start;
                             useKeyChildNameEnd = start + 1 + tag.ElementNameUtf8.Length;
                             useKeyChildIsKeyInfo = ns.SequenceEqual(XmlDsigNamespaceUtf8) && local.SequenceEqual("KeyInfo"u8);
-                            useKeyBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
                         }
                         else if (slot2 == RstSlot.AppliesTo &&
                             ns.SequenceEqual(WsaNamespaceUtf8) && local.SequenceEqual("EndpointReference"u8))
@@ -365,7 +358,6 @@ public static class WsTrustSerializer
                             hasAppliesToEpr = true;
                             eprStart = start;
                             eprNameEnd = start + 1 + tag.ElementNameUtf8.Length;
-                            eprBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
                             eprRequiresFullReader = false;
                             eprAddress = null;
                             seenEprAddress = false;
@@ -493,8 +485,8 @@ public static class WsTrustSerializer
                             ReadOnlySpan<byte> rawSlice = BuildSliceWithInheritedNamespaces(
                                 utf8Xml[useKeyChildStart..useKeyChildEnd],
                                 useKeyChildNameEnd - useKeyChildStart,
-                                ancestorNs,
-                                useKeyBindingCount,
+                                nsResolver,
+                                depth,
                                 sliceScratch);
 
                             bool storedCert = false;
@@ -527,8 +519,8 @@ public static class WsTrustSerializer
                                 ReadOnlySpan<byte> eprSlice = BuildSliceWithInheritedNamespaces(
                                     utf8Xml[eprStart..eprEnd],
                                     eprNameEnd - eprStart,
-                                    ancestorNs,
-                                    eprBindingCount,
+                                    nsResolver,
+                                    depth,
                                     sliceScratch);
                                 byte[] eprBytes = eprSlice.ToArray();
                                 result!.AppliesTo = ReadEndpointReferenceFromBytes(eprBytes, effectiveLimits);
@@ -544,9 +536,6 @@ public static class WsTrustSerializer
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WST_INVALID_APPLIES_TO");
                         slot2 = RstSlot.None;
                     }
-
-                    if (depth <= 4)
-                        PopAncestorNamespaces(ancestorNs, depth);
 
                     if (depth > 0)
                     {
@@ -905,7 +894,6 @@ public static class WsTrustSerializer
         using var nsResolver = new Utf8XmlNamespaceResolver(effectiveLimits.MaxNamespaceBindings);
         using var textBuffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using var sliceScratch = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true);
-        var ancestorNs = new List<(int Depth, byte[] Prefix, byte[] Uri)>(4);
 
         singleResult = null;
         collectionResult = null;
@@ -947,7 +935,6 @@ public static class WsTrustSerializer
         bool hasAppliesToEpr = false;
         int eprStart = -1;
         int eprNameEnd = -1;
-        int eprBindingCount = 0;
         bool eprRequiresFullReader = false;
         string? eprAddress = null;
         bool seenEprAddress = false;
@@ -972,7 +959,7 @@ public static class WsTrustSerializer
                 if (reader.TokenType == XmlTokenType.StartElement)
                 {
                     int start = checked((int)reader.TokenStartIndex);
-                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: true))
+                    if (!tag.TryReadStartTag(ref reader, nsResolver, stageNamespaceDeclarations: false))
                         break;
 
                     depth++;
@@ -982,9 +969,6 @@ public static class WsTrustSerializer
 
                     ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
                     ReadOnlySpan<byte> ns = tag.ElementNamespaceUriUtf8;
-
-                    if (depth <= eprDepth + 1)
-                        CaptureNamespaceDeclarations(tag, depth, ancestorNs);
 
                     if (isCollection && depth == 1)
                     {
@@ -1142,7 +1126,6 @@ public static class WsTrustSerializer
                             hasAppliesToEpr = true;
                             eprStart = start;
                             eprNameEnd = start + 1 + tag.ElementNameUtf8.Length;
-                            eprBindingCount = CountBindingsBeforeDepth(ancestorNs, depth);
                             eprRequiresFullReader = false;
                             eprAddress = null;
                             seenEprAddress = false;
@@ -1300,8 +1283,8 @@ public static class WsTrustSerializer
                                 ReadOnlySpan<byte> eprSlice = BuildSliceWithInheritedNamespaces(
                                     utf8Xml[eprStart..eprEnd],
                                     eprNameEnd - eprStart,
-                                    ancestorNs,
-                                    eprBindingCount,
+                                    nsResolver,
+                                    depth,
                                     sliceScratch);
                                 activeRstr.AppliesTo = ReadEndpointReferenceFromBytes(eprSlice.ToArray(), effectiveLimits);
                             }
@@ -1333,9 +1316,6 @@ public static class WsTrustSerializer
                             activeRstr = null;
                         }
                     }
-
-                    if (depth <= eprDepth + 1)
-                        PopAncestorNamespaces(ancestorNs, depth);
 
                     if (depth > 0)
                     {
@@ -1426,128 +1406,23 @@ public static class WsTrustSerializer
         return dt;
     }
 
-    private static void CaptureNamespaceDeclarations(
-        Utf8XmlStartTag tag,
-        int depth,
-        List<(int Depth, byte[] Prefix, byte[] Uri)> ancestorNs)
-    {
-        for (int i = 0; i < tag.AttributeCount; i++)
-        {
-            if (tag.GetAttributeIsNamespaceDeclaration(i))
-            {
-                ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
-                    ? []
-                    : tag.GetAttributeLocalNameUtf8(i);
-                ancestorNs.Add((depth, declPrefix.ToArray(), tag.GetAttributeValueUtf8(i).ToArray()));
-            }
-        }
-    }
-
-    private static int CountBindingsBeforeDepth(List<(int Depth, byte[] Prefix, byte[] Uri)> ancestorNs, int depth)
-    {
-        int count = 0;
-        for (int i = 0; i < ancestorNs.Count; i++)
-        {
-            if (ancestorNs[i].Depth < depth)
-                count++;
-        }
-        return count;
-    }
-
-    private static void PopAncestorNamespaces(List<(int Depth, byte[] Prefix, byte[] Uri)> ancestorNs, int depth)
-    {
-        while (ancestorNs.Count > 0 && ancestorNs[^1].Depth >= depth)
-            ancestorNs.RemoveAt(ancestorNs.Count - 1);
-    }
-
     private static ReadOnlySpan<byte> BuildSliceWithInheritedNamespaces(
         ReadOnlySpan<byte> slice,
         int nameEndRelative,
-        List<(int Depth, byte[] Prefix, byte[] Uri)> bindings,
-        int inheritedCount,
+        Utf8XmlNamespaceResolver nsResolver,
+        int targetDepth,
         XmlPooledBufferWriter scratch)
     {
-        if (inheritedCount == 0)
+        if (nsResolver.BindingCount == 0 || targetDepth <= 1)
             return slice;
 
-        StackBuffer64<int> pickedStorage = default;
-        Span<int> picked = inheritedCount <= 64 ? pickedStorage.AsSpan() : new int[inheritedCount];
-        int pickedCount = 0;
-        int maxNameLen = 1024;
-
-        for (int i = 0; i < inheritedCount; i++)
-        {
-            byte[] prefix = bindings[i].Prefix;
-            bool shadowed = false;
-            for (int j = i + 1; j < bindings.Count; j++)
-            {
-                if (bindings[j].Prefix.AsSpan().SequenceEqual(prefix))
-                {
-                    shadowed = true;
-                    break;
-                }
-            }
-            if (shadowed)
-                continue;
-
-            byte[] uri = bindings[i].Uri;
-            if (prefix.Length == 0 && uri.Length == 0)
-                continue;
-
-            picked[pickedCount++] = i;
-            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
-            if (nameLen > maxNameLen)
-                maxNameLen = nameLen;
-        }
-
-        if (pickedCount == 0)
+        using var attrBuffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        if (nsResolver.WriteInheritedDeclarations(attrBuffer, targetDepth) == 0)
             return slice;
-
-        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min(pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
-        StackBuffer128<byte> stackNameBufStorage = default;
-        Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
-        using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
-        {
-            MaxDepth = 1,
-            MaxNameLength = maxNameLen,
-            MaxAttributes = pickedCount,
-            MaxDocumentBytes = long.MaxValue,
-            NamespaceMode = true,
-        }))
-        {
-            xmlWriter.StartElementUtf8("_"u8);
-            for (int p = 0; p < pickedCount; p++)
-            {
-                (int _, byte[] prefix, byte[] uri) = bindings[picked[p]];
-                if (prefix.Length == 0)
-                {
-                    xmlWriter.AttributeUtf8("xmlns"u8, uri);
-                }
-                else
-                {
-                    int nameByteLen = 6 + prefix.Length;
-                    byte[]? rentedName = nameByteLen > stackNameBuf.Length ? ArrayPool<byte>.Shared.Rent(nameByteLen) : null;
-                    Span<byte> nameBuf = rentedName is not null ? rentedName.AsSpan(0, nameByteLen) : stackNameBuf[..nameByteLen];
-                    try
-                    {
-                        "xmlns:"u8.CopyTo(nameBuf);
-                        prefix.CopyTo(nameBuf[6..]);
-                        xmlWriter.AttributeUtf8(nameBuf, uri);
-                    }
-                    finally
-                    {
-                        if (rentedName is not null)
-                            ZeroingArrayPool.Return(rentedName);
-                    }
-                }
-            }
-            xmlWriter.EndElement();
-            xmlWriter.Complete();
-        }
 
         scratch.Reset();
         scratch.Write(slice[..nameEndRelative]);
-        scratch.Write(attrBuffer.WrittenSpan[2..^2]);
+        scratch.Write(attrBuffer.WrittenSpan);
         scratch.Write(slice[nameEndRelative..]);
         return scratch.WrittenSpan;
     }
