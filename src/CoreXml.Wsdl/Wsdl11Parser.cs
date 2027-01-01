@@ -38,13 +38,13 @@ internal static class Wsdl11Parser
             if (status == CatalogResolutionStatus.Resolved)
                 bytes = mapped;
             else if (status == CatalogResolutionStatus.MappedNotFound)
-                throw new WsdlException($"Catalog-mapped WSDL '{wsdlUri}' was not found.", WsdlFailureKind.ExternalResolutionFailed, wsdlUri);
+                throw new WsdlException("Catalog-mapped WSDL document was not found.", WsdlFailureKind.ExternalResolutionFailed, wsdlUri);
             else
                 bytes = resolver.ResolveResource(wsdlUri);
         }
         catch (XmlCatalogException ex)
         {
-            throw new WsdlException($"Offline catalog failed to load WSDL '{wsdlUri}': {ex.Message}", WsdlFailureKind.ExternalResolutionFailed, wsdlUri, ex);
+            throw new WsdlException("Offline catalog failed to load WSDL document.", WsdlFailureKind.ExternalResolutionFailed, wsdlUri, ex);
         }
 
         return Parse(bytes.Span, opts, wsdlUri);
@@ -82,6 +82,22 @@ internal static class Wsdl11Parser
         try
         {
             ParseDocument(utf8Wsdl, documentUri, importDepth: 0, isRoot: true, budget, builder);
+        }
+        catch (WsdlException)
+        {
+            throw;
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new WsdlException("DTD declarations are prohibited in WSDL documents.", WsdlFailureKind.DtdProhibited, documentUri, ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new WsdlException("WSDL 1.1 document exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, documentUri, ex);
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new WsdlException("Malformed WSDL 1.1 XML document.", WsdlFailureKind.SyntaxError, documentUri, ex);
         }
         finally
         {
@@ -292,7 +308,7 @@ internal static class Wsdl11Parser
 
             string resolvedKey = WsdlParsingSupport.ResolveRelativeVirtualUri(_documentUri, location);
             if (_budget.ActiveUris.Contains(resolvedKey))
-                throw new WsdlException($"Cyclic WSDL 1.1 import detected: '{location}'.", WsdlFailureKind.CyclicImport, location);
+                throw new WsdlException("Cyclic WSDL 1.1 import detected.", WsdlFailureKind.CyclicImport, location);
 
             if (_budget.LoadedUris.Contains(resolvedKey))
                 return;
@@ -577,7 +593,7 @@ internal static class Wsdl11Parser
                 if (IsSoapBinding(prefix, out WsdlSoapVersion detectedVer) && local.SequenceEqual("binding"u8))
                 {
                     if (seenSoapBinding)
-                        throw new WsdlException($"WSDL 1.1 binding '{bName}' contains duplicate <soap:binding> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
+                        throw new WsdlException("WSDL 1.1 binding contains duplicate <soap:binding> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
 
                     seenSoapBinding = true;
                     soapVersion = detectedVer;
@@ -617,7 +633,7 @@ internal static class Wsdl11Parser
             if (sawRpcBindingStyle && !_budget.Options.AllowRpcLiteral && !_budget.Options.AllowRpcEncoded)
             {
                 throw new WsdlException(
-                    $"WSDL 1.1 binding '{bName}' uses unsupported RPC style (only Document/Literal is enabled by default).",
+                    "WSDL 1.1 binding uses unsupported RPC style (only Document/Literal is enabled by default).",
                     WsdlFailureKind.UnsupportedBindingStyle,
                     _documentUri);
             }
@@ -678,7 +694,7 @@ internal static class Wsdl11Parser
                 if (IsSoapBinding(prefix, out _) && local.SequenceEqual("operation"u8))
                 {
                     if (seenSoapOperation)
-                        throw new WsdlException($"WSDL 1.1 operation '{opName}' contains duplicate <soap:operation> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
+                        throw new WsdlException("WSDL 1.1 operation contains duplicate <soap:operation> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
 
                     seenSoapOperation = true;
                     while (MoveNext() && _reader.TokenType == XmlTokenType.Attribute)
@@ -733,7 +749,7 @@ internal static class Wsdl11Parser
                 !_budget.Options.AllowRpcEncoded)
             {
                 throw new WsdlException(
-                    $"WSDL 1.1 operation '{opName}' uses prohibited RPC/Encoded SOAP encoding.",
+                    "WSDL 1.1 operation uses prohibited RPC/Encoded SOAP encoding.",
                     WsdlFailureKind.RpcEncodedProhibited,
                     _documentUri);
             }
@@ -741,7 +757,7 @@ internal static class Wsdl11Parser
             if (opStyle == WsdlBindingStyle.Rpc && !_budget.Options.AllowRpcLiteral && !_budget.Options.AllowRpcEncoded)
             {
                 throw new WsdlException(
-                    $"WSDL 1.1 operation '{opName}' uses unsupported RPC binding style.",
+                    "WSDL 1.1 operation uses unsupported RPC binding style.",
                     WsdlFailureKind.UnsupportedBindingStyle,
                     _documentUri);
             }
@@ -788,7 +804,7 @@ internal static class Wsdl11Parser
                 if (IsSoapBinding(prefix, out _) && local.SequenceEqual("body"u8))
                 {
                     if (seenBody)
-                        throw new WsdlException($"WSDL 1.1 operation '{opName}' contains duplicate <soap:body> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
+                        throw new WsdlException("WSDL 1.1 operation contains duplicate <soap:body> elements.", WsdlFailureKind.InvalidDocument, _documentUri);
 
                     seenBody = true;
                     WsdlBodyUse use = WsdlBodyUse.Literal;
@@ -808,7 +824,7 @@ internal static class Wsdl11Parser
                     if ((use == WsdlBodyUse.Encoded || !string.IsNullOrEmpty(encStyle)) && !_budget.Options.AllowRpcEncoded)
                     {
                         throw new WsdlException(
-                            $"WSDL 1.1 operation '{opName}' (style={opStyle}) uses prohibited SOAP encoding.",
+                            "WSDL 1.1 operation uses prohibited SOAP encoding.",
                             WsdlFailureKind.RpcEncodedProhibited,
                             _documentUri);
                     }
@@ -849,9 +865,9 @@ internal static class Wsdl11Parser
                 if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
                     WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
                 else if (ap.IsEmpty && al.SequenceEqual("use"u8) && ParseUse(_reader.GetString()) == WsdlBodyUse.Encoded && !_budget.Options.AllowRpcEncoded)
-                    throw new WsdlException($"WSDL 1.1 SOAP header in operation '{opName}' uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                    throw new WsdlException("WSDL 1.1 SOAP header uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
                 else if (ap.IsEmpty && al.SequenceEqual("encodingStyle"u8) && !string.IsNullOrEmpty(_reader.GetString()) && !_budget.Options.AllowRpcEncoded)
-                    throw new WsdlException($"WSDL 1.1 SOAP header in operation '{opName}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                    throw new WsdlException("WSDL 1.1 SOAP header uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
             }
 
             while (_hasCurrent)
@@ -881,9 +897,9 @@ internal static class Wsdl11Parser
                         if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
                             WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
                         else if (ap.IsEmpty && al.SequenceEqual("use"u8) && ParseUse(_reader.GetString()) == WsdlBodyUse.Encoded && !_budget.Options.AllowRpcEncoded)
-                            throw new WsdlException($"WSDL 1.1 SOAP headerfault in operation '{opName}' uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                            throw new WsdlException("WSDL 1.1 SOAP headerfault uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
                         else if (ap.IsEmpty && al.SequenceEqual("encodingStyle"u8) && !string.IsNullOrEmpty(_reader.GetString()) && !_budget.Options.AllowRpcEncoded)
-                            throw new WsdlException($"WSDL 1.1 SOAP headerfault in operation '{opName}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                            throw new WsdlException("WSDL 1.1 SOAP headerfault uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
                     }
                 }
                 else
@@ -925,9 +941,9 @@ internal static class Wsdl11Parser
                         if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(ap, al, out ReadOnlySpan<byte> d))
                             WsdlParsingSupport.DeclareNamespace(_ns, d, ref _reader, _documentUri);
                         else if (ap.IsEmpty && al.SequenceEqual("use"u8) && ParseUse(_reader.GetString()) == WsdlBodyUse.Encoded && !_budget.Options.AllowRpcEncoded)
-                            throw new WsdlException($"WSDL 1.1 fault in operation '{opName}' uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                            throw new WsdlException("WSDL 1.1 fault uses prohibited use=\"encoded\".", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
                         else if (ap.IsEmpty && al.SequenceEqual("encodingStyle"u8) && !string.IsNullOrEmpty(_reader.GetString()) && !_budget.Options.AllowRpcEncoded)
-                            throw new WsdlException($"WSDL 1.1 fault in operation '{opName}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                            throw new WsdlException("WSDL 1.1 fault uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
                     }
                 }
                 else
@@ -1052,7 +1068,7 @@ internal static class Wsdl11Parser
                 return WsdlBindingStyle.Rpc;
             if (string.Equals(style, "document", StringComparison.OrdinalIgnoreCase))
                 return WsdlBindingStyle.Document;
-            throw new WsdlException($"Unknown WSDL 1.1 SOAP binding style '{style}'.", WsdlFailureKind.UnsupportedBindingStyle);
+            throw new WsdlException("Unknown WSDL 1.1 SOAP binding style.", WsdlFailureKind.UnsupportedBindingStyle);
         }
 
         private static WsdlBodyUse ParseUse(string use)
@@ -1061,7 +1077,7 @@ internal static class Wsdl11Parser
                 return WsdlBodyUse.Encoded;
             if (string.Equals(use, "literal", StringComparison.OrdinalIgnoreCase))
                 return WsdlBodyUse.Literal;
-            throw new WsdlException($"Unknown WSDL 1.1 SOAP body use '{use}'.", WsdlFailureKind.UnsupportedBindingStyle);
+            throw new WsdlException("Unknown WSDL 1.1 SOAP body use.", WsdlFailureKind.UnsupportedBindingStyle);
         }
 
         private void AdvancePastAttributes()

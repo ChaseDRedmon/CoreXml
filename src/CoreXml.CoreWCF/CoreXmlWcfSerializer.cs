@@ -161,7 +161,7 @@ namespace CoreXml.CoreWCF
             {
                 if (!reader.IsStartElement(_rootName, _rootNamespace ?? string.Empty))
                 {
-                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root element '{_rootName}' in namespace '{_rootNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root element '{_rootName}' in namespace '{_rootNamespace}'.");
                 }
                 if (reader.IsEmptyElement)
                 {
@@ -191,13 +191,13 @@ namespace CoreXml.CoreWCF
             {
                 if (reader.MoveToContent() != XmlNodeType.EndElement)
                 {
-                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root end element '{_rootName}' in namespace '{_rootNamespace}' but found {reader.NodeType} '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root end element '{_rootName}' in namespace '{_rootNamespace}'.");
                 }
                 reader.ReadEndElement();
             }
             else if (_bodyParts.Length > 0 && reader.IsStartElement())
             {
-                CoreWcfThrowHelper.ThrowXmlException($"Unexpected body element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                CoreWcfThrowHelper.ThrowXmlException("Unexpected body element.");
             }
 
             object? returnValue = null;

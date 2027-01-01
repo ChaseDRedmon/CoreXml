@@ -359,9 +359,15 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
                 if (redirectCount >= _maxRedirects || response.Headers.Location is null)
                     return null;
 
-                Uri nextUri = response.Headers.Location.IsAbsoluteUri
-                    ? response.Headers.Location
-                    : new Uri(currentUri, response.Headers.Location);
+                Uri? nextUri;
+                if (response.Headers.Location.IsAbsoluteUri)
+                {
+                    nextUri = response.Headers.Location;
+                }
+                else if (!Uri.TryCreate(currentUri, response.Headers.Location, out nextUri))
+                {
+                    return null;
+                }
 
                 if (!EvaluateUri(nextUri).IsAllowed)
                     return null;
@@ -449,7 +455,7 @@ public sealed class AllowlistedLinkResolverPolicy : IXmlLinkResolver, IDisposabl
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.ExternalLinkDenied,
                     "CXML_LINK_SSRF_BLOCKED",
-                    string.Create(CultureInfo.InvariantCulture, $"Resolved IP address '{address}' for host '{context.DnsEndPoint.Host}' is blocked by SSRF policy."),
+                    "Resolved target address is blocked by SSRF policy.",
                     context.DnsEndPoint.Host);
             }
 
