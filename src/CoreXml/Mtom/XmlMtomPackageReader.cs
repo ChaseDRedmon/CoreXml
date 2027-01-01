@@ -112,6 +112,10 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         _resolver.Dispose();
     }
 
+    internal void BeginDeserializationStreamTracking() => _resolver.BeginDeserializationStreamTracking();
+    internal void CommitDeserializationStreamTracking() => _resolver.CommitDeserializationStreamTracking();
+    internal void AbortDeserializationStreamTracking() => _resolver.AbortDeserializationStreamTracking();
+
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
@@ -311,12 +315,14 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
     private static XmlMtomPackageReader ParseParts(Stream input, ParsedContentType ct, XmlXopLimits limits)
     {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
-        var resolver = new PackageXopResolver(limits);
+        byte[]? buffer = null;
+        PackageXopResolver? resolver = null;
+        byte[]? rootXml = null;
         try
         {
+            buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+            resolver = new PackageXopResolver(limits);
             using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
-            byte[]? rootXml = null;
             string? rootCid = null;
             var seenContentIds = new HashSet<string>(StringComparer.Ordinal);
             long totalAttachmentBytes = 0;
@@ -341,22 +347,22 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                     ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)
                     : PartAccumulator.ForAttachment(limits.MaxPartBytes, limits.MaxInMemoryPartBytes, limits.StagingDirectory);
 
-                bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
-                long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
-                long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
-                long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
-                    ? long.MaxValue
-                    : (maxDecodedForPart * 2) + 4096;
-                long rawEncodedBytes = 0;
-                using Utf8XmlBase64Decoder? b64Decoder = isBase64
-                    ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
-                    : null;
-                Utf8XmlBase64DecodedHandler? b64Sink = b64Decoder is not null
-                    ? decoded => acc.Write(decoded, ref totalAttachmentBytes, maxTotalForPart)
-                    : null;
-
                 try
                 {
+                    bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
+                    long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
+                    long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
+                    long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
+                        ? long.MaxValue
+                        : (maxDecodedForPart * 2) + 4096;
+                    long rawEncodedBytes = 0;
+                    using Utf8XmlBase64Decoder? b64Decoder = isBase64
+                        ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
+                        : null;
+                    Utf8XmlBase64DecodedHandler? b64Sink = b64Decoder is not null
+                        ? decoded => acc.Write(decoded, ref totalAttachmentBytes, maxTotalForPart)
+                        : null;
+
                     int read;
                     while ((read = section.Body.Read(buffer, 0, buffer.Length)) > 0)
                     {
@@ -413,12 +419,15 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         catch
         {
-            resolver.Dispose();
+            if (rootXml is not null)
+                CryptographicOperations.ZeroMemory(rootXml);
+            resolver?.Dispose();
             throw;
         }
         finally
         {
-            ZeroingArrayPool.Return(buffer);
+            if (buffer is not null)
+                ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -428,12 +437,14 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         XmlXopLimits limits,
         CancellationToken cancellationToken)
     {
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
-        var resolver = new PackageXopResolver(limits);
+        byte[]? buffer = null;
+        PackageXopResolver? resolver = null;
+        byte[]? rootXml = null;
         try
         {
+            buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+            resolver = new PackageXopResolver(limits);
             using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
-            byte[]? rootXml = null;
             string? rootCid = null;
             var seenContentIds = new HashSet<string>(StringComparer.Ordinal);
             long totalAttachmentBytes = 0;
@@ -458,25 +469,25 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                     ? PartAccumulator.ForRoot(limits.MaxRootXmlBytes)
                     : PartAccumulator.ForAttachment(limits.MaxPartBytes, limits.MaxInMemoryPartBytes, limits.StagingDirectory);
 
-                bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
-                long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
-                long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
-                long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
-                    ? long.MaxValue
-                    : (maxDecodedForPart * 2) + 4096;
-                long rawEncodedBytes = 0;
-                using Utf8XmlBase64Decoder? b64Decoder = isBase64
-                    ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
-                    : null;
-                if (b64Decoder is not null)
-                {
-                    acc.TotalAttachmentBytes = totalAttachmentBytes;
-                    acc.MaxTotalAttachmentBytes = maxTotalForPart;
-                    acc.CancellationToken = cancellationToken;
-                }
-
                 try
                 {
+                    bool isBase64 = string.Equals(headers.TransferEncoding, "base64", StringComparison.OrdinalIgnoreCase);
+                    long maxDecodedForPart = isRootPart ? limits.MaxRootXmlBytes : limits.MaxPartBytes;
+                    long maxTotalForPart = isRootPart ? long.MaxValue : limits.MaxTotalAttachmentBytes;
+                    long maxEncodedForPart = maxDecodedForPart > (long.MaxValue - 4096) / 2
+                        ? long.MaxValue
+                        : (maxDecodedForPart * 2) + 4096;
+                    long rawEncodedBytes = 0;
+                    using Utf8XmlBase64Decoder? b64Decoder = isBase64
+                        ? new Utf8XmlBase64Decoder(maxDecodedForPart, zeroBuffersOnDispose: true)
+                        : null;
+                    if (b64Decoder is not null)
+                    {
+                        acc.TotalAttachmentBytes = totalAttachmentBytes;
+                        acc.MaxTotalAttachmentBytes = maxTotalForPart;
+                        acc.CancellationToken = cancellationToken;
+                    }
+
                     int read;
                     while ((read = await section.Body.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
                     {
@@ -536,12 +547,15 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         }
         catch
         {
-            resolver.Dispose();
+            if (rootXml is not null)
+                CryptographicOperations.ZeroMemory(rootXml);
+            resolver?.Dispose();
             throw;
         }
         finally
         {
-            ZeroingArrayPool.Return(buffer);
+            if (buffer is not null)
+                ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -701,10 +715,47 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
     private sealed class PackageXopResolver(XmlXopLimits limits) : XmlXopResolver, IDisposable
     {
         private readonly Dictionary<string, AttachmentEntry> _entries = [with(StringComparer.Ordinal)];
+        private readonly Lock _trackingLock = new();
         private readonly XmlXopLimits _limits = limits;
+        private List<Stream>? _trackedStreams;
         private long _resolvedBytes;
         private long _resolvedReferences;
         private bool _disposed;
+
+        public void BeginDeserializationStreamTracking()
+        {
+            using (_trackingLock.EnterScope())
+                _trackedStreams ??= [];
+        }
+
+        public void CommitDeserializationStreamTracking()
+        {
+            using (_trackingLock.EnterScope())
+                _trackedStreams = null;
+        }
+
+        public void AbortDeserializationStreamTracking()
+        {
+            List<Stream>? toDispose;
+            using (_trackingLock.EnterScope())
+            {
+                toDispose = _trackedStreams;
+                _trackedStreams = null;
+            }
+            if (toDispose is null)
+                return;
+            for (int i = toDispose.Count - 1; i >= 0; i--)
+            {
+                try { toDispose[i].Dispose(); }
+                catch { /* Best-effort cleanup so every remaining ref-counted lease is released before package disposal. */ }
+            }
+        }
+
+        private void TrackStreamIfActive(Stream stream)
+        {
+            using (_trackingLock.EnterScope())
+                _trackedStreams?.Add(stream);
+        }
 
         public sealed class AttachmentEntry(byte[]? memory, XmlEncryptedTempFile? spilledFile, long length) : IDisposable
         {
@@ -741,7 +792,17 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
         public void AddMemoryPart(string contentId, byte[] bytes)
         {
-            if (!_entries.TryAdd(contentId, new AttachmentEntry(bytes, spilledFile: null, bytes.Length)))
+            bool added;
+            try
+            {
+                added = _entries.TryAdd(contentId, new AttachmentEntry(bytes, spilledFile: null, bytes.Length));
+            }
+            catch
+            {
+                CryptographicOperations.ZeroMemory(bytes);
+                throw;
+            }
+            if (!added)
             {
                 CryptographicOperations.ZeroMemory(bytes);
                 throw new XmlProcessingException("Duplicate MTOM attachment Content-ID.");
@@ -750,7 +811,17 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
         public void AddSpilledPart(string contentId, XmlEncryptedTempFile spilledFile, long length)
         {
-            if (!_entries.TryAdd(contentId, new AttachmentEntry(memory: null, spilledFile, length)))
+            bool added;
+            try
+            {
+                added = _entries.TryAdd(contentId, new AttachmentEntry(memory: null, spilledFile, length));
+            }
+            catch
+            {
+                spilledFile.Dispose();
+                throw;
+            }
+            if (!added)
             {
                 spilledFile.Dispose();
                 throw new XmlProcessingException("Duplicate MTOM attachment Content-ID.");
@@ -769,26 +840,40 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                 {
                     if (entry.TryAddRef())
                     {
+                        Stream? opened = null;
                         try
                         {
                             ChargeResolved(entry.Length);
-                            stream = new RefCountedMemoryStream(entry);
+                            opened = new RefCountedMemoryStream(entry);
+                            TrackStreamIfActive(opened);
+                            stream = opened;
                             return true;
                         }
                         catch
                         {
-                            entry.Release();
+                            if (opened is not null)
+                                opened.Dispose();
+                            else
+                                entry.Release();
                             throw;
                         }
                     }
                 }
                 else if (entry.TryAddRef())
                 {
+                    Stream? opened = null;
                     try
                     {
                         ChargeResolved(entry.Length);
-                        stream = entry.SpilledFile!.OpenReadStream();
+                        opened = entry.SpilledFile!.OpenReadStream();
+                        TrackStreamIfActive(opened);
+                        stream = opened;
                         return true;
+                    }
+                    catch
+                    {
+                        opened?.Dispose();
+                        throw;
                     }
                     finally
                     {

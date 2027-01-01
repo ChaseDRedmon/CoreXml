@@ -23,6 +23,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
     private readonly bool _leaveOpen;
     private readonly byte[] _boundaryDelimiterBytes;
     private readonly List<QueuedAttachment> _attachments = [];
+    private XmlStreamBufferWriter? _rootBufferWriter;
     private int _sequence;
     private long _totalDeclaredBytes;
     private bool _rootStarted;
@@ -95,10 +96,23 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_rootStarted)
             throw new InvalidOperationException("The MTOM root XML stream has already been opened.");
-        _rootStarted = true;
 
         WriteRootHeader(_output);
-        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
+        var rootWriter = new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: _limits.MaxRootXmlBytes);
+        Stream rootStream;
+        try
+        {
+            rootStream = rootWriter.AsWriteStream(leaveOpen: false);
+        }
+        catch
+        {
+            rootWriter.Abort();
+            rootWriter.Dispose();
+            throw;
+        }
+        _rootBufferWriter = rootWriter;
+        _rootStarted = true;
+        return rootStream;
     }
 
     /// <summary>
@@ -110,10 +124,23 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_rootStarted)
             throw new InvalidOperationException("The MTOM root XML stream has already been opened.");
-        _rootStarted = true;
 
         await WriteRootHeaderAsync(_output, cancellationToken).ConfigureAwait(false);
-        return new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: _limits.MaxRootXmlBytes).AsWriteStream(leaveOpen: false);
+        var rootWriter = new XmlStreamBufferWriter(_output, bufferSize: 1, leaveOpen: true, zeroBuffersOnDispose: true, maxBytes: _limits.MaxRootXmlBytes);
+        Stream rootStream;
+        try
+        {
+            rootStream = rootWriter.AsWriteStream(leaveOpen: false);
+        }
+        catch
+        {
+            rootWriter.Abort();
+            await rootWriter.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+        _rootBufferWriter = rootWriter;
+        _rootStarted = true;
+        return rootStream;
     }
 
     private void WriteRootHeader(Stream output)
@@ -122,14 +149,16 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         byte[]? rented = maxBytes > 512 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
         StackBuffer512<byte> bufStorage = default;
         Span<byte> buf = rented is not null ? rented : bufStorage.AsSpan();
+        int len = 0;
         try
         {
-            int len = FormatRootHeader(buf);
+            len = FormatRootHeader(buf);
             output.Write(buf[..len]);
         }
         finally
         {
             if (rented is not null) ZeroingArrayPool.Return(rented);
+            else if (len > 0) CryptographicOperations.ZeroMemory(buf[..len]);
         }
     }
 
@@ -219,17 +248,32 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             throw new InvalidOperationException("OpenRootXmlStream must be called before completing the MTOM package.");
         _completed = true;
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
-        byte[] tailBuf = ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
+        byte[]? buffer = null;
+        byte[]? tailBuf = null;
         long streamedTotal = _totalDeclaredBytes;
         try
         {
+            buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
             for (int i = 0; i < _attachments.Count; i++)
             {
                 QueuedAttachment att = _attachments[i];
-                bool useBase64 = att.Stream is not null
-                    ? att.Stream.CanSeek && StreamContainsBoundaryDelimiter(att.Stream, buffer, tailBuf, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal)
-                    : !att.Memory.IsEmpty && ContainsBoundaryDelimiter(att.Memory.Span);
+                bool useBase64;
+                if (att.Stream is not null)
+                {
+                    if (!att.Stream.CanSeek)
+                    {
+                        useBase64 = true;
+                    }
+                    else
+                    {
+                        tailBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
+                        useBase64 = StreamContainsBoundaryDelimiter(att.Stream, buffer, tailBuf, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal);
+                    }
+                }
+                else
+                {
+                    useBase64 = !att.Memory.IsEmpty && ContainsBoundaryDelimiter(att.Memory.Span);
+                }
 
                 string transferEncoding = useBase64 ? "base64" : "binary";
                 WritePartHeader(_output, buffer, Boundary, att.ContentId, att.ContentType, transferEncoding);
@@ -242,6 +286,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
                     }
                     else
                     {
+                        tailBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
                         long partBytes = 0;
                         int carry = 0;
                         int read;
@@ -281,8 +326,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            ZeroingArrayPool.Return(tailBuf);
-            ZeroingArrayPool.Return(buffer);
+            if (tailBuf is not null) ZeroingArrayPool.Return(tailBuf);
+            if (buffer is not null) ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -296,18 +341,33 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             throw new InvalidOperationException("OpenRootXmlStream must be called before completing the MTOM package.");
         _completed = true;
 
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
-        byte[] tailBuf = ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
+        byte[]? buffer = null;
+        byte[]? tailBuf = null;
         long streamedTotal = _totalDeclaredBytes;
         try
         {
+            buffer = ArrayPool<byte>.Shared.Rent(CopyBufferSize);
             for (int i = 0; i < _attachments.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 QueuedAttachment att = _attachments[i];
-                bool useBase64 = att.Stream is not null
-                    ? att.Stream.CanSeek && await StreamContainsBoundaryDelimiterAsync(att.Stream, buffer, tailBuf, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal, cancellationToken).ConfigureAwait(false)
-                    : !att.Memory.IsEmpty && ContainsBoundaryDelimiter(att.Memory.Span);
+                bool useBase64;
+                if (att.Stream is not null)
+                {
+                    if (!att.Stream.CanSeek)
+                    {
+                        useBase64 = true;
+                    }
+                    else
+                    {
+                        tailBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
+                        useBase64 = await StreamContainsBoundaryDelimiterAsync(att.Stream, buffer, tailBuf, _limits.MaxPartBytes, _limits.MaxTotalAttachmentBytes, streamedTotal, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    useBase64 = !att.Memory.IsEmpty && ContainsBoundaryDelimiter(att.Memory.Span);
+                }
 
                 string transferEncoding = useBase64 ? "base64" : "binary";
                 await WritePartHeaderAsync(_output, buffer, Boundary, att.ContentId, att.ContentType, transferEncoding, cancellationToken).ConfigureAwait(false);
@@ -320,6 +380,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
                     }
                     else
                     {
+                        tailBuf ??= ArrayPool<byte>.Shared.Rent(Math.Max((_boundaryDelimiterBytes.Length - 1) * 2, 16));
                         long partBytes = 0;
                         int carry = 0;
                         int read;
@@ -359,8 +420,8 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         }
         finally
         {
-            ZeroingArrayPool.Return(tailBuf);
-            ZeroingArrayPool.Return(buffer);
+            if (tailBuf is not null) ZeroingArrayPool.Return(tailBuf);
+            if (buffer is not null) ZeroingArrayPool.Return(buffer);
         }
     }
 
@@ -369,7 +430,21 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
     {
         if (_disposed) return;
         _disposed = true;
-        if (!_leaveOpen) _output.Dispose();
+        XmlStreamBufferWriter? rootWriter = _rootBufferWriter;
+        _rootBufferWriter = null;
+        try
+        {
+            if (rootWriter is not null)
+            {
+                if (!_completed)
+                    rootWriter.Abort();
+                rootWriter.Dispose();
+            }
+        }
+        finally
+        {
+            if (!_leaveOpen) _output.Dispose();
+        }
     }
 
     /// <inheritdoc />
@@ -377,7 +452,21 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
     {
         if (_disposed) return;
         _disposed = true;
-        if (!_leaveOpen) await _output.DisposeAsync().ConfigureAwait(false);
+        XmlStreamBufferWriter? rootWriter = _rootBufferWriter;
+        _rootBufferWriter = null;
+        try
+        {
+            if (rootWriter is not null)
+            {
+                if (!_completed)
+                    rootWriter.Abort();
+                await rootWriter.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (!_leaveOpen) await _output.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private static string CreateCsprngBoundary()
@@ -439,6 +528,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         long startPos = stream.Position;
         long partBytes = 0;
         int carry = 0;
+        bool succeeded = false;
         try
         {
             int read;
@@ -451,13 +541,23 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
                 if (streamedTotal > maxTotalBytes)
                     throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalBytes})."));
                 if (CheckChunkForDelimiter(buffer.AsSpan(0, read), tailBuf, ref carry))
+                {
+                    succeeded = true;
                     return true;
+                }
             }
+            succeeded = true;
             return false;
         }
         finally
         {
-            stream.Position = startPos;
+            if (succeeded)
+                stream.Position = startPos;
+            else
+            {
+                try { stream.Position = startPos; }
+                catch { /* Do not mask the primary read/quota/cancellation failure. */ }
+            }
         }
     }
 
@@ -473,6 +573,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         long startPos = stream.Position;
         long partBytes = 0;
         int carry = 0;
+        bool succeeded = false;
         try
         {
             int read;
@@ -485,13 +586,23 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
                 if (streamedTotal > maxTotalBytes)
                     throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalBytes})."));
                 if (CheckChunkForDelimiter(buffer.AsSpan(0, read), tailBuf, ref carry))
+                {
+                    succeeded = true;
                     return true;
+                }
             }
+            succeeded = true;
             return false;
         }
         finally
         {
-            stream.Position = startPos;
+            if (succeeded)
+                stream.Position = startPos;
+            else
+            {
+                try { stream.Position = startPos; }
+                catch { /* Do not mask the primary read/quota/cancellation failure. */ }
+            }
         }
     }
 
