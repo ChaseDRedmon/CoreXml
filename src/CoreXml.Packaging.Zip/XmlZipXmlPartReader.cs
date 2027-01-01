@@ -107,38 +107,13 @@ public sealed class XmlZipXmlPartReader : IDisposable
         if (!_valueIsEscaped)
             return System.Text.Encoding.UTF8.GetString(raw);
 
-        byte[]? rented = null;
         try
         {
-            StackBuffer256<byte> destStorage = default;
-            Span<byte> dest = raw.Length <= 256
-                ? destStorage.AsSpan()
-                : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
-
-            while (true)
-            {
-                try
-                {
-                    if (Utf8XmlReader.TryUnescapeUtf8(raw, _tokenType, _options.Version, dest, out int written))
-                        return System.Text.Encoding.UTF8.GetString(dest[..written]);
-                }
-                catch (FormatException ex)
-                {
-                    throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
-                }
-
-                int nextSize = checked(dest.Length * 2);
-                byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                if (rented is not null)
-                    ZeroingArrayPool.Return(rented);
-                rented = grown;
-                dest = grown;
-            }
+            return Utf8XmlReader.UnescapeToString(raw, _tokenType, _options.Version);
         }
-        finally
+        catch (FormatException ex)
         {
-            if (rented is not null)
-                ZeroingArrayPool.Return(rented);
+            throw new XmlZipPackageException(XmlZipPackageFailureKind.InvalidXml, ex.Message, innerException: ex);
         }
     }
 

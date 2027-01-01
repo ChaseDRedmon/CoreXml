@@ -1,9 +1,7 @@
-using System.Buffers;
 using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.Publishing;
 
@@ -1044,31 +1042,6 @@ public sealed class OnixFeedReader : IDisposable
         if (!_valueIsEscaped)
             return Encoding.UTF8.GetString(raw);
 
-        byte[]? rented = null;
-        try
-        {
-            StackBuffer256<byte> destStorage = default;
-            Span<byte> dest = raw.Length <= 256
-                ? destStorage.AsSpan()
-                : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
-
-            while (true)
-            {
-                if (Utf8XmlReader.TryUnescapeUtf8(raw, _tokenType, _xmlOptions.Version, dest, out int written))
-                    return Encoding.UTF8.GetString(dest[..written]);
-
-                int nextSize = checked(dest.Length * 2);
-                byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                if (rented is not null)
-                    ZeroingArrayPool.Return(rented);
-                rented = grown;
-                dest = grown;
-            }
-        }
-        finally
-        {
-            if (rented is not null)
-                ZeroingArrayPool.Return(rented);
-        }
+        return Utf8XmlReader.UnescapeToString(raw, _tokenType, _xmlOptions.Version);
     }
 }

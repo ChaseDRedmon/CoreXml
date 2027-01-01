@@ -181,6 +181,8 @@ public ref partial struct Utf8XmlReader
         {
             if (rented is not null)
                 ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(scratchStorage.AsSpan(length));
         }
     }
 
@@ -235,6 +237,8 @@ public ref partial struct Utf8XmlReader
         {
             if (rented is not null)
                 ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(scratchStorage.AsSpan(length));
         }
     }
 
@@ -280,6 +284,8 @@ public ref partial struct Utf8XmlReader
         {
             if (rented is not null)
                 ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(scratchStorage.AsSpan(length));
         }
     }
 
@@ -459,6 +465,57 @@ public ref partial struct Utf8XmlReader
             _ => throw new ArgumentOutOfRangeException(nameof(xmlVersion)),
         };
         return TryUnescapeUtf8Core(rawUtf8, tokenType, destination, xml11, out bytesWritten);
+    }
+
+    /// <summary>
+    /// Unescapes and normalizes a raw UTF-8 XML value span for <paramref name="tokenType"/> under
+    /// <paramref name="xmlVersion"/> and decodes the result as a UTF-16 <see cref="string"/>.
+    /// </summary>
+    /// <remarks>
+    /// Uses a stack-allocated scratch buffer for small values (&lt;= 512 bytes) and a pooled buffer
+    /// scrubbed with <see cref="CryptographicOperations.ZeroMemory"/> on exit for larger values.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="tokenType"/> is not a value-bearing XML token type or <paramref name="xmlVersion"/> is not a defined <see cref="XmlVersion"/> value.</exception>
+    /// <exception cref="FormatException"><paramref name="rawUtf8"/> contains an unterminated, unrecognized, or illegal entity or character reference for <paramref name="xmlVersion"/>.</exception>
+    /// <exception cref="DecoderFallbackException"><paramref name="rawUtf8"/> contains invalid UTF-8 byte sequences.</exception>
+    public static string UnescapeToString(
+        ReadOnlySpan<byte> rawUtf8,
+        XmlTokenType tokenType,
+        XmlVersion xmlVersion = XmlVersion.Xml10)
+    {
+        bool xml11 = xmlVersion switch
+        {
+            XmlVersion.Xml10 => false,
+            XmlVersion.Xml11 => true,
+            _ => throw new ArgumentOutOfRangeException(nameof(xmlVersion)),
+        };
+        if (tokenType is not (XmlTokenType.Text or XmlTokenType.Attribute or XmlTokenType.Whitespace
+            or XmlTokenType.Comment or XmlTokenType.CData or XmlTokenType.ProcessingInstruction or XmlTokenType.XmlDeclaration))
+        {
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(tokenType));
+        }
+
+        if (rawUtf8.IsEmpty)
+            return string.Empty;
+
+        int length = rawUtf8.Length;
+        byte[]? rented = null;
+        StackBuffer512<byte> scratchStorage = default;
+        Span<byte> scratch = length <= 512
+            ? scratchStorage.AsSpan(length)
+            : (rented = ArrayPool<byte>.Shared.Rent(length)).AsSpan(0, length);
+        try
+        {
+            int written = UnescapeToUtf8(rawUtf8, tokenType, scratch, xml11);
+            return written == 0 ? string.Empty : s_utf8.GetString(scratch[..written]);
+        }
+        finally
+        {
+            if (rented is not null)
+                ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(scratchStorage.AsSpan(length));
+        }
     }
 
     private static bool TryUnescapeUtf8Core(
@@ -778,6 +835,8 @@ public ref partial struct Utf8XmlReader
         {
             if (rented is not null)
                 ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(bufferStorage.AsSpan(length));
         }
     }
 

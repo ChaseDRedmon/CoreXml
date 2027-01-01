@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text;
 
 namespace CoreXml.Cryptography;
@@ -96,31 +95,8 @@ internal static class XmlEncodingTranscoder
             int end = writtenUtf8[..limit].IndexOf("?>"u8);
             if (end < 0)
                 throw new FormatException("XML declaration is unterminated or exceeds the maximum supported length.");
-            if (end > 5)
-            {
-                int declLen = end + 2;
-                char[] rented = ArrayPool<char>.Shared.Rent(declLen);
-                try
-                {
-                    ReadOnlySpan<byte> declBytes = writtenUtf8[..declLen];
-                    Span<char> declChars = rented.AsSpan(0, declLen);
-                    if (Ascii.ToUtf16(declBytes, declChars, out _) != OperationStatus.Done)
-                    {
-                        for (int i = 0; i < declLen; i++)
-                        {
-                            byte b = declBytes[i];
-                            declChars[i] = b < 0x80 ? (char)b : '\uFFFD';
-                        }
-                    }
-
-                    if (XmlEncoding.TryExtractXmlDeclarationEncoding(declChars, out _))
-                        throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
-                }
-                finally
-                {
-                    CoreXml.Internal.ZeroingArrayPool.Return(rented);
-                }
-            }
+            if (end > 5 && XmlEncoding.TryExtractXmlDeclarationEncoding(writtenUtf8[..(end + 2)], out _))
+                throw new NotSupportedException($"XML encoding declaration is incompatible with detected {detected} byte stream.");
         }
 
         if (isBomless)

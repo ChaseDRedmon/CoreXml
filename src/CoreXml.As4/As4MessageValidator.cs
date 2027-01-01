@@ -1,10 +1,8 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
-using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -875,28 +873,7 @@ public static class As4MessageValidator
 
                 if (mode != 0 && reader.TokenType is XmlTokenType.Text or XmlTokenType.CData)
                 {
-                    if (!reader.ValueIsEscaped && !reader.HasValueSequence)
-                    {
-                        text.Append(Encoding.UTF8.GetString(reader.ValueSpan));
-                    }
-                    else
-                    {
-                        int len = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
-                        if (len > 0)
-                        {
-                            byte[] rented = ArrayPool<byte>.Shared.Rent(len);
-                            try
-                            {
-                                if (!reader.TryCopyValueTo(rented, out int written))
-                                    throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_INVALID_TIMESTAMP");
-                                text.Append(Encoding.UTF8.GetString(rented.AsSpan(0, written)));
-                            }
-                            finally
-                            {
-                                ZeroingArrayPool.Return(rented);
-                            }
-                        }
-                    }
+                    text.Append(reader.GetString());
                 }
                 else if (reader.TokenType == XmlTokenType.EndElement)
                 {

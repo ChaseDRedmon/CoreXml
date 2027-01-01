@@ -770,24 +770,17 @@ public sealed class GmlCoordinateStreamReader : IDisposable
             UpdatePeakRented();
         }
 
-        while (true)
+        try
         {
-            try
-            {
-                if (Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, _readerOptions.Version, _unescapedScratch, out int written))
-                    return written;
-            }
-            catch (FormatException)
-            {
-                throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML entity or text token.");
-            }
-
-            byte[] grown = ArrayPool<byte>.Shared.Rent(checked(_unescapedScratch.Length * 2));
-            byte[] oldScratch = _unescapedScratch;
-            _unescapedScratch = grown;
-            ZeroingArrayPool.Return(oldScratch);
-            UpdatePeakRented();
+            if (Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, _readerOptions.Version, _unescapedScratch, out int written))
+                return written;
         }
+        catch (FormatException)
+        {
+            throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML entity or text token.");
+        }
+
+        throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML entity or text token.");
     }
 
     private string GetTokenString()
@@ -797,7 +790,13 @@ public sealed class GmlCoordinateStreamReader : IDisposable
         ReadOnlySpan<byte> raw = _streamBuffer.GetRetainedSlice(_valueStart, _valueLength);
         if (!_valueIsEscaped)
             return Encoding.UTF8.GetString(raw);
-        int written = UnescapeToScratch(raw, _tokenType);
-        return Encoding.UTF8.GetString(_unescapedScratch.AsSpan(0, written));
+        try
+        {
+            return Utf8XmlReader.UnescapeToString(raw, _tokenType, _readerOptions.Version);
+        }
+        catch (FormatException)
+        {
+            throw new GmlException(GmlFailureKind.InvalidXml, "Malformed GML XML entity or text token.");
+        }
     }
 }

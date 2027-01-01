@@ -31,7 +31,9 @@ internal static class AsicSignaturesXmlCodec
 
         for (int i = 0; i < signatureFragmentsUtf8.Count; i++)
         {
-            ReadOnlySpan<byte> frag = StripLeadingBomAndXmlDeclaration(signatureFragmentsUtf8[i]);
+            ReadOnlySpan<byte> frag = XmlEncoding.TrimLeadingBomAndXmlDeclaration(signatureFragmentsUtf8[i]);
+            while (!frag.IsEmpty && frag[0] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                frag = frag[1..];
             buf.Write(frag);
         }
 
@@ -262,30 +264,5 @@ internal static class AsicSignaturesXmlCodec
         extraBytes.CopyTo(result.AsSpan(insertNsAt));
         raw[insertNsAt..].CopyTo(result.AsSpan(insertNsAt + extraBytes.Length));
         return result;
-    }
-
-    private static ReadOnlySpan<byte> StripLeadingBomAndXmlDeclaration(ReadOnlySpan<byte> utf8)
-    {
-        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
-            utf8 = utf8[3..];
-
-        int pos = 0;
-        while (pos < utf8.Length && utf8[pos] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            pos++;
-
-        if (utf8[pos..].StartsWith("<?xml"u8) &&
-            pos + 5 < utf8.Length &&
-            utf8[pos + 5] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-        {
-            int end = utf8[pos..].IndexOf("?>"u8);
-            if (end >= 0)
-            {
-                utf8 = utf8[(pos + end + 2)..];
-                while (!utf8.IsEmpty && utf8[0] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-                    utf8 = utf8[1..];
-            }
-        }
-
-        return utf8;
     }
 }

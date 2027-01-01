@@ -303,10 +303,18 @@ public sealed class Utf8XmlDocumentTests
         pipeEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         await overPipe.Reader.CompleteAsync();
     }
-    [TestCase("<?xml version='1.1'?><r/>")]
-    [TestCase("<?xml version='1.0' encoding='ISO-8859-1'?><r/>")]
-    public void Rejects_xml11_and_non_utf8_declarations(string xml) =>
-        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlDocument.Parse(Encoding.UTF8.GetBytes(xml)));
+    [Test]
+    public void Rejects_xml11_declaration_with_typed_failure_kind()
+    {
+        XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(
+            () => XmlDocument.Parse(Encoding.UTF8.GetBytes("<?xml version='1.1'?><r/>")));
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.UnsupportedXmlVersion);
+    }
+
+    [Test]
+    public void Rejects_non_utf8_declaration() =>
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(
+            () => XmlDocument.Parse(Encoding.UTF8.GetBytes("<?xml version='1.0' encoding='ISO-8859-1'?><r/>")));
 
     [Test]
     public void Interoperates_with_CoreXmlWriter_and_XmlElementNode()

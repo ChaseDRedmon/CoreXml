@@ -47,11 +47,14 @@ internal static class NvdlEngine
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
-            string code = ex is XmlProcessingException xpe && xpe.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded
-                ? "stx-limit-max-depth"
-                : ex is NotSupportedException && ex.Message.Contains("version", StringComparison.OrdinalIgnoreCase)
-                    ? "xml-version"
-                    : "xml-well-formed";
+            string code = ex is XmlProcessingException xpe
+                ? xpe.FailureKind switch
+                {
+                    XmlProcessingFailureKind.MaxDepthExceeded => "stx-limit-max-depth",
+                    XmlProcessingFailureKind.UnsupportedXmlVersion => "xml-version",
+                    _ => "xml-well-formed",
+                }
+                : "xml-well-formed";
             return new NvdlValidationResult([
                 new NvdlDiagnostic(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, string.Empty, code, ex.Message, 0, 0, 0, "/"),
             ], sectionsValidated: 0, truncated: true);
