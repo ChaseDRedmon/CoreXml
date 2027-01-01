@@ -53,7 +53,7 @@ public static class CityGmlOwsBindings
         ArgumentNullException.ThrowIfNull(document);
         XmlElementView root = document.RootElement;
         if (!string.Equals(root.LocalName, "CityModel", StringComparison.Ordinal))
-            throw new GmlException(GmlFailureKind.InvalidStructure, $"Expected root <CityModel>, found <{root.LocalName}>.", root.LocalName);
+            throw new GmlException(GmlFailureKind.InvalidStructure, "Expected CityGML root element <CityModel>.");
 
         var model = new CityGmlModel { NamespaceUri = root.NamespaceUri };
         foreach (XmlElementView child in root.EnumerateElements())
@@ -80,7 +80,7 @@ public static class CityGmlOwsBindings
         ArgumentNullException.ThrowIfNull(document);
         XmlElementView root = document.RootElement;
         if (!string.Equals(root.LocalName, "ExceptionReport", StringComparison.Ordinal))
-            throw new GmlException(GmlFailureKind.InvalidStructure, $"Expected root <ExceptionReport>, found <{root.LocalName}>.", root.LocalName);
+            throw new GmlException(GmlFailureKind.InvalidStructure, "Expected OWS root element <ExceptionReport>.");
 
         string version = root.GetAttribute("version") ?? string.Empty;
         var entries = new List<OwsExceptionEntry>();
@@ -162,7 +162,7 @@ public static class CityGmlOwsBindings
         for (int i = 0; i < parts.Length; i++)
         {
             if (!double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || !double.IsFinite(v))
-                throw new GmlException(GmlFailureKind.InvalidCoordinate, $"Invalid OWS coordinate '{parts[i]}'.");
+                throw new GmlException(GmlFailureKind.InvalidCoordinate, "Invalid OWS bounding box coordinate.");
             result[i] = v;
         }
         return result;

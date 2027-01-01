@@ -1,6 +1,7 @@
 using CoreXml.Dom;
 using CoreXml.Schema;
 using CoreXml.Schematron;
+using CoreXml.XPath;
 using CoreXml.XPath2;
 using System.Text;
 
@@ -87,13 +88,13 @@ public static class Iso19115MetadataValidator
         {
             doc = XmlDocument.Parse(utf8Xml);
         }
-        catch (XmlProcessingException ex)
+        catch (XmlProcessingException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
-        catch (FormatException ex)
+        catch (FormatException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "Malformed ISO 19115/19139 XML document.");
         }
 
         using (doc)
@@ -111,9 +112,9 @@ public static class Iso19115MetadataValidator
         {
             utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
         }
-        catch (EncoderFallbackException ex)
+        catch (EncoderFallbackException)
         {
-            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, ex.Message, ex);
+            throw new Iso19115Exception(Iso19115FailureKind.InvalidXml, "ISO 19115/19139 XML text contains invalid UTF-16 characters.");
         }
 
         return Validate(utf8, options);
@@ -178,7 +179,7 @@ public static class Iso19115MetadataValidator
         if (string.IsNullOrWhiteSpace(record.ContactName))
             issues.Add(new Iso19115ValidationIssue("ISO19115_MISSING_CONTACT", "Metadata contact is required."));
         if (!string.IsNullOrWhiteSpace(record.DateStamp) && !IsValidIsoDateOrDateTime(record.DateStamp.AsSpan().Trim()))
-            issues.Add(new Iso19115ValidationIssue("ISO19115_INVALID_DATE", $"Metadata dateStamp '{record.DateStamp}' is not a valid ISO-8601 date or dateTime."));
+            issues.Add(new Iso19115ValidationIssue("ISO19115_INVALID_DATE", "Metadata dateStamp is not a valid ISO-8601 date or dateTime."));
         if (record.BoundingBox is Iso19115GeographicBoundingBox bbox && !bbox.IsValid)
             issues.Add(new Iso19115ValidationIssue("ISO19115_INVALID_BBOX", $"Geographic bounding box {bbox} is out of valid WGS 84 bounds."));
         if (options.RequireReferenceSystem && string.IsNullOrWhiteSpace(record.ReferenceSystemCode))
@@ -187,7 +188,14 @@ public static class Iso19115MetadataValidator
         XmlSchemaValidationResult? schemaResult = null;
         if (options.CompiledSchema is not null)
         {
-            schemaResult = options.CompiledSchema.Validate(utf8Xml);
+            try
+            {
+                schemaResult = options.CompiledSchema.Validate(utf8Xml);
+            }
+            catch (Exception ex) when (ex is XmlSchemaException or XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw new Iso19115Exception(Iso19115FailureKind.SchemaError, "ISO 19115 XML Schema validation failed.");
+            }
         }
         else if (!string.IsNullOrWhiteSpace(options.RootSchemaXml))
         {
@@ -199,37 +207,47 @@ public static class Iso19115MetadataValidator
                 XmlCompiledSchema compiled = set.Compile(compileOpts);
                 schemaResult = compiled.Validate(utf8Xml);
             }
-            catch (XmlSchemaException ex)
+            catch (Exception ex) when (ex is XmlSchemaException or XmlProcessingException or FormatException or InvalidOperationException)
             {
-                throw new Iso19115Exception(Iso19115FailureKind.SchemaError, ex.Message, ex);
-            }
-            catch (XmlProcessingException ex)
-            {
-                throw new Iso19115Exception(Iso19115FailureKind.SchemaError, ex.Message, ex);
-            }
-            catch (FormatException ex)
-            {
-                throw new Iso19115Exception(Iso19115FailureKind.SchemaError, ex.Message, ex);
+                throw new Iso19115Exception(Iso19115FailureKind.SchemaError, "ISO 19115 XML Schema compilation or validation failed.");
             }
         }
 
         SchematronReport? schReport = null;
         if (options.CustomSchematron is not null)
         {
-            schReport = options.CustomSchematron.Validate(document);
+            try
+            {
+                schReport = options.CustomSchematron.Validate(document);
+            }
+            catch (Exception ex) when (ex is SchematronException or XmlXPathException or XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw new Iso19115Exception(Iso19115FailureKind.SchematronError, "ISO 19115 Schematron validation failed.");
+            }
         }
         else if (options.RunInspireSchematron)
         {
             string rootNs = document.RootElement.NamespaceUri;
             bool isMdb20 = rootNs.EndsWith("/mdb/2.0", StringComparison.Ordinal);
-            SchematronSchema builtIn = record.Profile switch
+            try
             {
-                Iso19115Profile.Iso19115Part3Edition2023 => isMdb20 ? s_inspire2023Mdb20.Value : s_inspire2023Mdb10.Value,
-                Iso19115Profile.Iso19115Part3Legacy => isMdb20 ? s_inspireLegacyMdb20.Value : s_inspireLegacyMdb10.Value,
-                Iso19115Profile.Iso19139Gmd => s_inspireGmd.Value,
-                _ => throw new Iso19115Exception(Iso19115FailureKind.UnsupportedProfile, "Unsupported metadata profile."),
-            };
-            schReport = builtIn.Validate(document);
+                SchematronSchema builtIn = record.Profile switch
+                {
+                    Iso19115Profile.Iso19115Part3Edition2023 => isMdb20 ? s_inspire2023Mdb20.Value : s_inspire2023Mdb10.Value,
+                    Iso19115Profile.Iso19115Part3Legacy => isMdb20 ? s_inspireLegacyMdb20.Value : s_inspireLegacyMdb10.Value,
+                    Iso19115Profile.Iso19139Gmd => s_inspireGmd.Value,
+                    _ => throw new Iso19115Exception(Iso19115FailureKind.UnsupportedProfile, "Unsupported metadata profile."),
+                };
+                schReport = builtIn.Validate(document);
+            }
+            catch (Iso19115Exception)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is SchematronException or XmlXPathException or XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                throw new Iso19115Exception(Iso19115FailureKind.SchematronError, "ISO 19115 INSPIRE Schematron validation failed.");
+            }
         }
 
         return new Iso19115ValidationResult(record, issues, schemaResult, schReport);
