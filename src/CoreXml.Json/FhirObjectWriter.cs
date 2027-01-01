@@ -9,7 +9,7 @@ namespace CoreXml.Json;
 /// Reorders the properties of a bounded resource or entry to match the XML definition.
 /// Slots refer to byte ranges in the caller's current input. They never own a JSON tree.
 /// </summary>
-internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOptions options) : IDisposable
+internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOptions options, BoundedWriter? boundedSink = null) : IDisposable
 {
     private static readonly XmlEncodedText s_valueAttribute = XmlEncodedText.EncodeName("value");
     private FhirNarrative? _narrative;
@@ -145,7 +145,7 @@ internal sealed class FhirObjectWriter(Utf8XmlWriter output, XmlJsonTranscodeOpt
         }
         if (field.Kind == FhirKind.Xhtml)
         {
-            if (_narrative is null) _narrative = new FhirNarrative(output, options);
+            if (_narrative is null) _narrative = new FhirNarrative(output, options, boundedSink);
             else _narrative.Reset();
             _narrative.Finish(Payload(value, JsonTokenType.String));
             return;

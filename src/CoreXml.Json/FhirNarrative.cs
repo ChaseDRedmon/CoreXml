@@ -2,11 +2,12 @@ namespace CoreXml.Json;
 
 // A deliberately small, passive subset used by the directory fixtures. Replay
 // tokens through an XML writer in both directions, never splice markup strings.
-internal sealed class FhirNarrative(Utf8XmlWriter destination, XmlJsonTranscodeOptions options) : XmlSource(options)
+internal sealed class FhirNarrative(Utf8XmlWriter destination, XmlJsonTranscodeOptions options, BoundedWriter? boundedSink = null) : XmlSource(options)
 {
     private int _depth;
     private bool _hasText;
 
+    protected override BoundedWriter? BoundedSink => boundedSink;
     protected override bool RequireBareElement => true;
 
     internal static void Start(Utf8XmlWriter writer, Tag tag, bool root)

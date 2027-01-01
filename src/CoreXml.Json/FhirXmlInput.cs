@@ -19,6 +19,10 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             or (InvalidOperationException and not ObjectDisposedException)
             or XmlProcessingException;
 
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowInvalidXhtmlNarrative() =>
+        throw new InvalidDataException("Invalid or oversized XHTML narrative.");
+
     protected override void Open(Tag tag)
     {
         if (_htmlDepth != 0)
@@ -29,7 +33,7 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             }
             catch (Exception ex) when (IsXhtmlWriterException(ex))
             {
-                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+                ThrowInvalidXhtmlNarrative();
             }
             _htmlDepth++;
             return;
@@ -74,7 +78,7 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             }
             catch (Exception ex) when (IsXhtmlWriterException(ex))
             {
-                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+                ThrowInvalidXhtmlNarrative();
             }
             _htmlDepth = 1;
             _hasText = false;
@@ -123,7 +127,7 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             }
             catch (Exception ex) when (IsXhtmlWriterException(ex))
             {
-                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+                ThrowInvalidXhtmlNarrative();
             }
         }
         else if (!value.Trim(" \r\n\t"u8).IsEmpty)
@@ -140,7 +144,7 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
             }
             catch (Exception ex) when (IsXhtmlWriterException(ex))
             {
-                throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+                ThrowInvalidXhtmlNarrative();
             }
             if (--_htmlDepth == 0)
             {
@@ -151,7 +155,7 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
                 }
                 catch (Exception ex) when (IsXhtmlWriterException(ex))
                 {
-                    throw new InvalidDataException("Invalid or oversized XHTML narrative.", ex);
+                    ThrowInvalidXhtmlNarrative();
                 }
                 _levels[_depth - 1].Writer.WriteStringValue(_narrative.Written);
             }

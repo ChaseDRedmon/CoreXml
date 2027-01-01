@@ -157,7 +157,8 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
             or OverflowException
             or ArgumentException
             or InvalidOperationException
-            or NotSupportedException)
+            or NotSupportedException
+            or InvalidDataException)
         {
             if (_includeDetailedErrorMessages)
                 context.ModelState.TryAddModelError(string.Empty, ex, context.Metadata);

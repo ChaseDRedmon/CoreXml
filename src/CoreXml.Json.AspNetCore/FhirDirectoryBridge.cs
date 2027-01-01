@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipelines;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
@@ -21,6 +22,7 @@ public sealed class FhirDirectoryBridge
     private const string ActivityRejected = "fhir-bridge.rejected";
     private readonly XmlJsonTranscoder _transcoder;
     private readonly long _limit;
+    private readonly int _stagingThreshold;
     private readonly Action<FhirDirectoryAuditEvent>? _auditCallback;
     private readonly TimeProvider _timeProvider;
 
@@ -39,6 +41,7 @@ public sealed class FhirDirectoryBridge
         options ??= new XmlJsonTranscodeOptions();
         _transcoder = XmlJsonTranscoder.ForFhirR4Directory(options);
         _limit = options.MaxDocumentBytes;
+        _stagingThreshold = Math.Min(64 * 1024, options.MaxBufferedBytes / 2);
         _auditCallback = auditCallback;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -100,40 +103,82 @@ public sealed class FhirDirectoryBridge
                 return Reject(context, output, StatusCodes.Status406NotAcceptable, "FHIR_BRIDGE_NOT_ACCEPTABLE", startTs);
         }
 
-        output.ContentLength = null;
-        output.ContentType = fromXml ? JsonContentType : XmlContentType;
-        return TranscodeWithAuditAsync(context, fromXml, direction, input, output, startTs, context.RequestAborted);
+        string targetContentType = fromXml ? JsonContentType : XmlContentType;
+        return TranscodeWithAuditAsync(context, fromXml, direction, targetContentType, input, output, startTs, context.RequestAborted);
     }
+
+    private const int Status499ClientClosedRequest = 499;
 
     private async Task TranscodeWithAuditAsync(
         HttpContext context,
         bool fromXml,
         string direction,
+        string targetContentType,
         HttpRequest input,
         HttpResponse output,
         long startTs,
         CancellationToken cancellationToken)
     {
         using Activity? activity = FhirDirectoryTelemetry.StartActivity(fromXml ? ActivityXmlToJson : ActivityJsonToXml);
+        using (var staged = new StagingResponsePipeWriter(output, targetContentType, _stagingThreshold))
+        {
+            try
+            {
+                Task work = fromXml
+                    ? _transcoder.XmlToJsonAsync(input.BodyReader, staged, cancellationToken)
+                    : _transcoder.JsonToXmlAsync(input.BodyReader, staged, cancellationToken);
+                await work.ConfigureAwait(false);
+                await staged.CommitFinalAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (staged.HasCommitted || output.HasStarted)
+                    context.Abort();
+                EmitAuditSafe(
+                    context,
+                    activity,
+                    succeeded: false,
+                    direction,
+                    output.HasStarted ? output.StatusCode : Status499ClientClosedRequest,
+                    "FHIR_BRIDGE_CANCELED",
+                    startTs);
+                throw;
+            }
+            catch
+            {
+                if (staged.HasCommitted || output.HasStarted)
+                    context.Abort();
+                EmitAuditSafe(
+                    context,
+                    activity,
+                    succeeded: false,
+                    direction,
+                    output.HasStarted ? output.StatusCode : StatusCodes.Status400BadRequest,
+                    "FHIR_BRIDGE_TRANSCODE_FAILED",
+                    startTs);
+                throw;
+            }
+        }
+
+        EmitAudit(context, activity, succeeded: true, direction, output.StatusCode, failureCode: null, startTs);
+    }
+
+    private void EmitAuditSafe(
+        HttpContext context,
+        Activity? activity,
+        bool succeeded,
+        string direction,
+        int statusCode,
+        string? failureCode,
+        long startTs)
+    {
         try
         {
-            Task work = fromXml
-                ? _transcoder.XmlToJsonAsync(input.BodyReader, output.BodyWriter, cancellationToken)
-                : _transcoder.JsonToXmlAsync(input.BodyReader, output.BodyWriter, cancellationToken);
-            await work.ConfigureAwait(false);
-            EmitAudit(context, activity, succeeded: true, direction, output.StatusCode, failureCode: null, startTs);
+            EmitAudit(context, activity, succeeded, direction, statusCode, failureCode, startTs);
         }
-        catch
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            EmitAudit(
-                context,
-                activity,
-                succeeded: false,
-                direction,
-                output.HasStarted ? output.StatusCode : StatusCodes.Status400BadRequest,
-                "FHIR_BRIDGE_TRANSCODE_FAILED",
-                startTs);
-            throw;
+            // Never allow a throwing audit callback on a fault path to mask the primary exception.
         }
     }
 
@@ -239,5 +284,124 @@ public sealed class FhirDirectoryBridge
             else return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Buffers initial transcoding output in a zeroing pooled buffer up to <paramref name="stagingThreshold"/>
+    /// bytes before touching response headers or <see cref="HttpResponse.BodyWriter"/>, so pre-commit
+    /// validation faults never leave advanced-but-unflushed FHIR bytes in Kestrel's response pipe.
+    /// Once committed, delegates directly to <see cref="HttpResponse.BodyWriter"/> without double-buffering.
+    /// </summary>
+    private sealed class StagingResponsePipeWriter(HttpResponse response, string contentType, int stagingThreshold) : PipeWriter, IDisposable
+    {
+        private const int InitialCapacity = 4096;
+        private const int CopySliceBytes = 16 * 1024;
+
+        private XmlPooledBufferWriter? _stage = new(InitialCapacity, zeroBuffersOnDispose: true);
+        private PipeWriter? _inner;
+        private bool _disposed;
+
+        internal bool HasCommitted { get; private set; }
+
+        public override void Advance(int bytes)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (HasCommitted)
+                _inner!.Advance(bytes);
+            else
+                _stage!.Advance(bytes);
+        }
+
+        public override Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return HasCommitted ? _inner!.GetMemory(sizeHint) : _stage!.GetMemory(sizeHint);
+        }
+
+        public override Span<byte> GetSpan(int sizeHint = 0)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return HasCommitted ? _inner!.GetSpan(sizeHint) : _stage!.GetSpan(sizeHint);
+        }
+
+        public override void CancelPendingFlush() => _inner?.CancelPendingFlush();
+
+        public override void Complete(Exception? exception = null)
+        {
+            // Bridge never owns completing the HTTP response pipe.
+        }
+
+        public override ValueTask<FlushResult> FlushAsync(CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (HasCommitted)
+                return _inner!.FlushAsync(cancellationToken);
+
+            int stagedCount = _stage?.WrittenCount ?? 0;
+            if (stagedCount == 0 || stagedCount < stagingThreshold)
+                return new ValueTask<FlushResult>(new FlushResult(isCanceled: cancellationToken.IsCancellationRequested, isCompleted: false));
+
+            return CommitAndFlushAsync(cancellationToken);
+        }
+
+        internal async ValueTask CommitFinalAsync(CancellationToken cancellationToken)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (HasCommitted)
+                return;
+
+            FlushResult flushed = await CommitAndFlushAsync(cancellationToken).ConfigureAwait(false);
+            if (flushed.IsCanceled)
+                throw new OperationCanceledException(cancellationToken);
+        }
+
+        private ValueTask<FlushResult> CommitAndFlushAsync(CancellationToken cancellationToken)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled<FlushResult>(cancellationToken);
+
+            response.ContentLength = null;
+            response.ContentType = contentType;
+            PipeWriter inner = response.BodyWriter;
+            _inner = inner;
+            HasCommitted = true;
+
+            XmlPooledBufferWriter? stage = _stage;
+            _stage = null;
+            if (stage is not null)
+            {
+                try
+                {
+                    if (stage.WrittenCount > 0)
+                        CopyToPipeWriter(stage.WrittenSpan, inner);
+                }
+                finally
+                {
+                    stage.Dispose();
+                }
+            }
+
+            return inner.FlushAsync(cancellationToken);
+        }
+
+        private static void CopyToPipeWriter(ReadOnlySpan<byte> source, PipeWriter destination)
+        {
+            while (!source.IsEmpty)
+            {
+                int chunk = Math.Min(source.Length, CopySliceBytes);
+                source[..chunk].CopyTo(destination.GetSpan(chunk));
+                destination.Advance(chunk);
+                source = source[chunk..];
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _stage?.Dispose();
+            _stage = null;
+        }
     }
 }

@@ -91,7 +91,7 @@ public sealed partial class StreamingTests
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(text, Xml));
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(text, "<Record><Code>abc&amp;</Code></Record>"));
         var depth = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDepth = 1 });
-        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Wire.ToJson(depth, Xml)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(depth, Xml));
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(depth, Json));
         var small = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDocumentBytes = Xml.Length - 1 });
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(small, Json));
@@ -166,7 +166,7 @@ public sealed partial class StreamingTests
     public async Task Resource_limits_apply_before_and_across_stream_boundaries()
     {
         var shallow = new XmlJsonTranscoder(new() { MaxDepth = 1 });
-        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Wire.ToJson(shallow, "<x><y/></x>")).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(shallow, "<x><y/></x>"));
         ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(shallow, """{"x":{"y":1}}"""));
         var small = new XmlJsonTranscoder(new() { MaxTokenBytes = 20 });
         await using var input = new FragmentStream(Encoding.UTF8.GetBytes("<r>" + new string('x', 50) + "</r>"));

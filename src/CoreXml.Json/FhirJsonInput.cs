@@ -28,7 +28,7 @@ internal sealed class FhirJsonInput : JsonSource
         _header = new ByteStore(options.MaxBufferedBytes);
         _entry = new ByteStore(options.MaxBufferedBytes);
         _pending = new ByteStore(options.MaxBufferedBytes);
-        _mapper = new FhirObjectWriter(Output, options);
+        _mapper = new FhirObjectWriter(Output, options, BoundedSink);
         _starts = ArrayPool<int>.Shared.Rent(options.JsonDepth);
     }
 
@@ -51,6 +51,10 @@ internal sealed class FhirJsonInput : JsonSource
             }
             else State = reader.CurrentState;
             return checked((int)reader.BytesConsumed);
+        }
+        catch (Exception ex) when (IsNormalizedInputException(ex))
+        {
+            throw TranslateInputException(ex);
         }
         catch (Exception ex) when (IsWriterValidationException(ex))
         {
