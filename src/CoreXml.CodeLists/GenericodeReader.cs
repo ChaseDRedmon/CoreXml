@@ -839,7 +839,7 @@ public static class GenericodeReader
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
             {
-                throw new CodeListsException("Invalid XML namespace declaration in genericode document.", CodeListsFailureKind.SyntaxError, ex);
+                throw CreateException("Invalid XML namespace declaration in genericode document.", CodeListsFailureKind.SyntaxError, ex);
             }
         }
 
@@ -876,17 +876,20 @@ public static class GenericodeReader
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
             {
-                throw new CodeListsException("DTD declarations are prohibited in genericode documents.", CodeListsFailureKind.DtdProhibited, ex);
+                throw CreateException("DTD declarations are prohibited in genericode documents.", CodeListsFailureKind.DtdProhibited, ex);
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxDepthExceeded)
             {
-                throw new CodeListsException("Genericode document exceeded MaxDepth.", CodeListsFailureKind.LimitExceeded, ex);
+                throw CreateException("Genericode document exceeded MaxDepth.", CodeListsFailureKind.LimitExceeded, ex);
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
                 string msg = _options.PrivacySafeDiagnostics ? "Malformed genericode XML document." : $"Malformed genericode XML document: {ex.Message}";
-                throw new CodeListsException(msg, CodeListsFailureKind.SyntaxError, ex);
+                throw CreateException(msg, CodeListsFailureKind.SyntaxError, ex);
             }
         }
+
+        private readonly CodeListsException CreateException(string message, CodeListsFailureKind failureKind, Exception inner) =>
+            new(message, failureKind, _options.PrivacySafeDiagnostics ? null : inner);
     }
 }

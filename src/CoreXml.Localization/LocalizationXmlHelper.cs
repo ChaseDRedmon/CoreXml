@@ -26,6 +26,36 @@ internal static class LocalizationXmlHelper
         }
     }
 
+    internal static void ValidateXmlChars(string value, XmlVersion xmlVersion)
+    {
+        if (!XmlName.IsValidXmlChars(value.AsSpan(), xmlVersion))
+        {
+            throw new FormatException("Value contains an invalid XML character or unpaired UTF-16 surrogate.");
+        }
+    }
+
+    internal static void ValidateAttributeAdditionCapacity(XmlTriviaElement element, string attributeName)
+    {
+        if (element.GetAttribute(attributeName) is not null)
+        {
+            return;
+        }
+
+        if (Encoding.UTF8.GetByteCount(attributeName) > element.OwnerDocument.Options.MaxNameLength)
+        {
+            throw new XmlProcessingException(
+                $"Attribute name '{attributeName}' exceeds MaxNameLength limit.",
+                XmlProcessingFailureKind.MaxNameLengthExceeded);
+        }
+
+        if (element.Attributes.Count >= element.OwnerDocument.Options.MaxAttributes)
+        {
+            throw new XmlProcessingException(
+                $"Adding attribute '{attributeName}' exceeds MaxAttributes limit.",
+                XmlProcessingFailureKind.MaxAttributesExceeded);
+        }
+    }
+
     internal static void WriteWhitespace(Utf8XmlWriter writer, string whitespace, bool topLevel)
     {
         if (whitespace.Length == 0)

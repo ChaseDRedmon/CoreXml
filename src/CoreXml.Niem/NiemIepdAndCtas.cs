@@ -77,8 +77,21 @@ public sealed class NiemIepdPackage
             entryBytes = resolved.ToArray();
         }
 
-        XmlSchemaCompilationOptions effective = options ?? new XmlSchemaCompilationOptions();
-        effective.Resolver ??= _schemaResolver;
+        XmlSchemaCompilationOptions effective = options is null
+            ? new XmlSchemaCompilationOptions { Resolver = _schemaResolver }
+            : new XmlSchemaCompilationOptions
+            {
+                Resolver = options.Resolver ?? _schemaResolver,
+                MaxSchemaDocuments = options.MaxSchemaDocuments,
+                MaxSchemaBytes = options.MaxSchemaBytes,
+                MaxIncludeDepth = options.MaxIncludeDepth,
+                MaxCompilationDepth = options.MaxCompilationDepth,
+                MaxComponents = options.MaxComponents,
+                MaxParticles = options.MaxParticles,
+                MaxPatternLength = options.MaxPatternLength,
+                RegexMatchTimeout = options.RegexMatchTimeout,
+                EnforceUniqueParticleAttribution = options.EnforceUniqueParticleAttribution,
+            };
         var set = new XmlSchemaSet();
         set.Add(targetNamespace: null, entryBytes, normalized);
         return set.Compile(effective);

@@ -777,11 +777,21 @@ public static class CvaCompiler
 
                 string prefix = Encoding.UTF8.GetString(pUtf8);
                 string uri = Encoding.UTF8.GetString(uUtf8);
-                ctx.AddNamespace(prefix, uri);
+                try
+                {
+                    ctx.AddNamespace(prefix, uri);
+                }
+                catch (ArgumentException)
+                {
+                    throw CreateInvalidNamespaceException();
+                }
             }
 
             return ctx;
         }
+
+        private static CodeListsException CreateInvalidNamespaceException() =>
+            new("Invalid XML namespace binding in CVA document.", CodeListsFailureKind.InvalidDocument);
 
         private string ReadElementText()
         {

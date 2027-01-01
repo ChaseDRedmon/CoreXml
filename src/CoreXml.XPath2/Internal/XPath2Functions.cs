@@ -12,6 +12,9 @@ internal static class XPath2Functions
     private static readonly ConcurrentDictionary<(string Pattern, RegexOptions Options, TimeSpan Timeout), Regex> s_regexCache = new();
     private static int s_regexCacheCount;
 
+    private static XmlXPathException CreateXPathException(XmlXPathFailureKind kind, string code, string message) =>
+        new(kind, code, message);
+
     internal static XdmSequence Invoke(
         XPath2Evaluator evaluator,
         XPath2QNameRef name,
@@ -447,15 +450,23 @@ internal static class XPath2Functions
                 string src = OptionalSingleString(evaluator.Eval(argExprs[0], in frame), fn, state);
                 state.EnsureStringLengthOnly(src.Length);
                 string form = argExprs.Length == 2 ? OptionalSingleString(evaluator.Eval(argExprs[1], in frame), fn, state).Trim().ToUpperInvariant() : "NFC";
-                string normalized = form switch
+                string normalized;
+                try
                 {
-                    "" => src,
-                    "NFC" => src.Normalize(NormalizationForm.FormC),
-                    "NFD" => src.Normalize(NormalizationForm.FormD),
-                    "NFKC" => src.Normalize(NormalizationForm.FormKC),
-                    "NFKD" => src.Normalize(NormalizationForm.FormKD),
-                    _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOCH0003", $"Unsupported normalization form '{form}'."),
-                };
+                    normalized = form switch
+                    {
+                        "" => src,
+                        "NFC" => src.Normalize(NormalizationForm.FormC),
+                        "NFD" => src.Normalize(NormalizationForm.FormD),
+                        "NFKC" => src.Normalize(NormalizationForm.FormKC),
+                        "NFKD" => src.Normalize(NormalizationForm.FormKD),
+                        _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FOCH0003", $"Unsupported normalization form '{form}'."),
+                    };
+                }
+                catch (ArgumentException)
+                {
+                    throw CreateXPathException(XmlXPathFailureKind.InvalidExpression, "FOCH0003", "Input string contains invalid Unicode surrogate code units for normalization.");
+                }
                 state.CheckAndChargeString(normalized.Length);
                 result = XdmSequence.Singleton(XdmItem.FromString(normalized));
                 return true;
@@ -695,7 +706,11 @@ internal static class XPath2Functions
             case "months-from-duration":
                 return ExtractDuration(evaluator, argExprs, in frame, fn, static d => XdmItem.FromInteger(d.Months), out result);
             case "days-from-duration":
-                return ExtractDuration(evaluator, argExprs, in frame, fn, static d => XdmItem.FromInteger(d.Days), out result);
+                return ExtractDuration(evaluator, argExprs, in frame, fn, static d =>
+                {
+                    try { return XdmItem.FromInteger(d.Days); }
+                    catch (OverflowException) { throw CreateXPathException(XmlXPathFailureKind.InvalidType, "FOAR0002", "Duration days component overflows xs:integer."); }
+                }, out result);
             case "hours-from-duration":
                 return ExtractDuration(evaluator, argExprs, in frame, fn, static d => XdmItem.FromInteger(d.Hours), out result);
             case "minutes-from-duration":
@@ -897,6 +912,8 @@ internal static class XPath2Functions
                 string code = argExprs.Length >= 1 && evaluator.Eval(argExprs[0], in frame) is { Count: 1 } codeSeq
                     ? codeSeq[0].GetStringValue(state)
                     : "FOER0000";
+                if (string.IsNullOrWhiteSpace(code))
+                    code = "FOER0000";
                 string desc = argExprs.Length >= 2 && evaluator.Eval(argExprs[1], in frame) is { Count: 1 } descSeq
                     ? descSeq[0].GetStringValue(state)
                     : "XPath 2.0 fn:error() invoked.";

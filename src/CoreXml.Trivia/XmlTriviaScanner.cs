@@ -174,14 +174,14 @@ internal static class XmlTriviaScanner
             stackInitCap = Math.Min(Math.Max(utf8.Length / 32, 64), 65_536);
         }
 
-        var nodes = new PooledList<NodeRecord>(nodeCap);
-        var elements = new PooledList<ElementRecord>(elemCap);
-        var attrs = new PooledList<AttributeRecord>(attrCap);
-        var childIndices = new PooledList<int>(childCap);
-        var childStack = new PooledList<int>(stackInitCap);
-        var prolog = new PooledList<int>(4);
-        var epilog = new PooledList<int>(4);
-        var pis = new PooledList<PiRecord>(0);
+        PooledList<NodeRecord> nodes = default;
+        PooledList<ElementRecord> elements = default;
+        PooledList<AttributeRecord> attrs = default;
+        PooledList<int> childIndices = default;
+        PooledList<int> childStack = default;
+        PooledList<int> prolog = default;
+        PooledList<int> epilog = default;
+        PooledList<PiRecord> pis = default;
 
         DeclarationRecord? declaration = null;
         Dictionary<int, RareElementTrivia>? rareElements = null;
@@ -198,6 +198,15 @@ internal static class XmlTriviaScanner
 
         try
         {
+            nodes = new PooledList<NodeRecord>(nodeCap);
+            elements = new PooledList<ElementRecord>(elemCap);
+            attrs = new PooledList<AttributeRecord>(attrCap);
+            childIndices = new PooledList<int>(childCap);
+            childStack = new PooledList<int>(stackInitCap);
+            prolog = new PooledList<int>(4);
+            epilog = new PooledList<int>(4);
+            pis = new PooledList<PiRecord>(0);
+
             var state = new Utf8XmlReaderState(options.ToReaderOptions(fragmentMode: false));
             var reader = new Utf8XmlReader(utf8, isFinalBlock: true, state);
 

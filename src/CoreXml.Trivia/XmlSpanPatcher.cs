@@ -299,6 +299,27 @@ public sealed class XmlSpanPatcher
         return this;
     }
 
+    /// <summary>
+    /// Atomically replaces a non-root element with a structured, auto-escaped XML element fragment written via
+    /// <see cref="Utf8XmlWriter"/>. If validation or <paramref name="writeReplacement"/> fails, no edits are committed.
+    /// </summary>
+    public XmlSpanPatcher ReplaceElement(XmlTriviaElement element, Action<Utf8XmlWriter> writeReplacement)
+    {
+        ArgumentNullException.ThrowIfNull(element);
+        ArgumentNullException.ThrowIfNull(writeReplacement);
+        EnsureOwned(element);
+        if (element.ParentElementIndex < 0)
+        {
+            throw new InvalidOperationException("Cannot replace the document root element.");
+        }
+
+        XmlTriviaSpan span = element.FullSpan;
+        int insertAt = ValidateReplacementSpan(span);
+        ArenaSlice slice = ValidateAndWriteStructuredFragment(writeReplacement, element.ParentElementIndex);
+        CommitReplacement(span, insertAt, slice);
+        return this;
+    }
+
     /// <summary>Removes a non-root element from the document.</summary>
     public XmlSpanPatcher RemoveElement(XmlTriviaElement element)
     {
@@ -458,7 +479,7 @@ public sealed class XmlSpanPatcher
         }
 
         int exactLength = GetExactOutputLength();
-        using var writer = new XmlPooledBufferWriter(exactLength);
+        using var writer = new XmlPooledBufferWriter(exactLength, zeroBuffersOnDispose: true);
         XmlPooledBufferWriter w = writer;
         SaveMinimalDiffCore(ref w);
         ReadOnlySpan<byte> written = w.WrittenSpan;
@@ -511,7 +532,7 @@ public sealed class XmlSpanPatcher
                 XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
-        using var buffer = new XmlPooledBufferWriter(256);
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         var writerOptions = new XmlWriterOptions
         {
             XmlEdition = Document.Options.XmlEdition,
