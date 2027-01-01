@@ -22,3 +22,7 @@ CoreXml.XmlPooledBufferWriter.MaxBytesExceeded.get -> bool
 CoreXml.XmlProcessingFailureKind.UnsupportedXmlVersion = 7 -> CoreXml.XmlProcessingFailureKind
 CoreXml.XmlStreamBufferWriter.Abort() -> void
 CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool
+CoreXml.XmlTelemetry
+const CoreXml.XmlTelemetry.ActivitySourceName = "CoreXml" -> string!
+static CoreXml.XmlTelemetry.FormatFailureKind(CoreXml.XmlProcessingFailureKind failureKind) -> string!
+const CoreXml.XmlTelemetry.MeterName = "CoreXml" -> string!

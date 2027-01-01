@@ -19,6 +19,9 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="CoreXml.AspNetCore.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../CoreXml/CoreXml.csproj" />
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>

@@ -510,7 +510,7 @@ internal sealed class XmlExtensionDataInfo
     {
         EnsureNoElementCollision(local, ns, ownerInfo);
         if (depth >= options.MaxDepth)
-            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."), XmlProcessingFailureKind.MaxDepthExceeded);
         if (layoutContent)
             XmlSerializer.WriteLayoutForExtension(writer, depth, options);
         WriteXElementCore(writer, local, ns, element, options, depth);
@@ -519,7 +519,7 @@ internal sealed class XmlExtensionDataInfo
     private static void WriteXElementCore(CoreXmlWriter writer, string local, string ns, XElement element, XmlSerializerOptions options, int depth)
     {
         if (depth >= options.MaxDepth)
-            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."), XmlProcessingFailureKind.MaxDepthExceeded);
         writer.WriteStartElement(local, ns);
         foreach (XAttribute attr in element.Attributes())
         {
@@ -540,7 +540,7 @@ internal sealed class XmlExtensionDataInfo
     {
         EnsureNoElementCollision(local, ns, ownerInfo);
         if (depth >= options.MaxDepth)
-            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."), XmlProcessingFailureKind.MaxDepthExceeded);
         if (layoutContent)
             XmlSerializer.WriteLayoutForExtension(writer, depth, options);
         writer.WriteStartElement(local, ns);

@@ -1,1 +1,4 @@
 #nullable enable
+CoreXml.AspNetCore.CoreXmlAspNetCoreTelemetry
+const CoreXml.AspNetCore.CoreXmlAspNetCoreTelemetry.ActivitySourceName = "CoreXml.AspNetCore" -> string!
+const CoreXml.AspNetCore.CoreXmlAspNetCoreTelemetry.MeterName = "CoreXml.AspNetCore" -> string!

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
 using Microsoft.AspNetCore.Http;
@@ -120,6 +121,8 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
         ArgumentNullException.ThrowIfNull(encoding);
 
         HttpContext httpContext = context.HttpContext;
+        using Activity? activity = CoreXmlAspNetCoreTelemetry.StartRead();
+        long startTimestamp = CoreXmlAspNetCoreTelemetry.GetStartTimestamp(activity);
         Stream? inputStream = null;
         try
         {
@@ -146,10 +149,12 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
                     inputStream, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);
             }
 
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "read", "success");
             return InputFormatterResult.Success(model);
         }
         catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
         {
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "read", "canceled");
             throw;
         }
         catch (Exception ex) when (ex is XmlProcessingException
@@ -160,11 +165,27 @@ public sealed class CoreXmlInputFormatter : TextInputFormatter
             or NotSupportedException
             or InvalidDataException)
         {
+            CoreXmlAspNetCoreTelemetry.Record(
+                activity,
+                startTimestamp,
+                "read",
+                "failure",
+                CoreXmlAspNetCoreTelemetry.FailureKindTag(ex));
             if (_includeDetailedErrorMessages)
                 context.ModelState.TryAddModelError(string.Empty, ex, context.Metadata);
             else
                 context.ModelState.TryAddModelError(string.Empty, "The XML request body could not be parsed or deserialized.");
             return InputFormatterResult.Failure();
+        }
+        catch (Exception ex)
+        {
+            CoreXmlAspNetCoreTelemetry.Record(
+                activity,
+                startTimestamp,
+                "read",
+                "failure",
+                CoreXmlAspNetCoreTelemetry.FailureKindTag(ex));
+            throw;
         }
         finally
         {
