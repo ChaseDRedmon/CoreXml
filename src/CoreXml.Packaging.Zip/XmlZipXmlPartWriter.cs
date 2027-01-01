@@ -183,6 +183,8 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
     public void Flush()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_completed)
+            return;
         if (_syncWriter is not null)
         {
             _bufferWriter!.Flush();
@@ -197,6 +199,8 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
     public async ValueTask FlushAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_completed)
+            return;
         if (_syncWriter is not null)
         {
             await _bufferWriter!.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -207,7 +211,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
             await _asyncWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Validates well-formedness completion and flushes the underlying entry stream.</summary>
+    /// <summary>Validates well-formedness completion, flushes, and finalizes the underlying ZIP entry stream.</summary>
     public void Complete()
     {
         if (_completed)
@@ -225,10 +229,11 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
         }
 
         _entryStream.Flush();
+        _entryStream.Dispose();
         _completed = true;
     }
 
-    /// <summary>Asynchronously validates well-formedness completion and flushes the underlying entry stream.</summary>
+    /// <summary>Asynchronously validates well-formedness completion, flushes, and finalizes the underlying ZIP entry stream.</summary>
     public async ValueTask CompleteAsync(CancellationToken cancellationToken = default)
     {
         if (_completed)
@@ -246,6 +251,7 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
         }
 
         await _entryStream.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
+        await _entryStream.DisposeAsync().ConfigureAwait(false);
         _completed = true;
     }
 

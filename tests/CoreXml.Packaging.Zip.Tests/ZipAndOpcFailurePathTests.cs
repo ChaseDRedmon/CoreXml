@@ -184,6 +184,58 @@ public sealed class ZipAndOpcFailurePathTests
     }
 
     [Test]
+    public async Task XmlZipXmlPartWriter_CompleteAndCompleteAsync_ReleaseActiveEntryImmediately_AllowingSameScopeFinishAndNextEntry()
+    {
+        // 1. Synchronous using-declaration pattern: Complete() immediately releases _activeEntryStream
+        //    so a second entry and writer.Finish() succeed in the same lexical scope before Dispose() runs.
+        using (var ms = new MemoryStream())
+        {
+            using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+            {
+                using XmlZipXmlPartWriter a = writer.OpenXmlWriter("a.xml");
+                a.StartElement("a");
+                a.Text("first");
+                a.EndElement();
+                a.Complete();
+                (a.BytesWritten > 0).ShouldBeTrue();
+
+                using XmlZipXmlPartWriter b = writer.OpenXmlWriter("b.xml");
+                b.StartElement("b");
+                b.Text("second");
+                b.EndElement();
+                b.Complete();
+
+                writer.Finish();
+            }
+
+            ms.Position = 0;
+            using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, leaveOpen: true);
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("a.xml")).ShouldBe("<a>first</a>");
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("b.xml")).ShouldBe("<b>second</b>");
+        }
+
+        // 2. Async await-using-declaration pattern: CompleteAsync() immediately releases _activeEntryStream.
+        using (var ms = new MemoryStream())
+        {
+            using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+            {
+                await using XmlZipXmlPartWriter c = writer.OpenXmlWriter("c.xml");
+                await c.StartElementAsync("c");
+                await c.TextAsync("async-entry");
+                await c.EndElementAsync();
+                await c.CompleteAsync();
+                (c.BytesWritten > 0).ShouldBeTrue();
+
+                writer.Finish();
+            }
+
+            ms.Position = 0;
+            using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, leaveOpen: true);
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("c.xml")).ShouldBe("<c>async-entry</c>");
+        }
+    }
+
+    [Test]
     public void XmlZipPackageReader_OpenFailure_LeaveOpenFalse_ConsistentBetweenSeekableAndNonSeekable()
     {
         byte[] corrupt = "not-a-valid-zip-header-bytes"u8.ToArray();
