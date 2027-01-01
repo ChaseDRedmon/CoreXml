@@ -301,25 +301,15 @@ internal sealed class StreamingValidationState : IDisposable
         int prefixLen = reader.PrefixByteLength;
         int localLen = reader.LocalNameByteLength;
 
-        if (prefixLen == 0 && localLen == 5)
+        if (prefixLen == 0 && reader.LocalNameEquals(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
         {
-            StackBuffer8<byte> bufStorage = default;
-            Span<byte> buf = bufStorage.AsSpan(5);
-            if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
-            {
-                _ = _namespaces.DeclareAttributeValue([], ref reader);
-                return;
-            }
+            _ = _namespaces.DeclareAttributeValue([], ref reader);
+            return;
         }
-        else if (prefixLen == 5)
+        if (prefixLen == 5 && reader.PrefixEquals(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
         {
-            StackBuffer8<byte> bufStorage = default;
-            Span<byte> buf = bufStorage.AsSpan(5);
-            if (reader.TryCopyPrefixTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
-            {
-                DeclarePrefixedNamespace(localLen, ref reader);
-                return;
-            }
+            DeclarePrefixedNamespace(localLen, ref reader);
+            return;
         }
 
         if (_pendingParentSkip)

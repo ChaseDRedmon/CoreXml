@@ -69,7 +69,20 @@ public sealed class XmlEncryptedTempFile : IDisposable
         }
         else
         {
-            dir = stagingDirectory;
+            XmlPathConfinementResult confined = XmlPathConfinement.CanonicalizeRoot(
+                stagingDirectory,
+                XmlSymlinkRootPolicy.ResolveCanonical,
+                requireExists: false);
+            if (!confined.IsValid)
+            {
+                if (confined.Status == XmlPathConfinementStatus.AccessDenied)
+                    ThrowScrubbedAccessDenied();
+                if (confined.Status == XmlPathConfinementStatus.IoError)
+                    ThrowScrubbedIoFailure();
+                throw new ArgumentException("Staging directory path failed confinement validation.", nameof(stagingDirectory));
+            }
+
+            dir = confined.CanonicalPath!;
             try
             {
                 if (!OperatingSystem.IsWindows())
