@@ -384,22 +384,26 @@ internal sealed class NamedEntityAugmentingResolver(
             if (_sniffer is null)
             {
                 int headerCap = _table.IsAsciiOnly ? 4 : 256;
-                _sniffer = new byte[headerCap];
+                byte[] sniffer = new byte[headerCap];
                 int filled = 0;
-                while (filled < _sniffer.Length)
+                bool eof = false;
+                while (filled < sniffer.Length)
                 {
-                    int r = _inner.Read(_sniffer, filled, _sniffer.Length - filled);
+                    int r = _inner.Read(sniffer, filled, sniffer.Length - filled);
                     if (r == 0)
                     {
-                        _innerEof = true;
+                        eof = true;
                         break;
                     }
 
                     filled += r;
                 }
 
+                byte[] trailer = EncodeTrailer(sniffer.AsSpan(0, filled), _table, _neRefPeName);
+                _sniffer = sniffer;
                 _snifferLength = filled;
-                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table, _neRefPeName);
+                _innerEof = eof;
+                _trailer = trailer;
             }
 
             if (_snifferOffset < _snifferLength)
@@ -429,6 +433,7 @@ internal sealed class NamedEntityAugmentingResolver(
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (buffer.IsEmpty)
             {
                 return 0;
@@ -442,22 +447,26 @@ internal sealed class NamedEntityAugmentingResolver(
             if (_sniffer is null)
             {
                 int headerCap = _table.IsAsciiOnly ? 4 : 256;
-                _sniffer = new byte[headerCap];
+                byte[] sniffer = new byte[headerCap];
                 int filled = 0;
-                while (filled < _sniffer.Length)
+                bool eof = false;
+                while (filled < sniffer.Length)
                 {
-                    int r = await _inner.ReadAsync(_sniffer.AsMemory(filled, _sniffer.Length - filled), cancellationToken).ConfigureAwait(false);
+                    int r = await _inner.ReadAsync(sniffer.AsMemory(filled, sniffer.Length - filled), cancellationToken).ConfigureAwait(false);
                     if (r == 0)
                     {
-                        _innerEof = true;
+                        eof = true;
                         break;
                     }
 
                     filled += r;
                 }
 
+                byte[] trailer = EncodeTrailer(sniffer.AsSpan(0, filled), _table, _neRefPeName);
+                _sniffer = sniffer;
                 _snifferLength = filled;
-                _trailer = EncodeTrailer(_sniffer.AsSpan(0, _snifferLength), _table, _neRefPeName);
+                _innerEof = eof;
+                _trailer = trailer;
             }
 
             if (_snifferOffset < _snifferLength)

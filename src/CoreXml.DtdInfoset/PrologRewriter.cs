@@ -1676,6 +1676,9 @@ internal static class PrologRewriter
 
         public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default)
         {
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled<int>(cancellationToken);
+
             char[] buf = GetPrefixOrThrow();
             if (_prefixOffset < prefixLength)
             {

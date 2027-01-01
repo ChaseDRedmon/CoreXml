@@ -1137,7 +1137,7 @@ internal sealed class RelaxNgValidationState : IDisposable
                     RelaxNgSeverity.Error,
                     knownAttr ? RelaxNgErrorCode.InvalidAttributeValue : RelaxNgErrorCode.UnexpectedAttribute,
                     knownAttr
-                        ? $"Attribute '{FormatName(aNs, aLocal)}' value '{aVal}' does not satisfy the RELAX NG pattern."
+                        ? $"Attribute '{FormatName(aNs, aLocal)}' value '{Truncate(aVal)}' does not satisfy the RELAX NG pattern."
                         : $"Attribute '{FormatName(aNs, aLocal)}' is not allowed on element '{FormatName(ns, local)}'.",
                     BuildPath() + "/@" + aLocal,
                     attr.Offset,
@@ -1690,7 +1690,7 @@ internal static class RelaxNgStreamingRunner
             while (!state.ShouldStopEarly && reader.Read())
                 state.ConsumeToken(ref reader, utf8Xml, baseOffset: 0);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (RelaxNgErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalError(code, ex.Message, reader.BytesConsumed, rule, utf8Xml);
@@ -1714,7 +1714,7 @@ internal static class RelaxNgStreamingRunner
             while (!state.ShouldStopEarly && reader.Read())
                 state.ConsumeToken(ref reader, [], baseOffset: 0);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (RelaxNgErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalError(code, ex.Message, reader.BytesConsumed, rule, []);
@@ -1750,12 +1750,16 @@ internal static class RelaxNgStreamingRunner
 
                 if (buffered == buffer.Length)
                 {
-                    if (buffer.Length >= options.MaxDocumentBytes)
+                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+                    if (buffer.Length >= maxBuffer)
                     {
-                        state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, "Single XML token exceeds MaxDocumentBytes.", totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
+                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
+                            ? "Single XML token exceeds MaxDocumentBytes."
+                            : "Single XML token exceeds maximum supported buffer size.";
+                        state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
                         break;
                     }
-                    int nextSize = (int)Math.Min(options.MaxDocumentBytes, (long)buffer.Length * 2);
+                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     buffer.AsSpan(0, buffered).CopyTo(grown);
                     ZeroingArrayPool.Return(buffer);
@@ -1839,12 +1843,16 @@ internal static class RelaxNgStreamingRunner
 
                 if (buffered == buffer.Length)
                 {
-                    if (buffer.Length >= options.MaxDocumentBytes)
+                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+                    if (buffer.Length >= maxBuffer)
                     {
-                        state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, "Single XML token exceeds MaxDocumentBytes.", totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
+                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
+                            ? "Single XML token exceeds MaxDocumentBytes."
+                            : "Single XML token exceeds maximum supported buffer size.";
+                        state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
                         break;
                     }
-                    int nextSize = (int)Math.Min(options.MaxDocumentBytes, (long)buffer.Length * 2);
+                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     buffer.AsSpan(0, buffered).CopyTo(grown);
                     ZeroingArrayPool.Return(buffer);
@@ -1878,7 +1886,7 @@ internal static class RelaxNgStreamingRunner
                 if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
                     continue;
 
-                int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
+                int consumed = ProcessChunkCore(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state, cancellationToken);
                 if (consumed > 0)
                 {
                     state.AdvanceChunkLineInfo(buffer.AsSpan(0, consumed));
@@ -1973,7 +1981,7 @@ internal static class RelaxNgStreamingRunner
                     continue;
                 }
 
-                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
+                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state, cancellationToken);
                 SequencePosition consumedPos = buffer.GetPosition(consumed);
                 if (consumed > 0)
                 {
@@ -2004,15 +2012,28 @@ internal static class RelaxNgStreamingRunner
         bool isFinal,
         long baseOffset,
         ref Utf8XmlReaderState readerState,
-        RelaxNgValidationState state)
+        RelaxNgValidationState state) =>
+        ProcessChunkCore(span, isFinal, baseOffset, ref readerState, state, CancellationToken.None);
+
+    private static int ProcessChunkCore(
+        ReadOnlySpan<byte> span,
+        bool isFinal,
+        long baseOffset,
+        ref Utf8XmlReaderState readerState,
+        RelaxNgValidationState state,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var reader = new Utf8XmlReader(span, isFinal, readerState);
         try
         {
             while (!state.ShouldStopEarly && reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 state.ConsumeToken(ref reader, span, baseOffset);
+            }
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (RelaxNgErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, span);
@@ -2026,34 +2047,39 @@ internal static class RelaxNgStreamingRunner
         bool isFinal,
         long baseOffset,
         ref Utf8XmlReaderState readerState,
-        RelaxNgValidationState state)
+        RelaxNgValidationState state,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         byte[]? rentedLinear = null;
-        ReadOnlySpan<byte> singleSpan;
-        if (sequence.IsSingleSegment)
-        {
-            singleSpan = sequence.FirstSpan;
-        }
-        else if (sequence.Length <= 256 * 1024)
-        {
-            rentedLinear = ArrayPool<byte>.Shared.Rent((int)sequence.Length);
-            sequence.CopyTo(rentedLinear);
-            singleSpan = rentedLinear.AsSpan(0, (int)sequence.Length);
-        }
-        else
-        {
-            singleSpan = [];
-        }
-
         try
         {
+            ReadOnlySpan<byte> singleSpan;
+            if (sequence.IsSingleSegment)
+            {
+                singleSpan = sequence.FirstSpan;
+            }
+            else if (sequence.Length <= 256 * 1024)
+            {
+                rentedLinear = ArrayPool<byte>.Shared.Rent((int)sequence.Length);
+                sequence.CopyTo(rentedLinear);
+                singleSpan = rentedLinear.AsSpan(0, (int)sequence.Length);
+            }
+            else
+            {
+                singleSpan = [];
+            }
+
             var reader = new Utf8XmlReader(sequence, isFinal, readerState);
             try
             {
                 while (!state.ShouldStopEarly && reader.Read())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                     state.ConsumeToken(ref reader, singleSpan, baseOffset);
+                }
             }
-            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+            catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or OverflowException)
             {
                 (RelaxNgErrorCode code, string rule) = ClassifyReaderError(ex);
                 state.RecordFatalError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, singleSpan);

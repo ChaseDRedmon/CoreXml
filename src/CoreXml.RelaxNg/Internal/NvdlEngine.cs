@@ -4,6 +4,7 @@ using CoreXml.Dom;
 using CoreXml.RelaxNg.Nvdl;
 using CoreXml.Schema;
 using CoreXml.Schematron;
+using CoreXml.XPath;
 
 namespace CoreXml.RelaxNg.Internal;
 
@@ -14,8 +15,16 @@ internal static class NvdlEngine
     internal static NvdlValidationResult ValidateSpan(
         CompiledNvdlSchema schema,
         ReadOnlySpan<byte> utf8Xml,
-        NvdlValidationOptions options)
+        NvdlValidationOptions options) =>
+        ValidateSpanCore(schema, utf8Xml, options, CancellationToken.None);
+
+    private static NvdlValidationResult ValidateSpanCore(
+        CompiledNvdlSchema schema,
+        ReadOnlySpan<byte> utf8Xml,
+        NvdlValidationOptions options,
+        CancellationToken methodCancellationToken)
     {
+        methodCancellationToken.ThrowIfCancellationRequested();
         if (utf8Xml.Length > options.MaxDocumentBytes)
             return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
         if (options.CancellationToken.IsCancellationRequested)
@@ -50,7 +59,8 @@ internal static class NvdlEngine
 
         using (doc)
         {
-            var state = new DispatchState(schema, options);
+            methodCancellationToken.ThrowIfCancellationRequested();
+            var state = new DispatchState(schema, options, methodCancellationToken);
             state.ProcessElementTrigger(doc.RootElement, schema.StartMode, "/" + doc.RootElement.LocalName + "[1]", parentRelativePath: null, depth: 1, suppressedNs: null);
             return state.BuildResult();
         }
@@ -102,10 +112,11 @@ internal static class NvdlEngine
             return CancelledResult();
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (options.CancellationToken.IsCancellationRequested)
             return CancelledResult();
 
-        return ValidateSpan(schema, buffer.WrittenSpan, options);
+        return ValidateSpanCore(schema, buffer.WrittenSpan, options, cancellationToken);
     }
 
     internal static async ValueTask<NvdlValidationResult> ValidatePipeReaderAsync(
@@ -135,32 +146,36 @@ internal static class NvdlEngine
             return CancelledResult();
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (options.CancellationToken.IsCancellationRequested)
             return CancelledResult();
 
-        return ValidateSpan(schema, buffer.WrittenSpan, options);
+        return ValidateSpanCore(schema, buffer.WrittenSpan, options, cancellationToken);
     }
 
     private sealed class DispatchState
     {
         private readonly CompiledNvdlSchema _schema;
         private readonly NvdlValidationOptions _options;
+        private readonly CancellationToken _methodCancellationToken;
         private readonly List<NvdlDiagnostic> _diagnostics = [];
         private readonly long _maxCumulativeProjectedBytes;
         private long _cumulativeProjectedBytes;
         private int _sectionsValidated;
         private bool _truncated;
 
-        internal DispatchState(CompiledNvdlSchema schema, NvdlValidationOptions options)
+        internal DispatchState(CompiledNvdlSchema schema, NvdlValidationOptions options, CancellationToken methodCancellationToken)
         {
             _schema = schema;
             _options = options;
+            _methodCancellationToken = methodCancellationToken;
             long scaled = options.MaxDocumentBytes > long.MaxValue / 8 ? long.MaxValue : options.MaxDocumentBytes * 8L;
             _maxCumulativeProjectedBytes = Math.Max(64L * 1024 * 1024, scaled);
         }
 
         internal void ProcessElementTrigger(XmlElementView sectionRoot, string modeName, string docPath, string? parentRelativePath, int depth, string? suppressedNs)
         {
+            _methodCancellationToken.ThrowIfCancellationRequested();
             if (_truncated)
                 return;
             if (_options.CancellationToken.IsCancellationRequested)
@@ -259,13 +274,19 @@ internal static class NvdlEngine
             try
             {
                 var activeNs = new Dictionary<string, string>(StringComparer.Ordinal);
-                using var writer = new Utf8XmlWriter(writerBuf, new XmlWriterOptions { MaxDepth = Math.Max(64, _options.MaxDepth), NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) });
+                var writerOpts = CreateProjectionWriterOptions(Math.Max(64, _options.MaxDepth), limit);
+                using var writer = new Utf8XmlWriter(writerBuf, writerOpts);
                 WriteProjectedElement(writer, sectionRoot, sectionRoot.NamespaceUri, childMode, contextOverrides, docPath, relativePath: sectionRoot.LocalName, isSectionRoot: true, depth, dispatchChildren, activeNs, suppressedNs);
                 writer.Complete();
             }
-            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+            catch (XmlProcessingException ex)
             {
-                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, sectionRoot.NamespaceUri, "stx-limit-max-projected-bytes", string.Create(CultureInfo.InvariantCulture, $"NVDL projected section bytes exceeded MaxDocumentBytes ({_options.MaxDocumentBytes}) or cumulative limit."), docPath);
+                EmitProjectionFailure(ex, sectionRoot.NamespaceUri, docPath, isAttributeSection: false);
+                return;
+            }
+            catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+            {
+                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, sectionRoot.NamespaceUri, "nvdl-projection-error", ex.Message, docPath);
                 _truncated = true;
                 return;
             }
@@ -283,6 +304,12 @@ internal static class NvdlEngine
             int depth,
             string? suppressedNs)
         {
+            _methodCancellationToken.ThrowIfCancellationRequested();
+            if (_options.CancellationToken.IsCancellationRequested)
+            {
+                _truncated = true;
+                return;
+            }
             if (_truncated)
                 return;
 
@@ -291,6 +318,12 @@ internal static class NvdlEngine
             Dictionary<string, int>? counts = null;
             foreach (XmlElementView child in el.EnumerateElements())
             {
+                _methodCancellationToken.ThrowIfCancellationRequested();
+                if (_options.CancellationToken.IsCancellationRequested)
+                {
+                    _truncated = true;
+                    return;
+                }
                 if (_truncated)
                     return;
 
@@ -329,6 +362,13 @@ internal static class NvdlEngine
             Dictionary<string, string> activeNs,
             string? parentSuppressedNs)
         {
+            _methodCancellationToken.ThrowIfCancellationRequested();
+            if (_options.CancellationToken.IsCancellationRequested)
+            {
+                _truncated = true;
+                return;
+            }
+
             string effectiveMode = ResolveContextMode(contextOverrides, relativePath, modeName);
             string qname = el.Prefix.Length > 0 ? $"{el.Prefix}:{el.LocalName}" : el.LocalName;
             writer.StartElement(qname);
@@ -627,7 +667,7 @@ internal static class NvdlEngine
                     using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true, limit);
                     try
                     {
-                        using var writer = new Utf8XmlWriter(buf, new XmlWriterOptions { MaxDepth = 64, NamespaceMode = true, MaxNamespaceDeclarations = Math.Max(128, _options.ReaderOptions.MaxNamespaceDeclarations ?? 128) });
+                        using var writer = new Utf8XmlWriter(buf, CreateProjectionWriterOptions(64, limit));
                         writer.StartElement("nvdl:attributes");
                         writer.Attribute("xmlns:nvdl", RelaxNgConstants.NvdlInstanceNamespace);
                         var declared = new HashSet<string>(StringComparer.Ordinal);
@@ -646,9 +686,14 @@ internal static class NvdlEngine
                         writer.EndElement();
                         writer.Complete();
                     }
-                    catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+                    catch (XmlProcessingException ex)
                     {
-                        Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, attrNs, "stx-limit-max-projected-bytes", "NVDL projected attribute section exceeded byte limit.", docPath);
+                        EmitProjectionFailure(ex, attrNs, docPath, isAttributeSection: true);
+                        return;
+                    }
+                    catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+                    {
+                        Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, attrNs, "nvdl-projection-error", ex.Message, docPath);
                         _truncated = true;
                         return;
                     }
@@ -658,70 +703,146 @@ internal static class NvdlEngine
             }
         }
 
+        private XmlWriterOptions CreateProjectionWriterOptions(int maxDepth, int maxDocumentBytes) =>
+            new()
+            {
+                MaxDepth = Math.Min(maxDepth, _options.ReaderOptions.MaxDepth),
+                NamespaceMode = true,
+                MaxNameLength = _options.ReaderOptions.MaxNameLength,
+                MaxAttributes = _options.ReaderOptions.MaxAttributes,
+                MaxNamespaceDeclarations = _options.ReaderOptions.MaxNamespaceDeclarations ?? 128,
+                MaxDocumentBytes = maxDocumentBytes,
+            };
+
+        private void EmitProjectionFailure(XmlProcessingException ex, string namespaceUri, string docPath, bool isAttributeSection)
+        {
+            string code = ex.FailureKind switch
+            {
+                XmlProcessingFailureKind.MaxSizeExceeded => "stx-limit-max-projected-bytes",
+                XmlProcessingFailureKind.MaxDepthExceeded => "stx-limit-max-depth",
+                XmlProcessingFailureKind.MaxAttributesExceeded => "stx-limit-max-attributes",
+                XmlProcessingFailureKind.MaxNameLengthExceeded => "stx-limit-max-name-length",
+                XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded => "stx-limit-max-namespaces",
+                _ => "xml-well-formed",
+            };
+            string message = ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded
+                ? (isAttributeSection
+                    ? "NVDL projected attribute section exceeded byte limit."
+                    : string.Create(CultureInfo.InvariantCulture, $"NVDL projected section bytes exceeded MaxDocumentBytes ({_options.MaxDocumentBytes}) or cumulative limit."))
+                : ex.Message;
+            Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, namespaceUri, code, message, docPath);
+            _truncated = true;
+        }
+
         private void RunValidator(CompiledNvdlValidator validator, ReadOnlySpan<byte> sectionUtf8, string namespaceUri, string sectionPath)
         {
-            switch (validator.Kind)
+            _methodCancellationToken.ThrowIfCancellationRequested();
+            if (_options.CancellationToken.IsCancellationRequested)
             {
-                case NvdlValidatorKind.RelaxNgXml:
-                case NvdlValidatorKind.RelaxNgCompact:
-                {
-                    RelaxNgValidationResult res = validator.RelaxNg!.Validate(sectionUtf8, new RelaxNgValidationOptions
-                    {
-                        MaxDepth = _options.MaxDepth,
-                        MaxDocumentBytes = _options.MaxDocumentBytes,
-                        MaxDiagnostics = Math.Max(1, _options.MaxDiagnostics - _diagnostics.Count),
-                        CollectLineInfo = _options.CollectLineInfo,
-                        ReaderOptions = _options.ReaderOptions,
-                        CancellationToken = _options.CancellationToken,
-                    });
-                    for (int i = 0; i < res.Diagnostics.Count && !_truncated; i++)
-                    {
-                        RelaxNgDiagnostic d = res.Diagnostics[i];
-                        Emit(d.Severity, validator.Kind, namespaceUri, d.ErrorCode.ToString(), d.Message, CombinePaths(sectionPath, d.Path), d.Line, d.Column, d.ByteOffset);
-                    }
-                    if (res.Truncated && _diagnostics.Count >= _options.MaxDiagnostics)
-                        _truncated = true;
-                    break;
-                }
+                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, namespaceUri, "nvdl-cancelled", "NVDL validation was cancelled.", sectionPath);
+                _truncated = true;
+                return;
+            }
 
-                case NvdlValidatorKind.XmlSchema:
+            try
+            {
+                switch (validator.Kind)
                 {
-                    XmlSchemaValidationResult res = validator.XmlSchema!.Validate(sectionUtf8, new XmlSchemaValidationOptions
+                    case NvdlValidatorKind.RelaxNgXml:
+                    case NvdlValidatorKind.RelaxNgCompact:
                     {
-                        MaxDepth = _options.MaxDepth,
-                        MaxDocumentBytes = _options.MaxDocumentBytes,
-                        MaxDiagnostics = Math.Max(1, _options.MaxDiagnostics - _diagnostics.Count),
-                        CollectLineInfo = _options.CollectLineInfo,
-                        ReaderOptions = _options.ReaderOptions,
-                    });
-                    for (int i = 0; i < res.Diagnostics.Count && !_truncated; i++)
-                    {
-                        XmlSchemaValidationDiagnostic d = res.Diagnostics[i];
-                        RelaxNgSeverity sev = d.Severity == XmlSchemaSeverity.Warning ? RelaxNgSeverity.Warning : RelaxNgSeverity.Error;
-                        Emit(sev, NvdlValidatorKind.XmlSchema, namespaceUri, d.ErrorCode.ToString(), d.Message, CombinePaths(sectionPath, d.Path), d.Line, d.Column, d.ByteOffset);
+                        using var linkedCts = _methodCancellationToken.CanBeCanceled && _options.CancellationToken.CanBeCanceled
+                            ? CancellationTokenSource.CreateLinkedTokenSource(_methodCancellationToken, _options.CancellationToken)
+                            : null;
+                        CancellationToken evalCt = linkedCts?.Token ?? (_methodCancellationToken.CanBeCanceled ? _methodCancellationToken : _options.CancellationToken);
+                        RelaxNgValidationResult res = validator.RelaxNg!.Validate(sectionUtf8, new RelaxNgValidationOptions
+                        {
+                            MaxDepth = _options.MaxDepth,
+                            MaxDocumentBytes = _options.MaxDocumentBytes,
+                            MaxDiagnostics = Math.Max(1, _options.MaxDiagnostics - _diagnostics.Count),
+                            CollectLineInfo = _options.CollectLineInfo,
+                            ReaderOptions = _options.ReaderOptions,
+                            CancellationToken = evalCt,
+                        });
+                        _methodCancellationToken.ThrowIfCancellationRequested();
+                        for (int i = 0; i < res.Diagnostics.Count && !_truncated; i++)
+                        {
+                            RelaxNgDiagnostic d = res.Diagnostics[i];
+                            Emit(d.Severity, validator.Kind, namespaceUri, d.ErrorCode.ToString(), d.Message, CombinePaths(sectionPath, d.Path), d.Line, d.Column, d.ByteOffset);
+                        }
+                        if (res.Truncated && (_diagnostics.Count >= _options.MaxDiagnostics || _options.CancellationToken.IsCancellationRequested))
+                            _truncated = true;
+                        break;
                     }
-                    if (res.Truncated && _diagnostics.Count >= _options.MaxDiagnostics)
-                        _truncated = true;
-                    break;
-                }
 
-                case NvdlValidatorKind.Schematron:
-                {
-                    SchematronReport report = validator.Schematron!.Validate(sectionUtf8, new SchematronValidationOptions
+                    case NvdlValidatorKind.XmlSchema:
                     {
-                        MaxFindings = Math.Max(1, _options.MaxDiagnostics - _diagnostics.Count),
-                        CancellationToken = _options.CancellationToken,
-                    });
-                    for (int i = 0; i < report.Findings.Count && !_truncated; i++)
-                    {
-                        SchematronFinding f = report.Findings[i];
-                        RelaxNgSeverity sev = f.Severity == SchematronSeverity.Error ? RelaxNgSeverity.Error : RelaxNgSeverity.Warning;
-                        Emit(sev, NvdlValidatorKind.Schematron, namespaceUri, f.AssertionId ?? "schematron", f.Message, CombinePaths(sectionPath, f.Location), 0, 0, f.ByteOffset ?? 0);
+                        XmlSchemaValidationResult res = validator.XmlSchema!.Validate(sectionUtf8, new XmlSchemaValidationOptions
+                        {
+                            MaxDepth = _options.MaxDepth,
+                            MaxDocumentBytes = _options.MaxDocumentBytes,
+                            MaxDiagnostics = Math.Max(1, _options.MaxDiagnostics - _diagnostics.Count),
+                            CollectLineInfo = _options.CollectLineInfo,
+                            ReaderOptions = _options.ReaderOptions,
+                        });
+                        for (int i = 0; i < res.Diagnostics.Count && !_truncated; i++)
+                        {
+                            XmlSchemaValidationDiagnostic d = res.Diagnostics[i];
+                            RelaxNgSeverity sev = d.Severity == XmlSchemaSeverity.Warning ? RelaxNgSeverity.Warning : RelaxNgSeverity.Error;
+                            Emit(sev, NvdlValidatorKind.XmlSchema, namespaceUri, d.ErrorCode.ToString(), d.Message, CombinePaths(sectionPath, d.Path), d.Line, d.Column, d.ByteOffset);
+                        }
+                        if (res.Truncated && _diagnostics.Count >= _options.MaxDiagnostics)
+                            _truncated = true;
+                        break;
                     }
-                    if (report.Truncated && _diagnostics.Count >= _options.MaxDiagnostics)
-                        _truncated = true;
-                    break;
+
+                    case NvdlValidatorKind.Schematron:
+                    {
+                        using var linkedCts = _methodCancellationToken.CanBeCanceled && _options.CancellationToken.CanBeCanceled
+                            ? CancellationTokenSource.CreateLinkedTokenSource(_methodCancellationToken, _options.CancellationToken)
+                            : null;
+                        CancellationToken evalCt = linkedCts?.Token ?? (_methodCancellationToken.CanBeCanceled ? _methodCancellationToken : _options.CancellationToken);
+                        SchematronReport report = validator.Schematron!.Validate(sectionUtf8, new SchematronValidationOptions
+                        {
+                            MaxFindings = Math.Max(1, _options.MaxDiagnostics - _diagnostics.Count),
+                            CancellationToken = evalCt,
+                        });
+                        for (int i = 0; i < report.Findings.Count && !_truncated; i++)
+                        {
+                            SchematronFinding f = report.Findings[i];
+                            RelaxNgSeverity sev = f.Severity == SchematronSeverity.Error ? RelaxNgSeverity.Error : RelaxNgSeverity.Warning;
+                            Emit(sev, NvdlValidatorKind.Schematron, namespaceUri, f.AssertionId ?? "schematron", f.Message, CombinePaths(sectionPath, f.Location), 0, 0, f.ByteOffset ?? 0);
+                        }
+                        if (report.Truncated && _diagnostics.Count >= _options.MaxDiagnostics)
+                            _truncated = true;
+                        break;
+                    }
                 }
+            }
+            catch (OperationCanceledException) when (!_methodCancellationToken.IsCancellationRequested && _options.CancellationToken.IsCancellationRequested)
+            {
+                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Builtin, namespaceUri, "nvdl-cancelled", "NVDL validation was cancelled.", sectionPath);
+                _truncated = true;
+            }
+            catch (XmlXPathException ex)
+            {
+                Emit(RelaxNgSeverity.Error, validator.Kind, namespaceUri, "schematron-xpath-error", ex.Message, sectionPath);
+                _truncated = true;
+            }
+            catch (SchematronException ex)
+            {
+                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.Schematron, namespaceUri, ex.FailureCode, ex.Message, sectionPath);
+                _truncated = true;
+            }
+            catch (XmlSchemaException ex)
+            {
+                Emit(RelaxNgSeverity.Error, NvdlValidatorKind.XmlSchema, namespaceUri, ex.ErrorCode.ToString(), ex.Message, sectionPath);
+                _truncated = true;
+            }
+            catch (RelaxNgException ex)
+            {
+                Emit(RelaxNgSeverity.Error, validator.Kind, namespaceUri, ex.ErrorCode.ToString(), ex.Message, sectionPath);
+                _truncated = true;
             }
         }
 
