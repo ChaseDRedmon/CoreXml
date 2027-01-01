@@ -43,7 +43,8 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans,
         Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans,
-        out HashSet<INamedTypeSymbol> cyclicWriteModels)
+        out HashSet<INamedTypeSymbol> cyclicWriteModels,
+        Dictionary<INamedTypeSymbol, string>? bailoutReasons = null)
     {
         bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
         bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
@@ -54,6 +55,8 @@ public sealed partial class XmlSerializerGenerator
             var reason = IsWriteLocallySupportedModel(coreAssembly, module, modelSet, model, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans);
             if (reason is null)
                 supported.Add(model);
+            else if (bailoutReasons is not null && !bailoutReasons.ContainsKey(model))
+                bailoutReasons[model] = reason;
         }
 
         void PruneUnreferenced()
@@ -64,9 +67,11 @@ public sealed partial class XmlSerializerGenerator
                 changed = false;
                 foreach (var model in supported.ToArray())
                 {
-                    if (!AreAllWriteReferencedModelsEligible(coreAssembly, module, model, supported, extendedWriteScalars, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans))
+                    if (!AreAllWriteReferencedModelsEligible(coreAssembly, module, model, supported, extendedWriteScalars, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans, out INamedTypeSymbol? ineligibleChild))
                     {
                         supported.Remove(model);
+                        if (bailoutReasons is not null && ineligibleChild is not null && !bailoutReasons.ContainsKey(model))
+                            bailoutReasons[model] = FormatCascadedBailoutReason(ineligibleChild, bailoutReasons);
                         changed = true;
                     }
                 }
@@ -86,6 +91,8 @@ public sealed partial class XmlSerializerGenerator
             if (ComputeStaticMaxWriteDepth(coreAssembly, module, model, supported, depthMemo, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans) > DefaultMaxDepth)
             {
                 supported.Remove(model);
+                if (bailoutReasons is not null && !bailoutReasons.ContainsKey(model))
+                    bailoutReasons[model] = "static write depth exceeds default MaxDepth (64)";
                 depthPruned = true;
             }
         }
@@ -107,8 +114,10 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans,
+        out INamedTypeSymbol? ineligibleChild)
     {
+        ineligibleChild = null;
         if (unionPlans is not null && unionPlans.TryGetValue(model, out var up))
         {
             for (int ci = 0; ci < up.Cases.Length; ci++)
@@ -124,6 +133,7 @@ public sealed partial class XmlSerializerGenerator
                             !IsWriteSupportedScalarOrEnum(coreAssembly, childNamed, extendedWriteScalars, contextType) &&
                             !supported.Contains(childNamed))
                         {
+                            ineligibleChild = childNamed;
                             return false;
                         }
                     }
@@ -136,7 +146,10 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < pp.DerivedEntries.Length; i++)
             {
                 if (!supported.Contains(pp.DerivedEntries[i].DerivedType))
+                {
+                    ineligibleChild = pp.DerivedEntries[i].DerivedType;
                     return false;
+                }
             }
         }
         if (IsAbstractOrInterface(model))
@@ -159,6 +172,7 @@ public sealed partial class XmlSerializerGenerator
                         !IsWriteSupportedScalarOrEnum(coreAssembly, childNamed, extendedWriteScalars, contextType) &&
                         !supported.Contains(childNamed))
                     {
+                        ineligibleChild = childNamed;
                         return false;
                     }
                 }

@@ -1071,7 +1071,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null,
+        Dictionary<INamedTypeSymbol, string>? bailoutReasons = null)
     {
         if (models.Count == 0)
             return models;
@@ -1089,6 +1090,8 @@ public sealed partial class XmlSerializerGenerator
                 if (!TryAnalyzeLeafConverterMeta(coreAssembly, binding, e.Symbol, e.Type, out _))
                 {
                     allowed.Remove(m);
+                    if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                        bailoutReasons[m] = $"member '{e.Symbol.Name}' uses an unsupported leaf XmlConverter binding";
                     changed = true;
                     break;
                 }
@@ -1116,6 +1119,8 @@ public sealed partial class XmlSerializerGenerator
                             if (initialSet.Contains(nm) && !allowed.Contains(nm))
                             {
                                 allowed.Remove(m);
+                                if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                                    bailoutReasons[m] = FormatCascadedBailoutReason(nm, bailoutReasons);
                                 changed = true;
                                 removed = true;
                                 break;
@@ -1132,6 +1137,8 @@ public sealed partial class XmlSerializerGenerator
                         if (initialSet.Contains(dm) && !allowed.Contains(dm))
                         {
                             allowed.Remove(m);
+                            if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                                bailoutReasons[m] = FormatCascadedBailoutReason(dm, bailoutReasons);
                             changed = true;
                             removed = true;
                             break;
@@ -1156,6 +1163,8 @@ public sealed partial class XmlSerializerGenerator
                             if (initialSet.Contains(nm) && !allowed.Contains(nm))
                             {
                                 allowed.Remove(m);
+                                if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                                    bailoutReasons[m] = FormatCascadedBailoutReason(nm, bailoutReasons);
                                 changed = true;
                                 removed = true;
                                 break;
@@ -2870,7 +2879,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null,
+        Dictionary<INamedTypeSymbol, string>? bailoutReasons = null)
     {
         if (writeModels.Count == 0)
             return writeModels;
@@ -2884,6 +2894,8 @@ public sealed partial class XmlSerializerGenerator
                 ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, m, initialSet, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans))
             {
                 allowed.Remove(m);
+                if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                    bailoutReasons[m] = "combines XmlQualifiedName attribute with non-empty child element namespaces";
                 changed = true;
             }
         }
@@ -2909,6 +2921,8 @@ public sealed partial class XmlSerializerGenerator
                             if (initialSet.Contains(nm) && !allowed.Contains(nm))
                             {
                                 allowed.Remove(m);
+                                if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                                    bailoutReasons[m] = FormatCascadedBailoutReason(nm, bailoutReasons);
                                 changed = true;
                                 removed = true;
                                 break;
@@ -2925,6 +2939,8 @@ public sealed partial class XmlSerializerGenerator
                         if (initialSet.Contains(dm) && !allowed.Contains(dm))
                         {
                             allowed.Remove(m);
+                            if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                                bailoutReasons[m] = FormatCascadedBailoutReason(dm, bailoutReasons);
                             changed = true;
                             removed = true;
                             break;
@@ -2948,6 +2964,8 @@ public sealed partial class XmlSerializerGenerator
                             if (initialSet.Contains(nm) && !allowed.Contains(nm))
                             {
                                 allowed.Remove(m);
+                                if (bailoutReasons is not null && !bailoutReasons.ContainsKey(m))
+                                    bailoutReasons[m] = FormatCascadedBailoutReason(nm, bailoutReasons);
                                 changed = true;
                                 removed = true;
                                 break;

@@ -1,6 +1,6 @@
 # CoreXml Roslyn Analyzers, Code Fixes & Migration Guide
 
-`CoreXml` ships **147 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including security quota/zeroing rules `CXML1013`–`CXML1015` and `CXML6010`, `0.4.0` expanded `System.Xml`/`SignedXml` migration fixes `CXML3001`/`CXML3004`/`CXML3010`/`CXML3011`/`CXML6008` with multi-URI `FixAll`, and `CXML9001` implicit Stage-2 profile default warnings)**, **11 source generator diagnostics (`CXMLG001`–`CXMLG011`)**, and **87 automated IDE / `dotnet format` code fixes** (`82` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF. See [docs/MIGRATION.md](../MIGRATION.md) for side-by-side Before/After migration guides.
+`CoreXml` ships **147 Roslyn diagnostics (`CXML1001`–`CXML8203`, `CXML9001`–`CXML9009`, including security quota/zeroing rules `CXML1013`–`CXML1015` and `CXML6010`, `0.4.0` expanded `System.Xml`/`SignedXml` migration fixes `CXML3001`/`CXML3004`/`CXML3010`/`CXML3011`/`CXML6008` with multi-URI `FixAll`, and `CXML9001` implicit Stage-2 profile default warnings)**, **12 source generator diagnostics (`CXMLG001`–`CXMLG012`, including opt-in `CXMLG012` Tier-1 fast-path bailout reporting)**, and **87 automated IDE / `dotnet format` code fixes** (`82` for `CXML*` rules + `5` for `CXMLG001`–`CXMLG011`) covering the core and companion packages (**51 total packable packages** including standalone `CoreXml.Analyzers`) plus guided migration from legacy `System.Xml.*`, `DataContractSerializer`, `Microsoft.AspNetCore.Mvc.Formatters.Xml`, `Newtonsoft.Json`, `System.Security.Cryptography.Xml`, `System.IO.Packaging`, and stock CoreWCF. See [docs/MIGRATION.md](../MIGRATION.md) for side-by-side Before/After migration guides.
 
 ## Installation
 
@@ -318,7 +318,7 @@ dotnet_analyzer_diagnostic.category-CoreXml.Migration.severity = none
 | [CXML9008](CXML9008.md) | `CoreXml.Security` | `Disabled` | — | Post-quantum or transition preset available for active classical preset |
 | [CXML9009](CXML9009.md) | `CoreXml.Security` | `Warning` | — | Evicted legacy algorithm URI passed outside CoreXml.Cryptography.Legacy |
 
-### Source Generator Diagnostics (`CXMLG001`–`CXMLG011`)
+### Source Generator Diagnostics (`CXMLG001`–`CXMLG012`)
 
 Emitted by `CoreXml.SourceGeneration`, with IDE code fixes provided by `CoreXml.CodeFixes`:
 
@@ -335,3 +335,4 @@ Emitted by `CoreXml.SourceGeneration`, with IDE code fixes provided by `CoreXml.
 | `CXMLG009` | Invalid open generic derived type | No (requires closing/constraining generic type) |
 | `CXMLG010` | Invalid `[XmlEnum]` wire name | No (requires valid XML enum value) |
 | `CXMLG011` | Ambiguous or invalid `[XmlChoiceIdentifier]` contract | No (requires aligning choice enum & elements) |
+| [CXMLG012](CXMLG012.md) | Opt-in (`Disabled` by default): `[XmlSerializable]` type in `Default` mode falls back from generated Tier-1 fast path | No (opt-in diagnostic naming exact disqualifier) |

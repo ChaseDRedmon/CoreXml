@@ -992,7 +992,7 @@ public sealed partial class XmlSerializerGenerator
         return concreteDerived;
     }
 
-    private static bool IsDcBaseModelEligible(
+    private static string? GetDcBaseModelIneligibilityReason(
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         DcModelPlan plan,
@@ -1001,35 +1001,36 @@ public sealed partial class XmlSerializerGenerator
         bool hasConcreteDerived = false)
     {
         if (requests.TryGetValue(plan.Type, out int mode) && mode != 0)
-            return false;
+            return "GenerationMode is Metadata";
         bool isPolyEligible = allowPolymorphic && hasConcreteDerived;
         if (isPolyEligible)
         {
             if (plan.Type.TypeKind is not (TypeKind.Class or TypeKind.Interface))
-                return false;
+                return "polymorphic DataContract base is not a class or interface";
         }
         else if (plan.Type.TypeKind != TypeKind.Class &&
             (plan.Type.TypeKind != TypeKind.Struct || plan.Type.IsRefLikeType || IsScalar(coreAssembly, plan.Type) || IsExcludedBclStruct(module, plan.Type)))
         {
-            return false;
+            return "DataContract model is not a supported class or struct";
         }
-        if ((!isPolyEligible && (plan.Type.IsAbstract || plan.DerivedTypes.Count != 0)) ||
-            plan.IsReference ||
-            plan.ImplementsExtensibleData ||
-            plan.OnSerializing.Count != 0 ||
-            plan.OnSerialized.Count != 0 ||
-            plan.OnDeserializing.Count != 0 ||
-            plan.OnDeserialized.Count != 0 ||
-            IsUnsupportedFastNamespace(plan.NamespaceUri))
-            return false;
+        if (!isPolyEligible && (plan.Type.IsAbstract || plan.DerivedTypes.Count != 0))
+            return "DataContract type is polymorphic or abstract without fast-path derived plans";
+        if (plan.IsReference)
+            return "DataContract(IsReference = true) disables Tier-1 fast paths";
+        if (plan.ImplementsExtensibleData)
+            return "implements IExtensibleDataObject";
+        if (plan.OnSerializing.Count != 0 || plan.OnSerialized.Count != 0 || plan.OnDeserializing.Count != 0 || plan.OnDeserialized.Count != 0)
+            return "declares DataContract serialization lifecycle callbacks";
+        if (IsUnsupportedFastNamespace(plan.NamespaceUri))
+            return "DataContract has an unsupported namespace";
 
         foreach (INamedTypeSymbol iface in plan.Type.AllInterfaces)
         {
             if (iface.SpecialType == SpecialType.System_Collections_IEnumerable)
-                return false;
+                return "implements IEnumerable";
             if (iface.IsGenericType &&
                 string.Equals(iface.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.IAsyncEnumerable<T>", StringComparison.Ordinal))
-                return false;
+                return "implements IAsyncEnumerable<T>";
         }
 
         if (!IsAbstractOrInterface(plan.Type) && plan.Members.Count > 1)
@@ -1038,10 +1039,164 @@ public sealed partial class XmlSerializerGenerator
             foreach (DcMemberPlan member in plan.Members)
             {
                 if (!seenNames.Add((member.WireName, member.NamespaceUri)))
-                    return false;
+                    return $"duplicate DataMember wire name '{member.WireName}'";
             }
         }
-        return true;
+        return null;
+    }
+
+    private static bool IsDcBaseModelEligible(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        DcModelPlan plan,
+        Dictionary<INamedTypeSymbol, int> requests,
+        bool allowPolymorphic = false,
+        bool hasConcreteDerived = false) =>
+        GetDcBaseModelIneligibilityReason(coreAssembly, module, plan, requests, allowPolymorphic, hasConcreteDerived) is null;
+
+    private static void ReportDcTier1FastPathBailouts(
+        Compilation compilation,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol contextType,
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        AttributeData[] registrations,
+        Dictionary<INamedTypeSymbol, int> userRequests,
+        Dictionary<INamedTypeSymbol, int> fastPathRequests,
+        Dictionary<INamedTypeSymbol, string>? genericExclusionReasons,
+        List<INamedTypeSymbol> enums,
+        bool preserveAllRefs,
+        bool contextMetadataOnly,
+        DiagnosticBag diagnostics,
+        CancellationToken cancellationToken)
+    {
+        if (contextMetadataOnly || plans.Count == 0)
+            return;
+
+        var reported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        if (preserveAllRefs)
+        {
+            for (int i = 0; i < registrations.Length; i++)
+            {
+                if (registrations[i].ConstructorArguments.FirstOrDefault().Value is not ITypeSymbol rawReg)
+                    continue;
+                if (NormalizeTupleType(compilation, rawReg) is not INamedTypeSymbol model)
+                    continue;
+                if (!reported.Add(model) || (userRequests.TryGetValue(model, out int mode) && mode != 0))
+                    continue;
+                if (!planByType.ContainsKey(model))
+                    continue;
+                Location? loc = registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation()
+                    ?? contextType.Locations.FirstOrDefault();
+                diagnostics.Report(
+                    Tier1FastPathBailout,
+                    loc,
+                    model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                    "read & write: PreserveObjectReferences = true disables Tier-1 fast paths");
+            }
+            return;
+        }
+
+        bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
+        bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
+        bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
+        bool canResolveTag = CanEmitResolveElementTag(coreAssembly);
+        bool canDcDto = CoreAssemblyCache.Get(coreAssembly).CanEmitDataContractDateTimeOffset;
+        var dcEnumPlans = new Dictionary<INamedTypeSymbol, DcFastEnumPlan>(SymbolEqualityComparer.Default);
+        for (int e = 0; e < enums.Count; e++)
+        {
+            if (TryAnalyzeDcFastEnum(coreAssembly, enums[e], e, out DcFastEnumPlan? enumPlan) && enumPlan is not null)
+                dcEnumPlans[enums[e]] = enumPlan;
+        }
+
+        HashSet<int> fastWriteSet = providerShadowed
+            ? []
+            : [.. ComputeDcFastWritePlans(coreAssembly, module, plans, planByType, fastPathRequests, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans, out _, out _)];
+        HashSet<int> fastReadSet = canResolveTag
+            ? [.. ComputeDcFastReadPlans(coreAssembly, module, plans, planByType, fastPathRequests, canDcDto, dcEnumPlans, out _)]
+            : [];
+
+        bool allowPolyWrite = CoreAssemblyCache.Get(coreAssembly).CanEmitPolymorphicFastWrite;
+        bool allowPolyRead = CoreAssemblyCache.Get(coreAssembly).CanEmitPolymorphicFastRead;
+
+        string DescribeDcReason(int idx, bool isWrite)
+        {
+            if (isWrite && providerShadowed)
+                return "assembly defines System.Globalization.CultureInfo, shadowing the culture provider required by fast writers";
+            if (!isWrite && !canResolveTag)
+                return "target CoreXml runtime does not support fast-read tag resolution";
+            DcModelPlan plan = plans[idx];
+            if (genericExclusionReasons is not null && genericExclusionReasons.TryGetValue(plan.Type, out string? genericReason))
+                return genericReason;
+            bool allowPoly = isWrite ? allowPolyWrite : allowPolyRead;
+            var derived = allowPoly ? GetDcConcreteDerived(plan, plans, planByType) : [];
+            if (GetDcBaseModelIneligibilityReason(coreAssembly, module, plan, userRequests, allowPoly, derived.Count > 0) is { } baseReason)
+                return baseReason;
+            if (!IsAbstractOrInterface(plan.Type))
+            {
+                foreach (DcMemberPlan member in plan.Members)
+                {
+                    if (!isWrite && !member.HasSetter)
+                        return $"member '{member.Symbol.Name}' has no setter";
+                    if (IsUnsupportedFastNamespace(member.NamespaceUri) ||
+                        (member.CollectionItemNamespace is { } ins && IsUnsupportedFastNamespace(ins)))
+                        return $"member '{member.Symbol.Name}' has an unsupported namespace";
+                    bool typeOk = isWrite
+                        ? IsDcWriteTypeCandidate(coreAssembly, member.MemberType, member.CollectionItemName is not null, planByType, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans)
+                        : IsDcReadTypeCandidate(coreAssembly, member.MemberType, member.CollectionItemName is not null, planByType, canDcDto, dcEnumPlans);
+                    if (!typeOk)
+                        return $"member '{member.Symbol.Name}' type '{member.MemberType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' is unsupported on DataContract Tier-1 fast path";
+                }
+            }
+            var eligibleSet = isWrite ? fastWriteSet : fastReadSet;
+            foreach (var (_, dIdx) in derived)
+            {
+                if (!eligibleSet.Contains(dIdx))
+                    return $"references ineligible derived type '{plans[dIdx].Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'";
+            }
+            if (!IsAbstractOrInterface(plan.Type))
+            {
+                foreach (DcMemberPlan member in plan.Members)
+                {
+                    bool hasRef = isWrite
+                        ? TryGetDcWriteReferencedModel(member.MemberType, member.CollectionItemName is not null, planByType, out int refIdx)
+                        : TryGetDcReadReferencedModel(member.MemberType, planByType, out refIdx);
+                    if (hasRef && !eligibleSet.Contains(refIdx))
+                    {
+                        return $"references ineligible type '{plans[refIdx].Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'";
+                    }
+                }
+            }
+            return isWrite
+                ? "DataContract graph has a non-polymorphic cycle or static write depth reaching the fast-write limit (60)"
+                : "DataContract model is ineligible for Tier-1 fast read";
+        }
+
+        for (int i = 0; i < registrations.Length; i++)
+        {
+            if (registrations[i].ConstructorArguments.FirstOrDefault().Value is not ITypeSymbol rawReg)
+                continue;
+            if (NormalizeTupleType(compilation, rawReg) is not INamedTypeSymbol model)
+                continue;
+            if (!reported.Add(model) || (userRequests.TryGetValue(model, out int mode) && mode != 0))
+                continue;
+            if (!planByType.TryGetValue(model, out int planIdx))
+                continue;
+            bool hasWrite = fastWriteSet.Contains(planIdx);
+            bool hasRead = fastReadSet.Contains(planIdx);
+            if (hasWrite && hasRead)
+                continue;
+            Location? loc = registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation()
+                ?? contextType.Locations.FirstOrDefault();
+            string? writeReason = hasWrite ? null : DescribeDcReason(planIdx, isWrite: true);
+            string? readReason = hasRead ? null : DescribeDcReason(planIdx, isWrite: false);
+            diagnostics.Report(
+                Tier1FastPathBailout,
+                loc,
+                model.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+                FormatCombinedTier1Bailout(hasWrite, writeReason, hasRead, readReason));
+        }
     }
 
     private static bool IsDcWriteTypeCandidate(
