@@ -28,6 +28,18 @@ internal abstract class JsonSource : TranscodeSession
         });
     }
 
+    protected bool IsNormalizedInputException(Exception ex) =>
+        ex is JsonException
+            or FormatException
+            or DecoderFallbackException
+            or OverflowException &&
+        !ReferenceEquals(ex, BoundedSink?.SinkException);
+
+    protected static InvalidDataException TranslateInputException(Exception ex) =>
+        ex is JsonException
+            ? new InvalidDataException("Malformed JSON input.")
+            : new InvalidDataException("Invalid JSON or UTF-8 input.");
+
     protected bool IsWriterValidationException(Exception ex) =>
         ex is (ArgumentException and not ArgumentNullException)
             or (InvalidOperationException and not ObjectDisposedException)
@@ -36,8 +48,8 @@ internal abstract class JsonSource : TranscodeSession
 
     protected static InvalidDataException TranslateWriterException(Exception ex) =>
         ex is ArgumentException
-            ? new InvalidDataException("Invalid XML character or name in JSON input.", ex)
-            : new InvalidDataException("XML output exceeds configured limits or violates XML constraints.", ex);
+            ? new InvalidDataException("Invalid XML character or name in JSON input.")
+            : new InvalidDataException("XML output exceeds configured limits or violates XML constraints.");
 
     protected Utf8XmlWriter Output { get; }
 
@@ -122,6 +134,10 @@ internal sealed class JsonInput(IBufferWriter<byte> sink, XmlJsonTranscodeOption
             }
             else State = reader.CurrentState;
             return checked((int)reader.BytesConsumed);
+        }
+        catch (Exception ex) when (IsNormalizedInputException(ex))
+        {
+            throw TranslateInputException(ex);
         }
         catch (Exception ex) when (IsWriterValidationException(ex))
         {

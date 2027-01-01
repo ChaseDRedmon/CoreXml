@@ -95,11 +95,15 @@ internal sealed class XmlNamespaces : IDisposable
                 tag.Attributes[i] = a with { Namespace = Intern(attrNs) };
             }
         }
-        catch (FormatException ex)
+        catch (FormatException)
         {
-            throw new InvalidDataException(ex.Message, ex);
+            ThrowInvalidNamespace();
         }
     }
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowInvalidNamespace() =>
+        throw new InvalidDataException("Invalid XML namespace declaration or attribute.");
 
     internal void Pop() => _resolver.PopScope();
 
@@ -182,6 +186,7 @@ internal abstract class XmlSource : TranscodeSession
         _textBytes = 0;
     }
 
+    protected virtual BoundedWriter? BoundedSink => null;
     protected virtual bool RequireBareElement => false;
     protected abstract void Open(Tag tag);
     protected abstract void Text(ReadOnlySpan<byte> value);
@@ -213,78 +218,103 @@ internal abstract class XmlSource : TranscodeSession
     protected override int Read(ReadOnlySpan<byte> bytes, bool final)
     {
         var reader = new Utf8XmlReader(bytes, final, _state);
-        while (reader.Read())
+        try
         {
-            CheckToken(reader.NameSpan.Length);
-            // Text is allowed to end at a transport boundary. Count the raw bytes
-            // of the entire lexical run, including entity references. Comments and
-            // processing instructions are inspected for quotas even when omitted.
-            _textBytes = reader.TokenType is XmlTokenType.Text or XmlTokenType.Whitespace
-                ? _textBytes + reader.ValueSpan.Length : 0;
-            CheckToken(Math.Max(_textBytes, reader.ValueSpan.Length));
-            if (_pending && reader.TokenType != XmlTokenType.Attribute)
+            while (reader.Read())
             {
-                _namespaces.Resolve(_tag);
-                Open(_tag);
-                _pending = false;
+                CheckToken(reader.NameSpan.Length);
+                // Text is allowed to end at a transport boundary. Count the raw bytes
+                // of the entire lexical run, including entity references. Comments and
+                // processing instructions are inspected for quotas even when omitted.
+                _textBytes = reader.TokenType is XmlTokenType.Text or XmlTokenType.Whitespace
+                    ? _textBytes + reader.ValueSpan.Length : 0;
+                CheckToken(Math.Max(_textBytes, reader.ValueSpan.Length));
+                if (_pending && reader.TokenType != XmlTokenType.Attribute)
+                {
+                    _namespaces.Resolve(_tag);
+                    Open(_tag);
+                    _pending = false;
+                }
+                if (reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.XmlDeclaration)
+                {
+                    if (reader.TokenType == XmlTokenType.XmlDeclaration && IsXml11DeclarationData(reader.ValueSpan))
+                        throw new InvalidDataException("XML 1.1 declarations are not supported.");
+                    if (_depth == 0 && RequireBareElement) throw new InvalidDataException("Unexpected markup outside the element.");
+                    continue;
+                }
+                ReadOnlySpan<byte> value = reader.ValueSpan;
+                if (reader.ValueIsEscaped)
+                {
+                    _decoded.Reset();
+                    if (!reader.TryCopyValueTo(_decoded.GetSpan(value.Length), out int count))
+                        throw new InvalidDataException("Invalid XML text.");
+                    _decoded.Advance(count);
+                    value = _decoded.Written;
+                }
+                switch (reader.TokenType)
+                {
+                    case XmlTokenType.StartElement:
+                        if (_depth == 0)
+                        {
+                            if (_root) throw new InvalidDataException("Multiple root elements.");
+                            _root = true;
+                        }
+                        if (++_depth > Options.MaxDepth) throw new InvalidDataException("Too many XML levels.");
+                        _namespaces.Push();
+                        _tag.Start(Name(reader.NameSpan));
+                        if (this is SchemaInput schema && reader.InElementContent && _namespaces.Empty &&
+                            _tag.Name.Prefix.Length == 0)
+                        {
+                            // No attributes follow this start tag. The empty scope also excludes
+                            // an inherited default namespace or an undeclared prefix.
+                            _tag.Namespace = "";
+                            Open(_tag);
+                            schema.ReadSimpleMembers(ref reader);
+                        }
+                        else _pending = true;
+                        break;
+                    case XmlTokenType.Attribute:
+                        _tag.Add(Name(reader.NameSpan), value);
+                        break;
+                    case XmlTokenType.Text:
+                    case XmlTokenType.CData:
+                    case XmlTokenType.Whitespace:
+                        if (_depth > 0) Text(value);
+                        break;
+                    case XmlTokenType.EndElement:
+                        Close();
+                        _namespaces.Pop();
+                        _depth--;
+                        break;
+                }
             }
-            if (reader.TokenType is XmlTokenType.Comment or XmlTokenType.ProcessingInstruction or XmlTokenType.XmlDeclaration)
-            {
-                if (reader.TokenType == XmlTokenType.XmlDeclaration && IsXml11DeclarationData(reader.ValueSpan))
-                    throw new InvalidDataException("XML 1.1 declarations are not supported.");
-                if (_depth == 0 && RequireBareElement) throw new InvalidDataException("Unexpected markup outside the element.");
-                continue;
-            }
-            ReadOnlySpan<byte> value = reader.ValueSpan;
-            if (reader.ValueIsEscaped)
-            {
-                _decoded.Reset();
-                if (!reader.TryCopyValueTo(_decoded.GetSpan(value.Length), out int count))
-                    throw new InvalidDataException("Invalid XML text.");
-                _decoded.Advance(count);
-                value = _decoded.Written;
-            }
-            switch (reader.TokenType)
-            {
-                case XmlTokenType.StartElement:
-                    if (_depth == 0)
-                    {
-                        if (_root) throw new InvalidDataException("Multiple root elements.");
-                        _root = true;
-                    }
-                    if (++_depth > Options.MaxDepth) throw new InvalidDataException("Too many XML levels.");
-                    _namespaces.Push();
-                    _tag.Start(Name(reader.NameSpan));
-                    if (this is SchemaInput schema && reader.InElementContent && _namespaces.Empty &&
-                        _tag.Name.Prefix.Length == 0)
-                    {
-                        // No attributes follow this start tag. The empty scope also excludes
-                        // an inherited default namespace or an undeclared prefix.
-                        _tag.Namespace = "";
-                        Open(_tag);
-                        schema.ReadSimpleMembers(ref reader);
-                    }
-                    else _pending = true;
-                    break;
-                case XmlTokenType.Attribute:
-                    _tag.Add(Name(reader.NameSpan), value);
-                    break;
-                case XmlTokenType.Text:
-                case XmlTokenType.CData:
-                case XmlTokenType.Whitespace:
-                    if (_depth > 0) Text(value);
-                    break;
-                case XmlTokenType.EndElement:
-                    Close();
-                    _namespaces.Pop();
-                    _depth--;
-                    break;
-            }
+            if (final && (!_root || _depth != 0)) throw new InvalidDataException("Expected a complete XML document.");
+            if (!final) _state = reader.CurrentState;
+            return checked((int)reader.BytesConsumed);
         }
-        if (final && (!_root || _depth != 0)) throw new InvalidDataException("Expected a complete XML document.");
-        if (!final) _state = reader.CurrentState;
-        return checked((int)reader.BytesConsumed);
+        catch (Exception ex) when (IsNormalizedXmlSourceException(ex))
+        {
+            throw TranslateXmlSourceException(ex);
+        }
     }
+
+    private bool IsNormalizedXmlSourceException(Exception ex) =>
+        ex is XmlProcessingException
+            or FormatException
+            or DecoderFallbackException
+            or OverflowException
+            or (ArgumentException and not ArgumentNullException)
+            or (InvalidOperationException and not ObjectDisposedException) &&
+        !ReferenceEquals(ex, BoundedSink?.SinkException);
+
+    private static InvalidDataException TranslateXmlSourceException(Exception ex) =>
+        ex switch
+        {
+            XmlProcessingException => new InvalidDataException("Malformed XML input or XML limit exceeded."),
+            FormatException or DecoderFallbackException or OverflowException => new InvalidDataException("Invalid XML value or encoding."),
+            ArgumentException => new InvalidDataException("Invalid XML name or character for JSON output."),
+            _ => new InvalidDataException("XML transcoding exceeds configured limits or violates wire constraints."),
+        };
 
     private static bool IsXml11DeclarationData(ReadOnlySpan<byte> data)
     {
@@ -318,10 +348,12 @@ internal abstract class XmlInput : XmlSource
 {
     protected XmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOptions options) : base(options)
     {
+        BoundedSink = sink as BoundedWriter;
         JsonOptions = new JsonWriterOptions { MaxDepth = options.JsonDepth };
         Output = new Utf8JsonWriter(sink, JsonOptions);
     }
 
+    protected override BoundedWriter? BoundedSink { get; }
     protected Utf8JsonWriter Output { get; }
     protected JsonWriterOptions JsonOptions { get; }
     protected override void Flush() => Output.Flush();
