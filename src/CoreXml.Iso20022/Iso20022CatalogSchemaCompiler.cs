@@ -93,7 +93,7 @@ public static class Iso20022CatalogSchemaCompiler
         XmlCatalogOptions? catalogOptions,
         XmlSchemaCompilationOptions? schemaOptions)
     {
-        bool privacySafe = catalogOptions?.PrivacySafeDiagnostics == true;
+        bool privacySafe = catalogOptions?.PrivacySafeDiagnostics ?? true;
         CatalogRestrictedResolver resolver = catalogResolver.Resolver;
 
         // Mirror CatalogSchemaResolver.ResolveSchema(targetNamespace: null, schemaLocation: rootSchemaUri)
@@ -121,7 +121,7 @@ public static class Iso20022CatalogSchemaCompiler
                 {
                     throw new XmlCatalogException(
                         privacySafe
-                            ? $"Unmapped URI scheme '{scheme}' is prohibited by offline catalog policy."
+                            ? "Unmapped URI scheme is prohibited by offline catalog policy."
                             : $"Unmapped URI scheme '{scheme}' in '{rootSchemaUri}' is prohibited by offline catalog policy.",
                         XmlCatalogFailureKind.NetworkSchemeProhibited,
                         diagnosticUri);
