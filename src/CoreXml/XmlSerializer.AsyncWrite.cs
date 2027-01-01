@@ -161,7 +161,7 @@ public static partial class XmlSerializer
                 stage = new Utf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget + 4096);
                 writer = CoreUtf8XmlWriter.CreateAsyncStage(stage, options);
             }
-            if (0 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.", XmlProcessingFailureKind.MaxDepthExceeded);
+            if (0 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
             await StartElementAsync(info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (value is null)
@@ -233,7 +233,7 @@ public static partial class XmlSerializer
                     continue;
                 }
                 if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
-                if (1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.", XmlProcessingFailureKind.MaxDepthExceeded);
+                if (1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
                 if (layout) await LayoutAsync(1).ConfigureAwait(false);
                 await StartElementAsync(p.Name, p.NamespaceUri).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
