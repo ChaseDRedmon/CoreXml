@@ -1,0 +1,164 @@
+name: nightly-benchmarks
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: 'Baseline git ref/tag (defaults to latest v* release tag)'
+        required: false
+        default: ''
+        type: string
+      filter:
+        description: 'Space-separated BenchmarkDotNet --filter patterns'
+        required: false
+        default: '*FlatBench.GeneratedDefault* *FlatBench.Reflection* *AttributeBench.GeneratedDefault* *NestedBench.GeneratedDefault* *DictionaryBench.GeneratedDefault* *XmlDomBench.DocumentRead*'
+        type: string
+      job:
+        description: 'BenchmarkDotNet --job preset (short, medium, dry)'
+        required: false
+        default: 'short'
+        type: string
+      mean_threshold_pct:
+        description: 'Latency regression threshold percentage'
+        required: false
+        default: '15.0'
+        type: string
+      alloc_threshold_pct:
+        description: 'Allocation regression threshold percentage'
+        required: false
+        default: '5.0'
+        type: string
+      fail_on_regression:
+        description: 'Fail the workflow job if a benchmark exceeds regression thresholds'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout candidate revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET 10 and .NET 11 SDKs
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: |
+            10.0.405
+            11.0.101
+
+      - name: Resolve baseline ref and create detached worktree
+        id: resolve
+        shell: bash
+        env:
+          INPUT_BASELINE_REF: ${{ inputs.baseline_ref }}
+        run: |
+          set -euo pipefail
+          BASELINE_REF="${INPUT_BASELINE_REF}"
+          if [ -z "${BASELINE_REF}" ]; then
+            BASELINE_REF="$(git tag -l 'v*' --sort=-v:refname | head -n 1)"
+          fi
+          if [ -z "${BASELINE_REF}" ]; then
+            echo "ERROR: Could not resolve a v* baseline release tag." >&2
+            exit 1
+          fi
+          git rev-parse --verify "${BASELINE_REF}^{commit}" >/dev/null
+          BASELINE_SHA="$(git rev-parse --short "${BASELINE_REF}^{commit}")"
+          CANDIDATE_SHA="$(git rev-parse --short HEAD)"
+          echo "baseline_ref=${BASELINE_REF}" >> "$GITHUB_OUTPUT"
+          echo "baseline_label=${BASELINE_REF} (${BASELINE_SHA})" >> "$GITHUB_OUTPUT"
+          echo "candidate_label=${GITHUB_REF_NAME:-HEAD} (${CANDIDATE_SHA})" >> "$GITHUB_OUTPUT"
+          git worktree add --detach ../baseline "${BASELINE_REF}"
+
+      - name: Run BenchmarkDotNet on baseline
+        shell: bash
+        env:
+          BDN_FILTER: ${{ inputs.filter || '*FlatBench.GeneratedDefault* *FlatBench.Reflection* *AttributeBench.GeneratedDefault* *NestedBench.GeneratedDefault* *DictionaryBench.GeneratedDefault* *XmlDomBench.DocumentRead*' }}
+          BDN_JOB: ${{ inputs.job || 'short' }}
+        run: |
+          set -euo pipefail
+          read -ra FILTER_ARGS <<< "$BDN_FILTER"
+          mkdir -p "$RUNNER_TEMP/bdn-baseline"
+          dotnet run -c Release -f net10.0 \
+            --project ../baseline/benchmarks/CoreXml.Benchmarks/CoreXml.Benchmarks.csproj \
+            -- --bdn --job "$BDN_JOB" --artifacts "$RUNNER_TEMP/bdn-baseline" --filter "${FILTER_ARGS[@]}"
+
+      - name: Run BenchmarkDotNet on candidate
+        shell: bash
+        env:
+          BDN_FILTER: ${{ inputs.filter || '*FlatBench.GeneratedDefault* *FlatBench.Reflection* *AttributeBench.GeneratedDefault* *NestedBench.GeneratedDefault* *DictionaryBench.GeneratedDefault* *XmlDomBench.DocumentRead*' }}
+          BDN_JOB: ${{ inputs.job || 'short' }}
+        run: |
+          set -euo pipefail
+          read -ra FILTER_ARGS <<< "$BDN_FILTER"
+          mkdir -p "$RUNNER_TEMP/bdn-candidate"
+          dotnet run -c Release -f net10.0 \
+            --project benchmarks/CoreXml.Benchmarks/CoreXml.Benchmarks.csproj \
+            -- --bdn --job "$BDN_JOB" --artifacts "$RUNNER_TEMP/bdn-candidate" --filter "${FILTER_ARGS[@]}"
+
+      - name: Compare baseline vs candidate and publish summary
+        shell: bash
+        env:
+          BASELINE_LABEL: ${{ steps.resolve.outputs.baseline_label }}
+          CANDIDATE_LABEL: ${{ steps.resolve.outputs.candidate_label }}
+          MEAN_THRESHOLD_PCT: ${{ inputs.mean_threshold_pct || '15.0' }}
+          ALLOC_THRESHOLD_PCT: ${{ inputs.alloc_threshold_pct || '5.0' }}
+          FAIL_ON_REGRESSION: ${{ inputs.fail_on_regression || 'false' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bdn-report"
+          EXTRA_ARGS=()
+          if [ "$FAIL_ON_REGRESSION" = "true" ]; then
+            EXTRA_ARGS+=(--fail-on-regression)
+          fi
+          set +e
+          python3 -I -B tools/benchmarks/compare_bdn.py \
+            --baseline-dir "$RUNNER_TEMP/bdn-baseline" \
+            --candidate-dir "$RUNNER_TEMP/bdn-candidate" \
+            --baseline-label "$BASELINE_LABEL" \
+            --candidate-label "$CANDIDATE_LABEL" \
+            --mean-threshold-pct "$MEAN_THRESHOLD_PCT" \
+            --alloc-threshold-pct "$ALLOC_THRESHOLD_PCT" \
+            --output "$RUNNER_TEMP/bdn-report/regression-summary.md" \
+            "${EXTRA_ARGS[@]}"
+          COMPARE_EXIT=$?
+          set -e
+          if [ -f "$RUNNER_TEMP/bdn-report/regression-summary.md" ]; then
+            cat "$RUNNER_TEMP/bdn-report/regression-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$COMPARE_EXIT"
+
+      - name: Upload BenchmarkDotNet comparison artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-bdn-regression-report
+          path: |
+            ${{ runner.temp }}/bdn-report/regression-summary.md
+            ${{ runner.temp }}/bdn-baseline/results/*-report-*.json
+            ${{ runner.temp }}/bdn-candidate/results/*-report-*.json
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Clean up baseline worktree
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d ../baseline ]; then
+            git worktree remove --force ../baseline
+          fi
