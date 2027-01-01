@@ -23,6 +23,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     private int _version;
     private int _activeReaders;
     private bool _disposed;
+    private bool _maxBytesExceeded;
     private List<byte[]>? _deferredReturns;
 
     /// <summary>
@@ -70,6 +71,12 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
 
     /// <summary>Gets the configured maximum byte capacity (defaults to <see cref="int.MaxValue"/>).</summary>
     public int MaxBytes => _maxBytes;
+
+    /// <summary>
+    /// Gets a value indicating whether a write or read operation on this writer failed because
+    /// <see cref="MaxBytes"/> was exceeded since construction or the last <see cref="Reset"/>.
+    /// </summary>
+    public bool MaxBytesExceeded => Volatile.Read(ref _maxBytesExceeded);
 
     /// <summary>Gets the number of bytes written to the buffer so far.</summary>
     public int WrittenCount
@@ -352,6 +359,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             }
             _written = 0;
             _highWaterMark = 0;
+            Volatile.Write(ref _maxBytesExceeded, false);
             _version++;
         }
     }
@@ -403,6 +411,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             if (remaining > (long)_maxBytes - _written)
             {
                 Reset();
+                MarkMaxBytesExceeded();
                 return false;
             }
         }
@@ -430,6 +439,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             return true;
 
         Reset();
+        MarkMaxBytesExceeded();
         return false;
     }
 
@@ -448,6 +458,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             if (remaining > (long)_maxBytes - _written)
             {
                 Reset();
+                MarkMaxBytesExceeded();
                 return false;
             }
         }
@@ -473,6 +484,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             if (extra == 0)
                 return true;
             Reset();
+            MarkMaxBytesExceeded();
             return false;
         }
         finally
@@ -507,6 +519,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
                     reader.AdvanceTo(buffer.End);
                     advanced = true;
                     Reset();
+                    MarkMaxBytesExceeded();
                     return false;
                 }
 
@@ -612,7 +625,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             if (buffer.IsEmpty)
                 return;
             if ((long)written + buffer.Length > owner.MaxBytes)
-                throw new XmlProcessingException("Pooled buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+                owner.ThrowMaxBytesExceeded();
             buffer.CopyTo(owner.GetSpan(buffer.Length));
             owner.Advance(buffer.Length);
         }
@@ -622,7 +635,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             int written = owner.WrittenCount;
             if ((long)written + 1 > owner.MaxBytes)
-                throw new XmlProcessingException("Pooled buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+                owner.ThrowMaxBytesExceeded();
             owner.GetSpan(1)[0] = value;
             owner.Advance(1);
         }
@@ -812,6 +825,14 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         }
     }
 
+    private void MarkMaxBytesExceeded() => Volatile.Write(ref _maxBytesExceeded, true);
+
+    private void ThrowMaxBytesExceeded()
+    {
+        MarkMaxBytesExceeded();
+        throw new XmlProcessingException("Pooled buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+    }
+
     private void EnsureCapacity(int sizeHint)
     {
         byte[]? current = _buffer;
@@ -821,7 +842,7 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
         int needed = Math.Max(sizeHint, 1);
         long minRequired = (long)_written + needed;
         if (minRequired > _maxBytes)
-            throw new XmlProcessingException("Pooled buffer writer capacity exceeded configured maximum byte limit.", XmlProcessingFailureKind.MaxSizeExceeded);
+            ThrowMaxBytesExceeded();
 
         if (current.Length - _written >= needed)
             return;

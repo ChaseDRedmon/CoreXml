@@ -2769,7 +2769,7 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowFormatException("XML 1.0 Fifth Edition requires version '1.[0-9]+'.");
         }
         if (!xml11 && declarationMode != ByteDeclarationMode.None && version.SequenceEqual("1.1"u8))
-            ThrowHelper.ThrowNotSupportedException("Unsupported XML declaration version.");
+            ThrowHelper.ThrowXmlProcessingException("Unsupported XML declaration version.", XmlProcessingFailureKind.UnsupportedXmlVersion);
         bool hadSpace = SkipDeclSpace(ref s);
         if (!s.IsEmpty && s[0] == (byte)'e')
         {

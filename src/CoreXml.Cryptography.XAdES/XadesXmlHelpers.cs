@@ -103,26 +103,19 @@ internal static class XadesXmlHelpers
 
     public static ReadOnlySpan<byte> StripLeadingBomAndXmlDeclaration(ReadOnlySpan<byte> utf8)
     {
-        if (utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF)
-            utf8 = utf8[3..];
-
-        int pos = 0;
-        while (pos < utf8.Length && IsXmlWhitespace(utf8[pos]))
-            pos++;
-
-        if (utf8[pos..].StartsWith("<?xml"u8) &&
-            pos + 5 < utf8.Length &&
-            IsXmlWhitespace(utf8[pos + 5]))
+        ReadOnlySpan<byte> span = XmlEncoding.TrimLeadingBomAndXmlDeclaration(utf8);
+        if (span.Length > 5 && span.StartsWith("<?xml"u8) && IsXmlWhitespace(span[5]))
         {
-            int end = utf8[pos..].IndexOf("?>"u8);
-            if (end < 0)
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", "Unterminated XML declaration.");
-            utf8 = utf8[(pos + end + 2)..];
-            while (!utf8.IsEmpty && IsXmlWhitespace(utf8[0]))
-                utf8 = utf8[1..];
+            string message = span.IndexOf("?>"u8) >= 0
+                ? "Duplicate XML declaration."
+                : "Unterminated XML declaration.";
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MALFORMED_XML", message);
         }
 
-        return utf8;
+        while (!span.IsEmpty && IsXmlWhitespace(span[0]))
+            span = span[1..];
+
+        return span;
     }
 
     public static byte[] SpliceBeforeRootClose(ReadOnlySpan<byte> hostUtf8, XmlElementView root, ReadOnlySpan<byte> insertionUtf8)

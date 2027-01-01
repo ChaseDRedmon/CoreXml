@@ -85,6 +85,32 @@ public sealed class Med4MaxDocumentBytesTests
         ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(ms)).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
     }
 
+    [TestCase(40_000)]
+    [TestCase(65_536)]
+    public void KmlReader_Stream_TrailingBytesPastMaxDocumentBytes_FailsClosedWithLimitExceeded(int maxDocumentBytes)
+    {
+        byte[] prefix = Encoding.UTF8.GetBytes(MinimalKml);
+        byte[] paddedOver = new byte[maxDocumentBytes + 1];
+        prefix.CopyTo(paddedOver, 0);
+        Array.Fill(paddedOver, (byte)' ', prefix.Length, paddedOver.Length - prefix.Length);
+
+        var opts = new KmlOptions { MaxDocumentBytes = maxDocumentBytes };
+        using (var ms = new MemoryStream(paddedOver, writable: false))
+        {
+            KmlException ex = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(ms, opts));
+            ex.FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
+        }
+
+        // Exact limit with trailing whitespace still succeeds
+        using (var msExact = new MemoryStream(paddedOver, 0, maxDocumentBytes, writable: false))
+            KmlReader.Read(msExact, opts).ShouldNotBeNull();
+
+        // Trailing non-whitespace content after </kml> within limit fails closed as InvalidXml
+        byte[] trailingMarkup = Encoding.UTF8.GetBytes(MinimalKml + "<extra/>");
+        using var msTrailing = new MemoryStream(trailingMarkup, writable: false);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(msTrailing, opts)).FailureKind.ShouldBe(KmlFailureKind.InvalidXml);
+    }
+
     private sealed class ChunkedTrackingStream(byte[] data, int maxChunk) : Stream
     {
         private int _pos;

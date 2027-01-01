@@ -2273,19 +2273,12 @@ public static class XmlStreamingSignature
 
     private static ReadOnlySpan<byte> StripLeadingBomAndXmlDeclaration(ReadOnlySpan<byte> utf8)
     {
-        ReadOnlySpan<byte> span = utf8;
-        if (span.Length >= 3 && span[0] == 0xEF && span[1] == 0xBB && span[2] == 0xBF)
-            span = span[3..];
-        if (span.StartsWith("<?xml"u8) && span.Length > 5 && span[5] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-        {
-            int end = span.IndexOf("?>"u8);
-            if (end >= 0)
-            {
-                XmlSecurityPreflight.ValidateXmlDeclarationVersion(span[5..end]);
-                span = span[(end + 2)..];
-            }
-        }
-        return span;
+        ReadOnlySpan<byte> body = XmlEncoding.TrimLeadingBomAndXmlDeclaration(utf8);
+        int bomLen = utf8.Length >= 3 && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF ? 3 : 0;
+        int trimmed = utf8.Length - body.Length;
+        if (trimmed > bomLen)
+            XmlSecurityPreflight.ValidateXmlDeclarationVersion(utf8.Slice(bomLen + 5, trimmed - bomLen - 7));
+        return body;
     }
 
     private static byte[]? EnsureDefaultNamespaceUndeclaredIfAbsent(ReadOnlySpan<byte> bodyWithoutDecl, XmlSecurityLimits limits)

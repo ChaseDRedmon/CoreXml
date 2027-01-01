@@ -638,26 +638,18 @@ internal static class StreamingTaxScanner
         private int AppendUnescaped(ReadOnlySpan<byte> raw, XmlTokenType tokenType, XmlVersion xmlVersion, out int length)
         {
             EnsureArenaCapacity(_arenaLen + Math.Max(64, raw.Length));
-            while (true)
+            Span<byte> dest = _arena.AsSpan(_arenaLen);
+            if (Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, xmlVersion, dest, out length))
             {
-                Span<byte> dest = _arena.AsSpan(_arenaLen);
-                if (Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, xmlVersion, dest, out length))
-                {
-                    int start = _arenaLen;
-                    _arenaLen += length;
-                    return start;
-                }
-
-                if (raw.Length > _options.MaxTextBytes)
-                {
-                    Diagnostics.Add("TAX-TEXT-LIMIT", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Escaped token exceeds MaxTextBytes.");
-                    Fatal = true;
-                    length = 0;
-                    return 0;
-                }
-
-                EnsureArenaCapacity(checked(_arena.Length * 2));
+                int start = _arenaLen;
+                _arenaLen += length;
+                return start;
             }
+
+            Diagnostics.Add("TAX-TEXT-LIMIT", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Escaped token exceeds MaxTextBytes.");
+            Fatal = true;
+            length = 0;
+            return 0;
         }
 
         private void AppendText(ReadOnlySpan<byte> utf8)

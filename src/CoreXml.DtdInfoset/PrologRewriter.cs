@@ -522,27 +522,18 @@ internal static class PrologRewriter
             return true;
         }
 
-        char[] rented = ArrayPool<char>.Shared.Rent(declBytes.Length);
-        try
+        if (XmlEncoding.TryExtractXmlDeclarationEncoding(declBytes, out ReadOnlySpan<byte> declared))
         {
-            if (Ascii.ToUtf16(declBytes, rented, out int written) == OperationStatus.Done &&
-                XmlEncoding.TryExtractXmlDeclarationEncoding(rented.AsSpan(0, written), out ReadOnlySpan<char> declared))
+            if (Ascii.EqualsIgnoreCase(declared, "iso-8859-1"u8) ||
+                Ascii.EqualsIgnoreCase(declared, "latin1"u8))
             {
-                if (declared.Equals("iso-8859-1", StringComparison.OrdinalIgnoreCase) ||
-                    declared.Equals("latin1", StringComparison.OrdinalIgnoreCase))
-                {
-                    encoding = EncodingKind.Latin1;
-                }
-                else if (declared.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ||
-                    declared.Equals("cp1252", StringComparison.OrdinalIgnoreCase))
-                {
-                    encoding = EncodingKind.Windows1252;
-                }
+                encoding = EncodingKind.Latin1;
             }
-        }
-        finally
-        {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
+            else if (Ascii.EqualsIgnoreCase(declared, "windows-1252"u8) ||
+                Ascii.EqualsIgnoreCase(declared, "cp1252"u8))
+            {
+                encoding = EncodingKind.Windows1252;
+            }
         }
 
         return true;

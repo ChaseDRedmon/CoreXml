@@ -365,12 +365,12 @@ namespace CoreXml.CoreWCF
                 Math.Min(Math.Max(maxMessageSize, 256), 16 * 1024),
                 zeroBuffersOnDispose: true,
                 maxBytes: maxMessageSize);
-            using var bufferStream = new OverflowTrackingStream(buffer.AsWriteStream(leaveOpen: true));
+            using Stream bufferStream = buffer.AsWriteStream(leaveOpen: true);
             try
             {
                 WriteMtomPackageSync(message, bufferStream);
             }
-            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && bufferStream.Overflowed)
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && buffer.MaxBytesExceeded)
             {
                 throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size exceeds maxMessageSize ({maxMessageSize})."), ex);
             }
@@ -417,25 +417,44 @@ namespace CoreXml.CoreWCF
                         Math.Min(Math.Max(_limits.MaxRootXmlBytes, 256), 16 * 1024),
                         zeroBuffersOnDispose: true,
                         maxBytes: _limits.MaxRootXmlBytes);
-                    using var rootBuffer = new OverflowTrackingStream(rootWriter.AsWriteStream(leaveOpen: true));
+                    using Stream rootBuffer = rootWriter.AsWriteStream(leaveOpen: true);
                     try
                     {
-                        using (XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootBuffer, _writeEncoding, ownsStream: false))
-                        using (mtomWriter = new CoreXmlMtomXmlDictionaryWriter(innerWriter, package, _thresholdBytes, returnRentedOnDispose: false))
+                        XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootBuffer, _writeEncoding, ownsStream: false);
+                        bool writeFailed = false;
+                        try
+                        {
+                            mtomWriter = new CoreXmlMtomXmlDictionaryWriter(innerWriter, package, _thresholdBytes, returnRentedOnDispose: false);
+                            message.WriteMessage(mtomWriter);
+                            mtomWriter.Flush();
+                        }
+                        catch
+                        {
+                            writeFailed = true;
+                            rootBuffer.Dispose();
+                            throw;
+                        }
+                        finally
                         {
                             try
                             {
-                                message.WriteMessage(mtomWriter);
-                                mtomWriter.Flush();
+                                mtomWriter?.Dispose();
                             }
-                            catch
+                            catch when (writeFailed)
                             {
-                                rootBuffer.Abort();
-                                throw;
+                                // Suppress secondary flush-on-dispose error; rootBuffer was already disposed so MaxBytesExceeded is untouched.
+                            }
+                            try
+                            {
+                                innerWriter.Dispose();
+                            }
+                            catch when (writeFailed)
+                            {
+                                // Suppress secondary flush-on-dispose error; rootBuffer was already disposed so MaxBytesExceeded is untouched.
                             }
                         }
                     }
-                    catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && rootBuffer.Overflowed)
+                    catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded && rootWriter.MaxBytesExceeded)
                     {
                         throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size exceeds MaxRootXmlBytes ({_limits.MaxRootXmlBytes})."), ex);
                     }
@@ -468,19 +487,37 @@ namespace CoreXml.CoreWCF
                 using var package = new XmlMtomPackageWriter(stream, _startInfo, boundary, _startContentId, _limits, leaveOpen: true);
                 using (Stream rootStream = package.OpenRootXmlStream())
                 {
-                    using XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootStream, _writeEncoding, ownsStream: false);
-                    using (mtomWriter = new CoreXmlMtomXmlDictionaryWriter(innerWriter, package, _thresholdBytes, returnRentedOnDispose: false))
+                    XmlDictionaryWriter innerWriter = XmlDictionaryWriter.CreateTextWriter(rootStream, _writeEncoding, ownsStream: false);
+                    bool writeFailed = false;
+                    try
+                    {
+                        mtomWriter = new CoreXmlMtomXmlDictionaryWriter(innerWriter, package, _thresholdBytes, returnRentedOnDispose: false);
+                        message.WriteMessage(mtomWriter);
+                        mtomWriter.Flush();
+                    }
+                    catch
+                    {
+                        writeFailed = true;
+                        rootStream.Dispose();
+                        throw;
+                    }
+                    finally
                     {
                         try
                         {
-                            message.WriteMessage(mtomWriter);
-                            mtomWriter.Flush();
+                            mtomWriter?.Dispose();
                         }
-                        catch
+                        catch when (writeFailed)
                         {
-                            if (stream is OverflowTrackingStream ots)
-                                ots.Abort();
-                            throw;
+                            // Suppress secondary flush-on-dispose error so it cannot mask the primary exception or flip buffer.MaxBytesExceeded.
+                        }
+                        try
+                        {
+                            innerWriter.Dispose();
+                        }
+                        catch when (writeFailed)
+                        {
+                            // Suppress secondary flush-on-dispose error so it cannot mask the primary exception or flip buffer.MaxBytesExceeded.
                         }
                     }
                 }
@@ -528,68 +565,6 @@ namespace CoreXml.CoreWCF
                     }
                 }
                 throw;
-            }
-        }
-
-        private sealed class OverflowTrackingStream(Stream inner) : Stream
-        {
-            private bool _aborted;
-            public bool Overflowed { get; private set; }
-            public void Abort() => _aborted = true;
-            public override bool CanRead => false;
-            public override bool CanSeek => false;
-            public override bool CanWrite => inner.CanWrite;
-            public override long Length => inner.Length;
-            public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
-            public override void Flush()
-            {
-                if (Overflowed || _aborted) return;
-                inner.Flush();
-            }
-            public override Task FlushAsync(CancellationToken cancellationToken) =>
-                Overflowed || _aborted ? Task.CompletedTask : inner.FlushAsync(cancellationToken);
-            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-            public override void SetLength(long value) => throw new NotSupportedException();
-            public override void Write(byte[] buffer, int offset, int count)
-            {
-                ValidateBufferArguments(buffer, offset, count);
-                Write(buffer.AsSpan(offset, count));
-            }
-            public override void Write(ReadOnlySpan<byte> buffer)
-            {
-                if (Overflowed || _aborted) return;
-                try { inner.Write(buffer); }
-                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
-            }
-            public override void WriteByte(byte value)
-            {
-                if (Overflowed || _aborted) return;
-                try { inner.WriteByte(value); }
-                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
-            }
-            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-            {
-                if (Overflowed || _aborted) return ValueTask.CompletedTask;
-                ValueTask vt;
-                try { vt = inner.WriteAsync(buffer, cancellationToken); }
-                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
-                return vt.IsCompletedSuccessfully ? vt : AwaitOverflowAsync(vt);
-            }
-            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-            {
-                ValidateBufferArguments(buffer, offset, count);
-                return WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-            }
-            private async ValueTask AwaitOverflowAsync(ValueTask vt)
-            {
-                try { await vt.ConfigureAwait(false); }
-                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded) { Overflowed = true; throw; }
-            }
-            protected override void Dispose(bool disposing)
-            {
-                if (disposing) inner.Dispose();
-                base.Dispose(disposing);
             }
         }
     }

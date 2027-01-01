@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Internal;
@@ -999,7 +998,7 @@ public static class EbMs3HeaderSerializer
                     throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_COMMENT_IN_IDENTIFIER");
                 if (_reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
                 {
-                    sb.Append(GetValueString());
+                    sb.Append(_reader.GetString());
                     Advance();
                 }
                 else
@@ -1018,7 +1017,7 @@ public static class EbMs3HeaderSerializer
             {
                 if (_reader.TokenType is XmlTokenType.Text or XmlTokenType.CData or XmlTokenType.Whitespace)
                 {
-                    sb.Append(GetValueString());
+                    sb.Append(_reader.GetString());
                     Advance();
                 }
                 else if (_reader.TokenType == XmlTokenType.Comment)
@@ -1096,13 +1095,13 @@ public static class EbMs3HeaderSerializer
                 throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
 
             string local = DecodeUtf8(_startTag.ElementLocalNameUtf8);
-            string elemNs = DecodeKnownNamespace(_startTag.ElementNamespaceUriUtf8);
+            string elemNs = As4Namespaces.DecodeKnownNamespace(_startTag.ElementNamespaceUriUtf8);
             int attrCount = _startTag.AttributeCount;
             var resolvedAttrs = new Dictionary<string, string>(attrCount, StringComparer.Ordinal);
             for (int i = 0; i < attrCount; i++)
             {
                 ReadOnlySpan<byte> ansUtf8 = _startTag.GetAttributeNamespaceUriUtf8(i);
-                string ans = ansUtf8.IsEmpty ? string.Empty : DecodeKnownNamespace(ansUtf8);
+                string ans = ansUtf8.IsEmpty ? string.Empty : As4Namespaces.DecodeKnownNamespace(ansUtf8);
                 string al = DecodeUtf8(_startTag.GetAttributeLocalNameUtf8(i));
                 string av = DecodeUtf8(_startTag.GetAttributeValueUtf8(i));
                 string key = ans.Length == 0 ? al : ans + "\0" + al;
@@ -1130,18 +1129,6 @@ public static class EbMs3HeaderSerializer
         private static string DecodeUtf8(ReadOnlySpan<byte> bytes) =>
             bytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(bytes);
 
-        private static string DecodeKnownNamespace(ReadOnlySpan<byte> nsUtf8)
-        {
-            if (nsUtf8.IsEmpty) return string.Empty;
-            if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"u8)) return As4Namespaces.EbMs3;
-            if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/ebxml-bp/ebbp-signals-2.0"u8)) return As4Namespaces.EbbpSignals20;
-            if (nsUtf8.SequenceEqual("http://www.w3.org/2000/09/xmldsig#"u8)) return As4Namespaces.XmlDsig;
-            if (nsUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#"u8)) return ExcC14nNs;
-            if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8)) return As4Namespaces.Wsu;
-            if (nsUtf8.SequenceEqual("http://www.w3.org/XML/1998/namespace"u8)) return "http://www.w3.org/XML/1998/namespace";
-            return Encoding.UTF8.GetString(nsUtf8);
-        }
-
         private static string? GetAttr(Dictionary<string, string> attrs, string ns, string local)
         {
             string key = ns.Length == 0 ? local : ns + "\0" + local;
@@ -1149,26 +1136,5 @@ public static class EbMs3HeaderSerializer
         }
 
         private void Advance() => _hasToken = _reader.Read();
-
-        private readonly string GetValueString()
-        {
-            if (!_reader.ValueIsEscaped && !_reader.HasValueSequence)
-                return Encoding.UTF8.GetString(_reader.ValueSpan);
-
-            int len = checked((int)(_reader.HasValueSequence ? _reader.ValueSequence.Length : _reader.ValueSpan.Length));
-            if (len == 0)
-                return string.Empty;
-            byte[] rented = ArrayPool<byte>.Shared.Rent(len);
-            try
-            {
-                if (!_reader.TryCopyValueTo(rented, out int written))
-                    throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_VALUE_COPY_FAILED");
-                return Encoding.UTF8.GetString(rented.AsSpan(0, written));
-            }
-            finally
-            {
-                ZeroingArrayPool.Return(rented);
-            }
-        }
     }
 }

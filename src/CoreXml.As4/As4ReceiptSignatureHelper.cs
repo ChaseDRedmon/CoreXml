@@ -1,9 +1,7 @@
-using System.Buffers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
 using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.As4;
 
@@ -714,7 +712,7 @@ internal static class As4ReceiptSignatureHelper
                     throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_UNDECLARED_NAMESPACE");
 
                 string local = Encoding.UTF8.GetString(startTag.ElementLocalNameUtf8);
-                string ns = DecodeKnownNamespace(startTag.ElementNamespaceUriUtf8);
+                string ns = As4Namespaces.DecodeKnownNamespace(startTag.ElementNamespaceUriUtf8);
                 startTag.TryGetAttributeString("Algorithm"u8, out string? algAttr);
                 startTag.TryGetAttributeString("URI"u8, out string? uriAttr);
                 startTag.TryGetAttributeString("PrefixList"u8, out string? prefixListAttr);
@@ -902,7 +900,7 @@ internal static class As4ReceiptSignatureHelper
                 throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_COMMENT_IN_IDENTIFIER");
 
             if (textMode != 0 && reader.TokenType is XmlTokenType.Text or XmlTokenType.CData)
-                textBuf.Append(ReadValueString(ref reader));
+                textBuf.Append(reader.GetString());
             else if (reader.TokenType == XmlTokenType.EndElement)
             {
                 int depth = elemStack.Count;
@@ -956,37 +954,4 @@ internal static class As4ReceiptSignatureHelper
         string.Equals(elemStack[1].Local, "Header", StringComparison.Ordinal) &&
         string.Equals(elemStack[2].Ns, As4Namespaces.Wsse, StringComparison.Ordinal) &&
         string.Equals(elemStack[2].Local, "Security", StringComparison.Ordinal);
-
-    private static string DecodeKnownNamespace(ReadOnlySpan<byte> nsUtf8)
-    {
-        if (nsUtf8.IsEmpty) return string.Empty;
-        if (nsUtf8.SequenceEqual("http://www.w3.org/2003/05/soap-envelope"u8)) return As4Namespaces.Soap12;
-        if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"u8)) return As4Namespaces.Wsse;
-        if (nsUtf8.SequenceEqual("http://www.w3.org/2000/09/xmldsig#"u8)) return As4Namespaces.XmlDsig;
-        if (nsUtf8.SequenceEqual("http://www.w3.org/2001/10/xml-exc-c14n#"u8)) return ExcC14nNs;
-        if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/ebxml-msg/ebms/v3.0/ns/core/200704/"u8)) return As4Namespaces.EbMs3;
-        if (nsUtf8.SequenceEqual("http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"u8)) return As4Namespaces.Wsu;
-        return Encoding.UTF8.GetString(nsUtf8);
-    }
-
-    private static string ReadValueString(ref Utf8XmlReader reader)
-    {
-        if (!reader.ValueIsEscaped && !reader.HasValueSequence)
-            return Encoding.UTF8.GetString(reader.ValueSpan);
-
-        int len = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
-        if (len == 0)
-            return string.Empty;
-        byte[] rented = ArrayPool<byte>.Shared.Rent(len);
-        try
-        {
-            if (!reader.TryCopyValueTo(rented, out int written))
-                throw As4Exception.Create(As4FailureKind.InvalidMessage, "AS4_VALUE_COPY_FAILED");
-            return Encoding.UTF8.GetString(rented.AsSpan(0, written));
-        }
-        finally
-        {
-            ZeroingArrayPool.Return(rented);
-        }
-    }
 }
