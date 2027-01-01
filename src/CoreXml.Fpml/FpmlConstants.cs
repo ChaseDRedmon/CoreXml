@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace CoreXml.Fpml;
 
 /// <summary>Well-known FpML 5.x XML namespace URIs.</summary>
@@ -156,6 +158,10 @@ public sealed class FpmlLimits
 
 internal static class FpmlGuards
 {
+    [DoesNotReturn]
+    internal static void ThrowScrubbed(FpmlFailureKind failureKind, string code, string message) =>
+        throw new FpmlException(failureKind, code, message);
+
     internal static bool IsFpmlNamespace(string ns) =>
         ns.StartsWith("http://www.fpml.org/FpML-5/", StringComparison.Ordinal);
 

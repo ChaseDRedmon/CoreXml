@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
@@ -362,22 +363,29 @@ internal static class XbrlGuards
         return false;
     }
 
+    internal static XbrlException CreateScrubbed(XbrlFailureKind failureKind, string code, string message) =>
+        new(failureKind, code, message);
+
+    [DoesNotReturn]
+    internal static void ThrowScrubbed(XbrlFailureKind failureKind, string code, string message) =>
+        throw new XbrlException(failureKind, code, message);
+
     internal static void ValidatePeriod(XbrlPeriod period, XbrlFailureKind failureKind, string code, string? contextLabel = null)
     {
-        string prefix = contextLabel is null ? "xbrli:period" : $"Context '{contextLabel}'";
+        _ = contextLabel;
         if (period.Kind == XbrlPeriodKind.Instant)
         {
             if (string.IsNullOrEmpty(period.Instant) || !IsValidDateUnion(period.Instant.AsSpan()))
-                throw new XbrlException(failureKind, code, $"{prefix} instant '{period.Instant}' is not a valid XBRL date/dateTime.");
+                throw new XbrlException(failureKind, code, "xbrli:period instant is not a valid XBRL date/dateTime.");
         }
         else if (period.Kind == XbrlPeriodKind.Duration)
         {
             if (string.IsNullOrEmpty(period.StartDate) || !IsValidDateUnion(period.StartDate.AsSpan()))
-                throw new XbrlException(failureKind, code, $"{prefix} startDate '{period.StartDate}' is not a valid XBRL date/dateTime.");
+                throw new XbrlException(failureKind, code, "xbrli:period startDate is not a valid XBRL date/dateTime.");
             if (string.IsNullOrEmpty(period.EndDate) || !IsValidDateUnion(period.EndDate.AsSpan()))
-                throw new XbrlException(failureKind, code, $"{prefix} endDate '{period.EndDate}' is not a valid XBRL date/dateTime.");
+                throw new XbrlException(failureKind, code, "xbrli:period endDate is not a valid XBRL date/dateTime.");
             if (TryCompareDateUnion(period.StartDate.AsSpan(), period.EndDate.AsSpan(), out int cmp) && cmp > 0)
-                throw new XbrlException(failureKind, code, $"{prefix} endDate '{period.EndDate}' precedes startDate '{period.StartDate}'.");
+                throw new XbrlException(failureKind, code, "xbrli:period endDate precedes startDate.");
         }
     }
 
@@ -560,20 +568,20 @@ internal static class XbrlGuards
             throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_CTRL_CHAR", "Package path contains control characters.");
 
         if (rawPath.Contains('\\', StringComparison.Ordinal))
-            throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_BACKSLASH", $"Package path '{rawPath}' cannot contain backslashes.");
+            throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_BACKSLASH", "Package path cannot contain backslashes.");
 
         if (rawPath.Length > 0 && rawPath[0] == '/')
-            throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_ABS_PATH", $"Package path '{rawPath}' cannot be absolute.");
+            throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_ABS_PATH", "Package path cannot be absolute.");
 
         if (IsRemoteOrUncUri(rawPath))
-            throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_REMOTE_PATH", $"Remote or absolute URI '{rawPath}' is prohibited.");
+            throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_REMOTE_PATH", "Remote or absolute URI is prohibited.");
 
         if (!string.IsNullOrEmpty(baseDirectory))
         {
             foreach (string part in baseDirectory.Split('/', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (part is "." or "..")
-                    throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_BASE_PATH", $"Invalid base directory '{baseDirectory}'.");
+                    throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_BASE_PATH", "Invalid package base directory.");
             }
         }
 
@@ -586,7 +594,7 @@ internal static class XbrlGuards
             pathOnly = pathOnly[..queryIdx];
 
         if (pathOnly.Length == 0)
-            throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_EMPTY_NORM", $"Path '{rawPath}' normalized to empty.");
+            throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_EMPTY_NORM", "Package path normalized to empty.");
 
         XmlVirtualPathResult result = XmlVirtualPath.Normalize(pathOnly, baseDirectory, s_packagePathOptions);
         if (!result.IsValid)
@@ -594,13 +602,13 @@ internal static class XbrlGuards
             throw result.Status switch
             {
                 XmlVirtualPathStatus.ControlCharacter => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_CTRL_CHAR", "Package path contains control characters."),
-                XmlVirtualPathStatus.BackslashProhibited => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_BACKSLASH", $"Package path '{rawPath}' cannot contain backslashes."),
-                XmlVirtualPathStatus.AbsolutePath => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_ABS_PATH", $"Package path '{rawPath}' cannot be absolute."),
-                XmlVirtualPathStatus.UncPath or XmlVirtualPathStatus.UriScheme => new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_REMOTE_PATH", $"Remote or absolute URI '{rawPath}' is prohibited."),
-                XmlVirtualPathStatus.DrivePrefix => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_DRIVE_PATH", $"Drive path '{rawPath}' is prohibited."),
-                XmlVirtualPathStatus.ParentTraversal => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_TRAVERSAL", $"Path '{rawPath}' escapes package root."),
-                XmlVirtualPathStatus.EmptyPath => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_EMPTY_NORM", $"Path '{rawPath}' normalized to empty."),
-                _ => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_TRAVERSAL", $"Path '{rawPath}' contains a prohibited sequence ({result.Status})."),
+                XmlVirtualPathStatus.BackslashProhibited => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_BACKSLASH", "Package path cannot contain backslashes."),
+                XmlVirtualPathStatus.AbsolutePath => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_ABS_PATH", "Package path cannot be absolute."),
+                XmlVirtualPathStatus.UncPath or XmlVirtualPathStatus.UriScheme => new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_REMOTE_PATH", "Remote or absolute URI is prohibited."),
+                XmlVirtualPathStatus.DrivePrefix => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_DRIVE_PATH", "Drive path is prohibited."),
+                XmlVirtualPathStatus.ParentTraversal => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_TRAVERSAL", "Package path escapes package root."),
+                XmlVirtualPathStatus.EmptyPath => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_EMPTY_NORM", "Package path normalized to empty."),
+                _ => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_TRAVERSAL", $"Package path contains a prohibited sequence ({result.Status})."),
             };
         }
 
@@ -608,7 +616,7 @@ internal static class XbrlGuards
         foreach (string part in normalized.Split('/'))
         {
             if (part.Length >= 2 && char.IsAsciiLetter(part[0]) && part[1] == ':')
-                throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_DRIVE_PATH", $"Drive path segment '{part}' is prohibited.");
+                throw new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_DRIVE_PATH", "Drive path segment is prohibited.");
         }
 
         return normalized;
@@ -625,7 +633,7 @@ internal static class XbrlGuards
             throw new XbrlException(
                 XbrlFailureKind.PathViolation,
                 "CXML_XBRL_ROOT_ESCAPE",
-                $"Path '{normalizedPath}' escapes package root '{prefixWithSlash}'.");
+                "Package path escapes package root.");
         }
     }
 
@@ -644,10 +652,10 @@ internal static class XbrlGuards
                 XmlPathConfinementStatus.EmptyPath or XmlPathConfinementStatus.ControlCharacter =>
                     new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_INVALID_FILE", "File path is empty or contains control characters."),
                 XmlPathConfinementStatus.ReparsePointDetected =>
-                    new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_REPARSE", $"Reparse point '{path}' is prohibited."),
+                    new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_REPARSE", "Reparse point path is prohibited."),
                 XmlPathConfinementStatus.SymlinkDetected or XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded =>
-                    new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_SYMLINK", $"Symlink path '{path}' is prohibited."),
-                _ => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_INVALID_FILE", $"File path '{path}' failed confinement validation ({result.Status})."),
+                    new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_SYMLINK", "Symlink path is prohibited."),
+                _ => new XbrlException(XbrlFailureKind.PathViolation, "CXML_XBRL_INVALID_FILE", $"File path failed confinement validation ({result.Status})."),
             };
         }
     }
@@ -729,7 +737,7 @@ internal static class XbrlGuards
         if (eIdx >= 0)
         {
             if (!int.TryParse(body.AsSpan(eIdx + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int parsedExp))
-                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_SCALE_OVERFLOW", $"Exponent overflow in decimal '{lexical}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_SCALE_OVERFLOW", "Exponent overflow in decimal value.");
             exponent = parsedExp;
             body = body[..eIdx];
         }
@@ -748,14 +756,14 @@ internal static class XbrlGuards
             fracLen = 0;
         }
 
-        long totalShift;
+        long totalShift = 0;
         try
         {
             totalShift = checked((long)exponent + scale - fracLen);
         }
-        catch (OverflowException ex)
+        catch (OverflowException)
         {
-            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_SCALE_OVERFLOW", string.Create(CultureInfo.InvariantCulture, $"Scale overflow on decimal '{lexical}' with scale {scale}."), ex);
+            ThrowScrubbed(XbrlFailureKind.InvalidFormat, "CXML_XBRL_SCALE_OVERFLOW", "Scale overflow on decimal value.");
         }
 
         if (totalShift < -10_000 || totalShift > 10_000)
@@ -855,7 +863,7 @@ internal static class XbrlGuards
         }
 
         if (colon == 0 || colon == qname.Length - 1 || qname[(colon + 1)..].IndexOf(':') >= 0)
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_QNAME", $"Invalid QName '{qname}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_QNAME", "Invalid XML QName.");
 
         ReadOnlySpan<char> prefix = qname[..colon];
         string local = new(qname[(colon + 1)..]);
@@ -867,7 +875,7 @@ internal static class XbrlGuards
             : namespaces.TryGetValue(prefix.ToString(), out uri);
 
         if (!found || uri is null)
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}' in QName '{qname}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", "Unbound namespace prefix in QName.");
 
         return new XmlExpandedName(local, uri);
     }
@@ -928,10 +936,11 @@ internal static class XbrlGuards
                 }
                 if (rest.StartsWith("DOCTYPE"u8))
                 {
+                    _ = sourceName;
                     throw new XbrlException(
                         XbrlFailureKind.DtdProhibited,
                         "CXML_XBRL_DTD_PROHIBITED",
-                        $"DTD/DOCTYPE declarations are prohibited in '{sourceName}'.");
+                        "DTD/DOCTYPE declarations are prohibited.");
                 }
             }
             return;
@@ -945,7 +954,7 @@ internal static class XbrlGuards
             throw new XbrlException(
                 XbrlFailureKind.LimitExceeded,
                 "CXML_XBRL_DOC_TOO_LARGE",
-                string.Create(CultureInfo.InvariantCulture, $"XML document '{sourceName}' ({utf8Xml.Length} bytes) exceeds MaxDocumentBytes ({limits.MaxDocumentBytes})."));
+                string.Create(CultureInfo.InvariantCulture, $"XML document ({utf8Xml.Length} bytes) exceeds MaxDocumentBytes ({limits.MaxDocumentBytes})."));
         }
 
         ThrowIfDtd(utf8Xml, sourceName);
@@ -965,11 +974,11 @@ internal static class XbrlGuards
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new XbrlException(XbrlFailureKind.DtdProhibited, "CXML_XBRL_DTD_PROHIBITED", $"DTD prohibited in '{sourceName}'.", ex);
+            throw CreateScrubbed(XbrlFailureKind.DtdProhibited, "CXML_XBRL_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.");
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or XmlProcessingException)
         {
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XML '{sourceName}': {ex.Message}", ex);
+            throw CreateScrubbed(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", "Failed to parse XBRL XML document.");
         }
     }
 }

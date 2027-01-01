@@ -50,18 +50,18 @@ public sealed class FpmlReferenceGraph
             CustomIdAttributes = [new XmlExpandedName("id", string.Empty)],
         };
 
-        XmlFragmentResolver fragmentResolver;
+        XmlFragmentResolver fragmentResolver = null!;
         try
         {
             fragmentResolver = XmlFragmentResolver.BuildIdIndex(document, linkOptions);
         }
         catch (XmlLinkingException ex) when (ex.FailureKind == XmlLinkingFailureKind.DuplicateId)
         {
-            throw new FpmlException(FpmlFailureKind.DuplicateId, "CXML_FPML_DUP_ID", ex.Message, ex);
+            FpmlGuards.ThrowScrubbed(FpmlFailureKind.DuplicateId, "CXML_FPML_DUP_ID", "Duplicate id attribute detected in FpML document.");
         }
-        catch (XmlLinkingException ex)
+        catch (XmlLinkingException)
         {
-            throw new FpmlException(FpmlFailureKind.LimitExceeded, "CXML_FPML_LINK_LIMIT", ex.Message, ex);
+            FpmlGuards.ThrowScrubbed(FpmlFailureKind.LimitExceeded, "CXML_FPML_LINK_LIMIT", "FpML reference index exceeded configured link limits.");
         }
 
         // Build directed dependency graph from nearest enclosing id-bearing element -> target id of href.
@@ -83,7 +83,7 @@ public sealed class FpmlReferenceGraph
                 throw new FpmlException(
                     FpmlFailureKind.ExternalReferenceProhibited,
                     "CXML_FPML_EXTERNAL_HREF",
-                    $"External or invalid href '{href}' is prohibited in FpML documents (only internal '#id' fragments are allowed).");
+                    "External or invalid href is prohibited in FpML documents (only internal '#id' fragments are allowed).");
             }
 
             string targetId = href[1..];
@@ -92,7 +92,7 @@ public sealed class FpmlReferenceGraph
                 throw new FpmlException(
                     FpmlFailureKind.UnresolvedReference,
                     "CXML_FPML_UNRESOLVED_HREF",
-                    $"FpML href '{href}' does not match any indexed id attribute.");
+                    "FpML href does not match any indexed id attribute.");
             }
 
             // Find the nearest ancestor (including self) with an id attribute to form directed reference edges.
@@ -134,7 +134,7 @@ public sealed class FpmlReferenceGraph
                     throw new FpmlException(
                         FpmlFailureKind.ReferenceCycle,
                         "CXML_FPML_REF_CYCLE",
-                        $"Cycle detected in FpML id/href reference graph at id '{curr}'.");
+                        "Cycle detected in FpML id/href reference graph.");
                 }
 
                 if (depth > maxDepthReached)
@@ -159,7 +159,7 @@ public sealed class FpmlReferenceGraph
                             throw new FpmlException(
                                 FpmlFailureKind.ReferenceCycle,
                                 "CXML_FPML_REF_CYCLE",
-                                $"Cycle detected in FpML id/href reference graph: '{curr}' -> '{target}'.");
+                                "Cycle detected in FpML id/href reference graph.");
                         }
 
                         int nextDepth = depth + 1;
@@ -207,7 +207,7 @@ public sealed class FpmlReferenceGraph
             throw new FpmlException(
                 FpmlFailureKind.ExternalReferenceProhibited,
                 "CXML_FPML_EXTERNAL_HREF",
-                $"External or invalid href '{href}' is prohibited.");
+                "External or invalid href is prohibited.");
         }
 
         if (!_fragmentResolver.TryGetById(href[1..], out XmlElementView element))
@@ -215,7 +215,7 @@ public sealed class FpmlReferenceGraph
             throw new FpmlException(
                 FpmlFailureKind.UnresolvedReference,
                 "CXML_FPML_UNRESOLVED_HREF",
-                $"FpML href '{href}' did not match any indexed id.");
+                "FpML href did not match any indexed id.");
         }
 
         return element;

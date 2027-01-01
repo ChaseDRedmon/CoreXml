@@ -75,7 +75,16 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
     public static XbrlTaxonomyPackageReader OpenFile(string filePath, XbrlLimits? limits = null)
     {
         XbrlGuards.EnsureNotSymlinkPath(filePath);
-        FileStream fs = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        FileStream fs;
+        try
+        {
+            fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            throw XbrlGuards.CreateScrubbed(XbrlFailureKind.InvalidPackage, "CXML_XBRL_OPEN_FAILED", "Failed to open taxonomy package file.");
+        }
+
         try
         {
             return Open(fs, limits, leaveOpen: false);
@@ -110,7 +119,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
         }
         catch (XmlZipPackageException ex)
         {
-            throw MapZipException(ex);
+            throw CreateMappedZipException(ex.FailureKind);
         }
 
         try
@@ -141,7 +150,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 throw new XbrlException(
                     XbrlFailureKind.PathViolation,
                     "CXML_XBRL_ZIP_SYMLINK",
-                    $"Symlink ZIP entry '{path}' is prohibited.");
+                    "Symlink ZIP entry is prohibited.");
             }
 
             if (XbrlGuards.HasControlCharacters(path) || path.Contains('\\', StringComparison.Ordinal) || (path.Length > 0 && path[0] == '/'))
@@ -149,7 +158,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 throw new XbrlException(
                     XbrlFailureKind.PathViolation,
                     "CXML_XBRL_ZIP_PATH",
-                    $"Invalid ZIP entry path '{path}'.");
+                    "Invalid ZIP entry path.");
             }
 
             int slash = path.IndexOf('/', StringComparison.Ordinal);
@@ -158,7 +167,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 throw new XbrlException(
                     XbrlFailureKind.InvalidPackage,
                     "CXML_XBRL_NO_TOP_DIR",
-                    $"Taxonomy Package 1.0 requires a single top-level directory; found root-level file '{path}'.");
+                    "Taxonomy Package 1.0 requires a single top-level directory; root-level files are prohibited.");
             }
 
             string topDir = path[..slash];
@@ -167,7 +176,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 throw new XbrlException(
                     XbrlFailureKind.PathViolation,
                     "CXML_XBRL_ZIP_TRAVERSAL",
-                    $"Invalid top-level directory '{topDir}'.");
+                    "Invalid top-level directory in taxonomy package.");
             }
 
             if (packageRoot is null)
@@ -179,7 +188,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 throw new XbrlException(
                     XbrlFailureKind.InvalidPackage,
                     "CXML_XBRL_MULTIPLE_ROOTS",
-                    $"Taxonomy Package 1.0 requires exactly one top-level directory; found '{packageRoot}' and '{topDir}'.");
+                    "Taxonomy Package 1.0 requires exactly one top-level directory.");
             }
 
             if (!canonicalEntries.TryAdd(path, path))
@@ -187,7 +196,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 throw new XbrlException(
                     XbrlFailureKind.DuplicateDefinition,
                     "CXML_XBRL_DUP_ENTRY",
-                    $"Duplicate ZIP entry '{path}'.");
+                    "Duplicate ZIP entry in taxonomy package.");
             }
         }
 
@@ -200,7 +209,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
             throw new XbrlException(
                 XbrlFailureKind.InvalidPackage,
                 "CXML_XBRL_MISSING_METADATA",
-                $"Taxonomy package is missing '{metadataEntryPath}'.");
+                "Taxonomy package is missing META-INF/taxonomyPackage.xml.");
         }
 
         byte[] metadataBytes = ReadEntryBytesInternal(zip, metadataEntryPath);
@@ -222,13 +231,13 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                     new XmlCatalogOptions
                     {
                         MaxCatalogBytes = Math.Min(limits.MaxEntryBytes, limits.MaxDocumentBytes),
-                        PrivacySafeDiagnostics = false,
+                        PrivacySafeDiagnostics = true,
                     },
                     baseUri);
             }
-            catch (XmlCatalogException ex)
+            catch (XmlCatalogException)
             {
-                throw new XbrlException(XbrlFailureKind.InvalidPackage, "CXML_XBRL_INVALID_CATALOG", $"Failed to parse '{catalogEntryPath}': {ex.Message}", ex);
+                XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidPackage, "CXML_XBRL_INVALID_CATALOG", "Failed to parse taxonomy package catalog.");
             }
 
             ParseCatalogMappingsForVirtualRewrite(catalogBytes, limits, packageRoot, catalogEntryPath, exactUriMap, rewriteUriMap);
@@ -247,7 +256,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
             throw new XbrlException(
                 XbrlFailureKind.InvalidPackage,
                 "CXML_XBRL_BAD_META_ROOT",
-                $"Expected tp:taxonomyPackage root in '{entryPath}'.");
+                "Expected tp:taxonomyPackage root in META-INF/taxonomyPackage.xml.");
         }
 
         string? identifier = null;
@@ -404,7 +413,7 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
         if (!string.IsNullOrWhiteSpace(containerBase))
         {
             if (XbrlGuards.IsRemoteOrUncUri(containerBase))
-                throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_CATALOG_BASE_REMOTE", $"Catalog xml:base '{containerBase}' cannot reference a remote or absolute URI.");
+                throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_CATALOG_BASE_REMOTE", "Catalog xml:base cannot reference a remote or absolute URI.");
             effectiveBaseDir = XbrlGuards.NormalizeRelativePackagePath(containerBase.TrimEnd('/'), currentBaseDir);
             XbrlGuards.EnsureContainedWithinPrefix(effectiveBaseDir + "/", requiredPrefix);
         }
@@ -425,9 +434,9 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 if (string.IsNullOrEmpty(start) || string.IsNullOrEmpty(prefix))
                     continue;
                 if (XbrlGuards.IsRemoteOrUncUri(prefix))
-                    throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_CATALOG_REMOTE", $"Catalog rewritePrefix '{prefix}' cannot reference a remote or absolute URI.");
+                    throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_CATALOG_REMOTE", "Catalog rewritePrefix cannot reference a remote or absolute URI.");
                 if (!rewriteUriMap.TryAdd(start, ResolveCatalogTarget(prefix, effectiveBaseDir, requiredPrefix)))
-                    throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_REWRITE", $"Duplicate catalog rewriteURI '{start}'.");
+                    throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_REWRITE", "Duplicate catalog rewriteURI mapping.");
             }
             else if (string.Equals(child.LocalName, "uri", StringComparison.Ordinal))
             {
@@ -436,9 +445,9 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
                 if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(uri))
                     continue;
                 if (XbrlGuards.IsRemoteOrUncUri(uri))
-                    throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_CATALOG_REMOTE", $"Catalog uri target '{uri}' cannot reference a remote or absolute URI.");
+                    throw new XbrlException(XbrlFailureKind.RemoteReferenceProhibited, "CXML_XBRL_CATALOG_REMOTE", "Catalog uri target cannot reference a remote or absolute URI.");
                 if (!exactUriMap.TryAdd(name, ResolveCatalogTarget(uri, effectiveBaseDir, requiredPrefix)))
-                    throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_URI_MAP", $"Duplicate catalog uri mapping '{name}'.");
+                    throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_URI_MAP", "Duplicate catalog uri mapping.");
             }
         }
     }
@@ -634,20 +643,20 @@ public sealed class XbrlTaxonomyPackageReader : IDisposable
         }
         catch (XmlZipPackageException ex)
         {
-            throw MapZipException(ex);
+            throw CreateMappedZipException(ex.FailureKind);
         }
     }
 
-    private static XbrlException MapZipException(XmlZipPackageException ex)
+    private static XbrlException CreateMappedZipException(XmlZipPackageFailureKind failureKind)
     {
-        XbrlFailureKind kind = ex.FailureKind switch
+        XbrlFailureKind kind = failureKind switch
         {
             XmlZipPackageFailureKind.InvalidPath or XmlZipPackageFailureKind.SymlinkEntry => XbrlFailureKind.PathViolation,
             XmlZipPackageFailureKind.DuplicateEntry or XmlZipPackageFailureKind.CaseCollision => XbrlFailureKind.DuplicateDefinition,
             XmlZipPackageFailureKind.CompressionRatioExceeded or XmlZipPackageFailureKind.MaxEntriesExceeded or XmlZipPackageFailureKind.MaxEntryBytesExceeded or XmlZipPackageFailureKind.MaxTotalBytesExceeded => XbrlFailureKind.LimitExceeded,
             _ => XbrlFailureKind.InvalidPackage,
         };
-        return new XbrlException(kind, $"CXML_XBRL_ZIP_{ex.FailureKind}", ex.Message, ex);
+        return XbrlGuards.CreateScrubbed(kind, $"CXML_XBRL_ZIP_{failureKind}", "Taxonomy package ZIP validation failed.");
     }
 
     /// <inheritdoc />

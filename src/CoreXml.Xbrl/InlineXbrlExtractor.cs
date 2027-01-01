@@ -26,17 +26,21 @@ public static class InlineXbrlExtractor
     public static XbrlInstance Extract(string xhtml, XbrlLimits? limits = null, bool requireLanguageOnNonNumeric = true)
     {
         ArgumentNullException.ThrowIfNull(xhtml);
-        byte[] utf8;
+        XbrlLimits effectiveLimits = limits is null ? XbrlLimits.Default.CloneValidated() : limits.CloneValidated();
+        if (xhtml.Length > effectiveLimits.MaxDocumentBytes)
+            throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_XBRL_DOC_TOO_LARGE", "Inline XBRL document exceeds MaxDocumentBytes.");
+
+        byte[] utf8 = [];
         try
         {
             utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xhtml);
         }
-        catch (EncoderFallbackException ex)
+        catch (EncoderFallbackException)
         {
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XML 'ixbrl-document': {ex.Message}", ex);
+            XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", "Invalid UTF-16 sequence in Inline XBRL document.");
         }
 
-        return Extract(utf8, limits, requireLanguageOnNonNumeric);
+        return Extract(utf8, effectiveLimits, requireLanguageOnNonNumeric);
     }
 
     /// <summary>Extracts an <see cref="XbrlInstance"/> from a parsed <see cref="XmlDocument"/>.</summary>
@@ -74,7 +78,7 @@ public static class InlineXbrlExtractor
                         if (string.IsNullOrWhiteSpace(cId))
                             throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_CONT_NO_ID", "ix:continuation requires non-empty id attribute.");
                         if (!continuations.TryAdd(cId, elem))
-                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_IXBRL_DUP_CONT_ID", $"Duplicate ix:continuation id '{cId}'.");
+                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_IXBRL_DUP_CONT_ID", "Duplicate ix:continuation id.");
                         break;
                     case "footnote":
                         string? fnId = elem.GetAttribute("id");
@@ -83,7 +87,7 @@ public static class InlineXbrlExtractor
                         string? fnLang = ResolveInheritedXmlLang(elem);
                         string fnText = ExtractTextWithoutExcluded(elem, escapeMarkup: false, effectiveLimits);
                         if (!footnotes.TryAdd(fnId, new XbrlFootnote(fnId, fnLang, elem.GetAttribute("footnoteRole"), fnText)))
-                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_IXBRL_DUP_FN_ID", $"Duplicate ix:footnote id '{fnId}'.");
+                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_IXBRL_DUP_FN_ID", "Duplicate ix:footnote id.");
                         break;
                     case "relationship":
                         string? fromRefs = elem.GetAttribute("fromRefs");
@@ -122,7 +126,7 @@ public static class InlineXbrlExtractor
                         throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_XBRL_MAX_CONTEXTS", "Exceeded MaxContexts in iXBRL document.");
                     XbrlContext ctx = ParseContextFromDom(elem);
                     if (!contexts.TryAdd(ctx.Id, ctx))
-                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_CONTEXT", $"Duplicate xbrli:context id '{ctx.Id}'.");
+                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_CONTEXT", "Duplicate xbrli:context id.");
                 }
                 else if (string.Equals(elem.LocalName, "unit", StringComparison.Ordinal))
                 {
@@ -130,7 +134,7 @@ public static class InlineXbrlExtractor
                         throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_XBRL_MAX_UNITS", "Exceeded MaxUnits in iXBRL document.");
                     XbrlUnit unit = ParseUnitFromDom(elem);
                     if (!units.TryAdd(unit.Id, unit))
-                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_UNIT", $"Duplicate xbrli:unit id '{unit.Id}'.");
+                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_UNIT", "Duplicate xbrli:unit id.");
                 }
             }
         }
@@ -151,16 +155,16 @@ public static class InlineXbrlExtractor
 
             string? id = elem.GetAttribute("id");
             if (id is not null && !seenFactIds.Add(id))
-                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_IXBRL_DUP_FACT_ID", $"Duplicate iXBRL fact id '{id}'.");
+                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_IXBRL_DUP_FACT_ID", "Duplicate iXBRL fact id.");
 
             string? qnameStr = elem.GetAttribute("name");
             if (string.IsNullOrWhiteSpace(qnameStr))
-                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_NO_NAME", $"ix:{elem.LocalName} requires name attribute.");
+                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_NO_NAME", "Inline XBRL fact requires name attribute.");
             XmlExpandedName factName = ResolveQNameOnElement(qnameStr, elem);
 
             string? contextRef = elem.GetAttribute("contextRef");
             if (string.IsNullOrWhiteSpace(contextRef) || !contexts.ContainsKey(contextRef))
-                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_BAD_CONTEXT", $"ix:{elem.LocalName} '{qnameStr}' references missing context '{contextRef}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_BAD_CONTEXT", "Inline XBRL fact references a missing context.");
 
             string? nilAttr = elem.GetAttribute("nil", XbrlNamespaces.Xsi);
             bool isNil = string.Equals(nilAttr, "true", StringComparison.Ordinal) || string.Equals(nilAttr, "1", StringComparison.Ordinal);
@@ -174,7 +178,7 @@ public static class InlineXbrlExtractor
                 throw new XbrlException(
                     XbrlFailureKind.MissingLanguage,
                     "CXML_IXBRL_MISSING_LANG",
-                    $"ix:nonNumeric '{qnameStr}' requires an in-scope xml:lang attribute.");
+                    "ix:nonNumeric requires an in-scope xml:lang attribute.");
             }
 
             string rawText = isNil
@@ -185,16 +189,16 @@ public static class InlineXbrlExtractor
             {
                 string? unitRef = elem.GetAttribute("unitRef");
                 if (string.IsNullOrWhiteSpace(unitRef) || !units.ContainsKey(unitRef))
-                    throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_BAD_UNIT", $"ix:nonFraction '{qnameStr}' references missing unit '{unitRef}'.");
+                    throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_BAD_UNIT", "ix:nonFraction references a missing unit.");
 
                 string? decimals = elem.GetAttribute("decimals");
                 string? precision = elem.GetAttribute("precision");
                 if (decimals is not null && precision is not null)
-                    throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_DEC_AND_PREC", $"ix:nonFraction '{qnameStr}' cannot have both decimals and precision.");
+                    throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_IXBRL_DEC_AND_PREC", "ix:nonFraction cannot have both decimals and precision.");
                 if (decimals is not null && !string.Equals(decimals, "INF", StringComparison.Ordinal) &&
                     !int.TryParse(decimals, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
                 {
-                    throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DECIMALS", $"Invalid ix:nonFraction decimals '{decimals}'.");
+                    throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DECIMALS", "Invalid ix:nonFraction decimals attribute.");
                 }
 
                 string? signAttr = elem.GetAttribute("sign");
@@ -205,22 +209,22 @@ public static class InlineXbrlExtractor
                 {
                     string transformed = formatName is { } fmt ? ApplyNumericFormat(rawText, fmt) : rawText.Trim();
                     if (!XbrlGuards.IsValidLexicalDecimal(transformed))
-                        throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_NUM", $"Invalid numeric value '{transformed}' on ix:nonFraction '{qnameStr}'.");
+                        throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_NUM", "Invalid numeric value on ix:nonFraction.");
 
                     if (string.Equals(signAttr, "-", StringComparison.Ordinal))
                     {
                         if (transformed.Length > 0 && transformed[0] == '-')
-                            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_DOUBLE_NEG", $"ix:nonFraction '{qnameStr}' cannot specify sign=\"-\" with already-negative value '{transformed}'.");
+                            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_DOUBLE_NEG", "ix:nonFraction cannot specify sign=\"-\" with an already-negative value.");
                     }
                     else if (signAttr is not null)
                     {
-                        throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_SIGN", $"Invalid ix:nonFraction sign '{signAttr}'.");
+                        throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_SIGN", "Invalid ix:nonFraction sign attribute.");
                     }
 
                     if (scaleAttr is not null)
                     {
                         if (!int.TryParse(scaleAttr, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int scale))
-                            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_SCALE", $"Invalid ix:nonFraction scale '{scaleAttr}'.");
+                            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_SCALE", "Invalid ix:nonFraction scale attribute.");
                         transformed = XbrlGuards.ScaleExactDecimal(transformed, scale);
                     }
 
@@ -316,7 +320,7 @@ public static class InlineXbrlExtractor
                 throw new XbrlException(
                     XbrlFailureKind.ContinuationCycle,
                     "CXML_IXBRL_CONT_CYCLE",
-                    $"Cycle detected in iXBRL continuedAt chain at id '{nextId}'.");
+                    "Cycle detected in iXBRL continuedAt chain.");
             }
 
             depth++;
@@ -333,7 +337,7 @@ public static class InlineXbrlExtractor
                 throw new XbrlException(
                     XbrlFailureKind.InvalidInstance,
                     "CXML_IXBRL_CONT_MISSING",
-                    $"iXBRL continuedAt references unknown continuation id '{nextId}'.");
+                    "iXBRL continuedAt references an unknown continuation id.");
             }
 
             current = nextElem;
@@ -359,26 +363,33 @@ public static class InlineXbrlExtractor
 
             using var writer = new Utf8XmlWriter(buffer, writerOptions);
             var activeNamespaces = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (XmlNamespaceView nsView in element.EnumerateNamespaces())
-            {
-                if (string.Equals(nsView.Prefix, "xml", StringComparison.Ordinal))
-                    continue;
-                activeNamespaces[nsView.Prefix] = nsView.NamespaceUri;
-                writer.AddInheritedNamespace(nsView.Prefix, nsView.NamespaceUri);
-            }
 
             try
             {
+                foreach (XmlNamespaceView nsView in element.EnumerateNamespaces())
+                {
+                    if (string.Equals(nsView.Prefix, "xml", StringComparison.Ordinal))
+                        continue;
+                    activeNamespaces[nsView.Prefix] = nsView.NamespaceUri;
+                    writer.AddInheritedNamespace(nsView.Prefix, nsView.NamespaceUri);
+                }
+
                 AppendInnerMarkupExcluding(element, writer, activeNamespaces);
                 writer.Complete();
             }
             catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
             {
-                throw new XbrlException(
+                XbrlGuards.ThrowScrubbed(
                     XbrlFailureKind.LimitExceeded,
                     "CXML_XBRL_DOC_TOO_LARGE",
-                    string.Create(CultureInfo.InvariantCulture, $"Escaped iXBRL content exceeds MaxDocumentBytes ({limits.MaxDocumentBytes})."),
-                    ex);
+                    string.Create(CultureInfo.InvariantCulture, $"Escaped iXBRL content exceeds MaxDocumentBytes ({limits.MaxDocumentBytes})."));
+            }
+            catch (Exception ex) when (ex is XmlProcessingException or ArgumentException or InvalidOperationException)
+            {
+                XbrlGuards.ThrowScrubbed(
+                    XbrlFailureKind.InvalidXml,
+                    "CXML_XBRL_INVALID_XML",
+                    "Failed to serialize escaped Inline XBRL content.");
             }
 
             return Encoding.UTF8.GetString(buffer.WrittenSpan);
@@ -493,7 +504,7 @@ public static class InlineXbrlExtractor
     private static string ApplyNumericFormat(string raw, XmlExpandedName format)
     {
         if (!IsKnownIxtNamespace(format.Namespace))
-            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT_NS", $"Unsupported ixt format namespace '{format.Namespace}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT_NS", "Unsupported ixt format namespace.");
 
         return format.Name switch
         {
@@ -504,7 +515,7 @@ public static class InlineXbrlExtractor
             "numcommadot" => TransformNumeric(raw, ','),
             "numspacedot" => TransformNumeric(raw, ' ', '\u00A0'),
             "numspacecomma" => TransformNumeric(raw, ' ', '\u00A0', replaceFrom: ',', replaceTo: '.'),
-            _ => throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT", $"Unsupported numeric ixt format '{format.Name}'."),
+            _ => throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT", "Unsupported numeric ixt format."),
         };
     }
 
@@ -557,7 +568,7 @@ public static class InlineXbrlExtractor
     private static string ApplyNonNumericFormat(string raw, XmlExpandedName format)
     {
         if (!IsKnownIxtNamespace(format.Namespace))
-            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT_NS", $"Unsupported ixt format namespace '{format.Namespace}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT_NS", "Unsupported ixt format namespace.");
 
         string text = raw.Trim();
         switch (format.Name)
@@ -571,17 +582,17 @@ public static class InlineXbrlExtractor
             case "datedaymonthyear" or "date-day-month-year":
                 if (DateOnly.TryParseExact(text, ["dd/MM/yyyy", "dd.MM.yyyy", "dd-MM-yyyy", "d/M/yyyy", "d.M.yyyy", "d-M-yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly dmy))
                     return dmy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", "Invalid date value for ixt date format.");
             case "datemonthdayyear" or "date-month-day-year":
                 if (DateOnly.TryParseExact(text, ["MM/dd/yyyy", "MM-dd-yyyy", "MM.dd.yyyy", "M/d/yyyy", "M-d-yyyy", "M.d.yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly mdy))
                     return mdy.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", "Invalid date value for ixt date format.");
             case "dateyearmonthday" or "date-year-month-day":
                 if (DateOnly.TryParseExact(text, ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd", "yyyy-M-d", "yyyy/M/d", "yyyy.M.d"], CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly ymd))
                     return ymd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", $"Invalid date '{text}' for format '{format.Name}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_BAD_DATE", "Invalid date value for ixt date format.");
             default:
-                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT", $"Unsupported non-numeric ixt format '{format.Name}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_IXBRL_UNKNOWN_FORMAT", "Unsupported non-numeric ixt format.");
         }
     }
 
@@ -614,16 +625,16 @@ public static class InlineXbrlExtractor
             {
                 case "entity":
                     if (sawEntity)
-                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_ENTITY", $"Duplicate xbrli:entity in context '{id}'.");
+                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_ENTITY", "Duplicate xbrli:entity in context.");
                     sawEntity = true;
                     foreach (XmlElementView ec in child.EnumerateElements())
                     {
                         if (string.Equals(ec.NamespaceUri, XbrlNamespaces.Xbrli, StringComparison.Ordinal) && string.Equals(ec.LocalName, "identifier", StringComparison.Ordinal))
                         {
                             if (scheme is not null)
-                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_IDENTIFIER", $"Duplicate xbrli:identifier in context '{id}'.");
+                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_IDENTIFIER", "Duplicate xbrli:identifier in context.");
                             scheme = ec.GetAttribute("scheme")
-                                ?? throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_NO_SCHEME", $"xbrli:identifier in context '{id}' requires scheme attribute.");
+                                ?? throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_NO_SCHEME", "xbrli:identifier in context requires scheme attribute.");
                             identifier = ec.GetInnerText().Trim();
                         }
                         else if (string.Equals(ec.NamespaceUri, XbrlNamespaces.Xbrli, StringComparison.Ordinal) && string.Equals(ec.LocalName, "segment", StringComparison.Ordinal))
@@ -634,7 +645,7 @@ public static class InlineXbrlExtractor
                     break;
                 case "period":
                     if (period is not null)
-                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_PERIOD", $"Duplicate xbrli:period in context '{id}'.");
+                        throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_PERIOD", "Duplicate xbrli:period in context.");
                     string? inst = null, start = null, end = null;
                     bool forever = false;
                     foreach (XmlElementView pc in child.EnumerateElements())
@@ -642,32 +653,32 @@ public static class InlineXbrlExtractor
                         if (!string.Equals(pc.NamespaceUri, XbrlNamespaces.Xbrli, StringComparison.Ordinal)) continue;
                         if (string.Equals(pc.LocalName, "instant", StringComparison.Ordinal))
                         {
-                            if (inst is not null) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_INSTANT", $"Duplicate xbrli:instant in context '{id}'.");
+                            if (inst is not null) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_INSTANT", "Duplicate xbrli:instant in context.");
                             inst = pc.GetInnerText().Trim();
                         }
                         else if (string.Equals(pc.LocalName, "startDate", StringComparison.Ordinal))
                         {
-                            if (start is not null) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_STARTDATE", $"Duplicate xbrli:startDate in context '{id}'.");
+                            if (start is not null) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_STARTDATE", "Duplicate xbrli:startDate in context.");
                             start = pc.GetInnerText().Trim();
                         }
                         else if (string.Equals(pc.LocalName, "endDate", StringComparison.Ordinal))
                         {
-                            if (end is not null) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_ENDDATE", $"Duplicate xbrli:endDate in context '{id}'.");
+                            if (end is not null) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_ENDDATE", "Duplicate xbrli:endDate in context.");
                             end = pc.GetInnerText().Trim();
                         }
                         else if (string.Equals(pc.LocalName, "forever", StringComparison.Ordinal))
                         {
-                            if (forever) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_FOREVER", $"Duplicate xbrli:forever in context '{id}'.");
+                            if (forever) throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_FOREVER", "Duplicate xbrli:forever in context.");
                             forever = true;
                         }
                     }
                     int periodForms = (forever ? 1 : 0) + (inst is not null ? 1 : 0) + ((start is not null || end is not null) ? 1 : 0);
                     if (periodForms > 1)
-                        throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_MIXED_PERIOD", $"Context '{id}' mixes mutually exclusive period forms.");
+                        throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_MIXED_PERIOD", "Context mixes mutually exclusive period forms.");
                     period = forever ? new XbrlPeriod(XbrlPeriodKind.Forever)
                         : inst is not null ? new XbrlPeriod(XbrlPeriodKind.Instant, Instant: inst)
                         : (start is not null && end is not null) ? new XbrlPeriod(XbrlPeriodKind.Duration, StartDate: start, EndDate: end)
-                        : throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", $"Context '{id}' has invalid period.");
+                        : throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", "Context has invalid period.");
                     XbrlGuards.ValidatePeriod(period, XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PERIOD", id);
                     break;
                 case "scenario":
@@ -677,7 +688,7 @@ public static class InlineXbrlExtractor
         }
 
         if (scheme is null || identifier is null || period is null)
-            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_CTX", $"Context '{id}' is missing entity or period.");
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_CTX", "Context is missing entity or period.");
         return new XbrlContext(id, new XbrlEntity(scheme, identifier, segDims), period, scenDims);
     }
 
@@ -732,7 +743,7 @@ public static class InlineXbrlExtractor
             }
         }
         if (num.Count == 0)
-            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNIT_EMPTY", $"Unit '{id}' must specify at least one measure.");
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNIT_EMPTY", "Unit must specify at least one measure.");
         return new XbrlUnit(id, num, den);
     }
 }
