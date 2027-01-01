@@ -59,14 +59,14 @@ public sealed record GmlSrsMetadata(
         if (element.TryGetAttribute("srsDimension", out string? dimRaw) && !string.IsNullOrWhiteSpace(dimRaw))
         {
             if (!int.TryParse(dimRaw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out srsDimension) || srsDimension < 1)
-                throw new GmlException(GmlFailureKind.InvalidCoordinate, $"Invalid srsDimension '{dimRaw}'.", element.LocalName);
+                throw new GmlException(GmlFailureKind.InvalidCoordinate, "Invalid GML srsDimension attribute.", "srsDimension");
         }
 
         long? count = null;
         if (element.TryGetAttribute("count", out string? countRaw) && !string.IsNullOrWhiteSpace(countRaw))
         {
             if (!long.TryParse(countRaw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long parsedCount) || parsedCount < 0)
-                throw new GmlException(GmlFailureKind.InvalidCoordinate, $"Invalid posList count '{countRaw}'.", element.LocalName);
+                throw new GmlException(GmlFailureKind.InvalidCoordinate, "Invalid GML posList count attribute.", "count");
             count = parsedCount;
         }
 

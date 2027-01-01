@@ -36,16 +36,25 @@ public sealed class KmlWriter : IDisposable
             throw new ArgumentException("Stream must be writable.", nameof(destination));
         _options = options ?? KmlOptions.Default;
         _options.Validate();
-        _streamBuffer = new XmlStreamBufferWriter(destination, leaveOpen: leaveOpen);
+        _streamBuffer = new XmlStreamBufferWriter(destination, leaveOpen: leaveOpen, zeroBuffersOnDispose: true);
         _sink = _streamBuffer;
-        _writer = new Utf8XmlWriter(_sink, _options.MaxDepth, 1024, _options.MaxAttributes, _options.MaxDocumentBytes, namespaceMode: true, lexicalMode: true);
+        try
+        {
+            _writer = new Utf8XmlWriter(_sink, _options.MaxDepth, 1024, _options.MaxAttributes, _options.MaxDocumentBytes, namespaceMode: true, lexicalMode: true);
+        }
+        catch
+        {
+            _streamBuffer.Abort();
+            _streamBuffer.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Serializes a <see cref="KmlDocument"/> to UTF-8 bytes.</summary>
     public static byte[] WriteToUtf8Bytes(KmlDocument document, KmlOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        using var pooled = new XmlPooledBufferWriter(4096);
+        using var pooled = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true);
         using (var writer = new KmlWriter(pooled, options))
         {
             writer.WriteDocument(document);
@@ -66,19 +75,24 @@ public sealed class KmlWriter : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(document);
+        if (_faulted)
+            throw new InvalidOperationException("KML writer is faulted and cannot be reused.");
         if (_rootStarted)
             throw new InvalidOperationException("KML document has already been started.");
 
-        _writer.XmlDeclaration(includeEncoding: true, standalone: null);
-        _writer.StartElement("kml");
-        _writer.Attribute("xmlns", KmlConstants.Kml22NamespaceUri);
-        _writer.Attribute("xmlns:gx", KmlConstants.GxNamespaceUri);
-        if (!string.IsNullOrEmpty(document.Hint))
-            _writer.Attribute("hint", document.Hint);
-        _rootStarted = true;
-
         try
         {
+            if (document.Feature is not null)
+                ValidateFeature(document.Feature);
+
+            _writer.XmlDeclaration(includeEncoding: true, standalone: null);
+            _writer.StartElement("kml");
+            _writer.Attribute("xmlns", KmlConstants.Kml22NamespaceUri);
+            _writer.Attribute("xmlns:gx", KmlConstants.GxNamespaceUri);
+            if (!string.IsNullOrEmpty(document.Hint))
+                _writer.Attribute("hint", document.Hint);
+            _rootStarted = true;
+
             if (document.Feature is not null)
                 WriteFeature(document.Feature);
 
@@ -109,9 +123,16 @@ public sealed class KmlWriter : IDisposable
                 _completed = true;
             }
         }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
         finally
         {
             _disposed = true;
+            if (_faulted)
+                _streamBuffer?.Abort();
             try
             {
                 _writer.Dispose();
@@ -120,6 +141,57 @@ public sealed class KmlWriter : IDisposable
             {
                 _streamBuffer?.Dispose();
             }
+        }
+    }
+
+    private static void ValidateFeature(KmlFeature feature)
+    {
+        switch (feature)
+        {
+            case KmlContainer container:
+                foreach (KmlFeature child in container.Features)
+                    ValidateFeature(child);
+                break;
+            case KmlPlacemark placemark:
+                if (placemark.Geometry is not null)
+                    ValidateGeometry(placemark.Geometry);
+                break;
+            case KmlNetworkLink netLink:
+                if (netLink.RefreshInterval is double interval && !double.IsFinite(interval))
+                    throw new KmlException(KmlFailureKind.InvalidCoordinate, "KML NetworkLink refreshInterval must be a finite number.");
+                break;
+        }
+    }
+
+    private static void ValidateGeometry(KmlGeometry geometry)
+    {
+        switch (geometry)
+        {
+            case KmlPoint pt:
+                pt.Coordinate.Validate();
+                break;
+            case KmlLineString line:
+                for (int i = 0; i < line.Coordinates.Count; i++)
+                    line.Coordinates[i].Validate();
+                break;
+            case KmlLinearRing ring:
+                for (int i = 0; i < ring.Coordinates.Count; i++)
+                    ring.Coordinates[i].Validate();
+                break;
+            case KmlPolygon poly:
+                if (poly.OuterBoundary is not null)
+                    ValidateGeometry(poly.OuterBoundary);
+                foreach (KmlLinearRing inner in poly.InnerBoundaries)
+                    ValidateGeometry(inner);
+                break;
+            case KmlMultiGeometry multi:
+                foreach (KmlGeometry child in multi.Geometries)
+                    ValidateGeometry(child);
+                break;
+            case KmlGxTrack track:
+                foreach (KmlCoordinate c in track.Coordinates)
+                    c.Validate();
+                break;
         }
     }
 

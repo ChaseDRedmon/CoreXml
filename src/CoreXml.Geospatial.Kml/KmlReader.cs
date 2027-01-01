@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Unicode;
 using CoreXml.Internal;
@@ -44,14 +45,22 @@ public sealed class KmlReader : IDisposable
         _options = options ?? KmlOptions.Default;
         _options.Validate();
         _readerOptions = CreateReaderOptions(_options);
-        _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
+        _state = new Utf8XmlReaderState(_readerOptions);
         int maxBufferBytes = _options.MaxDocumentBytes < MaxSingleTokenBytes
             ? (int)(_options.MaxDocumentBytes + 1)
             : MaxSingleTokenBytes;
         int initialBufferSize = Math.Min(InitialBufferSize, maxBufferBytes);
-        var boundedStream = new BoundedKmlReadStream(utf8Xml, _options.MaxDocumentBytes, leaveOpen);
-        _streamBuffer = new Utf8XmlStreamBuffer(boundedStream, initialBufferSize, maxBufferBytes: maxBufferBytes, leaveOpen: false);
-        _state = new Utf8XmlReaderState(_readerOptions);
+        _namespaces = new Utf8XmlNamespaceResolver(maxBindings: 128);
+        try
+        {
+            var boundedStream = new BoundedKmlReadStream(utf8Xml, _options.MaxDocumentBytes, leaveOpen);
+            _streamBuffer = new Utf8XmlStreamBuffer(boundedStream, initialBufferSize, maxBufferBytes: maxBufferBytes, leaveOpen: false);
+        }
+        catch
+        {
+            _namespaces.Dispose();
+            throw;
+        }
     }
 
     private static Utf8XmlReaderOptions CreateReaderOptions(KmlOptions options, bool skipTrivia = true) =>
@@ -110,9 +119,9 @@ public sealed class KmlReader : IDisposable
         {
             byteCount = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetByteCount(xml);
         }
-        catch (EncoderFallbackException ex)
+        catch (EncoderFallbackException)
         {
-            throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+            throw new KmlException(KmlFailureKind.InvalidXml, "KML XML text contains invalid UTF-16 characters.");
         }
 
         if (byteCount > effective.MaxDocumentBytes)
@@ -158,8 +167,14 @@ public sealed class KmlReader : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        _namespaces.Dispose();
-        _streamBuffer.Dispose();
+        try
+        {
+            _namespaces.Dispose();
+        }
+        finally
+        {
+            _streamBuffer.Dispose();
+        }
     }
 
     private ref struct KmlDocumentParser
@@ -221,11 +236,11 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (!string.Equals(local, "kml", StringComparison.Ordinal))
-                throw new KmlException(KmlFailureKind.InvalidStructure, $"Expected root element <kml>, found <{local}>.");
+                throw new KmlException(KmlFailureKind.InvalidStructure, "Expected root element <kml>.");
             if (_options.RequireKmlNamespace && !string.Equals(ns, KmlConstants.Kml22NamespaceUri, StringComparison.Ordinal))
-                throw new KmlException(KmlFailureKind.InvalidStructure, $"Expected KML 2.2/2.3 namespace '{KmlConstants.Kml22NamespaceUri}', found '{ns}'.");
+                throw new KmlException(KmlFailureKind.InvalidStructure, $"Expected KML 2.2/2.3 namespace '{KmlConstants.Kml22NamespaceUri}'.");
 
             var doc = new KmlDocument { Hint = FindPendingAttr("hint") };
             int targetDepth = _currentDepth - 1;
@@ -242,7 +257,7 @@ public sealed class KmlReader : IDisposable
                 string childLocal = GetLocalName();
                 string childPrefix = GetPrefix();
                 ReadAttributesAndPushScope();
-                string childNs = _namespaces.LookupNamespace(childPrefix.AsSpan());
+                string childNs = LookupNamespaceSafe(childPrefix);
                 KmlFeature? feature = TryReadFeature(childLocal, childNs);
                 if (feature is not null)
                     doc.Feature = feature;
@@ -295,7 +310,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (!TryReadCommonFeatureField(container, local, ns))
             {
                 KmlFeature? child = TryReadFeature(local, ns);
@@ -326,7 +341,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (!TryReadCommonFeatureField(placemark, local, ns))
             {
                 KmlGeometry? geom = TryReadGeometry(local, ns);
@@ -358,7 +373,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (!TryReadCommonFeatureField(link, local, ns))
             {
                 if (IsKmlNamespace(ns) && (string.Equals(local, "Link", StringComparison.Ordinal) || string.Equals(local, "Url", StringComparison.Ordinal)))
@@ -411,7 +426,7 @@ public sealed class KmlReader : IDisposable
                 case "refreshInterval":
                     string raw = ReadElementText().Trim();
                     if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double interval) || !double.IsFinite(interval) || interval < 0)
-                        throw new KmlException(KmlFailureKind.InvalidStructure, $"Invalid refreshInterval '{raw}'.");
+                        throw new KmlException(KmlFailureKind.InvalidStructure, "Invalid KML refreshInterval value.");
                     target.RefreshInterval = interval;
                     break;
                 default:
@@ -546,7 +561,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (TryReadAltitudeMode(point, local, ns))
                 continue;
             if (string.Equals(local, "coordinates", StringComparison.Ordinal))
@@ -582,7 +597,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (TryReadAltitudeMode(line, local, ns))
                 continue;
             switch (local)
@@ -618,7 +633,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (TryReadAltitudeMode(ring, local, ns))
                 continue;
             if (string.Equals(local, "coordinates", StringComparison.Ordinal))
@@ -646,7 +661,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (TryReadAltitudeMode(poly, local, ns))
                 continue;
             switch (local)
@@ -705,7 +720,7 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             KmlGeometry? child = TryReadGeometry(local, ns);
             if (child is not null)
                 multi.Geometries.Add(child);
@@ -732,14 +747,14 @@ public sealed class KmlReader : IDisposable
             string local = GetLocalName();
             string prefix = GetPrefix();
             ReadAttributesAndPushScope();
-            string ns = _namespaces.LookupNamespace(prefix.AsSpan());
+            string ns = LookupNamespaceSafe(prefix);
             if (TryReadAltitudeMode(track, local, ns))
                 continue;
             if (IsKmlNamespace(ns) && string.Equals(local, "when", StringComparison.Ordinal))
             {
                 string when = ReadElementText().Trim();
                 if (when.Length > 0 && !IsValidKmlDateTime(when.AsSpan()))
-                    throw new KmlException(KmlFailureKind.InvalidStructure, $"Invalid KML <when> dateTime value '{when}'.");
+                    throw new KmlException(KmlFailureKind.InvalidStructure, "Invalid KML <when> dateTime value.");
                 track.When.Add(when);
             }
             else if (string.Equals(ns, KmlConstants.GxNamespaceUri, StringComparison.Ordinal) && string.Equals(local, "coord", StringComparison.Ordinal))
@@ -888,7 +903,7 @@ public sealed class KmlReader : IDisposable
 
             int c1 = tuple.IndexOf(',');
             if (c1 < 0)
-                throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid KML coordinate tuple '{tuple}'.");
+                throw new KmlException(KmlFailureKind.InvalidCoordinate, "Invalid KML coordinate tuple.");
             ReadOnlySpan<char> rest = tuple[(c1 + 1)..];
             int c2 = rest.IndexOf(',');
             ReadOnlySpan<char> lonSpan = tuple[..c1];
@@ -900,7 +915,7 @@ public sealed class KmlReader : IDisposable
             {
                 ReadOnlySpan<char> altSpan = rest[(c2 + 1)..];
                 if (altSpan.IndexOf(',') >= 0)
-                    throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Too many components in KML coordinate '{tuple}'.");
+                    throw new KmlException(KmlFailureKind.InvalidCoordinate, "Too many components in KML coordinate tuple.");
                 alt = ParseFiniteCoord(altSpan, "altitude");
             }
 
@@ -917,7 +932,7 @@ public sealed class KmlReader : IDisposable
         ReadOnlySpan<char> span = raw.AsSpan().Trim();
         int s1 = IndexOfWhitespace(span);
         if (s1 < 0)
-            throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid gx:coord '{raw}'.");
+            throw new KmlException(KmlFailureKind.InvalidCoordinate, "Invalid KML gx:coord value.");
         double lon = ParseFiniteCoord(span[..s1], "longitude");
         span = span[(s1 + 1)..].TrimStart();
         int s2 = IndexOfWhitespace(span);
@@ -955,7 +970,7 @@ public sealed class KmlReader : IDisposable
     private static double ParseFiniteCoord(ReadOnlySpan<char> text, string component)
     {
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || !double.IsFinite(value))
-            throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid finite KML {component} '{text}'.");
+            throw new KmlException(KmlFailureKind.InvalidCoordinate, $"Invalid finite KML {component} value.");
         return value;
     }
 
@@ -963,7 +978,7 @@ public sealed class KmlReader : IDisposable
     {
         "1" or "true" => true,
         "0" or "false" => false,
-        _ => throw new KmlException(KmlFailureKind.InvalidStructure, $"Invalid KML boolean '{text}'."),
+        _ => throw new KmlException(KmlFailureKind.InvalidStructure, "Invalid KML boolean value."),
     };
 
     private readonly bool IsKmlNamespace(string ns) =>
@@ -1046,7 +1061,14 @@ public sealed class KmlReader : IDisposable
                 || string.Equals(prefix, "xmlns", StringComparison.Ordinal))
             {
                 string declaredPrefix = string.IsNullOrEmpty(prefix) ? string.Empty : local;
-                _namespaces.Declare(declaredPrefix.AsSpan(), value.AsSpan());
+                try
+                {
+                    _namespaces.Declare(declaredPrefix.AsSpan(), value.AsSpan());
+                }
+                catch (Exception ex) when (ex is XmlProcessingException or InvalidOperationException or FormatException or ArgumentException)
+                {
+                    throw new KmlException(KmlFailureKind.InvalidXml, "Invalid XML namespace declaration in KML document.");
+                }
             }
             _pendingAttrs.Add(new PendingAttr(prefix, local, value));
         }
@@ -1065,13 +1087,13 @@ public sealed class KmlReader : IDisposable
             {
                 return peek.Read() && peek.TokenType == XmlTokenType.Attribute;
             }
-            catch (XmlProcessingException ex)
+            catch (XmlProcessingException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
-            catch (FormatException ex)
+            catch (FormatException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
         }
 
@@ -1088,13 +1110,13 @@ public sealed class KmlReader : IDisposable
                 if (peek.Read())
                     return peek.TokenType == XmlTokenType.Attribute;
             }
-            catch (XmlProcessingException ex)
+            catch (XmlProcessingException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
-            catch (FormatException ex)
+            catch (FormatException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
 
             if (_streamBuffer.IsEndOfStream)
@@ -1148,13 +1170,13 @@ public sealed class KmlReader : IDisposable
                     return true;
                 }
             }
-            catch (XmlProcessingException ex)
+            catch (XmlProcessingException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
-            catch (FormatException ex)
+            catch (FormatException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
 
             _spanOffset = _span.Length;
@@ -1197,13 +1219,13 @@ public sealed class KmlReader : IDisposable
                     _streamBuffer.Advance(partialConsumed);
                 }
             }
-            catch (XmlProcessingException ex)
+            catch (XmlProcessingException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
-            catch (FormatException ex)
+            catch (FormatException)
             {
-                throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                throw new KmlException(KmlFailureKind.InvalidXml, "Malformed KML XML document.");
             }
 
             if (_streamBuffer.IsEndOfStream)
@@ -1240,9 +1262,9 @@ public sealed class KmlReader : IDisposable
             return Encoding.UTF8.GetString(raw);
 
         byte[]? rented = null;
+        StackBuffer256<byte> destStorage = default;
         try
         {
-            StackBuffer256<byte> destStorage = default;
             Span<byte> dest = raw.Length <= 256 ? destStorage.AsSpan() : (rented = ArrayPool<byte>.Shared.Rent(raw.Length));
             while (true)
             {
@@ -1251,9 +1273,9 @@ public sealed class KmlReader : IDisposable
                     if (Utf8XmlReader.TryUnescapeUtf8(raw, _tokenType, _readerOptions.Version, dest, out int written))
                         return Encoding.UTF8.GetString(dest[..written]);
                 }
-                catch (FormatException ex)
+                catch (FormatException)
                 {
-                    throw new KmlException(KmlFailureKind.InvalidXml, ex.Message, innerException: ex);
+                    throw new KmlException(KmlFailureKind.InvalidXml, "Invalid XML escape sequence in KML document.");
                 }
                 byte[] grown = ArrayPool<byte>.Shared.Rent(checked(dest.Length * 2));
                 if (rented is not null)
@@ -1264,8 +1286,21 @@ public sealed class KmlReader : IDisposable
         }
         finally
         {
+            CryptographicOperations.ZeroMemory(destStorage.AsSpan());
             if (rented is not null)
                 ZeroingArrayPool.Return(rented);
+        }
+    }
+
+    private readonly string LookupNamespaceSafe(string prefix)
+    {
+        try
+        {
+            return _namespaces.LookupNamespace(prefix.AsSpan());
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or InvalidOperationException or FormatException)
+        {
+            throw new KmlException(KmlFailureKind.InvalidXml, "Invalid or undeclared XML namespace prefix in KML document.");
         }
     }
 
