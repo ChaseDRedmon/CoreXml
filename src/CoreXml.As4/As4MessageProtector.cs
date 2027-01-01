@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using CoreXml.Cryptography;
 using CoreXml.Mtom;
 using CoreXml.Internal;
@@ -51,7 +52,8 @@ public sealed class As4ProtectRequest
 public sealed class As4ProtectedMessage : IDisposable, IAsyncDisposable
 {
     private readonly List<(string ContentId, string ContentType, As4SpillBuffer WirePayload)> _wireAttachments;
-    private bool _disposed;
+    private byte[]? _soapEnvelopeUtf8;
+    private int _disposed;
 
     /// <summary>Gets the HTTP/MIME <c>Content-Type</c> header value for this package.</summary>
     public string ContentTypeHeader { get; }
@@ -66,7 +68,14 @@ public sealed class As4ProtectedMessage : IDisposable, IAsyncDisposable
     public string MessageId { get; }
 
     /// <summary>Gets the final SOAP 1.2 envelope UTF-8 bytes.</summary>
-    public ReadOnlyMemory<byte> SoapEnvelopeUtf8 { get; }
+    public ReadOnlyMemory<byte> SoapEnvelopeUtf8
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            return _soapEnvelopeUtf8;
+        }
+    }
 
     /// <summary>Gets whether any wire attachment spilled to disk.</summary>
     public bool HasDiskSpilledAttachment
@@ -94,22 +103,22 @@ public sealed class As4ProtectedMessage : IDisposable, IAsyncDisposable
         Boundary = boundary;
         StartContentId = startContentId;
         MessageId = messageId;
-        SoapEnvelopeUtf8 = soapEnvelopeUtf8;
+        _soapEnvelopeUtf8 = soapEnvelopeUtf8;
         _wireAttachments = wireAttachments;
     }
 
     /// <summary>Streams the complete MIME <c>multipart/related</c> wire package into <paramref name="destination"/>.</summary>
     public ValueTask WriteToAsync(Stream destination, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(destination);
-        return As4MimeCodec.WritePackageAsync(destination, Boundary, StartContentId, SoapEnvelopeUtf8, _wireAttachments, cancellationToken);
+        return As4MimeCodec.WritePackageAsync(destination, Boundary, StartContentId, _soapEnvelopeUtf8, _wireAttachments, cancellationToken);
     }
 
     /// <summary>Serializes the complete MIME <c>multipart/related</c> wire package to a byte array.</summary>
     public async ValueTask<byte[]> ToWireBytesAsync(CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         using var pooled = new XmlPooledBufferWriter(4096, zeroBuffersOnDispose: true);
         using Stream dest = pooled.AsWriteStream(leaveOpen: true);
         await WriteToAsync(dest, cancellationToken).ConfigureAwait(false);
@@ -119,8 +128,10 @@ public sealed class As4ProtectedMessage : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        byte[]? env = Interlocked.Exchange(ref _soapEnvelopeUtf8, null);
+        if (env is not null)
+            CryptographicOperations.ZeroMemory(env);
         for (int i = 0; i < _wireAttachments.Count; i++)
             _wireAttachments[i].WirePayload.Dispose();
         _wireAttachments.Clear();
@@ -129,8 +140,10 @@ public sealed class As4ProtectedMessage : IDisposable, IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        byte[]? env = Interlocked.Exchange(ref _soapEnvelopeUtf8, null);
+        if (env is not null)
+            CryptographicOperations.ZeroMemory(env);
         for (int i = 0; i < _wireAttachments.Count; i++)
             await _wireAttachments[i].WirePayload.DisposeAsync().ConfigureAwait(false);
         _wireAttachments.Clear();
@@ -237,6 +250,8 @@ public static class As4MessageProtector
         var stagedUncompressed = new As4SpillBuffer?[attachments.Count];
         var wireAttachments = new List<(string ContentId, string ContentType, As4SpillBuffer WirePayload)>(attachments.Count);
         var encryptedDataDescriptors = new List<byte[]>(attachments.Count);
+        byte[]? soapEnvelope = null;
+        bool ownershipTransferred = false;
 
         try
         {
@@ -281,7 +296,7 @@ public static class As4MessageProtector
                     throw As4Exception.Create(As4FailureKind.TimestampInvalid, "AS4_TIMESTAMP_WINDOW_TOO_LARGE");
                 DateTimeOffset expiresUtc = createdUtc.Add(request.TimestampTtl);
                 bool emitSecurityHeader = pMode.RequireSignature || pMode.RequireTimestamp || (pMode.RequireEncryption && attachments.Count > 0);
-                byte[] soapEnvelope = BuildSoap12EnvelopeUtf8(
+                soapEnvelope = BuildSoap12EnvelopeUtf8(
                     effectiveMessaging,
                     request.BodyInnerXmlUtf8.Span,
                     bodyWsuId,
@@ -334,7 +349,7 @@ public static class As4MessageProtector
 
                     try
                     {
-                        soapEnvelope = await XmlStreamingSignature.SignMultiReferenceAsync(
+                        byte[] signedEnvelope = await XmlStreamingSignature.SignMultiReferenceAsync(
                             soapEnvelope,
                             xmlTargets,
                             placement,
@@ -342,6 +357,8 @@ public static class As4MessageProtector
                             detachedResources.Count > 0 ? detachedResources : null,
                             signingOptions,
                             cancellationToken).ConfigureAwait(false);
+                        CryptographicOperations.ZeroMemory(soapEnvelope);
+                        soapEnvelope = signedEnvelope;
                     }
                     catch (XmlSecurityException ex)
                     {
@@ -372,7 +389,14 @@ public static class As4MessageProtector
                             else
                             {
                                 byte[] gz = As4GzipCodec.Compress(att.Payload.Span, (int)Math.Min(limits.MaxAttachmentBytes, int.MaxValue), request.CompressionLevel);
-                                await compressedBuffer.WriteAsync(gz, cancellationToken).ConfigureAwait(false);
+                                try
+                                {
+                                    await compressedBuffer.WriteAsync(gz, cancellationToken).ConfigureAwait(false);
+                                }
+                                finally
+                                {
+                                    CryptographicOperations.ZeroMemory(gz);
+                                }
                             }
                             wireContentType = As4Namespaces.ApplicationGzip;
                         }
@@ -474,7 +498,11 @@ public static class As4MessageProtector
 
                 // Splice <xenc:EncryptedData> descriptors inside </wsse:Security> (outside <ds:Signature>).
                 if (encryptedDataDescriptors.Count > 0)
-                    soapEnvelope = SpliceIntoWsseSecurity(soapEnvelope, encryptedDataDescriptors, limits);
+                {
+                    byte[] splicedEnvelope = SpliceIntoWsseSecurity(soapEnvelope, encryptedDataDescriptors, limits);
+                    CryptographicOperations.ZeroMemory(soapEnvelope);
+                    soapEnvelope = splicedEnvelope;
+                }
 
                 string boundary = $"stx-as4-{Guid.NewGuid():N}";
                 string startCid = $"soap-{idSuffix}@as4.local";
@@ -483,7 +511,7 @@ public static class As4MessageProtector
                     ?? request.Messaging.SignalMessage!.MessageInfo.MessageId;
 
                 var result = new As4ProtectedMessage(contentTypeHeader, boundary, startCid, messageId, soapEnvelope, wireAttachments);
-                // Ownership of wireAttachments transferred to result.
+                ownershipTransferred = true;
                 return result;
             }
             finally
@@ -492,14 +520,17 @@ public static class As4MessageProtector
                     await openedSignStreams[i].DisposeAsync().ConfigureAwait(false);
             }
         }
-        catch
-        {
-            for (int i = 0; i < wireAttachments.Count; i++)
-                await wireAttachments[i].WirePayload.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
         finally
         {
+            for (int i = 0; i < encryptedDataDescriptors.Count; i++)
+                CryptographicOperations.ZeroMemory(encryptedDataDescriptors[i]);
+            if (!ownershipTransferred)
+            {
+                if (soapEnvelope is not null)
+                    CryptographicOperations.ZeroMemory(soapEnvelope);
+                for (int i = 0; i < wireAttachments.Count; i++)
+                    await wireAttachments[i].WirePayload.DisposeAsync().ConfigureAwait(false);
+            }
             for (int i = 0; i < stagedUncompressed.Length; i++)
             {
                 if (stagedUncompressed[i] is not null)

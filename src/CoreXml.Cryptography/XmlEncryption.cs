@@ -308,6 +308,7 @@ public static partial class XmlEncryption
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt");
 
+        DecryptedXmlResult result;
         try
         {
             using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
@@ -401,7 +402,7 @@ public static partial class XmlEncryption
                 if (!unwrapped || cekWritten != expectedKeyBytes)
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
 
-                DecryptedXmlResult result = FinalizeDecryption(
+                result = FinalizeDecryption(
                     utf8,
                     ref extraction,
                     profile,
@@ -414,18 +415,6 @@ public static partial class XmlEncryption
                     out reconstructedPooled,
                     out transferredOwnership,
                     cancellationToken);
-                XmlSecurityTelemetry.RecordSuccess(
-                    activity,
-                    "xmlenc",
-                    "decrypt",
-                    profile.Name,
-                    result.ContentEncryptionAlgorithmUri,
-                    result.SecurityTier,
-                    signerThumbprintSha256: null,
-                    replayKeyHashSha256: null,
-                    startTimestamp,
-                    effective.AuditCallback);
-                return result;
             }
             finally
             {
@@ -459,6 +448,27 @@ public static partial class XmlEncryption
                 effective.AuditCallback);
             throw;
         }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmlenc",
+                "decrypt",
+                profile.Name,
+                result.ContentEncryptionAlgorithmUri,
+                result.SecurityTier,
+                signerThumbprintSha256: null,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -482,6 +492,7 @@ public static partial class XmlEncryption
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt");
 
+        DecryptedXmlResult result;
         try
         {
             using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
@@ -552,7 +563,7 @@ public static partial class XmlEncryption
                     cekBuf.AsSpan(0, expectedKeyBytes),
                     profile.KeyConstraints);
 
-                DecryptedXmlResult result = FinalizeDecryption(
+                result = FinalizeDecryption(
                     utf8,
                     ref extraction,
                     profile,
@@ -565,18 +576,6 @@ public static partial class XmlEncryption
                     out reconstructedPooled,
                     out transferredOwnership,
                     cancellationToken);
-                XmlSecurityTelemetry.RecordSuccess(
-                    activity,
-                    "xmlenc",
-                    "decrypt",
-                    profile.Name,
-                    result.ContentEncryptionAlgorithmUri,
-                    result.SecurityTier,
-                    signerThumbprintSha256: null,
-                    replayKeyHashSha256: null,
-                    startTimestamp,
-                    effective.AuditCallback);
-                return result;
             }
             finally
             {
@@ -612,6 +611,27 @@ public static partial class XmlEncryption
                 effective.AuditCallback);
             throw;
         }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmlenc",
+                "decrypt",
+                profile.Name,
+                result.ContentEncryptionAlgorithmUri,
+                result.SecurityTier,
+                signerThumbprintSha256: null,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -634,6 +654,7 @@ public static partial class XmlEncryption
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt");
 
+        DecryptedXmlResult result;
         try
         {
             using XmlSecurityAdmissionLease? lease = effective.AdmissionGate?.AcquireImmediate();
@@ -720,7 +741,14 @@ public static partial class XmlEncryption
                         OriginatorCurveOid = extraction.OriginatorCurveOid,
                     };
                     var kmCtx = new XmlKeyManagementContext(profile.KeyConstraints, expectedKeyBytes, contentAlgUri);
-                    recipientKeyId = customKmProv!.UnwrapKey(wireData, hint, keyMaterialResolver, cekBuf.AsSpan(0, expectedKeyBytes), kmCtx);
+                    try
+                    {
+                        recipientKeyId = customKmProv!.UnwrapKey(wireData, hint, keyMaterialResolver, cekBuf.AsSpan(0, expectedKeyBytes), kmCtx);
+                    }
+                    catch (CryptographicException)
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                    }
                 }
                 else if (XmlSecurityAlgorithmUris.IsKeyAgreement(extraction.KeyManagementAlgorithm))
                 {
@@ -770,12 +798,21 @@ public static partial class XmlEncryption
                     }
                 }
 
-                DecryptedXmlResult result;
                 if (isCustomContent)
                 {
                     bool isAuthenticatedContent = customContentProv!.IsAuthenticatedEncryption(contentAlgUri);
                     plaintextPooled = ArrayPool<byte>.Shared.Rent(Math.Max(wireCipherBytes.Length, 1));
-                    int plaintextLen = customContentProv.Decrypt(wireCipherBytes, cekBuf.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextPooled);
+                    int plaintextLen;
+                    try
+                    {
+                        plaintextLen = customContentProv.Decrypt(wireCipherBytes, cekBuf.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextPooled);
+                    }
+                    catch (CryptographicException)
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                    }
+                    if ((uint)plaintextLen > (uint)plaintextPooled.Length)
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                     result = FinalizeDecryptedPlaintext(
                         utf8,
                         ref extraction,
@@ -811,19 +848,6 @@ public static partial class XmlEncryption
                         out transferredOwnership,
                         cancellationToken);
                 }
-
-                XmlSecurityTelemetry.RecordSuccess(
-                    activity,
-                    "xmlenc",
-                    "decrypt",
-                    profile.Name,
-                    result.ContentEncryptionAlgorithmUri,
-                    result.SecurityTier,
-                    signerThumbprintSha256: null,
-                    replayKeyHashSha256: null,
-                    startTimestamp,
-                    effective.AuditCallback);
-                return result;
             }
             finally
             {
@@ -857,6 +881,27 @@ public static partial class XmlEncryption
                 profile.Name,
                 startTimestamp,
                 effective.AuditCallback);
+            throw;
+        }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmlenc",
+                "decrypt",
+                profile.Name,
+                result.ContentEncryptionAlgorithmUri,
+                result.SecurityTier,
+                signerThumbprintSha256: null,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
             throw;
         }
     }
@@ -1325,9 +1370,16 @@ public static partial class XmlEncryption
 
             ReadOnlySpan<byte> info = Encoding.UTF8.GetBytes(XmlSecurityAlgorithmUris.GetKeyWrapUri(keyMgmtAlg));
             HashAlgorithmName hkdfHash = XmlSecurityAlgorithmUris.GetKeyAgreementHkdfHashAlgorithmName(keyMgmtAlg);
-            HKDF.DeriveKey(hkdfHash, sharedSecret, kekSlice, salt: default, info: info);
-            if (!AesKeyWrap.TryUnwrap(kekSlice, wrappedKey, cekDestination, out int unwrappedLen) ||
-                unwrappedLen != cekDestination.Length)
+            try
+            {
+                HKDF.DeriveKey(hkdfHash, sharedSecret, kekSlice, salt: default, info: info);
+                if (!AesKeyWrap.TryUnwrap(kekSlice, wrappedKey, cekDestination, out int unwrappedLen) ||
+                    unwrappedLen != cekDestination.Length)
+                {
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                }
+            }
+            catch (CryptographicException)
             {
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
             }

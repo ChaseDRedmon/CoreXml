@@ -242,10 +242,20 @@ public static class Saml2EncryptedAssertionProcessor
     {
         long startTs = Stopwatch.GetTimestamp();
         using Activity? activity = Saml2Telemetry.StartActivity("decrypt-assertion");
+        DecryptedXmlResult decrypted;
         try
         {
             ValidateEncryptedResponseStructure(responseXml, effectiveVerify.Limits);
-            DecryptedXmlResult decrypted = decrypt(responseXml, resolver, effectiveDecrypt, cancellationToken);
+            decrypted = decrypt(responseXml, resolver, effectiveDecrypt, cancellationToken);
+        }
+        catch (Saml2Exception ex)
+        {
+            Saml2Telemetry.RecordFailure(activity, "decrypt-assertion", ex, startTs, effectiveVerify);
+            throw;
+        }
+
+        try
+        {
             Saml2Telemetry.RecordSuccess(
                 activity,
                 "decrypt-assertion",
@@ -258,9 +268,9 @@ public static class Saml2EncryptedAssertionProcessor
                 effectiveVerify);
             return decrypted;
         }
-        catch (Saml2Exception ex)
+        catch
         {
-            Saml2Telemetry.RecordFailure(activity, "decrypt-assertion", ex, startTs, effectiveVerify);
+            decrypted.Dispose();
             throw;
         }
     }
