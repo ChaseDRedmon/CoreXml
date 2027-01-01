@@ -2,6 +2,19 @@
 
 Measured on `.NET 11.0.1` and `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2). For full reproduction steps and BenchmarkDotNet harnesses, see [`benchmarks/CoreXml.Benchmarks/README.md`](../benchmarks/CoreXml.Benchmarks/README.md), the [PubMed Cross-Language Report](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md), and the [TechEmpower Serialization Benchmark](../benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
 
+## `0.5.0` Firely FHIR R4 Direct UTF-8 Fast-Path Benchmarks (`.NET 10.0.16` & `.NET 11.0.1`)
+
+Measured on `.NET 10.0.16` (BenchmarkDotNet `v0.15.8`, `ShortRun`) and `.NET 11.0.1` (BenchmarkDotNet `v0.16.0-preview.2`, `ShortRun`) via `benchmarks/CoreXml.Fhir.Benchmarks` (`--verify` passing 4/4 payloads with `Resource.IsExactly` parity on both TFMs) after `#1489` (bounded 64 KiB `[ThreadStatic]` scratch buffers, direct `Base64.EncodeToUtf8` / `FormatDateTimeOffsetUtf8`, lock-free UTF-8 resource plan lookup, and `Utf8Parser` primitive deserialization):
+
+| Operation & Payload | `.NET 10` `Firely_SystemXml` | `.NET 10` `CoreXml_FirelyPoco_Utf8` | vs. Firely / vs. `0.4.0` | `.NET 11` `Firely_SystemXml` | `.NET 11` `CoreXml_FirelyPoco_Utf8` |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Deserialize `Patient`** (`474 B`) | `20.836 µs` (`45.04 KB`) | **`2.879 µs`** (`2.34 KB`) | **7.24×** (`-94.8%` alloc) · **-10.2%** / **-22.5% B** | `19.253 µs` (`43.97 KB`) | **`2.858 µs`** (`2.34 KB`, **6.74×**) |
+| **Deserialize `Bundle-50`** (`27.1 KB`) | `1,267.834 µs` (`1,902.96 KB`) | **`155.988 µs`** (`128.00 KB`) | **8.13×** (`-93.3%` alloc) · **-5.6%** / **-16.2% B** | `1,207.975 µs` (`1,843.03 KB`) | **`155.436 µs`** (`128.00 KB`, **7.77×**) |
+| **Deserialize `Bundle-250`** (`135.6 KB`) | `6,504.365 µs` (`9,424.24 KB`) | **`738.121 µs`** (`637.89 KB`) | **8.81×** (`-93.2%` alloc) · **-10.5%** / **-16.1% B** | `6,177.117 µs` (`9,126.03 KB`) | **`738.398 µs`** (`637.89 KB`, **8.37×**) |
+| **Serialize `Patient`** (`474 B`) | `7.449 µs` (`23,552 B`) | **`3.762 µs`** (`760 B`) | **1.98×** (`-96.8%` alloc) · **-3.1%** | `7.151 µs` (`23,112 B`) | **`4.041 µs`** (`760 B`, **1.77×**) |
+| **Serialize `Bundle-50`** (`27.1 KB`) | `446.452 µs` (`1,008,120 B`) | **`182.256 µs`** (`29,504 B`) | **2.45×** (`-97.1%` alloc) · **-8.9%** | `414.822 µs` (`982,600 B`) | **`203.190 µs`** (`29,504 B`, **2.04×**) |
+| **Serialize `Bundle-250`** (`135.6 KB`) | `2,418.266 µs` (`4,918,196 B`) | **`991.888 µs`** (`146,817 B`) | **2.44×** (`-97.0%` alloc) · **-5.3%** | `2,321.786 µs` (`4,791,089 B`) | **`1,080.054 µs`** (`146,829 B`, **2.15×**) |
+
 ## `0.4.0` Firely FHIR R4 Parity & Throughput Benchmarks (`.NET 10.0.16`)
 
 Measured on `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2, BenchmarkDotNet `v0.15.8`, `ShortRun`) via `benchmarks/CoreXml.Fhir.Benchmarks` (`--verify` passing 4/4 payloads with `IsExactly` Firely semantic parity) comparing `Hl7.Fhir.R4` (`System.Xml`) against `CoreXml`'s Firely POCO bridge (`CoreXmlFirelyXmlEngine`), source-generated typed DTOs (`CoreXml_SourceGen`), and reflection (`CoreXml_Reflection`).
