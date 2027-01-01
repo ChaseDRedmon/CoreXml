@@ -1139,24 +1139,17 @@ internal static class XadesXmlHelpers
         }
 
         int extraCount = 0;
-        int maxNameLen = DefaultMaxWriteNameLength;
         foreach ((string prefix, _) in bindings)
         {
             if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
                 continue;
             extraCount++;
-            int nameLen = prefix.Length == 0 ? 5 : 6 + prefix.Length;
-            if (nameLen > maxNameLen)
-                maxNameLen = nameLen;
         }
         foreach ((string localName, _) in xmlAttrs)
         {
             if (ownXmlAttrs.Contains(localName))
                 continue;
             extraCount++;
-            int nameLen = 4 + localName.Length;
-            if (nameLen > maxNameLen)
-                maxNameLen = nameLen;
         }
 
         if (extraCount == 0 && !stripOwnBaseAttr)
@@ -1168,31 +1161,18 @@ internal static class XadesXmlHelpers
             : null;
         if (attrBuffer is not null)
         {
-            using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
+            foreach ((string prefix, string uri) in bindings)
             {
-                MaxDepth = 1,
-                MaxNameLength = maxNameLen,
-                MaxAttributes = extraCount,
-                MaxDocumentBytes = Math.Max(docUtf8.Length * 6L + 1024L, 65536L),
-                NamespaceMode = true,
-            }))
-            {
-                xmlWriter.StartElementUtf8("_"u8);
-                foreach ((string prefix, string uri) in bindings)
-                {
-                    if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
-                        continue;
-                    xmlWriter.Attribute(prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix, uri);
-                }
-                foreach ((string localName, string value) in xmlAttrs)
-                {
-                    if (!ownXmlAttrs.Contains(localName))
-                        xmlWriter.Attribute("xml:" + localName, value);
-                }
-                xmlWriter.EndElement();
-                xmlWriter.Complete();
+                if (prefix.Equals("xml", StringComparison.Ordinal) || ownDeclared.Contains(prefix))
+                    continue;
+                Utf8XmlNamespaceResolver.WriteDeclaration(attrBuffer, prefix.AsSpan(), uri.AsSpan());
             }
-            extraBytes = attrBuffer.WrittenSpan[2..^2];
+            foreach ((string localName, string value) in xmlAttrs)
+            {
+                if (!ownXmlAttrs.Contains(localName))
+                    Utf8XmlWriter.WriteAttributeFragment(attrBuffer, "xml".AsSpan(), localName.AsSpan(), value.AsSpan());
+            }
+            extraBytes = attrBuffer.WrittenSpan;
         }
 
         if (!stripOwnBaseAttr)

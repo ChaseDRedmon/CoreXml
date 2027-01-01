@@ -727,6 +727,202 @@ public sealed class Utf8XmlNamespaceResolver : IDisposable
         namespaceUriUtf8 = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
     }
 
+    /// <summary>
+    /// Writes a single leading-space-prefixed XML namespace declaration (<c> xmlns="..."</c> or
+    /// <c> xmlns:prefix="..."</c>) with XML-escaped attribute value directly into <paramref name="destination"/>
+    /// without wrapping in a dummy element.
+    /// </summary>
+    public static void WriteDeclaration(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<byte> prefixUtf8,
+        ReadOnlySpan<byte> namespaceUriUtf8)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (!prefixUtf8.IsEmpty && !XmlName.IsValidNCName(prefixUtf8))
+            ThrowHelper.ThrowArgumentException("An XML 1.0 Fifth Edition NCName namespace prefix is required.", nameof(prefixUtf8));
+        if (!IsValidDeclarationUtf8(prefixUtf8, namespaceUriUtf8, xml11: false))
+            ThrowHelper.ThrowArgumentException("Invalid XML namespace declaration.", nameof(prefixUtf8));
+
+        if (prefixUtf8.IsEmpty)
+        {
+            Utf8XmlWriter.WriteValidatedAttributeFragment(destination, XmlnsPrefixUtf8, namespaceUriUtf8);
+            return;
+        }
+
+        int nameByteLen = checked(6 + prefixUtf8.Length);
+        StackBuffer128<byte> nameStorage = default;
+        Span<byte> nameStack = nameStorage.AsSpan();
+        byte[]? rentedName = nameByteLen > nameStack.Length ? ArrayPool<byte>.Shared.Rent(nameByteLen) : null;
+        Span<byte> nameBuf = rentedName is not null ? rentedName.AsSpan(0, nameByteLen) : nameStack[..nameByteLen];
+        try
+        {
+            "xmlns:"u8.CopyTo(nameBuf);
+            prefixUtf8.CopyTo(nameBuf[6..]);
+            Utf8XmlWriter.WriteValidatedAttributeFragment(destination, nameBuf, namespaceUriUtf8);
+        }
+        finally
+        {
+            if (rentedName is not null)
+                ZeroingArrayPool.Return(rentedName);
+            else
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(nameBuf);
+        }
+    }
+
+    /// <summary>
+    /// Writes a single leading-space-prefixed XML namespace declaration (<c> xmlns="..."</c> or
+    /// <c> xmlns:prefix="..."</c>) from UTF-16 spans directly into <paramref name="destination"/>
+    /// without allocating concatenated strings or wrapping in a dummy element.
+    /// </summary>
+    public static void WriteDeclaration(
+        IBufferWriter<byte> destination,
+        ReadOnlySpan<char> prefix,
+        ReadOnlySpan<char> namespaceUri)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+
+        StackBuffer64<byte> pfxStorage = default;
+        Span<byte> pfxStack = pfxStorage.AsSpan();
+        StackBuffer256<byte> uriStorage = default;
+        Span<byte> uriStack = uriStorage.AsSpan();
+        byte[]? rentedPfx = null;
+        byte[]? rentedUri = null;
+        try
+        {
+            ReadOnlySpan<byte> pfxUtf8 = Utf8XmlWriter.EncodeStrictUtf8(prefix, pfxStack, ref rentedPfx, nameof(prefix));
+            ReadOnlySpan<byte> uriUtf8 = Utf8XmlWriter.EncodeStrictUtf8(namespaceUri, uriStack, ref rentedUri, nameof(namespaceUri));
+            WriteDeclaration(destination, pfxUtf8, uriUtf8);
+        }
+        finally
+        {
+            if (rentedPfx is not null)
+                ZeroingArrayPool.Return(rentedPfx);
+            else
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(pfxStack);
+            if (rentedUri is not null)
+                ZeroingArrayPool.Return(rentedUri);
+            else
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(uriStack);
+        }
+    }
+
+    /// <summary>
+    /// Writes XML-escaped inherited namespace declarations (<c> xmlns="..."</c> and <c> xmlns:prefix="..."</c>)
+    /// from scopes shallower than <paramref name="targetDepth"/> that are not shadowed by bindings at
+    /// <paramref name="targetDepth"/> (or newer ancestor scopes) directly into <paramref name="destination"/>
+    /// in outermost-to-innermost declaration order, returning the number of declarations written.
+    /// </summary>
+    public int WriteInheritedDeclarations(IBufferWriter<byte> destination, int targetDepth)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetDepth);
+
+        int count = _bindingCount;
+        if (count == 0 || targetDepth <= 1)
+            return 0;
+
+        Binding[] bindings = _bindings!;
+        byte[] buffer = _byteBuffer!;
+
+        // Find the exact split between ancestor bindings (Depth < targetDepth) and local bindings (Depth == targetDepth).
+        // Descendant bindings (Depth > targetDepth), if present when CurrentDepth > targetDepth, are excluded.
+        int ancestorEnd = count;
+        while (ancestorEnd > 0 && bindings[ancestorEnd - 1].Depth >= targetDepth)
+            ancestorEnd--;
+
+        if (ancestorEnd == 0)
+            return 0;
+
+        int localEnd = ancestorEnd;
+        while (localEnd < count && bindings[localEnd].Depth == targetDepth)
+            localEnd++;
+
+        StackBuffer64<int> pickedStorage = default;
+        StackBuffer64<int> seenStorage = default;
+        int[]? rented = ancestorEnd > 64 ? ArrayPool<int>.Shared.Rent(checked(ancestorEnd * 2)) : null;
+        Span<int> picked = rented is not null ? rented.AsSpan(0, ancestorEnd) : pickedStorage.AsSpan();
+        Span<int> seen = rented is not null ? rented.AsSpan(ancestorEnd, ancestorEnd) : seenStorage.AsSpan();
+        int pickedCount = 0;
+        int seenCount = 0;
+        bool defaultResolved = false;
+
+        try
+        {
+            for (int local = ancestorEnd; local < localEnd; local++)
+            {
+                if (bindings[local].PrefixLength == 0)
+                {
+                    defaultResolved = true;
+                    break;
+                }
+            }
+
+            for (int i = ancestorEnd - 1; i >= 0; i--)
+            {
+                ref readonly Binding b = ref bindings[i];
+                if (b.PrefixLength == 0)
+                {
+                    if (defaultResolved)
+                        continue;
+                    defaultResolved = true;
+                    if (b.UriLength > 0)
+                        picked[pickedCount++] = i;
+                    continue;
+                }
+
+                ReadOnlySpan<byte> pfx = buffer.AsSpan(b.ByteStart, b.PrefixLength);
+                bool shadowed = false;
+                for (int local = ancestorEnd; local < localEnd; local++)
+                {
+                    ref readonly Binding lb = ref bindings[local];
+                    if (lb.PrefixLength == b.PrefixLength &&
+                        lb.PrefixHash == b.PrefixHash &&
+                        buffer.AsSpan(lb.ByteStart, lb.PrefixLength).SequenceEqual(pfx))
+                    {
+                        shadowed = true;
+                        break;
+                    }
+                }
+                if (shadowed)
+                    continue;
+
+                for (int s = 0; s < seenCount; s++)
+                {
+                    ref readonly Binding sb = ref bindings[seen[s]];
+                    if (sb.PrefixLength == b.PrefixLength &&
+                        sb.PrefixHash == b.PrefixHash &&
+                        buffer.AsSpan(sb.ByteStart, sb.PrefixLength).SequenceEqual(pfx))
+                    {
+                        shadowed = true;
+                        break;
+                    }
+                }
+                if (shadowed)
+                    continue;
+
+                seen[seenCount++] = i;
+                if (b.UriLength > 0)
+                    picked[pickedCount++] = i;
+            }
+
+            for (int p = pickedCount - 1; p >= 0; p--)
+            {
+                ref readonly Binding b = ref bindings[picked[p]];
+                ReadOnlySpan<byte> pfx = b.PrefixLength == 0 ? default : buffer.AsSpan(b.ByteStart, b.PrefixLength);
+                ReadOnlySpan<byte> uri = b.UriLength == 0 ? default : buffer.AsSpan(b.ByteStart + b.PrefixLength, b.UriLength);
+                WriteDeclaration(destination, pfx, uri);
+            }
+
+            return pickedCount;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<int>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
     /// <summary>Resets per-element duplicate expanded-attribute tracking before checking attributes on a start tag.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void BeginAttributeCheck()

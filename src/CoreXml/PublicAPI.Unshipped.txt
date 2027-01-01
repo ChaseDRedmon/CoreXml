@@ -4,5 +4,10 @@ static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<
 static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<char> base64) -> bool
 static CoreXml.Utf8XmlBase64Decoder.TryDecodeStrict(System.ReadOnlySpan<byte> utf8Base64, System.Span<byte> destination, out int bytesWritten) -> bool
 static CoreXml.Utf8XmlBase64Decoder.TryDecodeStrict(System.ReadOnlySpan<char> base64, System.Span<byte> destination, out int bytesWritten) -> bool
+static CoreXml.Utf8XmlNamespaceResolver.WriteDeclaration(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<byte> prefixUtf8, System.ReadOnlySpan<byte> namespaceUriUtf8) -> void
+static CoreXml.Utf8XmlNamespaceResolver.WriteDeclaration(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<char> prefix, System.ReadOnlySpan<char> namespaceUri) -> void
+CoreXml.Utf8XmlNamespaceResolver.WriteInheritedDeclarations(System.Buffers.IBufferWriter<byte>! destination, int targetDepth) -> int
+static CoreXml.Utf8XmlWriter.WriteAttributeFragment(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<byte> nameUtf8, System.ReadOnlySpan<byte> valueUtf8) -> void
+static CoreXml.Utf8XmlWriter.WriteAttributeFragment(System.Buffers.IBufferWriter<byte>! destination, System.ReadOnlySpan<char> prefix, System.ReadOnlySpan<char> localName, System.ReadOnlySpan<char> value) -> void
 CoreXml.XmlStreamBufferWriter.Abort() -> void
 CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool
