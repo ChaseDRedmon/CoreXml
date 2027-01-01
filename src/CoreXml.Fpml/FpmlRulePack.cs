@@ -147,14 +147,34 @@ public sealed class FpmlRulePack
 
         foreach (FpmlRule rule in Rules)
         {
-            XmlXPath2Expression ctxExpr = XmlXPath2Expression.Compile(rule.ContextXPath, ns, opts);
-            XmlXPath2Expression testExpr = XmlXPath2Expression.Compile(rule.AssertionXPath, ns, opts);
-            IReadOnlyList<XmlXPathNode> nodes = ctxExpr.EvaluateNodes(xpathDoc.RootNode, context);
+            XmlXPath2Expression ctxExpr = null!;
+            XmlXPath2Expression testExpr = null!;
+            IReadOnlyList<XmlXPathNode> nodes = [];
+            try
+            {
+                ctxExpr = XmlXPath2Expression.Compile(rule.ContextXPath, ns, opts);
+                testExpr = XmlXPath2Expression.Compile(rule.AssertionXPath, ns, opts);
+                nodes = ctxExpr.EvaluateNodes(xpathDoc.RootNode, context);
+            }
+            catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
+            {
+                FpmlGuards.ThrowScrubbed(FpmlFailureKind.ValidationFailed, "CXML_FPML_RULE_EVAL", "Failed to evaluate FpML validation rule.");
+            }
 
             for (int i = 0; i < nodes.Count; i++)
             {
                 XmlXPathNode node = nodes[i];
-                if (!testExpr.EvaluateBoolean(node, context))
+                bool passed = false;
+                try
+                {
+                    passed = testExpr.EvaluateBoolean(node, context);
+                }
+                catch (Exception ex) when (ex is XmlXPathException or FormatException or OverflowException or DivideByZeroException or InvalidOperationException or ArgumentException)
+                {
+                    FpmlGuards.ThrowScrubbed(FpmlFailureKind.ValidationFailed, "CXML_FPML_RULE_EVAL", "Failed to evaluate FpML validation rule.");
+                }
+
+                if (!passed)
                 {
                     violations.Add(new FpmlRuleViolation(rule.Id, rule.Severity, node.LocalName, rule.Description));
                 }
@@ -173,7 +193,7 @@ public sealed class FpmlRulePack
             throw new FpmlException(FpmlFailureKind.LimitExceeded, "CXML_FPML_DOC_TOO_LARGE", "FpML document exceeds MaxDocumentBytes.");
 
         FpmlGuards.ThrowIfDtd(utf8Xml);
-        XmlDocument doc;
+        XmlDocument doc = null!;
         try
         {
             doc = XmlDocument.Parse(
@@ -186,11 +206,11 @@ public sealed class FpmlRulePack
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new FpmlException(FpmlFailureKind.DtdProhibited, "CXML_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited in FpML documents.", ex);
+            FpmlGuards.ThrowScrubbed(FpmlFailureKind.DtdProhibited, "CXML_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited in FpML documents.");
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or XmlProcessingException)
         {
-            throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_INVALID_XML", $"Failed to parse FpML document: {ex.Message}", ex);
+            FpmlGuards.ThrowScrubbed(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_INVALID_XML", "Failed to parse FpML document.");
         }
 
         using (doc)

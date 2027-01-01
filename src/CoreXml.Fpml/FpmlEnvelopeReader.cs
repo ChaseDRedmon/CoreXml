@@ -32,13 +32,33 @@ public static class FpmlEnvelopeReader
 
         if (compiledSchema is not null)
         {
-            XmlSchemaValidationResult xsdResult = compiledSchema.Validate(utf8Xml);
+            var xsdOptions = new XmlSchemaValidationOptions
+            {
+                MaxDocumentBytes = effectiveLimits.MaxDocumentBytes,
+                MaxDepth = Math.Min(effectiveLimits.MaxDepth, 1024),
+                ReaderOptions = new Utf8XmlReaderOptions { MaxDepth = effectiveLimits.MaxDepth },
+            };
+
+            XmlSchemaValidationResult xsdResult = null!;
+            try
+            {
+                xsdResult = compiledSchema.Validate(utf8Xml, xsdOptions);
+            }
+            catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+            {
+                FpmlGuards.ThrowScrubbed(FpmlFailureKind.DtdProhibited, "CXML_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.");
+            }
+            catch (Exception ex) when (ex is XmlSchemaException or XmlProcessingException or FormatException or InvalidOperationException)
+            {
+                FpmlGuards.ThrowScrubbed(FpmlFailureKind.ValidationFailed, "CXML_FPML_XSD_INVALID", "FpML document failed offline XSD validation.");
+            }
+
             if (!xsdResult.IsValid)
             {
                 throw new FpmlException(
                     FpmlFailureKind.ValidationFailed,
                     "CXML_FPML_XSD_INVALID",
-                    $"FpML document failed offline XSD validation: {xsdResult.Diagnostics[0].Message}");
+                    "FpML document failed offline XSD validation.");
             }
         }
 
@@ -70,7 +90,7 @@ public static class FpmlEnvelopeReader
                         throw new FpmlException(
                             FpmlFailureKind.InvalidEnvelope,
                             "CXML_FPML_BAD_NAMESPACE",
-                            $"Expected FpML 5.x namespace URI, found '{rootNs}'.");
+                            "Expected FpML 5.x namespace URI.");
                     }
 
                     rawVersion = FindAttr(attrScratch, "fpmlVersion");
@@ -138,11 +158,11 @@ public static class FpmlEnvelopeReader
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new FpmlException(FpmlFailureKind.DtdProhibited, "CXML_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.", ex);
+            FpmlGuards.ThrowScrubbed(FpmlFailureKind.DtdProhibited, "CXML_FPML_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.");
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or XmlProcessingException)
         {
-            throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_INVALID_XML", $"Failed to parse FpML document: {ex.Message}", ex);
+            FpmlGuards.ThrowScrubbed(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_INVALID_XML", "Failed to parse FpML document.");
         }
 
         return new FpmlMessage(
@@ -159,17 +179,21 @@ public static class FpmlEnvelopeReader
     public static FpmlMessage Parse(string xml, FpmlLimits? limits = null, XmlCompiledSchema? compiledSchema = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        byte[] utf8;
+        FpmlLimits effectiveLimits = limits is null ? FpmlLimits.Default.CloneValidated() : limits.CloneValidated();
+        if (xml.Length > effectiveLimits.MaxDocumentBytes)
+            throw new FpmlException(FpmlFailureKind.LimitExceeded, "CXML_FPML_DOC_TOO_LARGE", "FpML document exceeds MaxDocumentBytes.");
+
+        byte[] utf8 = [];
         try
         {
             utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
         }
-        catch (EncoderFallbackException ex)
+        catch (EncoderFallbackException)
         {
-            throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_INVALID_XML", $"Failed to parse FpML document: {ex.Message}", ex);
+            FpmlGuards.ThrowScrubbed(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_INVALID_XML", "Invalid UTF-16 sequence in FpML document.");
         }
 
-        return Parse(utf8, limits, compiledSchema);
+        return Parse(utf8, effectiveLimits, compiledSchema);
     }
 
     /// <summary>Parses an FpML 5.13/5.14 message envelope from a stream without closing or disposing it.</summary>
@@ -685,7 +709,7 @@ public static class FpmlEnvelopeReader
                         hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string rv);
                         string trimmedRate = rv.Trim();
                         if (!FpmlGuards.IsValidLexicalDecimal(trimmedRate))
-                            throw new FpmlException(FpmlFailureKind.InvalidDecimal, "CXML_FPML_BAD_RATE", $"Invalid decimal rate '{trimmedRate}'.");
+                            throw new FpmlException(FpmlFailureKind.InvalidDecimal, "CXML_FPML_BAD_RATE", "Invalid decimal rate value.");
                         rawRate = trimmedRate;
                         if (XmlScalar.TryParseExactDecimal(trimmedRate, allowExponent: true, out decimal parsedRate))
                             rate = parsedRate;
@@ -746,7 +770,7 @@ public static class FpmlEnvelopeReader
                     hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string a);
                     string trimmed = a.Trim();
                     if (!FpmlGuards.IsValidLexicalDecimal(trimmed))
-                        throw new FpmlException(FpmlFailureKind.InvalidDecimal, "CXML_FPML_BAD_DECIMAL", $"Invalid decimal amount '{trimmed}'.");
+                        throw new FpmlException(FpmlFailureKind.InvalidDecimal, "CXML_FPML_BAD_DECIMAL", "Invalid decimal amount value.");
                     rawAmount = trimmed;
                     if (XmlScalar.TryParseExactDecimal(trimmed, allowExponent: true, out decimal dec))
                         amount = dec;
@@ -771,7 +795,7 @@ public static class FpmlEnvelopeReader
     {
         if (string.IsNullOrEmpty(id)) return;
         if (!seenIds.Add(id))
-            throw new FpmlException(FpmlFailureKind.DuplicateId, "CXML_FPML_DUP_ID", $"Duplicate id attribute '{id}'.");
+            throw new FpmlException(FpmlFailureKind.DuplicateId, "CXML_FPML_DUP_ID", "Duplicate id attribute.");
     }
 
     private static bool ReadStartTag(ref Utf8XmlReader reader, Utf8XmlNamespaceResolver nsScope, List<RawAttr> attrs, out string localName, out string namespaceUri)
@@ -820,7 +844,7 @@ public static class FpmlEnvelopeReader
         if (Utf8.FromUtf16(prefix.AsSpan(), buf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
             nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
             return uriBytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriBytes);
-        throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");
+        throw new FpmlException(FpmlFailureKind.InvalidEnvelope, "CXML_FPML_UNBOUND_PREFIX", "Unbound namespace prefix.");
     }
 
     private static string? FindAttr(List<RawAttr> attrs, string localName)

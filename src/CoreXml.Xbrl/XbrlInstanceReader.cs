@@ -67,7 +67,7 @@ public static class XbrlInstanceReader
                             throw new XbrlException(
                                 XbrlFailureKind.InvalidInstance,
                                 "CXML_XBRL_BAD_ROOT",
-                                $"Expected xbrli:xbrl root element, found '{{{rootNs}}}{rootLocal}'.");
+                                "Expected xbrli:xbrl root element.");
                         }
 
                         // Iterate immediate children of xbrli:xbrl until its EndElement (CurrentDepth == rootDepth - 1).
@@ -112,14 +112,14 @@ public static class XbrlInstanceReader
                                                 throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_XBRL_MAX_CONTEXTS", string.Create(CultureInfo.InvariantCulture, $"Instance exceeded MaxContexts ({effectiveLimits.MaxContexts})."));
                                             hasToken = ReadContextBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, globalNamespaces, attrScratch, sbScratch, out XbrlContext ctx);
                                             if (!contexts.TryAdd(ctx.Id, ctx))
-                                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_CONTEXT", $"Duplicate xbrli:context id '{ctx.Id}'.");
+                                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_CONTEXT", "Duplicate xbrli:context id.");
                                             break;
                                         case "unit":
                                             if (units.Count >= effectiveLimits.MaxUnits)
                                                 throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_XBRL_MAX_UNITS", string.Create(CultureInfo.InvariantCulture, $"Instance exceeded MaxUnits ({effectiveLimits.MaxUnits})."));
                                             hasToken = ReadUnitBody(ref reader, hasToken, childDepth - 1, nsScope, startTag, globalNamespaces, attrScratch, sbScratch, out XbrlUnit unit);
                                             if (!units.TryAdd(unit.Id, unit))
-                                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_UNIT", $"Duplicate xbrli:unit id '{unit.Id}'.");
+                                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_UNIT", "Duplicate xbrli:unit id.");
                                             break;
                                         default:
                                             hasToken = SkipBodyToEnd(ref reader, hasToken, childDepth - 1, nsScope);
@@ -159,11 +159,11 @@ public static class XbrlInstanceReader
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            throw new XbrlException(XbrlFailureKind.DtdProhibited, "CXML_XBRL_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.", ex);
+            XbrlGuards.ThrowScrubbed(XbrlFailureKind.DtdProhibited, "CXML_XBRL_DTD_PROHIBITED", "DTD/DOCTYPE declarations are prohibited.");
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or XmlProcessingException)
         {
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XBRL instance: {ex.Message}", ex);
+            XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", "Failed to parse XBRL instance.");
         }
 
         // Validate fact references and duplicate fact IDs, and attach resolved footnote links.
@@ -173,11 +173,11 @@ public static class XbrlInstanceReader
         {
             XbrlFact f = facts[i];
             if (f.Id is not null && !seenFactIds.Add(f.Id))
-                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_FACT_ID", $"Duplicate fact id '{f.Id}'.");
+                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_FACT_ID", "Duplicate fact id.");
             if (f.ContextRef is not null && !contexts.ContainsKey(f.ContextRef))
-                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNKNOWN_CONTEXT", $"Fact '{f.Name.Name}' references unknown context '{f.ContextRef}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNKNOWN_CONTEXT", "Fact references an unknown context.");
             if (f.UnitRef is not null && !units.ContainsKey(f.UnitRef))
-                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNKNOWN_UNIT", $"Fact '{f.Name.Name}' references unknown unit '{f.UnitRef}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNKNOWN_UNIT", "Fact references an unknown unit.");
 
             if (f.Id is not null && factFootnotes.TryGetValue(f.Id, out List<string>? fnIds))
                 facts[i] = f with { FootnoteRefs = fnIds };
@@ -190,17 +190,21 @@ public static class XbrlInstanceReader
     public static XbrlInstance Parse(string xml, XbrlLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        byte[] utf8;
+        XbrlLimits effectiveLimits = limits is null ? XbrlLimits.Default.CloneValidated() : limits.CloneValidated();
+        if (xml.Length > effectiveLimits.MaxDocumentBytes)
+            throw new XbrlException(XbrlFailureKind.LimitExceeded, "CXML_XBRL_DOC_TOO_LARGE", "XBRL instance exceeds MaxDocumentBytes.");
+
+        byte[] utf8 = [];
         try
         {
             utf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(xml);
         }
-        catch (EncoderFallbackException ex)
+        catch (EncoderFallbackException)
         {
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", $"Failed to parse XBRL instance: {ex.Message}", ex);
+            XbrlGuards.ThrowScrubbed(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_XML", "Invalid UTF-16 sequence in XBRL instance.");
         }
 
-        return Parse(utf8, limits);
+        return Parse(utf8, effectiveLimits);
     }
 
     /// <summary>Parses an XBRL 2.1 instance from a stream without closing or disposing it.</summary>
@@ -254,10 +258,9 @@ public static class XbrlInstanceReader
             hasToken = reader.Read();
         }
 
-        if (!startTag.TryResolveNamespaces(nsScope, out ReadOnlySpan<byte> unboundPrefix, checkDuplicateExpandedAttributes: true))
+        if (!startTag.TryResolveNamespaces(nsScope, out _, checkDuplicateExpandedAttributes: true))
         {
-            string prefix = Encoding.UTF8.GetString(unboundPrefix);
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", "Unbound namespace prefix.");
         }
 
         ReadOnlySpan<byte> elemLocal = startTag.ElementLocalNameUtf8;
@@ -300,7 +303,7 @@ public static class XbrlInstanceReader
             nsScope.TryLookupNamespace(buf[..written], isAttribute, out ReadOnlySpan<byte> uriBytes))
             return uriBytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(uriBytes);
 
-        throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", $"Unbound namespace prefix '{prefix}'.");
+        throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_UNBOUND_PREFIX", "Unbound namespace prefix.");
     }
 
     private static string? FindAttr(List<RawAttr> attrs, string expectedNs, string expectedLocal, Utf8XmlNamespaceResolver _)
@@ -400,14 +403,14 @@ public static class XbrlInstanceReader
                     if (string.Equals(local, "entity", StringComparison.Ordinal))
                     {
                         if (sawEntity)
-                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_ENTITY", $"Duplicate xbrli:entity in context '{id}'.");
+                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_ENTITY", "Duplicate xbrli:entity in context.");
                         sawEntity = true;
                         hasToken = ReadEntityBody(ref reader, hasToken, childExit, nsScope, startTag, globalNamespaces, attrScratch, sb, segmentDims, out scheme, out identifier);
                     }
                     else if (string.Equals(local, "period", StringComparison.Ordinal))
                     {
                         if (period is not null)
-                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_PERIOD", $"Duplicate xbrli:period in context '{id}'.");
+                            throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_PERIOD", "Duplicate xbrli:period in context.");
                         hasToken = ReadPeriodBody(ref reader, hasToken, childExit, nsScope, startTag, globalNamespaces, attrScratch, sb, out period);
                     }
                     else if (string.Equals(local, "scenario", StringComparison.Ordinal))
@@ -431,9 +434,9 @@ public static class XbrlInstanceReader
         }
 
         if (scheme is null || identifier is null)
-            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_CTX_NO_ENTITY", $"Context '{id}' requires xbrli:entity/xbrli:identifier.");
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_CTX_NO_ENTITY", "Context requires xbrli:entity/xbrli:identifier.");
         if (period is null)
-            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_CTX_NO_PERIOD", $"Context '{id}' requires xbrli:period.");
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_CTX_NO_PERIOD", "Context requires xbrli:period.");
 
         context = new XbrlContext(id, new XbrlEntity(scheme, identifier, segmentDims), period, scenarioDims);
         nsScope.PopScope();
@@ -756,7 +759,7 @@ public static class XbrlInstanceReader
         }
 
         if (num.Count == 0)
-            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNIT_EMPTY", $"Unit '{id}' must specify at least one measure.");
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_UNIT_EMPTY", "Unit must specify at least one measure.");
 
         unit = new XbrlUnit(id, num, den);
         nsScope.PopScope();
@@ -788,7 +791,7 @@ public static class XbrlInstanceReader
         bool isNil = string.Equals(nilAttr, "true", StringComparison.Ordinal) || string.Equals(nilAttr, "1", StringComparison.Ordinal);
 
         if (decimals is not null && precision is not null)
-            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_DEC_AND_PREC", $"Fact '{local}' cannot specify both decimals and precision.");
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_DEC_AND_PREC", "Fact cannot specify both decimals and precision.");
 
         if (contextRef is null)
         {
@@ -819,17 +822,17 @@ public static class XbrlInstanceReader
         hasToken = ReadTextAndSkipChildren(ref reader, hasToken, exitDepth, nsScope, sb, out string rawText);
         bool isNumeric = unitRef is not null || decimals is not null || precision is not null;
         if (isNumeric && !isNil && unitRef is null)
-            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_NO_UNIT", $"Numeric fact '{local}' requires unitRef.");
+            throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_NO_UNIT", "Numeric fact requires unitRef.");
 
         if (decimals is not null && !string.Equals(decimals, "INF", StringComparison.Ordinal) &&
             !int.TryParse(decimals, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
         {
-            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_BAD_DECIMALS", $"Fact '{local}' has invalid decimals attribute '{decimals}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_BAD_DECIMALS", "Fact has invalid decimals attribute.");
         }
         if (precision is not null && !string.Equals(precision, "INF", StringComparison.Ordinal) &&
             (!int.TryParse(precision, NumberStyles.None, CultureInfo.InvariantCulture, out int precInt) || precInt < 0))
         {
-            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_BAD_PRECISION", $"Fact '{local}' has invalid precision attribute '{precision}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_BAD_PRECISION", "Fact has invalid precision attribute.");
         }
 
         decimal? decVal = null;
@@ -837,7 +840,7 @@ public static class XbrlInstanceReader
         {
             string trimmed = rawText.Trim();
             if (!XbrlGuards.IsValidLexicalDecimal(trimmed))
-                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_BAD_DECIMAL", $"Numeric fact '{local}' has invalid lexical decimal value '{trimmed}'.");
+                throw new XbrlException(XbrlFailureKind.InvalidFormat, "CXML_XBRL_BAD_DECIMAL", "Numeric fact has invalid lexical decimal value.");
 
             // Store exact System.Decimal when representable without precision loss; NEVER fall back to double/float.
             if (XmlScalar.TryParseExactDecimal(trimmed.AsSpan(), allowExponent: true, out decimal parsed))
@@ -915,7 +918,7 @@ public static class XbrlInstanceReader
                             hasToken = ReadTextAndSkipChildren(ref reader, hasToken, childExit, nsScope, sb, out string fnText);
                             string keyId = fnId ?? fnLabel ?? string.Create(CultureInfo.InvariantCulture, $"fn_{footnotes.Count}");
                             if (!footnotes.TryAdd(keyId, new XbrlFootnote(keyId, fnLang, fnRole, fnText)))
-                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_FOOTNOTE", $"Duplicate footnote id '{keyId}'.");
+                                throw new XbrlException(XbrlFailureKind.DuplicateDefinition, "CXML_XBRL_DUP_FOOTNOTE", "Duplicate footnote id.");
                             if (!string.IsNullOrEmpty(fnLabel))
                             {
                                 if (!fnLabels.TryGetValue(fnLabel, out List<string>? list))
@@ -933,7 +936,7 @@ public static class XbrlInstanceReader
                             string? useStr = FindAttr(attrScratch, string.Empty, "use", nsScope);
                             int prio = 0;
                             if (!string.IsNullOrEmpty(prioStr) && !int.TryParse(prioStr, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out prio))
-                                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PRIORITY", $"Invalid footnoteArc priority '{prioStr}'.");
+                                throw new XbrlException(XbrlFailureKind.InvalidInstance, "CXML_XBRL_BAD_PRIORITY", "Invalid footnoteArc priority.");
                             bool prohibited = string.Equals(useStr, "prohibited", StringComparison.Ordinal);
                             if (!string.IsNullOrEmpty(from) && !string.IsNullOrEmpty(to))
                                 arcs.Add((from, to, prio, arcOrder++, prohibited));
@@ -977,7 +980,7 @@ public static class XbrlInstanceReader
         if (colon < 0)
             return new XmlExpandedName(qname, ResolvePrefix(string.Empty, isAttribute: false, nsScope));
         if (colon == 0 || colon == qname.Length - 1 || qname.AsSpan(colon + 1).IndexOf(':') >= 0)
-            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_QNAME", $"Invalid QName '{qname}'.");
+            throw new XbrlException(XbrlFailureKind.InvalidXml, "CXML_XBRL_INVALID_QNAME", "Invalid XML QName.");
         string prefix = qname[..colon];
         string local = qname[(colon + 1)..];
         return new XmlExpandedName(local, ResolvePrefix(prefix, isAttribute: true, nsScope));
@@ -1289,7 +1292,7 @@ public static class XbrlInstanceWriter
     /// <summary>Serializes <paramref name="instance"/> to a UTF-8 xBRL-XML byte array.</summary>
     public static byte[] ToUtf8Bytes(XbrlInstance instance)
     {
-        using var buffer = new XmlPooledBufferWriter(1024);
+        using var buffer = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         WriteXml(instance, buffer);
         return buffer.WrittenSpan.ToArray();
     }

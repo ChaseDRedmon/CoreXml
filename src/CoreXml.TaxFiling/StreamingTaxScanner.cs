@@ -89,7 +89,7 @@ internal static class StreamingTaxScanner
         IStreamingTaxHandler handler)
     {
         using var streamBuffer = new Utf8XmlStreamBuffer(stream, options.BufferSize, MaxTokenBufferBytes, leaveOpen: true);
-        var scanner = new ScannerState(options, diagnostics, handler);
+        using var scanner = new ScannerState(options, diagnostics, handler);
         int prevConsumed = -1;
         long totalConsumed = 0;
         var readerOptions = new Utf8XmlReaderOptions
@@ -103,58 +103,51 @@ internal static class StreamingTaxScanner
         };
         var state = new Utf8XmlReaderState(readerOptions);
 
-        try
+        while (true)
         {
-            while (true)
+            options.CancellationToken.ThrowIfCancellationRequested();
+
+            if (!streamBuffer.IsEndOfStream &&
+                (streamBuffer.Buffer.Length < streamBuffer.BufferCapacity / 2 || prevConsumed == 0))
             {
-                options.CancellationToken.ThrowIfCancellationRequested();
-
-                if (!streamBuffer.IsEndOfStream &&
-                    (streamBuffer.Buffer.Length < streamBuffer.BufferCapacity / 2 || prevConsumed == 0))
+                if (!streamBuffer.TryFill() && streamBuffer.IsBufferLimitReached)
                 {
-                    if (!streamBuffer.TryFill() && streamBuffer.IsBufferLimitReached)
-                    {
-                        diagnostics.Add("TAX-TOKEN-LIMIT", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", "Single XML token exceeds maximum streaming buffer capacity.");
-                        return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
-                    }
-                }
-
-                ReadOnlySpan<byte> chunk = streamBuffer.Buffer;
-                if (totalConsumed + chunk.Length > options.MaxDocumentBytes)
-                {
-                    diagnostics.Add("TAX-SIZE-LIMIT", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", string.Create(CultureInfo.InvariantCulture, $"Stream exceeds MaxDocumentBytes ({options.MaxDocumentBytes})."));
+                    diagnostics.Add("TAX-TOKEN-LIMIT", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", "Single XML token exceeds maximum streaming buffer capacity.");
                     return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
-                }
-
-                bool eof = streamBuffer.IsEndOfStream;
-                int consumed = ProcessChunk(chunk, eof, ref state, readerOptions.Version, totalConsumed, ref scanner, out bool fatal);
-                prevConsumed = consumed;
-                streamBuffer.Advance(consumed);
-                totalConsumed += consumed;
-
-                if (fatal)
-                    return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
-
-                if (eof && streamBuffer.Buffer.IsEmpty)
-                {
-                    scanner.FlushFinal(totalConsumed);
-                    break;
-                }
-
-                if (eof && consumed == 0)
-                {
-                    diagnostics.Add("XML-SYNTAX", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", "Unexpected end of XML stream.");
-                    break;
                 }
             }
 
-            handler.OnComplete(totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
-            return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
+            ReadOnlySpan<byte> chunk = streamBuffer.Buffer;
+            if (totalConsumed + chunk.Length > options.MaxDocumentBytes)
+            {
+                diagnostics.Add("TAX-SIZE-LIMIT", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", string.Create(CultureInfo.InvariantCulture, $"Stream exceeds MaxDocumentBytes ({options.MaxDocumentBytes})."));
+                return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
+            }
+
+            bool eof = streamBuffer.IsEndOfStream;
+            int consumed = ProcessChunk(chunk, eof, ref state, readerOptions.Version, totalConsumed, scanner, options.CancellationToken, out bool fatal);
+            prevConsumed = consumed;
+            streamBuffer.Advance(consumed);
+            totalConsumed += consumed;
+
+            if (fatal)
+                return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
+
+            if (eof && streamBuffer.Buffer.IsEmpty)
+            {
+                scanner.FlushFinal(totalConsumed);
+                break;
+            }
+
+            if (eof && consumed == 0)
+            {
+                diagnostics.Add("XML-SYNTAX", TaxDiagnosticSeverity.Error, totalConsumed, scanner.Depth, "/", "Unexpected end of XML stream.");
+                break;
+            }
         }
-        finally
-        {
-            scanner.Dispose();
-        }
+
+        handler.OnComplete(totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
+        return (totalConsumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
     }
 
     internal static (long BytesProcessed, long ElementsProcessed, int MaxDepthObserved) RunSpan(
@@ -163,13 +156,14 @@ internal static class StreamingTaxScanner
         TaxDiagnosticCollector diagnostics,
         IStreamingTaxHandler handler)
     {
+        options.CancellationToken.ThrowIfCancellationRequested();
         if (utf8Xml.Length > options.MaxDocumentBytes)
         {
             diagnostics.Add("TAX-SIZE-LIMIT", TaxDiagnosticSeverity.Error, 0, 0, "/", string.Create(CultureInfo.InvariantCulture, $"Input exceeds MaxDocumentBytes ({options.MaxDocumentBytes})."));
             return (0, 0, 0);
         }
 
-        var scanner = new ScannerState(options, diagnostics, handler);
+        using var scanner = new ScannerState(options, diagnostics, handler);
         var readerOptions = new Utf8XmlReaderOptions
         {
             MaxDepth = options.MaxDepth,
@@ -180,21 +174,14 @@ internal static class StreamingTaxScanner
             SkipWhitespace = true,
         };
         var state = new Utf8XmlReaderState(readerOptions);
-        try
+        int consumed = ProcessChunk(utf8Xml, isFinalBlock: true, ref state, readerOptions.Version, baseOffset: 0, scanner, options.CancellationToken, out bool fatal);
+        if (!fatal)
         {
-            int consumed = ProcessChunk(utf8Xml, isFinalBlock: true, ref state, readerOptions.Version, baseOffset: 0, ref scanner, out bool fatal);
-            if (!fatal)
-            {
-                scanner.FlushFinal(consumed);
-                handler.OnComplete(consumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
-            }
+            scanner.FlushFinal(consumed);
+            handler.OnComplete(consumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
+        }
 
-            return (consumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
-        }
-        finally
-        {
-            scanner.Dispose();
-        }
+        return (consumed, scanner.ElementsProcessed, scanner.MaxDepthObserved);
     }
 
     private static int ProcessChunk(
@@ -203,15 +190,20 @@ internal static class StreamingTaxScanner
         ref Utf8XmlReaderState state,
         XmlVersion xmlVersion,
         long baseOffset,
-        ref ScannerState scanner,
+        ScannerState scanner,
+        CancellationToken cancellationToken,
         out bool fatal)
     {
         fatal = false;
         var reader = new Utf8XmlReader(chunk, isFinalBlock, state);
+        int tokenOps = 0;
         try
         {
             while (reader.Read())
             {
+                if ((++tokenOps & 1023) == 0)
+                    cancellationToken.ThrowIfCancellationRequested();
+
                 long offset = baseOffset + reader.TokenStartIndex;
                 switch (reader.TokenType)
                 {
@@ -245,14 +237,14 @@ internal static class StreamingTaxScanner
         }
         catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
         {
-            scanner.Diagnostics.Add("TAX-DTD-PROHIBITED", TaxDiagnosticSeverity.Error, baseOffset + reader.BytesConsumed, scanner.Depth, "/", ex.Message);
+            scanner.Diagnostics.Add("TAX-DTD-PROHIBITED", TaxDiagnosticSeverity.Error, baseOffset + reader.BytesConsumed, scanner.Depth, "/", "DTD/DOCTYPE declarations are prohibited.");
             fatal = true;
             state = reader.CurrentState;
             return (int)reader.BytesConsumed;
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            scanner.Diagnostics.Add("XML-SYNTAX", TaxDiagnosticSeverity.Error, baseOffset + reader.BytesConsumed, scanner.Depth, "/", ex.Message);
+            scanner.Diagnostics.Add("XML-SYNTAX", TaxDiagnosticSeverity.Error, baseOffset + reader.BytesConsumed, scanner.Depth, "/", "Malformed XML input.");
             fatal = true;
             state = reader.CurrentState;
             return (int)reader.BytesConsumed;
@@ -374,13 +366,23 @@ internal static class StreamingTaxScanner
             _options = options;
             Diagnostics = diagnostics;
             _handler = handler;
+            _arena = [];
+            _textBuf = [];
+            _skipUntilDepth = -1;
             int maxBindings = (int)Math.Min(int.MaxValue, Math.Max(64L, 16L * options.MaxDepth));
             _ns = new Utf8XmlNamespaceResolver(maxBindings: maxBindings);
-            _arena = ArrayPool<byte>.Shared.Rent(4096);
-            _rawAttrs = new RawAttrSlot[Math.Min(16, options.MaxAttributes)];
-            _resolvedAttrs = new StreamingAttributeSlot[Math.Min(16, options.MaxAttributes)];
-            _textBuf = ArrayPool<byte>.Shared.Rent(Math.Min(4096, options.MaxTextBytes));
-            _skipUntilDepth = -1;
+            try
+            {
+                _arena = ArrayPool<byte>.Shared.Rent(4096);
+                _rawAttrs = new RawAttrSlot[Math.Min(16, options.MaxAttributes)];
+                _resolvedAttrs = new StreamingAttributeSlot[Math.Min(16, options.MaxAttributes)];
+                _textBuf = ArrayPool<byte>.Shared.Rent(Math.Min(4096, options.MaxTextBytes));
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
         internal void HandleStartElement(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> localName, bool isEmptyElement, long offset)

@@ -40,7 +40,7 @@ public sealed class Med1OimCsvUtf8BomTests
             XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => OimConverter.FromCsv(pkg));
             ex.FailureKind.ShouldBe(XbrlFailureKind.OimError);
             ex.Code.ShouldBe("CXML_OIM_BAD_CSV");
-            ex.InnerException.ShouldBeOfType<DecoderFallbackException>();
+            ex.InnerException.ShouldBeNull();
         }
     }
 
