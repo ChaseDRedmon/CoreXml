@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.IO.Compression;
 using System.IO.Pipelines;
 using System.Runtime.InteropServices;
@@ -22,7 +23,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
     private readonly DirectoryFrame _footer;
     private readonly DirectoryFrame? _empty;
     private readonly DirectoryFrame[] _frames;
-    private readonly Dictionary<TKey, int> _index;
+    private readonly FrozenDictionary<TKey, int> _index;
     private readonly Lock _gate = new();
     private readonly Stack<Decoder> _idle = new(MaxIdle);
     private volatile bool _disposed;
@@ -35,7 +36,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         _footer = footer;
         _empty = empty;
         _frames = frames;
-        _index = index;
+        _index = index.ToFrozenDictionary(index.Comparer);
         Dictionary = dictionary;
         SlabBytes = slabBytes;
         if (frames.Length == 0 && empty is { } document)

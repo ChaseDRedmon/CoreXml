@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
@@ -17,7 +18,7 @@ public sealed class XmlMlDsaSignatureProvider : IXmlSignatureAlgorithmProvider
     public const int MaxContextBytes = 255;
 
     private readonly ImmutableArray<XmlAlgorithmUri> _supportedAlgorithms;
-    private readonly ImmutableHashSet<string> _supportedUris;
+    private readonly FrozenSet<string> _supportedUris;
 
     /// <summary>Gets a provider supporting <c>ML-DSA-44</c>, <c>ML-DSA-65</c>, and <c>ML-DSA-87</c>.</summary>
     public static XmlMlDsaSignatureProvider Default { get; } = new(
@@ -45,7 +46,7 @@ public sealed class XmlMlDsaSignatureProvider : IXmlSignatureAlgorithmProvider
     {
         ArgumentNullException.ThrowIfNull(allowedAlgorithmUris);
         var list = ImmutableArray.CreateBuilder<XmlAlgorithmUri>();
-        var set = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (string uri in allowedAlgorithmUris)
         {
             if (!TryMapAlgorithm(uri, out _, out _))
@@ -56,7 +57,7 @@ public sealed class XmlMlDsaSignatureProvider : IXmlSignatureAlgorithmProvider
         if (list.Count == 0)
             throw new ArgumentException("At least one ML-DSA algorithm URI must be allowed.", nameof(allowedAlgorithmUris));
         _supportedAlgorithms = list.ToImmutable();
-        _supportedUris = set.ToImmutable();
+        _supportedUris = set.ToFrozenSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc/>

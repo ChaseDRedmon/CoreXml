@@ -355,20 +355,35 @@ public sealed class XmlStreamBufferWriter : IBufferWriter<byte>, IDisposable, IA
         }
     }
 
-    private async ValueTask WriteMemoryAsyncCore(ReadOnlyMemory<byte> source, CancellationToken cancellationToken)
+    private ValueTask WriteMemoryAsyncCore(ReadOnlyMemory<byte> source, CancellationToken cancellationToken)
     {
         byte[]? buf = _buffer;
         ObjectDisposedException.ThrowIf(buf is null, this);
         if (_aborted)
             ThrowHelper.ThrowInvalidOperationException("The writer has been aborted.");
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+            return ValueTask.FromCanceled(cancellationToken);
         if (source.IsEmpty)
-            return;
+            return ValueTask.CompletedTask;
         EnsureQuota(source.Length);
 
+        if (source.Length < _bufferSize - _buffered)
+        {
+            source.Span.CopyTo(buf.AsSpan(_buffered));
+            _buffered += source.Length;
+            if (_buffered > _highWaterMark)
+                _highWaterMark = _buffered;
+            return ValueTask.CompletedTask;
+        }
+
+        return WriteMemorySlowAsync(source, cancellationToken);
+    }
+
+    private async ValueTask WriteMemorySlowAsync(ReadOnlyMemory<byte> source, CancellationToken cancellationToken)
+    {
         while (!source.IsEmpty)
         {
-            buf = _buffer!;
+            byte[] buf = _buffer!;
             if (_buffered == 0 && source.Length >= _bufferSize)
             {
                 await _stream.WriteAsync(source, cancellationToken).ConfigureAwait(false);
