@@ -189,3 +189,15 @@ Quiet-core BenchmarkDotNet A/B comparison on Linux x64 (AMD Ryzen 9 5900X) repla
 - **CCD-isolated HTTP/Kestrel TechEmpower serialization suite:** [`benchmarks/CoreXml.TechEmpowerBenchmarks/README.md`](../benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
 - **E2E ASP.NET Core / CoreWCF / Healthcare suite:** [`benchmarks/CoreXml.IntegrationBenchmarks/`](../benchmarks/CoreXml.IntegrationBenchmarks/).
 - **Cryptography & post-quantum benchmarks:** [CRYPTOGRAPHY.md](CRYPTOGRAPHY.md#measured-pq-vs-strict-classical-micro-benchmarks) and [`benchmarks/CoreXml.Cryptography.Benchmarks/`](../benchmarks/CoreXml.Cryptography.Benchmarks/).
+- **Automated nightly CI regression tracking:** [`.github/workflows/nightly-benchmarks.yml`](../.github/workflows/nightly-benchmarks.yml) runs key `CoreXml.Benchmarks` scenarios nightly (and on manual `workflow_dispatch`) against the latest `v*` release tag and publishes a Markdown diff summary via [`tools/benchmarks/compare_bdn.py`](../tools/benchmarks/compare_bdn.py). To compare two local BenchmarkDotNet JSON artifact directories:
+
+  ```bash
+  python3 tools/benchmarks/compare_bdn.py \
+    --baseline-dir ./artifacts-baseline \
+    --candidate-dir ./artifacts-candidate \
+    --baseline-label v0.4.0 \
+    --candidate-label HEAD \
+    --mean-threshold-pct 15.0 \
+    --alloc-threshold-pct 5.0 \
+    --fail-on-regression
+  ```
