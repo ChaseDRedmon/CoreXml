@@ -659,7 +659,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             mem.Advance(data.Length);
         }
 
-        public async ValueTask<long> WriteAsync(ReadOnlyMemory<byte> data, long totalAttachmentBytes, long maxTotalAttachmentBytes, CancellationToken cancellationToken)
+        public ValueTask<long> WriteAsync(ReadOnlyMemory<byte> data, long totalAttachmentBytes, long maxTotalAttachmentBytes, CancellationToken cancellationToken)
         {
             _length += data.Length;
             if (_length > _maxPartBytes)
@@ -671,6 +671,17 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                     throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."));
             }
 
+            if (_spill is null && !(_allowSpill && _length > _spillThreshold))
+            {
+                WriteToPooledMem(_mem!, data.Span);
+                return ValueTask.FromResult(totalAttachmentBytes);
+            }
+
+            return WriteSpilledAsync(data, totalAttachmentBytes, cancellationToken);
+        }
+
+        private async ValueTask<long> WriteSpilledAsync(ReadOnlyMemory<byte> data, long totalAttachmentBytes, CancellationToken cancellationToken)
+        {
             if (_spill is null && _allowSpill && _length > _spillThreshold)
             {
                 _spill = new XmlEncryptedTempFile("stx-mtom", _stagingDirectory);

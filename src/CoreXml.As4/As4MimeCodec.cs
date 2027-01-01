@@ -306,8 +306,14 @@ internal static class As4MimeCodec
         ValidateHeaderValue(boundary, "AS4_MIME_BOUNDARY_INJECTION");
         ValidateHeaderValue(startContentId, "AS4_MIME_START_CID_INJECTION");
 
-        string rootHeader = $"--{boundary}\r\nContent-ID: <{startContentId}>\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/soap+xml; charset=utf-8\r\n\r\n";
-        await output.WriteAsync(Encoding.ASCII.GetBytes(rootHeader), cancellationToken).ConfigureAwait(false);
+        using var headerBuf = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+
+        WriteBytes(headerBuf, "--"u8);
+        WriteAscii(headerBuf, boundary);
+        WriteBytes(headerBuf, "\r\nContent-ID: <"u8);
+        WriteAscii(headerBuf, startContentId);
+        WriteBytes(headerBuf, ">\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/soap+xml; charset=utf-8\r\n\r\n"u8);
+        await FlushHeaderBufferAsync(headerBuf, output, cancellationToken).ConfigureAwait(false);
         await output.WriteAsync(soapEnvelopeUtf8, cancellationToken).ConfigureAwait(false);
 
         for (int i = 0; i < attachments.Count; i++)
@@ -316,14 +322,45 @@ internal static class As4MimeCodec
             ValidateHeaderValue(cid, "AS4_MIME_CID_INJECTION");
             ValidateHeaderValue(ct, "AS4_MIME_CT_INJECTION");
 
-            string partHeader = $"\r\n--{boundary}\r\nContent-ID: <{cid}>\r\nContent-Transfer-Encoding: binary\r\nContent-Type: {ct}\r\n\r\n";
-            await output.WriteAsync(Encoding.ASCII.GetBytes(partHeader), cancellationToken).ConfigureAwait(false);
+            WriteBytes(headerBuf, "\r\n--"u8);
+            WriteAscii(headerBuf, boundary);
+            WriteBytes(headerBuf, "\r\nContent-ID: <"u8);
+            WriteAscii(headerBuf, cid);
+            WriteBytes(headerBuf, ">\r\nContent-Transfer-Encoding: binary\r\nContent-Type: "u8);
+            WriteAscii(headerBuf, ct);
+            WriteBytes(headerBuf, "\r\n\r\n"u8);
+            await FlushHeaderBufferAsync(headerBuf, output, cancellationToken).ConfigureAwait(false);
             await payload.WritePayloadToAsync(output, cancellationToken).ConfigureAwait(false);
         }
 
-        string closing = $"\r\n--{boundary}--\r\n";
-        await output.WriteAsync(Encoding.ASCII.GetBytes(closing), cancellationToken).ConfigureAwait(false);
+        WriteBytes(headerBuf, "\r\n--"u8);
+        WriteAscii(headerBuf, boundary);
+        WriteBytes(headerBuf, "--\r\n"u8);
+        await FlushHeaderBufferAsync(headerBuf, output, cancellationToken).ConfigureAwait(false);
         await output.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
+    }
+
+    private static void WriteBytes(XmlPooledBufferWriter buffer, ReadOnlySpan<byte> bytes)
+    {
+        bytes.CopyTo(buffer.GetSpan(bytes.Length));
+        buffer.Advance(bytes.Length);
+    }
+
+    private static void WriteAscii(XmlPooledBufferWriter buffer, string value)
+    {
+        if (value.Length == 0)
+            return;
+        int written = Encoding.ASCII.GetBytes(value, buffer.GetSpan(value.Length));
+        buffer.Advance(written);
+    }
+
+    private static async ValueTask FlushHeaderBufferAsync(
+        XmlPooledBufferWriter buffer,
+        Stream output,
+        CancellationToken cancellationToken)
+    {
+        await buffer.WriteToAsync(output, cancellationToken).ConfigureAwait(false);
+        buffer.Reset();
     }
 
     internal static string BuildContentTypeHeader(string boundary, string startContentId)

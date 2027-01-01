@@ -1868,23 +1868,22 @@ public sealed partial class XmlSerializerGenerator
         using (w.Method("private static bool __MatchesCoreExpandedType(global::CoreXml.CoreXmlReader r, string token, string targetName, string targetNs)"))
         {
             w.WriteLine("if (token.Length == 0) return false;");
-            w.WriteLine("string __loc = token; string? __ns = null;");
+            w.WriteLine("var __locSpan = global::System.MemoryExtensions.AsSpan(token); string? __ns = null;");
             w.WriteLine("int __col = token.IndexOf(':', global::System.StringComparison.Ordinal);");
             using (w.If("__col >= 0"))
             {
                 w.WriteLine("if (__col == 0 || __col == token.Length - 1) return false;");
                 w.WriteLine("var __pfxSpan = global::System.MemoryExtensions.AsSpan(token, 0, __col);");
-                w.WriteLine("var __locSpan = global::System.MemoryExtensions.AsSpan(token, __col + 1);");
+                w.WriteLine("__locSpan = global::System.MemoryExtensions.AsSpan(token, __col + 1);");
                 w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) return false;");
                 w.WriteLine("__ns = r.LookupNamespace(token.Substring(0, __col));");
                 w.WriteLine("if (__ns is null) return false;");
-                w.WriteLine("__loc = token.Substring(__col + 1);");
             }
             using (w.Else())
             {
-                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(token), global::CoreXml.Xml10Edition.Fourth)) return false;");
+                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) return false;");
             }
-            w.WriteReturn("string.Equals(__loc, targetName, global::System.StringComparison.Ordinal) && (__ns is null || targetNs.Length == 0 || string.Equals(__ns, targetNs, global::System.StringComparison.Ordinal) || string.Equals(__ns, r.NamespaceURI, global::System.StringComparison.Ordinal))");
+            w.WriteReturn("global::System.MemoryExtensions.SequenceEqual(__locSpan, global::System.MemoryExtensions.AsSpan(targetName)) && (__ns is null || targetNs.Length == 0 || string.Equals(__ns, targetNs, global::System.StringComparison.Ordinal) || string.Equals(__ns, r.NamespaceURI, global::System.StringComparison.Ordinal))");
         }
 
         using (w.Method("private bool __IsCoreConsumedDiscAttr(string attrLocal, string attrNs)"))
@@ -1985,61 +1984,64 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine("default: global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\"); return default!;");
                 }
             }
-            w.WriteLine("string __loc = __tok; string? __ns = null;");
+            w.WriteLine("var __locSpan = global::System.MemoryExtensions.AsSpan(__tok); string? __ns = null;");
             w.WriteLine("int __col = __tok.IndexOf(':', global::System.StringComparison.Ordinal);");
             using (w.If("__col >= 0"))
             {
                 w.WriteLine("if (__col == 0 || __col == __tok.Length - 1) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
                 w.WriteLine("var __pfxSpan = global::System.MemoryExtensions.AsSpan(__tok, 0, __col);");
-                w.WriteLine("var __locSpan = global::System.MemoryExtensions.AsSpan(__tok, __col + 1);");
+                w.WriteLine("__locSpan = global::System.MemoryExtensions.AsSpan(__tok, __col + 1);");
                 w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
                 w.WriteLine("__ns = r.LookupNamespace(__tok.Substring(0, __col));");
                 w.WriteLine("if (__ns is null) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-                w.WriteLine("__loc = __tok.Substring(__col + 1);");
             }
             using (w.Else())
             {
-                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(__tok), global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
             }
             w.WriteLine("string __elemNs = r.NamespaceURI;");
             string baseRootName = GetFastRoot(coreAssembly, baseModel);
             string baseRootNs = GetRootNamespace(coreAssembly, baseModel);
             bool baseMatched = false;
-            using (w.Switch("__loc"))
+            bool firstBranch = true;
+            for (int i = 0; i < plan.DerivedEntries.Length; i++)
             {
-                for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                var entry = plan.DerivedEntries[i];
+                string dNs = GetRootNamespace(coreAssembly, entry.DerivedType);
+                string dSimple = FastMethodName(entry.DerivedType);
+                string cond = $"global::System.MemoryExtensions.SequenceEqual(__locSpan, global::System.MemoryExtensions.AsSpan({Literal(entry.Token)}))";
+                using (firstBranch ? w.If(cond) : w.ElseIf(cond))
                 {
-                    var entry = plan.DerivedEntries[i];
-                    string dNs = GetRootNamespace(coreAssembly, entry.DerivedType);
-                    string dSimple = FastMethodName(entry.DerivedType);
-                    w.WriteIndented($"case {Literal(entry.Token)}: ");
                     if (dNs.Length == 0)
                     {
                         if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
                             baseMatched = true;
-                        w.AppendLine($"return __ReadCore_{dSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                        w.WriteLine($"return __ReadCore_{dSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
                     }
                     else
                     {
-                        w.Append($"if (__ns is null || string.Equals(__ns, {Literal(dNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{dSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); ");
+                        w.WriteLine($"if (__ns is null || string.Equals(__ns, {Literal(dNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{dSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
                         if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
                         {
                             baseMatched = true;
                             if (baseRootNs.Length == 0)
-                                w.Append($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); ");
+                                w.WriteLine($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
                             else
-                                w.Append($"if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); ");
+                                w.WriteLine($"if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
                         }
-                        w.AppendLine("break;");
                     }
                 }
-                if (hasConcreteBase && !baseMatched)
+                firstBranch = false;
+            }
+            if (hasConcreteBase && !baseMatched)
+            {
+                string cond = $"global::System.MemoryExtensions.SequenceEqual(__locSpan, global::System.MemoryExtensions.AsSpan({Literal(baseRootName)}))";
+                using (firstBranch ? w.If(cond) : w.ElseIf(cond))
                 {
-                    w.WriteIndented($"case {Literal(baseRootName)}: ");
                     if (baseRootNs.Length == 0)
-                        w.AppendLine($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                        w.WriteLine($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
                     else
-                        w.AppendLine($"if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); break;");
+                        w.WriteLine($"if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
                 }
             }
             w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");

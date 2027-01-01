@@ -947,8 +947,6 @@ internal sealed class CollectionShape
         var dict = (Dictionary<string, string?>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
         {
-            if (dict.ContainsKey(key!))
-                break;
             string parsed;
             if (isSelfClosing || rawVal.IsEmpty)
             {
@@ -962,7 +960,8 @@ internal sealed class CollectionShape
             {
                 parsed = decoded;
             }
-            dict.Add(key!, parsed);
+            if (!dict.TryAdd(key!, parsed))
+                break;
             byteReader.CommitRawPosition(nextPos);
         }
     }
@@ -972,8 +971,6 @@ internal sealed class CollectionShape
         var dict = (Dictionary<string, byte[]?>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
         {
-            if (dict.ContainsKey(key!))
-                break;
             byte[] parsed;
             if (isSelfClosing || rawVal.IsEmpty)
             {
@@ -987,7 +984,8 @@ internal sealed class CollectionShape
             {
                 parsed = decoded;
             }
-            dict.Add(key!, parsed);
+            if (!dict.TryAdd(key!, parsed))
+                break;
             byteReader.CommitRawPosition(nextPos);
         }
     }
@@ -998,11 +996,10 @@ internal sealed class CollectionShape
         var dict = (Dictionary<string, TValue>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
         {
-            if (dict.ContainsKey(key!))
-                break;
             if (!TryParseRawStructDictionaryValue(rawVal, isSelfClosing, out TValue val))
                 break;
-            dict.Add(key!, val);
+            if (!dict.TryAdd(key!, val))
+                break;
             byteReader.CommitRawPosition(nextPos);
         }
     }
@@ -1013,11 +1010,10 @@ internal sealed class CollectionShape
         var dict = (Dictionary<string, TValue?>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
         {
-            if (dict.ContainsKey(key!))
-                break;
             if (!TryParseRawStructDictionaryValue(rawVal, isSelfClosing, out TValue val))
                 break;
-            dict.Add(key!, val);
+            if (!dict.TryAdd(key!, val))
+                break;
             byteReader.CommitRawPosition(nextPos);
         }
     }

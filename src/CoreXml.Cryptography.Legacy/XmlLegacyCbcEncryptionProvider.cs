@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using CoreXml.Internal;
@@ -17,7 +18,7 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
     private const int BlockSizeBytes = 16;
 
     private readonly ImmutableArray<XmlAlgorithmUri> _supported;
-    private readonly ImmutableHashSet<string> _supportedUris;
+    private readonly FrozenSet<string> _supportedUris;
 
     /// <summary>Gets a provider supporting both <c>AES-256-CBC</c> and <c>AES-128-CBC</c>.</summary>
     public static XmlLegacyCbcEncryptionProvider Default { get; } = new(
@@ -34,7 +35,7 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
     {
         ArgumentNullException.ThrowIfNull(allowedAlgorithmUris);
         var list = ImmutableArray.CreateBuilder<XmlAlgorithmUri>();
-        var set = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+        var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (string uri in allowedAlgorithmUris)
         {
             if (GetKeyLengthOrZero(uri) == 0)
@@ -45,7 +46,7 @@ public sealed class XmlLegacyCbcEncryptionProvider : IXmlContentEncryptionProvid
         if (list.Count == 0)
             throw new ArgumentException("At least one legacy CBC algorithm URI must be allowed.", nameof(allowedAlgorithmUris));
         _supported = list.ToImmutable();
-        _supportedUris = set.ToImmutable();
+        _supportedUris = set.ToFrozenSet(StringComparer.Ordinal);
     }
 
     /// <inheritdoc/>
