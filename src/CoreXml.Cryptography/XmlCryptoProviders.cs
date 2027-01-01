@@ -477,7 +477,7 @@ public sealed class StaticKeyMaterialResolver : IXmlKeyMaterialResolver
     {
         ArgumentNullException.ThrowIfNull(privateKeyHandle);
         ArgumentException.ThrowIfNullOrWhiteSpace(keyId);
-        string? thumb = certificate is not null ? StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificate.RawDataMemory.Span) : null;
+        string? thumb = certificate is not null ? XmlSignatureCrypto.ComputeSha256Hex(certificate.RawDataMemory.Span, lowercase: true) : null;
         var entry = new Entry(keyId, privateKeyHandle, certificate: null, algorithmUri, thumb);
         return new StaticKeyMaterialResolver([entry], entry);
     }
@@ -517,7 +517,7 @@ public sealed class StaticKeyMaterialResolver : IXmlKeyMaterialResolver
         ArgumentNullException.ThrowIfNull(certificate);
         if (!certificate.HasPrivateKey)
             throw new ArgumentException("Decryption certificate must have an associated private key.", nameof(certificate));
-        string thumb = StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(certificate.RawDataMemory.Span);
+        string thumb = XmlSignatureCrypto.ComputeSha256Hex(certificate.RawDataMemory.Span, lowercase: true);
         var entry = new Entry(string.IsNullOrWhiteSpace(keyId) ? thumb : keyId, privateKeyHandle: null, certificate, algorithmUri, thumb);
         return new StaticKeyMaterialResolver([entry], entry);
     }
@@ -538,7 +538,7 @@ public sealed class StaticKeyMaterialResolver : IXmlKeyMaterialResolver
                 throw new ArgumentException("Recipient key handle cannot be null.", nameof(keys));
             if (!seenIds.Add(keyId))
                 throw new ArgumentException($"Duplicate recipient key identifier '{keyId}'.", nameof(keys));
-            string? thumb = cert is not null ? StaticRsaDecryptionKeyResolver.ComputeSha256HexLower(cert.RawDataMemory.Span) : null;
+            string? thumb = cert is not null ? XmlSignatureCrypto.ComputeSha256Hex(cert.RawDataMemory.Span, lowercase: true) : null;
             builder.Add(new Entry(keyId, handle, certificate: null, algUri, thumb));
         }
 

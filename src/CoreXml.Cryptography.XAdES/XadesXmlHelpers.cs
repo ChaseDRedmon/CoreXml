@@ -1233,14 +1233,12 @@ internal static class XadesXmlHelpers
         int nonWsLen = 0;
         char last1 = '\0';
         char last2 = '\0';
-        char last3 = '\0';
         for (int i = 0; i < base64Text.Length; i++)
         {
             char c = base64Text[i];
             if (!char.IsWhiteSpace(c))
             {
                 nonWsLen++;
-                last3 = last2;
                 last2 = last1;
                 last1 = c;
             }
@@ -1262,12 +1260,8 @@ internal static class XadesXmlHelpers
         Span<byte> buffer = rented is not null ? rented.AsSpan(0, bufLen) : stackBufStorage.AsSpan(bufLen);
         try
         {
-            if (!Convert.TryFromBase64String(base64Text, buffer, out int written))
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content is invalid.");
-            if (padding == 2 && last3 is not ('A' or 'Q' or 'g' or 'w'))
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content has non-canonical padding bits.");
-            if (padding == 1 && last2 is not ('A' or 'E' or 'I' or 'M' or 'Q' or 'U' or 'Y' or 'c' or 'g' or 'k' or 'o' or 's' or 'w' or '0' or '4' or '8'))
-                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content has non-canonical padding bits.");
+            if (!Utf8XmlBase64Decoder.TryDecodeStrict(base64Text.AsSpan(), buffer, out int written))
+                throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_BASE64", "Base64 element content is invalid or has non-canonical padding bits.");
             if (written > maxDecodedBytes)
                 throw new XmlSecurityException(XmlSecurityFailureKind.LimitExceeded, limitCode, "Decoded Base64 payload exceeds configured limit.");
 

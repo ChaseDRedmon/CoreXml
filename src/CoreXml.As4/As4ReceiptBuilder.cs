@@ -141,8 +141,8 @@ public static class As4ReceiptBuilder
             byte[] actBytes;
             try
             {
-                if (!As4ReceiptSignatureHelper.HasCanonicalBase64Padding(exp.DigestValueBase64.AsSpan()) ||
-                    !As4ReceiptSignatureHelper.HasCanonicalBase64Padding(act.DigestValueBase64.AsSpan()))
+                if (!Utf8XmlBase64Decoder.HasCanonicalPaddingBits(exp.DigestValueBase64.AsSpan()) ||
+                    !Utf8XmlBase64Decoder.HasCanonicalPaddingBits(act.DigestValueBase64.AsSpan()))
                 {
                     throw As4Exception.Create(As4FailureKind.ReceiptMismatch, "AS4_RECEIPT_INVALID_DIGEST_BASE64");
                 }

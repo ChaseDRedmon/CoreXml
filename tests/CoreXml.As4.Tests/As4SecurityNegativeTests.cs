@@ -814,20 +814,24 @@ public sealed class As4SecurityNegativeTests
             }));
         lenEx.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
 
-        // 3. Curve-to-algorithm mismatch: P-384 key signing with EcdsaSha256 must fail closed on verification.
-        byte[] mismatchedReceipt = await As4ReceiptBuilder.BuildReceiptSoapAsync(
-            received,
-            "ec-rcpt-mismatch@rx.example.invalid",
-            ecdsaPMode,
-            signingCredentials: XmlSigningCredentials.FromCertificate(p384Cert),
-            timeProvider: clock);
-        As4Exception curveEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
-            await As4MessageValidator.ValidateEnvelopeAsync(mismatchedReceipt, new As4ValidationOptions
+        // 3a. Curve-to-algorithm mismatch: P-384 key signing with EcdsaSha256 fails closed at signing time.
+        As4Exception signCurveEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+            await As4ReceiptBuilder.BuildReceiptSoapAsync(
+                received,
+                "ec-rcpt-mismatch@rx.example.invalid",
+                ecdsaPMode,
+                signingCredentials: XmlSigningCredentials.FromCertificate(p384Cert),
+                timeProvider: clock));
+        signCurveEx.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
+
+        // 3b. Curve-to-algorithm mismatch also fails closed on verification (valid P-256 receipt verified against trusted P-384 cert).
+        As4Exception verifyCurveEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
+            await As4MessageValidator.ValidateEnvelopeAsync(validReceipt, new As4ValidationOptions
             {
                 PMode = ecdsaPMode,
                 TrustPolicy = new PinnedCertificateTrustPolicy([p384Cert], timeProvider: clock),
                 TimeProvider = clock,
             }));
-        curveEx.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
+        verifyCurveEx.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
     }
 }

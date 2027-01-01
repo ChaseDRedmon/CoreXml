@@ -6,14 +6,60 @@ using CoreXml.Internal;
 namespace CoreXml.Cryptography;
 
 /// <summary>
-/// Shared internal signing and verification helpers enforcing exact algorithm-to-padding and
-/// exact IEEE P1363 ECDSA curve/length invariants across enveloped, enveloping, detached, and multi-reference flows.
+/// Shared XML cryptography dispatch helpers enforcing exact algorithm-to-padding, digest, and
+/// IEEE P1363 ECDSA curve/length invariants across XMLDSig, SAML 2.0, AS4, XAdES, and ASiC flows.
 /// </summary>
-internal static class XmlSignatureCrypto
+public static class XmlSignatureCrypto
 {
     internal const int Ed25519SignatureByteLength = 64;
 
-    internal static bool IsRsaAlgorithm(XmlSignatureAlgorithm algorithm) =>
+    /// <summary>Gets the <see cref="HashAlgorithmName"/> corresponding to <paramref name="algorithm"/>.</summary>
+    public static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm) => algorithm switch
+    {
+        XmlDigestAlgorithm.Sha256 => HashAlgorithmName.SHA256,
+        XmlDigestAlgorithm.Sha384 => HashAlgorithmName.SHA384,
+        XmlDigestAlgorithm.Sha512 => HashAlgorithmName.SHA512,
+        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_DIGEST_ALG"),
+    };
+
+    /// <summary>Gets the digest length in bytes for <paramref name="algorithm"/>.</summary>
+    public static int GetDigestByteLength(XmlDigestAlgorithm algorithm) => algorithm switch
+    {
+        XmlDigestAlgorithm.Sha256 => SHA256.HashSizeInBytes,
+        XmlDigestAlgorithm.Sha384 => SHA384.HashSizeInBytes,
+        XmlDigestAlgorithm.Sha512 => SHA512.HashSizeInBytes,
+        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_DIGEST_ALG"),
+    };
+
+    /// <summary>Computes a cryptographic digest over <paramref name="data"/> using <paramref name="algorithm"/>.</summary>
+    public static byte[] ComputeDigest(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data) => algorithm switch
+    {
+        XmlDigestAlgorithm.Sha256 => SHA256.HashData(data),
+        XmlDigestAlgorithm.Sha384 => SHA384.HashData(data),
+        XmlDigestAlgorithm.Sha512 => SHA512.HashData(data),
+        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_DIGEST_ALG"),
+    };
+
+    /// <summary>Attempts to compute a cryptographic digest over <paramref name="data"/> directly into <paramref name="destination"/>.</summary>
+    public static bool TryComputeDigest(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data, Span<byte> destination, out int bytesWritten) => algorithm switch
+    {
+        XmlDigestAlgorithm.Sha256 => SHA256.TryHashData(data, destination, out bytesWritten),
+        XmlDigestAlgorithm.Sha384 => SHA384.TryHashData(data, destination, out bytesWritten),
+        XmlDigestAlgorithm.Sha512 => SHA512.TryHashData(data, destination, out bytesWritten),
+        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_DIGEST_ALG"),
+    };
+
+    /// <summary>Gets the companion <see cref="XmlDigestAlgorithm"/> paired with <paramref name="algorithm"/>.</summary>
+    public static XmlDigestAlgorithm GetDigestAlgorithm(XmlSignatureAlgorithm algorithm) => algorithm switch
+    {
+        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.EcdsaSha256 => XmlDigestAlgorithm.Sha256,
+        XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.EcdsaSha384 => XmlDigestAlgorithm.Sha384,
+        XmlSignatureAlgorithm.RsaSha512 or XmlSignatureAlgorithm.RsaPssSha512 or XmlSignatureAlgorithm.EcdsaSha512 => XmlDigestAlgorithm.Sha512,
+        _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG"),
+    };
+
+    /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is a built-in RSA (PKCS#1 v1.5 or RSASSA-PSS) signature algorithm.</summary>
+    public static bool IsRsaAlgorithm(XmlSignatureAlgorithm algorithm) =>
         algorithm is XmlSignatureAlgorithm.RsaSha256
             or XmlSignatureAlgorithm.RsaSha384
             or XmlSignatureAlgorithm.RsaSha512
@@ -21,19 +67,22 @@ internal static class XmlSignatureCrypto
             or XmlSignatureAlgorithm.RsaPssSha384
             or XmlSignatureAlgorithm.RsaPssSha512;
 
-    internal static bool IsEcdsaAlgorithm(XmlSignatureAlgorithm algorithm) =>
+    /// <summary>Returns <see langword="true"/> when <paramref name="algorithm"/> is a built-in NIST ECDSA signature algorithm.</summary>
+    public static bool IsEcdsaAlgorithm(XmlSignatureAlgorithm algorithm) =>
         algorithm is XmlSignatureAlgorithm.EcdsaSha256
             or XmlSignatureAlgorithm.EcdsaSha384
             or XmlSignatureAlgorithm.EcdsaSha512;
 
-    internal static RSASignaturePadding GetRsaPadding(XmlSignatureAlgorithm algorithm) => algorithm switch
+    /// <summary>Gets the <see cref="RSASignaturePadding"/> required by <paramref name="algorithm"/>.</summary>
+    public static RSASignaturePadding GetRsaPadding(XmlSignatureAlgorithm algorithm) => algorithm switch
     {
         XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 => RSASignaturePadding.Pkcs1,
         XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 => RSASignaturePadding.Pss,
         _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG"),
     };
 
-    internal static HashAlgorithmName GetHashAlgorithmName(XmlSignatureAlgorithm algorithm) => algorithm switch
+    /// <summary>Gets the <see cref="HashAlgorithmName"/> paired with <paramref name="algorithm"/>.</summary>
+    public static HashAlgorithmName GetHashAlgorithmName(XmlSignatureAlgorithm algorithm) => algorithm switch
     {
         XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.EcdsaSha256 => HashAlgorithmName.SHA256,
         XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.EcdsaSha384 => HashAlgorithmName.SHA384,
@@ -41,7 +90,8 @@ internal static class XmlSignatureCrypto
         _ => throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG"),
     };
 
-    internal static int GetExpectedEcdsaSignatureByteLength(XmlSignatureAlgorithm algorithm) => algorithm switch
+    /// <summary>Gets the exact IEEE P1363 signature length in bytes required for an ECDSA <paramref name="algorithm"/>.</summary>
+    public static int GetExpectedEcdsaSignatureByteLength(XmlSignatureAlgorithm algorithm) => algorithm switch
     {
         XmlSignatureAlgorithm.EcdsaSha256 => 64,
         XmlSignatureAlgorithm.EcdsaSha384 => 96,
@@ -65,8 +115,10 @@ internal static class XmlSignatureCrypto
         _ => string.Empty,
     };
 
-    internal static bool IsEcdsaKeyMatchingAlgorithm(ECDsa key, XmlSignatureAlgorithm algorithm)
+    /// <summary>Verifies that <paramref name="key"/> uses the exact NIST curve OID and bit size required by <paramref name="algorithm"/>.</summary>
+    public static bool IsEcdsaKeyMatchingAlgorithm(ECDsa key, XmlSignatureAlgorithm algorithm)
     {
+        ArgumentNullException.ThrowIfNull(key);
         int expectedKeySize = GetExpectedEcdsaKeySizeBits(algorithm);
         if (key.KeySize != expectedKeySize)
             return false;
@@ -76,17 +128,85 @@ internal static class XmlSignatureCrypto
         return string.Equals(curveOid, GetExpectedEcdsaCurveOid(algorithm), StringComparison.Ordinal);
     }
 
-    internal static bool IsSignatureValueLengthValid(XmlSignatureAlgorithm algorithm, int signatureLength, int minimumRsaKeySizeBits) => algorithm switch
+    /// <summary>Validates that <paramref name="signatureLength"/> meets the exact or minimum byte length required by <paramref name="algorithm"/>.</summary>
+    public static bool IsSignatureValueLengthValid(XmlSignatureAlgorithm algorithm, int signatureLength, int minimumRsaKeySizeBits = 2048)
     {
-        XmlSignatureAlgorithm.EcdsaSha256 => signatureLength == 64,
-        XmlSignatureAlgorithm.EcdsaSha384 => signatureLength == 96,
-        XmlSignatureAlgorithm.EcdsaSha512 => signatureLength == 132,
-        XmlSignatureAlgorithm.Ed25519 => signatureLength == Ed25519SignatureByteLength,
-        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
-            or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
-            => signatureLength >= minimumRsaKeySizeBits / 8,
-        _ => false,
-    };
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minimumRsaKeySizeBits);
+        return algorithm switch
+        {
+            XmlSignatureAlgorithm.EcdsaSha256 => signatureLength == 64,
+            XmlSignatureAlgorithm.EcdsaSha384 => signatureLength == 96,
+            XmlSignatureAlgorithm.EcdsaSha512 => signatureLength == 132,
+            XmlSignatureAlgorithm.Ed25519 => signatureLength == Ed25519SignatureByteLength,
+            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512
+                or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
+                => signatureLength >= ((minimumRsaKeySizeBits - 1) / 8) + 1,
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Verifies that <paramref name="certificate"/> carries a public key OID compatible with <paramref name="algorithm"/>
+    /// (enforcing RFC 4055 separation between <c>id-RSASSA-PSS</c> keys and PKCS#1 v1.5 algorithms).
+    /// </summary>
+    public static bool IsCertificateKeyCompatible(X509Certificate2 certificate, XmlSignatureAlgorithm algorithm)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        string? keyOid = certificate.PublicKey.Oid?.Value;
+        return algorithm switch
+        {
+            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 =>
+                string.Equals(keyOid, RsaPublicKeyOid, StringComparison.Ordinal),
+            XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
+                string.Equals(keyOid, RsaPublicKeyOid, StringComparison.Ordinal) ||
+                string.Equals(keyOid, RsaPssPublicKeyOid, StringComparison.Ordinal),
+            XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
+                string.Equals(keyOid, EccPublicKeyOid, StringComparison.Ordinal),
+            _ => true,
+        };
+    }
+
+    /// <summary>
+    /// Signs raw <paramref name="data"/> using <paramref name="algorithm"/> and <paramref name="credentials"/>,
+    /// enforcing minimum RSA key size, exact NIST ECDSA curve/IEEE P1363 length, and zeroing pooled scratch buffers.
+    /// </summary>
+    public static byte[] SignData(
+        ReadOnlySpan<byte> data,
+        XmlSignatureAlgorithm algorithm,
+        XmlSigningCredentials credentials,
+        XmlSignatureProfile? profile = null,
+        IXmlCustomSignatureProvider? customProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(credentials);
+        return Sign(data, algorithm, credentials, profile ?? XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1, customProvider);
+    }
+
+    /// <summary>
+    /// Verifies a raw signature over <paramref name="data"/> using <paramref name="algorithm"/> and
+    /// <paramref name="certificate"/>, enforcing exact RSA/IEEE P1363 ECDSA lengths, minimum RSA key size, and NIST curve OID matching.
+    /// </summary>
+    public static bool VerifyData(
+        ReadOnlySpan<byte> data,
+        ReadOnlySpan<byte> signatureBytes,
+        XmlSignatureAlgorithm algorithm,
+        X509Certificate2 certificate,
+        int minimumRsaKeySizeBits = 2048,
+        IXmlCustomSignatureProvider? customProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(minimumRsaKeySizeBits);
+        if (!IsCertificateKeyCompatible(certificate, algorithm))
+            return false;
+        return Verify(data, signatureBytes, algorithm, certificate, minimumRsaKeySizeBits, customProvider);
+    }
+
+    internal static string ComputeSha256Hex(ReadOnlySpan<byte> data, bool lowercase = false)
+    {
+        StackBuffer32<byte> hashStorage = default;
+        Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
+        SHA256.HashData(data, hash);
+        return lowercase ? Convert.ToHexStringLower(hash) : Convert.ToHexString(hash);
+    }
 
     internal static void EnsureAlgorithmSupported(XmlSignatureAlgorithm algorithm, IXmlCustomSignatureProvider? customProvider)
     {

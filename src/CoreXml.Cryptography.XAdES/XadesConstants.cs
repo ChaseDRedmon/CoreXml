@@ -103,56 +103,68 @@ public static class XadesConstants
         }
     }
 
-    internal static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm) => algorithm switch
+    internal static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm)
     {
-        XmlDigestAlgorithm.Sha256 => HashAlgorithmName.SHA256,
-        XmlDigestAlgorithm.Sha384 => HashAlgorithmName.SHA384,
-        XmlDigestAlgorithm.Sha512 => HashAlgorithmName.SHA512,
-        _ => throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.GetHashAlgorithmName(algorithm);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.", ex);
+        }
+    }
 
-    internal static int GetDigestLength(XmlDigestAlgorithm algorithm) => algorithm switch
+    internal static int GetDigestLength(XmlDigestAlgorithm algorithm)
     {
-        XmlDigestAlgorithm.Sha256 => 32,
-        XmlDigestAlgorithm.Sha384 => 48,
-        XmlDigestAlgorithm.Sha512 => 64,
-        _ => throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.GetDigestByteLength(algorithm);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.", ex);
+        }
+    }
 
-    internal static byte[] ComputeHash(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data) => algorithm switch
+    internal static byte[] ComputeHash(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data)
     {
-        XmlDigestAlgorithm.Sha256 => SHA256.HashData(data),
-        XmlDigestAlgorithm.Sha384 => SHA384.HashData(data),
-        XmlDigestAlgorithm.Sha512 => SHA512.HashData(data),
-        _ => throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.ComputeDigest(algorithm, data);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.", ex);
+        }
+    }
 
-    internal static HashAlgorithmName GetHashAlgorithmName(XmlSignatureAlgorithm algorithm) => algorithm switch
+    internal static HashAlgorithmName GetHashAlgorithmName(XmlSignatureAlgorithm algorithm)
     {
-        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.EcdsaSha256 => HashAlgorithmName.SHA256,
-        XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.EcdsaSha384 => HashAlgorithmName.SHA384,
-        XmlSignatureAlgorithm.RsaSha512 or XmlSignatureAlgorithm.RsaPssSha512 or XmlSignatureAlgorithm.EcdsaSha512 => HashAlgorithmName.SHA512,
-        _ => throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_SIG_ALG", "Unsupported or disallowed signature algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.GetHashAlgorithmName(algorithm);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_SIG_ALG", "Unsupported or disallowed signature algorithm.", ex);
+        }
+    }
 
-    internal static XmlDigestAlgorithm GetDigestAlgorithmForSignature(XmlSignatureAlgorithm algorithm) => algorithm switch
+    internal static XmlDigestAlgorithm GetDigestAlgorithmForSignature(XmlSignatureAlgorithm algorithm)
     {
-        XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.EcdsaSha256 => XmlDigestAlgorithm.Sha256,
-        XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.EcdsaSha384 => XmlDigestAlgorithm.Sha384,
-        XmlSignatureAlgorithm.RsaSha512 or XmlSignatureAlgorithm.RsaPssSha512 or XmlSignatureAlgorithm.EcdsaSha512 => XmlDigestAlgorithm.Sha512,
-        _ => throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_SIG_ALG", "Unsupported or disallowed signature algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.GetDigestAlgorithm(algorithm);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_UNSUPPORTED_SIG_ALG", "Unsupported or disallowed signature algorithm.", ex);
+        }
+    }
 
     internal static bool IsAllowedSignatureAlgorithm(XmlSignatureAlgorithm algorithm) =>
-        algorithm is XmlSignatureAlgorithm.RsaSha256
-            or XmlSignatureAlgorithm.RsaSha384
-            or XmlSignatureAlgorithm.RsaSha512
-            or XmlSignatureAlgorithm.RsaPssSha256
-            or XmlSignatureAlgorithm.RsaPssSha384
-            or XmlSignatureAlgorithm.RsaPssSha512
-            or XmlSignatureAlgorithm.EcdsaSha256
-            or XmlSignatureAlgorithm.EcdsaSha384
-            or XmlSignatureAlgorithm.EcdsaSha512;
+        XmlSignatureCrypto.IsRsaAlgorithm(algorithm) || XmlSignatureCrypto.IsEcdsaAlgorithm(algorithm);
 
     internal static bool IsAllowedDigestAlgorithm(XmlDigestAlgorithm algorithm) =>
         algorithm is XmlDigestAlgorithm.Sha256

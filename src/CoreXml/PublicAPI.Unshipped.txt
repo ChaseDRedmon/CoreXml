@@ -1,4 +1,8 @@
 #nullable enable
 CoreXml.Internal.FastUtf8Buffer.AbortAndDispose() -> void
+static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<byte> compactBase64) -> bool
+static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<char> base64) -> bool
+static CoreXml.Utf8XmlBase64Decoder.TryDecodeStrict(System.ReadOnlySpan<byte> utf8Base64, System.Span<byte> destination, out int bytesWritten) -> bool
+static CoreXml.Utf8XmlBase64Decoder.TryDecodeStrict(System.ReadOnlySpan<char> base64, System.Span<byte> destination, out int bytesWritten) -> bool
 CoreXml.XmlStreamBufferWriter.Abort() -> void
 CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool

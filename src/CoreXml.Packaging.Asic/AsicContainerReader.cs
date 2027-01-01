@@ -703,21 +703,29 @@ public sealed class AsicContainerReader : IDisposable
         return true;
     }
 
-    private static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm) => algorithm switch
+    private static HashAlgorithmName GetHashAlgorithmName(XmlDigestAlgorithm algorithm)
     {
-        XmlDigestAlgorithm.Sha256 => HashAlgorithmName.SHA256,
-        XmlDigestAlgorithm.Sha384 => HashAlgorithmName.SHA384,
-        XmlDigestAlgorithm.Sha512 => HashAlgorithmName.SHA512,
-        _ => throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.GetHashAlgorithmName(algorithm);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.", innerException: ex);
+        }
+    }
 
-    private static byte[] ComputeHash(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data) => algorithm switch
+    private static byte[] ComputeHash(XmlDigestAlgorithm algorithm, ReadOnlySpan<byte> data)
     {
-        XmlDigestAlgorithm.Sha256 => SHA256.HashData(data),
-        XmlDigestAlgorithm.Sha384 => SHA384.HashData(data),
-        XmlDigestAlgorithm.Sha512 => SHA512.HashData(data),
-        _ => throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm."),
-    };
+        try
+        {
+            return XmlSignatureCrypto.ComputeDigest(algorithm, data);
+        }
+        catch (XmlSecurityException ex)
+        {
+            throw new AsicException(AsicFailureKind.SignatureVerificationFailed, "CXML_ASIC_UNSUPPORTED_DIGEST", "Unsupported or disallowed digest algorithm.", innerException: ex);
+        }
+    }
 
     private static AsicException MapSecurityException(XmlSecurityException ex, string sigPath)
     {

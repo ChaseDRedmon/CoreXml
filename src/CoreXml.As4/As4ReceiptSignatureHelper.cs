@@ -358,13 +358,14 @@ internal static class As4ReceiptSignatureHelper
                                 soapEnvelopeUtf8,
                                 c14nOptions,
                                 cancellationToken);
-                            actualDigest = dAlg switch
+                            try
                             {
-                                XmlDigestAlgorithm.Sha256 => SHA256.HashData(canonicalTargetUtf8),
-                                XmlDigestAlgorithm.Sha384 => SHA384.HashData(canonicalTargetUtf8),
-                                XmlDigestAlgorithm.Sha512 => SHA512.HashData(canonicalTargetUtf8),
-                                _ => throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG"),
-                            };
+                                actualDigest = XmlSignatureCrypto.ComputeDigest(dAlg, canonicalTargetUtf8);
+                            }
+                            catch (XmlSecurityException ex)
+                            {
+                                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG", ex);
+                            }
                         }
                         else
                         {
@@ -446,21 +447,8 @@ internal static class As4ReceiptSignatureHelper
         return result;
     }
 
-    private static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 cert, XmlSignatureAlgorithm algorithm)
-    {
-        string? oid = cert.PublicKey.Oid?.Value;
-        return algorithm switch
-        {
-            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaSha512 =>
-                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal),
-            XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512 =>
-                string.Equals(oid, "1.2.840.113549.1.1.1", StringComparison.Ordinal) ||
-                string.Equals(oid, "1.2.840.113549.1.1.10", StringComparison.Ordinal),
-            XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512 =>
-                string.Equals(oid, "1.2.840.10045.2.1", StringComparison.Ordinal),
-            _ => true,
-        };
-    }
+    private static bool IsCertificateKeyCompatibleWithBuiltInAlgorithm(X509Certificate2 cert, XmlSignatureAlgorithm algorithm) =>
+        XmlSignatureCrypto.IsCertificateKeyCompatible(cert, algorithm);
 
     private static byte[] BuildSignedInfoUtf8(
         string c14nUri,
@@ -557,49 +545,19 @@ internal static class As4ReceiptSignatureHelper
         XmlSignatureProfile profile,
         IXmlCustomSignatureProvider? customProvider)
     {
-        IXmlCustomSignatureProvider? effective = customProvider ?? creds.CustomSignatureProvider;
-        if (alg == XmlSignatureAlgorithm.Ed25519)
-        {
-            if (effective is null || !effective.Supports(alg))
-                throw As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE");
-            try
-            {
-                return effective.Sign(data, alg, creds);
-            }
-            catch (CryptographicException ex)
-            {
-                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGN_FAILED", ex);
-            }
-        }
-
-        HashAlgorithmName hash = alg switch
-        {
-            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.EcdsaSha256 => HashAlgorithmName.SHA256,
-            XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.EcdsaSha384 => HashAlgorithmName.SHA384,
-            _ => HashAlgorithmName.SHA512,
-        };
-
         try
         {
-            if (alg is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
-            {
-                using ECDsa? ownedEc = creds.EcdsaPrivateKey is null ? creds.Certificate?.GetECDsaPrivateKey() : null;
-                ECDsa ec = creds.EcdsaPrivateKey ?? ownedEc ?? throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNING_KEY_UNAVAILABLE");
-                return ec.SignData(data, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-            }
-
-            using RSA? ownedRsa = creds.RsaPrivateKey is null ? creds.Certificate?.GetRSAPrivateKey() : null;
-            RSA rsa = creds.RsaPrivateKey ?? ownedRsa ?? throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNING_KEY_UNAVAILABLE");
-            if (rsa.KeySize < profile.MinimumRsaKeySizeBits)
-                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_RSA_KEY_TOO_SMALL");
-            RSASignaturePadding padding = alg is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
-                ? RSASignaturePadding.Pss
-                : RSASignaturePadding.Pkcs1;
-            return rsa.SignData(data, hash, padding);
+            return XmlSignatureCrypto.SignData(data, alg, creds, profile, customProvider);
         }
-        catch (CryptographicException ex)
+        catch (XmlSecurityException ex)
         {
-            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGN_FAILED", ex);
+            throw ex.FailureCode switch
+            {
+                "CXML_SEC_UNSUPPORTED_PROVIDER_SIGNATURE" => As4Exception.Create(As4FailureKind.UnsupportedProvider, "AS4_UNSUPPORTED_PROVIDER_SIGNATURE", ex),
+                "CXML_SEC_SIGNING_KEY_UNAVAILABLE" => As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGNING_KEY_UNAVAILABLE", ex),
+                "CXML_SEC_KEY_SIZE_TOO_SMALL" => As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_RSA_KEY_TOO_SMALL", ex),
+                _ => As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_SIGN_FAILED", ex),
+            };
         }
     }
 
@@ -609,118 +567,21 @@ internal static class As4ReceiptSignatureHelper
         XmlSignatureAlgorithm alg,
         X509Certificate2 cert,
         int minRsaBits,
-        IXmlCustomSignatureProvider? customProvider)
-    {
-        if (alg == XmlSignatureAlgorithm.Ed25519)
-            return customProvider is not null && customProvider.Supports(alg) && customProvider.Verify(data, sig, alg, cert);
-
-        HashAlgorithmName hash = alg switch
-        {
-            XmlSignatureAlgorithm.RsaSha256 or XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.EcdsaSha256 => HashAlgorithmName.SHA256,
-            XmlSignatureAlgorithm.RsaSha384 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.EcdsaSha384 => HashAlgorithmName.SHA384,
-            _ => HashAlgorithmName.SHA512,
-        };
-
-        try
-        {
-            if (alg is XmlSignatureAlgorithm.EcdsaSha256 or XmlSignatureAlgorithm.EcdsaSha384 or XmlSignatureAlgorithm.EcdsaSha512)
-            {
-                int expectedSigLen = alg switch
-                {
-                    XmlSignatureAlgorithm.EcdsaSha256 => 64,
-                    XmlSignatureAlgorithm.EcdsaSha384 => 96,
-                    _ => 132,
-                };
-                if (sig.Length != expectedSigLen)
-                    return false;
-
-                int expectedKeySize = alg switch
-                {
-                    XmlSignatureAlgorithm.EcdsaSha256 => 256,
-                    XmlSignatureAlgorithm.EcdsaSha384 => 384,
-                    _ => 521,
-                };
-                string expectedCurveOid = alg switch
-                {
-                    XmlSignatureAlgorithm.EcdsaSha256 => ECCurve.NamedCurves.nistP256.Oid.Value!,
-                    XmlSignatureAlgorithm.EcdsaSha384 => ECCurve.NamedCurves.nistP384.Oid.Value!,
-                    _ => ECCurve.NamedCurves.nistP521.Oid.Value!,
-                };
-
-                using ECDsa? ec = cert.GetECDsaPublicKey();
-                if (ec is null || ec.KeySize != expectedKeySize)
-                    return false;
-
-                ECParameters parameters = ec.ExportParameters(includePrivateParameters: false);
-                string? curveOid = parameters.Curve.IsNamed ? parameters.Curve.Oid?.Value : null;
-                if (!string.Equals(curveOid, expectedCurveOid, StringComparison.Ordinal))
-                    return false;
-
-                return ec.VerifyData(data, sig, hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
-            }
-
-            using RSA? rsa = cert.GetRSAPublicKey();
-            if (rsa is null || rsa.KeySize < minRsaBits)
-                return false;
-            RSASignaturePadding padding = alg is XmlSignatureAlgorithm.RsaPssSha256 or XmlSignatureAlgorithm.RsaPssSha384 or XmlSignatureAlgorithm.RsaPssSha512
-                ? RSASignaturePadding.Pss
-                : RSASignaturePadding.Pkcs1;
-            return rsa.VerifyData(data, sig, hash, padding);
-        }
-        catch (CryptographicException)
-        {
-            return false;
-        }
-    }
+        IXmlCustomSignatureProvider? customProvider) =>
+        XmlSignatureCrypto.VerifyData(data, sig, alg, cert, minRsaBits, customProvider);
 
     private static byte[] DecodeStrictBase64(string value, string failureCode)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(value) || !Utf8XmlBase64Decoder.HasCanonicalPaddingBits(value.AsSpan()))
             throw As4Exception.Create(As4FailureKind.SignatureFailed, failureCode);
         try
         {
-            byte[] decoded = Convert.FromBase64String(value);
-            if (!HasCanonicalBase64Padding(value.AsSpan()))
-                throw As4Exception.Create(As4FailureKind.SignatureFailed, failureCode);
-            return decoded;
+            return Convert.FromBase64String(value);
         }
         catch (FormatException ex)
         {
             throw As4Exception.Create(As4FailureKind.SignatureFailed, failureCode, ex);
         }
-    }
-
-    internal static bool HasCanonicalBase64Padding(ReadOnlySpan<char> base64)
-    {
-        int nonWsLen = 0;
-        char last1 = '\0';
-        char last2 = '\0';
-        char last3 = '\0';
-        for (int i = 0; i < base64.Length; i++)
-        {
-            char c = base64[i];
-            if (!char.IsWhiteSpace(c))
-            {
-                nonWsLen++;
-                last3 = last2;
-                last2 = last1;
-                last1 = c;
-            }
-        }
-
-        if (nonWsLen == 0)
-            return true;
-        if (nonWsLen < 4 || (nonWsLen & 3) != 0)
-            return false;
-        if (last1 != '=')
-            return true;
-        if (last2 == '=')
-            return last3 is 'A' or 'Q' or 'g' or 'w';
-
-        return last2 is 'A' or 'E' or 'I' or 'M'
-            or 'Q' or 'U' or 'Y' or 'c'
-            or 'g' or 'k' or 'o' or 's'
-            or 'w' or '0' or '4' or '8';
     }
 
     private static void ExtractSignatureParts(
