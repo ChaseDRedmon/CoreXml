@@ -27,8 +27,12 @@ public static class SmpteTtReader
     {
         ArgumentNullException.ThrowIfNull(xml);
         TtmlOptions opts = options ?? TtmlOptions.Default;
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        if (xml.Length > opts.MaxDocumentBytes)
+            throw new TtmlFormatException("TTML_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"SMPTE-TT document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        int exactBytes = Encoding.UTF8.GetByteCount(xml);
+        if (exactBytes > opts.MaxDocumentBytes)
+            throw new TtmlFormatException("TTML_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"SMPTE-TT document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, exactBytes));
         try
         {
             if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)

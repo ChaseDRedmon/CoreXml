@@ -22,65 +22,71 @@ public static class DashMpdWriter
             maxDocumentBytes: Math.Max(opts.MaxDocumentBytes, 64 * 1024 * 1024),
             namespaceMode: true,
             lexicalMode: true);
-
-        writer.XmlDeclaration(includeEncoding: true, standalone: null);
-        writer.StartElement("MPD");
-        writer.Attribute("xmlns", mpd.NamespaceUri);
-
-        bool needsXLink = HasXLinkPrefix(mpd.ExtraAttributes);
-        for (int i = 0; !needsXLink && i < mpd.Periods.Count; i++)
+        try
         {
-            DashPeriod p = mpd.Periods[i];
-            if (p.XLinkHref is not null || p.XLinkActuate is not null || HasXLinkPrefix(p.ExtraAttributes))
+            writer.XmlDeclaration(includeEncoding: true, standalone: null);
+            writer.StartElement("MPD");
+            writer.Attribute("xmlns", mpd.NamespaceUri);
+
+            bool needsXLink = HasXLinkPrefix(mpd.ExtraAttributes);
+            for (int i = 0; !needsXLink && i < mpd.Periods.Count; i++)
             {
-                needsXLink = true;
-                break;
-            }
-            for (int a = 0; !needsXLink && a < p.AdaptationSets.Count; a++)
-            {
-                DashAdaptationSet s = p.AdaptationSets[a];
-                if (HasXLinkPrefix(s.ExtraAttributes) || (s.SegmentTemplate is { } scanAst && HasXLinkPrefix(scanAst.ExtraAttributes)))
-                    needsXLink = true;
-                for (int r = 0; !needsXLink && r < s.Representations.Count; r++)
+                DashPeriod p = mpd.Periods[i];
+                if (p.XLinkHref is not null || p.XLinkActuate is not null || HasXLinkPrefix(p.ExtraAttributes))
                 {
-                    DashRepresentation rep = s.Representations[r];
-                    if (HasXLinkPrefix(rep.ExtraAttributes) || (rep.SegmentTemplate is { } scanRst && HasXLinkPrefix(scanRst.ExtraAttributes)))
+                    needsXLink = true;
+                    break;
+                }
+                for (int a = 0; !needsXLink && a < p.AdaptationSets.Count; a++)
+                {
+                    DashAdaptationSet s = p.AdaptationSets[a];
+                    if (HasXLinkPrefix(s.ExtraAttributes) || (s.SegmentTemplate is { } scanAst && HasXLinkPrefix(scanAst.ExtraAttributes)))
                         needsXLink = true;
+                    for (int r = 0; !needsXLink && r < s.Representations.Count; r++)
+                    {
+                        DashRepresentation rep = s.Representations[r];
+                        if (HasXLinkPrefix(rep.ExtraAttributes) || (rep.SegmentTemplate is { } scanRst && HasXLinkPrefix(scanRst.ExtraAttributes)))
+                            needsXLink = true;
+                    }
                 }
             }
-        }
-        if (needsXLink)
-            writer.Attribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+            if (needsXLink)
+                writer.Attribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
 
-        writer.Attribute("type", mpd.Type);
-        if (mpd.Profiles is not null) writer.Attribute("profiles", mpd.Profiles);
-        if (mpd.MediaPresentationDuration is { } mpdDur) writer.Attribute("mediaPresentationDuration", mpdDur.ToIso8601String());
-        if (mpd.MinimumUpdatePeriod is { } mup) writer.Attribute("minimumUpdatePeriod", mup.ToIso8601String());
-        if (mpd.MinBufferTime is { } mbt) writer.Attribute("minBufferTime", mbt.ToIso8601String());
-        if (mpd.TimeShiftBufferDepth is { } tsbd) writer.Attribute("timeShiftBufferDepth", tsbd.ToIso8601String());
-        if (mpd.SuggestedPresentationDelay is { } spd) writer.Attribute("suggestedPresentationDelay", spd.ToIso8601String());
-        if (mpd.AvailabilityStartTime is { } ast) writer.Attribute("availabilityStartTime", ast.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture));
-        if (mpd.PublishTime is { } pt) writer.Attribute("publishTime", pt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture));
-        WriteExtraAttributes(ref writer, mpd.ExtraAttributes);
+            writer.Attribute("type", mpd.Type);
+            if (mpd.Profiles is not null) writer.Attribute("profiles", mpd.Profiles);
+            if (mpd.MediaPresentationDuration is { } mpdDur) writer.Attribute("mediaPresentationDuration", mpdDur.ToIso8601String());
+            if (mpd.MinimumUpdatePeriod is { } mup) writer.Attribute("minimumUpdatePeriod", mup.ToIso8601String());
+            if (mpd.MinBufferTime is { } mbt) writer.Attribute("minBufferTime", mbt.ToIso8601String());
+            if (mpd.TimeShiftBufferDepth is { } tsbd) writer.Attribute("timeShiftBufferDepth", tsbd.ToIso8601String());
+            if (mpd.SuggestedPresentationDelay is { } spd) writer.Attribute("suggestedPresentationDelay", spd.ToIso8601String());
+            if (mpd.AvailabilityStartTime is { } ast) writer.Attribute("availabilityStartTime", ast.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture));
+            if (mpd.PublishTime is { } pt) writer.Attribute("publishTime", pt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture));
+            WriteExtraAttributes(ref writer, mpd.ExtraAttributes);
 
-        for (int i = 0; i < mpd.BaseUrls.Count; i++)
-        {
-            writer.StartElement("BaseURL");
-            writer.Text(mpd.BaseUrls[i]);
+            for (int i = 0; i < mpd.BaseUrls.Count; i++)
+            {
+                writer.StartElement("BaseURL");
+                writer.Text(mpd.BaseUrls[i]);
+                writer.EndElement();
+            }
+
+            for (int p = 0; p < mpd.Periods.Count; p++)
+                WritePeriod(ref writer, mpd.Periods[p]);
+
             writer.EndElement();
+            writer.Complete();
         }
-
-        for (int p = 0; p < mpd.Periods.Count; p++)
-            WritePeriod(ref writer, mpd.Periods[p]);
-
-        writer.EndElement();
-        writer.Complete();
+        finally
+        {
+            writer.Dispose();
+        }
     }
 
     /// <summary>Serializes <paramref name="mpd"/> to UTF-8 bytes.</summary>
     public static byte[] WriteToUtf8Bytes(DashMpd mpd, DashLimits? limits = null)
     {
-        using var buffer = new XmlPooledBufferWriter(initialCapacity: 1024);
+        using var buffer = new XmlPooledBufferWriter(initialCapacity: 1024, zeroBuffersOnDispose: true);
         Write(mpd, buffer, limits);
         return buffer.ToArray();
     }
@@ -88,7 +94,7 @@ public static class DashMpdWriter
     /// <summary>Serializes <paramref name="mpd"/> to a UTF-16 .NET string.</summary>
     public static string WriteToString(DashMpd mpd, DashLimits? limits = null)
     {
-        using var buffer = new XmlPooledBufferWriter(initialCapacity: 1024);
+        using var buffer = new XmlPooledBufferWriter(initialCapacity: 1024, zeroBuffersOnDispose: true);
         Write(mpd, buffer, limits);
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }

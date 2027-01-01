@@ -123,7 +123,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
     public long ToExactFrameNumber(TtmlTimecodeContext context)
     {
         if (!TryToExactFrameNumber(context, out long frameNumber))
-            throw new TtmlFormatException("TTML_INEXACT_FRAME", $"Timecode '{this}' does not fall on an exact frame boundary for the supplied context.");
+            throw new TtmlFormatException("TTML_INEXACT_FRAME", "Timecode does not fall on an exact frame boundary for the supplied context.");
         return frameNumber;
     }
 
@@ -165,7 +165,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
                 Int128 totalSubFrames = totalSubFramesNum / totalSubFramesDen;
                 Int128 remainder = totalSubFramesNum % totalSubFramesDen;
                 if (remainder != 0)
-                    throw new TtmlFormatException("TTML_INEXACT_FRAME", $"Timecode '{this}' is not an exact frame or subframe boundary.");
+                    throw new TtmlFormatException("TTML_INEXACT_FRAME", "Timecode is not an exact frame or subframe boundary.");
 
                 long frameIndex = (long)(totalSubFrames / context.SubFrameRate);
                 long subFrame = (long)(totalSubFrames % context.SubFrameRate);
@@ -195,7 +195,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
     public string FormatTicks(long tickRate)
     {
         if (!TryToExactTicks(tickRate, out long ticks))
-            throw new TtmlFormatException("TTML_INEXACT_TICK", string.Create(CultureInfo.InvariantCulture, $"Timecode '{this}' does not align to tickRate {tickRate}."));
+            throw new TtmlFormatException("TTML_INEXACT_TICK", string.Create(CultureInfo.InvariantCulture, $"Timecode does not align to tickRate {tickRate}."));
         return string.Create(CultureInfo.InvariantCulture, $"{ticks}t");
     }
 
@@ -429,7 +429,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         {
             result = Zero;
             errorCode = "TTML_TIMECODE_OVERFLOW";
-            errorMessage = $"TTML time expression '{span}' overflows exact rational bounds.";
+            errorMessage = "TTML time expression overflows exact rational bounds.";
             return false;
         }
     }
@@ -452,7 +452,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         if (!TryParseExactDecimal(numberSpan, out Int128 num, out Int128 den))
         {
             errorCode = "TTML_INVALID_OFFSET_TIME";
-            errorMessage = $"Invalid TTML offset time expression '{numberSpan}'.";
+            errorMessage = "Invalid TTML offset time expression.";
             return false;
         }
 
@@ -490,7 +490,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
             (context.Timebase == TtmlTimebase.Clock && hh >= 24))
         {
             errorCode = "TTML_INVALID_CLOCK_TIME";
-            errorMessage = $"Invalid TTML clock time expression '{span}'.";
+            errorMessage = "Invalid TTML clock time expression.";
             return false;
         }
 
@@ -584,7 +584,7 @@ public readonly struct TtmlTimecode : IEquatable<TtmlTimecode>, IComparable<Ttml
         }
 
         errorCode = "TTML_INVALID_CLOCK_TIME";
-        errorMessage = $"Unexpected suffix in TTML clock time '{span}'.";
+        errorMessage = "Unexpected suffix in TTML clock time expression.";
         return false;
     }
 

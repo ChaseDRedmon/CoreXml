@@ -95,7 +95,7 @@ public static class ImfPackageReader
                     {
                         string text = ReadElementText(ref reader, ref hasCurrent);
                         if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out index))
-                            throw new ImfException("IMF_INVALID_VOLINDEX", $"Invalid VolumeIndex <Index> value '{text}'.");
+                            throw new ImfException("IMF_INVALID_VOLINDEX", "Invalid VolumeIndex <Index> value.");
                         continue;
                     }
                     SkipBody(ref reader, ref hasCurrent);
@@ -105,9 +105,13 @@ public static class ImfPackageReader
             }
             return new ImfVolumeIndex(index, ".");
         }
-        catch (XmlProcessingException ex)
+        catch (ImfException)
         {
-            throw new ImfException("IMF_MALFORMED_XML", $"Malformed VOLINDEX XML: {ex.Message}", ex);
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", "Malformed VOLINDEX XML.");
         }
     }
 
@@ -170,9 +174,13 @@ public static class ImfPackageReader
 
             return new ImfAssetMap(id, annotation, creator, volumeCount, issueDate, issuer, assets);
         }
-        catch (XmlProcessingException ex)
+        catch (ImfException)
         {
-            throw new ImfException("IMF_MALFORMED_XML", $"Malformed ASSETMAP XML: {ex.Message}", ex);
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", "Malformed ASSETMAP XML.");
         }
     }
 
@@ -235,9 +243,13 @@ public static class ImfPackageReader
 
             return new ImfPackingList(id, annotation, issueDate, issuer, creator, assets, hasSig);
         }
-        catch (XmlProcessingException ex)
+        catch (ImfException)
         {
-            throw new ImfException("IMF_MALFORMED_XML", $"Malformed PKL XML: {ex.Message}", ex);
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", "Malformed PKL XML.");
         }
     }
 
@@ -301,9 +313,13 @@ public static class ImfPackageReader
 
             return new ImfCompositionPlaylist(id, annotation, issueDate, issuer, creator, contentTitle, originator, editRate, segments, hasSig);
         }
-        catch (XmlProcessingException ex)
+        catch (ImfException)
         {
-            throw new ImfException("IMF_MALFORMED_XML", $"Malformed CPL XML: {ex.Message}", ex);
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", "Malformed CPL XML.");
         }
     }
 
@@ -363,9 +379,13 @@ public static class ImfPackageReader
 
             return new ImfOutputProfileList(id, annotation, cplId, issueDate, issuer, creator, macros);
         }
-        catch (XmlProcessingException ex)
+        catch (ImfException)
         {
-            throw new ImfException("IMF_MALFORMED_XML", $"Malformed OPL XML: {ex.Message}", ex);
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", "Malformed OPL XML.");
         }
     }
 
@@ -557,13 +577,13 @@ public static class ImfPackageReader
             else SkipBody(ref reader, ref hasCurrent);
         }
         if (intrinsic < 0 || entryPoint < 0 || sourceDuration < 0)
-            throw new ImfException("IMF_INVALID_DURATION", $"Resource '{id}' duration values cannot be negative.");
+            throw new ImfException("IMF_INVALID_DURATION", "IMF resource duration values cannot be negative.");
         if (entryPoint > intrinsic)
-            throw new ImfException("IMF_INVALID_DURATION", string.Create(CultureInfo.InvariantCulture, $"Resource '{id}' EntryPoint ({entryPoint}) exceeds IntrinsicDuration ({intrinsic})."));
+            throw new ImfException("IMF_INVALID_DURATION", "IMF resource EntryPoint exceeds IntrinsicDuration.");
         if (!hasSourceDuration)
             sourceDuration = intrinsic - entryPoint;
         else if (sourceDuration > intrinsic - entryPoint)
-            throw new ImfException("IMF_INVALID_DURATION", string.Create(CultureInfo.InvariantCulture, $"Resource '{id}' EntryPoint ({entryPoint}) + SourceDuration ({sourceDuration}) exceeds IntrinsicDuration ({intrinsic})."));
+            throw new ImfException("IMF_INVALID_DURATION", "IMF resource EntryPoint + SourceDuration exceeds IntrinsicDuration.");
         return new ImfResource(id, trackFileId, intrinsic, entryPoint, sourceDuration, editRate);
     }
 
@@ -653,9 +673,13 @@ public static class ImfPackageReader
             while (reader.Read() && reader.TokenType != XmlTokenType.StartElement) { }
             return reader.TokenType == XmlTokenType.StartElement ? Encoding.UTF8.GetString(reader.LocalNameSpan) : null;
         }
-        catch (XmlProcessingException ex)
+        catch (ImfException)
         {
-            throw new ImfException("IMF_MALFORMED_XML", $"Malformed IMF XML: {ex.Message}", ex);
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new ImfException("IMF_MALFORMED_XML", "Malformed IMF XML.");
         }
     }
 
@@ -670,10 +694,38 @@ public static class ImfPackageReader
 
     private static byte[] ReadBoundedFile(string path, int maxBytes)
     {
-        var fi = new FileInfo(path);
-        if (fi.Length > maxBytes)
-            throw new ImfException("IMF_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Manifest '{Path.GetFileName(path)}' ({fi.Length} bytes) exceeds MaxXmlBytes ({maxBytes})."));
-        return File.ReadAllBytes(path);
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var pooled = new XmlPooledBufferWriter(
+                initialCapacity: Math.Min(4096, Math.Max(1, maxBytes)),
+                zeroBuffersOnDispose: true,
+                maxBytes: maxBytes);
+            if (!pooled.TryReadFrom(fs))
+            {
+                throw new ImfException(
+                    "IMF_DOC_TOO_LARGE",
+                    string.Create(CultureInfo.InvariantCulture, $"Manifest exceeds MaxXmlBytes ({maxBytes})."));
+            }
+
+            return pooled.WrittenSpan.ToArray();
+        }
+        catch (ImfException)
+        {
+            throw;
+        }
+        catch (FileNotFoundException)
+        {
+            throw new ImfException("IMF_MANIFEST_MISSING", "Required IMF manifest file was not found in IMP root.");
+        }
+        catch (DirectoryNotFoundException)
+        {
+            throw new ImfException("IMF_MANIFEST_MISSING", "Required IMF manifest file was not found in IMP root.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ImfException("IMF_IO_ERROR", "Failed to read IMF manifest file.");
+        }
     }
 
     private static void EnsureBounded(int length, ImfOptions opts)
@@ -685,12 +737,12 @@ public static class ImfPackageReader
     private static int ParseInt(string v, string name) =>
         int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out int r)
             ? r
-            : throw new ImfException("IMF_INVALID_INT", $"Invalid integer '{v}' for '{name}'.");
+            : throw new ImfException("IMF_INVALID_INT", $"Invalid integer value for '{name}'.");
 
     private static long ParseLong(string v, string name) =>
         long.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out long r)
             ? r
-            : throw new ImfException("IMF_INVALID_LONG", $"Invalid long '{v}' for '{name}'.");
+            : throw new ImfException("IMF_INVALID_LONG", $"Invalid long value for '{name}'.");
 
     private static DateTimeOffset? ParseDate(string v)
     {

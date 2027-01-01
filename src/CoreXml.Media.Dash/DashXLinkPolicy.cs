@@ -55,6 +55,7 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
     public ValueTask<XmlLinkResource?> ResolveAsync(XmlLinkRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!AllowExternalLinks)
             return ValueTask.FromResult<XmlLinkResource?>(null);
         return _innerResolver.ResolveAsync(request, cancellationToken);
@@ -83,6 +84,7 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
     public async ValueTask<DashMpd> ResolvePeriodXLinksAsync(DashMpd mpd, Uri? baseUri = null, DashLimits? limits = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(mpd);
+        cancellationToken.ThrowIfCancellationRequested();
         DashLimits opts = limits ?? DashLimits.Default;
         int maxDepth = Math.Min(MaxDepth, opts.MaxXLinkDepth);
         int maxExpansions = Math.Min(MaxExpansions, opts.MaxXLinkExpansions);
@@ -92,7 +94,10 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
 
         var resolvedPeriods = new List<DashPeriod>(mpd.Periods.Count);
         for (int i = 0; i < mpd.Periods.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             await ExpandPeriodAsync(mpd.Periods[i], baseUri, depth: 0, state, opts, resolvedPeriods, cancellationToken).ConfigureAwait(false);
+        }
 
         return CloneMpdWithPeriods(mpd, resolvedPeriods);
     }
@@ -119,7 +124,7 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
 
         var request = new XmlLinkRequest(targetUri, period.XLinkHref, baseUri?.AbsoluteUri, Role: "period", ArcRole: null, MediaType: "application/dash+xml");
         if (!TryResolve(request, out XmlLinkResource? resource))
-            throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", $"DASH xlink:href '{period.XLinkHref}' was denied by policy.", targetUri.AbsoluteUri);
+            throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", "DASH xlink:href target was denied by policy.", targetUri: null);
 
         using (resource)
         {
@@ -146,6 +151,7 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
         List<DashPeriod> output,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrEmpty(period.XLinkHref))
         {
             output.Add(period);
@@ -156,15 +162,19 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
         state.Expansions++;
 
         var request = new XmlLinkRequest(targetUri, period.XLinkHref, baseUri?.AbsoluteUri, Role: "period", ArcRole: null, MediaType: "application/dash+xml");
-        XmlLinkResource? resource = await ResolveAsync(request, cancellationToken).ConfigureAwait(false) ?? throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", $"DASH xlink:href '{period.XLinkHref}' was denied by policy.", targetUri.AbsoluteUri);
+        XmlLinkResource? resource = await ResolveAsync(request, cancellationToken).ConfigureAwait(false) ?? throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", "DASH xlink:href was denied by policy.");
         using (resource)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             DashMpd remote = ParseRemotePeriodDocument(resource.Content.Span, opts, targetUri.AbsoluteUri);
             state.ActiveUris.Add(targetUri.AbsoluteUri);
             try
             {
                 for (int i = 0; i < remote.Periods.Count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
                     await ExpandPeriodAsync(remote.Periods[i], targetUri, depth + 1, state, opts, output, cancellationToken).ConfigureAwait(false);
+                }
             }
             finally
             {
@@ -176,19 +186,19 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
     private Uri ValidateAndPrepareTarget(string href, Uri? baseUri, int depth, int maxDepth, int maxExpansions, int currentExpansions, HashSet<string> activeUris)
     {
         if (!AllowExternalLinks)
-            throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", $"External DASH xlink:href '{href}' is denied by default.", href);
+            throw new XmlLinkingException(XmlLinkingFailureKind.ExternalLinkDenied, "DASH_XLINK_DENIED", "External DASH xlink:href is denied by default.", targetUri: null);
 
         if (depth >= maxDepth)
-            throw new XmlLinkingException(XmlLinkingFailureKind.LimitExceeded, "DASH_XLINK_MAX_DEPTH", string.Create(CultureInfo.InvariantCulture, $"DASH xlink:href depth exceeds limit ({maxDepth})."), href);
+            throw new XmlLinkingException(XmlLinkingFailureKind.LimitExceeded, "DASH_XLINK_MAX_DEPTH", string.Create(CultureInfo.InvariantCulture, $"DASH xlink:href depth exceeds limit ({maxDepth})."), targetUri: null);
 
         if (currentExpansions >= maxExpansions)
-            throw new XmlLinkingException(XmlLinkingFailureKind.LimitExceeded, "DASH_XLINK_MAX_EXPANSIONS", string.Create(CultureInfo.InvariantCulture, $"DASH xlink:href expansions exceed limit ({maxExpansions})."), href);
+            throw new XmlLinkingException(XmlLinkingFailureKind.LimitExceeded, "DASH_XLINK_MAX_EXPANSIONS", string.Create(CultureInfo.InvariantCulture, $"DASH xlink:href expansions exceed limit ({maxExpansions})."), targetUri: null);
 
         if (!TryBuildAbsoluteUri(href, baseUri, out Uri? targetUri))
-            throw new XmlLinkingException(XmlLinkingFailureKind.InvalidLink, "DASH_XLINK_INVALID_URI", $"DASH xlink:href '{href}' is not a valid absolute URI.", href);
+            throw new XmlLinkingException(XmlLinkingFailureKind.InvalidLink, "DASH_XLINK_INVALID_URI", "DASH xlink:href is not a valid absolute URI.", targetUri: null);
 
         if (activeUris.Contains(targetUri.AbsoluteUri))
-            throw new XmlLinkingException(XmlLinkingFailureKind.CycleDetected, "DASH_XLINK_CYCLE", $"Cyclic DASH xlink:href detected involving '{targetUri.AbsoluteUri}'.", targetUri.AbsoluteUri);
+            throw new XmlLinkingException(XmlLinkingFailureKind.CycleDetected, "DASH_XLINK_CYCLE", "Cyclic DASH xlink:href reference detected.", targetUri: null);
 
         return targetUri;
     }
@@ -212,7 +222,7 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
     private static DashMpd ParseRemotePeriodDocument(ReadOnlySpan<byte> utf8, DashLimits opts, string uri)
     {
         if (utf8.Length > opts.MaxDocumentBytes)
-            throw new XmlLinkingException(XmlLinkingFailureKind.LimitExceeded, "DASH_XLINK_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Remote DASH target '{uri}' exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."), uri);
+            throw new XmlLinkingException(XmlLinkingFailureKind.LimitExceeded, "DASH_XLINK_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Remote DASH target exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."), targetUri: null);
 
         try
         {
@@ -243,9 +253,9 @@ public sealed class DashXLinkPolicy : IXmlLinkResolver
 
             return DashMpdReader.Read(utf8, opts);
         }
-        catch (Exception ex) when (ex is DashException or XmlProcessingException)
+        catch (Exception ex) when (ex is DashException or XmlProcessingException or FormatException)
         {
-            throw new XmlLinkingException(XmlLinkingFailureKind.InvalidDocument, "DASH_XLINK_INVALID_TARGET", $"Invalid remote DASH target '{uri}': {ex.Message}", uri, ex);
+            throw new XmlLinkingException(XmlLinkingFailureKind.InvalidDocument, "DASH_XLINK_INVALID_TARGET", "Invalid remote DASH target document.");
         }
     }
 

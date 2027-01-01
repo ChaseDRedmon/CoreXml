@@ -154,16 +154,18 @@ public sealed class SmpteSt4302TrustPolicy : IXmlSignerTrustPolicy
         ImfOptions? imfOptions = null)
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
-        RejectSha1XmlDsigFailClosed(signedPklUtf8);
-
+        ImfOptions effectiveImf = imfOptions ?? ImfOptions.Default;
         XmlVerificationOptions opts = verificationOptions ?? XmlVerificationOptions.Default;
-        string rootNs = DetectRootNamespace(signedPklUtf8);
+        EnforcePreVerifyLimits(signedPklUtf8, opts, effectiveImf);
+        RejectSha1XmlDsigFailClosed(signedPklUtf8, opts, effectiveImf);
+
+        string rootNs = DetectRootNamespace(signedPklUtf8, opts, effectiveImf);
         XmlTargetSelector target = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("PackingList", rootNs));
         VerifiedXmlSelection selection = XmlEnvelopedSignature.Verify(signedPklUtf8, target, trustPolicy, opts);
         try
         {
             byte[] verifiedUtf8 = selection.ToUtf8Bytes();
-            ImfPackingList pkl = ImfPackageReader.ReadPackingList(verifiedUtf8, imfOptions) with { HasXmlSignature = true };
+            ImfPackingList pkl = ImfPackageReader.ReadPackingList(verifiedUtf8, effectiveImf) with { HasXmlSignature = true };
             return new ImfVerifiedDocument<ImfPackingList>(pkl, selection);
         }
         catch
@@ -184,16 +186,18 @@ public sealed class SmpteSt4302TrustPolicy : IXmlSignerTrustPolicy
         ImfOptions? imfOptions = null)
     {
         ArgumentNullException.ThrowIfNull(trustPolicy);
-        RejectSha1XmlDsigFailClosed(signedCplUtf8);
-
+        ImfOptions effectiveImf = imfOptions ?? ImfOptions.Default;
         XmlVerificationOptions opts = verificationOptions ?? XmlVerificationOptions.Default;
-        string rootNs = DetectRootNamespace(signedCplUtf8);
+        EnforcePreVerifyLimits(signedCplUtf8, opts, effectiveImf);
+        RejectSha1XmlDsigFailClosed(signedCplUtf8, opts, effectiveImf);
+
+        string rootNs = DetectRootNamespace(signedCplUtf8, opts, effectiveImf);
         XmlTargetSelector target = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("CompositionPlaylist", rootNs));
         VerifiedXmlSelection selection = XmlEnvelopedSignature.Verify(signedCplUtf8, target, trustPolicy, opts);
         try
         {
             byte[] verifiedUtf8 = selection.ToUtf8Bytes();
-            ImfCompositionPlaylist cpl = ImfPackageReader.ReadCompositionPlaylist(verifiedUtf8, imfOptions) with { HasXmlSignature = true };
+            ImfCompositionPlaylist cpl = ImfPackageReader.ReadCompositionPlaylist(verifiedUtf8, effectiveImf) with { HasXmlSignature = true };
             return new ImfVerifiedDocument<ImfCompositionPlaylist>(cpl, selection);
         }
         catch
@@ -203,58 +207,91 @@ public sealed class SmpteSt4302TrustPolicy : IXmlSignerTrustPolicy
         }
     }
 
-    private static void RejectSha1XmlDsigFailClosed(ReadOnlySpan<byte> utf8Xml)
+    private static void EnforcePreVerifyLimits(ReadOnlySpan<byte> utf8Xml, XmlVerificationOptions opts, ImfOptions imfOptions)
     {
-        var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
+        int effectiveMax = Math.Min(imfOptions.MaxXmlBytes, opts.Limits.MaxInputBytes);
+        if (utf8Xml.Length > effectiveMax)
         {
-            SkipComments = true,
-            SkipProcessingInstructions = true,
-            SkipWhitespace = true,
-            MaxDepth = 128,
-            MaxAttributes = 128,
-        }));
-
-        while (reader.Read())
-        {
-            if (reader.TokenType == XmlTokenType.Attribute && reader.LocalNameSpan.SequenceEqual("Algorithm"u8))
-            {
-                string alg = reader.GetString();
-                if (string.Equals(alg, RsaSha1Uri, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(alg, DsaSha1Uri, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(alg, HmacSha1Uri, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(alg, Sha1Uri, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new XmlSecurityException(
-                        XmlSecurityFailureKind.UnsupportedAlgorithm,
-                        "IMF_ST4302_SHA1_XMLDSIG_REJECTED",
-                        "SHA-1 XMLDSig signature and digest algorithms are strictly rejected by SMPTE ST 430-2 verification.");
-                }
-            }
+            throw new XmlSecurityException(
+                XmlSecurityFailureKind.LimitExceeded,
+                "IMF_ST4302_DOC_TOO_LARGE",
+                "Signed IMF XML document exceeds configured byte limit.");
         }
     }
 
-    private static string DetectRootNamespace(ReadOnlySpan<byte> utf8Xml)
-    {
-        var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
+    private static Utf8XmlReaderOptions CreatePreVerifyReaderOptions(XmlVerificationOptions opts, ImfOptions imfOptions) =>
+        new()
         {
             SkipComments = true,
             SkipProcessingInstructions = true,
             SkipWhitespace = true,
-        }));
-        using var ns = new Utf8XmlNamespaceResolver();
-        while (reader.Read() && reader.TokenType != XmlTokenType.StartElement) { }
-        if (reader.TokenType != XmlTokenType.StartElement)
-            return string.Empty;
+            MaxDepth = Math.Min(Math.Max(1, imfOptions.MaxDepth), opts.Limits.MaxDepth),
+            MaxAttributes = Math.Max(1, opts.Limits.MaxAttributesPerElement),
+        };
 
-        ReadOnlySpan<byte> rootPrefix = reader.PrefixSpan;
-        ns.PushScope();
-        while (reader.Read() && reader.TokenType == XmlTokenType.Attribute)
+    private static void RejectSha1XmlDsigFailClosed(ReadOnlySpan<byte> utf8Xml, XmlVerificationOptions opts, ImfOptions imfOptions)
+    {
+        try
         {
-            if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> dp))
-                _ = ns.DeclareAttributeValue(dp, ref reader);
+            var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(CreatePreVerifyReaderOptions(opts, imfOptions)));
+            while (reader.Read())
+            {
+                if (reader.TokenType == XmlTokenType.Attribute && reader.LocalNameSpan.SequenceEqual("Algorithm"u8))
+                {
+                    string alg = reader.GetString();
+                    if (string.Equals(alg, RsaSha1Uri, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(alg, DsaSha1Uri, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(alg, HmacSha1Uri, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(alg, Sha1Uri, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new XmlSecurityException(
+                            XmlSecurityFailureKind.UnsupportedAlgorithm,
+                            "IMF_ST4302_SHA1_XMLDSIG_REJECTED",
+                            "SHA-1 XMLDSig signature and digest algorithms are strictly rejected by SMPTE ST 430-2 verification.");
+                    }
+                }
+            }
         }
-        return ns.TryLookupNamespace(rootPrefix, isAttribute: false, out ReadOnlySpan<byte> uri) && !uri.IsEmpty
-            ? System.Text.Encoding.UTF8.GetString(uri)
-            : string.Empty;
+        catch (XmlSecurityException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new XmlSecurityException(
+                XmlSecurityFailureKind.InvalidInput,
+                "IMF_ST4302_PREVERIFY_FAILED",
+                "Signed IMF XML document failed structural validation before signature verification.");
+        }
+    }
+
+    private static string DetectRootNamespace(ReadOnlySpan<byte> utf8Xml, XmlVerificationOptions opts, ImfOptions imfOptions)
+    {
+        try
+        {
+            var reader = new Utf8XmlReader(utf8Xml, isFinalBlock: true, new Utf8XmlReaderState(CreatePreVerifyReaderOptions(opts, imfOptions)));
+            using var ns = new Utf8XmlNamespaceResolver();
+            while (reader.Read() && reader.TokenType != XmlTokenType.StartElement) { }
+            if (reader.TokenType != XmlTokenType.StartElement)
+                return string.Empty;
+
+            ReadOnlySpan<byte> rootPrefix = reader.PrefixSpan;
+            ns.PushScope();
+            while (reader.Read() && reader.TokenType == XmlTokenType.Attribute)
+            {
+                if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> dp))
+                    _ = ns.DeclareAttributeValue(dp, ref reader);
+            }
+            return ns.TryLookupNamespace(rootPrefix, isAttribute: false, out ReadOnlySpan<byte> uri) && !uri.IsEmpty
+                ? System.Text.Encoding.UTF8.GetString(uri)
+                : string.Empty;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new XmlSecurityException(
+                XmlSecurityFailureKind.InvalidInput,
+                "IMF_ST4302_PREVERIFY_FAILED",
+                "Signed IMF XML document failed structural validation before signature verification.");
+        }
     }
 }

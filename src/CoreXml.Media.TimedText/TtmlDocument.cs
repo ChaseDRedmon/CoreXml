@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Unicode;
 using CoreXml.Internal;
@@ -198,17 +199,28 @@ public sealed class TtmlDocument
         ArgumentNullException.ThrowIfNull(xml);
         TtmlOptions opts = options ?? TtmlOptions.Default;
         ValidateOptions(opts);
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
-        if (maxBytes <= 4096)
+        if (xml.Length > opts.MaxDocumentBytes)
+            throw new TtmlFormatException("TTML_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"TTML document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        int exactBytes = Encoding.UTF8.GetByteCount(xml);
+        if (exactBytes > opts.MaxDocumentBytes)
+            throw new TtmlFormatException("TTML_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"TTML document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        if (exactBytes <= 4096)
         {
             StackBuffer4096<byte> stackStorage = default;
-            Span<byte> stack = stackStorage.AsSpan(maxBytes);
-            if (Utf8.FromUtf16(xml.AsSpan(), stack, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
-                throw new TtmlFormatException("TTML_MALFORMED_XML", "Malformed TTML XML: Invalid UTF-16 surrogate in XML input.");
-            return Parse(stack[..len], opts);
+            try
+            {
+                Span<byte> stack = stackStorage.AsSpan(exactBytes);
+                if (Utf8.FromUtf16(xml.AsSpan(), stack, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
+                    throw new TtmlFormatException("TTML_MALFORMED_XML", "Malformed TTML XML: Invalid UTF-16 surrogate in XML input.");
+                return Parse(stack[..len], opts);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(stackStorage.AsSpan());
+            }
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(exactBytes);
         try
         {
             if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
@@ -384,7 +396,7 @@ public sealed class TtmlDocument
             ReadOnlySpan<byte> rootPrefix = reader.PrefixSpan;
             ReadOnlySpan<byte> rootLocal = reader.LocalNameSpan;
             if (!rootLocal.SequenceEqual("tt"u8))
-                throw new TtmlFormatException("TTML_INVALID_ROOT", $"Expected root element <tt>, found <{Encoding.UTF8.GetString(rootLocal)}>.");
+                throw new TtmlFormatException("TTML_INVALID_ROOT", "Expected root element <tt>.");
 
             var attrBag = new AttributeBag(options.MaxAttributesPerElement);
             ns.PushScope();
@@ -395,7 +407,7 @@ public sealed class TtmlDocument
                 !string.Equals(rootNs, LegacyTtmlNamespace, StringComparison.Ordinal) &&
                 rootNs.Length != 0)
             {
-                throw new TtmlFormatException("TTML_INVALID_NAMESPACE", $"Unexpected root namespace '{rootNs}'.");
+                throw new TtmlFormatException("TTML_INVALID_NAMESPACE", "Unexpected TTML root namespace.");
             }
 
             if (rootNs.Length == 0)
@@ -515,9 +527,13 @@ public sealed class TtmlDocument
         {
             throw;
         }
+        catch (OverflowException)
+        {
+            throw new TtmlFormatException("TTML_NUMERIC_OVERFLOW", "Numeric or timecode overflow while parsing TTML document.");
+        }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new TtmlFormatException("TTML_MALFORMED_XML", $"Malformed TTML XML: {ex.Message}", ex);
+            throw new TtmlFormatException("TTML_MALFORMED_XML", "Malformed TTML XML.");
         }
     }
 
@@ -709,7 +725,7 @@ public sealed class TtmlDocument
                 // Early upper-bound check before decoding full payload.
                 long maxChars = ((long)state.Options.MaxBase64Bytes + 2) / 3 * 4 + 4;
                 if (b64.Length > maxChars)
-                    throw new TtmlFormatException("SMPTE_IMAGE_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Encoded <smpte:image> '{id}' exceeds MaxBase64Bytes ({state.Options.MaxBase64Bytes})."));
+                    throw new TtmlFormatException("SMPTE_IMAGE_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Encoded <smpte:image> exceeds MaxBase64Bytes ({state.Options.MaxBase64Bytes})."));
             }
             hasCurrent = reader.Read();
         }
@@ -717,7 +733,7 @@ public sealed class TtmlDocument
         if (b64 is not null)
         {
             if (!string.Equals(encoding, "Base64", StringComparison.OrdinalIgnoreCase))
-                throw new TtmlFormatException("SMPTE_UNSUPPORTED_ENCODING", $"Unsupported <smpte:image> encoding '{encoding}'. Expected 'Base64'.");
+                throw new TtmlFormatException("SMPTE_UNSUPPORTED_ENCODING", "Unsupported <smpte:image> encoding. Expected 'Base64'.");
 
             string base64Str = b64.ToString();
             int maxDecoded = (base64Str.Length / 4 + 1) * 3;
@@ -732,10 +748,10 @@ public sealed class TtmlDocument
                 try
                 {
                     if (!Convert.TryFromBase64String(base64Str, rented, out int written))
-                        throw new TtmlFormatException("SMPTE_INVALID_BASE64", $"Invalid Base64 content in <smpte:image> '{id}'.");
+                        throw new TtmlFormatException("SMPTE_INVALID_BASE64", "Invalid Base64 content in <smpte:image>.");
 
                     if (written > state.Options.MaxBase64Bytes)
-                        throw new TtmlFormatException("SMPTE_IMAGE_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Decoded <smpte:image> '{id}' ({written} bytes) exceeds MaxBase64Bytes ({state.Options.MaxBase64Bytes})."));
+                        throw new TtmlFormatException("SMPTE_IMAGE_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"Decoded <smpte:image> ({written} bytes) exceeds MaxBase64Bytes ({state.Options.MaxBase64Bytes})."));
 
                     checked
                     {
@@ -1179,10 +1195,10 @@ public sealed class TtmlDocument
         }
 
         if (depth >= state.Options.MaxStyleChainDepth)
-            throw new TtmlFormatException("TTML_STYLE_DEPTH", string.Create(CultureInfo.InvariantCulture, $"Style inheritance depth for '{styleId}' exceeds MaxStyleChainDepth ({state.Options.MaxStyleChainDepth})."));
+            throw new TtmlFormatException("TTML_STYLE_DEPTH", string.Create(CultureInfo.InvariantCulture, $"Style inheritance depth exceeds MaxStyleChainDepth ({state.Options.MaxStyleChainDepth})."));
 
         if (!visiting.Add(styleId))
-            throw new TtmlFormatException("TTML_STYLE_CYCLE", $"Cyclic TTML style reference detected involving '{styleId}'.");
+            throw new TtmlFormatException("TTML_STYLE_CYCLE", "Cyclic TTML style reference detected.");
 
         try
         {
@@ -1513,7 +1529,7 @@ public sealed class TtmlDocument
 
         int frameRate = 30;
         if (!string.IsNullOrEmpty(bag.FrameRate) && !int.TryParse(bag.FrameRate, NumberStyles.None, CultureInfo.InvariantCulture, out frameRate))
-            throw new TtmlFormatException("TTML_INVALID_FRAME_RATE", $"Invalid ttp:frameRate '{bag.FrameRate}'.");
+            throw new TtmlFormatException("TTML_INVALID_FRAME_RATE", "Invalid ttp:frameRate attribute value.");
 
         int mulNum = 1;
         int mulDen = 1;
@@ -1545,24 +1561,24 @@ public sealed class TtmlDocument
             }
             if (!valid || partCount != 2)
             {
-                throw new TtmlFormatException("TTML_INVALID_MULTIPLIER", $"Invalid ttp:frameRateMultiplier '{bag.FrameRateMultiplier}'.");
+                throw new TtmlFormatException("TTML_INVALID_MULTIPLIER", "Invalid ttp:frameRateMultiplier attribute value.");
             }
         }
 
         int subFrameRate = 1;
         if (!string.IsNullOrEmpty(bag.SubFrameRate) && !int.TryParse(bag.SubFrameRate, NumberStyles.None, CultureInfo.InvariantCulture, out subFrameRate))
-            throw new TtmlFormatException("TTML_INVALID_SUBFRAME_RATE", $"Invalid ttp:subFrameRate '{bag.SubFrameRate}'.");
+            throw new TtmlFormatException("TTML_INVALID_SUBFRAME_RATE", "Invalid ttp:subFrameRate attribute value.");
 
         long tickRate = 1;
         if (!string.IsNullOrEmpty(bag.TickRate) && !long.TryParse(bag.TickRate, NumberStyles.None, CultureInfo.InvariantCulture, out tickRate))
-            throw new TtmlFormatException("TTML_INVALID_TICK_RATE", $"Invalid ttp:tickRate '{bag.TickRate}'.");
+            throw new TtmlFormatException("TTML_INVALID_TICK_RATE", "Invalid ttp:tickRate attribute value.");
 
         TtmlDropMode dropMode = bag.DropMode switch
         {
             null or "" or "nonDrop" => TtmlDropMode.NonDrop,
             "dropNTSC" => TtmlDropMode.DropNtsc,
             "dropPAL" => TtmlDropMode.DropPal,
-            _ => throw new TtmlFormatException("TTML_INVALID_DROP_MODE", $"Invalid ttp:dropMode '{bag.DropMode}'."),
+            _ => throw new TtmlFormatException("TTML_INVALID_DROP_MODE", "Invalid ttp:dropMode attribute value."),
         };
 
         TtmlTimebase timebase = bag.TimeBase switch
@@ -1570,7 +1586,7 @@ public sealed class TtmlDocument
             null or "" or "media" => TtmlTimebase.Media,
             "smpte" => TtmlTimebase.Smpte,
             "clock" => TtmlTimebase.Clock,
-            _ => throw new TtmlFormatException("TTML_INVALID_TIMEBASE", $"Invalid ttp:timeBase '{bag.TimeBase}'."),
+            _ => throw new TtmlFormatException("TTML_INVALID_TIMEBASE", "Invalid ttp:timeBase attribute value."),
         };
 
         var ctx = new TtmlTimecodeContext
