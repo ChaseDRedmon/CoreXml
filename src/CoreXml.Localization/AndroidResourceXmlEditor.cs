@@ -254,6 +254,12 @@ public sealed class AndroidResourceXmlEditor
 
         XmlTriviaElement elem = FindStringElement(name);
         string payload = escape ? EscapeAndroidString(text) : text;
+        LocalizationXmlHelper.ValidateXmlChars(payload, Document.Options.XmlVersion);
+        if (translatable.HasValue)
+        {
+            LocalizationXmlHelper.ValidateAttributeAdditionCapacity(elem, "translatable");
+        }
+
         _patcher.ReplaceElementText(elem, payload);
         if (translatable.HasValue)
         {
@@ -273,7 +279,7 @@ public sealed class AndroidResourceXmlEditor
 
         XmlTriviaElement elem = FindStringElement(name);
         byte[] rawInnerUtf8 = LocalizationXmlHelper.EncodeStrictUtf8(rawInnerXml);
-        _patcher.InsertElementAfter(elem, writer =>
+        _patcher.ReplaceElement(elem, writer =>
         {
             writer.StartElement("string");
             IReadOnlyList<XmlTriviaAttribute> attrs = elem.Attributes;
@@ -296,7 +302,6 @@ public sealed class AndroidResourceXmlEditor
             writer.WriteRawUtf8(rawInnerUtf8);
             writer.FullEndElement();
         });
-        _patcher.RemoveElement(elem);
         return this;
     }
 

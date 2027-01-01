@@ -110,8 +110,14 @@ public sealed class Xliff12Document
         ArgumentNullException.ThrowIfNull(targetText);
 
         Xliff12TransUnit unit = FindUnit(unitId);
+        LocalizationXmlHelper.ValidateXmlChars(targetText, Document.Options.XmlVersion);
         if (unit.Target is not null)
         {
+            if (preserveWhitespace)
+            {
+                LocalizationXmlHelper.ValidateAttributeAdditionCapacity(unit.Target.Element, "xml:space");
+            }
+
             _patcher.ReplaceElementText(unit.Target.Element, targetText);
             if (preserveWhitespace)
             {
@@ -155,14 +161,13 @@ public sealed class Xliff12Document
         if (unit.Target is not null)
         {
             XmlTriviaElement existingTarget = unit.Target.Element;
-            _patcher.InsertElementAfter(existingTarget, writer =>
+            _patcher.ReplaceElement(existingTarget, writer =>
             {
                 writer.StartElement(existingTarget.Name);
                 LocalizationXmlHelper.WritePreservedAttributes(writer, existingTarget, preserveWhitespace);
                 writer.WriteRawUtf8(innerUtf8);
                 writer.FullEndElement();
             });
-            _patcher.RemoveElement(existingTarget);
             return this;
         }
 

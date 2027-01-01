@@ -22,68 +22,73 @@ public static class ResxSafeWriter
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(entries);
 
-        using var writer = new Utf8XmlWriter(destination, new XmlWriterOptions { LexicalMode = true, NamespaceMode = true });
-        writer.XmlDeclaration(includeEncoding: true, standalone: null);
-        writer.StartElement("root");
-
-        WriteHeader(writer, "resmimetype", "text/microsoft-resx");
-        WriteHeader(writer, "version", "2.0");
-        WriteHeader(writer, "reader", "System.Resources.ResXResourceReader, System.Windows.Forms");
-        WriteHeader(writer, "writer", "System.Resources.ResXResourceWriter, System.Windows.Forms");
-
-        var readerOptions = new ResxReaderOptions
+        using var staged = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
+        using (var writer = new Utf8XmlWriter(staged, new XmlWriterOptions { LexicalMode = true, NamespaceMode = true }))
         {
-            RepositoryRoot = repositoryRoot,
-            CheckFilesystemSymlinks = checkFilesystemSymlinks,
-            AllowFileRefs = true,
-            AllowPrimitives = true,
-        };
+            writer.XmlDeclaration(includeEncoding: true, standalone: null);
+            writer.StartElement("root");
 
-        foreach (ResxEntry entry in entries)
-        {
-            if (entry is null)
+            WriteHeader(writer, "resmimetype", "text/microsoft-resx");
+            WriteHeader(writer, "version", "2.0");
+            WriteHeader(writer, "reader", "System.Resources.ResXResourceReader, System.Windows.Forms");
+            WriteHeader(writer, "writer", "System.Resources.ResXResourceWriter, System.Windows.Forms");
+
+            var readerOptions = new ResxReaderOptions
             {
-                throw new ArgumentException("Resx entries collection cannot contain null elements.", nameof(entries));
-            }
-            if (string.IsNullOrEmpty(entry.Name))
+                RepositoryRoot = repositoryRoot,
+                CheckFilesystemSymlinks = checkFilesystemSymlinks,
+                AllowFileRefs = true,
+                AllowPrimitives = true,
+            };
+
+            foreach (ResxEntry entry in entries)
             {
-                throw new ResxSecurityException(
-                    ResxSecurityFailureKind.MalformedEntry,
-                    entry.Name,
-                    null,
-                    "Resx entry name cannot be null or empty.");
-            }
+                if (entry is null)
+                {
+                    throw new ArgumentException("Resx entries collection cannot contain null elements.", nameof(entries));
+                }
+                if (string.IsNullOrEmpty(entry.Name))
+                {
+                    throw new ResxSecurityException(
+                        ResxSecurityFailureKind.MalformedEntry,
+                        entry.Name,
+                        null,
+                        "Resx entry name cannot be null or empty.");
+                }
 
-            string? typeToWrite = ValidateEntryForWrite(entry, readerOptions, out string valueToWrite);
+                string? typeToWrite = ValidateEntryForWrite(entry, readerOptions, out string valueToWrite);
 
-            writer.StartElement("data");
-            writer.Attribute("name", entry.Name);
-            if (typeToWrite is not null)
-            {
-                writer.Attribute("type", typeToWrite);
-            }
+                writer.StartElement("data");
+                writer.Attribute("name", entry.Name);
+                if (typeToWrite is not null)
+                {
+                    writer.Attribute("type", typeToWrite);
+                }
 
-            if (entry.PreserveWhitespace)
-            {
-                writer.Attribute("xml:space", "preserve");
-            }
+                if (entry.PreserveWhitespace)
+                {
+                    writer.Attribute("xml:space", "preserve");
+                }
 
-            writer.StartElement("value");
-            writer.Text(valueToWrite);
-            writer.EndElement();
+                writer.StartElement("value");
+                writer.Text(valueToWrite);
+                writer.EndElement();
 
-            if (entry.Comment is not null)
-            {
-                writer.StartElement("comment");
-                writer.Text(entry.Comment);
+                if (entry.Comment is not null)
+                {
+                    writer.StartElement("comment");
+                    writer.Text(entry.Comment);
+                    writer.EndElement();
+                }
+
                 writer.EndElement();
             }
 
             writer.EndElement();
+            writer.Complete();
         }
 
-        writer.EndElement();
-        writer.Complete();
+        destination.Write(staged.WrittenSpan);
     }
 
     /// <summary>Serializes safe <c>.resx</c> entries to a UTF-8 byte array.</summary>
@@ -92,7 +97,7 @@ public static class ResxSafeWriter
         string? repositoryRoot = null,
         bool checkFilesystemSymlinks = true)
     {
-        using var buffer = new XmlPooledBufferWriter(256);
+        using var buffer = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         Write(buffer, entries, repositoryRoot, checkFilesystemSymlinks);
         return buffer.WrittenSpan.ToArray();
     }
@@ -212,13 +217,15 @@ public static class ResxSafeWriter
         }
 
         ResxEntryKind validatedKind = ResxSafeReader.ValidateTypeAttribute(entry.Name, entry.TypeName, options);
-        if (entry.Kind == ResxEntryKind.Primitive && validatedKind != ResxEntryKind.Primitive)
+        if (entry.Kind != validatedKind)
         {
             throw new ResxSecurityException(
                 ResxSecurityFailureKind.UnsafeType,
                 entry.Name,
                 entry.TypeName,
-                $"Primitive entry '{entry.Name}' must specify an allowlisted primitive TypeName.");
+                entry.Kind == ResxEntryKind.Primitive
+                    ? $"Primitive entry '{entry.Name}' must specify an allowlisted primitive TypeName."
+                    : $"Entry '{entry.Name}' has TypeName kind '{validatedKind}' which does not match declared kind '{entry.Kind}'.");
         }
 
         valueToWrite = entry.Value;

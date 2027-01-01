@@ -33,15 +33,19 @@ internal static class BuildToolsXmlHelper
             ? containment.ResolveAndEnsureContained(path)
             : path;
 
-        var info = new FileInfo(targetPath);
-        if (info.Length > options.MaxInputBytes)
+        using var fs = new FileStream(targetPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var pooled = new XmlPooledBufferWriter(
+            initialCapacity: Math.Min(4096, Math.Max(1, options.MaxInputBytes)),
+            zeroBuffersOnDispose: true,
+            maxBytes: options.MaxInputBytes);
+        if (!pooled.TryReadFrom(fs))
         {
             throw new XmlProcessingException(
-                string.Create(CultureInfo.InvariantCulture, $"Input file '{path}' size ({info.Length} bytes) exceeds MaxInputBytes limit of {options.MaxInputBytes}."),
+                string.Create(CultureInfo.InvariantCulture, $"Input file exceeds MaxInputBytes limit of {options.MaxInputBytes}."),
                 XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
-        return File.ReadAllBytes(targetPath);
+        return pooled.WrittenSpan.ToArray();
     }
 
     internal static XmlTriviaElement? FindLastChildElement(XmlTriviaElement parent)
@@ -67,7 +71,7 @@ internal static class BuildToolsXmlHelper
         string groupIndent = newline + container.DetectLeadingIndent("  ", requireLineBreak: true);
         string lineIndent = groupIndent.Length > newline.Length ? groupIndent[newline.Length..] : string.Empty;
         string childIndent = newline + lineIndent + "  ";
-        patcher.InsertElementAfter(container, writer =>
+        patcher.ReplaceElement(container, writer =>
         {
             writer.StartElement(container.Name);
             IReadOnlyList<XmlTriviaAttribute> attrs = container.Attributes;
@@ -87,7 +91,6 @@ internal static class BuildToolsXmlHelper
             WriteWhitespace(writer, newline + lineIndent, topLevel: false);
             writer.EndElement();
         });
-        patcher.RemoveElement(container);
     }
 
     internal static string PrefixOf(XmlTriviaElement element) =>

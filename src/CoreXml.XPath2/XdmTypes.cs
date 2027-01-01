@@ -386,7 +386,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
         {
             XdmTemporalHelpers.SplitDurationComponents(_totalSeconds, out bool neg, out decimal d, out _, out _, out _);
             long mag = (long)d;
-            return neg ? -mag : mag;
+            return neg ? checked(-mag) : mag;
         }
     }
 
