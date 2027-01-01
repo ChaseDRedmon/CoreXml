@@ -32,7 +32,7 @@ internal static class StreamingValidationRunner
             while (!state.ShouldStopEarly && reader.Read())
                 state.ConsumeToken(ref reader, utf8Xml, baseOffset: 0);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, reader.BytesConsumed, rule, utf8Xml);
@@ -55,7 +55,7 @@ internal static class StreamingValidationRunner
             while (!state.ShouldStopEarly && reader.Read())
                 state.ConsumeToken(ref reader, [], baseOffset: 0);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, reader.BytesConsumed, rule, []);
@@ -196,7 +196,7 @@ internal static class StreamingValidationRunner
                 if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
                     continue;
 
-                int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
+                int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state, cancellationToken);
                 if (consumed > 0)
                 {
                     state.AdvanceChunkLineInfo(buffer.AsSpan(0, consumed));
@@ -269,7 +269,7 @@ internal static class StreamingValidationRunner
                     continue;
                 }
 
-                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state);
+                long consumed = ProcessSequenceChunk(buffer, isFinal, totalConsumed, ref readerState, state, cancellationToken);
                 SequencePosition consumedPos = buffer.GetPosition(consumed);
                 if (consumed > 0)
                 {
@@ -300,15 +300,20 @@ internal static class StreamingValidationRunner
         bool isFinal,
         long baseOffset,
         ref Utf8XmlReaderState readerState,
-        StreamingValidationState state)
+        StreamingValidationState state,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var reader = new Utf8XmlReader(span, isFinal, readerState);
         try
         {
             while (!state.ShouldStopEarly && reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 state.ConsumeToken(ref reader, span, baseOffset);
+            }
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, span);
@@ -322,16 +327,21 @@ internal static class StreamingValidationRunner
         bool isFinal,
         long baseOffset,
         ref Utf8XmlReaderState readerState,
-        StreamingValidationState state)
+        StreamingValidationState state,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ReadOnlySpan<byte> singleSpan = sequence.IsSingleSegment ? sequence.FirstSpan : [];
         var reader = new Utf8XmlReader(sequence, isFinal, readerState);
         try
         {
             while (!state.ShouldStopEarly && reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 state.ConsumeToken(ref reader, singleSpan, baseOffset);
+            }
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or OverflowException)
         {
             (XmlSchemaErrorCode code, string rule) = ClassifyReaderError(ex);
             state.RecordFatalSyntaxOrLimitError(code, ex.Message, baseOffset + reader.BytesConsumed, rule, singleSpan);

@@ -73,13 +73,29 @@ internal sealed class XsdSchemaCompiler
                 preloadedByLocation[rootSchemas[i].Location!] = rootSchemas[i].Utf8Schema;
         }
 
+        if (rootSchemas.Count > options.MaxSchemaDocuments)
+        {
+            throw new XmlSchemaException(
+                string.Create(CultureInfo.InvariantCulture, $"Schema document count exceeded MaxSchemaDocuments ({options.MaxSchemaDocuments})."),
+                XmlSchemaErrorCode.LimitExceeded,
+                rootSchemas[options.MaxSchemaDocuments].Location);
+        }
+
         if (preloadedByLocation.Count > 0)
         {
+            long preScanBytes = 0;
             for (int i = 0; i < rootSchemas.Count; i++)
             {
                 (_, ReadOnlyMemory<byte> bytes, string? loc) = rootSchemas[i];
-                if (bytes.Length > options.MaxSchemaBytes)
-                    continue;
+                preScanBytes += bytes.Length;
+                if (preScanBytes > options.MaxSchemaBytes)
+                {
+                    throw new XmlSchemaException(
+                        string.Create(CultureInfo.InvariantCulture, $"Total schema size exceeded MaxSchemaBytes ({options.MaxSchemaBytes})."),
+                        XmlSchemaErrorCode.LimitExceeded,
+                        loc);
+                }
+
                 XsdSchemaDocumentAst preDoc = XsdSchemaParser.Parse(bytes.Span, loc);
                 for (int d = 0; d < preDoc.Directives.Count; d++)
                 {

@@ -379,7 +379,7 @@ public sealed class SchematronSchema
                 "CXML_SCH_LIMIT_SCHEMA_BYTES",
                 string.Create(CultureInfo.InvariantCulture, $"Total Schematron schema bytes exceeded MaxTotalSchemaBytes ({opts.MaxTotalSchemaBytes})."));
         }
-        using XmlDocument doc = XmlDocument.Parse(schematronXml);
+        using XmlDocument doc = ParseSchemaXml(schematronXml, opts.MaxTotalSchemaBytes);
         CompiledSchematronSchema compiled = SchematronCompiler.Compile(doc, opts, initialBytes);
         return new SchematronSchema(compiled);
     }
@@ -394,7 +394,7 @@ public sealed class SchematronSchema
                 "CXML_SCH_LIMIT_SCHEMA_BYTES",
                 string.Create(CultureInfo.InvariantCulture, $"Total Schematron schema bytes exceeded MaxTotalSchemaBytes ({opts.MaxTotalSchemaBytes})."));
         }
-        using XmlDocument doc = XmlDocument.Parse(utf8Schematron);
+        using XmlDocument doc = ParseSchemaXml(utf8Schematron, opts.MaxTotalSchemaBytes);
         CompiledSchematronSchema compiled = SchematronCompiler.Compile(doc, opts, utf8Schematron.Length);
         return new SchematronSchema(compiled);
     }
@@ -419,7 +419,7 @@ public sealed class SchematronSchema
     /// <summary>Parses and validates UTF-8 XML bytes against this compiled ISO Schematron schema.</summary>
     public SchematronReport Validate(ReadOnlySpan<byte> utf8Xml, SchematronValidationOptions? options = null)
     {
-        using XmlDocument doc = XmlDocument.Parse(utf8Xml);
+        using XmlDocument doc = ParseInstanceXml(utf8Xml);
         return Validate(doc, options);
     }
 
@@ -427,7 +427,57 @@ public sealed class SchematronSchema
     public SchematronReport Validate(string xml, SchematronValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        using XmlDocument doc = XmlDocument.Parse(xml);
+        using XmlDocument doc = ParseInstanceXml(xml);
         return Validate(doc, options);
+    }
+
+    private static XmlDocument ParseSchemaXml(string xml, long maxBytes)
+    {
+        int cappedMax = (int)Math.Min(maxBytes, int.MaxValue);
+        try
+        {
+            return XmlDocument.Parse(xml, new XmlDocumentOptions { MaxDocumentBytes = cappedMax });
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException or InvalidOperationException)
+        {
+            throw new SchematronException("CXML_SCH_XML_SYNTAX", "Malformed Schematron XML schema.", ex);
+        }
+    }
+
+    private static XmlDocument ParseSchemaXml(ReadOnlySpan<byte> utf8Xml, long maxBytes)
+    {
+        int cappedMax = (int)Math.Min(maxBytes, int.MaxValue);
+        try
+        {
+            return XmlDocument.Parse(utf8Xml, new XmlDocumentOptions { MaxDocumentBytes = cappedMax });
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException or InvalidOperationException)
+        {
+            throw new SchematronException("CXML_SCH_XML_SYNTAX", "Malformed Schematron XML schema.", ex);
+        }
+    }
+
+    private static XmlDocument ParseInstanceXml(ReadOnlySpan<byte> utf8Xml)
+    {
+        try
+        {
+            return XmlDocument.Parse(utf8Xml, new XmlDocumentOptions());
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException or InvalidOperationException)
+        {
+            throw new SchematronException("CXML_SCH_XML_SYNTAX", "Malformed XML document for Schematron validation.", ex);
+        }
+    }
+
+    private static XmlDocument ParseInstanceXml(string xml)
+    {
+        try
+        {
+            return XmlDocument.Parse(xml, new XmlDocumentOptions());
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException or InvalidOperationException)
+        {
+            throw new SchematronException("CXML_SCH_XML_SYNTAX", "Malformed XML document for Schematron validation.", ex);
+        }
     }
 }

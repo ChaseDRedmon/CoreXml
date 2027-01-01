@@ -359,6 +359,7 @@ public sealed class DtdInfosetReaderTests
     }
 
     [Test]
+    [NonParallelizable]
     public void CreateReader_TextReader_PrologRewriter_ZeroesGrownAndPrefixCharBuffersOnDispose()
     {
         // Leading comment > 2048 chars forces PrologRewriter.Rewrite(TextReader) to grow its pooled char[] buffer.

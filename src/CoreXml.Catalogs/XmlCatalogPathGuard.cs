@@ -333,7 +333,38 @@ internal static class XmlCatalogPathGuard
             zeroBuffersOnDispose: true,
             maxBytes: effectiveMax);
 
-        if (!writer.TryReadFrom(stream))
+        bool withinLimit;
+        try
+        {
+            withinLimit = writer.TryReadFrom(stream);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            XmlCatalogFailureKind failureKind = ex is FileNotFoundException or DirectoryNotFoundException
+                ? XmlCatalogFailureKind.ResourceNotFound
+                : XmlCatalogFailureKind.IoError;
+
+            if (isCatalogStream)
+            {
+                throw CreateException(
+                    options,
+                    failureKind,
+                    "Failed to read XML catalog stream.",
+                    $"Failed to read XML catalog stream '{uri}': {ex.Message}",
+                    uri,
+                    ex);
+            }
+
+            throw CreateException(
+                options,
+                failureKind,
+                "Failed to read catalog resource stream.",
+                $"Failed to read catalog resource stream '{uri}': {ex.Message}",
+                uri,
+                ex);
+        }
+
+        if (!withinLimit)
         {
             string formattedLimit = XmlCatalogIdentifier.FormatLong(maxBytes);
             if (isCatalogStream)
@@ -365,7 +396,7 @@ internal static class XmlCatalogPathGuard
         return CreateException(
             options,
             XmlCatalogFailureKind.NetworkSchemeProhibited,
-            $"URI scheme '{scheme}' is prohibited by catalog security policy.",
+            "URI scheme is prohibited by catalog security policy.",
             $"URI scheme '{scheme}' in '{targetUri}' is prohibited by catalog security policy.");
     }
 }

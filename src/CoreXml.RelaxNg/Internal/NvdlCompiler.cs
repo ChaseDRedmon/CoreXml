@@ -340,6 +340,15 @@ internal static class NvdlCompiler
 
         if (inlineSchema.HasValue)
         {
+            long remaining = options.MaxSchemaBytes - totalSchemaBytes;
+            if (remaining <= 0)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Cumulative NVDL schema bytes exceeded MaxSchemaBytes ({options.MaxSchemaBytes})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    options.BaseUri);
+            }
+
             XmlElementView? embeddedRoot = null;
             foreach (XmlElementView c in inlineSchema.Value.EnumerateElements())
             {
@@ -349,13 +358,23 @@ internal static class NvdlCompiler
             if (embeddedRoot.HasValue)
             {
                 inlineRootNs = embeddedRoot.Value.NamespaceUri;
-                schemaBytes = SerializeElementUtf8(embeddedRoot.Value, includeNamespaceDecls: true, options.MaxSchemaBytes);
+                schemaBytes = SerializeElementUtf8(embeddedRoot.Value, includeNamespaceDecls: true, remaining);
             }
             else
             {
                 try
                 {
-                    schemaBytes = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(inlineSchema.Value.GetInnerText());
+                    string inlineText = inlineSchema.Value.GetInnerText();
+                    Encoding strictUtf8 = XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8);
+                    if (inlineText.Length > remaining || strictUtf8.GetByteCount(inlineText) > remaining)
+                    {
+                        throw new RelaxNgException(
+                            string.Create(CultureInfo.InvariantCulture, $"Cumulative NVDL schema bytes exceeded MaxSchemaBytes ({options.MaxSchemaBytes})."),
+                            RelaxNgErrorCode.LimitExceeded,
+                            options.BaseUri);
+                    }
+
+                    schemaBytes = strictUtf8.GetBytes(inlineText);
                 }
                 catch (EncoderFallbackException ex)
                 {
@@ -365,6 +384,15 @@ internal static class NvdlCompiler
                         options.BaseUri,
                         innerException: ex);
                 }
+            }
+
+            totalSchemaBytes += schemaBytes.Length;
+            if (totalSchemaBytes > options.MaxSchemaBytes)
+            {
+                throw new RelaxNgException(
+                    string.Create(CultureInfo.InvariantCulture, $"Cumulative NVDL schema bytes exceeded MaxSchemaBytes ({options.MaxSchemaBytes})."),
+                    RelaxNgErrorCode.LimitExceeded,
+                    options.BaseUri);
             }
         }
         else if (!string.IsNullOrEmpty(schemaHref))
@@ -400,13 +428,14 @@ internal static class NvdlCompiler
             throw new RelaxNgException("NVDL <validate> requires either a 'schema' attribute or an inline <schema> child element.", RelaxNgErrorCode.SchemaCompileError, options.BaseUri);
         }
 
-        NvdlValidatorKind kind = DetermineValidatorKind(schemaType, schemaHref, inlineRootNs, schemaBytes.Span, options.MaxSchemaBytes);
+        long remainingSchemaBudget = Math.Max(1L, options.MaxSchemaBytes - (totalSchemaBytes - schemaBytes.Length));
+        NvdlValidatorKind kind = DetermineValidatorKind(schemaType, schemaHref, inlineRootNs, schemaBytes.Span, remainingSchemaBudget);
         switch (kind)
         {
             case NvdlValidatorKind.RelaxNgXml:
             case NvdlValidatorKind.RelaxNgCompact:
             {
-                var rngOpts = CloneRngOptions(options.RelaxNgOptions, options.ResourceResolver, effectiveUri, options.MaxSchemaBytes);
+                var rngOpts = CloneRngOptions(options.RelaxNgOptions, options.ResourceResolver, effectiveUri, remainingSchemaBudget);
                 RelaxNgSchema schema = kind == NvdlValidatorKind.RelaxNgCompact
                     ? RelaxNgSchema.CompileCompact(schemaBytes.Span, rngOpts)
                     : RelaxNgSchema.CompileXml(schemaBytes.Span, rngOpts);
@@ -414,15 +443,39 @@ internal static class NvdlCompiler
             }
             case NvdlValidatorKind.XmlSchema:
             {
-                var xsdOpts = CloneXsdOptions(options.XsdOptions, options.ResourceResolver, effectiveUri, options.MaxSchemaBytes);
-                XmlCompiledSchema xsd = XmlCompiledSchema.Compile(schemaBytes.Span, xsdOpts);
-                return new CompiledNvdlValidator { Kind = kind, XmlSchema = xsd };
+                var xsdOpts = CloneXsdOptions(options.XsdOptions, options.ResourceResolver, effectiveUri, remainingSchemaBudget);
+                try
+                {
+                    XmlCompiledSchema xsd = XmlCompiledSchema.Compile(schemaBytes.Span, xsdOpts);
+                    return new CompiledNvdlValidator { Kind = kind, XmlSchema = xsd };
+                }
+                catch (XmlSchemaException ex)
+                {
+                    RelaxNgErrorCode code = ex.ErrorCode == XmlSchemaErrorCode.LimitExceeded
+                        ? RelaxNgErrorCode.LimitExceeded
+                        : ex.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError
+                            ? RelaxNgErrorCode.XmlSyntaxError
+                            : RelaxNgErrorCode.SchemaCompileError;
+                    throw new RelaxNgException($"Failed to compile NVDL XSD validator: {ex.Message}", code, effectiveUri, innerException: ex);
+                }
             }
             case NvdlValidatorKind.Schematron:
             {
-                var schOpts = CloneSchematronOptions(options.SchematronOptions, options.ResourceResolver, effectiveUri, options.MaxSchemaBytes);
-                SchematronSchema sch = SchematronSchema.Compile(schemaBytes.Span, schOpts);
-                return new CompiledNvdlValidator { Kind = kind, Schematron = sch };
+                var schOpts = CloneSchematronOptions(options.SchematronOptions, options.ResourceResolver, effectiveUri, remainingSchemaBudget);
+                try
+                {
+                    SchematronSchema sch = SchematronSchema.Compile(schemaBytes.Span, schOpts);
+                    return new CompiledNvdlValidator { Kind = kind, Schematron = sch };
+                }
+                catch (SchematronException ex)
+                {
+                    RelaxNgErrorCode code = ex.FailureCode.Contains("LIMIT", StringComparison.Ordinal)
+                        ? RelaxNgErrorCode.LimitExceeded
+                        : ex.FailureCode.Contains("XML_SYNTAX", StringComparison.Ordinal)
+                            ? RelaxNgErrorCode.XmlSyntaxError
+                            : RelaxNgErrorCode.SchemaCompileError;
+                    throw new RelaxNgException($"Failed to compile NVDL Schematron validator: {ex.Message}", code, effectiveUri, innerException: ex);
+                }
             }
             default:
                 throw new RelaxNgException($"Unsupported NVDL validator kind '{kind}'.", RelaxNgErrorCode.SchemaCompileError, options.BaseUri);
@@ -512,10 +565,32 @@ internal static class NvdlCompiler
 
     internal static byte[] SerializeElementUtf8(XmlElementView el, bool includeNamespaceDecls, long maxBytes)
     {
-        using var writerBuf = new XmlPooledBufferWriter(512);
-        using var writer = new Utf8XmlWriter(writerBuf, new XmlWriterOptions { MaxDepth = 512, NamespaceMode = true, MaxNamespaceDeclarations = 128 });
-        WriteElement(writer, el, includeNamespaceDecls, isRoot: true);
-        writer.Complete();
+        int cappedMax = (int)Math.Min(Math.Max(maxBytes, 1L), Array.MaxLength);
+        using var writerBuf = new XmlPooledBufferWriter(
+            initialCapacity: Math.Min(512, cappedMax),
+            zeroBuffersOnDispose: true,
+            maxBytes: cappedMax);
+        try
+        {
+            using var writer = new Utf8XmlWriter(writerBuf, new XmlWriterOptions { MaxDepth = 512, NamespaceMode = true, MaxNamespaceDeclarations = 128 });
+            WriteElement(writer, el, includeNamespaceDecls, isRoot: true);
+            writer.Complete();
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new RelaxNgException(
+                string.Create(CultureInfo.InvariantCulture, $"Inline NVDL schema exceeded MaxSchemaBytes ({maxBytes})."),
+                RelaxNgErrorCode.LimitExceeded,
+                innerException: ex);
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new RelaxNgException(
+                $"Failed to serialize inline NVDL schema: {ex.Message}",
+                RelaxNgErrorCode.SchemaCompileError,
+                innerException: ex);
+        }
+
         if (writerBuf.WrittenCount > maxBytes)
         {
             throw new RelaxNgException(

@@ -760,15 +760,30 @@ public static class DtdInfosetReader
             return result;
         }
 
+        private bool _disposed;
+
         public override void Close() => inner.Close();
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            if (disposing && !_disposed)
             {
-                inner.Dispose();
-                ownsStream?.Dispose();
-                ownsTextReader?.Dispose();
+                _disposed = true;
+                try
+                {
+                    inner.Dispose();
+                }
+                finally
+                {
+                    try
+                    {
+                        ownsStream?.Dispose();
+                    }
+                    finally
+                    {
+                        ownsTextReader?.Dispose();
+                    }
+                }
             }
 
             base.Dispose(disposing);
