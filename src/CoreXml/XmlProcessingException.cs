@@ -43,6 +43,7 @@ public class XmlProcessingException : Exception
         LinePosition = linePosition;
         SourceUri = sourceUri;
         HResult = unchecked((int)0x80131940); // Existing XML processing error code.
+        XmlTelemetry.RecordQuotaRejection(failureKind);
     }
 
     /// <summary>Gets the machine-readable category of this XML processing failure.</summary>

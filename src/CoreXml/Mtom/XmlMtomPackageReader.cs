@@ -601,13 +601,13 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         {
             long newLen = _length + data.Length;
             if (newLen > _maxPartBytes)
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
+                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
             long nextTotal = TotalAttachmentBytes;
             if (_allowSpill)
             {
                 nextTotal += data.Length;
                 if (nextTotal > MaxTotalAttachmentBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({MaxTotalAttachmentBytes})."));
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({MaxTotalAttachmentBytes})."), XmlProcessingFailureKind.MaxSizeExceeded);
             }
             if (_spill is null && !(_allowSpill && newLen > _spillThreshold))
             {
@@ -628,12 +628,12 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         {
             _length += data.Length;
             if (_length > _maxPartBytes)
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
+                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
             if (_allowSpill)
             {
                 totalAttachmentBytes += data.Length;
                 if (totalAttachmentBytes > maxTotalAttachmentBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."));
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."), XmlProcessingFailureKind.MaxSizeExceeded);
             }
 
             if (_spill is null && _allowSpill && _length > _spillThreshold)
@@ -663,12 +663,12 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         {
             _length += data.Length;
             if (_length > _maxPartBytes)
-                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."));
+                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME part exceeds size limit ({_maxPartBytes} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
             if (_allowSpill)
             {
                 totalAttachmentBytes += data.Length;
                 if (totalAttachmentBytes > maxTotalAttachmentBytes)
-                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."));
+                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Total MTOM attachment bytes exceed MaxTotalAttachmentBytes limit ({maxTotalAttachmentBytes})."), XmlProcessingFailureKind.MaxSizeExceeded);
             }
 
             if (_spill is null && !(_allowSpill && _length > _spillThreshold))

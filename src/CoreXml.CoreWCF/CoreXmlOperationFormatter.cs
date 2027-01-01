@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics;
 using CoreXml.Serialization;
 using System.Xml;
 using CoreWCF;
@@ -76,19 +77,61 @@ namespace CoreXml.CoreWCF
         protected override void SerializeBody(XmlDictionaryWriter writer, MessageVersion version, string action, MessageDescription messageDescription, object? returnValue, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestBodySerializer : _replyBodySerializer;
-            serializer!.SerializeBody(writer, returnValue, parameters);
+            using Activity? activity = CoreXmlCoreWcfTelemetry.StartSerializeBody();
+            long startTimestamp = CoreXmlCoreWcfTelemetry.GetStartTimestamp(activity);
+            try
+            {
+                serializer!.SerializeBody(writer, returnValue, parameters);
+                CoreXmlCoreWcfTelemetry.Record(activity, startTimestamp, "serialize_body", isRequest, version, "success");
+            }
+            catch (Exception ex)
+            {
+                CoreXmlCoreWcfTelemetry.Record(
+                    activity,
+                    startTimestamp,
+                    "serialize_body",
+                    isRequest,
+                    version,
+                    "failure",
+                    CoreXmlCoreWcfTelemetry.FailureKindTag(ex));
+                throw;
+            }
         }
 
         protected override object? DeserializeBody(XmlDictionaryReader reader, MessageVersion version, string action, MessageDescription messageDescription, object?[] parameters, bool isRequest)
         {
             var serializer = isRequest ? _requestBodySerializer : _replyBodySerializer;
+            using Activity? activity = CoreXmlCoreWcfTelemetry.StartDeserializeBody();
+            long startTimestamp = CoreXmlCoreWcfTelemetry.GetStartTimestamp(activity);
             try
             {
-                return serializer!.DeserializeBody(reader, parameters, isRequest);
+                object? result = serializer!.DeserializeBody(reader, parameters, isRequest);
+                CoreXmlCoreWcfTelemetry.Record(activity, startTimestamp, "deserialize_body", isRequest, version, "success");
+                return result;
             }
             catch (Exception ex) when (isRequest && IsInputFailure(ex))
             {
+                CoreXmlCoreWcfTelemetry.Record(
+                    activity,
+                    startTimestamp,
+                    "deserialize_body",
+                    isRequest,
+                    version,
+                    "failure",
+                    CoreXmlCoreWcfTelemetry.FailureKindTag(ex));
                 throw RequestFault(version, ex);
+            }
+            catch (Exception ex)
+            {
+                CoreXmlCoreWcfTelemetry.Record(
+                    activity,
+                    startTimestamp,
+                    "deserialize_body",
+                    isRequest,
+                    version,
+                    "failure",
+                    CoreXmlCoreWcfTelemetry.FailureKindTag(ex));
+                throw;
             }
         }
 

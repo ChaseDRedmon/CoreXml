@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using CoreXml.Serialization;
 using Microsoft.AspNetCore.Http;
@@ -94,59 +95,81 @@ public sealed class CoreXmlOutputFormatter : TextOutputFormatter
         }
 
         HttpContext httpContext = context.HttpContext;
-        Type objectType = context.ObjectType ?? context.Object.GetType();
-        if (!CoreXmlValidation.IsValidRootType(objectType))
+        using Activity? activity = CoreXmlAspNetCoreTelemetry.StartWrite();
+        long startTimestamp = CoreXmlAspNetCoreTelemetry.GetStartTimestamp(activity);
+        try
         {
-            throw new NotSupportedException($"'{objectType}' cannot be used as an XML metadata root.");
-        }
+            Type objectType = context.ObjectType ?? context.Object.GetType();
+            if (!CoreXmlValidation.IsValidRootType(objectType))
+            {
+                throw new NotSupportedException($"'{objectType}' cannot be used as an XML metadata root.");
+            }
 
-        bool problem = ProblemXml.CanWrite(context);
-        CancellationToken token = httpContext.RequestAborted;
-        if (selectedEncoding.CodePage == Encoding.UTF8.CodePage)
-        {
+            bool problem = ProblemXml.CanWrite(context);
+            CancellationToken token = httpContext.RequestAborted;
+            if (selectedEncoding.CodePage == Encoding.UTF8.CodePage)
+            {
+                try
+                {
+                    if (problem)
+                        await ProblemXml.WriteAsync(httpContext.Response.Body, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                    else
+                        await SerializeToPipeUnconditionalAsync(
+                            httpContext.Response.BodyWriter, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                }
+                catch
+                {
+                    if (httpContext.Response.HasStarted)
+                        httpContext.Abort();
+                    throw;
+                }
+                CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "write", "success");
+                return;
+            }
+
+            bool utf16 = selectedEncoding.CodePage is 1200 or 1201;
+            bool explicitEndian = selectedEncoding is XmlFormatterEncoding ||
+                XmlFormatterEncoding.IsExplicit(context.ContentType.Value ?? httpContext.Response.ContentType);
+            Encoding target = selectedEncoding.CodePage switch
+            {
+                1200 => XmlFormatterEncoding.Generic,
+                1201 => XmlFormatterEncoding.GenericBig,
+                _ => selectedEncoding
+            };
+            using var staged = new StagingResponseStream(httpContext.Response.Body);
             try
             {
+                using var output = XmlEncoding.CreateTranscodingWriteStream(staged, target, emitPreamble: utf16 && !explicitEndian,
+                    synchronous: false, token);
                 if (problem)
-                    await ProblemXml.WriteAsync(httpContext.Response.Body, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                    await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
                 else
-                    await SerializeToPipeUnconditionalAsync(
-                        httpContext.Response.BodyWriter, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                    await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
+                await output.FinishAsync(token).ConfigureAwait(false);
+                await staged.CommitFinalAsync(token).ConfigureAwait(false);
+                await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
             }
             catch
             {
-                if (httpContext.Response.HasStarted)
+                if (staged.HasCommitted || httpContext.Response.HasStarted)
                     httpContext.Abort();
                 throw;
             }
-            return;
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "write", "success");
         }
-
-        bool utf16 = selectedEncoding.CodePage is 1200 or 1201;
-        bool explicitEndian = selectedEncoding is XmlFormatterEncoding ||
-            XmlFormatterEncoding.IsExplicit(context.ContentType.Value ?? httpContext.Response.ContentType);
-        Encoding target = selectedEncoding.CodePage switch
+        catch (OperationCanceledException) when (httpContext.RequestAborted.IsCancellationRequested)
         {
-            1200 => XmlFormatterEncoding.Generic,
-            1201 => XmlFormatterEncoding.GenericBig,
-            _ => selectedEncoding
-        };
-        using var staged = new StagingResponseStream(httpContext.Response.Body);
-        try
-        {
-            using var output = XmlEncoding.CreateTranscodingWriteStream(staged, target, emitPreamble: utf16 && !explicitEndian,
-                synchronous: false, token);
-            if (problem)
-                await ProblemXml.WriteAsync(output, context.Object, _options, token).ConfigureAwait(ConfigureAwaitOptions.None);
-            else
-                await SerializeToStreamUnconditionalAsync(output, context.Object, objectType, token).ConfigureAwait(ConfigureAwaitOptions.None);
-            await output.FinishAsync(token).ConfigureAwait(false);
-            await staged.CommitFinalAsync(token).ConfigureAwait(false);
-            await httpContext.Response.Body.FlushAsync(token).ConfigureAwait(ConfigureAwaitOptions.None);
+            CoreXmlAspNetCoreTelemetry.Record(activity, startTimestamp, "write", "canceled");
+            throw;
         }
-        catch
+        catch (Exception ex)
         {
-            if (staged.HasCommitted || httpContext.Response.HasStarted)
-                httpContext.Abort();
+            CoreXmlAspNetCoreTelemetry.Record(
+                activity,
+                startTimestamp,
+                "write",
+                "failure",
+                CoreXmlAspNetCoreTelemetry.FailureKindTag(ex));
             throw;
         }
     }
