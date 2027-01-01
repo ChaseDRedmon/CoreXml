@@ -63,7 +63,7 @@ internal static partial class ReflectionFastWrite
             ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
         seenKeys ??= [with(StringComparer.Ordinal)];
         if (!seenKeys.Add(converted))
-            ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{converted}'.");
+            ThrowHelper.ThrowXmlProcessingException("Dictionary key naming policy produced a duplicate key.");
         return converted;
     }
 

@@ -361,7 +361,14 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     {
         EnsureCapacity(sizeHint);
         byte[] buf = _buffer!;
-        return buf.AsMemory(_written, Math.Min(buf.Length, _maxBytes) - _written);
+        int available = Math.Min(buf.Length, _maxBytes) - _written;
+        if (_zeroBuffersOnDispose)
+        {
+            int exposedEnd = _written + available;
+            if (exposedEnd > _highWaterMark)
+                _highWaterMark = exposedEnd;
+        }
+        return buf.AsMemory(_written, available);
     }
 
     /// <inheritdoc />
@@ -369,7 +376,14 @@ public sealed class XmlPooledBufferWriter : IBufferWriter<byte>, IDisposable
     {
         EnsureCapacity(sizeHint);
         byte[] buf = _buffer!;
-        return buf.AsSpan(_written, Math.Min(buf.Length, _maxBytes) - _written);
+        int available = Math.Min(buf.Length, _maxBytes) - _written;
+        if (_zeroBuffersOnDispose)
+        {
+            int exposedEnd = _written + available;
+            if (exposedEnd > _highWaterMark)
+                _highWaterMark = exposedEnd;
+        }
+        return buf.AsSpan(_written, available);
     }
 
     /// <summary>

@@ -142,7 +142,7 @@ public sealed class DictionaryKeyPolicyTests
         var collision = new DelegatePolicy(_ => "same");
         var error = ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => Serializer.Serialize(
             new Dictionary<string, string?>(StringComparer.Ordinal) { ["a"] = "first", ["b"] = "second" }, Options(collision)));
-        error.Message.ShouldBe("Dictionary key naming policy produced duplicate key 'same'.");
+        error.Message.ShouldBe("Dictionary key naming policy produced a duplicate key.");
         collision.Seen.ShouldBe(new[] { "a", "b" });
     }
 
@@ -230,7 +230,7 @@ public sealed class DictionaryKeyPolicyTests
             var options = Options(policy); var child = new CountingIntConverter(string.Equals(mode, "child", StringComparison.Ordinal) ? sentinel : null); options.Converters.Add(child);
             using var output = new MemoryStream();
             if (string.Equals(mode, "success", StringComparison.Ordinal)) Serializer.Serialize(output, dictionary, options);
-            else if (string.Equals(mode, "collision", StringComparison.Ordinal)) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(output, dictionary, options)).Message.ShouldBe("Dictionary key naming policy produced duplicate key 'same'.");
+            else if (string.Equals(mode, "collision", StringComparison.Ordinal)) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(output, dictionary, options)).Message.ShouldBe("Dictionary key naming policy produced a duplicate key.");
             else if (string.Equals(mode, "null", StringComparison.Ordinal)) ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Serialize(output, dictionary, options)).Message.ShouldBe("The dictionary key naming policy returned null.");
             else ShouldlyTestExtensions.ShouldThrowExact<ApplicationException>(() => Serializer.Serialize(output, dictionary, options)).ShouldBeSameAs(sentinel);
             dictionary.Enumerations.ShouldBe(1); dictionary.Disposals.ShouldBe(1); output.CanWrite.ShouldBeTrue();

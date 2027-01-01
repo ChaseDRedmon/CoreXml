@@ -1510,12 +1510,13 @@ public sealed partial class XmlSerializerGenerator
                 ScanType(root);
         }
 
-        static void EmitBufHelper(SourceWriter sw, string helperName, string paramType)
+        string __fastBufZeroExpr = FastUtf8BufferZeroCtorExpr(coreAssembly, "__buf.AsSpan()");
+        void EmitBufHelper(SourceWriter sw, string helperName, string paramType)
         {
             using (sw.Method($"private static string {helperName}({paramType} v)"))
             {
                 sw.WriteLine("global::CoreXml.Internal.StackBuffer64<byte> __buf = default;");
-                sw.WriteLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+                sw.WriteLine($"var __sb = {__fastBufZeroExpr};");
                 sw.WriteLine("try { __sb.WriteFormat(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
             }
         }
@@ -1551,7 +1552,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method("private static string __FormatCore_ExtendedNumeric<T>(T v) where T : struct"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer64<byte> __buf = default;");
-                w.WriteLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+                w.WriteLine($"var __sb = {__fastBufZeroExpr};");
                 w.WriteLine("try { __sb.WriteExtendedNumeric(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
             }
         }
@@ -1571,7 +1572,7 @@ public sealed partial class XmlSerializerGenerator
             using (w.Method("private static string __FormatCore_Complex(global::System.Numerics.Complex v)"))
             {
                 w.WriteLine("global::CoreXml.Internal.StackBuffer128<byte> __buf = default;");
-                w.WriteLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+                w.WriteLine($"var __sb = {__fastBufZeroExpr};");
                 w.WriteLine("try { __sb.WriteFormat(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
             }
         }

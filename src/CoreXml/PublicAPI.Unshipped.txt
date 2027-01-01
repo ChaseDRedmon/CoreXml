@@ -1,1 +1,4 @@
 #nullable enable
+CoreXml.Internal.FastUtf8Buffer.AbortAndDispose() -> void
+CoreXml.XmlStreamBufferWriter.Abort() -> void
+CoreXml.XmlStreamBufferWriter.IsAborted.get -> bool
