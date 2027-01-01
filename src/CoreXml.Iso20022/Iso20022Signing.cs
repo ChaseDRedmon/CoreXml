@@ -658,12 +658,16 @@ public static class Iso20022Verifier
                 throw new Iso20022ValidationException(Iso20022ErrorCode.EnvelopeSwapDetected, "Both <AppHdr> and <Document> slots must be independently verified.");
 
             // Step 3: Re-parse strictly from the verified canonical slices (NEVER from unverified input!)
-            byte[] verifiedAppHdrBytes = appHdrSel.ToUtf8Bytes();
-            byte[] verifiedDocBytes = docSel.ToUtf8Bytes();
-            byte[]? syntheticVerifiedEnvelope = null;
+            byte[]? verifiedAppHdrBytes = null;
+            byte[]? verifiedDocBytes = null;
             try
             {
-                syntheticVerifiedEnvelope = BuildCanonicalEnvelope(info.RootLocalName, info.RootNamespaceUri, verifiedAppHdrBytes, verifiedDocBytes);
+                verifiedAppHdrBytes = appHdrSel.ToUtf8Bytes();
+                verifiedDocBytes = docSel.ToUtf8Bytes();
+                using var envelopeBuffer = new XmlPooledBufferWriter(
+                    initialCapacity: verifiedAppHdrBytes.Length + verifiedDocBytes.Length + 128,
+                    zeroBuffersOnDispose: true);
+                WriteCanonicalEnvelope(envelopeBuffer, info.RootLocalName, info.RootNamespaceUri, verifiedAppHdrBytes, verifiedDocBytes);
                 Iso20022EnvelopeValidationOptions postVerifyOpts = new()
                 {
                     CharacterSet = opts.EnvelopeOptions.CharacterSet,
@@ -684,7 +688,7 @@ public static class Iso20022Verifier
                     AdditionalCriticalElements = opts.EnvelopeOptions.AdditionalCriticalElements,
                 };
 
-                Iso20022EnvelopeValidationResult validated = Iso20022EnvelopeReader.ValidateEnvelope(syntheticVerifiedEnvelope, postVerifyOpts);
+                Iso20022EnvelopeValidationResult validated = Iso20022EnvelopeReader.ValidateEnvelope(envelopeBuffer.WrittenSpan, postVerifyOpts);
                 if (!validated.IsValid)
                     throw Iso20022ValidationException.FromDiagnostic(validated.Diagnostics[0]);
 
@@ -692,10 +696,10 @@ public static class Iso20022Verifier
             }
             finally
             {
-                System.Security.Cryptography.CryptographicOperations.ZeroMemory(verifiedAppHdrBytes);
-                System.Security.Cryptography.CryptographicOperations.ZeroMemory(verifiedDocBytes);
-                if (syntheticVerifiedEnvelope is not null)
-                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(syntheticVerifiedEnvelope);
+                if (verifiedAppHdrBytes is not null)
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(verifiedAppHdrBytes);
+                if (verifiedDocBytes is not null)
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(verifiedDocBytes);
             }
         }
         catch
@@ -705,9 +709,13 @@ public static class Iso20022Verifier
         }
     }
 
-    private static byte[] BuildCanonicalEnvelope(string rootLocalName, string rootNamespaceUri, byte[] verifiedAppHdr, byte[] verifiedDoc)
+    private static void WriteCanonicalEnvelope(
+        XmlPooledBufferWriter buffer,
+        string rootLocalName,
+        string rootNamespaceUri,
+        ReadOnlySpan<byte> verifiedAppHdr,
+        ReadOnlySpan<byte> verifiedDoc)
     {
-        var buffer = new System.Buffers.ArrayBufferWriter<byte>(verifiedAppHdr.Length + verifiedDoc.Length + 128);
         using var writer = new Utf8XmlWriter(buffer, new XmlWriterOptions { NamespaceMode = true, LexicalMode = true });
         writer.StartElement(rootLocalName);
         if (!string.IsNullOrEmpty(rootNamespaceUri))
@@ -716,6 +724,5 @@ public static class Iso20022Verifier
         writer.WriteRawUtf8(verifiedDoc);
         writer.EndElement();
         writer.Complete();
-        return buffer.WrittenSpan.ToArray();
     }
 }

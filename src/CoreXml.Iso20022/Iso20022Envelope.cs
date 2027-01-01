@@ -264,7 +264,8 @@ public static class Iso20022EnvelopeReader
             while (!state.Stopped && reader.Read())
                 state.ConsumeToken(ref reader);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException &&
+                                   !ReferenceEquals(ex, state.CallbackException))
         {
             state.RecordReaderException(ex);
         }
@@ -557,7 +558,8 @@ public static class Iso20022EnvelopeReader
             while (!state.Stopped && reader.Read())
                 state.ConsumeToken(ref reader);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException &&
+                                   !ReferenceEquals(ex, state.CallbackException))
         {
             state.RecordReaderException(ex);
         }
@@ -597,7 +599,8 @@ public static class Iso20022EnvelopeReader
             while (!state.Stopped && reader.Read())
                 state.ConsumeToken(ref reader);
         }
-        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException &&
+                                   !ReferenceEquals(ex, state.CallbackException))
         {
             state.RecordReaderException(ex);
         }
@@ -811,8 +814,8 @@ public static class Iso20022EnvelopeReader
 
         private readonly Utf8XmlNamespaceResolver _nsResolver = new();
         private readonly List<ElementFrame> _stack = [with(16)];
-        private readonly ArrayBufferWriter<byte> _pendingPrefixBytes = new(32);
-        private readonly ArrayBufferWriter<byte> _pendingLocalBytes = new(32);
+        private readonly XmlPooledBufferWriter _pendingPrefixBytes = new(initialCapacity: 64, zeroBuffersOnDispose: true);
+        private readonly XmlPooledBufferWriter _pendingLocalBytes = new(initialCapacity: 64, zeroBuffersOnDispose: true);
         private byte[]? _unknownNameArena;
         private int _unknownNameArenaUsed;
         private bool _inStartTag;
@@ -821,9 +824,9 @@ public static class Iso20022EnvelopeReader
         private string? _pendingIdValue;
         private string? _pendingCcyValue;
 
-        // Current UTF-8 text accumulator (bounded to prevent memory exhaustion on oversized elements)
+        // Current UTF-8 text accumulator (bounded & zeroed to prevent memory exhaustion and sensitive data retention)
         private const int MaxElementTextChars = 256 * 1024;
-        private readonly ArrayBufferWriter<byte> _textUtf8 = new(128);
+        private readonly XmlPooledBufferWriter _textUtf8 = new(initialCapacity: 256, zeroBuffersOnDispose: true);
         private int _textCharCount;
         private bool _fatal;
         private int _criticalDepthCount;
@@ -869,6 +872,7 @@ public static class Iso20022EnvelopeReader
         public string? DocumentId { get; private set; }
         public int SignatureCount { get; private set; }
         public List<Iso20022ValidationDiagnostic> Diagnostics { get; } = [];
+        public Exception? CallbackException { get; private set; }
         public bool HasFatalError => _fatal;
         public bool Stopped => _fatal || Diagnostics.Count >= _options.MaxDiagnostics;
 
@@ -901,7 +905,7 @@ public static class Iso20022EnvelopeReader
                 case XmlTokenType.StartElement:
                     _inStartTag = true;
                     _nsResolver.PushScope();
-                    _pendingPrefixBytes.ResetWrittenCount();
+                    _pendingPrefixBytes.Reset();
                     ReadOnlySpan<byte> pfx = reader.PrefixSpan;
                     if (!pfx.IsEmpty)
                     {
@@ -910,7 +914,7 @@ public static class Iso20022EnvelopeReader
                     }
                     ReadOnlySpan<byte> localSpan = reader.LocalNameSpan;
                     _pendingKind = ClassifyElement(localSpan);
-                    _pendingLocalBytes.ResetWrittenCount();
+                    _pendingLocalBytes.Reset();
                     if (_pendingKind == KnownElement.Other || _stack.Count <= 1 || _options.AdditionalCriticalElements is { Count: > 0 })
                     {
                         if (!localSpan.IsEmpty)
@@ -1069,7 +1073,7 @@ public static class Iso20022EnvelopeReader
 
             var frame = new ElementFrame(kind, nameOffset, nameLength, ccyValue, isCritical, HasChildElements: false);
             _stack.Add(frame);
-            _textUtf8.ResetWrittenCount();
+            _textUtf8.Reset();
             _textCharCount = 0;
 
             if (isCritical)
@@ -1141,7 +1145,7 @@ public static class Iso20022EnvelopeReader
                 }
                 else
                 {
-                    AddDiagnostic(Iso20022ErrorCode.UnexpectedEnvelopeElement, $"Unexpected sibling element '{GetPendingLocalNameString()}' inside envelope root.");
+                    AddDiagnostic(Iso20022ErrorCode.UnexpectedEnvelopeElement, "Unexpected sibling element inside envelope root.");
                 }
             }
             else if (_inDocument && !_inTransaction &&
@@ -1175,14 +1179,26 @@ public static class Iso20022EnvelopeReader
             // Emit streaming transaction summary on close
             if (_inTransaction && topIdx == _txDepth)
             {
-                _onTransaction?.Invoke(new Iso20022TransactionSummary
+                if (_onTransaction is { } callback)
                 {
-                    Index = _txCount,
-                    EndToEndId = _txEndToEndId,
-                    Amount = _txAmount,
-                    Currency = _txCurrency,
-                    PurposeCode = _txPurposeCode,
-                });
+                    var summary = new Iso20022TransactionSummary
+                    {
+                        Index = _txCount,
+                        EndToEndId = _txEndToEndId,
+                        Amount = _txAmount,
+                        Currency = _txCurrency,
+                        PurposeCode = _txPurposeCode,
+                    };
+                    try
+                    {
+                        callback(summary);
+                    }
+                    catch (Exception ex)
+                    {
+                        CallbackException = ex;
+                        throw;
+                    }
+                }
                 _txCount++;
                 _inTransaction = false;
             }
@@ -1201,7 +1217,7 @@ public static class Iso20022EnvelopeReader
             _stack.RemoveAt(topIdx);
             if (frame.NameOffset >= 0)
                 _unknownNameArenaUsed = frame.NameOffset;
-            _textUtf8.ResetWrittenCount();
+            _textUtf8.Reset();
             _textCharCount = 0;
 
             if (frame.IsCritical)
@@ -1410,6 +1426,9 @@ public static class Iso20022EnvelopeReader
                 _unknownNameArenaUsed = 0;
                 CoreXml.Internal.ZeroingArrayPool.Return(arena);
             }
+            _textUtf8.Dispose();
+            _pendingPrefixBytes.Dispose();
+            _pendingLocalBytes.Dispose();
             _nsResolver.Dispose();
         }
 
@@ -1430,7 +1449,13 @@ public static class Iso20022EnvelopeReader
                     _ => Iso20022ErrorCode.MalformedEnvelope,
                 }
                 : Iso20022ErrorCode.MalformedEnvelope;
-            AddDiagnostic(code, ex.Message);
+            string message = code switch
+            {
+                Iso20022ErrorCode.DtdProhibited => "XML DTD declarations are prohibited in ISO 20022 envelopes.",
+                Iso20022ErrorCode.LimitExceeded => "ISO 20022 envelope exceeded configured XML reader limits.",
+                _ => "ISO 20022 envelope XML is malformed.",
+            };
+            AddDiagnostic(code, message);
         }
 
         public void AddFatalDiagnostic(Iso20022ErrorCode code, string message)
@@ -1579,12 +1604,25 @@ public sealed class Iso20022EnvelopeWriter : IDisposable
                 "AppHdr namespace must be head.001.001.02, .03, or .04.");
         }
 
+        // Validate every header field BEFORE emitting any XML bytes so validation faults leave zero partial <AppHdr> markup.
+        string? effectiveId = id ?? header.ElementId;
+        if (!string.IsNullOrEmpty(effectiveId))
+            Iso20022CharsetValidator.EnsureValid(effectiveId, _characterSet, elementPath: "/AppHdr/@Id");
+        if (!string.IsNullOrEmpty(header.FromBic))
+            Iso20022CharsetValidator.EnsureValid(header.FromBic, _characterSet, elementPath: "/AppHdr/Fr/FIId/FinInstnId/BICFI");
+        if (!string.IsNullOrEmpty(header.ToBic))
+            Iso20022CharsetValidator.EnsureValid(header.ToBic, _characterSet, elementPath: "/AppHdr/To/FIId/FinInstnId/BICFI");
         Iso20022CharsetValidator.EnsureValid(header.BizMsgIdr, _characterSet, elementPath: "/AppHdr/BizMsgIdr");
         Iso20022CharsetValidator.EnsureValid(header.MsgDefIdr, _characterSet, elementPath: "/AppHdr/MsgDefIdr");
+        if (!string.IsNullOrEmpty(header.BizSvc))
+            Iso20022CharsetValidator.EnsureValid(header.BizSvc, _characterSet, elementPath: "/AppHdr/BizSvc");
+
+        DateTimeOffset? parsedCreDtUtc = header.CreationDateTimeUtc?.ToUniversalTime();
+        if (parsedCreDtUtc is null && !string.IsNullOrEmpty(header.RawCreationDateTime))
+            parsedCreDtUtc = Iso20022DateTimeValidator.ParseUtc(header.RawCreationDateTime, elementPath: "/AppHdr/CreDt");
 
         _writer.StartElement(Iso20022Constants.AppHdrElementName);
         _writer.Attribute("xmlns", header.NamespaceUri);
-        string? effectiveId = id ?? header.ElementId;
         if (!string.IsNullOrEmpty(effectiveId))
             _writer.Attribute("Id", effectiveId);
 
@@ -1598,17 +1636,10 @@ public sealed class Iso20022EnvelopeWriter : IDisposable
         if (!string.IsNullOrEmpty(header.BizSvc))
             WriteSimpleElement("BizSvc", header.BizSvc);
 
-        if (header.CreationDateTimeUtc is DateTimeOffset creDt)
+        if (parsedCreDtUtc is DateTimeOffset creDt)
         {
             _writer.StartElement("CreDt");
-            _writer.Text(creDt.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", System.Globalization.CultureInfo.InvariantCulture));
-            _writer.EndElement();
-        }
-        else if (!string.IsNullOrEmpty(header.RawCreationDateTime))
-        {
-            DateTimeOffset utc = Iso20022DateTimeValidator.ParseUtc(header.RawCreationDateTime, elementPath: "/AppHdr/CreDt");
-            _writer.StartElement("CreDt");
-            _writer.Text(utc.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", System.Globalization.CultureInfo.InvariantCulture));
+            _writer.Text(creDt.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", System.Globalization.CultureInfo.InvariantCulture));
             _writer.EndElement();
         }
 
