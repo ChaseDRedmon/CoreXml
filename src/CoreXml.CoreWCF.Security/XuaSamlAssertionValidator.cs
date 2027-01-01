@@ -501,6 +501,69 @@ public sealed class XuaSamlAssertionValidator
         CancellationToken cancellationToken) =>
         ValidateAsync(soapEnvelopeUtf8, proofOfPossession, cancellationToken);
 
+    internal sealed class PreparedCombinedXuaValidation : IDisposable
+    {
+        private bool _disposed;
+        internal PreparedXuaAssertion Inner { get; }
+
+        internal PreparedCombinedXuaValidation(PreparedXuaAssertion inner) => Inner = inner;
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            CryptographicOperations.ZeroMemory(Inner.VerifiedAssertionBytes);
+        }
+    }
+
+    internal PreparedCombinedXuaValidation PrepareCombinedValidation(
+        ReadOnlySpan<byte> soapEnvelopeUtf8,
+        XuaProofOfPossession? proofOfPossession,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            PreparedXuaAssertion prepared = PrepareVerifiedAssertion(
+                soapEnvelopeUtf8,
+                proofOfPossession,
+                out _,
+                out _,
+                cancellationToken);
+            return new PreparedCombinedXuaValidation(prepared);
+        }
+        catch (XuaStageException ex)
+        {
+            throw ex.SecurityException;
+        }
+    }
+
+    internal async ValueTask<AuthenticatedXuaContext> CommitCombinedValidationAsync(
+        PreparedCombinedXuaValidation prepared,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(prepared);
+        XmlReplayCheckResult replayResult;
+        try
+        {
+            replayResult = await _options.ReplayCache.CheckAndRecordAsync(
+                prepared.Inner.ReplayKeyHash,
+                prepared.Inner.ReplayExpiryUtc,
+                prepared.Inner.NowUtc,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_XUA_REPLAY_CACHE_UNAVAILABLE", ex);
+        }
+
+        return CompleteValidatedAssertion(
+            ReadOnlySpan<byte>.Empty,
+            prepared.Inner,
+            replayResult,
+            buildDispatchEnvelope: false,
+            out _);
+    }
+
     internal ValueTask<(AuthenticatedXuaContext Context, string FailedStage, string? ReplayKeyHash, byte[]? DispatchEnvelopeUtf8)> ValidateCoreForDispatchAsync(
         ReadOnlyMemory<byte> soapEnvelopeUtf8,
         XuaProofOfPossession? proofOfPossession,
@@ -816,7 +879,7 @@ public sealed class XuaSamlAssertionValidator
             prepared.VerifiedSecurityTier);
     }
 
-    private readonly struct PreparedXuaAssertion(
+    internal readonly struct PreparedXuaAssertion(
         byte[] verifiedAssertionBytes,
         int securityStartOffset,
         int securityEndOffset,

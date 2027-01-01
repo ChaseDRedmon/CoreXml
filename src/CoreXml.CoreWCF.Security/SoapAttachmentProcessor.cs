@@ -583,52 +583,58 @@ public static partial class SoapAttachmentProcessor
                 if (options.AllowedRecipients.Count > 0 && (verifiedTo is null || !ContainsOrdinal(options.AllowedRecipients, verifiedTo)))
                     throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_WSSEC_RECIPIENT_NOT_ALLOWED");
 
-                byte[] verifiedBodyBytes = bodyRef.XmlSelection!.ToUtf8Bytes();
-                Dictionary<string, string?> docIdByCid;
-
-                // Stage 5: For MTOM/XOP, enforce exact 1-to-1 bijection between verified <xop:Include href="cid:..."/>
-                // inside the verified <s:Body> and verified MIME parts, and bind enclosing <Document id="..."> metadata!
-                if (options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized)
-                {
-                    docIdByCid = VerifyMtomXopBindings(verifiedBodyBytes, stagedAttachments.Keys, options.Limits.XmlLimits);
-                }
-                else
-                {
-                    docIdByCid = new Dictionary<string, string?>(stagedAttachments.Count, StringComparer.Ordinal);
-                    foreach (string cid in stagedAttachments.Keys)
-                        docIdByCid[cid] = null;
-                }
-
-                // Stage 6: Atomic replay check.
-                stage = "replay";
-                string replayDisc = !string.IsNullOrEmpty(verifiedMsgId)
-                    ? verifiedMsgId
-                    : string.Concat(createdUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), "\0", Convert.ToHexString(bodyRef.DigestBytes.Span));
-                string keyHash = BoundedMemoryReplayCache.ComputeHashedKey(bundle.Signer.ThumbprintSha256, replayDisc);
-                replayKeyHash = keyHash;
-
-                DateTimeOffset replayExp = DateTimeOffset.MaxValue - expiresUtc <= options.ClockSkew
-                    ? DateTimeOffset.MaxValue
-                    : expiresUtc + options.ClockSkew;
-
-                XmlReplayCheckResult replayResult;
+                byte[]? verifiedBodyBytes = null;
+                byte[][]? verifiedHeaderArray = null;
+                List<byte[]>? verifiedHeaders = null;
+                ImmutableArray<VerifiedSoapAttachment> materializedAttachments = default;
+                ImmutableArray<VerifiedSoapAttachment>.Builder? verifiedAttachments = null;
+                bool ownershipTransferred = false;
                 try
                 {
-                    replayResult = await options.ReplayCache.CheckAndRecordAsync(keyHash, replayExp, nowUtc, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_WSSEC_REPLAY_CACHE_UNAVAILABLE", ex);
-                }
-                if (replayResult == XmlReplayCheckResult.Replayed)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_WSSEC_REPLAY_DETECTED");
-                if (replayResult != XmlReplayCheckResult.Accepted)
-                    throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_WSSEC_REPLAY_CACHE_UNAVAILABLE");
+                    verifiedBodyBytes = bodyRef.XmlSelection!.ToUtf8Bytes();
+                    Dictionary<string, string?> docIdByCid;
 
-                // Stage 7: Only NOW materialize VerifiedSoapAttachment instances and transfer ownership!
-                var verifiedAttachments = ImmutableArray.CreateBuilder<VerifiedSoapAttachment>(attachmentOrder.Count);
-                try
-                {
+                    // Stage 5: For MTOM/XOP, enforce exact 1-to-1 bijection between verified <xop:Include href="cid:..."/>
+                    // inside the verified <s:Body> and verified MIME parts, and bind enclosing <Document id="..."> metadata!
+                    if (options.Profile.Model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized)
+                    {
+                        docIdByCid = VerifyMtomXopBindings(verifiedBodyBytes, stagedAttachments.Keys, options.Limits.XmlLimits);
+                    }
+                    else
+                    {
+                        docIdByCid = new Dictionary<string, string?>(stagedAttachments.Count, StringComparer.Ordinal);
+                        foreach (string cid in stagedAttachments.Keys)
+                            docIdByCid[cid] = null;
+                    }
+
+                    // Stage 6: Atomic replay check.
+                    stage = "replay";
+                    string replayDisc = !string.IsNullOrEmpty(verifiedMsgId)
+                        ? verifiedMsgId
+                        : string.Concat(createdUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), "\0", Convert.ToHexString(bodyRef.DigestBytes.Span));
+                    string keyHash = BoundedMemoryReplayCache.ComputeHashedKey(bundle.Signer.ThumbprintSha256, replayDisc);
+                    replayKeyHash = keyHash;
+
+                    DateTimeOffset replayExp = DateTimeOffset.MaxValue - expiresUtc <= options.ClockSkew
+                        ? DateTimeOffset.MaxValue
+                        : expiresUtc + options.ClockSkew;
+
+                    XmlReplayCheckResult replayResult;
+                    try
+                    {
+                        replayResult = await options.ReplayCache.CheckAndRecordAsync(keyHash, replayExp, nowUtc, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_WSSEC_REPLAY_CACHE_UNAVAILABLE", ex);
+                    }
+                    if (replayResult == XmlReplayCheckResult.Replayed)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_WSSEC_REPLAY_DETECTED");
+                    if (replayResult != XmlReplayCheckResult.Accepted)
+                        throw SecurityFailures.Create(XmlSecurityFailureKind.ConcurrencyLimitExceeded, "CXML_WSSEC_REPLAY_CACHE_UNAVAILABLE");
+
+                    // Stage 7: Only NOW materialize VerifiedSoapAttachment instances and transfer ownership!
+                    verifiedAttachments = ImmutableArray.CreateBuilder<VerifiedSoapAttachment>(attachmentOrder.Count);
                     for (int i = 0; i < attachmentOrder.Count; i++)
                     {
                         string cid = attachmentOrder[i];
@@ -675,56 +681,68 @@ public static partial class SoapAttachmentProcessor
                         verifiedSignatureAlgorithmUri: bundle.AlgorithmUri,
                         verifiedSecurityTier: bundle.SecurityTier);
 
-                    var verifiedHeaders = new List<byte[]>(4);
-                    byte[][] verifiedHeaderArray;
-                    try
-                    {
-                        if (hdrs.ActionId is not null)
-                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.ActionId).XmlSelection!.ToUtf8Bytes());
-                        if (hdrs.ToId is not null)
-                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.ToId).XmlSelection!.ToUtf8Bytes());
-                        if (hdrs.MessageIdId is not null)
-                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.MessageIdId).XmlSelection!.ToUtf8Bytes());
-                        if (hdrs.RelatesToId is not null)
-                            verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.RelatesToId).XmlSelection!.ToUtf8Bytes());
-                        verifiedHeaderArray = [.. verifiedHeaders];
-                    }
-                    catch
-                    {
-                        for (int i = 0; i < verifiedHeaders.Count; i++)
-                            CryptographicOperations.ZeroMemory(verifiedHeaders[i]);
-                        CryptographicOperations.ZeroMemory(verifiedBodyBytes);
-                        throw;
-                    }
+                    verifiedHeaders = [];
+                    if (hdrs.ActionId is not null)
+                        verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.ActionId).XmlSelection!.ToUtf8Bytes());
+                    if (hdrs.ToId is not null)
+                        verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.ToId).XmlSelection!.ToUtf8Bytes());
+                    if (hdrs.MessageIdId is not null)
+                        verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.MessageIdId).XmlSelection!.ToUtf8Bytes());
+                    if (hdrs.RelatesToId is not null)
+                        verifiedHeaders.Add(FindRef(bundle, "#" + hdrs.RelatesToId).XmlSelection!.ToUtf8Bytes());
+                    verifiedHeaderArray = [.. verifiedHeaders];
 
-                    byte[] ownedSoap = workingSoapBytes;
-                    workingSoapBytes = null;
                     var validatedEnv = new ValidatedSoapEnvelope(
                         soapCtx,
-                        ownedSoap,
+                        workingSoapBytes,
                         verifiedBodyBytes,
                         hdrs.SecurityStart,
                         hdrs.SecurityEnd,
                         verifiedHeaderArray,
                         options.Limits.XmlLimits);
 
+                    materializedAttachments = verifiedAttachments.MoveToImmutable();
                     var pkg = new ValidatedSoapAttachmentPackage(
                         options.Profile.Name,
                         options.Profile.Model,
                         validatedEnv,
-                        verifiedAttachments.MoveToImmutable(),
+                        materializedAttachments,
                         diskStaging,
                         retainedMem);
 
-                    // Ownership transferred out of stagedAttachments.
+                    // Ownership transferred only after final package construction succeeds.
+                    ownershipTransferred = true;
+                    workingSoapBytes = null;
                     stagedAttachments.Clear();
                     return (pkg, "accepted", keyHash);
                 }
-                catch
+                finally
                 {
-                    for (int i = 0; i < verifiedAttachments.Count; i++)
-                        verifiedAttachments[i].Dispose();
-                    throw;
+                    if (!ownershipTransferred)
+                    {
+                        if (!materializedAttachments.IsDefault)
+                        {
+                            for (int i = 0; i < materializedAttachments.Length; i++)
+                                materializedAttachments[i].Dispose();
+                        }
+                        else if (verifiedAttachments is not null)
+                        {
+                            for (int i = 0; i < verifiedAttachments.Count; i++)
+                                verifiedAttachments[i].Dispose();
+                        }
+                        if (verifiedHeaderArray is not null)
+                        {
+                            for (int i = 0; i < verifiedHeaderArray.Length; i++)
+                                CryptographicOperations.ZeroMemory(verifiedHeaderArray[i]);
+                        }
+                        else if (verifiedHeaders is not null)
+                        {
+                            for (int i = 0; i < verifiedHeaders.Count; i++)
+                                CryptographicOperations.ZeroMemory(verifiedHeaders[i]);
+                        }
+                        if (verifiedBodyBytes is not null)
+                            CryptographicOperations.ZeroMemory(verifiedBodyBytes);
+                    }
                 }
             }
         }
