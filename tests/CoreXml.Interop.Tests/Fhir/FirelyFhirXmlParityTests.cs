@@ -574,4 +574,37 @@ public sealed class FirelyFhirXmlParityTests
             },
         ],
     };
+
+    [Test]
+    public void TypedCoreXmlModels_HitTier1FastWriteAndFastRead_OnSourceGenContext()
+    {
+        FhirR4Bundle bundle = CreateTypedBundle();
+        FhirR4Patient patient = bundle.Entry![0].Resource!.Patient!;
+        patient.Text ??= new FhirR4Narrative
+        {
+            Status = new FhirR4String { Value = "generated" },
+            Div = XmlElementNode.Parse("<div xmlns=\"http://www.w3.org/1999/xhtml\"><p><b>Tier-1</b> narrative</p></div>"u8),
+        };
+        FhirR4Observation observation = bundle.Entry[1].Resource!.Observation!;
+
+        CoreXmlFhirR4Context ctx = CoreXmlFhirR4Context.Default;
+
+        ctx.TrySerialize(typeof(FhirR4Patient), patient, out byte[]? patBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(FhirR4Patient), patBytes, out object? patObj).ShouldBeTrue();
+        ((FhirR4Patient)patObj!).Text!.Div!.ToXmlString().ShouldContain("<div xmlns=\"http://www.w3.org/1999/xhtml\">", Case.Sensitive);
+
+        ctx.TrySerialize(typeof(FhirR4Observation), observation, out byte[]? obsBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(FhirR4Observation), obsBytes, out object? obsObj).ShouldBeTrue();
+        ((FhirR4Observation)obsObj!).ValueQuantity!.Value!.Value.ShouldBe(120.50m);
+
+        ctx.TrySerialize(typeof(FhirR4Bundle), bundle, out byte[]? bundleBytes).ShouldBeTrue();
+        ctx.TryDeserialize(typeof(FhirR4Bundle), bundleBytes, out object? bundleObj).ShouldBeTrue();
+        ((FhirR4Bundle)bundleObj!).Entry!.Count.ShouldBe(5);
+
+        using var ms = new MemoryStream(bundleBytes!);
+        using CoreXmlReader cr = ctx.Options.CreateReader(ms);
+        cr.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+        ctx.TryDeserialize(typeof(FhirR4Bundle), cr, out object? coreObj).ShouldBeTrue();
+        ((FhirR4Bundle)coreObj!).Entry!.Count.ShouldBe(5);
+    }
 }

@@ -85,7 +85,7 @@ public sealed partial class XmlSerializerGenerator
         EmitCoreWriteScalarFormatHelpers(w, coreAssembly, module, writeModels, fastWriteRoots, coreUnionPlans);
         if (qNameWriteModels.Count > 0 || anyQNameRoot)
             EmitCoreWriteQNameHelpers(w);
-        if (hasPolyWrite || hasUnionWrite || hasChoiceOrArrayCol)
+        if (hasPolyWrite || hasUnionWrite || hasChoiceOrArrayCol || coreCyclic.Count > 0)
             EmitCoreWritePolyHelpers(w);
         if (arrayItemCoreWritePlans.Levels.Count > 0)
             EmitArrayItemCoreWriteHelpers(w, arrayItemCoreWritePlans, coreAssembly, module, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType);
@@ -804,7 +804,7 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitCoreWriteNullElement(SourceWriter w, in FastMember member, string elemName, string elemNs, string writerVar = "w")
+    private static void EmitCoreWriteNullElement(SourceWriter w, in FastMember member, string elemName, string elemNs, string writerVar = "w", bool checkCyclicChildDepth = false)
     {
         string? cond = ElementNullWriteCondition(member);
         if (cond is null) return;
@@ -812,6 +812,8 @@ public sealed partial class XmlSerializerGenerator
         {
             if (!member.IsGetNullable)
                 w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+            if (checkCyclicChildDepth)
+                w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
             w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {elemName}, {elemNs});");
         }
     }
@@ -868,6 +870,7 @@ public sealed partial class XmlSerializerGenerator
         string xmlName = member.XmlName;
         string elemName = Literal(xmlName);
         string elemNs = Literal(member.Namespace);
+        bool isCyclic = coreCyclic is not null && coreCyclic.Contains(model);
 
         // Leaf [XmlConverter] element
         if (member.IsLeafConverter && leafConverters.TryGetForMember(member.Symbol, type, out var lcEntry) && lcEntry is not null)
@@ -880,14 +883,23 @@ public sealed partial class XmlSerializerGenerator
                     string nonNullGuard = WriteElementNonNullDefaultGuard(member, local, unwrapped as INamedTypeSymbol, canBeNull: true);
                     using (w.ConditionalBlock(nonNullGuard.Length > 0, "if (" + nonNullGuard + ")"))
                     {
-                        w.WriteCall("w.WriteStartElement", elemName, elemNs);
-                        EmitCoreInvokeLeafConverterWrite(w, lcEntry, local);
-                        w.WriteCall("w.WriteEndElement");
+                        if (lcEntry.Meta.IsElementNodeConverter)
+                        {
+                            w.WriteLine($"global::CoreXml.Internal.FastConverterBridge.WriteCoreElementNode(w, {local}, {elemName}, {elemNs}, __depth + 1, Options);");
+                        }
+                        else
+                        {
+                            if (isCyclic)
+                                w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+                            w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                            EmitCoreInvokeLeafConverterWrite(w, lcEntry, local);
+                            w.WriteCall("w.WriteEndElement");
+                        }
                     }
                 }
                 using (w.Else())
                 {
-                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
                 }
             }
             else
@@ -906,9 +918,18 @@ public sealed partial class XmlSerializerGenerator
                     }
                     using (w.ConditionalBlock(condExpr.Length > 0, "if (" + condExpr + ")"))
                     {
-                        w.WriteCall("w.WriteStartElement", elemName, elemNs);
-                        EmitCoreInvokeLeafConverterWrite(w, lcEntry, local);
-                        w.WriteCall("w.WriteEndElement");
+                        if (lcEntry.Meta.IsElementNodeConverter)
+                        {
+                            w.WriteLine($"global::CoreXml.Internal.FastConverterBridge.WriteCoreElementNode(w, {local}, {elemName}, {elemNs}, __depth + 1, Options);");
+                        }
+                        else
+                        {
+                            if (isCyclic)
+                                w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+                            w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                            EmitCoreInvokeLeafConverterWrite(w, lcEntry, local);
+                            w.WriteCall("w.WriteEndElement");
+                        }
                     }
                 }
             }
@@ -918,7 +939,7 @@ public sealed partial class XmlSerializerGenerator
         // Scalar element
         if (unwrapped.SpecialType == SpecialType.System_String)
         {
-            if (member.IsGetNullable && !member.HasDefaultValue)
+            if (!isCyclic && member.IsGetNullable && !member.HasDefaultValue)
             {
                 bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
                 bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
@@ -931,21 +952,23 @@ public sealed partial class XmlSerializerGenerator
                 string nonNullGuard = WriteElementNonNullDefaultGuard(member, local, unwrapped as INamedTypeSymbol, canBeNull: true);
                 using (w.If($"{propExpr} is {{ }} {local}"))
                 {
-                    if (nonNullGuard.Length > 0)
-                        w.WriteIf(nonNullGuard, $"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {local}, ignoreNull: false);");
-                    else
+                    using (w.ConditionalBlock(nonNullGuard.Length > 0, "if (" + nonNullGuard + ")"))
+                    {
+                        if (isCyclic)
+                            w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                         w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {local}, ignoreNull: false);");
+                    }
                 }
                 using (w.Else())
                 {
-                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
                 }
             }
             return;
         }
         if (unwrapped is INamedTypeSymbol uriElem && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriElem))
         {
-            if (member.IsGetNullable && !member.HasDefaultValue)
+            if (!isCyclic && member.IsGetNullable && !member.HasDefaultValue)
             {
                 bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
                 bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
@@ -955,17 +978,22 @@ public sealed partial class XmlSerializerGenerator
             else
             {
                 string local = "__s" + suffix;
-                w.WriteLine($"if ({propExpr} is {{ }} {local}) global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {local}.OriginalString, ignoreNull: false);");
+                using (w.If($"{propExpr} is {{ }} {local}"))
+                {
+                    if (isCyclic)
+                        w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+                    w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {local}.OriginalString, ignoreNull: false);");
+                }
                 using (w.Else())
                 {
-                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
                 }
             }
             return;
         }
         if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
         {
-            if (member.IsGetNullable && !member.HasDefaultValue)
+            if (!isCyclic && member.IsGetNullable && !member.HasDefaultValue)
             {
                 bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
                 bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
@@ -975,17 +1003,22 @@ public sealed partial class XmlSerializerGenerator
             else
             {
                 string local = "__s" + suffix;
-                w.WriteLine($"if ({propExpr} is {{ }} {local}) global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, {elemName}, {elemNs}, {local}, ignoreNull: false);");
+                using (w.If($"{propExpr} is {{ }} {local}"))
+                {
+                    if (isCyclic)
+                        w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+                    w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, {elemName}, {elemNs}, {local}, ignoreNull: false);");
+                }
                 using (w.Else())
                 {
-                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
                 }
             }
             return;
         }
         if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true, contextType))
         {
-            EmitCoreWriteScalarValue(w, coreAssembly, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, member, qBaseSynExpr: qBaseSynExpr);
+            EmitCoreWriteScalarValue(w, coreAssembly, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, member, qBaseSynExpr: qBaseSynExpr, checkCyclicChildDepth: isCyclic);
             return;
         }
 
@@ -1019,7 +1052,7 @@ public sealed partial class XmlSerializerGenerator
                     }
                     using (w.Else())
                     {
-                        EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                        EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
                     }
                 }
                 return;
@@ -1041,6 +1074,8 @@ public sealed partial class XmlSerializerGenerator
                         else
                         {
                             w.WriteLine($"if (((global::System.Object)__m{suffix}).GetType() != typeof({full})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                            if (isCyclic)
+                                w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                             w.WriteCall("w.WriteStartElement", elemName, elemNs);
                             w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}(w, __m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
                             w.WriteCall("w.WriteEndElement");
@@ -1049,7 +1084,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 using (w.Else())
                 {
-                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
                 }
                 return;
             }
@@ -1058,6 +1093,8 @@ public sealed partial class XmlSerializerGenerator
                 using (w.Block())
                 {
                     w.WriteLine($"var __m{suffix} = {propExpr};");
+                    if (isCyclic)
+                        w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     w.WriteCall("w.WriteStartElement", elemName, elemNs);
                     w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}(w, {argPrefix}__m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
                     w.WriteCall("w.WriteEndElement");
@@ -1069,13 +1106,15 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (!nestedIsStruct)
                         w.WriteLine($"if (((global::System.Object)__m{suffix}).GetType() != typeof({full})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                    if (isCyclic)
+                        w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     w.WriteCall("w.WriteStartElement", elemName, elemNs);
                     w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}(w, {argPrefix}__m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
                     w.WriteCall("w.WriteEndElement");
                 }
                 using (w.Else())
                 {
-                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
                 }
             }
             return;
@@ -1086,13 +1125,15 @@ public sealed partial class XmlSerializerGenerator
         {
             using (w.If($"{propExpr} is {{ }} __d{suffix}"))
             {
+                if (isCyclic)
+                    w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 w.WriteCall("w.WriteStartElement", elemName, elemNs);
                 w.WriteLine($"__WriteCoreDict_{dictPlan.Id}(w, __d{suffix}, __depth + 1, ignoreNull, ignoreDefault{(dictPlan.HasCyclicValue ? ", ref __activeCycles" : "")}{(dictPlan.UsesQName ? ", " + qBaseSynExpr : "")});");
                 w.WriteCall("w.WriteEndElement");
             }
             using (w.Else())
             {
-                EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
             }
             return;
         }
@@ -1129,11 +1170,15 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine($"var __c{suffix} = {propExpr};");
                 w.WriteLine($"if (__c{suffix}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
                 if (!isUnwrapped)
+                {
+                    if (isCyclic)
+                        w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                }
                 using (w.For($"int __i{suffix} = 0; __i{suffix} < __c{suffix}.Length; __i{suffix}++"))
                 {
                     w.WriteLine($"var __it{suffix} = __c{suffix}[__i{suffix}];");
-                    EmitCoreWriteCollectionItem(w, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, qNameWriteModels, suffix, depthExpr: itemDepth, qBaseSynExpr: qBaseSynExpr, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                    EmitCoreWriteCollectionItem(w, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, qNameWriteModels, suffix, depthExpr: itemDepth, qBaseSynExpr: qBaseSynExpr, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans, checkDepth: isCyclic);
                 }
                 if (!isUnwrapped)
                     w.WriteCall("w.WriteEndElement");
@@ -1146,7 +1191,11 @@ public sealed partial class XmlSerializerGenerator
             if (colKind == FastCollectionKind.ImmutableArray)
                 w.WriteLine($"if (__c{suffix}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
             if (!isUnwrapped)
+            {
+                if (isCyclic)
+                    w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 w.WriteCall("w.WriteStartElement", elemName, elemNs);
+            }
 
             SourceWriter.BlockScope loopScope = colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray
                 ? w.For($"int __i{suffix} = 0; __i{suffix} < __c{suffix}.Length; __i{suffix}++")
@@ -1157,7 +1206,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray or FastCollectionKind.ExactList)
                     w.WriteLine($"var __it{suffix} = __c{suffix}[__i{suffix}];");
-                EmitCoreWriteCollectionItem(w, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, qNameWriteModels, suffix, depthExpr: itemDepth, qBaseSynExpr: qBaseSynExpr, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                EmitCoreWriteCollectionItem(w, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, qNameWriteModels, suffix, depthExpr: itemDepth, qBaseSynExpr: qBaseSynExpr, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans, checkDepth: isCyclic);
             }
 
             if (!isUnwrapped)
@@ -1187,7 +1236,7 @@ public sealed partial class XmlSerializerGenerator
         {
             using (w.Else())
             {
-                EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                EmitCoreWriteNullElement(w, member, elemName, elemNs, checkCyclicChildDepth: isCyclic);
             }
         }
     }
@@ -1210,8 +1259,11 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol? contextType = null,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
         HashSet<INamedTypeSymbol>? coreCyclic = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null)
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null,
+        bool checkDepth = false)
     {
+        if (checkDepth)
+            w.WriteLine($"if ({depthExpr} >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
         var unwrapped = UnwrapNullable(coreAssembly, itemType);
         bool nullableVal = IsNullableValueType(itemType);
 
@@ -1339,7 +1391,8 @@ public sealed partial class XmlSerializerGenerator
         string suffix,
         in FastMember member,
         string writerVar = "w",
-        string qBaseSynExpr = "0")
+        string qBaseSynExpr = "0",
+        bool checkCyclicChildDepth = false)
     {
         var full = namedScalar.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (nullableVal || !namedScalar.IsValueType)
@@ -1350,12 +1403,14 @@ public sealed partial class XmlSerializerGenerator
             {
                 using (w.ConditionalBlock(nonNullGuard.Length > 0, "if (" + nonNullGuard + ")"))
                 {
+                    if (checkCyclicChildDepth)
+                        w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, local, elemName, elemNs, full, writerVar, qBaseSynExpr);
                 }
             }
             using (w.Else())
             {
-                EmitCoreWriteNullElement(w, member, elemName, elemNs, writerVar);
+                EmitCoreWriteNullElement(w, member, elemName, elemNs, writerVar, checkCyclicChildDepth: checkCyclicChildDepth);
             }
             return;
         }
@@ -1367,11 +1422,15 @@ public sealed partial class XmlSerializerGenerator
             w.WriteLine($"var {nonNullValLocal} = {expr};");
             using (w.If(condExpr))
             {
+                if (checkCyclicChildDepth)
+                    w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, nonNullValLocal, elemName, elemNs, full, writerVar, qBaseSynExpr);
             }
         }
         else
         {
+            if (checkCyclicChildDepth)
+                w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
             EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, expr, elemName, elemNs, full, writerVar, qBaseSynExpr);
         }
     }
@@ -1754,9 +1813,10 @@ public sealed partial class XmlSerializerGenerator
         public string ParamDisplay { get; }
         public bool UsesQName { get; }
         public bool HasCyclicValue { get; }
+        public bool NeedsDepthCheck { get; set; }
         public DictCoreWritePlan? InnerDictPlan { get; }
 
-        public DictCoreWritePlan(int id, FastDictionaryKind kind, ITypeSymbol valueType, string paramDisplay, bool usesQName, bool hasCyclicValue, DictCoreWritePlan? innerDictPlan)
+        public DictCoreWritePlan(int id, FastDictionaryKind kind, ITypeSymbol valueType, string paramDisplay, bool usesQName, bool hasCyclicValue, bool needsDepthCheck, DictCoreWritePlan? innerDictPlan)
         {
             Id = id;
             Kind = kind;
@@ -1764,6 +1824,7 @@ public sealed partial class XmlSerializerGenerator
             ParamDisplay = paramDisplay;
             UsesQName = usesQName;
             HasCyclicValue = hasCyclicValue;
+            NeedsDepthCheck = needsDepthCheck;
             InnerDictPlan = innerDictPlan;
         }
     }
@@ -1792,37 +1853,49 @@ public sealed partial class XmlSerializerGenerator
         {
             var table = new DictCoreWritePlanTable();
 
-            DictCoreWritePlan Register(ITypeSymbol dictType)
+            void MarkDepthCheck(DictCoreWritePlan p)
+            {
+                for (DictCoreWritePlan? cur = p; cur is not null && !cur.NeedsDepthCheck; cur = cur.InnerDictPlan)
+                    cur.NeedsDepthCheck = true;
+            }
+
+            DictCoreWritePlan Register(ITypeSymbol dictType, bool ownerIsCyclic)
             {
                 string key = KeyFor(dictType);
                 if (table._byKey.TryGetValue(key, out var existing))
+                {
+                    if (ownerIsCyclic)
+                        MarkDepthCheck(existing);
                     return existing;
+                }
                 TryClassifyFastDictionary(coreAssembly, module, dictType, out var kind, out var valType);
+                bool hasCyclic = coreCyclic is not null && RootContainsCyclicModel(coreAssembly, module, dictType, coreCyclic);
+                bool needsDepth = hasCyclic || ownerIsCyclic;
                 DictCoreWritePlan? innerPlan = TryClassifyFastDictionary(coreAssembly, module, valType, out _, out _)
-                    ? Register(valType)
+                    ? Register(valType, needsDepth)
                     : null;
                 bool usesQName = RootUsesAnyQName(coreAssembly, module, dictType, qNameWriteModels);
-                bool hasCyclic = coreCyclic is not null && RootContainsCyclicModel(coreAssembly, module, dictType, coreCyclic);
-                var plan = new DictCoreWritePlan(table.Plans.Count, kind, valType, key, usesQName, hasCyclic, innerPlan);
+                var plan = new DictCoreWritePlan(table.Plans.Count, kind, valType, key, usesQName, hasCyclic, needsDepth, innerPlan);
                 table._byKey[key] = plan;
                 table.Plans.Add(plan);
                 return plan;
             }
 
-            void ScanTypeForDicts(ITypeSymbol t)
+            void ScanTypeForDicts(ITypeSymbol t, bool ownerIsCyclic)
             {
                 if (TryClassifyFastDictionary(coreAssembly, module, t, out _, out _))
-                    Register(t);
+                    Register(t, ownerIsCyclic);
                 else if (TryClassifyFastCollection(coreAssembly, module, t, out _, out var it))
-                    ScanTypeForDicts(it);
+                    ScanTypeForDicts(it, ownerIsCyclic);
             }
 
             foreach (var m in writeModels)
             {
+                bool ownerIsCyclic = coreCyclic is not null && coreCyclic.Contains(m);
                 if (coreUnionPlans is not null && coreUnionPlans.TryGetValue(m, out var up))
                 {
                     for (int ci = 0; ci < up.Cases.Length; ci++)
-                        ScanTypeForDicts(up.Cases[ci].NonNullCaseType);
+                        ScanTypeForDicts(up.Cases[ci].NonNullCaseType, ownerIsCyclic);
                     continue;
                 }
                 if (IsAbstractOrInterface(m)) continue;
@@ -1832,20 +1905,20 @@ public sealed partial class XmlSerializerGenerator
                     if (elem.ChoicePlan is { } cp)
                     {
                         for (int bi = 0; bi < cp.Branches.Length; bi++)
-                            ScanTypeForDicts(cp.Branches[bi].BranchType);
+                            ScanTypeForDicts(cp.Branches[bi].BranchType, ownerIsCyclic);
                     }
                     else
                     {
-                        ScanTypeForDicts(elem.Type);
+                        ScanTypeForDicts(elem.Type, ownerIsCyclic);
                         for (int ri = 0; ri < elem.ArrayItemRules.Length; ri++)
-                            if (elem.ArrayItemRules[ri].ItemType is { } rt) ScanTypeForDicts(rt);
+                            if (elem.ArrayItemRules[ri].ItemType is { } rt) ScanTypeForDicts(rt, ownerIsCyclic);
                     }
                 }
             }
             foreach (var rootType in fastWriteRoots)
             {
                 if (TryClassifyFastDictionary(coreAssembly, module, rootType, out _, out _))
-                    Register(rootType);
+                    Register(rootType, ownerIsCyclic: false);
             }
             return table;
         }
@@ -1881,7 +1954,7 @@ public sealed partial class XmlSerializerGenerator
         {
             using (w.Method($"private void __WriteCoreDict_{plan.Id.ToString(CultureInfo.InvariantCulture)}(global::CoreXml.CoreXmlWriter w, {plan.ParamDisplay} __dict, int __depth, bool ignoreNull, bool ignoreDefault{(plan.HasCyclicValue ? ", ref global::System.Collections.Generic.List<object>? __activeCycles" : "")}{(plan.UsesQName ? ", int __qBaseSyn" : "")})"))
             {
-                if (plan.HasCyclicValue)
+                if (plan.NeedsDepthCheck)
                     w.WriteLine("if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                 if (canDictKeyPolicy)
                 {
@@ -1907,6 +1980,8 @@ public sealed partial class XmlSerializerGenerator
                     {
                         w.WriteLine("if (__k is null) { if (__dict is global::System.Collections.IDictionary) __k = string.Empty; else global::System.ArgumentNullException.ThrowIfNull(__k, \"key\"); }");
                     }
+                    if (plan.NeedsDepthCheck)
+                        w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                     w.WriteCall("w.WriteStartElement", "\"Entry\"", "string.Empty");
                     w.WriteCall("w.WriteAttributeString", "null", "\"key\"", "string.Empty", "__k");
                     w.WriteLine("var __dv = __kv.Value;");
@@ -1914,6 +1989,8 @@ public sealed partial class XmlSerializerGenerator
                     string qSynArg = plan.UsesQName ? "__qBaseSyn" : "0";
                     if (plan.InnerDictPlan is { } inner)
                     {
+                        if (plan.NeedsDepthCheck)
+                            w.WriteLine("if (__depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                         w.WriteLine("if (__dv is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, \"Value\", string.Empty);");
                         using (w.Else())
                         {
@@ -1929,11 +2006,13 @@ public sealed partial class XmlSerializerGenerator
                         if (isImm && !isNullableImm)
                         {
                             w.WriteLine("if (__dv.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                            if (plan.NeedsDepthCheck)
+                                w.WriteLine("if (__depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                             w.WriteCall("w.WriteStartElement", "\"Value\"", "string.Empty");
                             using (w.For("int __ci = 0; __ci < __dv.Length; __ci++"))
                             {
                                 w.WriteLine("var __cit = __dv[__ci];");
-                                EmitCoreWriteCollectionItem(w, coreAssembly, colItem, "__cit", "\"Item\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 3", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                                EmitCoreWriteCollectionItem(w, coreAssembly, colItem, "__cit", "\"Item\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 3", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans, checkDepth: plan.NeedsDepthCheck);
                             }
                             w.WriteCall("w.WriteEndElement");
                         }
@@ -1943,6 +2022,8 @@ public sealed partial class XmlSerializerGenerator
                             {
                                 if (isImm)
                                     w.WriteLine("if (__cv.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                                if (plan.NeedsDepthCheck)
+                                    w.WriteLine("if (__depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                                 w.WriteCall("w.WriteStartElement", "\"Value\"", "string.Empty");
                                 SourceWriter.BlockScope loopScope = colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray
                                     ? w.For("int __ci = 0; __ci < __cv.Length; __ci++")
@@ -1953,19 +2034,21 @@ public sealed partial class XmlSerializerGenerator
                                 {
                                     if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray or FastCollectionKind.ExactList)
                                         w.WriteLine("var __cit = __cv[__ci];");
-                                    EmitCoreWriteCollectionItem(w, coreAssembly, colItem, "__cit", "\"Item\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 3", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                                    EmitCoreWriteCollectionItem(w, coreAssembly, colItem, "__cit", "\"Item\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 3", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans, checkDepth: plan.NeedsDepthCheck);
                                 }
                                 w.WriteCall("w.WriteEndElement");
                             }
                             using (w.Else())
                             {
+                                if (plan.NeedsDepthCheck)
+                                    w.WriteLine("if (__depth + 2 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
                                 w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, \"Value\", string.Empty);");
                             }
                         }
                     }
                     else
                     {
-                        EmitCoreWriteCollectionItem(w, coreAssembly, plan.ValueType, "__dv", "\"Value\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 2", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                        EmitCoreWriteCollectionItem(w, coreAssembly, plan.ValueType, "__dv", "\"Value\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 2", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans, checkDepth: plan.NeedsDepthCheck);
                     }
                     w.WriteCall("w.WriteEndElement");
                 }

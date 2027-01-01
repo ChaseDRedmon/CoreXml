@@ -99,9 +99,9 @@ public sealed partial class XmlSerializerGenerator
         bool hasUnionWrite = activeUnionWritePlans.Count > 0;
         bool hasPolyOrUnionRead = hasPolyRead || hasUnionRead;
         bool hasPolyOrUnionWrite = hasPolyWrite || hasUnionWrite;
-        var cyclicWriteModels = hasPolyOrUnionWrite
-            ? FilterCyclesAndComputeCyclicWriteModels(coreAssembly, module, new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default), activePolyWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionWritePlans)
-            : [with(SymbolEqualityComparer.Default)];
+        var cyclicWriteModels = FilterCyclesAndComputeCyclicWriteModels(
+            coreAssembly, module, new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default),
+            activePolyWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionWritePlans);
         var choiceOrArrayColModels = ComputeModelsWithChoiceOrComplexArrayCollection(coreAssembly, module, writeModels, activePolyWritePlans, activeUnionWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var unionCiCollisionWriteModels = ComputeUnionCiCollisionWriteModels(coreAssembly, module, writeModels, activePolyWritePlans, activeUnionWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
@@ -317,6 +317,25 @@ public sealed partial class XmlSerializerGenerator
                 var rootName = GetFastRoot(coreAssembly, m);
                 var rootNs = GetRootNamespace(coreAssembly, m);
                 string xmlArg = leafConvReadModels.Contains(m) ? ", xml" : "";
+                bool wrapBudget = CoreAssemblyCache.Get(coreAssembly).CanEmitElementNodeFastBridge && leafConvReadModels.Contains(m);
+                void EmitRootMatStmt(string matStmt)
+                {
+                    if (wrapBudget)
+                    {
+                        using (w.Block())
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                                w.WriteLine(matStmt);
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
+                    }
+                    else
+                    {
+                        w.WriteLine(matStmt);
+                    }
+                }
                 if (ciCollisionModels.Contains(m) || xmlLangModels.Contains(m))
                     w.WriteIf("__ignoreCase", failReturnStmt);
                 if (readPolyAttrConflicts.TryGetValue(m, out var confAttrs))
@@ -359,74 +378,32 @@ public sealed partial class XmlSerializerGenerator
                             w.WriteLine($"Pending{simple} __p = default;");
                             using (w.Try())
                             {
-                                w.WriteIf($"!ReadUnion{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out __p)", failReturnStmt);
-                                w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                                w.WriteLine($"value = MaterializeUnion{simple}(in __p{xmlArg});");
-                                w.WriteReturn("true");
-                            }
-                            using (w.Finally())
-                                w.WriteLine("__p.Dispose();");
-                        }
-                        else
-                        {
-                            w.WriteIf($"!ReadUnion{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out var __p)", failReturnStmt);
+                            w.WriteIf($"!ReadUnion{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out __p)", failReturnStmt);
                             w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                            w.WriteLine($"value = MaterializeUnion{simple}(in __p{xmlArg});");
+                            EmitRootMatStmt($"value = MaterializeUnion{simple}(in __p{xmlArg});");
                             w.WriteReturn("true");
                         }
+                        using (w.Finally())
+                            w.WriteLine("__p.Dispose();");
                     }
                     else
                     {
-                        w.WriteLine($"var __p = ReadUnion{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
-                        w.WriteIf("__p is null", failReturnStmt);
-                        if (needsDispose)
-                        {
-                            using (w.Try())
-                            {
-                                w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                                w.WriteLine($"value = MaterializeUnion{simple}(__p{xmlArg});");
-                                w.WriteReturn("true");
-                            }
-                            using (w.Finally())
-                                w.WriteLine("__p.Dispose();");
-                        }
-                        else
-                        {
-                            w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                            w.WriteLine($"value = MaterializeUnion{simple}(__p{xmlArg});");
-                            w.WriteReturn("true");
-                        }
+                        w.WriteIf($"!ReadUnion{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out var __p)", failReturnStmt);
+                        w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
+                        EmitRootMatStmt($"value = MaterializeUnion{simple}(in __p{xmlArg});");
+                        w.WriteReturn("true");
                     }
-                    return;
                 }
-                if (isPolyRoot)
+                else
                 {
-                    w.WriteLine("var r = new global::CoreXml.Internal.FastXmlReader(xml);");
-                    w.WriteLine("var __root = r.SkipRootOpenTag();");
-                    if (canResolveTag)
-                    {
-                        string nsCheck = rootNs.Length == 0 ? "__rootNs != null" : $"!string.Equals(__rootNs, {Literal(rootNs)}, global::System.StringComparison.Ordinal)";
-                        w.WriteIf($"!r.TryResolveElementTag(__root, out var __rootLocal, out var __rootNs) || !{TagEqualsExpr("__rootLocal", rootName, supportsUtf8Literals)} || r.StructuralError || {nsCheck}", failReturnStmt);
-                    }
-                    else
-                    {
-                        string nsCheck = rootNs.Length == 0 ? "r.NamespaceUri != null" : $"!string.Equals(r.NamespaceUri, {Literal(rootNs)}, global::System.StringComparison.Ordinal)";
-                        w.WriteIf($"!{TagEqualsExpr("__root", rootName, supportsUtf8Literals)} || r.StructuralError || r.HasNamespacePrefix || {nsCheck}", failReturnStmt);
-                    }
-                    using (w.If("r.IsNilElement()"))
-                    {
-                        string nilBodyCheck = canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing";
-                        w.WriteIf($"r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, true) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null)) || {nilBodyCheck} || !r.AtDocumentEnd()", failReturnStmt);
-                        w.WriteLine("value = null; return true;");
-                    }
-                    w.WriteLine($"var __p = ReadPoly{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                    w.WriteLine($"var __p = ReadUnion{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
                     w.WriteIf("__p is null", failReturnStmt);
                     if (needsDispose)
                     {
                         using (w.Try())
                         {
                             w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                            w.WriteLine($"value = MaterializePoly{simple}(__p{xmlArg});");
+                            EmitRootMatStmt($"value = MaterializeUnion{simple}(__p{xmlArg});");
                             w.WriteReturn("true");
                         }
                         using (w.Finally())
@@ -435,11 +412,53 @@ public sealed partial class XmlSerializerGenerator
                     else
                     {
                         w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                        w.WriteLine($"value = MaterializePoly{simple}(__p{xmlArg});");
+                        EmitRootMatStmt($"value = MaterializeUnion{simple}(__p{xmlArg});");
                         w.WriteReturn("true");
                     }
-                    return;
                 }
+                return;
+            }
+            if (isPolyRoot)
+            {
+                w.WriteLine("var r = new global::CoreXml.Internal.FastXmlReader(xml);");
+                w.WriteLine("var __root = r.SkipRootOpenTag();");
+                if (canResolveTag)
+                {
+                    string nsCheck = rootNs.Length == 0 ? "__rootNs != null" : $"!string.Equals(__rootNs, {Literal(rootNs)}, global::System.StringComparison.Ordinal)";
+                    w.WriteIf($"!r.TryResolveElementTag(__root, out var __rootLocal, out var __rootNs) || !{TagEqualsExpr("__rootLocal", rootName, supportsUtf8Literals)} || r.StructuralError || {nsCheck}", failReturnStmt);
+                }
+                else
+                {
+                    string nsCheck = rootNs.Length == 0 ? "r.NamespaceUri != null" : $"!string.Equals(r.NamespaceUri, {Literal(rootNs)}, global::System.StringComparison.Ordinal)";
+                    w.WriteIf($"!{TagEqualsExpr("__root", rootName, supportsUtf8Literals)} || r.StructuralError || r.HasNamespacePrefix || {nsCheck}", failReturnStmt);
+                }
+                using (w.If("r.IsNilElement()"))
+                {
+                    string nilBodyCheck = canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing";
+                    w.WriteIf($"r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, true) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null)) || {nilBodyCheck} || !r.AtDocumentEnd()", failReturnStmt);
+                    w.WriteLine("value = null; return true;");
+                }
+                w.WriteLine($"var __p = ReadPoly{simple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                w.WriteIf("__p is null", failReturnStmt);
+                if (needsDispose)
+                {
+                    using (w.Try())
+                    {
+                        w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
+                        EmitRootMatStmt($"value = MaterializePoly{simple}(__p{xmlArg});");
+                        w.WriteReturn("true");
+                    }
+                    using (w.Finally())
+                        w.WriteLine("__p.Dispose();");
+                }
+                else
+                {
+                    w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
+                    EmitRootMatStmt($"value = MaterializePoly{simple}(__p{xmlArg});");
+                    w.WriteReturn("true");
+                }
+                return;
+            }
                 bool rootHasAttrs = HasAttributeProperties(coreAssembly, m);
                 bool rootHasText = GetTextMember(coreAssembly, m) is not null;
                 bool rootAttrSelfClose = rootHasAttrs && !rootHasText;
@@ -494,12 +513,12 @@ public sealed partial class XmlSerializerGenerator
                         if (isStructPending)
                         {
                             w.WriteLine($"Pending{simple} __ep = default;");
-                            w.WriteLine($"value = Materialize{simple}(in __ep{xmlArg});");
+                            EmitRootMatStmt($"value = Materialize{simple}(in __ep{xmlArg});");
                         }
                         else
                         {
                             w.WriteLine($"var __ep = new Pending{simple}();");
-                            w.WriteLine($"value = Materialize{simple}(__ep{xmlArg});");
+                            EmitRootMatStmt($"value = Materialize{simple}(__ep{xmlArg});");
                         }
                         w.WriteReturn("true");
                     }
@@ -518,7 +537,7 @@ public sealed partial class XmlSerializerGenerator
                         {
                             w.WriteIf($"!Read{simple}(ref r{polyPctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{polyPreValArg}, out __p)", failReturnStmt);
                             w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                            w.WriteLine($"value = Materialize{simple}(in __p{xmlArg});");
+                            EmitRootMatStmt($"value = Materialize{simple}(in __p{xmlArg});");
                             w.WriteReturn("true");
                         }
                         using (w.Finally())
@@ -528,7 +547,7 @@ public sealed partial class XmlSerializerGenerator
                     {
                         w.WriteIf($"!Read{simple}(ref r{polyPctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{polyPreValArg}, out var __p)", failReturnStmt);
                         w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                        w.WriteLine($"value = Materialize{simple}(in __p{xmlArg});");
+                        EmitRootMatStmt($"value = Materialize{simple}(in __p{xmlArg});");
                         w.WriteReturn("true");
                     }
                 }
@@ -541,7 +560,7 @@ public sealed partial class XmlSerializerGenerator
                         using (w.Try())
                         {
                             w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                            w.WriteLine($"value = Materialize{simple}(__p{xmlArg});");
+                            EmitRootMatStmt($"value = Materialize{simple}(__p{xmlArg});");
                             w.WriteReturn("true");
                         }
                         using (w.Finally())
@@ -550,7 +569,7 @@ public sealed partial class XmlSerializerGenerator
                     else
                     {
                         w.WriteIf("!r.AtDocumentEnd()", failReturnStmt);
-                        w.WriteLine($"value = Materialize{simple}(__p{xmlArg});");
+                        EmitRootMatStmt($"value = Materialize{simple}(__p{xmlArg});");
                         w.WriteReturn("true");
                     }
                 }
@@ -720,7 +739,7 @@ public sealed partial class XmlSerializerGenerator
             }
             var nsModels = ComputeNamespaceModels(coreAssembly, module, writeModels, activePolyWritePlans, activeUnionWritePlans);
             var baseQNameScopeModels = ComputeQNameScopeModels(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, activePolyWritePlans, activeUnionWritePlans);
-            var qNameScopeModels = ComputePolyWriteScopeModels(coreAssembly, module, writeModels, activePolyWritePlans, baseQNameScopeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionWritePlans, choiceOrArrayColModels);
+            var qNameScopeModels = ComputePolyWriteScopeModels(coreAssembly, module, writeModels, activePolyWritePlans, baseQNameScopeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionWritePlans, choiceOrArrayColModels, cyclicWriteModels);
             var writePolyAttrConflicts = ComputePolyAttrConflictMap(coreAssembly, module, writeModels, activePolyWritePlans, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionWritePlans);
             var dictWritePlans = DictWritePlanTable.Build(coreAssembly, module, writeModels, fastWriteRoots, qNameScopeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);
             var arrayItemWritePlans = ArrayItemPlanTable.Build(coreAssembly, module, writeModels, isRead: false, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, qNameScopeModels: qNameScopeModels, cyclicWriteModels: cyclicWriteModels, supportIndentation: supportIndentation);
@@ -747,7 +766,7 @@ public sealed partial class XmlSerializerGenerator
             EmitFastWriteEnumHelpers(w, writeEnums, supportsUtf8Literals);
             if (qNameScopeModels.Count > 0)
             {
-                if (hasPolyOrUnionWrite || choiceOrArrayColModels.Count > 0)
+                if (hasPolyOrUnionWrite || choiceOrArrayColModels.Count > 0 || cyclicWriteModels.Count > 0)
                     EmitPolyWriteScopeHelpers(w, supportsUtf8Literals);
                 else
                     EmitQNameWriteScopeHelpers(w, supportsUtf8Literals);

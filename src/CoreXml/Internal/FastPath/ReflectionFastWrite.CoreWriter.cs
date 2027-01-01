@@ -301,9 +301,16 @@ internal static partial class ReflectionFastWrite
             if (!p.ActualType.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
             if (indented) XmlSerializer.WriteLayoutForSlot(writer, depth + 1, options!);
-            writer.WriteStartElement(p.Name, p.NamespaceUri);
-            XmlSerializer.WriteWithConverterContext(p.LeafConverter!, writer, member, convOptions, depth + 1);
-            writer.WriteEndElement();
+            if (p.LeafConverter is Nodes.XmlElementNodeConverter && member is Nodes.XmlElementNode snapshot)
+            {
+                FastConverterBridge.WriteCoreElementNode(writer, snapshot, p.Name, p.NamespaceUri, depth + 1, convOptions);
+            }
+            else
+            {
+                writer.WriteStartElement(p.Name, p.NamespaceUri);
+                XmlSerializer.WriteWithConverterContext(p.LeafConverter!, writer, member, convOptions, depth + 1);
+                writer.WriteEndElement();
+            }
             return true;
         }
 

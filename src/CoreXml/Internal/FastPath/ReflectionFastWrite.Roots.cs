@@ -32,6 +32,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasDictionaries;
         internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
+        internal readonly bool HasRequiredAttributesWithCustomGetter;
         internal readonly bool HasPolymorphismInGraph;
         internal readonly bool IsCyclicGraph;
         internal readonly bool HasDiscriminatorCaseInsensitiveCollision;
@@ -63,7 +64,8 @@ internal static partial class ReflectionFastWrite
             bool hasNonNullableStructProperty = false,
             bool hasPolymorphismInGraph = false,
             bool isCyclicGraph = false,
-            bool hasDiscriminatorCaseInsensitiveCollision = false)
+            bool hasDiscriminatorCaseInsensitiveCollision = false,
+            bool hasRequiredAttributesWithCustomGetter = false)
         {
             IsScalar = isScalar;
             ValidForFourthEdition = valid4e;
@@ -78,6 +80,7 @@ internal static partial class ReflectionFastWrite
             HasDictionaries = hasDictionaries;
             HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
+            HasRequiredAttributesWithCustomGetter = hasRequiredAttributesWithCustomGetter;
             HasPolymorphismInGraph = hasPolymorphismInGraph;
             IsCyclicGraph = isCyclicGraph;
             HasDiscriminatorCaseInsensitiveCollision = hasDiscriminatorCaseInsensitiveCollision;
@@ -782,7 +785,8 @@ internal static partial class ReflectionFastWrite
             hasNonNullableStructProperty: cp.HasNonNullableStructProperty,
             hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
             isCyclicGraph: cp.IsCyclicGraph,
-            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
+            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision,
+            hasRequiredAttributesWithCustomGetter: cp.HasRequiredAttributes && !cp.AllAutoProperties);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar collection writer.")]

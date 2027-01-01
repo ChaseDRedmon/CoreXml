@@ -290,6 +290,8 @@ public sealed partial class XmlSerializerGenerator
             return;
 
         var ciCollisionModels = ComputeCaseInsensitiveCollisionModels(coreAssembly, module, coreReadModels, contextPreserveInitOnly, contextPropertyNamingPolicy, corePolyPlans, coreUnionPlans);
+        var coreLeafConvModels = ComputeModelsWithLeafConverters(coreAssembly, module, coreReadModels, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading: true, corePolyPlans, coreUnionPlans);
+        bool canElementNodeBudget = CoreAssemblyCache.Get(coreAssembly).CanEmitElementNodeFastBridge;
         var corePolyAttrConflicts = ComputePolyAttrConflictMap(coreAssembly, module, coreReadModels, corePolyPlans, contextPreserveInitOnly, contextPropertyNamingPolicy, coreUnionPlans);
         var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
         for (int mi = 0; mi < allModels.Count; mi++)
@@ -370,12 +372,31 @@ public sealed partial class XmlSerializerGenerator
                     {
                         w.WriteLine($"if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) {{ {nilDiscCall}__ValidateScalarAttrsCore(reader, __disallowOpt); global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }}");
                     }
+                    void EmitCoreRootCall(string callStmt, bool needsBudget)
+                    {
+                        if (needsBudget)
+                        {
+                            using (w.Block())
+                            {
+                                w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                                using (w.Try())
+                                    w.WriteLine(callStmt);
+                                using (w.Finally())
+                                    w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                            }
+                        }
+                        else
+                        {
+                            w.WriteLine(callStmt);
+                        }
+                    }
+                    bool wrapBudget = canElementNodeBudget && coreLeafConvModels.Contains(m);
                     if (isUnionRoot)
-                        w.WriteLine($"value = __ReadCoreUnion_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        EmitCoreRootCall($"value = __ReadCoreUnion_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});", wrapBudget);
                     else if (isPolyRoot)
-                        w.WriteLine($"value = __ReadCorePoly_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                        EmitCoreRootCall($"value = __ReadCorePoly_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);", wrapBudget);
                     else
-                        w.WriteLine($"value = __ReadCore_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        EmitCoreRootCall($"value = __ReadCore_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});", wrapBudget);
                     w.WriteReturn("true");
                 }
                 if (m.TypeKind == TypeKind.Struct && !IsExplicitMetadataNullableRoot(coreAssembly, requests, m))
@@ -389,10 +410,22 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine($"if (!string.Equals(reader.LocalName, {Literal(rootName)}, global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, {Literal(rootNs)}, global::System.StringComparison.Ordinal)) {{ value = null; return false; }}");
                         string nilDiscCall = hasPolyOrUnionRead ? "__ValidateCoreNilDiscriminator(reader, false); " : "";
                         w.WriteLine($"if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) {{ {nilDiscCall}__ValidateScalarAttrsCore(reader, __disallowOpt); global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }}");
-                        if (isUnionRoot)
-                            w.WriteLine($"value = __ReadCoreUnion_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        bool wrapBudgetN = canElementNodeBudget && coreLeafConvModels.Contains(m);
+                        string callStmtN = isUnionRoot
+                            ? $"value = __ReadCoreUnion_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});"
+                            : $"value = __ReadCore_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});";
+                        if (wrapBudgetN)
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                                w.WriteLine(callStmtN);
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
                         else
-                            w.WriteLine($"value = __ReadCore_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        {
+                            w.WriteLine(callStmtN);
+                        }
                         w.WriteReturn("true");
                     }
                 }
@@ -400,7 +433,7 @@ public sealed partial class XmlSerializerGenerator
 
             foreach (var rootType in coreReadRoots)
             {
-                EmitCoreReadRootDispatch(w, coreAssembly, module, rootType, readSet, ciCollisionModels, dictCoreReadPlans, anyReqCtor, contextType, corePolyPlans, corePolyAttrConflicts, coreUnionPlans);
+                EmitCoreReadRootDispatch(w, coreAssembly, module, rootType, readSet, ciCollisionModels, coreLeafConvModels, canElementNodeBudget, dictCoreReadPlans, anyReqCtor, contextType, corePolyPlans, corePolyAttrConflicts, coreUnionPlans);
             }
 
             w.WriteLine("value = null;");
@@ -418,6 +451,7 @@ public sealed partial class XmlSerializerGenerator
                 var rootNs = GetRootNamespace(coreAssembly, m);
                 bool isUnionRoot = coreUnionPlans.ContainsKey(m);
                 string nilDiscCall = hasPolyOrUnionRead ? "__ValidateCoreNilDiscriminator(reader, false); " : "";
+                bool wrapBudgetT = canElementNodeBudget && coreLeafConvModels.Contains(m);
 
                 using (w.Method($"private bool __TryDeserializeCoreReader_{simple}(global::CoreXml.CoreXmlReader reader, out {full} value)"))
                 {
@@ -440,12 +474,34 @@ public sealed partial class XmlSerializerGenerator
                     if (isUnionRoot)
                     {
                         w.WriteLine($"if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) {{ value = __ReadCoreNilUnion_{simple}(reader, __disallowOpt); return true; }}");
-                        w.WriteLine($"value = __ReadCoreUnion_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        if (wrapBudgetT)
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                                w.WriteLine($"value = __ReadCoreUnion_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
+                        else
+                        {
+                            w.WriteLine($"value = __ReadCoreUnion_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        }
                     }
                     else
                     {
                         w.WriteLine($"if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) {{ {nilDiscCall}__ValidateScalarAttrsCore(reader, __disallowOpt); global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); global::CoreXml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(reader, typeof({full})); }}");
-                        w.WriteLine($"value = __ReadCore_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        if (wrapBudgetT)
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                                w.WriteLine($"value = __ReadCore_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
+                        else
+                        {
+                            w.WriteLine($"value = __ReadCore_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        }
                     }
                     w.WriteReturn("true");
                 }
@@ -471,10 +527,21 @@ public sealed partial class XmlSerializerGenerator
                             w.WriteLine(canRespectReqCtor ? "bool __respectReqCtor = Options.RespectRequiredConstructorParameters;" : "const bool __respectReqCtor = false;");
                         w.WriteLine($"if (!string.Equals(reader.LocalName, {Literal(rootName)}, global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, {Literal(rootNs)}, global::System.StringComparison.Ordinal)) {{ value = null; return false; }}");
                         w.WriteLine($"if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) {{ {nilDiscCall}__ValidateScalarAttrsCore(reader, __disallowOpt); global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }}");
-                        if (isUnionRoot)
-                            w.WriteLine($"value = __ReadCoreUnion_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        string callStmtTn = isUnionRoot
+                            ? $"value = __ReadCoreUnion_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});"
+                            : $"value = __ReadCore_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});";
+                        if (wrapBudgetT)
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                                w.WriteLine(callStmtTn);
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
                         else
-                            w.WriteLine($"value = __ReadCore_{simple}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                        {
+                            w.WriteLine(callStmtTn);
+                        }
                         w.WriteReturn("true");
                     }
                 }
@@ -808,6 +875,8 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol rootType,
         HashSet<INamedTypeSymbol> readSet,
         HashSet<INamedTypeSymbol> ciCollisionModels,
+        HashSet<INamedTypeSymbol> coreLeafConvModels,
+        bool canElementNodeBudget,
         DictCoreReadPlanTable dictCoreReadPlans,
         bool emitReqCtor,
         INamedTypeSymbol? contextType,
@@ -824,15 +893,23 @@ public sealed partial class XmlSerializerGenerator
         {
             var rootLeaves = new List<ITypeSymbol>(1);
             CollectNestedFastLeafTypes(coreAssembly, module, rootType, rootLeaves);
+            bool rootHasLeafConv = false;
+            bool checkedCi = false;
             for (int li = 0; li < rootLeaves.Count; li++)
             {
-                if (UnwrapNullable(coreAssembly, rootLeaves[li]) is INamedTypeSymbol rawLeafModel &&
-                    ciCollisionModels.Contains(NormalizeTupleNamedType(rawLeafModel)))
+                if (UnwrapNullable(coreAssembly, rootLeaves[li]) is INamedTypeSymbol rawLeafModel)
                 {
-                    w.WriteLine("if (__ignoreCase) { value = null; return false; }");
-                    break;
+                    var normLeaf = NormalizeTupleNamedType(rawLeafModel);
+                    if (!checkedCi && ciCollisionModels.Contains(normLeaf))
+                    {
+                        w.WriteLine("if (__ignoreCase) { value = null; return false; }");
+                        checkedCi = true;
+                    }
+                    if (coreLeafConvModels.Contains(normLeaf))
+                        rootHasLeafConv = true;
                 }
             }
+            bool wrapRootBudget = canElementNodeBudget && rootHasLeafConv;
             if (rootConflicts is not null)
                 EmitPolyAttrConflictCheck(w, rootConflicts, "{ value = null; return false; }");
             w.WriteLine($"if (!string.Equals(reader.LocalName, {Literal(rootName)}, global::System.StringComparison.Ordinal) || reader.NamespaceURI.Length != 0) {{ value = null; return false; }}");
@@ -867,36 +944,57 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteCall("reader.ReadStartElement");
                 using (w.If("!__cEmpty"))
                 {
-                    using (w.While("reader.NodeType != global::CoreXml.CoreXmlNodeType.EndElement"))
+                    if (wrapRootBudget)
+                        w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                    using (wrapRootBudget ? w.Try() : SourceWriter.BlockScope.NoOp)
                     {
-                        w.WriteLine("if (reader.EOF || reader.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unexpected end of XML.\");");
-                        using (w.If("reader.NodeType == global::CoreXml.CoreXmlNodeType.Element"))
+                        using (w.While("reader.NodeType != global::CoreXml.CoreXmlNodeType.EndElement"))
                         {
-                            string skipItemStmt = CanEmitCoreReaderSkipBounded(coreAssembly)
-                                ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(reader, 1, 64);"
-                                : "reader.Skip();";
-                            w.WriteLine($"if (!string.Equals(reader.LocalName, \"Item\", global::System.StringComparison.Ordinal) || reader.NamespaceURI.Length != 0) {{ if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unmapped XML member '\" + reader.Name + \"' is disallowed.\"); {skipItemStmt} continue; }}");
-                            if (!itemIsModel)
-                                w.WriteLine("__ValidateScalarAttrsCore(reader, __disallowOpt);");
-                            w.WriteIndented("__col.Add(");
-                            AppendCoreReadItemExpression(w, coreAssembly, itemType, readSet, "1", emitReqCtor, readerVar: "reader", contextType: contextType, corePolyPlans: corePolyPlans, coreUnionPlans: coreUnionPlans);
-                            w.AppendLine(");");
-                            w.WriteLine("continue;");
+                            w.WriteLine("if (reader.EOF || reader.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unexpected end of XML.\");");
+                            using (w.If("reader.NodeType == global::CoreXml.CoreXmlNodeType.Element"))
+                            {
+                                string skipItemStmt = CanEmitCoreReaderSkipBounded(coreAssembly)
+                                    ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(reader, 1, 64);"
+                                    : "reader.Skip();";
+                                w.WriteLine($"if (!string.Equals(reader.LocalName, \"Item\", global::System.StringComparison.Ordinal) || reader.NamespaceURI.Length != 0) {{ if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unmapped XML member '\" + reader.Name + \"' is disallowed.\"); {skipItemStmt} continue; }}");
+                                if (!itemIsModel)
+                                    w.WriteLine("__ValidateScalarAttrsCore(reader, __disallowOpt);");
+                                w.WriteIndented("__col.Add(");
+                                AppendCoreReadItemExpression(w, coreAssembly, itemType, readSet, "1", emitReqCtor, readerVar: "reader", contextType: contextType, corePolyPlans: corePolyPlans, coreUnionPlans: coreUnionPlans);
+                                w.AppendLine(");");
+                                w.WriteLine("continue;");
+                            }
+                            using (w.If("reader.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace"))
+                            {
+                                w.WriteLine("if (!global::CoreXml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(reader.Value)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unexpected text in a collection element.\");");
+                            }
+                            w.WriteLine("if (!reader.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unexpected end of XML.\");");
                         }
-                        using (w.If("reader.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace"))
-                        {
-                            w.WriteLine("if (!global::CoreXml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(reader.Value)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unexpected text in a collection element.\");");
-                        }
-                        w.WriteLine("if (!reader.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(reader, \"Unexpected end of XML.\");");
+                        w.WriteCall("reader.ReadEndElement");
                     }
-                    w.WriteCall("reader.ReadEndElement");
+                    if (wrapRootBudget)
+                    {
+                        using (w.Finally())
+                            w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                    }
                 }
                 w.WriteLine($"value = {FormatCoreMaterializeCollectionExpr("__col", colKind)};");
                 w.WriteReturn("true");
             }
             else if (dictCoreReadPlans.TryGet(rootType, out var rootDictPlan) && rootDictPlan is not null)
             {
-                w.WriteLine($"value = __ReadCoreDict_{rootDictPlan.Id}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{(emitReqCtor ? ", __respectReqCtor" : "")});");
+                if (wrapRootBudget)
+                {
+                    w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                    using (w.Try())
+                        w.WriteLine($"value = __ReadCoreDict_{rootDictPlan.Id}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{(emitReqCtor ? ", __respectReqCtor" : "")});");
+                    using (w.Finally())
+                        w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                }
+                else
+                {
+                    w.WriteLine($"value = __ReadCoreDict_{rootDictPlan.Id}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{(emitReqCtor ? ", __respectReqCtor" : "")});");
+                }
                 w.WriteReturn("true");
             }
             else

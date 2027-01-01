@@ -1,4 +1,7 @@
 #nullable enable
+static CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(long maxCharacters) -> long
+static CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(long previousState) -> void
+static CoreXml.Internal.FastConverterBridge.WriteCoreElementNode(CoreXml.CoreXmlWriter! writer, CoreXml.Nodes.XmlElementNode! value, string! localName, string! namespaceUri, int depth, CoreXml.XmlSerializerOptions! options) -> void
 CoreXml.Internal.FastUtf8Buffer.AbortAndDispose() -> void
 static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<byte> compactBase64) -> bool
 static CoreXml.Utf8XmlBase64Decoder.HasCanonicalPaddingBits(System.ReadOnlySpan<char> base64) -> bool

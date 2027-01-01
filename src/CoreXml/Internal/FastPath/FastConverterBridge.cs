@@ -19,6 +19,47 @@ public static class FastConverterBridge
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
     private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
 
+    // 0 = inactive; long.MaxValue = unlimited; otherwise (remaining + 1).
+    [ThreadStatic]
+    private static long s_elementNodeBudgetPlusOne;
+
+    /// <summary>
+    /// Opens a per-document namespace-binding character budget scope for leaf <see cref="Nodes.XmlElementNode"/>
+    /// captures, returning the previous scope token to pass to <see cref="EndElementNodeBudget"/>.
+    /// </summary>
+    public static long BeginElementNodeBudget(long maxCharacters)
+    {
+        long prev = s_elementNodeBudgetPlusOne;
+        s_elementNodeBudgetPlusOne = maxCharacters >= long.MaxValue - 1
+            ? long.MaxValue
+            : Math.Max(0L, maxCharacters) + 1L;
+        return prev;
+    }
+
+    /// <summary>Restores the previous per-document <see cref="Nodes.XmlElementNode"/> budget scope.</summary>
+    public static void EndElementNodeBudget(long previousState) =>
+        s_elementNodeBudgetPlusOne = previousState;
+
+    private static long GetActiveElementNodeBudget(XmlSerializerOptions options, out bool hasScope)
+    {
+        long raw = s_elementNodeBudgetPlusOne;
+        if (raw > 0)
+        {
+            hasScope = true;
+            return raw == long.MaxValue ? long.MaxValue : raw - 1L;
+        }
+        hasScope = false;
+        return options.MaxCharactersInDocument;
+    }
+
+    private static void CommitActiveElementNodeBudget(long remaining, bool hasScope)
+    {
+        if (!hasScope) return;
+        s_elementNodeBudgetPlusOne = remaining >= long.MaxValue - 1
+            ? long.MaxValue
+            : Math.Max(0L, remaining) + 1L;
+    }
+
     /// <summary>
     /// Writes a single leaf element delegated to <paramref name="converter"/> directly into <paramref name="sb"/>,
     /// honoring <see cref="XmlSerializerOptions.MaxDepth"/>, <c>xsi:nil</c>, and inherited/hoisted namespace context.
@@ -58,6 +99,13 @@ public static class FastConverterBridge
             ThrowHelper.ThrowValueNotAssignable(memberType, nameof(value));
         }
 
+        if (converter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshotNode)
+        {
+            snapshotNode.ValidateMappedWriteStart(localName, namespaceUri, depth, options);
+            if (snapshotNode.TryWriteFastUtf8Element(ref sb, parentDefaultNamespace, options))
+                return;
+        }
+
         using var pooled = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true);
         using var writer = CoreUtf8XmlWriter.Create(pooled, options);
 
@@ -84,26 +132,35 @@ public static class FastConverterBridge
 
         int leafStart = pooled.WrittenCount;
         int leafDepth = wrapperCount + 1;
-        writer.WriteStartElement(null, localName, namespaceUri);
-        if (value is null)
+        if (converter is Nodes.XmlElementNodeConverter && value is Nodes.XmlElementNode snapshot)
         {
-            writer.WriteAttributeString("xsi", "nil", XsiNamespace, "true");
+            snapshot.WriteStart(writer, localName, namespaceUri, depth, options);
+            snapshot.WriteContent(writer);
+            writer.WriteEndElement();
         }
         else
         {
-            writer.MinElementDepth = leafDepth;
-            try
+            writer.WriteStartElement(null, localName, namespaceUri);
+            if (value is null)
             {
-                XmlSerializer.WriteWithConverterContext(converter, writer, value, options, depth);
+                writer.WriteAttributeString("xsi", "nil", XsiNamespace, "true");
             }
-            finally
+            else
             {
-                writer.MinElementDepth = 0;
+                writer.MinElementDepth = leafDepth;
+                try
+                {
+                    XmlSerializer.WriteWithConverterContext(converter, writer, value, options, depth);
+                }
+                finally
+                {
+                    writer.MinElementDepth = 0;
+                }
+                if (writer.WriteState is not (CoreXmlWriteState.Element or CoreXmlWriteState.Content) || writer.Depth != leafDepth)
+                    ThrowHelper.ThrowInvalidOperationException("Converter left unbalanced XML elements or an open attribute.");
             }
-            if (writer.WriteState is not (CoreXmlWriteState.Element or CoreXmlWriteState.Content) || writer.Depth != leafDepth)
-                ThrowHelper.ThrowInvalidOperationException("Converter left unbalanced XML elements or an open attribute.");
+            writer.WriteEndElement();
         }
-        writer.WriteEndElement();
         int leafEnd = pooled.WrittenCount;
 
         if (leafEnd > leafStart)
@@ -277,6 +334,34 @@ public static class FastConverterBridge
     }
 
     /// <summary>
+    /// Writes a mapped leaf <see cref="Nodes.XmlElementNode"/> directly to a caller-owned <see cref="CoreXmlWriter"/>,
+    /// validating mapped name/namespace and depth, preserving the node's own prefix, and writing its full content.
+    /// </summary>
+    public static void WriteCoreElementNode(
+        CoreXmlWriter writer,
+        Nodes.XmlElementNode value,
+        string localName,
+        string namespaceUri,
+        int depth,
+        XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(localName);
+        ArgumentNullException.ThrowIfNull(namespaceUri);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!options.IsReadOnly)
+            options.MakeReadOnly();
+
+        int prevDepth = XmlSerializer.GetCurrentConverterWriteDepth();
+        int effectiveDepth = prevDepth > 0 ? prevDepth + 1 + depth : depth;
+        value.WriteStart(writer, localName, namespaceUri, effectiveDepth, options);
+        value.WriteContent(writer);
+        writer.WriteEndElement();
+    }
+
+    /// <summary>
     /// Reads a single leaf element from a caller-owned <see cref="CoreXmlReader"/> using a typed
     /// <see cref="XmlConverter{T}"/>, enforcing <see cref="XmlSerializerOptions.MaxDepth"/> via a bounded
     /// <see cref="CoreXmlSubtreeReader"/> and validating reader failure/closed state and complete element consumption.
@@ -292,6 +377,14 @@ public static class FastConverterBridge
         ArgumentNullException.ThrowIfNull(options);
 
         ValidateCoreReaderDepthAndState(reader, currentDepth, options, out int remainingDepth);
+        if (converter is Nodes.XmlElementNodeConverter)
+        {
+            long? budget = GetActiveElementNodeBudget(options, out bool hasScope);
+            Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref budget, currentDepth);
+            CommitActiveElementNodeBudget(budget!.Value, hasScope);
+            ValidateCoreReaderState(reader);
+            return (T)(object)snapshot;
+        }
         T? result;
         using (var subtree = new CoreXmlSubtreeReader(reader, remainingDepth))
         {
@@ -324,6 +417,14 @@ public static class FastConverterBridge
         ArgumentNullException.ThrowIfNull(options);
 
         ValidateCoreReaderDepthAndState(reader, currentDepth, options, out int remainingDepth);
+        if (converter is Nodes.XmlElementNodeConverter)
+        {
+            long? budget = GetActiveElementNodeBudget(options, out bool hasScope);
+            Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(reader, options, ref budget, currentDepth);
+            CommitActiveElementNodeBudget(budget!.Value, hasScope);
+            ValidateCoreReaderState(reader);
+            return snapshot;
+        }
         object? result;
         using (var subtree = new CoreXmlSubtreeReader(reader, remainingDepth))
         {
@@ -379,6 +480,20 @@ public static class FastConverterBridge
 
         if (remainingMaxDepth <= 0)
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+
+        bool isElementNode = converter is Nodes.XmlElementNodeConverter;
+        long activeBudget = 0;
+        bool hasBudgetScope = false;
+        if (isElementNode)
+        {
+            activeBudget = GetActiveElementNodeBudget(options, out hasBudgetScope);
+            if (Nodes.XmlElementNodeConverter.TryReadFastUtf8Snapshot(
+                elementUtf8, ancestorNamespaces, remainingMaxDepth, options, ref activeBudget, out Nodes.XmlElementNode? fastSnapshot))
+            {
+                CommitActiveElementNodeBudget(activeBudget, hasBudgetScope);
+                return fastSnapshot;
+            }
+        }
 
         bool wrapped = ancestorNamespaces is { Length: > 0 };
         byte[]? rented = null;
@@ -459,6 +574,16 @@ public static class FastConverterBridge
             {
                 if (!byteReader.Read() || byteReader.MoveToContent() != CoreXmlNodeType.Element)
                     ThrowHelper.ThrowXmlProcessingException("Expected XML element for converter.");
+            }
+
+            if (isElementNode)
+            {
+                long? nullableBudget = activeBudget;
+                int effectiveCurrentDepth = Math.Max(0, options.MaxDepth - remainingMaxDepth);
+                Nodes.XmlElementNode snapshot = Nodes.XmlElementNodeConverter.ReadSnapshot(byteReader, options, ref nullableBudget, effectiveCurrentDepth);
+                byteReader.ThrowIfFailed();
+                CommitActiveElementNodeBudget(nullableBudget!.Value, hasBudgetScope);
+                return snapshot;
             }
 
             object? result;

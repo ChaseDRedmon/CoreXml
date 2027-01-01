@@ -3855,6 +3855,7 @@ public sealed partial class XmlSerializerGenerator
                     else
                         w.WriteLine($"var __list = new global::System.Collections.Generic.List<{(itemIsPoly ? "PendingPoly" : "Pending")}{nnSimple}>();");
 
+                    bool wrapColBudget = CoreAssemblyCache.Get(coreAssembly).CanEmitElementNodeFastBridge && leafConvModels.Contains(nn);
                     void EmitModelCollectionBody()
                     {
                         string failReturn = "{ value = null; return false; }";
@@ -3988,7 +3989,43 @@ public sealed partial class XmlSerializerGenerator
                         }
                     }
 
-                    if (needsCleanup)
+                    if (wrapColBudget)
+                    {
+                        using (w.Block())
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                            {
+                                if (needsCleanup)
+                                {
+                                    using (w.Try())
+                                    {
+                                        EmitModelCollectionBody();
+                                    }
+                                    using (w.Finally())
+                                    {
+                                        if (usesBuf)
+                                        {
+                                            if (itemHasBuf)
+                                                w.WriteLine("var __ms = __buf.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
+                                            w.WriteLine("__buf.Dispose();");
+                                        }
+                                        else if (itemHasBuf)
+                                        {
+                                            w.WriteLine(isStructItem ? "foreach (var __x in __list) __x.Dispose();" : "foreach (var __x in __list) __x?.Dispose();");
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    EmitModelCollectionBody();
+                                }
+                            }
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
+                    }
+                    else if (needsCleanup)
                     {
                         using (w.Try())
                         {
@@ -4024,12 +4061,31 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine($"var __pd = __ReadDict_{rootDictPlan.Id}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
                 w.WriteLine("if (__pd is null) { value = null; return false; }");
                 string xmlArg = rootDictPlan.NeedsXml ? ", xml" : "";
+                bool wrapDictBudget = CoreAssemblyCache.Get(coreAssembly).CanEmitElementNodeFastBridge && rootDictPlan.NeedsXml;
+                void EmitDictMatStmt()
+                {
+                    if (wrapDictBudget)
+                    {
+                        using (w.Block())
+                        {
+                            w.WriteLine("long __prevBudget = global::CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(Options.MaxCharactersInDocument);");
+                            using (w.Try())
+                                w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                            using (w.Finally())
+                                w.WriteLine("global::CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(__prevBudget);");
+                        }
+                    }
+                    else
+                    {
+                        w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                    }
+                }
                 if (rootDictPlan.NeedsDispose)
                 {
                     using (w.Try())
                     {
                         w.WriteLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
-                        w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                        EmitDictMatStmt();
                         w.WriteLine("return true;");
                     }
                     using (w.Finally())
@@ -4040,7 +4096,7 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     w.WriteLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
-                    w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                    EmitDictMatStmt();
                     w.WriteLine("return true;");
                 }
             }

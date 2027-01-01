@@ -65,12 +65,20 @@ internal static partial class ReflectionFastRead
         ReadOnlySpan<byte> utf8Xml,
         XmlSerializerOptions options)
     {
-        for (int i = 0; i < deferred.Count; i++)
+        long prevBudget = FastConverterBridge.BeginElementNodeBudget(options.MaxCharactersInDocument);
+        try
         {
-            DeferredLeafConverterRead entry = deferred[i];
-            object? val = ExecuteLeafConverterRead(
-                entry.Prop, utf8Xml, entry.SliceStart, entry.SliceLength, entry.AncestorNamespaces, entry.ElementDepth, options);
-            entry.Prop.Setter!(entry.Target, val);
+            for (int i = 0; i < deferred.Count; i++)
+            {
+                DeferredLeafConverterRead entry = deferred[i];
+                object? val = ExecuteLeafConverterRead(
+                    entry.Prop, utf8Xml, entry.SliceStart, entry.SliceLength, entry.AncestorNamespaces, entry.ElementDepth, options);
+                entry.Prop.Setter!(entry.Target, val);
+            }
+        }
+        finally
+        {
+            FastConverterBridge.EndElementNodeBudget(prevBudget);
         }
     }
 
