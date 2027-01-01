@@ -546,6 +546,9 @@ public static partial class XmlEncryption
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt-detached-binary");
 
+        DetachedDecryptedBinaryResult result;
+        string resultContentAlgUri;
+        XmlAlgorithmSecurityTier resultTier;
         try
         {
             if (!profile.AllowDetachedCipherReference)
@@ -598,9 +601,9 @@ public static partial class XmlEncryption
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                     }
                 }
-                catch (CryptographicException ex)
+                catch (CryptographicException)
                 {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                 }
 
                 try
@@ -612,26 +615,16 @@ public static partial class XmlEncryption
                         cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
                         plaintextBuf.AsSpan(0, plaintextLen));
                 }
-                catch (CryptographicException ex)
+                catch (CryptographicException)
                 {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                 }
 
-                transferredPlaintext = true;
                 string kmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
-                XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmUri);
-                XmlSecurityTelemetry.RecordSuccess(
-                    activity,
-                    "xmlenc",
-                    "decrypt-detached-binary",
-                    profile.Name,
-                    contentAlgUri,
-                    tier,
-                    signerThumbprintSha256: null,
-                    replayKeyHashSha256: null,
-                    startTimestamp,
-                    effective.AuditCallback);
-                return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmUri, tier);
+                resultContentAlgUri = contentAlgUri;
+                resultTier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmUri);
+                result = new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmUri, resultTier);
+                transferredPlaintext = true;
             }
             finally
             {
@@ -657,6 +650,27 @@ public static partial class XmlEncryption
                 effective.AuditCallback);
             throw;
         }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmlenc",
+                "decrypt-detached-binary",
+                profile.Name,
+                resultContentAlgUri,
+                resultTier,
+                signerThumbprintSha256: null,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -677,6 +691,9 @@ public static partial class XmlEncryption
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt-detached-binary");
 
+        DetachedDecryptedBinaryResult result;
+        string resultContentAlgUri;
+        XmlAlgorithmSecurityTier resultTier;
         try
         {
             if (!profile.AllowDetachedCipherReference)
@@ -734,26 +751,16 @@ public static partial class XmlEncryption
                         cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
                         plaintextBuf.AsSpan(0, plaintextLen));
                 }
-                catch (CryptographicException ex)
+                catch (CryptographicException)
                 {
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                 }
 
-                transferredPlaintext = true;
                 string agreedKmUri = XmlSecurityAlgorithmUris.GetUri(descriptor.KeyManagementAlgorithm);
-                XmlAlgorithmSecurityTier agreedTier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, agreedKmUri);
-                XmlSecurityTelemetry.RecordSuccess(
-                    activity,
-                    "xmlenc",
-                    "decrypt-detached-binary",
-                    profile.Name,
-                    contentAlgUri,
-                    agreedTier,
-                    signerThumbprintSha256: null,
-                    replayKeyHashSha256: null,
-                    startTimestamp,
-                    effective.AuditCallback);
-                return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, agreedKmUri, agreedTier);
+                resultContentAlgUri = contentAlgUri;
+                resultTier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, agreedKmUri);
+                result = new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, agreedKmUri, resultTier);
+                transferredPlaintext = true;
             }
             finally
             {
@@ -777,6 +784,27 @@ public static partial class XmlEncryption
                 effective.AuditCallback);
             throw;
         }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmlenc",
+                "decrypt-detached-binary",
+                profile.Name,
+                resultContentAlgUri,
+                resultTier,
+                signerThumbprintSha256: null,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -797,6 +825,9 @@ public static partial class XmlEncryption
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmlenc", "decrypt-detached-binary");
 
+        DetachedDecryptedBinaryResult result;
+        string resultContentAlgUri;
+        XmlAlgorithmSecurityTier resultTier;
         try
         {
             if (!profile.AllowDetachedCipherReference)
@@ -865,7 +896,14 @@ public static partial class XmlEncryption
                         OriginatorCurveOid = descriptor.OriginatorCurveOid,
                     };
                     var kmCtx = new XmlKeyManagementContext(profile.KeyConstraints, expectedKeyBytes, contentAlgUri);
-                    _ = customKmProv!.UnwrapKey(wireData, hint, keyMaterialResolver, cek.AsSpan(0, expectedKeyBytes), kmCtx);
+                    try
+                    {
+                        _ = customKmProv!.UnwrapKey(wireData, hint, keyMaterialResolver, cek.AsSpan(0, expectedKeyBytes), kmCtx);
+                    }
+                    catch (CryptographicException)
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                    }
                 }
                 else if (XmlSecurityAlgorithmUris.IsKeyAgreement(descriptor.KeyManagementAlgorithm))
                 {
@@ -909,9 +947,9 @@ public static partial class XmlEncryption
                             throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                         }
                     }
-                    catch (CryptographicException ex)
+                    catch (CryptographicException)
                     {
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                     }
                     finally
                     {
@@ -922,7 +960,14 @@ public static partial class XmlEncryption
 
                 if (isCustomContent)
                 {
-                    plaintextLen = customContentProv!.Decrypt(cipherPayload, cek.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextBuf);
+                    try
+                    {
+                        plaintextLen = customContentProv!.Decrypt(cipherPayload, cek.AsSpan(0, expectedKeyBytes), contentAlgUri, plaintextBuf);
+                    }
+                    catch (CryptographicException)
+                    {
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
+                    }
                     if ((uint)plaintextLen > (uint)plaintextBuf.Length)
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                 }
@@ -938,26 +983,16 @@ public static partial class XmlEncryption
                             cipherPayload.Slice(GcmNonceBytes + plaintextLen, GcmTagBytes),
                             plaintextBuf.AsSpan(0, plaintextLen));
                     }
-                    catch (CryptographicException ex)
+                    catch (CryptographicException)
                     {
-                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED", ex);
+                        throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_DECRYPTION_FAILED");
                     }
                 }
 
+                resultContentAlgUri = contentAlgUri;
+                resultTier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmAlgUri);
+                result = new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmAlgUri, resultTier);
                 transferredPlaintext = true;
-                XmlAlgorithmSecurityTier tier = ResolveEncryptionTelemetryTier(profile, contentAlgUri, kmAlgUri);
-                XmlSecurityTelemetry.RecordSuccess(
-                    activity,
-                    "xmlenc",
-                    "decrypt-detached-binary",
-                    profile.Name,
-                    contentAlgUri,
-                    tier,
-                    signerThumbprintSha256: null,
-                    replayKeyHashSha256: null,
-                    startTimestamp,
-                    effective.AuditCallback);
-                return new DetachedDecryptedBinaryResult(plaintextBuf, plaintextLen, contentAlgUri, kmAlgUri, tier);
             }
             finally
             {
@@ -981,6 +1016,27 @@ public static partial class XmlEncryption
                 profile.Name,
                 startTimestamp,
                 effective.AuditCallback);
+            throw;
+        }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmlenc",
+                "decrypt-detached-binary",
+                profile.Name,
+                resultContentAlgUri,
+                resultTier,
+                signerThumbprintSha256: null,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
             throw;
         }
     }

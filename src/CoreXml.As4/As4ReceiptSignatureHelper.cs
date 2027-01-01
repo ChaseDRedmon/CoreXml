@@ -302,94 +302,129 @@ internal static class As4ReceiptSignatureHelper
         byte[]? verifiedTimestampUtf8 = null;
         var seen = new Dictionary<string, bool>(declaredRefs.Count, StringComparer.Ordinal);
         var verifiedRefsList = new List<EbMs3NonRepudiationReference>(declaredRefs.Count);
-        for (int i = 0; i < declaredRefs.Count; i++)
+        bool transferred = false;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            (EbMs3NonRepudiationReference r, bool hasRefInclusive) = declaredRefs[i];
-            if (!seen.TryAdd(r.Uri, true) || !expectedSelectors.TryGetValue(r.Uri, out XmlTargetSelector? selector))
-                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_REFERENCE_URI");
-
-            if (As4SecurityProfile.IsPermanentlyBannedUri(r.DigestMethodAlgorithm))
-                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_BANNED_ALGORITHM_URI");
-            if (!profile.IsDigestAlgorithmAllowed(r.DigestMethodAlgorithm, out XmlDigestAlgorithm dAlg))
-                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG");
-
-            if (r.TransformAlgorithms is not { Count: 1 })
-                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_TRANSFORM");
-
-            string tAlgUri = r.TransformAlgorithms[0];
-            if (As4SecurityProfile.IsPermanentlyBannedUri(tAlgUri))
-                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_BANNED_ALGORITHM_URI");
-            if (!profile.IsCanonicalizationAlgorithmAllowed(tAlgUri, out XmlCanonicalizationAlgorithm refC14nAlg))
-                throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_TRANSFORM");
-
-            IReadOnlyList<string> inclusivePrefixes = [];
-            if (hasRefInclusive)
+            for (int i = 0; i < declaredRefs.Count; i++)
             {
-                if (refC14nAlg is not (XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments))
-                    throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNEXPECTED_INCLUSIVE_PREFIXES");
-                inclusivePrefixes = ParseInclusiveNamespacePrefixList(r.InclusiveNamespacesPrefixList);
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                (EbMs3NonRepudiationReference r, bool hasRefInclusive) = declaredRefs[i];
+                if (!seen.TryAdd(r.Uri, true) || !expectedSelectors.TryGetValue(r.Uri, out XmlTargetSelector? selector))
+                    throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_UNEXPECTED_REFERENCE_URI");
 
-            byte[] expectedDigest = DecodeStrictBase64(r.DigestValueBase64, "AS4_INVALID_DIGEST_BASE64");
-            byte[] actualDigest;
-            byte[]? canonicalTargetUtf8 = null;
-            bool isBodyRef = string.Equals(r.Uri, expectedBodyRefUri, StringComparison.Ordinal);
-            bool isMessagingRef = string.Equals(r.Uri, expectedMessagingRefUri, StringComparison.Ordinal);
-            bool isTimestampRef = expectedTimestampRefUri is not null && string.Equals(r.Uri, expectedTimestampRefUri, StringComparison.Ordinal);
-            var c14nOptions = new XmlCanonicalizationOptions
-            {
-                Algorithm = refC14nAlg,
-                InclusiveNamespacePrefixes = inclusivePrefixes,
-                TargetSelector = selector,
-                Limits = xmlLimits,
-            };
-            try
-            {
-                if (isBodyRef || isMessagingRef || isTimestampRef)
+                if (As4SecurityProfile.IsPermanentlyBannedUri(r.DigestMethodAlgorithm))
+                    throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_BANNED_ALGORITHM_URI");
+                if (!profile.IsDigestAlgorithmAllowed(r.DigestMethodAlgorithm, out XmlDigestAlgorithm dAlg))
+                    throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG");
+
+                if (r.TransformAlgorithms is not { Count: 1 })
+                    throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_TRANSFORM");
+
+                string tAlgUri = r.TransformAlgorithms[0];
+                if (As4SecurityProfile.IsPermanentlyBannedUri(tAlgUri))
+                    throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_BANNED_ALGORITHM_URI");
+                if (!profile.IsCanonicalizationAlgorithmAllowed(tAlgUri, out XmlCanonicalizationAlgorithm refC14nAlg))
+                    throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_TRANSFORM");
+
+                IReadOnlyList<string> inclusivePrefixes = [];
+                if (hasRefInclusive)
                 {
-                    canonicalTargetUtf8 = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
-                        soapEnvelopeUtf8,
-                        c14nOptions,
-                        cancellationToken);
-                    actualDigest = dAlg switch
+                    if (refC14nAlg is not (XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments or XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments))
+                        throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNEXPECTED_INCLUSIVE_PREFIXES");
+                    inclusivePrefixes = ParseInclusiveNamespacePrefixList(r.InclusiveNamespacesPrefixList);
+                }
+
+                byte[] expectedDigest = DecodeStrictBase64(r.DigestValueBase64, "AS4_INVALID_DIGEST_BASE64");
+                byte[] actualDigest;
+                byte[]? canonicalTargetUtf8 = null;
+                bool canonicalTargetTransferred = false;
+                bool isBodyRef = string.Equals(r.Uri, expectedBodyRefUri, StringComparison.Ordinal);
+                bool isMessagingRef = string.Equals(r.Uri, expectedMessagingRefUri, StringComparison.Ordinal);
+                bool isTimestampRef = expectedTimestampRefUri is not null && string.Equals(r.Uri, expectedTimestampRefUri, StringComparison.Ordinal);
+                var c14nOptions = new XmlCanonicalizationOptions
+                {
+                    Algorithm = refC14nAlg,
+                    InclusiveNamespacePrefixes = inclusivePrefixes,
+                    TargetSelector = selector,
+                    Limits = xmlLimits,
+                };
+                try
+                {
+                    try
                     {
-                        XmlDigestAlgorithm.Sha256 => SHA256.HashData(canonicalTargetUtf8),
-                        XmlDigestAlgorithm.Sha384 => SHA384.HashData(canonicalTargetUtf8),
-                        XmlDigestAlgorithm.Sha512 => SHA512.HashData(canonicalTargetUtf8),
-                        _ => throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG"),
-                    };
+                        if (isBodyRef || isMessagingRef || isTimestampRef)
+                        {
+                            canonicalTargetUtf8 = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
+                                soapEnvelopeUtf8,
+                                c14nOptions,
+                                cancellationToken);
+                            actualDigest = dAlg switch
+                            {
+                                XmlDigestAlgorithm.Sha256 => SHA256.HashData(canonicalTargetUtf8),
+                                XmlDigestAlgorithm.Sha384 => SHA384.HashData(canonicalTargetUtf8),
+                                XmlDigestAlgorithm.Sha512 => SHA512.HashData(canonicalTargetUtf8),
+                                _ => throw As4Exception.Create(As4FailureKind.AlgorithmNotAllowed, "AS4_UNSUPPORTED_DIGEST_ALG"),
+                            };
+                        }
+                        else
+                        {
+                            actualDigest = Utf8Canonicalizer.ComputeDigest(
+                                soapEnvelopeUtf8,
+                                dAlg,
+                                c14nOptions,
+                                cancellationToken);
+                        }
+                    }
+                    catch (XmlSecurityException ex)
+                    {
+                        throw As4SecurityProfile.MapSecurityException(ex);
+                    }
+
+                    if (expectedDigest.Length != actualDigest.Length || !CryptographicOperations.FixedTimeEquals(expectedDigest, actualDigest))
+                        throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_REFERENCE_DIGEST_MISMATCH");
+
+                    if (isBodyRef)
+                    {
+                        verifiedBodyUtf8 = canonicalTargetUtf8;
+                        canonicalTargetTransferred = true;
+                    }
+                    else if (isMessagingRef)
+                    {
+                        verifiedMessagingUtf8 = canonicalTargetUtf8;
+                        canonicalTargetTransferred = true;
+                    }
+                    else if (isTimestampRef)
+                    {
+                        verifiedTimestampUtf8 = canonicalTargetUtf8;
+                        canonicalTargetTransferred = true;
+                    }
+                    verifiedRefsList.Add(r);
                 }
-                else
+                finally
                 {
-                    actualDigest = Utf8Canonicalizer.ComputeDigest(
-                        soapEnvelopeUtf8,
-                        dAlg,
-                        c14nOptions,
-                        cancellationToken);
+                    if (!canonicalTargetTransferred && canonicalTargetUtf8 is not null)
+                        CryptographicOperations.ZeroMemory(canonicalTargetUtf8);
                 }
             }
-            catch (XmlSecurityException ex)
-            {
-                throw As4SecurityProfile.MapSecurityException(ex);
-            }
 
-            if (expectedDigest.Length != actualDigest.Length || !CryptographicOperations.FixedTimeEquals(expectedDigest, actualDigest))
-                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_REFERENCE_DIGEST_MISMATCH");
+            if (verifiedBodyUtf8 is null || verifiedMessagingUtf8 is null || (envInfo.HasTimestamp && verifiedTimestampUtf8 is null))
+                throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_VERIFIED_TARGET");
 
-            if (isBodyRef)
-                verifiedBodyUtf8 = canonicalTargetUtf8;
-            else if (isMessagingRef)
-                verifiedMessagingUtf8 = canonicalTargetUtf8;
-            else if (isTimestampRef)
-                verifiedTimestampUtf8 = canonicalTargetUtf8;
-            verifiedRefsList.Add(r);
+            transferred = true;
+            return (verifiedSigner, verifiedRefsList, verifiedBodyUtf8, verifiedMessagingUtf8, verifiedTimestampUtf8);
         }
-
-        if (verifiedBodyUtf8 is null || verifiedMessagingUtf8 is null || (envInfo.HasTimestamp && verifiedTimestampUtf8 is null))
-            throw As4Exception.Create(As4FailureKind.SignatureFailed, "AS4_MISSING_VERIFIED_TARGET");
-
-        return (verifiedSigner, verifiedRefsList, verifiedBodyUtf8, verifiedMessagingUtf8, verifiedTimestampUtf8);
+        finally
+        {
+            if (!transferred)
+            {
+                if (verifiedBodyUtf8 is not null)
+                    CryptographicOperations.ZeroMemory(verifiedBodyUtf8);
+                if (verifiedMessagingUtf8 is not null)
+                    CryptographicOperations.ZeroMemory(verifiedMessagingUtf8);
+                if (verifiedTimestampUtf8 is not null)
+                    CryptographicOperations.ZeroMemory(verifiedTimestampUtf8);
+            }
+        }
     }
 
     private static List<string> ParseInclusiveNamespacePrefixList(string? prefixListAttr)

@@ -315,13 +315,15 @@ public static class XmlStreamingSignature
         _ = XmlSecurityPreflight.Analyze(utf8XmlPayload, XmlTargetSelector.WholeDocument, signatureProfile: null, encryptionProfile: null, effective.Limits, cancellationToken);
 
         ReadOnlySpan<byte> bodyWithoutDecl = StripLeadingBomAndXmlDeclaration(utf8XmlPayload);
-        byte[]? isolatedPayload = EnsureDefaultNamespaceUndeclaredIfAbsent(bodyWithoutDecl, effective.Limits);
-        ReadOnlySpan<byte> effectiveBody = isolatedPayload is not null ? isolatedPayload.AsSpan() : bodyWithoutDecl;
-
-        byte[] objectElementXml = WrapInDsObjectElement(objectId, effectiveBody);
+        byte[]? isolatedPayload = null;
+        byte[]? objectElementXml = null;
         byte[]? objectInnerWithoutNs = null;
         try
         {
+            isolatedPayload = EnsureDefaultNamespaceUndeclaredIfAbsent(bodyWithoutDecl, effective.Limits);
+            ReadOnlySpan<byte> effectiveBody = isolatedPayload is not null ? isolatedPayload.AsSpan() : bodyWithoutDecl;
+
+            objectElementXml = WrapInDsObjectElement(objectId, effectiveBody);
             // Preflight the wrapped <Object> to confirm no duplicate ID matching objectId exists inside payload.
             var objSelector = XmlTargetSelector.ForWholeDocument(new XmlExpandedName("Object", XmlSecurityAlgorithmUris.XmlDsigNamespace));
             _ = XmlSecurityPreflight.Analyze(objectElementXml, objSelector, signatureProfile: effective.Profile, encryptionProfile: null, effective.Limits, cancellationToken);
@@ -350,7 +352,8 @@ public static class XmlStreamingSignature
         {
             if (isolatedPayload is not null)
                 CryptographicOperations.ZeroMemory(isolatedPayload);
-            CryptographicOperations.ZeroMemory(objectElementXml);
+            if (objectElementXml is not null)
+                CryptographicOperations.ZeroMemory(objectElementXml);
             if (objectInnerWithoutNs is not null)
                 CryptographicOperations.ZeroMemory(objectInnerWithoutNs);
         }
@@ -438,19 +441,19 @@ public static class XmlStreamingSignature
         ReadOnlySpan<byte> openEnd = "\">"u8;
         ReadOnlySpan<byte> close = "</Object>"u8;
         byte[] objectElement = new byte[openStart.Length + idByteCount + openEnd.Length + b64Len + close.Length];
-        int pos = 0;
-        openStart.CopyTo(objectElement.AsSpan(pos)); pos += openStart.Length;
-        pos += Encoding.UTF8.GetBytes(objectId, objectElement.AsSpan(pos));
-        openEnd.CopyTo(objectElement.AsSpan(pos)); pos += openEnd.Length;
-        OperationStatus status = System.Buffers.Text.Base64.EncodeToUtf8(binaryPayload, objectElement.AsSpan(pos), out _, out int b64Written);
-        if (status != OperationStatus.Done)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_BASE64");
-        pos += b64Written;
-        close.CopyTo(objectElement.AsSpan(pos));
-        pos += close.Length;
-
         try
         {
+            int pos = 0;
+            openStart.CopyTo(objectElement.AsSpan(pos)); pos += openStart.Length;
+            pos += Encoding.UTF8.GetBytes(objectId, objectElement.AsSpan(pos));
+            openEnd.CopyTo(objectElement.AsSpan(pos)); pos += openEnd.Length;
+            OperationStatus status = System.Buffers.Text.Base64.EncodeToUtf8(binaryPayload, objectElement.AsSpan(pos), out _, out int b64Written);
+            if (status != OperationStatus.Done)
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_BASE64");
+            pos += b64Written;
+            close.CopyTo(objectElement.AsSpan(pos));
+            pos += close.Length;
+
             var refSpec = new BuiltReference(
                 Uri: "#" + objectId,
                 DigestBytes: digest[..digestLen].ToArray(),
@@ -778,7 +781,14 @@ public static class XmlStreamingSignature
         }
 
         byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, appendedObjectUtf8: default, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement, cancellationToken: cancellationToken);
-        return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
+        try
+        {
+            return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(sigUtf8);
+        }
     }
 
     /// <summary>
@@ -958,7 +968,14 @@ public static class XmlStreamingSignature
         }
 
         byte[] sigUtf8 = BuildStandaloneSignatureUtf8(effective, credentials, builtRefs, objectsWriter.WrittenSpan, hostDocumentUtf8: utf8XmlDocument.Span, hostPlacement: placement, cancellationToken: cancellationToken);
-        return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
+        try
+        {
+            return SpliceUtf8(utf8XmlDocument.Span, placement, sigUtf8);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(sigUtf8);
+        }
     }
 
     private static void BuildXmlReferenceDigests(
@@ -1060,6 +1077,10 @@ public static class XmlStreamingSignature
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", auditOperation);
 
+        VerifiedXmlSignatureBundle bundle;
+        XmlVerifiedSigner resultSigner;
+        string resultSigAlgUri;
+        XmlAlgorithmSecurityTier resultSecurityTier;
         try
         {
             ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
@@ -1088,6 +1109,9 @@ public static class XmlStreamingSignature
                 out XmlAlgorithmSecurityTier securityTier,
                 out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
                 out Dictionary<string, int>? objectOrdinalsById);
+            resultSigner = verifiedSigner;
+            resultSigAlgUri = sigAlgUri;
+            resultSecurityTier = securityTier;
 
         // Verify EVERY expected reference digest under strict holdback (dispose/zero all staged selections on ANY failure!).
         var verifiedRefs = ImmutableArray.CreateBuilder<VerifiedXmlReference>(matchedPairs.Length);
@@ -1182,19 +1206,7 @@ public static class XmlStreamingSignature
                 }
             }
 
-            var bundle = new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
-            XmlSecurityTelemetry.RecordSuccess(
-                activity,
-                "xmldsig",
-                auditOperation,
-                profile.Name,
-                sigAlgUri,
-                securityTier,
-                verifiedSigner.ThumbprintSha256,
-                replayKeyHashSha256: null,
-                startTimestamp,
-                effective.AuditCallback);
-            return bundle;
+            bundle = new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
         }
         catch
         {
@@ -1218,6 +1230,27 @@ public static class XmlStreamingSignature
                 profile.Name,
                 startTimestamp,
                 effective.AuditCallback);
+            throw;
+        }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmldsig",
+                auditOperation,
+                profile.Name,
+                resultSigAlgUri,
+                resultSecurityTier,
+                resultSigner.ThumbprintSha256,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return bundle;
+        }
+        catch
+        {
+            bundle.Dispose();
             throw;
         }
     }
@@ -1261,6 +1294,10 @@ public static class XmlStreamingSignature
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", auditOperation);
 
+        VerifiedXmlSignatureBundle bundle;
+        XmlVerifiedSigner resultSigner;
+        string resultSigAlgUri;
+        XmlAlgorithmSecurityTier resultSecurityTier;
         try
         {
             ValidateMultiVerifyPreconditions(expectedReferences, expectedSignatureParent, effective);
@@ -1289,6 +1326,9 @@ public static class XmlStreamingSignature
                 out XmlAlgorithmSecurityTier securityTier,
                 out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
             out Dictionary<string, int>? objectOrdinalsById);
+            resultSigner = verifiedSigner;
+            resultSigAlgUri = sigAlgUri;
+            resultSecurityTier = securityTier;
 
         // Verify EVERY expected reference digest under strict holdback (dispose/zero all staged selections on ANY failure!).
         var verifiedRefs = ImmutableArray.CreateBuilder<VerifiedXmlReference>(matchedPairs.Length);
@@ -1383,19 +1423,7 @@ public static class XmlStreamingSignature
                 }
             }
 
-            var bundle = new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
-            XmlSecurityTelemetry.RecordSuccess(
-                activity,
-                "xmldsig",
-                auditOperation,
-                profile.Name,
-                sigAlgUri,
-                securityTier,
-                verifiedSigner.ThumbprintSha256,
-                replayKeyHashSha256: null,
-                startTimestamp,
-                effective.AuditCallback);
-            return bundle;
+            bundle = new VerifiedXmlSignatureBundle(profile.Name, verifiedSigner, verifiedRefs.MoveToImmutable(), sigAlgUri, securityTier);
         }
         catch
         {
@@ -1419,6 +1447,27 @@ public static class XmlStreamingSignature
                 profile.Name,
                 startTimestamp,
                 effective.AuditCallback);
+            throw;
+        }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmldsig",
+                auditOperation,
+                profile.Name,
+                resultSigAlgUri,
+                resultSecurityTier,
+                resultSigner.ThumbprintSha256,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effective.AuditCallback);
+            return bundle;
+        }
+        catch
+        {
+            bundle.Dispose();
             throw;
         }
     }

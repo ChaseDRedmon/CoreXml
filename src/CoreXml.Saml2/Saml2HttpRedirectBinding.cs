@@ -573,7 +573,10 @@ public static class Saml2HttpRedirectBinding
         {
             byte[] decoded = Convert.FromBase64String(base64);
             if (!HasCanonicalBase64Padding(base64.AsSpan()))
+            {
+                CryptographicOperations.ZeroMemory(decoded);
                 throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_BASE64");
+            }
             return decoded;
         }
         catch (FormatException ex)

@@ -190,7 +190,14 @@ public static class XmlEnvelopedSignature
             signed = Sign(staged.WrittenSpan, targetSelector, credentials, effectiveOptions, cancellationToken);
         }
 
-        destination.Write(signed, 0, signed.Length);
+        try
+        {
+            destination.Write(signed, 0, signed.Length);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(signed);
+        }
     }
 
     /// <summary>
@@ -271,6 +278,10 @@ public static class XmlEnvelopedSignature
         long startTimestamp = Stopwatch.GetTimestamp();
         using Activity? activity = XmlSecurityTelemetry.StartActivity("xmldsig", "verify-enveloped");
 
+        VerifiedXmlSelection resultSelection;
+        string resultSigAlgUri;
+        XmlAlgorithmSecurityTier resultTier;
+        string resultThumbprint;
         try
         {
             ValidateVerificationProfile(targetSelector, profile);
@@ -446,18 +457,10 @@ public static class XmlEnvelopedSignature
                         sigAlgUri,
                         digAlgUri,
                         tier);
-                    XmlSecurityTelemetry.RecordSuccess(
-                        activity,
-                        "xmldsig",
-                        "verify-enveloped",
-                        profile.Name,
-                        sigAlgUri,
-                        tier,
-                        verifiedSigner.ThumbprintSha256,
-                        replayKeyHashSha256: null,
-                        startTimestamp,
-                        effectiveOptions.AuditCallback);
-                    return selection;
+                    resultSelection = selection;
+                    resultSigAlgUri = sigAlgUri;
+                    resultTier = tier;
+                    resultThumbprint = verifiedSigner.ThumbprintSha256;
                 }
                 finally
                 {
@@ -481,6 +484,27 @@ public static class XmlEnvelopedSignature
                 profile.Name,
                 startTimestamp,
                 effectiveOptions.AuditCallback);
+            throw;
+        }
+
+        try
+        {
+            XmlSecurityTelemetry.RecordSuccess(
+                activity,
+                "xmldsig",
+                "verify-enveloped",
+                profile.Name,
+                resultSigAlgUri,
+                resultTier,
+                resultThumbprint,
+                replayKeyHashSha256: null,
+                startTimestamp,
+                effectiveOptions.AuditCallback);
+            return resultSelection;
+        }
+        catch
+        {
+            resultSelection.Dispose();
             throw;
         }
     }

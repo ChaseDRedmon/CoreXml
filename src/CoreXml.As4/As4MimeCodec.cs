@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Security.Cryptography;
 using CoreXml.Mtom;
 using System.Text;
 using CoreXml.Internal;
@@ -42,6 +43,7 @@ internal sealed class As4ParsedMimePackage : IDisposable, IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        CryptographicOperations.ZeroMemory(SoapEnvelopeUtf8);
         foreach (As4RawMimePart part in AttachmentsByCid.Values)
             part.Dispose();
         AttachmentsByCid.Clear();
@@ -51,6 +53,7 @@ internal sealed class As4ParsedMimePackage : IDisposable, IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        CryptographicOperations.ZeroMemory(SoapEnvelopeUtf8);
         foreach (As4RawMimePart part in AttachmentsByCid.Values)
             await part.DisposeAsync().ConfigureAwait(false);
         AttachmentsByCid.Clear();

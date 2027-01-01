@@ -168,6 +168,7 @@ internal static class XmlSignatureCrypto
         if (IsEcdsaAlgorithm(algorithm))
         {
             ECDsa signingKey = credentials.AcquireEcdsaHandle(out bool shouldDispose);
+            byte[]? signature = null;
             try
             {
                 if (!IsEcdsaKeyMatchingAlgorithm(signingKey, algorithm))
@@ -175,7 +176,7 @@ internal static class XmlSignatureCrypto
 
                 int expectedLen = GetExpectedEcdsaSignatureByteLength(algorithm);
                 HashAlgorithmName hashName = GetHashAlgorithmName(algorithm);
-                byte[] signature = new byte[expectedLen];
+                signature = new byte[expectedLen];
                 if (!signingKey.TrySignData(canonicalSignedInfo, signature, hashName, DSASignatureFormat.IeeeP1363FixedFieldConcatenation, out int written) ||
                     written != expectedLen)
                 {
@@ -186,6 +187,8 @@ internal static class XmlSignatureCrypto
             }
             catch (CryptographicException ex)
             {
+                if (signature is not null)
+                    CryptographicOperations.ZeroMemory(signature);
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_SIGN_FAILED", ex);
             }
             finally
@@ -234,7 +237,18 @@ internal static class XmlSignatureCrypto
             if (!provider.IsSupportedOnCurrentPlatform(signatureAlgorithmUri))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_SIGNATURE");
 
-            provider.ValidateSigningKey(signatureAlgorithmUri, credentials, profile.KeyConstraints);
+            try
+            {
+                provider.ValidateSigningKey(signatureAlgorithmUri, credentials, profile.KeyConstraints);
+            }
+            catch (XmlSecurityException)
+            {
+                throw;
+            }
+            catch (CryptographicException ex)
+            {
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_SIGN_FAILED", ex);
+            }
 
             byte[] provSig;
             try
@@ -268,6 +282,10 @@ internal static class XmlSignatureCrypto
                 {
                     if (!profile.KeyConstraints.IsEcCurveAllowed(key.ExportParameters(includePrivateParameters: false).Curve.Oid?.Value))
                         throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_KEY_CURVE_MISMATCH");
+                }
+                catch (CryptographicException ex)
+                {
+                    throw XmlSecurityException.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_SEC_SIGN_FAILED", ex);
                 }
                 finally
                 {
