@@ -111,25 +111,28 @@ public sealed class S1bZipAdoptionsTests
         using var ms = new MemoryStream();
         using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
-            using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("part.xml");
-            xml.XmlDeclaration();
-            xml.StartElementUtf8("root"u8);
-            xml.AttributeUtf8("a"u8, "val&1"u8);
-            xml.AttributeUtf8("b", "val2"u8);
+            using (XmlZipXmlPartWriter xml = writer.OpenXmlWriter("part.xml"))
+            {
+                xml.XmlDeclaration();
+                xml.StartElementUtf8("root"u8);
+                xml.AttributeUtf8("a"u8, "val&1"u8);
+                xml.AttributeUtf8("b", "val2"u8);
 
-            xml.StartElementUtf8("i"u8); xml.TextValue(-42); xml.EndElement();
-            xml.StartElementUtf8("l"u8); xml.TextValue(9_000_000_000L); xml.EndElement();
-            xml.StartElementUtf8("bt"u8); xml.TextValue(true); xml.EndElement();
-            xml.StartElementUtf8("bf"u8); xml.TextValue(false); xml.EndElement();
-            xml.StartElementUtf8("d"u8); xml.TextValue(3.25); xml.EndElement();
-            xml.StartElementUtf8("dn"u8); xml.TextValue(-0.0); xml.EndElement();
-            xml.StartElementUtf8("di"u8); xml.TextValue(double.PositiveInfinity); xml.EndElement();
-            xml.StartElementUtf8("m"u8); xml.TextValue(123.45m); xml.EndElement();
-            xml.StartElementUtf8("t"u8); xml.TextUtf8("hello <world>"u8); xml.EndElement();
+                xml.StartElementUtf8("i"u8); xml.TextValue(-42); xml.EndElement();
+                xml.StartElementUtf8("l"u8); xml.TextValue(9_000_000_000L); xml.EndElement();
+                xml.StartElementUtf8("bt"u8); xml.TextValue(true); xml.EndElement();
+                xml.StartElementUtf8("bf"u8); xml.TextValue(false); xml.EndElement();
+                xml.StartElementUtf8("d"u8); xml.TextValue(3.25); xml.EndElement();
+                xml.StartElementUtf8("dn"u8); xml.TextValue(-0.0); xml.EndElement();
+                xml.StartElementUtf8("di"u8); xml.TextValue(double.PositiveInfinity); xml.EndElement();
+                xml.StartElementUtf8("m"u8); xml.TextValue(123.45m); xml.EndElement();
+                xml.StartElementUtf8("t"u8); xml.TextUtf8("hello <world>"u8); xml.EndElement();
 
-            xml.EndElement();
-            xml.Complete();
-            (xml.BytesWritten > 0).ShouldBeTrue();
+                xml.EndElement();
+                xml.Complete();
+                (xml.BytesWritten > 0).ShouldBeTrue();
+            }
+            writer.Finish();
         }
 
         ms.Position = 0;
@@ -163,15 +166,18 @@ public sealed class S1bZipAdoptionsTests
         {
             using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
             {
-                using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-true.xml", new XmlWriterOptions { NamespaceMode = true });
-                xml.StartElement(rootName);
-                xml.AttributeUtf8(xmlnsName, "urn:example:ns"u8);
-                xml.AttributeUtf8(plainName, "abc"u8);
-                xml.AttributeUtf8(escapedName, "a&b<c>\"d'"u8);
-                xml.AttributeUtf8(emptyName, ReadOnlySpan<byte>.Empty);
-                xml.AttributeUtf8(utf8Name, "café \U0001F600"u8);
-                xml.EndElement();
-                xml.Complete();
+                using (XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-true.xml", new XmlWriterOptions { NamespaceMode = true }))
+                {
+                    xml.StartElement(rootName);
+                    xml.AttributeUtf8(xmlnsName, "urn:example:ns"u8);
+                    xml.AttributeUtf8(plainName, "abc"u8);
+                    xml.AttributeUtf8(escapedName, "a&b<c>\"d'"u8);
+                    xml.AttributeUtf8(emptyName, ReadOnlySpan<byte>.Empty);
+                    xml.AttributeUtf8(utf8Name, "café \U0001F600"u8);
+                    xml.EndElement();
+                    xml.Complete();
+                }
+                writer.Finish();
             }
 
             ms.Position = 0;
@@ -189,14 +195,17 @@ public sealed class S1bZipAdoptionsTests
         {
             using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
             {
-                using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-false.xml", new XmlWriterOptions { NamespaceMode = false });
-                xml.StartElement(rootName);
-                xml.AttributeUtf8(plainName, "xyz"u8);
-                xml.AttributeUtf8(escapedName, "x&y<z>\"w'"u8);
-                xml.AttributeUtf8(emptyName, ReadOnlySpan<byte>.Empty);
-                xml.AttributeUtf8(utf8Name, "naïve \U0001F680"u8);
-                xml.EndElement();
-                xml.Complete();
+                using (XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-false.xml", new XmlWriterOptions { NamespaceMode = false }))
+                {
+                    xml.StartElement(rootName);
+                    xml.AttributeUtf8(plainName, "xyz"u8);
+                    xml.AttributeUtf8(escapedName, "x&y<z>\"w'"u8);
+                    xml.AttributeUtf8(emptyName, ReadOnlySpan<byte>.Empty);
+                    xml.AttributeUtf8(utf8Name, "naïve \U0001F680"u8);
+                    xml.EndElement();
+                    xml.Complete();
+                }
+                writer.Finish();
             }
 
             ms.Position = 0;
@@ -214,8 +223,9 @@ public sealed class S1bZipAdoptionsTests
             XmlZipXmlPartWriter xml = writer.OpenXmlWriter("ns-false-xmlns.xml", new XmlWriterOptions { NamespaceMode = false });
             xml.StartElement(rootName);
             ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => xml.AttributeUtf8(xmlnsName, "urn:bad"u8));
-            // Faulted underlying Utf8XmlWriter throws on implicit Complete() during Dispose().
-            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Dispose);
+            // Faulted underlying Utf8XmlWriter throws on explicit Complete(), while Dispose() aborts cleanly.
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Complete);
+            xml.Dispose();
         }
 
         // Duplicate attribute rejection (ns=true and ns=false).
@@ -227,7 +237,8 @@ public sealed class S1bZipAdoptionsTests
             xml.StartElement(rootName);
             xml.AttributeUtf8(plainName, "first"u8);
             ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => xml.AttributeUtf8(plainName, "second"u8));
-            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Dispose);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Complete);
+            xml.Dispose();
         }
 
         // Default XmlEncodedText rejected.
@@ -237,7 +248,8 @@ public sealed class S1bZipAdoptionsTests
             XmlZipXmlPartWriter xml = writer.OpenXmlWriter("default-name.xml");
             xml.StartElement(rootName);
             ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => xml.AttributeUtf8(default(XmlEncodedText), "val"u8));
-            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Dispose);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(xml.Complete);
+            xml.Dispose();
         }
 
         // Disposed writer guard.
@@ -267,32 +279,35 @@ public sealed class S1bZipAdoptionsTests
         {
             using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
             {
-                using XmlZipXmlPartWriter xml = writer.OpenXmlWriter("fused.xml");
-                xml.XmlDeclaration();
-                xml.StartElement(rootName);
+                using (XmlZipXmlPartWriter xml = writer.OpenXmlWriter("fused.xml"))
+                {
+                    xml.XmlDeclaration();
+                    xml.StartElement(rootName);
 
-                xml.StartElement(itemName);
-                xml.FinishStartAttributeUtf8(idAttr, "42"u8);
-                xml.WriteScalarElement(scalarElem, "123.45"u8);
-                xml.EndElement();
+                    xml.StartElement(itemName);
+                    xml.FinishStartAttributeUtf8(idAttr, "42"u8);
+                    xml.WriteScalarElement(scalarElem, "123.45"u8);
+                    xml.EndElement();
 
-                xml.StartElement(itemName);
-                xml.FinishStartAttributeUtf8(escAttr, "a&b<c>\"d'"u8);
-                xml.WriteScalarElement(scalarElem, "x<y&z>w"u8);
-                xml.EndElement();
+                    xml.StartElement(itemName);
+                    xml.FinishStartAttributeUtf8(escAttr, "a&b<c>\"d'"u8);
+                    xml.WriteScalarElement(scalarElem, "x<y&z>w"u8);
+                    xml.EndElement();
 
-                xml.StartElement(itemName);
-                xml.FinishStartAttributeUtf8(emptyAttr, ReadOnlySpan<byte>.Empty);
-                xml.WriteScalarElement(scalarElem, ReadOnlySpan<byte>.Empty);
-                xml.EndElement();
+                    xml.StartElement(itemName);
+                    xml.FinishStartAttributeUtf8(emptyAttr, ReadOnlySpan<byte>.Empty);
+                    xml.WriteScalarElement(scalarElem, ReadOnlySpan<byte>.Empty);
+                    xml.EndElement();
 
-                xml.StartElement(itemName);
-                xml.FinishStartAttributeUtf8(uniAttr, "café \U0001F600"u8);
-                xml.WriteScalarElement(scalarElem, "naïve \U0001F680"u8);
-                xml.EndElement();
+                    xml.StartElement(itemName);
+                    xml.FinishStartAttributeUtf8(uniAttr, "café \U0001F600"u8);
+                    xml.WriteScalarElement(scalarElem, "naïve \U0001F680"u8);
+                    xml.EndElement();
 
-                xml.EndElement();
-                xml.Complete();
+                    xml.EndElement();
+                    xml.Complete();
+                }
+                writer.Finish();
             }
 
             ms.Position = 0;
@@ -369,13 +384,19 @@ public sealed class S1bZipAdoptionsTests
         uint expectedCrc = Crc32Helper.Update(0, expected);
 
         using var dest = new MemoryStream();
+        using var counting = new CountingWriteStream(dest, leaveOpen: true);
         long reportedLen = -1;
         uint reportedCrc = 0;
-        using (var stream = new BufferedEntryWriteStream(dest, useDeflate: false, CompressionLevel.NoCompression, (len, crc) =>
-        {
-            reportedLen = len;
-            reportedCrc = crc;
-        }))
+        using (var stream = new BufferedEntryWriteStream(
+            counting,
+            useDeflate: false,
+            CompressionLevel.NoCompression,
+            onClose: (len, crc) =>
+            {
+                reportedLen = len;
+                reportedCrc = crc;
+            },
+            onAbort: () => { }))
         {
             // Direct pass-through when _buffered == 0 and length >= 64 KiB.
             stream.Write(large64k);
@@ -424,7 +445,7 @@ public sealed class S1bZipAdoptionsTests
     [Test]
     public async Task PartWriter_SyncAndAsyncDispose_CompleteWithoutSyncOverAsync()
     {
-        // 1. Sync writes + sync Flush + sync Dispose
+        // 1. Sync writes + sync Flush + explicit Complete + sync Dispose
         using var msSync = new MemoryStream();
         using (var pkg = XmlZipPackageWriter.Create(msSync, leaveOpen: true))
         {
@@ -435,17 +456,19 @@ public sealed class S1bZipAdoptionsTests
                 xml.Flush();
                 xml.Text("hello");
                 xml.EndElement();
+                xml.Complete();
             }
 
-            // 2. Sync writes + async DisposeAsync (no explicit CompleteAsync)
+            // 2. Sync writes + explicit CompleteAsync + async DisposeAsync
             await using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("sync-dispose-async.xml"))
             {
                 xml.StartElement("root");
                 xml.Attribute("mode", "sync-async-dispose");
                 xml.EndElement();
+                await xml.CompleteAsync();
             }
 
-            // 3. Async writes + async FlushAsync + async DisposeAsync (no explicit CompleteAsync)
+            // 3. Async writes + async FlushAsync + explicit CompleteAsync + async DisposeAsync
             await using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("async-dispose-async.xml"))
             {
                 await xml.StartElementAsync("root");
@@ -453,7 +476,10 @@ public sealed class S1bZipAdoptionsTests
                 await xml.FlushAsync();
                 await xml.TextAsync("world");
                 await xml.EndElementAsync();
+                await xml.CompleteAsync();
             }
+
+            pkg.Finish();
         }
 
         msSync.Position = 0;
@@ -481,50 +507,56 @@ public sealed class S1bZipAdoptionsTests
                 noAsyncFlush.RejectFlushAsync = false;
             }
 
-            using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("async-sync-dispose-only.xml"))
-            {
-                await xml.StartElementAsync("doc");
-                await xml.TextAsync("dispose-completes");
-                await xml.EndElementAsync();
-                noAsyncFlush.RejectFlushAsync = true;
-            }
-            noAsyncFlush.RejectFlushAsync = false;
+            pkg.Finish();
         }
 
         backing.Position = 0;
         using (var reader = XmlZipPackageReader.Open(backing, leaveOpen: true))
         {
             Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-complete-dispose.xml")).ShouldBe("<doc>explicit-complete</doc>");
-            Encoding.UTF8.GetString(reader.ReadEntryBytes("async-sync-dispose-only.xml")).ShouldBe("<doc>dispose-completes</doc>");
+        }
+
+        // 5. Uncompleted sync Dispose() aborts without sync-over-async and without committing.
+        using var abortedBacking = new MemoryStream();
+        using var abortedNoAsyncFlush = new RejectFlushAsyncStream(abortedBacking);
+        using (var pkg = XmlZipPackageWriter.Create(abortedNoAsyncFlush, leaveOpen: true))
+        {
+            using (XmlZipXmlPartWriter xml = pkg.OpenXmlWriter("aborted.xml"))
+            {
+                await xml.StartElementAsync("doc");
+                await xml.TextAsync("uncommitted");
+                await xml.EndElementAsync();
+                abortedNoAsyncFlush.RejectFlushAsync = true;
+            }
+            abortedNoAsyncFlush.RejectFlushAsync = false;
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => pkg.Finish());
         }
     }
 
     [Test]
-    public async Task PartWriter_UnclosedAsyncElement_SyncAndAsyncDispose_ThrowsAndReleasesEntry()
+    public async Task PartWriter_UnclosedAsyncElement_CompleteThrows_AndUncompletedDisposeAbortsCleanly()
     {
-        using var ms = new MemoryStream();
-        using var pkg = XmlZipPackageWriter.Create(ms, leaveOpen: true);
-
-        XmlZipXmlPartWriter syncDisposed = pkg.OpenXmlWriter("unclosed-sync.xml");
-        await syncDisposed.StartElementAsync("unclosed");
-        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => syncDisposed.Dispose());
-
-        // Entry stream was cleanly released in finally, so opening the next entry succeeds.
-        XmlZipXmlPartWriter asyncDisposed = pkg.OpenXmlWriter("unclosed-async.xml");
-        await asyncDisposed.StartElementAsync("unclosed");
-        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () => await asyncDisposed.DisposeAsync());
-
-        // Subsequent valid entry still succeeds and package finishes cleanly.
-        using (XmlZipXmlPartWriter valid = pkg.OpenXmlWriter("valid.xml"))
+        // Sync Complete throws on unclosed element; Dispose aborts cleanly without masking and faults package.
+        using (var ms = new MemoryStream())
+        using (var pkg = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
-            valid.StartElement("ok");
-            valid.EndElement();
+            XmlZipXmlPartWriter syncDisposed = pkg.OpenXmlWriter("unclosed-sync.xml");
+            await syncDisposed.StartElementAsync("unclosed");
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => syncDisposed.Complete());
+            syncDisposed.Dispose();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => pkg.Finish());
         }
 
-        pkg.Finish();
-        ms.Position = 0;
-        using var reader = XmlZipPackageReader.Open(ms, leaveOpen: true);
-        Encoding.UTF8.GetString(reader.ReadEntryBytes("valid.xml")).ShouldBe("<ok/>");
+        // Async CompleteAsync throws on unclosed element; DisposeAsync aborts cleanly without masking and faults package.
+        using (var ms = new MemoryStream())
+        using (var pkg = XmlZipPackageWriter.Create(ms, leaveOpen: true))
+        {
+            XmlZipXmlPartWriter asyncDisposed = pkg.OpenXmlWriter("unclosed-async.xml");
+            await asyncDisposed.StartElementAsync("unclosed");
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () => await asyncDisposed.CompleteAsync());
+            await asyncDisposed.DisposeAsync();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => pkg.Finish());
+        }
     }
 
     private sealed class RejectFlushAsyncStream(Stream inner) : Stream
@@ -555,6 +587,7 @@ public sealed class S1bZipAdoptionsTests
         using (var writer = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             writer.AddEntry(name, content, level);
+            writer.Finish();
         }
         return ms.ToArray();
     }

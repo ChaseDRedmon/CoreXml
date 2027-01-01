@@ -77,7 +77,7 @@ internal static class AsicSignaturesXmlCodec
                     },
                 });
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or DecoderFallbackException or NotSupportedException)
         {
             throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_SIGNATURES_MALFORMED", $"Signature file '{entryPath}' is malformed or uses prohibited XML features.", entryPath, ex);
         }
@@ -134,43 +134,54 @@ internal static class AsicSignaturesXmlCodec
 
     private static void RejectDirectNonWhitespaceText(ReadOnlySpan<byte> wrapperXmlUtf8, string entryPath, AsicLimits limits)
     {
-        var reader = new Utf8XmlReader(
-            wrapperXmlUtf8,
-            isFinalBlock: true,
-            new Utf8XmlReaderState(new Utf8XmlReaderOptions
-            {
-                MaxDepth = limits.MaxXmlDepth,
-                MaxAttributes = limits.MaxAttributesPerElement,
-                MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
-            }));
-        int depth = 0;
-        while (reader.Read())
+        try
         {
-            if (reader.TokenType == XmlTokenType.StartElement)
-            {
-                if (!reader.IsEmptyElement)
-                    depth++;
-            }
-            else if (reader.TokenType == XmlTokenType.EndElement)
-            {
-                depth--;
-            }
-            else if (depth == 1)
-            {
-                if (reader.TokenType == XmlTokenType.Text)
+            var reader = new Utf8XmlReader(
+                wrapperXmlUtf8,
+                isFinalBlock: true,
+                new Utf8XmlReaderState(new Utf8XmlReaderOptions
                 {
-                    ReadOnlySpan<byte> val = reader.ValueSpan;
-                    for (int i = 0; i < val.Length; i++)
+                    MaxDepth = limits.MaxXmlDepth,
+                    MaxAttributes = limits.MaxAttributesPerElement,
+                    MaxNamespaceDeclarations = limits.MaxNamespaceBindings,
+                }));
+            int depth = 0;
+            while (reader.Read())
+            {
+                if (reader.TokenType == XmlTokenType.StartElement)
+                {
+                    if (!reader.IsEmptyElement)
+                        depth++;
+                }
+                else if (reader.TokenType == XmlTokenType.EndElement)
+                {
+                    depth--;
+                }
+                else if (depth == 1)
+                {
+                    if (reader.TokenType == XmlTokenType.Text)
                     {
-                        if (val[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
-                            throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_UNEXPECTED_WRAPPER_TEXT", $"Unexpected non-whitespace text inside asic:XAdESSignatures in '{entryPath}'.", entryPath);
+                        ReadOnlySpan<byte> val = reader.ValueSpan;
+                        for (int i = 0; i < val.Length; i++)
+                        {
+                            if (val[i] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                                throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_UNEXPECTED_WRAPPER_TEXT", $"Unexpected non-whitespace text inside asic:XAdESSignatures in '{entryPath}'.", entryPath);
+                        }
+                    }
+                    else if (reader.TokenType == XmlTokenType.CData)
+                    {
+                        throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_UNEXPECTED_WRAPPER_TOKEN", $"Disallowed token {reader.TokenType} inside asic:XAdESSignatures in '{entryPath}'.", entryPath);
                     }
                 }
-                else if (reader.TokenType == XmlTokenType.CData)
-                {
-                    throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_UNEXPECTED_WRAPPER_TOKEN", $"Disallowed token {reader.TokenType} inside asic:XAdESSignatures in '{entryPath}'.", entryPath);
-                }
             }
+        }
+        catch (AsicException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or DecoderFallbackException or NotSupportedException)
+        {
+            throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_SIGNATURES_MALFORMED", $"Signature file '{entryPath}' is malformed or uses prohibited XML features.", entryPath, ex);
         }
     }
 
@@ -219,7 +230,7 @@ internal static class AsicSignaturesXmlCodec
                 }
             }
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or DecoderFallbackException or NotSupportedException)
         {
             throw new AsicException(AsicFailureKind.InvalidSignatureWrapper, "CXML_ASIC_SIGNATURES_MALFORMED", $"Signature element in '{entryPath}' is malformed or exceeds XML limits.", entryPath, ex);
         }

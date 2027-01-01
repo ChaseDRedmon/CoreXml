@@ -90,6 +90,7 @@ public sealed class NiemTests
             writer.AddEntry("xml-catalog.xml", Encoding.UTF8.GetBytes(CatalogXml));
             writer.AddEntry("xsd/types.xsd", Encoding.UTF8.GetBytes(TypesXsd60));
             writer.AddEntry("xsd/exchange.xsd", Encoding.UTF8.GetBytes(ExchangeXsd60));
+            writer.Finish();
         }
 
         zipStream.Position = 0;
@@ -342,6 +343,7 @@ public sealed class NiemTests
         {
             writer.AddEntry("xml-catalog.xml", Encoding.UTF8.GetBytes(catalogXml));
             writer.AddEntry("xsd/types.xsd", Encoding.UTF8.GetBytes(TypesXsd60));
+            writer.Finish();
         }
 
         zipStream.Position = 0;

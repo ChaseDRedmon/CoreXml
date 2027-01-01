@@ -1930,6 +1930,7 @@ internal static partial class AotGateProgram
                     wb.XmlDeclaration();
                     wb.StartElement("workbook");
                     wb.EndElement();
+                    wb.Complete();
                 }
                 using (XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"))
                 {
@@ -1940,6 +1941,7 @@ internal static partial class AotGateProgram
                     ws.Text("  hello  ");
                     ws.EndElement();
                     ws.EndElement();
+                    ws.Complete();
                 }
                 writer.Finish();
             }

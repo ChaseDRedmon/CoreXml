@@ -316,6 +316,7 @@ internal static class Program
                     writer.AddEntry($"EPUB/images/img{i}.bin", assetPayload, CompressionLevel.NoCompression);
                 }
             }
+            writer.Finish();
         }
 
         return ms.ToArray();

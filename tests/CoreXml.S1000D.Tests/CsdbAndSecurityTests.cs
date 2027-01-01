@@ -80,6 +80,7 @@ public sealed class CsdbAndSecurityTests
                 ]>
                 <dmodule>&lol4;</dmodule>
                 """));
+            w.Finish();
         }
 
         return ms.ToArray();
@@ -253,6 +254,7 @@ public sealed class CsdbAndSecurityTests
         using (XmlZipPackageWriter w = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             w.AddEntry("bad_sysid.xml", Encoding.UTF8.GetBytes("<!DOCTYPE dmodule [<!NOTATION svg SYSTEM \"svg\"><!ENTITY fig1 SYSTEM \"foo\nbar.svg\" NDATA svg>]><dmodule/>"));
+            w.Finish();
         }
 
         ms.Position = 0;
@@ -270,6 +272,7 @@ public sealed class CsdbAndSecurityTests
         using (XmlZipPackageWriter w = XmlZipPackageWriter.Create(ms, leaveOpen: true))
         {
             w.AddEntry("dm.xml", payload, CompressionLevel.Fastest);
+            w.Finish();
         }
 
         ms.Position = 0;

@@ -37,14 +37,18 @@ public static class AsicContainerWriter
         if (!Enum.IsDefined(effective.Kind))
             throw new ArgumentOutOfRangeException(nameof(options), "Invalid ASiC container kind.");
 
+        if (!Enum.IsDefined(effective.CompressionLevel))
+            throw new ArgumentOutOfRangeException(nameof(options), "Invalid compression level.");
+
         if (entries.Count == 0)
             throw new AsicException(AsicFailureKind.InvalidContainer, "CXML_ASIC_NO_ENTRIES", "At least one payload entry is required.");
 
         if (effective.Kind == AsicContainerKind.AsicS && entries.Count != 1)
             throw new AsicException(AsicFailureKind.InvalidContainer, "CXML_ASIC_ASICS_ENTRY_COUNT", "ASiC-S requires exactly one root-level payload entry.");
 
-        if (entries.Count > limits.MaxEntries)
-            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_LIMIT_ENTRIES", "Payload entry count exceeds MaxEntries.");
+        int metadataEntries = effective.Kind == AsicContainerKind.AsicE ? 3 : 2;
+        if ((long)entries.Count + metadataEntries > limits.MaxEntries)
+            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_LIMIT_ENTRIES", "Total archive entry count including ASiC metadata exceeds MaxEntries.");
 
         int requiredRefs = effective.Kind == AsicContainerKind.AsicE ? entries.Count + 2 : 2;
         if (requiredRefs > limits.MaxReferencesPerSignature)
@@ -67,6 +71,12 @@ public static class AsicContainerWriter
                 throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_PAYLOAD_MIMETYPE_FORBIDDEN", "Payload entries cannot be named 'mimetype'.", entry.Path);
             if (!caseSeen.Add(entry.Path))
                 throw new AsicException(AsicFailureKind.InvalidPath, "CXML_ASIC_DUPLICATE_ENTRY", $"Duplicate or case-colliding payload entry '{entry.Path}'.", entry.Path);
+
+            if (entry.CompressionLevel is { } entryLevel && !Enum.IsDefined(entryLevel))
+                throw new ArgumentOutOfRangeException(nameof(entries), "Invalid compression level on ASiC entry.");
+
+            if (!limits.AllowNestedArchives && AsicUriCodec.HasNestedArchiveExtension(entry.Path.AsSpan()))
+                throw new AsicException(AsicFailureKind.ZipPackageError, "CXML_ASIC_ZIP_NestedArchive", $"Nested archive entry '{entry.Path}' is disallowed by AsicLimits.AllowNestedArchives.", entry.Path);
 
             if (effective.Kind == AsicContainerKind.AsicE)
                 AsicUriCodec.ValidateMediaType(entry.MediaType, entry.Path);

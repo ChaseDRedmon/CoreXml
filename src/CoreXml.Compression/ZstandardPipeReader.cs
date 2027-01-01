@@ -46,6 +46,7 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
     private bool _outstanding;
     private bool _disposed;
     private bool _faulted;
+    private Exception? _failure;
 
     /// <summary>Gets the conservative default maximum decompressed byte limit (16 MiB) applied by the 1-, 2-, and 3-argument constructors.</summary>
     public const long DefaultMaxDecompressedBytes = 16L * 1024 * 1024;
@@ -131,6 +132,7 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
         _produced = _compressedConsumed = _frameProduced = _totalZeroOutputCompressedBytes = _buffered = _examined = 0;
         _consecutiveEmptyFrames = 0;
         _inFrame = _hasFrame = _drain = _canceled = _eof = _outstanding = _faulted = false;
+        _failure = null;
     }
 
     /// <summary>Uses the same raw prefix for each frame until completion. Keep the prefix unchanged during reads.</summary>
@@ -231,15 +233,17 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
     /// <inheritdoc/>
     public override void Complete(Exception? exception = null)
     {
+        Exception? effective = exception ?? _failure;
         PipeReader? source = Release();
-        if (!_leaveOpen) source?.Complete(exception);
+        if (!_leaveOpen) source?.Complete(effective);
     }
 
     /// <inheritdoc/>
     public override ValueTask CompleteAsync(Exception? exception = null)
     {
+        Exception? effective = exception ?? _failure;
         PipeReader? source = Release();
-        return !_leaveOpen && source is not null ? source.CompleteAsync(exception) : default;
+        return !_leaveOpen && source is not null ? source.CompleteAsync(effective) : default;
     }
 
     /// <summary>Completes the reader and releases its decoder.</summary>
@@ -317,9 +321,9 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
                 _eof = true;
             }
         }
-        catch
+        catch (Exception ex)
         {
-            _faulted = true;
+            Fault(ex);
             throw;
         }
         finally
@@ -382,11 +386,31 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
             }
             return used;
         }
-        catch
+        catch (Exception ex)
         {
-            _faulted = true;
+            Fault(ex);
             throw;
         }
+    }
+
+    private void Fault(Exception ex)
+    {
+        if (!_faulted)
+        {
+            _faulted = true;
+            _failure = ex;
+            ReleaseBufferedBlocks();
+            _decoder.Reset();
+        }
+    }
+
+    private void ReleaseBufferedBlocks()
+    {
+        _buffered = 0;
+        _examined = 0;
+        _offset = 0;
+        _outstanding = false;
+        while (_head is not null) ReleaseHead();
     }
 
     private Block WritableBlock()
@@ -416,10 +440,10 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
         PipeReader? source = _source;
         if (source is null) return null;
         _source = null;
+        _failure = null;
         _cancellation.Dispose();
-        _outstanding = false;
         _prefix = default;
-        while (_head is not null) ReleaseHead();
+        ReleaseBufferedBlocks();
         _decoder.Reset();
         return source;
     }

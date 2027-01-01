@@ -5,6 +5,33 @@ namespace CoreXml.Packaging.Asic;
 
 internal static class AsicUriCodec
 {
+    private static readonly string[] s_nestedArchiveExtensions =
+    [
+        ".zip", ".zipx", ".docx", ".docm", ".dotx", ".dotm",
+        ".xlsx", ".xlsm", ".xltx", ".xltm", ".xlsb",
+        ".pptx", ".pptm", ".potx", ".potm", ".ppsx",
+        ".odt", ".ods", ".odp", ".odg", ".epub", ".jar", ".war", ".ear",
+        ".nupkg", ".snupkg", ".amlx", ".asice", ".asics", ".sce", ".scs",
+        ".7z", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".rar",
+    ];
+
+    internal static bool HasNestedArchiveExtension(ReadOnlySpan<char> path)
+    {
+        int lastSlash = path.LastIndexOf('/');
+        ReadOnlySpan<char> name = lastSlash >= 0 ? path[(lastSlash + 1)..] : path;
+        int lastDot = name.LastIndexOf('.');
+        if (lastDot < 0)
+            return false;
+
+        ReadOnlySpan<char> ext = name[lastDot..];
+        foreach (string blocked in s_nestedArchiveExtensions)
+        {
+            if (ext.Equals(blocked.AsSpan(), StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     public static bool IsMetaInfPath(string path) =>
         path.StartsWith(AsicConstants.MetaInfPrefix, StringComparison.OrdinalIgnoreCase)
         || string.Equals(path, "META-INF", StringComparison.OrdinalIgnoreCase);
