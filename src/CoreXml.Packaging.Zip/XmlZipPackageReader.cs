@@ -79,19 +79,32 @@ public sealed class XmlZipPackageReader : IDisposable
             throw;
         }
 
-        if (!leaveOpen)
-            stream.Dispose();
-
         var pooledStream = pooled.AsReadStream(leaveOpen: false);
+        XmlZipPackageReader reader;
         try
         {
-            return new XmlZipPackageReader(pooledStream, leaveOpen: false, validated, opcMode);
+            reader = new XmlZipPackageReader(pooledStream, leaveOpen: false, validated, opcMode);
         }
         catch
         {
             pooledStream.Dispose();
             throw;
         }
+
+        if (!leaveOpen)
+        {
+            try
+            {
+                stream.Dispose();
+            }
+            catch
+            {
+                reader.Dispose();
+                throw;
+            }
+        }
+
+        return reader;
     }
 
     /// <summary>Gets the validated entries in central directory order.</summary>
@@ -295,8 +308,19 @@ public sealed class XmlZipPackageReader : IDisposable
         // BoundedCountingStream enforces MaxEntryUncompressedBytes with XmlZipPackageException.
         int initialCapacity = entry.CompressedLength > 0 ? (int)Math.Min(entry.CompressedLength, 1024 * 1024) : 256;
         using var pooled = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: int.MaxValue);
-        if (!pooled.TryReadFrom(stream))
-            throw new XmlZipPackageException(XmlZipPackageFailureKind.MaxEntryBytesExceeded, $"Entry '{entry.NormalizedPath}' exceeded maximum contiguous buffer length.", entry.NormalizedPath);
+        try
+        {
+            if (!pooled.TryReadFrom(stream))
+                throw new XmlZipPackageException(XmlZipPackageFailureKind.MaxEntryBytesExceeded, $"Entry '{entry.NormalizedPath}' exceeded maximum contiguous buffer length.", entry.NormalizedPath);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new XmlZipPackageException(
+                XmlZipPackageFailureKind.InvalidArchive,
+                $"Entry '{entry.NormalizedPath}' contains corrupt compressed data.",
+                entry.NormalizedPath,
+                ex);
+        }
         return pooled.ToArray();
     }
 

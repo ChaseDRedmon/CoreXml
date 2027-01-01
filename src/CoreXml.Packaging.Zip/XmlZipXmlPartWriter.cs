@@ -249,69 +249,85 @@ public sealed class XmlZipXmlPartWriter : IDisposable, IAsyncDisposable
         _completed = true;
     }
 
-    /// <summary>Completes (if needed), disposes the XML writer, and finalizes the ZIP entry stream.</summary>
+    /// <summary>
+    /// Disposes the XML writer and underlying ZIP entry stream. Uncompleted writers are aborted without flushing
+    /// or committing the ZIP entry; call <see cref="Complete"/> or <see cref="CompleteAsync"/> explicitly to commit.
+    /// </summary>
     public void Dispose()
     {
         if (!_disposed)
         {
             _disposed = true;
+            if (!_completed)
+            {
+                _bufferWriter?.Abort();
+                if (_entryStream is BufferedEntryWriteStream buffered)
+                    buffered.Abort();
+            }
+
             try
             {
-                if (!_completed)
+                try
                 {
-                    if (_asyncWriter is not null)
+                    try
                     {
-                        CompleteAsyncWriterSynchronously(_asyncWriter);
+                        _syncWriter?.Dispose();
                     }
-                    else
+                    finally
                     {
-                        Utf8XmlWriter writer = _syncWriter ?? CreateSyncWriterCore();
-                        writer.Complete();
-                        _bufferWriter!.Flush();
+                        _bufferWriter?.Dispose();
                     }
-                    _completed = true;
+                }
+                finally
+                {
+                    _asyncWriter?.Dispose();
                 }
             }
             finally
             {
-                _syncWriter?.Dispose();
-                _bufferWriter?.Dispose();
-                _asyncWriter?.Dispose();
                 _entryStream.Dispose();
             }
         }
     }
 
-    /// <summary>Asynchronously completes (if needed), disposes the XML writer, and finalizes the ZIP entry stream.</summary>
+    /// <summary>
+    /// Asynchronously disposes the XML writer and underlying ZIP entry stream. Uncompleted writers are aborted
+    /// without flushing or committing the ZIP entry; call <see cref="CompleteAsync"/> explicitly to commit.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         if (!_disposed)
         {
             _disposed = true;
+            if (!_completed)
+            {
+                _bufferWriter?.Abort();
+                if (_entryStream is BufferedEntryWriteStream buffered)
+                    buffered.Abort();
+            }
+
             try
             {
-                if (!_completed)
+                try
                 {
-                    if (_syncWriter is not null)
+                    try
                     {
-                        _syncWriter.Complete();
-                        await _bufferWriter!.FlushAsync().ConfigureAwait(false);
+                        _syncWriter?.Dispose();
                     }
-                    else
+                    finally
                     {
-                        Utf8XmlStreamWriter writer = _asyncWriter ?? CreateAsyncWriterCore();
-                        await writer.CompleteAsync().ConfigureAwait(false);
+                        if (_bufferWriter is not null)
+                            await _bufferWriter.DisposeAsync().ConfigureAwait(false);
                     }
-                    _completed = true;
+                }
+                finally
+                {
+                    if (_asyncWriter is not null)
+                        await _asyncWriter.DisposeAsync().ConfigureAwait(false);
                 }
             }
             finally
             {
-                _syncWriter?.Dispose();
-                if (_bufferWriter is not null)
-                    await _bufferWriter.DisposeAsync().ConfigureAwait(false);
-                if (_asyncWriter is not null)
-                    await _asyncWriter.DisposeAsync().ConfigureAwait(false);
                 await _entryStream.DisposeAsync().ConfigureAwait(false);
             }
         }

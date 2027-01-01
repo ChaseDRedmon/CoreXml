@@ -79,6 +79,7 @@ public sealed class OpenXmlContainerInteropTests
                 w.EndElement();
                 w.EndElement();
                 w.EndElement();
+                w.Complete();
             }
 
             using (XmlZipXmlPartWriter sw = writer.OpenPartXmlWriter("word/styles.xml", WordStylesCt, new XmlWriterOptions { NamespaceMode = true, LexicalMode = true }))
@@ -87,6 +88,7 @@ public sealed class OpenXmlContainerInteropTests
                 sw.StartElement("w:styles");
                 sw.Attribute("xmlns:w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main");
                 sw.EndElement();
+                sw.Complete();
             }
 
             writer.Finish();
@@ -165,6 +167,7 @@ public sealed class OpenXmlContainerInteropTests
                 wb.EndElement();
                 wb.EndElement();
                 wb.EndElement();
+                wb.Complete();
             }
 
             using (XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", XlSheetCt, new XmlWriterOptions { NamespaceMode = true, LexicalMode = true }))
@@ -184,6 +187,7 @@ public sealed class OpenXmlContainerInteropTests
                 ws.EndElement();
                 ws.EndElement();
                 ws.EndElement();
+                ws.Complete();
             }
 
             writer.Finish();

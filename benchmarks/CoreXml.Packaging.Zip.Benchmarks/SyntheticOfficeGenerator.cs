@@ -146,9 +146,13 @@ internal static class SyntheticOfficeGenerator
             writer.AddPart("xl/styles.xml", StylesCt, BuildStylesXmlBytes(), compressionLevel);
             writer.AddPart("xl/sharedStrings.xml", SharedStringsCt, BuildSharedStringsXmlBytes(), compressionLevel);
 
-            using XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", WorksheetCt, compressionLevel: compressionLevel);
-            WriteWorksheetWithStx(ws, spec);
-            wsBytes = ws.BytesWritten;
+            using (XmlZipXmlPartWriter ws = writer.OpenPartXmlWriter("xl/worksheets/sheet1.xml", WorksheetCt, compressionLevel: compressionLevel))
+            {
+                WriteWorksheetWithStx(ws, spec);
+                ws.Complete();
+                wsBytes = ws.BytesWritten;
+            }
+            writer.Finish();
         }
 
         uncompressedWorksheetBytes = wsBytes;
@@ -237,23 +241,27 @@ internal static class SyntheticOfficeGenerator
         using (OpcPackageWriter writer = OpcPackageWriter.Create(ms, new OpcPackageOptions { CompressionLevel = compressionLevel }, leaveOpen: true))
         {
             writer.AddPackageRelationship("rId1", OfficeDocRel, "word/document.xml");
-            using XmlZipXmlPartWriter doc = writer.OpenPartXmlWriter("word/document.xml", WordDocCt, compressionLevel: compressionLevel);
-            doc.XmlDeclaration();
-            doc.StartElement("w:document");
-            doc.Attribute("xmlns:w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main");
-            doc.StartElement("w:body");
-            for (int p = 1; p <= pages; p++)
+            using (XmlZipXmlPartWriter doc = writer.OpenPartXmlWriter("word/document.xml", WordDocCt, compressionLevel: compressionLevel))
             {
-                doc.StartElement("w:p");
-                doc.StartElement("w:r");
-                doc.StartElement("w:t");
-                doc.Text($"Synthetic Page {p}: The quick brown fox jumps over the lazy dog while streaming UTF-8 XML.");
+                doc.XmlDeclaration();
+                doc.StartElement("w:document");
+                doc.Attribute("xmlns:w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main");
+                doc.StartElement("w:body");
+                for (int p = 1; p <= pages; p++)
+                {
+                    doc.StartElement("w:p");
+                    doc.StartElement("w:r");
+                    doc.StartElement("w:t");
+                    doc.Text($"Synthetic Page {p}: The quick brown fox jumps over the lazy dog while streaming UTF-8 XML.");
+                    doc.EndElement();
+                    doc.EndElement();
+                    doc.EndElement();
+                }
                 doc.EndElement();
                 doc.EndElement();
-                doc.EndElement();
+                doc.Complete();
             }
-            doc.EndElement();
-            doc.EndElement();
+            writer.Finish();
         }
         return ms.ToArray();
     }
@@ -266,22 +274,26 @@ internal static class SyntheticOfficeGenerator
             writer.WriteStoredFirstEntry("application/vnd.oasis.opendocument.text");
             writer.AddEntry("META-INF/manifest.xml",
                 """<?xml version="1.0" encoding="utf-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>"""u8);
-            using XmlZipXmlPartWriter content = writer.OpenXmlWriter("content.xml");
-            content.XmlDeclaration();
-            content.StartElement("office:document-content");
-            content.Attribute("xmlns:office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0");
-            content.Attribute("xmlns:text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0");
-            content.StartElement("office:body");
-            content.StartElement("office:text");
-            for (int i = 1; i <= paragraphs; i++)
+            using (XmlZipXmlPartWriter content = writer.OpenXmlWriter("content.xml"))
             {
-                content.StartElement("text:p");
-                content.Text($"ODF paragraph {i} stored inside a validated mimetype-first container.");
+                content.XmlDeclaration();
+                content.StartElement("office:document-content");
+                content.Attribute("xmlns:office", "urn:oasis:names:tc:opendocument:xmlns:office:1.0");
+                content.Attribute("xmlns:text", "urn:oasis:names:tc:opendocument:xmlns:text:1.0");
+                content.StartElement("office:body");
+                content.StartElement("office:text");
+                for (int i = 1; i <= paragraphs; i++)
+                {
+                    content.StartElement("text:p");
+                    content.Text($"ODF paragraph {i} stored inside a validated mimetype-first container.");
+                    content.EndElement();
+                }
                 content.EndElement();
+                content.EndElement();
+                content.EndElement();
+                content.Complete();
             }
-            content.EndElement();
-            content.EndElement();
-            content.EndElement();
+            writer.Finish();
         }
         return ms.ToArray();
     }
@@ -307,7 +319,9 @@ internal static class SyntheticOfficeGenerator
                 ch.EndElement();
                 ch.EndElement();
                 ch.EndElement();
+                ch.Complete();
             }
+            writer.Finish();
         }
         return ms.ToArray();
     }

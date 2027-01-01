@@ -168,6 +168,11 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
                 }
                 _closedByReader = result.IsCompleted;
                 if (!result.IsCanceled) _flushed = _written;
+                if (operation == Transfer.Write && result.IsCanceled)
+                {
+                    await EndAsync(new OperationCanceledException(cancellationToken), default).ConfigureAwait(false);
+                    return result;
+                }
                 if (source.IsEmpty) return result;
                 if (result.IsCanceled || result.IsCompleted)
                 {
@@ -290,11 +295,19 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         }
     }
 
-    /// <summary>Completes synchronously and releases the encoder.</summary>
+    /// <summary>Aborts any uncompleted frame without emitting a trailer or flushing, and releases the encoder.</summary>
     public void Dispose()
     {
         if (_disposed) return;
-        try { Complete(); }
+        try
+        {
+            if (_destination is { } destination)
+            {
+                Exception abortError = _failure ?? new IOException("Zstandard frame was disposed before completion.");
+                ReleaseFrame();
+                if (!_leaveOpen) destination.Complete(abortError);
+            }
+        }
         finally
         {
             _disposed = true;
@@ -303,11 +316,19 @@ public sealed class ZstandardPipeWriter : PipeWriter, IDisposable, IAsyncDisposa
         }
     }
 
-    /// <summary>Completes asynchronously and releases the encoder.</summary>
+    /// <summary>Aborts any uncompleted frame without emitting a trailer or flushing, and releases the encoder.</summary>
     public async ValueTask DisposeAsync()
     {
         if (_disposed) return;
-        try { await CompleteAsync().ConfigureAwait(false); }
+        try
+        {
+            if (_destination is { } destination)
+            {
+                Exception abortError = _failure ?? new IOException("Zstandard frame was disposed before completion.");
+                ReleaseFrame();
+                if (!_leaveOpen) await destination.CompleteAsync(abortError).ConfigureAwait(false);
+            }
+        }
         finally
         {
             _disposed = true;

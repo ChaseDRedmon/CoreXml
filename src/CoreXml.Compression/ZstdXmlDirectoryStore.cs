@@ -71,6 +71,14 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
     /// <summary>Gets the external dictionary, or null for ordinary, self-contained zstd.</summary>
     public ZstdXmlDictionary? Dictionary { get; }
 
+    internal int IdleDecoderCount
+    {
+        get
+        {
+            lock (_gate) return _idle.Count;
+        }
+    }
+
     /// <summary>Writes the original compressed frames in insertion order and flushes the destination.</summary>
     public ValueTask WriteConcatenatedFramesAsync(PipeWriter output, CancellationToken cancellationToken = default) =>
         WriteAsync(output, null, decompress: false, cancellationToken);
@@ -143,6 +151,7 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         cancellationToken.ThrowIfCancellationRequested();
         int[]? resolvedIndices = null;
         Decoder? decoder = null;
+        bool succeeded = false;
         try
         {
             if (keys is { Length: > 0 } selection)
@@ -216,11 +225,36 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
             }
             if (pending != 0)
                 CheckFlush(await output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
+            succeeded = true;
         }
         finally
         {
             if (resolvedIndices is not null) ArrayPool<int>.Shared.Return(resolvedIndices, clearArray: true);
-            if (decoder is not null) Return(decoder);
+            if (decoder is not null)
+            {
+                if (succeeded)
+                {
+                    bool resetOk = false;
+                    try
+                    {
+                        decoder.Codec.Reset();
+                        resetOk = true;
+                    }
+                    catch
+                    {
+                        // Dispose faulted decoder instead of returning it to the idle pool.
+                    }
+
+                    if (resetOk)
+                        Return(decoder);
+                    else
+                        decoder.Dispose();
+                }
+                else
+                {
+                    decoder.Dispose();
+                }
+            }
         }
     }
 

@@ -161,6 +161,7 @@ internal static class Program
                 using (var src = new SyntheticStepXmlStream(bytes))
                 {
                     w.AddEntry("model.stpx", src, CompressionLevel.Fastest);
+                    w.Finish();
                 }
 
                 RunStreamScenario("step_ap242_stpxz", label, buildIndex ? "stx_zip_spill" : "stx_zip_stream", bytes, () =>
@@ -352,6 +353,7 @@ internal static class Program
                     """;
                 w.AddEntry(fileName, Encoding.UTF8.GetBytes(xml));
             }
+            w.Finish();
         }
 
         return ms.ToArray();

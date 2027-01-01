@@ -886,6 +886,7 @@ public sealed class EpubTests
             writer.WriteStoredFirstEntry("application/epub+zip");
             foreach (KeyValuePair<string, byte[]> kv in entries)
                 writer.AddEntry(kv.Key, kv.Value, level);
+            writer.Finish();
         }
         ms.Position = 0;
         return ms;

@@ -1,3 +1,4 @@
+using System.Text;
 using CoreXml.Dom;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
 
@@ -88,7 +89,7 @@ internal static class AsicManifestCodec
                     },
                 });
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or DecoderFallbackException or NotSupportedException)
         {
             throw new AsicException(AsicFailureKind.InvalidManifest, "CXML_ASIC_MANIFEST_MALFORMED", "META-INF/manifest.xml is malformed or uses prohibited XML features.", AsicConstants.ManifestEntryPath, ex);
         }
@@ -232,7 +233,7 @@ internal static class AsicManifestCodec
         {
             throw;
         }
-        catch (XmlProcessingException ex)
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or DecoderFallbackException or NotSupportedException)
         {
             throw new AsicException(failureKind, failureCode, $"XML input '{entryPath}' is malformed or uses prohibited features.", entryPath, ex);
         }

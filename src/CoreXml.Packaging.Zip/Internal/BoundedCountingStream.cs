@@ -133,7 +133,19 @@ internal sealed class BoundedCountingStream : Stream
     public override int Read(Span<byte> buffer)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        int read = _inner.Read(buffer);
+        int read;
+        try
+        {
+            read = _inner.Read(buffer);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new XmlZipPackageException(
+                XmlZipPackageFailureKind.InvalidArchive,
+                $"Entry '{_entryPath}' contains corrupt compressed data.",
+                _entryPath,
+                ex);
+        }
         if (read > 0)
         {
             AccountAndValidate(read);
@@ -144,7 +156,19 @@ internal sealed class BoundedCountingStream : Stream
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        int read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        int read;
+        try
+        {
+            read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new XmlZipPackageException(
+                XmlZipPackageFailureKind.InvalidArchive,
+                $"Entry '{_entryPath}' contains corrupt compressed data.",
+                _entryPath,
+                ex);
+        }
         if (read > 0)
         {
             AccountAndValidate(read);
@@ -155,7 +179,19 @@ internal sealed class BoundedCountingStream : Stream
     public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        int read = await _inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+        int read;
+        try
+        {
+            read = await _inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new XmlZipPackageException(
+                XmlZipPackageFailureKind.InvalidArchive,
+                $"Entry '{_entryPath}' contains corrupt compressed data.",
+                _entryPath,
+                ex);
+        }
         if (read > 0)
         {
             AccountAndValidate(read);
@@ -212,9 +248,15 @@ internal sealed class BoundedCountingStream : Stream
         if (!_disposed && disposing)
         {
             _disposed = true;
-            _inner.Dispose();
-            if (!ReferenceEquals(_inner, _compressedSlice))
-                _compressedSlice.Dispose();
+            try
+            {
+                _inner.Dispose();
+            }
+            finally
+            {
+                if (!ReferenceEquals(_inner, _compressedSlice))
+                    _compressedSlice.Dispose();
+            }
         }
         base.Dispose(disposing);
     }

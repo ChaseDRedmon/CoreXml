@@ -41,6 +41,7 @@ public sealed class Zip64LargeEntryTests
             }
 
             writer.AddEntry("after.txt", secondPayload, CompressionLevel.NoCompression);
+            writer.Finish();
         }
 
         // Verify LFH of big.bin: VersionNeeded=45, FlagDataDescriptor set in LFH.
@@ -128,16 +129,19 @@ public sealed class Zip64LargeEntryTests
 
         using (var writer = XmlZipPackageWriter.Create(nonSeek, leaveOpen: true))
         {
-            using Stream largeEntry = writer.OpenEntryStream("streamed.bin", CompressionLevel.NoCompression);
-            long remaining = largeSize;
-            while (remaining > 0)
+            using (Stream largeEntry = writer.OpenEntryStream("streamed.bin", CompressionLevel.NoCompression))
             {
-                int n = (int)Math.Min(remaining, zeroChunk.Length);
-                ReadOnlySpan<byte> slice = zeroChunk.AsSpan(0, n);
-                largeEntry.Write(slice);
-                expectedCrc = Crc32Helper.Update(expectedCrc, slice);
-                remaining -= n;
+                long remaining = largeSize;
+                while (remaining > 0)
+                {
+                    int n = (int)Math.Min(remaining, zeroChunk.Length);
+                    ReadOnlySpan<byte> slice = zeroChunk.AsSpan(0, n);
+                    largeEntry.Write(slice);
+                    expectedCrc = Crc32Helper.Update(expectedCrc, slice);
+                    remaining -= n;
+                }
             }
+            writer.Finish();
         }
 
         byte[] lfh = backing.ReadSlice(0, 30);
