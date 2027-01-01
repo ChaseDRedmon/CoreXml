@@ -761,12 +761,11 @@ public static class Saml2MetadataReader
 
     private static ReadOnlyMemory<byte> DecodeCertificateBase64(string base64)
     {
+        if (!Utf8XmlBase64Decoder.HasCanonicalPaddingBits(base64.AsSpan()))
+            throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE_BASE64");
         try
         {
-            byte[] decoded = Convert.FromBase64String(base64);
-            if (!Saml2HttpRedirectBinding.HasCanonicalBase64Padding(base64.AsSpan()))
-                throw Saml2Exception.Create(Saml2FailureKind.InvalidInput, "CXML_SAML2_INVALID_CERTIFICATE_BASE64");
-            return decoded;
+            return Convert.FromBase64String(base64);
         }
         catch (FormatException ex)
         {

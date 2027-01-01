@@ -3,7 +3,6 @@ using System.Collections.Immutable;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -307,7 +306,7 @@ internal static class X509OfflineCrlValidator
 
             try
             {
-                issuerThumbprint ??= ComputeSha256Hex(issuerCert.RawDataMemory.Span);
+                issuerThumbprint ??= XmlSignatureCrypto.ComputeSha256Hex(issuerCert.RawDataMemory.Span);
                 if (!crl.VerifyIssuerSignatureCached(issuerCert, issuerThumbprint))
                 {
                     lastFailureCode = "CXML_TRUST_REVOCATION_UNKNOWN";
@@ -345,14 +344,6 @@ internal static class X509OfflineCrlValidator
 
         failureCode = lastFailureCode ?? "CXML_TRUST_REVOCATION_UNKNOWN";
         return false;
-    }
-
-    private static string ComputeSha256Hex(ReadOnlySpan<byte> der)
-    {
-        StackBuffer32<byte> hashStorage = default;
-        Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
-        SHA256.HashData(der, hash);
-        return Convert.ToHexString(hash);
     }
 
     private static bool CanIssuerSignCrl(X509Certificate2 issuerCert)

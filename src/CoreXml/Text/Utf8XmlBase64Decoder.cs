@@ -447,12 +447,18 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
         return written;
     }
 
-    internal static bool HasCanonicalPaddingBits(ReadOnlySpan<byte> compactBase64)
+    /// <summary>
+    /// Verifies that a whitespace-free UTF-8 Base64 payload uses canonical RFC 4648 zero padding bits
+    /// and has a valid quartet-aligned length.
+    /// </summary>
+    public static bool HasCanonicalPaddingBits(ReadOnlySpan<byte> compactBase64)
     {
-        if (compactBase64.IsEmpty || compactBase64[^1] != (byte)'=')
+        if (compactBase64.IsEmpty)
             return true;
-        if (compactBase64.Length < 4)
+        if ((compactBase64.Length & 3) != 0)
             return false;
+        if (compactBase64[^1] != (byte)'=')
+            return true;
         byte c2 = compactBase64[^2];
         if (c2 == (byte)'=')
             return compactBase64[^3] is (byte)'A' or (byte)'Q' or (byte)'g' or (byte)'w';
@@ -461,5 +467,176 @@ public sealed class Utf8XmlBase64Decoder : IDisposable
             or (byte)'Q' or (byte)'U' or (byte)'Y' or (byte)'c'
             or (byte)'g' or (byte)'k' or (byte)'o' or (byte)'s'
             or (byte)'w' or (byte)'0' or (byte)'4' or (byte)'8';
+    }
+
+    /// <summary>
+    /// Verifies that a UTF-16 Base64 payload (ignoring XML 1.0 whitespace: SP, HT, CR, LF) uses canonical
+    /// RFC 4648 zero padding bits and has a valid quartet-aligned non-whitespace length.
+    /// </summary>
+    public static bool HasCanonicalPaddingBits(ReadOnlySpan<char> base64)
+    {
+        InspectBase64Chars(base64, out int nonWsLen, out char last1, out char last2, out char last3);
+        return IsCanonicalCharPadding(nonWsLen, last1, last2, last3);
+    }
+
+    /// <summary>
+    /// Strictly decodes a UTF-16 Base64 payload (ignoring XML 1.0 whitespace: SP, HT, CR, LF) into
+    /// <paramref name="destination"/>, rejecting non-canonical RFC 4648 padding bits and invalid characters.
+    /// On failure, zeroes any bytes written to <paramref name="destination"/> and sets
+    /// <paramref name="bytesWritten"/> to <c>0</c>.
+    /// </summary>
+    public static bool TryDecodeStrict(ReadOnlySpan<char> base64, Span<byte> destination, out int bytesWritten)
+    {
+        InspectBase64Chars(base64, out int nonWsLen, out char last1, out char last2, out char last3);
+        if (!IsCanonicalCharPadding(nonWsLen, last1, last2, last3))
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        if (nonWsLen == 0)
+        {
+            bytesWritten = 0;
+            return true;
+        }
+
+        int padding = 0;
+        if (last1 == '=')
+        {
+            padding = 1;
+            if (last2 == '=') padding = 2;
+        }
+        int expectedLen = (nonWsLen / 4) * 3 - padding;
+        if (expectedLen < 0 || expectedLen > destination.Length)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        Span<byte> target = destination[..expectedLen];
+        if (!Convert.TryFromBase64Chars(base64, target, out int written) || written != expectedLen)
+        {
+            CryptographicOperations.ZeroMemory(target);
+            bytesWritten = 0;
+            return false;
+        }
+
+        bytesWritten = written;
+        return true;
+    }
+
+    /// <summary>
+    /// Strictly decodes a UTF-8 Base64 payload (stripping strictly XML 1.0 whitespace: SP, HT, CR, LF) into
+    /// <paramref name="destination"/>, rejecting non-canonical RFC 4648 padding bits and invalid bytes.
+    /// On failure, zeroes any bytes written to <paramref name="destination"/> and sets
+    /// <paramref name="bytesWritten"/> to <c>0</c>.
+    /// </summary>
+    public static bool TryDecodeStrict(ReadOnlySpan<byte> utf8Base64, Span<byte> destination, out int bytesWritten)
+    {
+        if (utf8Base64.IsEmpty)
+        {
+            bytesWritten = 0;
+            return true;
+        }
+
+        if (utf8Base64.IndexOfAny(XmlWhitespace.Utf8SearchValues) < 0)
+            return TryDecodeCompactUtf8Strict(utf8Base64, destination, out bytesWritten);
+
+        byte[]? rented = utf8Base64.Length > 256 ? ArrayPool<byte>.Shared.Rent(utf8Base64.Length) : null;
+        StackBuffer256<byte> stackStorage = default;
+        Span<byte> compactBuf = rented is not null ? rented.AsSpan(0, utf8Base64.Length) : stackStorage.AsSpan(utf8Base64.Length);
+        try
+        {
+            int compactLen = XmlEncoding.RemoveXmlWhitespace(utf8Base64, compactBuf);
+            return TryDecodeCompactUtf8Strict(compactBuf[..compactLen], destination, out bytesWritten);
+        }
+        finally
+        {
+            if (rented is not null)
+                ZeroingArrayPool.Return(rented);
+            else
+                CryptographicOperations.ZeroMemory(compactBuf);
+        }
+    }
+
+    private static bool TryDecodeCompactUtf8Strict(ReadOnlySpan<byte> compact, Span<byte> destination, out int bytesWritten)
+    {
+        if (compact.IsEmpty)
+        {
+            bytesWritten = 0;
+            return true;
+        }
+
+        if ((compact.Length & 3) != 0 || !HasCanonicalPaddingBits(compact))
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        int padding = 0;
+        if (compact[^1] == (byte)'=')
+        {
+            padding = 1;
+            if (compact[^2] == (byte)'=') padding = 2;
+        }
+        int expectedLen = (compact.Length / 4) * 3 - padding;
+        if (expectedLen < 0 || expectedLen > destination.Length)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        Span<byte> target = destination[..expectedLen];
+        OperationStatus status = Base64.DecodeFromUtf8(compact, target, out int consumed, out int written, isFinalBlock: true);
+        if (status != OperationStatus.Done || consumed != compact.Length || written != expectedLen)
+        {
+            CryptographicOperations.ZeroMemory(target);
+            bytesWritten = 0;
+            return false;
+        }
+
+        bytesWritten = written;
+        return true;
+    }
+
+    private static void InspectBase64Chars(
+        ReadOnlySpan<char> base64,
+        out int nonWsLen,
+        out char last1,
+        out char last2,
+        out char last3)
+    {
+        nonWsLen = 0;
+        last1 = '\0';
+        last2 = '\0';
+        last3 = '\0';
+        for (int i = 0; i < base64.Length; i++)
+        {
+            char c = base64[i];
+            if (!XmlWhitespace.IsXmlWhitespace(c))
+            {
+                nonWsLen++;
+                last3 = last2;
+                last2 = last1;
+                last1 = c;
+            }
+        }
+    }
+
+    private static bool IsCanonicalCharPadding(int nonWsLen, char last1, char last2, char last3)
+    {
+        if (nonWsLen == 0)
+            return true;
+        if (nonWsLen < 4 || (nonWsLen & 3) != 0)
+            return false;
+        if (last1 != '=')
+            return true;
+        if (last2 == '=')
+            return last3 is 'A' or 'Q' or 'g' or 'w';
+
+        return last2 is 'A' or 'E' or 'I' or 'M'
+            or 'Q' or 'U' or 'Y' or 'c'
+            or 'g' or 'k' or 'o' or 's'
+            or 'w' or '0' or '4' or '8';
     }
 }

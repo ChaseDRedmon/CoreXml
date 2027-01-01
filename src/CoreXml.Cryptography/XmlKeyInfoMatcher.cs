@@ -756,7 +756,7 @@ public static class XmlKeyInfoMatcher
             OperationStatus status = System.Buffers.Text.Base64.DecodeFromUtf8(
                 compactSpan, output, out int consumed, out int written, isFinalBlock: true);
             if (status != OperationStatus.Done || consumed != compactLen || written != expectedLen ||
-                !HasCanonicalBase64Padding(compactSpan))
+                !Utf8XmlBase64Decoder.HasCanonicalPaddingBits(compactSpan))
                 throw XmlSecurityException.Create(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_BASE64");
 
             totalDecodedBytes += written;
@@ -766,22 +766,6 @@ public static class XmlKeyInfoMatcher
         {
             ZeroingArrayPool.Return(utf8Buf);
         }
-    }
-
-    internal static bool HasCanonicalBase64Padding(ReadOnlySpan<byte> compactBase64)
-    {
-        if (compactBase64.IsEmpty || compactBase64[^1] != (byte)'=')
-            return true;
-        if (compactBase64.Length < 4)
-            return false;
-        byte c2 = compactBase64[^2];
-        if (c2 == (byte)'=')
-            return compactBase64[^3] is (byte)'A' or (byte)'Q' or (byte)'g' or (byte)'w';
-
-        return c2 is (byte)'A' or (byte)'E' or (byte)'I' or (byte)'M'
-            or (byte)'Q' or (byte)'U' or (byte)'Y' or (byte)'c'
-            or (byte)'g' or (byte)'k' or (byte)'o' or (byte)'s'
-            or (byte)'w' or (byte)'0' or (byte)'4' or (byte)'8';
     }
 
     private static X509Certificate2 LoadCertificateFailClosed(byte[] der)

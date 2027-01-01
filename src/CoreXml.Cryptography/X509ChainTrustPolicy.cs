@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Formats.Asn1;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using CoreXml.Internal;
 
 namespace CoreXml.Cryptography;
 
@@ -218,7 +217,7 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
                 return _knownSignerEntries[i].SingleList;
         }
 
-        string thumbprint = ComputeSha256Hex(hintedDer);
+        string thumbprint = XmlSignatureCrypto.ComputeSha256Hex(hintedDer);
         using (_cacheLock.EnterScope())
         {
             ThrowIfDisposed();
@@ -407,7 +406,7 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
         if (Volatile.Read(ref _leafCacheCount) == 0)
             return;
 
-        string thumbprint = ComputeSha256Hex(certificate.RawDataMemory.Span);
+        string thumbprint = XmlSignatureCrypto.ComputeSha256Hex(certificate.RawDataMemory.Span);
         using (_cacheLock.EnterScope())
         {
             if (!_disposed)
@@ -826,14 +825,6 @@ public sealed class X509ChainTrustPolicy : IXmlSignerTrustPolicy, IDisposable
             return false;
         }
         return false;
-    }
-
-    private static string ComputeSha256Hex(ReadOnlySpan<byte> der)
-    {
-        StackBuffer32<byte> hashStorage = default;
-        Span<byte> hash = hashStorage.AsSpan(SHA256.HashSizeInBytes);
-        SHA256.HashData(der, hash);
-        return Convert.ToHexString(hash);
     }
 
     private static ImmutableArray<X509Certificate2> CopyCertificates(IReadOnlyList<X509Certificate2>? source, string paramName)

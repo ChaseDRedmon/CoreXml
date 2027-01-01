@@ -1,3 +1,19 @@
 #nullable enable
+CoreXml.Cryptography.XmlSignatureCrypto
+static CoreXml.Cryptography.XmlSignatureCrypto.ComputeDigest(CoreXml.Cryptography.XmlDigestAlgorithm algorithm, System.ReadOnlySpan<byte> data) -> byte[]!
+static CoreXml.Cryptography.XmlSignatureCrypto.GetDigestAlgorithm(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> CoreXml.Cryptography.XmlDigestAlgorithm
+static CoreXml.Cryptography.XmlSignatureCrypto.GetDigestByteLength(CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> int
+static CoreXml.Cryptography.XmlSignatureCrypto.GetExpectedEcdsaSignatureByteLength(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> int
+static CoreXml.Cryptography.XmlSignatureCrypto.GetHashAlgorithmName(CoreXml.Cryptography.XmlDigestAlgorithm algorithm) -> System.Security.Cryptography.HashAlgorithmName
+static CoreXml.Cryptography.XmlSignatureCrypto.GetHashAlgorithmName(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> System.Security.Cryptography.HashAlgorithmName
+static CoreXml.Cryptography.XmlSignatureCrypto.GetRsaPadding(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> System.Security.Cryptography.RSASignaturePadding!
+static CoreXml.Cryptography.XmlSignatureCrypto.IsCertificateKeyCompatible(System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSignatureCrypto.IsEcdsaAlgorithm(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSignatureCrypto.IsEcdsaKeyMatchingAlgorithm(System.Security.Cryptography.ECDsa! key, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSignatureCrypto.IsRsaAlgorithm(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm) -> bool
+static CoreXml.Cryptography.XmlSignatureCrypto.IsSignatureValueLengthValid(CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, int signatureLength, int minimumRsaKeySizeBits = 2048) -> bool
+static CoreXml.Cryptography.XmlSignatureCrypto.SignData(System.ReadOnlySpan<byte> data, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, CoreXml.Cryptography.XmlSigningCredentials! credentials, CoreXml.Cryptography.XmlSignatureProfile? profile = null, CoreXml.Cryptography.IXmlCustomSignatureProvider? customProvider = null) -> byte[]!
+static CoreXml.Cryptography.XmlSignatureCrypto.TryComputeDigest(CoreXml.Cryptography.XmlDigestAlgorithm algorithm, System.ReadOnlySpan<byte> data, System.Span<byte> destination, out int bytesWritten) -> bool
+static CoreXml.Cryptography.XmlSignatureCrypto.VerifyData(System.ReadOnlySpan<byte> data, System.ReadOnlySpan<byte> signatureBytes, CoreXml.Cryptography.XmlSignatureAlgorithm algorithm, System.Security.Cryptography.X509Certificates.X509Certificate2! certificate, int minimumRsaKeySizeBits = 2048, CoreXml.Cryptography.IXmlCustomSignatureProvider? customProvider = null) -> bool
 CoreXml.Cryptography.XmlSignerEvaluationContext.RequiredKeyUsage.get -> System.Security.Cryptography.X509Certificates.X509KeyUsageFlags
 CoreXml.Cryptography.XmlSignerEvaluationContext.RequiredKeyUsage.init -> void
