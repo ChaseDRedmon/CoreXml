@@ -1420,16 +1420,24 @@ public static class Iso20022EnvelopeReader
 
         public void Dispose()
         {
-            if (_unknownNameArena is { } arena)
+            byte[]? arena = _unknownNameArena;
+            _unknownNameArena = null;
+            _unknownNameArenaUsed = 0;
+
+            try { if (arena is not null) CoreXml.Internal.ZeroingArrayPool.Return(arena); }
+            finally
             {
-                _unknownNameArena = null;
-                _unknownNameArenaUsed = 0;
-                CoreXml.Internal.ZeroingArrayPool.Return(arena);
+                try { _textUtf8.Dispose(); }
+                finally
+                {
+                    try { _pendingPrefixBytes.Dispose(); }
+                    finally
+                    {
+                        try { _pendingLocalBytes.Dispose(); }
+                        finally { _nsResolver.Dispose(); }
+                    }
+                }
             }
-            _textUtf8.Dispose();
-            _pendingPrefixBytes.Dispose();
-            _pendingLocalBytes.Dispose();
-            _nsResolver.Dispose();
         }
 
         public void MarkFatal() => _fatal = true;

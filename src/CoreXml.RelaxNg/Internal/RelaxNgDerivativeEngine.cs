@@ -925,29 +925,34 @@ internal sealed class RelaxNgValidationState : IDisposable
 
     public void Dispose()
     {
-        _namespaces.Dispose();
-        if (_elemNameBuf is not null)
-        {
-            ZeroingArrayPool.Return(_elemNameBuf);
-            _elemNameBuf = null;
-        }
-        if (_attrArena is not null)
-        {
-            ZeroingArrayPool.Return(_attrArena);
-            _attrArena = null;
-        }
-        if (_textUtf8 is not null)
-        {
-            ZeroingArrayPool.Return(_textUtf8);
-            _textUtf8 = null;
-        }
-        if (_cachedNsUtf8 is not null)
-        {
-            ZeroingArrayPool.Return(_cachedNsUtf8);
-            _cachedNsUtf8 = null;
-        }
+        byte[]? elemNameBuf = _elemNameBuf;
+        _elemNameBuf = null;
+        byte[]? attrArena = _attrArena;
+        _attrArena = null;
+        byte[]? textUtf8 = _textUtf8;
+        _textUtf8 = null;
+        byte[]? cachedNsUtf8 = _cachedNsUtf8;
+        _cachedNsUtf8 = null;
         _cachedNsUtf8Len = 0;
         _cachedNsString = null;
+
+        try { _namespaces.Dispose(); }
+        finally
+        {
+            try { if (elemNameBuf is not null) ZeroingArrayPool.Return(elemNameBuf); }
+            finally
+            {
+                try { if (attrArena is not null) ZeroingArrayPool.Return(attrArena); }
+                finally
+                {
+                    try { if (textUtf8 is not null) ZeroingArrayPool.Return(textUtf8); }
+                    finally
+                    {
+                        if (cachedNsUtf8 is not null) ZeroingArrayPool.Return(cachedNsUtf8);
+                    }
+                }
+            }
+        }
     }
 
     private void BeginStartTag(ref Utf8XmlReader reader, long offset, ReadOnlySpan<byte> currentChunk)

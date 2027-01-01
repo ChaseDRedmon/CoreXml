@@ -241,7 +241,7 @@ public static class XmlIncludeProcessor
         }
         catch (FormatException ex)
         {
-            throw new XmlProcessingException($"Malformed XML in {(isRoot ? "source" : "included")} document: {ex.Message}", ex);
+            throw new XmlProcessingException(isRoot ? "Malformed XML in source document." : "Malformed XML in included document.", ex);
         }
         catch (XmlProcessingException ex) when (ex.FailureKind is
             XmlProcessingFailureKind.MaxDepthExceeded or
@@ -250,11 +250,11 @@ public static class XmlIncludeProcessor
             XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded or
             XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            throw new XmlProcessingException($"XML document limit exceeded in {(isRoot ? "source" : "included")} document: {ex.Message}", ex.FailureKind, ex);
+            throw new XmlProcessingException(isRoot ? "XML document limit exceeded in source document." : "XML document limit exceeded in included document.", ex.FailureKind, ex);
         }
         catch (XmlProcessingException ex)
         {
-            throw new XmlProcessingException($"Malformed XML in {(isRoot ? "source" : "included")} document: {ex.Message}", ex.FailureKind, ex);
+            throw new XmlProcessingException(isRoot ? "Malformed XML in source document." : "Malformed XML in included document.", ex.FailureKind, ex);
         }
     }
 
@@ -266,15 +266,15 @@ public static class XmlIncludeProcessor
         }
         catch (NotSupportedException ex)
         {
-            throw new XmlProcessingException($"{ex.Message} (in included document).", ex);
+            throw new XmlProcessingException("Unsupported XML encoding in included document.", ex);
         }
         catch (FormatException ex)
         {
-            throw new XmlProcessingException($"Invalid XML encoding declaration or BOM: {ex.Message}", ex);
+            throw new XmlProcessingException("Invalid XML encoding declaration or BOM.", ex);
         }
         catch (DecoderFallbackException ex)
         {
-            throw new XmlProcessingException($"Invalid byte sequence in XML document: {ex.Message}", ex);
+            throw new XmlProcessingException("Invalid byte sequence in XML document.", ex);
         }
     }
 
@@ -286,7 +286,7 @@ public static class XmlIncludeProcessor
         }
         catch (DecoderFallbackException ex)
         {
-            throw new XmlProcessingException($"Invalid byte sequence for encoding '{encoding.WebName}': {ex.Message}", ex);
+            throw new XmlProcessingException($"Invalid byte sequence for encoding '{encoding.WebName}'.", ex);
         }
     }
 
@@ -386,7 +386,7 @@ public static class XmlIncludeProcessor
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
             {
-                throw new XmlProcessingException($"XInclude output generation failed: {ex.Message}", ex);
+                throw new XmlProcessingException("XInclude output generation failed.", ex);
             }
             finally
             {
@@ -416,7 +416,7 @@ public static class XmlIncludeProcessor
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException)
             {
-                throw new XmlProcessingException($"XInclude output generation failed: {ex.Message}", ex);
+                throw new XmlProcessingException("XInclude output generation failed.", ex);
             }
             finally
             {
@@ -942,7 +942,7 @@ public static class XmlIncludeProcessor
                 }
                 catch (EncoderFallbackException ex)
                 {
-                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                    throw new XmlProcessingException("Malformed XML in included document: Invalid UTF-16 surrogate.", ex);
                 }
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
@@ -952,7 +952,7 @@ public static class XmlIncludeProcessor
                 }
                 catch (EncoderFallbackException ex)
                 {
-                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                    throw new XmlProcessingException("Malformed XML in included document: Invalid UTF-16 surrogate.", ex);
                 }
             }
             else if (resource.Stream is not null)
@@ -989,7 +989,7 @@ public static class XmlIncludeProcessor
                 }
                 catch (EncoderFallbackException ex)
                 {
-                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                    throw new XmlProcessingException("Malformed XML in included document: Invalid UTF-16 surrogate.", ex);
                 }
                 if (byteLen > limit)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XInclude resource size exceeds the limit of {limit} bytes."));
@@ -999,7 +999,7 @@ public static class XmlIncludeProcessor
                 }
                 catch (EncoderFallbackException ex)
                 {
-                    throw new XmlProcessingException($"Malformed XML in included document: Invalid UTF-16 surrogate: {ex.Message}", ex);
+                    throw new XmlProcessingException("Malformed XML in included document: Invalid UTF-16 surrogate.", ex);
                 }
             }
             else if (resource.Stream is not null)

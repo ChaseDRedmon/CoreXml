@@ -360,10 +360,11 @@ public sealed class XmlZipXmlPartReader : IDisposable
             }
 
             byte[] grown = ArrayPool<byte>.Shared.Rent((int)nextSize);
-            _buffer.AsSpan(_offset, _count).CopyTo(grown);
-            ZeroingArrayPool.Return(_buffer);
+            byte[] old = _buffer;
+            old.AsSpan(_offset, _count).CopyTo(grown);
             _buffer = grown;
             _offset = 0;
+            ZeroingArrayPool.Return(old);
         }
         else if (_offset > 0)
         {

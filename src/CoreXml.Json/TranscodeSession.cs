@@ -277,11 +277,10 @@ internal sealed class ByteStore(int limit, Action<int>? onLengthChanged = null) 
 
     private void Return()
     {
-        if (_bytes is not null)
-        {
-            ZeroingArrayPool.Return(_bytes);
-            _bytes = null;
-        }
+        byte[]? bytes = _bytes;
+        _bytes = null;
+        if (bytes is not null)
+            ZeroingArrayPool.Return(bytes);
     }
 
     public void Dispose()

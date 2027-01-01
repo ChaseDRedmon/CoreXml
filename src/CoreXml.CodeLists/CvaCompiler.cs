@@ -201,7 +201,7 @@ public static class CvaCompiler
             }
             catch (XmlXPathException ex)
             {
-                throw new CodeListsException($"Invalid XPath expression in CVA context '{raw.Item}': {ex.Message}", CodeListsFailureKind.CompilationError, ex);
+                throw new CodeListsException("Invalid XPath expression in CVA context.", CodeListsFailureKind.CompilationError, ex);
             }
 
             var ctxModel = new CvaContext(raw.Item, raw.Scope, raw.ValueListIds, raw.Address, raw.Mark, raw.Message);
@@ -902,7 +902,7 @@ public static class CvaCompiler
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
-                throw new CodeListsException($"Malformed CVA XML document: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
+                throw new CodeListsException("Malformed CVA XML document.", CodeListsFailureKind.SyntaxError, ex);
             }
         }
     }
@@ -1111,7 +1111,7 @@ public sealed class CvaValidator
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new CodeListsException($"Malformed XML document for CVA validation: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
+            throw new CodeListsException("Malformed XML document for CVA validation.", CodeListsFailureKind.SyntaxError, ex);
         }
     }
 
@@ -1127,7 +1127,7 @@ public sealed class CvaValidator
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new CodeListsException($"Malformed XML document for CVA validation: {ex.Message}", CodeListsFailureKind.SyntaxError, ex);
+            throw new CodeListsException("Malformed XML document for CVA validation.", CodeListsFailureKind.SyntaxError, ex);
         }
     }
 }

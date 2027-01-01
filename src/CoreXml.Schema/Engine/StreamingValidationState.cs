@@ -215,26 +215,31 @@ internal sealed class StreamingValidationState : IDisposable
 
     public void Dispose()
     {
-        _namespaces.Dispose();
-        if (_elemNameBuf is not null)
+        byte[]? elemNameBuf = _elemNameBuf;
+        _elemNameBuf = null;
+        byte[]? attrArena = _attrArena;
+        _attrArena = null;
+        byte[]? leafTextUtf8 = _leafTextUtf8;
+        _leafTextUtf8 = null;
+        byte[]? cachedNsUtf8 = _cachedNsUtf8;
+        _cachedNsUtf8 = null;
+
+        try { _namespaces.Dispose(); }
+        finally
         {
-            ZeroingArrayPool.Return(_elemNameBuf);
-            _elemNameBuf = null;
-        }
-        if (_attrArena is not null)
-        {
-            ZeroingArrayPool.Return(_attrArena);
-            _attrArena = null;
-        }
-        if (_leafTextUtf8 is not null)
-        {
-            ZeroingArrayPool.Return(_leafTextUtf8);
-            _leafTextUtf8 = null;
-        }
-        if (_cachedNsUtf8 is not null)
-        {
-            ZeroingArrayPool.Return(_cachedNsUtf8);
-            _cachedNsUtf8 = null;
+            try { if (elemNameBuf is not null) ZeroingArrayPool.Return(elemNameBuf); }
+            finally
+            {
+                try { if (attrArena is not null) ZeroingArrayPool.Return(attrArena); }
+                finally
+                {
+                    try { if (leafTextUtf8 is not null) ZeroingArrayPool.Return(leafTextUtf8); }
+                    finally
+                    {
+                        if (cachedNsUtf8 is not null) ZeroingArrayPool.Return(cachedNsUtf8);
+                    }
+                }
+            }
         }
     }
 

@@ -338,9 +338,21 @@ internal abstract class XmlSource : TranscodeSession
 
     public override void Dispose()
     {
-        _namespaces.Dispose();
-        _tag.Dispose();
-        _decoded.Dispose();
+        try
+        {
+            _namespaces.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                _tag.Dispose();
+            }
+            finally
+            {
+                _decoded.Dispose();
+            }
+        }
     }
 }
 

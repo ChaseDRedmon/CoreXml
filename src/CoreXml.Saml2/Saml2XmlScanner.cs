@@ -463,13 +463,18 @@ internal static class Saml2XmlScanner
             {
                 int nextSize = _arena is null ? Math.Max(256, required) : (int)Math.Min(Math.Max(_arena.Length * 2L, required), Array.MaxLength);
                 byte[] next = ArrayPool<byte>.Shared.Rent(nextSize);
-                if (_arena is not null)
+                byte[]? old = _arena;
+                if (old is not null)
                 {
                     if (_arenaUsed > 0)
-                        _arena.AsSpan(0, _arenaUsed).CopyTo(next);
-                    ZeroingArrayPool.Return(_arena);
+                        old.AsSpan(0, _arenaUsed).CopyTo(next);
+                    _arena = next;
+                    ZeroingArrayPool.Return(old);
                 }
-                _arena = next;
+                else
+                {
+                    _arena = next;
+                }
             }
             if (!value.IsEmpty)
                 value.CopyTo(_arena.AsSpan(offset));
@@ -501,19 +506,23 @@ internal static class Saml2XmlScanner
 
         public void Dispose()
         {
-            if (_arena is not null)
-            {
-                ZeroingArrayPool.Return(_arena);
-                _arena = null;
-            }
-            if (_buckets is not null)
-            {
-                ArrayPool<Entry>.Shared.Return(_buckets, clearArray: true);
-                _buckets = null;
-            }
+            byte[]? arena = _arena;
+            _arena = null;
+            Entry[]? buckets = _buckets;
+            _buckets = null;
             _arenaUsed = 0;
             _capacity = 0;
             _count = 0;
+            try
+            {
+                if (arena is not null)
+                    ZeroingArrayPool.Return(arena);
+            }
+            finally
+            {
+                if (buckets is not null)
+                    ArrayPool<Entry>.Shared.Return(buckets, clearArray: true);
+            }
         }
 
         private static uint ComputeHash(ReadOnlySpan<byte> data)
@@ -590,9 +599,10 @@ internal static class Saml2XmlScanner
         ReadOnlySequence<byte> seq = reader.ValueSequence;
         int len = checked((int)seq.Length);
         byte[] rawBuf = ArrayPool<byte>.Shared.Rent(len);
-        byte[] destBuf = ArrayPool<byte>.Shared.Rent(len);
+        byte[]? destBuf = null;
         try
         {
+            destBuf = ArrayPool<byte>.Shared.Rent(len);
             seq.CopyTo(rawBuf);
             ReadOnlySpan<byte> raw = rawBuf.AsSpan(0, len);
             if (!Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, destBuf.AsSpan(0, len), out int written))
@@ -601,8 +611,15 @@ internal static class Saml2XmlScanner
         }
         finally
         {
-            ZeroingArrayPool.Return(rawBuf);
-            ZeroingArrayPool.Return(destBuf);
+            try
+            {
+                ZeroingArrayPool.Return(rawBuf);
+            }
+            finally
+            {
+                if (destBuf is not null)
+                    ZeroingArrayPool.Return(destBuf);
+            }
         }
     }
 

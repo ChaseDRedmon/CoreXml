@@ -209,7 +209,7 @@ public static class NiemIepdReader
         var rootInfo = new DirectoryInfo(fullRoot);
         RejectIfSymlinkOrReparse(rootInfo, rootDirectory);
         if (!rootInfo.Exists)
-            throw new DirectoryNotFoundException($"IEPD root directory does not exist: '{fullRoot}'.");
+            throw new DirectoryNotFoundException("IEPD root directory does not exist.");
 
         string rootNoSep = Path.TrimEndingDirectorySeparator(fullRoot);
         string rootWithSep = rootNoSep + Path.DirectorySeparatorChar;

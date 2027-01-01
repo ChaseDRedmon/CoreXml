@@ -105,9 +105,10 @@ internal static partial class ReflectionFastWrite
             long doubled = (long)Buffer.Length * 2;
             int next = (int)Math.Min(Math.Max(doubled, required), Array.MaxLength);
             byte[] rented = ArrayPool<byte>.Shared.Rent(next);
-            Buffer.AsSpan(0, Pos).CopyTo(rented);
-            ZeroingArrayPool.Return(Buffer);
+            byte[] old = Buffer;
+            old.AsSpan(0, Pos).CopyTo(rented);
             Buffer = rented;
+            ZeroingArrayPool.Return(old);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

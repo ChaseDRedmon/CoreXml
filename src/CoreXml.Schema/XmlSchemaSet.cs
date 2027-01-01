@@ -65,7 +65,7 @@ public sealed class XmlSchemaSet
         catch (EncoderFallbackException ex)
         {
             throw new XmlSchemaException(
-                $"Malformed XSD schema XML: {ex.Message}",
+                "Malformed XSD schema XML: invalid UTF-16 characters.",
                 XmlSchemaErrorCode.XmlSyntaxError,
                 schemaLocation,
                 innerException: ex);

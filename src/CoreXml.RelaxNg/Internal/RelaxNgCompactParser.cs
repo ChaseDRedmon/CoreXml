@@ -99,7 +99,7 @@ internal static class RelaxNgCompactParser
         catch (DecoderFallbackException ex)
         {
             throw new RelaxNgException(
-                $"Invalid UTF-8 byte sequence in RELAX NG compact schema: {ex.Message}",
+                "Invalid UTF-8 byte sequence in RELAX NG compact schema.",
                 RelaxNgErrorCode.CompactSyntaxError,
                 innerException: ex);
         }

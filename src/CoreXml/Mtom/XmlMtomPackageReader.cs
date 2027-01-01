@@ -705,10 +705,18 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
         public void Dispose()
         {
-            _mem?.Dispose();
+            XmlPooledBufferWriter? mem = _mem;
             _mem = null;
-            _spill?.Dispose();
+            XmlEncryptedTempFile? spill = _spill;
             _spill = null;
+            try
+            {
+                mem?.Dispose();
+            }
+            finally
+            {
+                spill?.Dispose();
+            }
         }
     }
 

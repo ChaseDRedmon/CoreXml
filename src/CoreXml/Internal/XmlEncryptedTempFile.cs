@@ -338,15 +338,21 @@ public sealed class XmlEncryptedTempFile : IDisposable
 
     private void FinishWriteStateLocked()
     {
-        if (_writeBuf is not null)
-        {
-            ZeroingArrayPool.Return(_writeBuf, _pool);
-            _writeBuf = null;
-        }
+        byte[]? writeBuf = _writeBuf;
+        _writeBuf = null;
         _writeBufCount = 0;
-        _writeAes?.Dispose();
+        AesGcm? writeAes = _writeAes;
         _writeAes = null;
         _writeCompleted = true;
+        try
+        {
+            if (writeBuf is not null)
+                ZeroingArrayPool.Return(writeBuf, _pool);
+        }
+        finally
+        {
+            writeAes?.Dispose();
+        }
     }
 
     /// <summary>Opens a seekable, read-only stream that decrypts chunks on demand and zeroes decrypted buffers on disposal.</summary>
@@ -545,20 +551,37 @@ public sealed class XmlEncryptedTempFile : IDisposable
             _file = null;
         }
 
-        writeAesToDispose?.Dispose();
-        if (writeBufToReturn is not null)
-            ZeroingArrayPool.Return(writeBufToReturn, _pool);
-
-        if (fileToErase is not null)
+        try
+        {
+            writeAesToDispose?.Dispose();
+        }
+        finally
         {
             try
             {
-                OverwriteAndTruncate(fileToErase, _pool);
+                if (writeBufToReturn is not null)
+                    ZeroingArrayPool.Return(writeBufToReturn, _pool);
             }
             finally
             {
-                fileToErase.Dispose();
-                TryDeleteFile(_path);
+                if (fileToErase is not null)
+                {
+                    try
+                    {
+                        OverwriteAndTruncate(fileToErase, _pool);
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            fileToErase.Dispose();
+                        }
+                        finally
+                        {
+                            TryDeleteFile(_path);
+                        }
+                    }
+                }
             }
         }
     }
@@ -579,13 +602,14 @@ public sealed class XmlEncryptedTempFile : IDisposable
         int chunkIndex = _committedChunks;
         int recordLen = plainLen + TagBytes;
         long offset = (long)chunkIndex * ChunkRecordBytes;
-        byte[] record = _pool.Rent(recordLen);
+        byte[]? record = null;
         StackBuffer16<byte> nonceStorage = default;
         StackBuffer8<byte> aadStorage = default;
         Span<byte> nonce = nonceStorage.AsSpan(NonceBytes);
         Span<byte> aad = aadStorage.AsSpan(AadBytes);
         try
         {
+            record = _pool.Rent(recordLen);
             BuildNonceAndAad(chunkIndex, plainLen, nonce, aad);
             _writeAes!.Encrypt(
                 nonce,
@@ -617,7 +641,8 @@ public sealed class XmlEncryptedTempFile : IDisposable
             CryptographicOperations.ZeroMemory(nonce);
             CryptographicOperations.ZeroMemory(aad);
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
-            ZeroingArrayPool.Return(record, _pool);
+            if (record is not null)
+                ZeroingArrayPool.Return(record, _pool);
         }
     }
 
@@ -626,9 +651,10 @@ public sealed class XmlEncryptedTempFile : IDisposable
         int chunkIndex = _committedChunks;
         int recordLen = plainLen + TagBytes;
         long offset = (long)chunkIndex * ChunkRecordBytes;
-        byte[] record = _pool.Rent(recordLen);
+        byte[]? record = null;
         try
         {
+            record = _pool.Rent(recordLen);
             EncryptChunkIntoRecord(chunkIndex, plainBuf, plainLen, record);
             await RandomAccess.WriteAsync(_file!.SafeFileHandle, record.AsMemory(0, recordLen), offset, cancellationToken).ConfigureAwait(false);
             _committedChunks = checked(chunkIndex + 1);
@@ -652,7 +678,8 @@ public sealed class XmlEncryptedTempFile : IDisposable
         finally
         {
             CryptographicOperations.ZeroMemory(plainBuf.AsSpan(0, plainLen));
-            ZeroingArrayPool.Return(record, _pool);
+            if (record is not null)
+                ZeroingArrayPool.Return(record, _pool);
         }
     }
 
@@ -1005,16 +1032,28 @@ public sealed class XmlEncryptedTempFile : IDisposable
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                _aes?.Dispose();
+                AesGcm? currentAes = _aes;
                 _aes = null;
-                if (_plainChunk is not null)
-                {
-                    ZeroingArrayPool.Return(_plainChunk, owner._pool);
-                    _plainChunk = null;
-                }
+                byte[]? plainChunk = _plainChunk;
+                _plainChunk = null;
                 _cachedPlainLength = 0;
                 _cachedChunkIndex = -1;
-                owner.ReleaseRef();
+                try
+                {
+                    currentAes?.Dispose();
+                }
+                finally
+                {
+                    try
+                    {
+                        if (plainChunk is not null)
+                            ZeroingArrayPool.Return(plainChunk, owner._pool);
+                    }
+                    finally
+                    {
+                        owner.ReleaseRef();
+                    }
+                }
             }
             base.Dispose(disposing);
         }

@@ -85,7 +85,7 @@ internal static class NvdlCompiler
         catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException or NotSupportedException)
         {
             throw new RelaxNgException(
-                $"Invalid NVDL XML schema: {ex.Message}",
+                "Invalid NVDL XML schema.",
                 RelaxNgErrorCode.XmlSyntaxError,
                 options.BaseUri,
                 innerException: ex);
@@ -379,7 +379,7 @@ internal static class NvdlCompiler
                 catch (EncoderFallbackException ex)
                 {
                     throw new RelaxNgException(
-                        $"Invalid UTF-16 surrogate in inline NVDL schema: {ex.Message}",
+                        "Invalid UTF-16 surrogate in inline NVDL schema.",
                         RelaxNgErrorCode.XmlSyntaxError,
                         options.BaseUri,
                         innerException: ex);
@@ -456,7 +456,7 @@ internal static class NvdlCompiler
                         : ex.ErrorCode == XmlSchemaErrorCode.XmlSyntaxError
                             ? RelaxNgErrorCode.XmlSyntaxError
                             : RelaxNgErrorCode.SchemaCompileError;
-                    throw new RelaxNgException($"Failed to compile NVDL XSD validator: {ex.Message}", code, effectiveUri, innerException: ex);
+                    throw new RelaxNgException("Failed to compile NVDL XSD validator.", code, effectiveUri, innerException: ex);
                 }
             }
             case NvdlValidatorKind.Schematron:
@@ -474,7 +474,7 @@ internal static class NvdlCompiler
                         : ex.FailureCode.Contains("XML_SYNTAX", StringComparison.Ordinal)
                             ? RelaxNgErrorCode.XmlSyntaxError
                             : RelaxNgErrorCode.SchemaCompileError;
-                    throw new RelaxNgException($"Failed to compile NVDL Schematron validator: {ex.Message}", code, effectiveUri, innerException: ex);
+                    throw new RelaxNgException("Failed to compile NVDL Schematron validator.", code, effectiveUri, innerException: ex);
                 }
             }
             default:
@@ -586,7 +586,7 @@ internal static class NvdlCompiler
         catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
         {
             throw new RelaxNgException(
-                $"Failed to serialize inline NVDL schema: {ex.Message}",
+                "Failed to serialize inline NVDL schema.",
                 RelaxNgErrorCode.SchemaCompileError,
                 innerException: ex);
         }

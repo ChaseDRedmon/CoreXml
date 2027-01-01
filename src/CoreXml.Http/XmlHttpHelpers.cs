@@ -16,7 +16,7 @@ internal static class XmlHttpHelpers
     {
         if (!XmlEncoding.TryResolveTransportCharset(charset, out Encoding? encoding, out XmlTransportCharsetKind kind))
         {
-            throw new InvalidOperationException($"The character set '{charset}' provided in ContentType is invalid.");
+            throw new InvalidOperationException("The character set provided in Content-Type is invalid.");
         }
 
         return (encoding, kind);

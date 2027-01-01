@@ -180,10 +180,28 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
 
     public override void Dispose()
     {
-        _xhtml?.Dispose();
-        _narrative.Dispose();
-        foreach (Level level in _levels) level.Dispose();
-        base.Dispose();
+        try
+        {
+            _xhtml?.Dispose();
+        }
+        finally
+        {
+            try
+            {
+                _narrative.Dispose();
+            }
+            finally
+            {
+                try
+                {
+                    foreach (Level level in _levels) level.Dispose();
+                }
+                finally
+                {
+                    base.Dispose();
+                }
+            }
+        }
     }
 
     private sealed class Level(int limit, JsonWriterOptions writerOptions) : IDisposable
@@ -337,9 +355,15 @@ internal sealed class FhirXmlInput(IBufferWriter<byte> sink, XmlJsonTranscodeOpt
 
         public void Dispose()
         {
-            _info?.Reset();
-            _info?.Dispose();
-            _companion.Dispose();
+            try
+            {
+                _info?.Reset();
+                _info?.Dispose();
+            }
+            finally
+            {
+                _companion.Dispose();
+            }
         }
     }
 }

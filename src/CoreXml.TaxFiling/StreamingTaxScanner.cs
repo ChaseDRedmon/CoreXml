@@ -677,9 +677,10 @@ internal static class StreamingTaxScanner
             {
                 int next = Math.Min(Math.Max(_textBuf.Length * 2, _textLen + utf8.Length), _options.MaxTextBytes);
                 byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-                Buffer.BlockCopy(_textBuf, 0, grown, 0, _textLen);
-                CoreXml.Internal.ZeroingArrayPool.Return(_textBuf);
+                byte[] old = _textBuf;
+                Buffer.BlockCopy(old, 0, grown, 0, _textLen);
                 _textBuf = grown;
+                CoreXml.Internal.ZeroingArrayPool.Return(old);
             }
 
             utf8.CopyTo(_textBuf.AsSpan(_textLen));
@@ -693,9 +694,10 @@ internal static class StreamingTaxScanner
 
             int next = Math.Max(_arena.Length * 2, needed);
             byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-            Buffer.BlockCopy(_arena, 0, grown, 0, _arenaLen);
-            CoreXml.Internal.ZeroingArrayPool.Return(_arena);
+            byte[] old = _arena;
+            Buffer.BlockCopy(old, 0, grown, 0, _arenaLen);
             _arena = grown;
+            CoreXml.Internal.ZeroingArrayPool.Return(old);
         }
 
         public void Dispose()

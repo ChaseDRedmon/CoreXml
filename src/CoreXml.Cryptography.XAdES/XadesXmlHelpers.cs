@@ -96,7 +96,7 @@ internal static class XadesXmlHelpers
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id, paramName);
         if (!XmlName.IsValidNCName(id))
-            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_ID", $"ID '{id}' is not a valid NCName.");
+            throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_INVALID_ID", "XAdES identifier is not a valid NCName.");
         if (!usedIds.Add(id))
             throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_DUPLICATE_ID", $"Duplicate ID detected across document and signature elements.");
     }
@@ -1300,7 +1300,7 @@ internal static class XadesXmlHelpers
             if (elem.LocalNameEquals(localName) && elem.NamespaceUriEquals(namespaceUri))
             {
                 if (found is not null)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_AMBIGUOUS_ELEMENT", $"Multiple <{localName}> elements found where exactly one is required.");
+                    throw new XmlSecurityException(XmlSecurityFailureKind.AmbiguousTarget, "CXML_XADES_AMBIGUOUS_ELEMENT", "Multiple matching XAdES elements found where exactly one is required.");
                 found = elem;
             }
         }

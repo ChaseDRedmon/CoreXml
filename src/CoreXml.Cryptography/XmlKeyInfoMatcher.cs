@@ -516,9 +516,10 @@ public static class XmlKeyInfoMatcher
         }
 
         byte[] rentedLeft = ArrayPool<byte>.Shared.Rent(byteLen);
-        byte[] rentedRight = ArrayPool<byte>.Shared.Rent(byteLen);
+        byte[]? rentedRight = null;
         try
         {
+            rentedRight = ArrayPool<byte>.Shared.Rent(byteLen);
             Span<byte> leftSpan = rentedLeft.AsSpan(0, byteLen);
             Span<byte> rightSpan = rentedRight.AsSpan(0, byteLen);
             if (Convert.FromHexString(leftHex.AsSpan(), leftSpan, out _, out int leftWritten) != OperationStatus.Done ||
@@ -531,8 +532,15 @@ public static class XmlKeyInfoMatcher
         }
         finally
         {
-            ZeroingArrayPool.Return(rentedLeft);
-            ZeroingArrayPool.Return(rentedRight);
+            try
+            {
+                ZeroingArrayPool.Return(rentedLeft);
+            }
+            finally
+            {
+                if (rentedRight is not null)
+                    ZeroingArrayPool.Return(rentedRight);
+            }
         }
     }
 

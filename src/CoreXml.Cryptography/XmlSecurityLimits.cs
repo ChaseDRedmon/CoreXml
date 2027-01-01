@@ -262,8 +262,14 @@ public sealed class XmlSecurityAdmissionGate : IDisposable
 
         if (shouldDisposeResources)
         {
-            _semaphore.Dispose();
-            _disposeCts.Dispose();
+            try
+            {
+                _semaphore.Dispose();
+            }
+            finally
+            {
+                _disposeCts.Dispose();
+            }
         }
     }
 
@@ -292,8 +298,14 @@ public sealed class XmlSecurityAdmissionGate : IDisposable
 
         if (shouldDisposeResources)
         {
-            _semaphore.Dispose();
-            _disposeCts.Dispose();
+            try
+            {
+                _semaphore.Dispose();
+            }
+            finally
+            {
+                _disposeCts.Dispose();
+            }
         }
     }
 }

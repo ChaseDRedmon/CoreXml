@@ -192,19 +192,23 @@ public sealed class XmlBaseScope : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (_bytes is not null)
-        {
-            ZeroingArrayPool.Return(_bytes);
-            _bytes = null;
-        }
-        if (_entries is not null)
-        {
-            ArrayPool<Entry>.Shared.Return(_entries, clearArray: true);
-            _entries = null;
-        }
+        byte[]? bytes = _bytes;
+        _bytes = null;
+        Entry[]? entries = _entries;
+        _entries = null;
         _bytesUsed = 0;
         _entryCount = 0;
         _depth = 0;
+        try
+        {
+            if (bytes is not null)
+                ZeroingArrayPool.Return(bytes);
+        }
+        finally
+        {
+            if (entries is not null)
+                ArrayPool<Entry>.Shared.Return(entries, clearArray: true);
+        }
     }
 
     private void InitializeRoot(string? documentBaseUri)
@@ -251,12 +255,17 @@ public sealed class XmlBaseScope : IDisposable
 
         int next = _bytes is null ? Math.Max(InitialByteCapacity, required) : Math.Max(_bytes.Length * 2, required);
         byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-        if (_bytes is not null)
+        byte[]? old = _bytes;
+        if (old is not null)
         {
-            _bytes.AsSpan(0, _bytesUsed).CopyTo(grown);
-            ZeroingArrayPool.Return(_bytes);
+            old.AsSpan(0, _bytesUsed).CopyTo(grown);
+            _bytes = grown;
+            ZeroingArrayPool.Return(old);
         }
-        _bytes = grown;
+        else
+        {
+            _bytes = grown;
+        }
     }
 
     private void EnsureEntryCapacity(int required)
@@ -266,11 +275,16 @@ public sealed class XmlBaseScope : IDisposable
 
         int next = _entries is null ? Math.Max(InitialEntryCapacity, required) : Math.Max(_entries.Length * 2, required);
         Entry[] grown = ArrayPool<Entry>.Shared.Rent(next);
-        if (_entries is not null)
+        Entry[]? old = _entries;
+        if (old is not null)
         {
-            _entries.AsSpan(0, _entryCount).CopyTo(grown);
-            ArrayPool<Entry>.Shared.Return(_entries, clearArray: true);
+            old.AsSpan(0, _entryCount).CopyTo(grown);
+            _entries = grown;
+            ArrayPool<Entry>.Shared.Return(old, clearArray: true);
         }
-        _entries = grown;
+        else
+        {
+            _entries = grown;
+        }
     }
 }

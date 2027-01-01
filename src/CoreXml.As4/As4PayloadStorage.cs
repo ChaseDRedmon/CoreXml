@@ -399,11 +399,25 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         _disposed = true;
         if (disposing)
         {
-            ZeroAndDisposeMemory();
-            _lazyReadStream?.Dispose();
+            Stream? lazyReadStream = _lazyReadStream;
             _lazyReadStream = null;
-            _spill?.Dispose();
+            XmlEncryptedTempFile? spill = _spill;
             _spill = null;
+            try
+            {
+                ZeroAndDisposeMemory();
+            }
+            finally
+            {
+                try
+                {
+                    lazyReadStream?.Dispose();
+                }
+                finally
+                {
+                    spill?.Dispose();
+                }
+            }
         }
         base.Dispose(disposing);
     }
@@ -413,16 +427,35 @@ internal sealed class As4SpillBuffer : Stream, IAsyncDisposable
         if (_disposed)
             return;
         _disposed = true;
-        ZeroAndDisposeMemory();
-        if (_lazyReadStream is not null)
-        {
-            await _lazyReadStream.DisposeAsync().ConfigureAwait(false);
-            _lazyReadStream = null;
-        }
-        _spill?.Dispose();
+        Stream? lazyReadStream = _lazyReadStream;
+        _lazyReadStream = null;
+        XmlEncryptedTempFile? spill = _spill;
         _spill = null;
-        await base.DisposeAsync().ConfigureAwait(false);
-        GC.SuppressFinalize(this);
+
+        try
+        {
+            ZeroAndDisposeMemory();
+        }
+        finally
+        {
+            try
+            {
+                if (lazyReadStream is not null)
+                    await lazyReadStream.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                try
+                {
+                    spill?.Dispose();
+                }
+                finally
+                {
+                    await base.DisposeAsync().ConfigureAwait(false);
+                    GC.SuppressFinalize(this);
+                }
+            }
+        }
     }
 
     public override void Flush() => _spill?.CompleteWriting();

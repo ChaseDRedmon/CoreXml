@@ -69,7 +69,7 @@ public static class XmlSchemaRegex
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
         {
             throw new XmlSchemaException(
-                $"Invalid XSD xs:pattern '{xsdPattern}': {ex.Message}",
+                "Invalid XSD xs:pattern regular expression.",
                 XmlSchemaErrorCode.SchemaCompileError,
                 innerException: ex);
         }

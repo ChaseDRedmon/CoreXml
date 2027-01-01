@@ -255,8 +255,14 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
         finally
         {
             _disposed = true;
-            _decoder.Dispose();
-            _cancellation.Dispose();
+            try
+            {
+                _decoder.Dispose();
+            }
+            finally
+            {
+                _cancellation.Dispose();
+            }
         }
     }
 
@@ -472,8 +478,10 @@ public sealed class ZstandardPipeReader : PipeReader, IDisposable
         {
             Next = null;
             Memory = default;
-            CoreXml.Internal.ZeroingArrayPool.Return(_bytes!);
+            byte[]? bytes = _bytes;
             _bytes = null;
+            if (bytes is not null)
+                CoreXml.Internal.ZeroingArrayPool.Return(bytes);
         }
     }
 }

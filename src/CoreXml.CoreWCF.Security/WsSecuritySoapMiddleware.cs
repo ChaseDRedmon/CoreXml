@@ -499,8 +499,14 @@ public sealed class WsSecuritySoapMiddleware
 
         public void Dispose()
         {
-            _stream.Dispose();
-            _buffer.Dispose();
+            try
+            {
+                _stream.Dispose();
+            }
+            finally
+            {
+                _buffer.Dispose();
+            }
         }
     }
 
