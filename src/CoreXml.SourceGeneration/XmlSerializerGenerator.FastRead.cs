@@ -39,7 +39,7 @@ public sealed partial class XmlSerializerGenerator
                 IsByteArray(m.Parameters[0].Type));
         });
 
-    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null, Dictionary<INamedTypeSymbol, string>? bailoutReasons = null)
     {
         bool fastBase64 = CanEmitFastBase64Read(coreAssembly);
         var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
@@ -49,6 +49,8 @@ public sealed partial class XmlSerializerGenerator
             var reason = IsReadLocallySupportedModel(coreAssembly, module, modelSet, model, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans);
             if (reason is null)
                 supported.Add(model);
+            else if (bailoutReasons is not null && !bailoutReasons.ContainsKey(model))
+                bailoutReasons[model] = reason;
         }
         bool changed = true;
         while (changed)
@@ -56,9 +58,11 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (var model in supported.ToArray())
             {
-                if (!AreAllReadReferencedModelsEligible(coreAssembly, module, model, supported, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans))
+                if (!AreAllReadReferencedModelsEligible(coreAssembly, module, model, supported, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans, out INamedTypeSymbol? ineligibleChild))
                 {
                     supported.Remove(model);
+                    if (bailoutReasons is not null && ineligibleChild is not null && !bailoutReasons.ContainsKey(model))
+                        bailoutReasons[model] = FormatCascadedBailoutReason(ineligibleChild, bailoutReasons);
                     changed = true;
                 }
             }
@@ -74,9 +78,11 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans,
+        out INamedTypeSymbol? ineligibleChild)
     {
+        ineligibleChild = null;
         if (unionPlans is not null && unionPlans.TryGetValue(model, out var up))
         {
             for (int ci = 0; ci < up.Cases.Length; ci++)
@@ -91,6 +97,7 @@ public sealed partial class XmlSerializerGenerator
                         if (IsFastEligibleModelKind(coreAssembly, module, childNamed) &&
                             !IsReadSupportedScalarOrEnum(coreAssembly, childNamed, contextType) && !supported.Contains(childNamed))
                         {
+                            ineligibleChild = childNamed;
                             return false;
                         }
                     }
@@ -103,7 +110,10 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < pp.DerivedEntries.Length; i++)
             {
                 if (!supported.Contains(pp.DerivedEntries[i].DerivedType))
+                {
+                    ineligibleChild = pp.DerivedEntries[i].DerivedType;
                     return false;
+                }
             }
         }
         if (IsAbstractOrInterface(model))
@@ -125,6 +135,7 @@ public sealed partial class XmlSerializerGenerator
                     if (IsFastEligibleModelKind(coreAssembly, module, childNamed) &&
                         !IsReadSupportedScalarOrEnum(coreAssembly, childNamed, contextType) && !supported.Contains(childNamed))
                     {
+                        ineligibleChild = childNamed;
                         return false;
                     }
                 }

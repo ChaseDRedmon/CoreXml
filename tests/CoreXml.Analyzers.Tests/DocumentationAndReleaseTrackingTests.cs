@@ -60,9 +60,10 @@ public sealed class DocumentationAndReleaseTrackingTests
         return descriptors;
     }
 
-    private static Dictionary<string, (string Category, string Severity)> ParseAnalyzerReleases(params string[] releasePaths)
+    private static Dictionary<string, (string Category, string Severity)> ParseAnalyzerReleases(string idPattern, params string[] releasePaths)
     {
         var entries = new Dictionary<string, (string Category, string Severity)>(StringComparer.Ordinal);
+        string pattern = $@"^(?<id>{idPattern})\s*\|\s*(?<category>[^|]+?)\s*\|\s*(?<severity>[^|]+?)\s*\|\s*.+?\s*$";
         foreach (string releasesPath in releasePaths)
         {
             string fileName = Path.GetFileName(releasesPath);
@@ -70,7 +71,7 @@ public sealed class DocumentationAndReleaseTrackingTests
             {
                 Match match = Regex.Match(
                     line,
-                    @"^(?<id>CXML\d{4})\s*\|\s*(?<category>[^|]+?)\s*\|\s*(?<severity>[^|]+?)\s*\|\s*.+?\s*$",
+                    pattern,
                     RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
                     TimeSpan.FromSeconds(1));
                 if (match.Success)
@@ -92,16 +93,21 @@ public sealed class DocumentationAndReleaseTrackingTests
         string repoRoot = FindRepoRoot();
         string shippedReleasesPath = Path.Combine(repoRoot, "src", "CoreXml.Analyzers", "AnalyzerReleases.Shipped.md");
         string unshippedReleasesPath = Path.Combine(repoRoot, "src", "CoreXml.Analyzers", "AnalyzerReleases.Unshipped.md");
+        string sgShippedReleasesPath = Path.Combine(repoRoot, "src", "CoreXml.SourceGeneration", "AnalyzerReleases.Shipped.md");
+        string sgUnshippedReleasesPath = Path.Combine(repoRoot, "src", "CoreXml.SourceGeneration", "AnalyzerReleases.Unshipped.md");
         string docsDir = Path.Combine(repoRoot, "docs", "analyzers");
         string indexPath = Path.Combine(docsDir, "README.md");
 
         File.Exists(shippedReleasesPath).ShouldBeTrue($"Missing {shippedReleasesPath}");
         File.Exists(unshippedReleasesPath).ShouldBeTrue($"Missing {unshippedReleasesPath}");
+        File.Exists(sgShippedReleasesPath).ShouldBeTrue($"Missing {sgShippedReleasesPath}");
+        File.Exists(sgUnshippedReleasesPath).ShouldBeTrue($"Missing {sgUnshippedReleasesPath}");
         Directory.Exists(docsDir).ShouldBeTrue($"Missing {docsDir}");
         File.Exists(indexPath).ShouldBeTrue($"Missing {indexPath}");
 
         Dictionary<string, DiagnosticDescriptor> descriptors = LoadAllAnalyzerDescriptors();
-        Dictionary<string, (string Category, string Severity)> tracked = ParseAnalyzerReleases(shippedReleasesPath, unshippedReleasesPath);
+        Dictionary<string, (string Category, string Severity)> tracked = ParseAnalyzerReleases(@"CXML\d{4}", shippedReleasesPath, unshippedReleasesPath);
+        Dictionary<string, (string Category, string Severity)> trackedSourceGen = ParseAnalyzerReleases(@"CXMLG\d{3}", sgShippedReleasesPath, sgUnshippedReleasesPath);
         string indexContent = File.ReadAllText(indexPath);
 
         descriptors.ShouldNotBeEmpty();
@@ -133,13 +139,26 @@ public sealed class DocumentationAndReleaseTrackingTests
 
         AssertValidEditorConfigSeverityLines(indexPath, indexContent);
 
-        // 5. No orphan docs/analyzers/CXML*.md files outside tracked rules
+        // 5. No orphan docs/analyzers/CXML*.md files outside tracked analyzer and source-generator rules
         string[] docFiles = Directory.GetFiles(docsDir, "CXML*.md");
-        var docRuleIds = docFiles
+        string[] analyzerDocRuleIds = docFiles
             .Select(static f => Path.GetFileNameWithoutExtension(f))
+            .Where(static id => !id.StartsWith("CXMLG", StringComparison.Ordinal))
             .OrderBy(static k => k, StringComparer.Ordinal)
             .ToArray();
-        NUnit.Framework.Assert.That(docRuleIds, Is.EqualTo(tracked.Keys.OrderBy(static k => k, StringComparer.Ordinal)).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(analyzerDocRuleIds, Is.EqualTo(tracked.Keys.OrderBy(static k => k, StringComparer.Ordinal)).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+
+        foreach (string sgDocFile in docFiles.Where(static f => Path.GetFileNameWithoutExtension(f).StartsWith("CXMLG", StringComparison.Ordinal)))
+        {
+            string sgId = Path.GetFileNameWithoutExtension(sgDocFile);
+            trackedSourceGen.ContainsKey(sgId).ShouldBeTrue($"Orphan source-generator doc {sgDocFile} is not tracked in CoreXml.SourceGeneration AnalyzerReleases.");
+            string sgContent = File.ReadAllText(sgDocFile);
+            sgContent.ShouldStartWith($"# {sgId}:", Case.Sensitive);
+            sgContent.ShouldContain("## Examples", Case.Sensitive);
+            sgContent.ShouldContain("## Configuration", Case.Sensitive);
+            AssertValidEditorConfigSeverityLines(sgDocFile, sgContent);
+            indexContent.ShouldContain($"[{sgId}]({sgId}.md)", Case.Sensitive);
+        }
     }
 
     private static void AssertValidEditorConfigSeverityLines(string filePath, string content)

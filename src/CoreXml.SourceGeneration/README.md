@@ -25,7 +25,7 @@ Order? copy = CoreXml.XmlSerializer.Deserialize<Order>(utf8, OrderContext.Defaul
 
 ## Diagnostics
 
-The generator reports **11** compile-time diagnostics (`CXMLG001`–`CXMLG011`) for unsupported shapes, duplicate names, invalid XML names, ambiguous unions/choices, and configuration conflicts. Paired code fixes for `CXMLG*` diagnostics are provided by the bundled `CoreXml.CodeFixes` analyzer assembly.
+The generator reports **12** compile-time diagnostics (`CXMLG001`–`CXMLG012`) for unsupported shapes, duplicate names, invalid XML names, ambiguous unions/choices, configuration conflicts, and opt-in Tier-1 fast-path bailout visibility (`CXMLG012`, disabled by default). Paired code fixes for `CXMLG*` diagnostics are provided by the bundled `CoreXml.CodeFixes` analyzer assembly.
 
 ## Host SDK Requirement
 

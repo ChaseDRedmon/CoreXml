@@ -16,6 +16,7 @@ internal static class DiagnosticIds
     public const string InvalidOpenGenericDerivedType = "CXMLG009";
     public const string InvalidEnumWireName = "CXMLG010";
     public const string AmbiguousOrInvalidChoiceContract = "CXMLG011";
+    public const string Tier1FastPathBailout = "CXMLG012";
 
     // Core correctness, options, lifetime & security (P26.2)
     public const string InvalidXmlOptions = "CXML1001";
