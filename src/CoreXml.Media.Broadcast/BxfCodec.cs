@@ -73,7 +73,7 @@ public static class BxfCodec
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new BroadcastException("BXF_MALFORMED_XML", $"Malformed BXF XML: {ex.Message}", ex);
+            throw new BroadcastException("BXF_MALFORMED_XML", "Malformed BXF XML document.");
         }
     }
 
@@ -81,13 +81,18 @@ public static class BxfCodec
     public static BxfMessage Read(string xml, BroadcastOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        BroadcastOptions opts = options ?? BroadcastOptions.Default;
+        if (xml.Length > opts.MaxDocumentBytes)
+            throw new BroadcastException("BCAST_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"BXF document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        int exactBytes = Encoding.UTF8.GetByteCount(xml);
+        if (exactBytes > opts.MaxDocumentBytes)
+            throw new BroadcastException("BCAST_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"BXF document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, exactBytes));
         try
         {
             if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
                 throw new BroadcastException("BXF_MALFORMED_XML", "Malformed BXF XML: Invalid UTF-16 surrogate in XML input.");
-            return Read(rented.AsSpan(0, len), options);
+            return Read(rented.AsSpan(0, len), opts);
         }
         finally
         {
@@ -100,7 +105,7 @@ public static class BxfCodec
     {
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(destination);
-        Utf8XmlWriter writer = BroadcastXmlHelper.CreateWriter(destination);
+        using Utf8XmlWriter writer = BroadcastXmlHelper.CreateWriter(destination);
 
         writer.XmlDeclaration(includeEncoding: true, standalone: null);
         writer.StartElement("BxfMessage");
@@ -156,7 +161,7 @@ public static class BxfCodec
     /// <summary>Serializes a BXF message to UTF-8 bytes.</summary>
     public static byte[] WriteToUtf8Bytes(BxfMessage message)
     {
-        using var buf = new XmlPooledBufferWriter(1024);
+        using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         Write(message, buf);
         return buf.ToArray();
     }
@@ -164,7 +169,7 @@ public static class BxfCodec
     /// <summary>Serializes a BXF message to a .NET string.</summary>
     public static string WriteToString(BxfMessage message)
     {
-        using var buf = new XmlPooledBufferWriter(1024);
+        using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         Write(message, buf);
         return Encoding.UTF8.GetString(buf.WrittenSpan);
     }

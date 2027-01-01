@@ -73,7 +73,7 @@ public static class Scte224Codec
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException)
         {
-            throw new BroadcastException("SCTE224_MALFORMED_XML", $"Malformed SCTE 224 XML: {ex.Message}", ex);
+            throw new BroadcastException("SCTE224_MALFORMED_XML", "Malformed SCTE 224 XML document.");
         }
     }
 
@@ -81,13 +81,18 @@ public static class Scte224Codec
     public static Scte224Media Read(string xml, BroadcastOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(xml.Length);
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        BroadcastOptions opts = options ?? BroadcastOptions.Default;
+        if (xml.Length > opts.MaxDocumentBytes)
+            throw new BroadcastException("BCAST_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"SCTE 224 document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        int exactBytes = Encoding.UTF8.GetByteCount(xml);
+        if (exactBytes > opts.MaxDocumentBytes)
+            throw new BroadcastException("BCAST_DOC_TOO_LARGE", string.Create(CultureInfo.InvariantCulture, $"SCTE 224 document exceeds MaxDocumentBytes ({opts.MaxDocumentBytes})."));
+        byte[] rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, exactBytes));
         try
         {
             if (Utf8.FromUtf16(xml.AsSpan(), rented, out _, out int len, replaceInvalidSequences: false) != OperationStatus.Done)
                 throw new BroadcastException("SCTE224_MALFORMED_XML", "Malformed SCTE 224 XML: Invalid UTF-16 surrogate in XML input.");
-            return Read(rented.AsSpan(0, len), options);
+            return Read(rented.AsSpan(0, len), opts);
         }
         finally
         {
@@ -100,7 +105,7 @@ public static class Scte224Codec
     {
         ArgumentNullException.ThrowIfNull(media);
         ArgumentNullException.ThrowIfNull(destination);
-        Utf8XmlWriter writer = BroadcastXmlHelper.CreateWriter(destination);
+        using Utf8XmlWriter writer = BroadcastXmlHelper.CreateWriter(destination);
 
         writer.XmlDeclaration(includeEncoding: true, standalone: null);
         writer.StartElement("Media");
@@ -201,7 +206,7 @@ public static class Scte224Codec
     /// <summary>Serializes a SCTE 224 <c>Media</c> document to UTF-8 bytes.</summary>
     public static byte[] WriteToUtf8Bytes(Scte224Media media)
     {
-        using var buf = new XmlPooledBufferWriter(1024);
+        using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         Write(media, buf);
         return buf.ToArray();
     }
@@ -209,7 +214,7 @@ public static class Scte224Codec
     /// <summary>Serializes a SCTE 224 <c>Media</c> document to a .NET string.</summary>
     public static string WriteToString(Scte224Media media)
     {
-        using var buf = new XmlPooledBufferWriter(1024);
+        using var buf = new XmlPooledBufferWriter(1024, zeroBuffersOnDispose: true);
         Write(media, buf);
         return Encoding.UTF8.GetString(buf.WrittenSpan);
     }

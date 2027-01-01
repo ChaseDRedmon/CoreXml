@@ -34,7 +34,7 @@ internal static class ImfPathConfinement
                 XmlPathConfinementStatus.RemoteFileAuthority =>
                     new ImfException("IMF_PATH_INVALID", "IMP root directory contains invalid characters or prohibited prefix."),
                 XmlPathConfinementStatus.RootNotFound =>
-                    new ImfException("IMF_ROOT_NOT_FOUND", $"IMP root directory '{impRootDirectory}' does not exist."),
+                    new ImfException("IMF_ROOT_NOT_FOUND", "IMP root directory does not exist."),
                 XmlPathConfinementStatus.SymlinkDetected or
                 XmlPathConfinementStatus.ReparsePointDetected or
                 XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded or
@@ -67,22 +67,22 @@ internal static class ImfPathConfinement
                 XmlPathConfinementStatus.EmptyPath or XmlPathConfinementStatus.ControlCharacter =>
                     new ImfException("IMF_PATH_INVALID", "IMP asset path cannot be empty or contain control characters."),
                 XmlPathConfinementStatus.BackslashProhibited =>
-                    new ImfException("IMF_PATH_TRAVERSAL", $"IMP asset path '{relativePath}' contains prohibited backslash separator."),
+                    new ImfException("IMF_PATH_TRAVERSAL", "IMP asset path contains prohibited backslash separator."),
                 XmlPathConfinementStatus.UriScheme or XmlPathConfinementStatus.RemoteFileAuthority =>
-                    new ImfException("IMF_PATH_SCHEME_REJECTED", $"IMP asset path '{relativePath}' cannot contain a URI scheme."),
+                    new ImfException("IMF_PATH_SCHEME_REJECTED", "IMP asset path cannot contain a URI scheme."),
                 XmlPathConfinementStatus.AbsolutePath or XmlPathConfinementStatus.UncPath =>
-                    new ImfException("IMF_PATH_ABSOLUTE_REJECTED", $"IMP asset path '{relativePath}' must be relative to the IMP root."),
+                    new ImfException("IMF_PATH_ABSOLUTE_REJECTED", "IMP asset path must be relative to the IMP root."),
                 XmlPathConfinementStatus.DrivePrefix =>
-                    new ImfException("IMF_PATH_DRIVE_REJECTED", $"IMP asset path '{relativePath}' cannot contain a drive specifier."),
+                    new ImfException("IMF_PATH_DRIVE_REJECTED", "IMP asset path cannot contain a drive specifier."),
                 XmlPathConfinementStatus.EscapesRoot =>
-                    new ImfException("IMF_PATH_ESCAPE", $"IMP asset path '{relativePath}' escapes the canonical IMP root directory."),
+                    new ImfException("IMF_PATH_ESCAPE", "IMP asset path escapes the canonical IMP root directory."),
                 XmlPathConfinementStatus.SymlinkDetected or
                 XmlPathConfinementStatus.ReparsePointDetected or
                 XmlPathConfinementStatus.SymlinkLoopOrLimitExceeded or
                 XmlPathConfinementStatus.AccessDenied or
                 XmlPathConfinementStatus.IoError =>
-                    new ImfException("IMF_SYMLINK_REJECTED", $"IMP asset path '{relativePath}' traverses or resolves to a symbolic link or reparse point."),
-                _ => new ImfException("IMF_PATH_TRAVERSAL", $"IMP asset path '{relativePath}' contains a prohibited segment or encoding."),
+                    new ImfException("IMF_SYMLINK_REJECTED", "IMP asset path traverses or resolves to a symbolic link or reparse point."),
+                _ => new ImfException("IMF_PATH_TRAVERSAL", "IMP asset path contains a prohibited segment or encoding."),
             };
         }
 
