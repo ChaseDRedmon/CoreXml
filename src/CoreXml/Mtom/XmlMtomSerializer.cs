@@ -160,15 +160,18 @@ public static class XmlMtomSerializer
         ArgumentNullException.ThrowIfNull(source);
         EnsureDtdProhibited(options);
         XmlMtomPackageReader package = XmlMtomPackageReader.Read(source, contentTypeHeader, limits);
+        package.BeginDeserializationStreamTracking();
         try
         {
             XmlSerializerOptions effective = CreateReadOptions(options, package.Resolver);
             using Stream rootStream = package.CreateRootXmlStream();
             T? value = XmlSerializer.Deserialize<T>(rootStream, effective);
+            package.CommitDeserializationStreamTracking();
             return new XmlMtomDeserializationResult<T>(value, package);
         }
         catch
         {
+            package.AbortDeserializationStreamTracking();
             package.Dispose();
             throw;
         }
@@ -192,15 +195,18 @@ public static class XmlMtomSerializer
         var typeInfo = context.GetTypeInfo(typeof(T)) as Serialization.Metadata.XmlTypeInfo<T>
             ?? throw new InvalidOperationException($"Type '{typeof(T)}' is not registered in '{context.GetType()}'.");
         XmlMtomPackageReader package = XmlMtomPackageReader.Read(source, contentTypeHeader, limits);
+        package.BeginDeserializationStreamTracking();
         try
         {
             XmlSerializerOptions effective = CreateContextReadOptions(context, package.Resolver);
             using Stream rootStream = package.CreateRootXmlStream();
             T? value = XmlSerializer.Deserialize(rootStream, effective, typeInfo);
+            package.CommitDeserializationStreamTracking();
             return new XmlMtomDeserializationResult<T>(value, package);
         }
         catch
         {
+            package.AbortDeserializationStreamTracking();
             package.Dispose();
             throw;
         }
@@ -222,6 +228,7 @@ public static class XmlMtomSerializer
         ArgumentNullException.ThrowIfNull(source);
         EnsureDtdProhibited(options);
         XmlMtomPackageReader package = await XmlMtomPackageReader.ReadAsync(source, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
+        package.BeginDeserializationStreamTracking();
         try
         {
             XmlSerializerOptions effective = CreateReadOptions(options, package.Resolver);
@@ -229,11 +236,13 @@ public static class XmlMtomSerializer
             await using (rootStream.ConfigureAwait(false))
             {
                 T? value = await XmlSerializer.DeserializeAsync<T>(rootStream, effective, cancellationToken).ConfigureAwait(false);
+                package.CommitDeserializationStreamTracking();
                 return new XmlMtomDeserializationResult<T>(value, package);
             }
         }
         catch
         {
+            package.AbortDeserializationStreamTracking();
             await package.DisposeAsync().ConfigureAwait(false);
             throw;
         }
@@ -258,6 +267,7 @@ public static class XmlMtomSerializer
         var typeInfo = context.GetTypeInfo(typeof(T)) as Serialization.Metadata.XmlTypeInfo<T>
             ?? throw new InvalidOperationException($"Type '{typeof(T)}' is not registered in '{context.GetType()}'.");
         XmlMtomPackageReader package = await XmlMtomPackageReader.ReadAsync(source, contentTypeHeader, limits, cancellationToken).ConfigureAwait(false);
+        package.BeginDeserializationStreamTracking();
         try
         {
             XmlSerializerOptions effective = CreateContextReadOptions(context, package.Resolver);
@@ -265,11 +275,13 @@ public static class XmlMtomSerializer
             await using (rootStream.ConfigureAwait(false))
             {
                 T? value = await XmlSerializer.DeserializeAsync(rootStream, effective, typeInfo, cancellationToken).ConfigureAwait(false);
+                package.CommitDeserializationStreamTracking();
                 return new XmlMtomDeserializationResult<T>(value, package);
             }
         }
         catch
         {
+            package.AbortDeserializationStreamTracking();
             await package.DisposeAsync().ConfigureAwait(false);
             throw;
         }

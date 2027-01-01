@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Security.Cryptography;
 using CoreXml.Internal.Reader;
 using CoreXml.Mtom;
 using System.Text;
@@ -264,7 +265,17 @@ public static partial class XmlSerializer
                         XmlProcessingFailureKind.MaxSizeExceeded);
                 byte[] exact = remaining == 0 ? [] : new byte[(int)remaining];
                 if (exact.Length > 0)
-                    stream.ReadExactly(exact);
+                {
+                    try
+                    {
+                        stream.ReadExactly(exact);
+                    }
+                    catch
+                    {
+                        CryptographicOperations.ZeroMemory(exact);
+                        throw;
+                    }
+                }
                 return WrapBinaryResult(exact, actualType);
             }
             using var pooled = new XmlPooledBufferWriter(4096);

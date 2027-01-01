@@ -70,10 +70,21 @@ public sealed class XmlEncryptedTempFile : IDisposable
         else
         {
             dir = stagingDirectory;
-            if (!OperatingSystem.IsWindows())
-                Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            else
-                Directory.CreateDirectory(dir);
+            try
+            {
+                if (!OperatingSystem.IsWindows())
+                    Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                else
+                    Directory.CreateDirectory(dir);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                ThrowScrubbedAccessDenied();
+            }
+            catch (IOException)
+            {
+                ThrowScrubbedIoFailure();
+            }
         }
 
         _path = Path.Combine(dir, $"{filePrefix}-{Guid.NewGuid():N}.tmp");
@@ -97,6 +108,34 @@ public sealed class XmlEncryptedTempFile : IDisposable
             _file = new FileStream(_path, options);
             _writeAes = new AesGcm(_key, TagBytes);
             _refCount = 1;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            CryptographicOperations.ZeroMemory(_key);
+            CryptographicOperations.ZeroMemory(_noncePrefix);
+            _writeAes?.Dispose();
+            _writeAes = null;
+            if (_file is not null)
+            {
+                _file.Dispose();
+                _file = null;
+                TryDeleteFile(_path);
+            }
+            ThrowScrubbedAccessDenied();
+        }
+        catch (IOException)
+        {
+            CryptographicOperations.ZeroMemory(_key);
+            CryptographicOperations.ZeroMemory(_noncePrefix);
+            _writeAes?.Dispose();
+            _writeAes = null;
+            if (_file is not null)
+            {
+                _file.Dispose();
+                _file = null;
+                TryDeleteFile(_path);
+            }
+            ThrowScrubbedIoFailure();
         }
         catch
         {
@@ -174,25 +213,28 @@ public sealed class XmlEncryptedTempFile : IDisposable
         if (source.WrittenCount == 0)
             return ValueTask.CompletedTask;
 
-        IMemoryOwner<byte> lease = source.LeaseWrittenMemory();
-        ReadOnlyMemory<byte> data = lease.Memory;
         byte[] buf = _writeBuf ??= _pool.Rent(ChunkPlaintextBytes);
-        if (data.Length < ChunkPlaintextBytes - _writeBufCount)
+        IMemoryOwner<byte>? lease = null;
+        try
         {
-            try
+            lease = source.LeaseWrittenMemory();
+            ReadOnlyMemory<byte> data = lease.Memory;
+            if (data.Length < ChunkPlaintextBytes - _writeBufCount)
             {
                 data.Span.CopyTo(buf.AsSpan(_writeBufCount, data.Length));
                 _writeBufCount += data.Length;
                 _plaintextLength += data.Length;
                 return ValueTask.CompletedTask;
             }
-            finally
-            {
-                lease.Dispose();
-            }
-        }
 
-        return WriteFromLeasedAsync(lease, data, buf, cancellationToken);
+            IMemoryOwner<byte> ownedLease = lease;
+            lease = null;
+            return WriteFromLeasedAsync(ownedLease, data, buf, cancellationToken);
+        }
+        finally
+        {
+            lease?.Dispose();
+        }
     }
 
     private async ValueTask WriteFromLeasedAsync(IMemoryOwner<byte> lease, ReadOnlyMemory<byte> data, byte[] buf, CancellationToken cancellationToken)
@@ -346,7 +388,16 @@ public sealed class XmlEncryptedTempFile : IDisposable
             }
         }
 
-        return new EncryptedReadStream(this, handle, readerAes, totalLength);
+        try
+        {
+            return new EncryptedReadStream(this, handle, readerAes, totalLength);
+        }
+        catch
+        {
+            readerAes.Dispose();
+            ReleaseRef();
+            throw;
+        }
     }
 
     /// <summary>Decrypts and returns the complete plaintext payload as a newly allocated byte array.</summary>
@@ -360,15 +411,23 @@ public sealed class XmlEncryptedTempFile : IDisposable
             return [];
 
         byte[] result = new byte[(int)len];
-        int offset = 0;
-        while (offset < result.Length)
+        try
         {
-            int read = stream.Read(result, offset, result.Length - offset);
-            if (read == 0)
-                throw new EndOfStreamException("Unexpected end of encrypted temporary spill file.");
-            offset += read;
+            int offset = 0;
+            while (offset < result.Length)
+            {
+                int read = stream.Read(result, offset, result.Length - offset);
+                if (read == 0)
+                    throw new EndOfStreamException("Unexpected end of encrypted temporary spill file.");
+                offset += read;
+            }
+            return result;
         }
-        return result;
+        catch
+        {
+            CryptographicOperations.ZeroMemory(result);
+            throw;
+        }
     }
 
     /// <summary>Asynchronously decrypts and copies the complete plaintext payload to <paramref name="destination"/>.</summary>
@@ -538,6 +597,16 @@ public sealed class XmlEncryptedTempFile : IDisposable
             _committedChunks = checked(chunkIndex + 1);
             _writeBufCount = 0;
         }
+        catch (UnauthorizedAccessException)
+        {
+            Volatile.Write(ref _faulted, true);
+            ThrowScrubbedAccessDenied();
+        }
+        catch (IOException)
+        {
+            Volatile.Write(ref _faulted, true);
+            ThrowScrubbedIoFailure();
+        }
         catch
         {
             Volatile.Write(ref _faulted, true);
@@ -564,6 +633,16 @@ public sealed class XmlEncryptedTempFile : IDisposable
             await RandomAccess.WriteAsync(_file!.SafeFileHandle, record.AsMemory(0, recordLen), offset, cancellationToken).ConfigureAwait(false);
             _committedChunks = checked(chunkIndex + 1);
             _writeBufCount = 0;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Volatile.Write(ref _faulted, true);
+            ThrowScrubbedAccessDenied();
+        }
+        catch (IOException)
+        {
+            Volatile.Write(ref _faulted, true);
+            ThrowScrubbedIoFailure();
         }
         catch
         {
@@ -647,6 +726,14 @@ public sealed class XmlEncryptedTempFile : IDisposable
             // Best-effort overwrite before delete; ephemeral key has already been zeroed.
         }
     }
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowScrubbedAccessDenied() =>
+        throw new UnauthorizedAccessException("Access to encrypted temporary spill storage was denied.");
+
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+    private static void ThrowScrubbedIoFailure() =>
+        throw new IOException("Encrypted temporary spill storage I/O operation failed.");
 
     private static void TryDeleteFile(string path)
     {
@@ -806,6 +893,18 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 _cachedChunkIndex = chunkIndex;
                 _cachedPlainLength = expectedPlainLen;
             }
+            catch (EndOfStreamException)
+            {
+                throw;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                ThrowScrubbedAccessDenied();
+            }
+            catch (IOException)
+            {
+                ThrowScrubbedIoFailure();
+            }
             finally
             {
                 ZeroingArrayPool.Return(record, owner._pool);
@@ -840,6 +939,18 @@ public sealed class XmlEncryptedTempFile : IDisposable
                 DecryptRecord(chunkIndex, expectedPlainLen, record, plainBuf);
                 _cachedChunkIndex = chunkIndex;
                 _cachedPlainLength = expectedPlainLen;
+            }
+            catch (EndOfStreamException)
+            {
+                throw;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                ThrowScrubbedAccessDenied();
+            }
+            catch (IOException)
+            {
+                ThrowScrubbedIoFailure();
             }
             finally
             {
