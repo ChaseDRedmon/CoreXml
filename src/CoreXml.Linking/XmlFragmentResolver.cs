@@ -68,7 +68,7 @@ public sealed class XmlFragmentResolver
         throw XmlLinkingException.Create(
             XmlLinkingFailureKind.TargetNotFound,
             "CXML_LINK_TARGET_NOT_FOUND",
-            $"Fragment or XPointer target '{fragmentOrPointer}' was not found.",
+            "Fragment or XPointer target was not found.",
             fragmentOrPointer);
     }
 
@@ -109,7 +109,7 @@ public sealed class XmlFragmentResolver
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.InvalidXPointer,
                 "CXML_LINK_INVALID_XPOINTER",
-                $"Unmatched ')' in fragment '{fragmentOrPointer}'.",
+                "Unmatched ')' in fragment expression.",
                 fragmentOrPointer);
         }
 
@@ -118,7 +118,7 @@ public sealed class XmlFragmentResolver
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.InvalidXPointer,
                 "CXML_LINK_INVALID_XPOINTER",
-                $"Shorthand pointer '{fragmentOrPointer}' is not a valid XML NCName.",
+                "Shorthand pointer is not a valid XML NCName.",
                 fragmentOrPointer);
         }
 
@@ -141,7 +141,7 @@ public sealed class XmlFragmentResolver
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.InvalidXPointer,
                 "CXML_LINK_INVALID_XPOINTER",
-                $"Invalid XPointer scheme name in '{original}'.",
+                "Invalid XPointer scheme name.",
                 original);
         }
 
@@ -150,7 +150,7 @@ public sealed class XmlFragmentResolver
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.InvalidXPointer,
                 "CXML_LINK_INVALID_XPOINTER",
-                $"XPointer expression '{original}' is missing a closing ')' or has trailing content.",
+                "XPointer expression is missing a closing ')' or has trailing content.",
                 original);
         }
 
@@ -159,7 +159,7 @@ public sealed class XmlFragmentResolver
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.UnsupportedXPointerScheme,
                 "CXML_LINK_UNSUPPORTED_SCHEME",
-                $"XPointer scheme '{scheme}' is not supported. Only shorthand IDs and element() are supported.",
+                "XPointer scheme is not supported. Only shorthand IDs and element() are supported.",
                 original);
         }
 
@@ -179,7 +179,7 @@ public sealed class XmlFragmentResolver
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.InvalidXPointer,
                 "CXML_LINK_INVALID_XPOINTER",
-                $"Invalid syntax inside element() XPointer '{original}'.",
+                "Invalid syntax inside element() XPointer.",
                 original);
         }
 
@@ -205,7 +205,7 @@ public sealed class XmlFragmentResolver
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.InvalidXPointer,
                     "CXML_LINK_INVALID_XPOINTER",
-                    $"Invalid root child sequence in '{original}'.",
+                    "Invalid root child sequence in element() XPointer.",
                     original);
             }
 
@@ -227,7 +227,7 @@ public sealed class XmlFragmentResolver
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.InvalidXPointer,
                     "CXML_LINK_INVALID_XPOINTER",
-                    $"Identifier '{idSpan}' in element() XPointer '{original}' is not a valid XML NCName.",
+                    "Identifier in element() XPointer is not a valid XML NCName.",
                     original);
             }
 
@@ -243,7 +243,7 @@ public sealed class XmlFragmentResolver
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.InvalidXPointer,
                     "CXML_LINK_INVALID_XPOINTER",
-                    $"Trailing '/' in element() XPointer '{original}'.",
+                    "Trailing '/' in element() XPointer.",
                     original);
             }
         }
@@ -283,7 +283,7 @@ public sealed class XmlFragmentResolver
             throw XmlLinkingException.Create(
                 XmlLinkingFailureKind.InvalidXPointer,
                 "CXML_LINK_INVALID_XPOINTER",
-                $"Invalid child sequence index '{seg}' in XPointer '{original}'. Indices must be positive base-10 integers.",
+                "Invalid child sequence index in XPointer. Indices must be positive base-10 integers.",
                 original);
         }
 
@@ -296,7 +296,7 @@ public sealed class XmlFragmentResolver
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.InvalidXPointer,
                     "CXML_LINK_INVALID_XPOINTER",
-                    $"Invalid character '{c}' in element() child sequence '{original}'.",
+                    "Invalid character in element() child sequence.",
                     original);
             }
 
@@ -305,7 +305,7 @@ public sealed class XmlFragmentResolver
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.InvalidXPointer,
                     "CXML_LINK_INVALID_XPOINTER",
-                    $"Child sequence index '{seg}' overflows Int32 in '{original}'.",
+                    "Child sequence index overflows Int32 in element() XPointer.",
                     original);
             }
 
@@ -320,7 +320,7 @@ public sealed class XmlFragmentResolver
                 throw XmlLinkingException.Create(
                     XmlLinkingFailureKind.InvalidXPointer,
                     "CXML_LINK_INVALID_XPOINTER",
-                    $"Trailing '/' in element() XPointer '{original}'.",
+                    "Trailing '/' in element() XPointer.",
                     original);
             }
         }
@@ -391,7 +391,7 @@ public sealed class XmlFragmentResolver
                         throw XmlLinkingException.Create(
                             XmlLinkingFailureKind.InvalidLink,
                             "CXML_LINK_INVALID_XML_ID",
-                            $"Attribute xml:id value '{raw}' is not a valid XML NCName.",
+                            "Attribute xml:id value is not a valid XML NCName.",
                             raw);
                     }
 
@@ -406,7 +406,7 @@ public sealed class XmlFragmentResolver
                     throw XmlLinkingException.Create(
                         XmlLinkingFailureKind.DuplicateId,
                         "CXML_LINK_DUPLICATE_ID",
-                        string.Create(CultureInfo.InvariantCulture, $"Duplicate identifier '{normalized}' found at element order {element.DocumentOrder}."),
+                        string.Create(CultureInfo.InvariantCulture, $"Duplicate identifier found at element order {element.DocumentOrder}."),
                         normalized);
                 }
             }

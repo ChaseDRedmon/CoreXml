@@ -30,7 +30,7 @@ public static class WsRmHeaderCodec
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        ValidateText(value.AcksToAddress, effective.MaxIdentifierLength, "AcksTo.Address");
+        ValidateCreateSequence(value, effective, out string? formattedExpires);
 
         writer.StartElement("wsrm:CreateSequence");
         writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
@@ -43,7 +43,6 @@ public static class WsRmHeaderCodec
 
         if (!string.IsNullOrEmpty(value.OfferIdentifier))
         {
-            ValidateText(value.OfferIdentifier, effective.MaxIdentifierLength, "Offer.Identifier");
             writer.StartElement("wsrm:Offer");
             writer.StartElement("wsrm:Identifier");
             writer.Text(value.OfferIdentifier);
@@ -51,10 +50,10 @@ public static class WsRmHeaderCodec
             writer.EndElement();
         }
 
-        if (value.Expires is { } expires)
+        if (formattedExpires is not null)
         {
             writer.StartElement("wsrm:Expires");
-            writer.Text(FormatIsoDuration(expires));
+            writer.Text(formattedExpires);
             writer.EndElement();
         }
 
@@ -71,7 +70,7 @@ public static class WsRmHeaderCodec
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        ValidateCreateSequenceResponse(value, effective, out string? formattedExpires);
 
         writer.StartElement("wsrm:CreateSequenceResponse");
         writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
@@ -79,16 +78,15 @@ public static class WsRmHeaderCodec
         writer.Text(value.Identifier);
         writer.EndElement();
 
-        if (value.Expires is { } expires)
+        if (formattedExpires is not null)
         {
             writer.StartElement("wsrm:Expires");
-            writer.Text(FormatIsoDuration(expires));
+            writer.Text(formattedExpires);
             writer.EndElement();
         }
 
         if (!string.IsNullOrEmpty(value.AcceptAcksToAddress))
         {
-            ValidateText(value.AcceptAcksToAddress, effective.MaxIdentifierLength, "Accept.AcksTo.Address");
             writer.StartElement("wsrm:Accept");
             writer.Attribute("xmlns:wsa", WsRmProtocol.AddressingNamespace);
             writer.StartElement("wsrm:AcksTo");
@@ -144,10 +142,7 @@ public static class WsRmHeaderCodec
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
-        WsRmSequenceManager.ValidateRanges(value.AcknowledgementRanges, effective);
-        if (value.Nacks.Count > effective.MaxNacks)
-            throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"Nack count exceeds MaxNacks ({effective.MaxNacks})."), WsRmFailureKind.LimitExceeded);
+        ValidateSequenceAcknowledgement(value, effective);
 
         writer.StartElement("wsrm:SequenceAcknowledgement");
         writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
@@ -155,9 +150,6 @@ public static class WsRmHeaderCodec
         writer.StartElement("wsrm:Identifier");
         writer.Text(value.Identifier);
         writer.EndElement();
-
-        if (value.None && (value.AcknowledgementRanges.Count > 0 || value.Nacks.Count > 0))
-            throw new WsRmException("SequenceAcknowledgement cannot combine <None/> with AcknowledgementRange or Nack elements.", WsRmFailureKind.InvalidMessage);
 
         if (value.None)
         {
@@ -177,7 +169,6 @@ public static class WsRmHeaderCodec
 
             for (int i = 0; i < value.Nacks.Count; i++)
             {
-                ValidateMessageNumber(value.Nacks[i], effective.MaxMessageNumber);
                 writer.StartElement("wsrm:Nack");
                 WriteUInt64Text(writer, value.Nacks[i]);
                 writer.EndElement();
@@ -229,7 +220,7 @@ public static class WsRmHeaderCodec
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        ValidateCloseSequence(value, effective);
 
         writer.StartElement("wsrm:CloseSequence");
         writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
@@ -238,7 +229,6 @@ public static class WsRmHeaderCodec
         writer.EndElement();
         if (value.LastMessageNumber is { } last)
         {
-            ValidateMessageNumber(last, effective.MaxMessageNumber);
             writer.StartElement("wsrm:LastMsgNumber");
             WriteUInt64Text(writer, last);
             writer.EndElement();
@@ -256,7 +246,7 @@ public static class WsRmHeaderCodec
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(value);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
-        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        ValidateTerminateSequence(value, effective);
 
         writer.StartElement("wsrm:TerminateSequence");
         writer.Attribute("xmlns:wsrm", WsRmProtocol.Namespace);
@@ -265,7 +255,6 @@ public static class WsRmHeaderCodec
         writer.EndElement();
         if (value.LastMessageNumber is { } last)
         {
-            ValidateMessageNumber(last, effective.MaxMessageNumber);
             writer.StartElement("wsrm:LastMsgNumber");
             WriteUInt64Text(writer, last);
             writer.EndElement();
@@ -278,6 +267,7 @@ public static class WsRmHeaderCodec
     {
         ArgumentNullException.ThrowIfNull(headerSet);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateHeaderSet(headerSet, effective);
         using var buffer = new XmlPooledBufferWriter(512, zeroBuffersOnDispose: true, maxBytes: effective.MaxHeaderBytes);
         var options = new XmlWriterOptions
         {
@@ -287,20 +277,31 @@ public static class WsRmHeaderCodec
             MaxNameLength = 256,
             MaxDocumentBytes = effective.MaxHeaderBytes,
         };
-        using (var writer = new Utf8XmlWriter(buffer, options))
+        try
         {
-            if (wrapInSoap12Header)
+            using (var writer = new Utf8XmlWriter(buffer, options))
             {
-                writer.StartElement("s:Header");
-                writer.Attribute("xmlns:s", WsRmProtocol.Soap12Namespace);
+                if (wrapInSoap12Header)
+                {
+                    writer.StartElement("s:Header");
+                    writer.Attribute("xmlns:s", WsRmProtocol.Soap12Namespace);
+                }
+
+                WriteHeaderSetContents(writer, headerSet, effective);
+
+                if (wrapInSoap12Header)
+                    writer.EndElement();
+
+                writer.Complete();
             }
-
-            WriteHeaderSetContents(writer, headerSet, effective);
-
-            if (wrapInSoap12Header)
-                writer.EndElement();
-
-            writer.Complete();
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new WsRmException("Serialized WS-RM header set exceeds MaxHeaderBytes.", WsRmFailureKind.LimitExceeded, ex);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new WsRmException("Failed to serialize WS-RM header set.", WsRmFailureKind.InvalidMessage, ex);
         }
 
         return buffer.WrittenSpan.ToArray();
@@ -312,6 +313,7 @@ public static class WsRmHeaderCodec
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(headerSet);
         WsRmLimits effective = (limits ?? WsRmLimits.Default).ValidateAndClone();
+        ValidateHeaderSet(headerSet, effective);
         WriteHeaderSetContents(writer, headerSet, effective);
     }
 
@@ -334,8 +336,23 @@ public static class WsRmHeaderCodec
         };
 
         using var ns = new Utf8XmlNamespaceResolver();
-        var parser = new Parser(utf8Xml, readerOptions, effective, ns);
-        return parser.Parse();
+        try
+        {
+            var parser = new Parser(utf8Xml, readerOptions, effective, ns);
+            return parser.Parse();
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new WsRmException("DTD declarations are prohibited in WS-RM headers.", WsRmFailureKind.DtdProhibited, ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new WsRmException("WS-RM header exceeded configured XML limits.", WsRmFailureKind.LimitExceeded, ex);
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException)
+        {
+            throw new WsRmException("Malformed WS-RM XML header.", WsRmFailureKind.InvalidMessage, ex);
+        }
     }
 
     /// <summary>Parses a standalone WS-RM element or SOAP header XML string.</summary>
@@ -380,13 +397,97 @@ public static class WsRmHeaderCodec
             MaxNameLength = 256,
             MaxDocumentBytes = effective.MaxHeaderBytes,
         };
-        using (var writer = new Utf8XmlWriter(buffer, options))
+        try
         {
-            writeAction(writer, value, effective);
-            writer.Complete();
+            using (var writer = new Utf8XmlWriter(buffer, options))
+            {
+                writeAction(writer, value, effective);
+                writer.Complete();
+            }
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new WsRmException("Serialized WS-RM header exceeds MaxHeaderBytes.", WsRmFailureKind.LimitExceeded, ex);
+        }
+        catch (XmlProcessingException ex)
+        {
+            throw new WsRmException("Failed to serialize WS-RM header.", WsRmFailureKind.InvalidMessage, ex);
         }
 
         return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void ValidateCreateSequence(WsRmCreateSequence value, WsRmLimits effective, out string? formattedExpires)
+    {
+        ValidateText(value.AcksToAddress, effective.MaxIdentifierLength, "AcksTo.Address");
+        if (!string.IsNullOrEmpty(value.OfferIdentifier))
+            ValidateText(value.OfferIdentifier, effective.MaxIdentifierLength, "Offer.Identifier");
+        formattedExpires = value.Expires is { } expires ? FormatIsoDuration(expires) : null;
+    }
+
+    private static void ValidateCreateSequenceResponse(WsRmCreateSequenceResponse value, WsRmLimits effective, out string? formattedExpires)
+    {
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        formattedExpires = value.Expires is { } expires ? FormatIsoDuration(expires) : null;
+        if (!string.IsNullOrEmpty(value.AcceptAcksToAddress))
+            ValidateText(value.AcceptAcksToAddress, effective.MaxIdentifierLength, "Accept.AcksTo.Address");
+    }
+
+    private static void ValidateSequenceAcknowledgement(WsRmSequenceAcknowledgement value, WsRmLimits effective)
+    {
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        WsRmSequenceManager.ValidateRanges(value.AcknowledgementRanges, effective);
+        if (value.Nacks.Count > effective.MaxNacks)
+            throw new WsRmException(string.Create(CultureInfo.InvariantCulture, $"Nack count exceeds MaxNacks ({effective.MaxNacks})."), WsRmFailureKind.LimitExceeded);
+        if (value.None && (value.AcknowledgementRanges.Count > 0 || value.Nacks.Count > 0))
+            throw new WsRmException("SequenceAcknowledgement cannot combine <None/> with AcknowledgementRange or Nack elements.", WsRmFailureKind.InvalidMessage);
+        if (!value.None)
+        {
+            for (int i = 0; i < value.Nacks.Count; i++)
+                ValidateMessageNumber(value.Nacks[i], effective.MaxMessageNumber);
+        }
+    }
+
+    private static void ValidateCloseSequence(WsRmCloseSequence value, WsRmLimits effective)
+    {
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        if (value.LastMessageNumber is { } last)
+            ValidateMessageNumber(last, effective.MaxMessageNumber);
+    }
+
+    private static void ValidateTerminateSequence(WsRmTerminateSequence value, WsRmLimits effective)
+    {
+        ValidateText(value.Identifier, effective.MaxIdentifierLength, "Identifier");
+        if (value.LastMessageNumber is { } last)
+            ValidateMessageNumber(last, effective.MaxMessageNumber);
+    }
+
+    private static void ValidateHeaderSet(WsRmHeaderSet set, WsRmLimits effective)
+    {
+        if (set.CreateSequence is not null)
+            ValidateCreateSequence(set.CreateSequence, effective, out _);
+        if (set.CreateSequenceResponse is not null)
+            ValidateCreateSequenceResponse(set.CreateSequenceResponse, effective, out _);
+        if (set.Sequence is not null)
+        {
+            ValidateText(set.Sequence.Identifier, effective.MaxIdentifierLength, "Identifier");
+            ValidateMessageNumber(set.Sequence.MessageNumber, effective.MaxMessageNumber);
+        }
+        if (set.SequenceAcknowledgements is not null)
+        {
+            for (int i = 0; i < set.SequenceAcknowledgements.Count; i++)
+            {
+                WsRmSequenceAcknowledgement ack = set.SequenceAcknowledgements[i]
+                    ?? throw new ArgumentNullException(nameof(set), "SequenceAcknowledgements contains a null element.");
+                ValidateSequenceAcknowledgement(ack, effective);
+            }
+        }
+        if (set.AckRequested is not null)
+            ValidateText(set.AckRequested.Identifier, effective.MaxIdentifierLength, "Identifier");
+        if (set.CloseSequence is not null)
+            ValidateCloseSequence(set.CloseSequence, effective);
+        if (set.TerminateSequence is not null)
+            ValidateTerminateSequence(set.TerminateSequence, effective);
     }
 
     private static void WriteHeaderSetContents(Utf8XmlWriter writer, WsRmHeaderSet set, WsRmLimits effective)
@@ -1339,7 +1440,7 @@ public static class WsRmHeaderCodec
         private static ulong ParseUInt64Strict(string text)
         {
             if (string.IsNullOrEmpty(text) || !ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out ulong value))
-                throw new WsRmException($"Invalid WS-RM unsigned integer '{text}'.", WsRmFailureKind.InvalidMessage);
+                throw new WsRmException("Invalid WS-RM unsigned integer.", WsRmFailureKind.InvalidMessage);
             return value;
         }
 
@@ -1410,7 +1511,7 @@ public static class WsRmHeaderCodec
             }
             catch (Exception ex) when (ex is XmlProcessingException or FormatException)
             {
-                throw new WsRmException($"Malformed WS-RM XML header: {ex.Message}", WsRmFailureKind.InvalidMessage, ex);
+                throw new WsRmException("Malformed WS-RM XML header.", WsRmFailureKind.InvalidMessage, ex);
             }
         }
     }

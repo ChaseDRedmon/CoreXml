@@ -618,11 +618,35 @@ public static class WsdlCodeGenerator
     {
         var model = new SchemaModel();
         for (int i = 0; i < schemas.Count; i++)
-            ExtractSingleSchema(schemas[i].Utf8Xml.Span, schemas[i].TargetNamespace ?? string.Empty, model);
+            ExtractSingleSchema(schemas[i].Utf8Xml.Span, schemas[i].TargetNamespace ?? string.Empty, schemas[i].SourceUri, model);
         return model;
     }
 
-    private static void ExtractSingleSchema(ReadOnlySpan<byte> utf8Xsd, string defaultTargetNs, SchemaModel model)
+    private static void ExtractSingleSchema(ReadOnlySpan<byte> utf8Xsd, string defaultTargetNs, string? sourceUri, SchemaModel model)
+    {
+        try
+        {
+            ExtractSingleSchemaCore(utf8Xsd, defaultTargetNs, model);
+        }
+        catch (WsdlException)
+        {
+            throw;
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new WsdlException("DTD declarations are prohibited in WSDL schema documents.", WsdlFailureKind.DtdProhibited, sourceUri, ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new WsdlException("WSDL schema document exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, sourceUri, ex);
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new WsdlException("Malformed XSD schema in WSDL document.", WsdlFailureKind.SyntaxError, sourceUri, ex);
+        }
+    }
+
+    private static void ExtractSingleSchemaCore(ReadOnlySpan<byte> utf8Xsd, string defaultTargetNs, SchemaModel model)
     {
         using var ns = new Utf8XmlNamespaceResolver();
         var reader = new Utf8XmlReader(utf8Xsd, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = true, SkipComments = true }));

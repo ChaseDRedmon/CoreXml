@@ -34,13 +34,13 @@ internal static class Wsdl20Parser
             if (status == CatalogResolutionStatus.Resolved)
                 bytes = mapped;
             else if (status == CatalogResolutionStatus.MappedNotFound)
-                throw new WsdlException($"Catalog-mapped WSDL 2.0 '{wsdlUri}' was not found.", WsdlFailureKind.ExternalResolutionFailed, wsdlUri);
+                throw new WsdlException("Catalog-mapped WSDL 2.0 document was not found.", WsdlFailureKind.ExternalResolutionFailed, wsdlUri);
             else
                 bytes = resolver.ResolveResource(wsdlUri);
         }
         catch (XmlCatalogException ex)
         {
-            throw new WsdlException($"Offline catalog failed to load WSDL 2.0 '{wsdlUri}': {ex.Message}", WsdlFailureKind.ExternalResolutionFailed, wsdlUri, ex);
+            throw new WsdlException("Offline catalog failed to load WSDL 2.0 document.", WsdlFailureKind.ExternalResolutionFailed, wsdlUri, ex);
         }
 
         return Parse(bytes.Span, opts, wsdlUri);
@@ -78,6 +78,22 @@ internal static class Wsdl20Parser
         try
         {
             ParseDocument(utf8Wsdl, documentUri, importDepth: 0, isRoot: true, budget, builder);
+        }
+        catch (WsdlException)
+        {
+            throw;
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.DtdProhibited)
+        {
+            throw new WsdlException("DTD declarations are prohibited in WSDL documents.", WsdlFailureKind.DtdProhibited, documentUri, ex);
+        }
+        catch (XmlProcessingException ex) when (ex.FailureKind is XmlProcessingFailureKind.MaxDepthExceeded or XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new WsdlException("WSDL 2.0 document exceeded configured XML limits.", WsdlFailureKind.LimitExceeded, documentUri, ex);
+        }
+        catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
+        {
+            throw new WsdlException("Malformed WSDL 2.0 XML document.", WsdlFailureKind.SyntaxError, documentUri, ex);
         }
         finally
         {
@@ -270,7 +286,7 @@ internal static class Wsdl20Parser
 
             string resolvedKey = WsdlParsingSupport.ResolveRelativeVirtualUri(_documentUri, location);
             if (_budget.ActiveUris.Contains(resolvedKey))
-                throw new WsdlException($"Cyclic WSDL 2.0 import/include detected: '{location}'.", WsdlFailureKind.CyclicImport, location);
+                throw new WsdlException("Cyclic WSDL 2.0 import/include detected.", WsdlFailureKind.CyclicImport, location);
 
             if (_budget.LoadedUris.Contains(resolvedKey))
                 return;
@@ -429,7 +445,7 @@ internal static class Wsdl20Parser
                 style.Contains(WsdlNamespaces.Wsdl20RpcStyle, StringComparison.OrdinalIgnoreCase) &&
                 !_budget.Options.AllowRpcLiteral && !_budget.Options.AllowRpcEncoded)
             {
-                throw new WsdlException($"WSDL 2.0 operation '{opName}' uses unsupported RPC style.", WsdlFailureKind.UnsupportedBindingStyle, _documentUri);
+                throw new WsdlException("WSDL 2.0 operation uses unsupported RPC style.", WsdlFailureKind.UnsupportedBindingStyle, _documentUri);
             }
 
             WsdlQName inputElem = default;
@@ -513,7 +529,7 @@ internal static class Wsdl20Parser
                 else if (IsWsdl20Soap(ap) && al.SequenceEqual("protocol"u8))
                     soapProtocol = _reader.GetString();
                 else if (al.SequenceEqual("encodingStyle"u8) && !_budget.Options.AllowRpcEncoded)
-                    throw new WsdlException($"WSDL 2.0 binding '{bName}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                    throw new WsdlException("WSDL 2.0 binding uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
             }
 
             var ops = new List<Wsdl20BindingOperation>();
@@ -553,7 +569,7 @@ internal static class Wsdl20Parser
                         else if (IsWsdl20Soap(ap) && al.SequenceEqual("mep"u8))
                             soapMep = _reader.GetString();
                         else if (al.SequenceEqual("encodingStyle"u8) && !_budget.Options.AllowRpcEncoded)
-                            throw new WsdlException($"WSDL 2.0 binding operation '{opRef}' uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
+                            throw new WsdlException("WSDL 2.0 binding operation uses prohibited encodingStyle.", WsdlFailureKind.RpcEncodedProhibited, _documentUri);
                     }
 
                     ops.Add(new Wsdl20BindingOperation(

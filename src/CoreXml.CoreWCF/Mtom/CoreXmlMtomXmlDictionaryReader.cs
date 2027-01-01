@@ -83,9 +83,15 @@ namespace CoreXml.CoreWCF
         {
             if (_disposed) return;
             _disposed = true;
-            _inner.Close();
-            _rootStream.Dispose();
-            _package.Dispose();
+            try
+            {
+                try { _inner.Close(); }
+                finally { _rootStream.Dispose(); }
+            }
+            finally
+            {
+                _package.Dispose();
+            }
         }
 
         protected override void Dispose(bool disposing)
@@ -93,9 +99,15 @@ namespace CoreXml.CoreWCF
             if (disposing && !_disposed)
             {
                 _disposed = true;
-                _inner.Dispose();
-                _rootStream.Dispose();
-                _package.Dispose();
+                try
+                {
+                    try { _inner.Dispose(); }
+                    finally { _rootStream.Dispose(); }
+                }
+                finally
+                {
+                    _package.Dispose();
+                }
             }
             base.Dispose(disposing);
         }

@@ -119,19 +119,24 @@ namespace CoreXml.CoreWCF
             if (serializer is null || serializer.HeaderParts.IsEmpty) return;
 
             MessageHeaders headers = message.Headers;
-            foreach (CoreXmlWcfSerializer.PartInfo part in serializer.HeaderParts)
+            var headerParts = serializer.HeaderParts;
+            object?[] stagedValues = new object?[headerParts.Length];
+            List<MessageHeaderInfo>? stagedUnderstood = null;
+
+            for (int i = 0; i < headerParts.Length; i++)
             {
+                CoreXmlWcfSerializer.PartInfo part = headerParts[i];
                 int index = part.FindHeader(headers);
                 if (index < 0)
                 {
-                    parameters[part.Index] = CoreXmlWcfSerializer.DefaultValue(part.Type);
+                    stagedValues[i] = CoreXmlWcfSerializer.DefaultValue(part.Type);
                     continue;
                 }
 
                 try
                 {
                     using XmlDictionaryReader reader = headers.GetReaderAtHeader(index);
-                    parameters[part.Index] = CoreXmlWcfSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext, isRequest, _isDataContract, _dataContractOptions);
+                    stagedValues[i] = CoreXmlWcfSerializer.DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, _serializerContext, isRequest, _isDataContract, _dataContractOptions);
                 }
                 catch (Exception ex) when ((part.MustUnderstand || part.Relay || part.Actor.Length != 0) &&
                     (IsInputFailure(ex) || ex is InvalidOperationException))
@@ -146,7 +151,22 @@ namespace CoreXml.CoreWCF
                 }
 
                 MessageHeaderInfo selected = headers[index];
-                if (!headers.IsUnderstood(index)) headers.UnderstoodHeaders.Add(selected);
+                if (!headers.IsUnderstood(index))
+                {
+                    stagedUnderstood ??= [];
+                    if (!stagedUnderstood.Contains(selected))
+                        stagedUnderstood.Add(selected);
+                }
+            }
+
+            // Commit staged header values and UnderstoodHeaders atomically only after every declared header succeeds.
+            for (int i = 0; i < headerParts.Length; i++)
+                parameters[headerParts[i].Index] = stagedValues[i];
+
+            if (stagedUnderstood is not null)
+            {
+                for (int i = 0; i < stagedUnderstood.Count; i++)
+                    headers.UnderstoodHeaders.Add(stagedUnderstood[i]);
             }
         }
 
