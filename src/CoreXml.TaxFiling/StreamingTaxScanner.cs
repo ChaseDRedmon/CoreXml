@@ -1,30 +1,15 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
-using System.Runtime.InteropServices;
 
 namespace CoreXml.TaxFiling;
-
-[StructLayout(LayoutKind.Auto)]
-internal struct StreamingAttributeSlot
-{
-    public int NsStart;
-    public int NsLength;
-    public int LocalStart;
-    public int LocalLength;
-    public int ValueStart;
-    public int ValueLength;
-}
 
 internal interface IStreamingTaxHandler
 {
     void OnStartElement(
-        ReadOnlySpan<byte> namespaceUri,
-        ReadOnlySpan<byte> localName,
+        Utf8XmlStartTag startTag,
         int depth,
         long byteOffset,
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attributes,
         out bool skipSubtree);
 
     void OnText(ReadOnlySpan<byte> utf8Text, int depth, long byteOffset);
@@ -208,10 +193,10 @@ internal static class StreamingTaxScanner
                 switch (reader.TokenType)
                 {
                     case XmlTokenType.StartElement:
-                        scanner.HandleStartElement(reader.PrefixSpan, reader.LocalNameSpan, reader.IsEmptyElement, offset);
+                        scanner.HandleStartElement(in reader, offset);
                         break;
                     case XmlTokenType.Attribute:
-                        scanner.HandleAttribute(reader.PrefixSpan, reader.LocalNameSpan, reader.ValueSpan, reader.ValueIsEscaped, xmlVersion, offset);
+                        scanner.HandleAttribute(ref reader, offset);
                         break;
                     case XmlTokenType.EndElement:
                         scanner.HandleEndElement(offset);
@@ -301,32 +286,8 @@ internal static class StreamingTaxScanner
         return true;
     }
 
-    internal static ReadOnlySpan<byte> TrimAsciiWhitespace(ReadOnlySpan<byte> utf8)
-    {
-        int start = 0;
-        while (start < utf8.Length && IsXmlWhitespace(utf8[start]))
-            start++;
-
-        int end = utf8.Length;
-        while (end > start && IsXmlWhitespace(utf8[end - 1]))
-            end--;
-
-        return utf8[start..end];
-    }
-
-    private static bool IsXmlWhitespace(byte b) =>
-        b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';
-
-    [StructLayout(LayoutKind.Auto)]
-    private struct RawAttrSlot
-    {
-        public int PrefixStart;
-        public int PrefixLength;
-        public int LocalStart;
-        public int LocalLength;
-        public int ValueStart;
-        public int ValueLength;
-    }
+    internal static ReadOnlySpan<byte> TrimAsciiWhitespace(ReadOnlySpan<byte> utf8) =>
+        XmlWhitespace.Trim(utf8);
 
     private sealed class ScannerState : IDisposable
     {
@@ -334,17 +295,8 @@ internal static class StreamingTaxScanner
         internal readonly TaxDiagnosticCollector Diagnostics;
         private readonly IStreamingTaxHandler _handler;
         private readonly Utf8XmlNamespaceResolver _ns;
+        private readonly Utf8XmlStartTag? _startTag;
 
-        private byte[] _arena;
-        private int _arenaLen;
-        private RawAttrSlot[] _rawAttrs;
-        private int _rawAttrCount;
-        private StreamingAttributeSlot[] _resolvedAttrs;
-
-        private int _pendingPrefixStart;
-        private int _pendingPrefixLen;
-        private int _pendingLocalStart;
-        private int _pendingLocalLen;
         private bool _pendingEmpty;
         private long _pendingOffset;
         private bool _inStartTag;
@@ -366,16 +318,16 @@ internal static class StreamingTaxScanner
             _options = options;
             Diagnostics = diagnostics;
             _handler = handler;
-            _arena = [];
             _textBuf = [];
             _skipUntilDepth = -1;
             int maxBindings = (int)Math.Min(int.MaxValue, Math.Max(64L, 16L * options.MaxDepth));
             _ns = new Utf8XmlNamespaceResolver(maxBindings: maxBindings);
             try
             {
-                _arena = ArrayPool<byte>.Shared.Rent(4096);
-                _rawAttrs = new RawAttrSlot[Math.Min(16, options.MaxAttributes)];
-                _resolvedAttrs = new StreamingAttributeSlot[Math.Min(16, options.MaxAttributes)];
+                _startTag = new Utf8XmlStartTag(
+                    initialByteCapacity: 4096,
+                    initialAttributeCapacity: Math.Min(16, options.MaxAttributes),
+                    zeroBuffersOnDispose: true);
                 _textBuf = ArrayPool<byte>.Shared.Rent(Math.Min(4096, options.MaxTextBytes));
             }
             catch
@@ -385,9 +337,11 @@ internal static class StreamingTaxScanner
             }
         }
 
-        internal void HandleStartElement(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> localName, bool isEmptyElement, long offset)
+        internal void HandleStartElement(ref readonly Utf8XmlReader reader, long offset)
         {
             FlushStartTagIfOpen();
+            if (Fatal)
+                return;
             FlushTextIfAny();
 
             Depth++;
@@ -403,35 +357,29 @@ internal static class StreamingTaxScanner
             }
 
             _ns.PushScope();
-            _arenaLen = 0;
-            _rawAttrCount = 0;
-            _pendingPrefixStart = AppendBytes(prefix, out _pendingPrefixLen);
-            _pendingLocalStart = AppendBytes(localName, out _pendingLocalLen);
-            _pendingEmpty = isEmptyElement;
+            _startTag!.SetElement(in reader);
+            _pendingEmpty = reader.IsEmptyElement;
             _pendingOffset = offset;
             _inStartTag = true;
         }
 
-        internal void HandleAttribute(ReadOnlySpan<byte> prefix, ReadOnlySpan<byte> localName, ReadOnlySpan<byte> rawValue, bool isEscaped, XmlVersion xmlVersion, long offset)
+        internal void HandleAttribute(ref Utf8XmlReader reader, long offset)
         {
             if (!_inStartTag)
                 return;
 
-            int valStart;
-            int valLen;
-            if (!isEscaped)
+            if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> declaredPrefix))
             {
-                valStart = AppendBytes(rawValue, out valLen);
-            }
-            else
-            {
-                valStart = AppendUnescaped(rawValue, XmlTokenType.Attribute, xmlVersion, out valLen);
-            }
-
-            ReadOnlySpan<byte> decodedVal = _arena.AsSpan(valStart, valLen);
-            if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(prefix, localName, out _))
-            {
-                if (!_ns.TryDeclare(prefix, localName, decodedVal))
+                try
+                {
+                    _ = _ns.DeclareAttributeValue(declaredPrefix, ref reader);
+                }
+                catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+                {
+                    Diagnostics.Add("XML-NS-LIMIT", TaxDiagnosticSeverity.Error, offset, Depth, "/", "Invalid or excessive namespace declaration.");
+                    Fatal = true;
+                }
+                catch (FormatException)
                 {
                     Diagnostics.Add("XML-NS-LIMIT", TaxDiagnosticSeverity.Error, offset, Depth, "/", "Invalid or excessive namespace declaration.");
                     Fatal = true;
@@ -444,36 +392,20 @@ internal static class StreamingTaxScanner
             if (_skipUntilDepth >= 0)
                 return;
 
-            if (_rawAttrCount >= _options.MaxAttributes)
+            if (_startTag!.AttributeCount >= _options.MaxAttributes)
             {
                 Diagnostics.Add("TAX-ATTR-LIMIT", TaxDiagnosticSeverity.Error, offset, Depth, "/", string.Create(CultureInfo.InvariantCulture, $"Element attribute count exceeds MaxAttributes ({_options.MaxAttributes})."));
                 Fatal = true;
                 return;
             }
 
-            if (_rawAttrCount == _rawAttrs.Length)
-            {
-                Array.Resize(ref _rawAttrs, Math.Min(_rawAttrs.Length * 2, _options.MaxAttributes));
-                Array.Resize(ref _resolvedAttrs, _rawAttrs.Length);
-            }
-
-            int pStart = AppendBytes(prefix, out int pLen);
-            int lStart = AppendBytes(localName, out int lLen);
-            _rawAttrs[_rawAttrCount++] = new RawAttrSlot
-            {
-                PrefixStart = pStart,
-                PrefixLength = pLen,
-                LocalStart = lStart,
-                LocalLength = lLen,
-                ValueStart = valStart,
-                ValueLength = valLen,
-            };
+            _startTag.AddAttribute(in reader, skipNamespaceDeclarations: true);
         }
 
         internal void HandleText(ReadOnlySpan<byte> rawValue, bool isEscaped, XmlTokenType tokenType, XmlVersion xmlVersion, long offset)
         {
             FlushStartTagIfOpen();
-            if (_skipUntilDepth >= 0 || _textOverflowed)
+            if (Fatal || _skipUntilDepth >= 0 || _textOverflowed)
                 return;
 
             if (_textLen == 0)
@@ -482,19 +414,60 @@ internal static class StreamingTaxScanner
             if (!isEscaped)
             {
                 AppendText(rawValue);
+                return;
             }
-            else
+
+            if (rawValue.IsEmpty)
+                return;
+
+            int remaining = _options.MaxTextBytes - _textLen;
+            if (remaining <= 0)
             {
-                int savedArena = _arenaLen;
-                int start = AppendUnescaped(rawValue, tokenType, xmlVersion, out int unescLen);
-                AppendText(_arena.AsSpan(start, unescLen));
-                _arenaLen = savedArena;
+                Diagnostics.Add("TAX-TEXT-LIMIT", TaxDiagnosticSeverity.Error, _textOffset, Depth, "/", string.Create(CultureInfo.InvariantCulture, $"Leaf element text exceeds MaxTextBytes ({_options.MaxTextBytes})."));
+                _textOverflowed = true;
+                _textLen = 0;
+                return;
+            }
+
+            if (rawValue.Length <= remaining)
+            {
+                EnsureTextCapacity(_textLen + rawValue.Length);
+                if (!Utf8XmlReader.TryUnescapeUtf8(rawValue, tokenType, xmlVersion, _textBuf.AsSpan(_textLen, rawValue.Length), out int unescLen))
+                {
+                    Diagnostics.Add("TAX-TEXT-LIMIT", TaxDiagnosticSeverity.Error, _textOffset, Depth, "/", string.Create(CultureInfo.InvariantCulture, $"Leaf element text exceeds MaxTextBytes ({_options.MaxTextBytes})."));
+                    _textOverflowed = true;
+                    _textLen = 0;
+                    return;
+                }
+
+                _textLen += unescLen;
+                return;
+            }
+
+            byte[] scratch = ArrayPool<byte>.Shared.Rent(remaining);
+            try
+            {
+                if (!Utf8XmlReader.TryUnescapeUtf8(rawValue, tokenType, xmlVersion, scratch.AsSpan(0, remaining), out int unescLen))
+                {
+                    Diagnostics.Add("TAX-TEXT-LIMIT", TaxDiagnosticSeverity.Error, _textOffset, Depth, "/", string.Create(CultureInfo.InvariantCulture, $"Leaf element text exceeds MaxTextBytes ({_options.MaxTextBytes})."));
+                    _textOverflowed = true;
+                    _textLen = 0;
+                    return;
+                }
+
+                AppendText(scratch.AsSpan(0, unescLen));
+            }
+            finally
+            {
+                XmlZeroingArrayPool.Return(scratch);
             }
         }
 
         internal void HandleEndElement(long offset)
         {
             FlushStartTagIfOpen();
+            if (Fatal)
+                return;
             FlushTextIfAny();
 
             if (_skipUntilDepth >= 0)
@@ -514,6 +487,8 @@ internal static class StreamingTaxScanner
         internal void FlushFinal(long offset)
         {
             FlushStartTagIfOpen();
+            if (Fatal)
+                return;
             FlushTextIfAny();
             if (Depth != 0)
             {
@@ -541,58 +516,29 @@ internal static class StreamingTaxScanner
                 return;
             }
 
-            ReadOnlySpan<byte> elemPrefix = _arena.AsSpan(_pendingPrefixStart, _pendingPrefixLen);
-            ReadOnlySpan<byte> elemLocal = _arena.AsSpan(_pendingLocalStart, _pendingLocalLen);
-            if (!_ns.TryLookupNamespace(elemPrefix, isAttribute: false, out ReadOnlySpan<byte> elemNs))
+            bool resolved;
+            try
             {
-                Diagnostics.Add("XML-NS-UNBOUND", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Unbound namespace prefix on element.");
+                resolved = _startTag!.TryResolveNamespaces(_ns, out _, checkDuplicateExpandedAttributes: true);
+            }
+            catch (FormatException)
+            {
+                Diagnostics.Add("XML-DUP-ATTR", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Duplicate expanded attribute name.");
                 Fatal = true;
                 return;
             }
 
-            int attrCount = _rawAttrCount;
-            if (attrCount > 0)
+            if (!resolved)
             {
-                _ns.BeginAttributeCheck();
-                for (int i = 0; i < attrCount; i++)
-                {
-                    RawAttrSlot raw = _rawAttrs[i];
-                    ReadOnlySpan<byte> aPrefix = _arena.AsSpan(raw.PrefixStart, raw.PrefixLength);
-                    ReadOnlySpan<byte> aLocal = _arena.AsSpan(raw.LocalStart, raw.LocalLength);
-                    if (!_ns.TryLookupNamespace(aPrefix, isAttribute: true, out ReadOnlySpan<byte> aNs))
-                    {
-                        Diagnostics.Add("XML-NS-UNBOUND", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Unbound namespace prefix on attribute.");
-                        Fatal = true;
-                        return;
-                    }
-
-                    if (!_ns.TryAddExpandedAttribute(aNs, aLocal))
-                    {
-                        Diagnostics.Add("XML-DUP-ATTR", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Duplicate expanded attribute name.");
-                        Fatal = true;
-                        return;
-                    }
-
-                    int nsStart = AppendBytes(aNs, out int nsLen);
-                    _resolvedAttrs[i] = new StreamingAttributeSlot
-                    {
-                        NsStart = nsStart,
-                        NsLength = nsLen,
-                        LocalStart = raw.LocalStart,
-                        LocalLength = raw.LocalLength,
-                        ValueStart = raw.ValueStart,
-                        ValueLength = raw.ValueLength,
-                    };
-                }
+                Diagnostics.Add("XML-NS-UNBOUND", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Unbound namespace prefix on element or attribute.");
+                Fatal = true;
+                return;
             }
 
             _handler.OnStartElement(
-                elemNs,
-                elemLocal,
+                _startTag,
                 Depth,
                 _pendingOffset,
-                _arena,
-                _resolvedAttrs.AsSpan(0, attrCount),
                 out bool skipSubtree);
 
             if (_pendingEmpty)
@@ -622,36 +568,6 @@ internal static class StreamingTaxScanner
             _textOverflowed = false;
         }
 
-        private int AppendBytes(ReadOnlySpan<byte> bytes, out int length)
-        {
-            length = bytes.Length;
-            if (length == 0)
-                return 0;
-
-            EnsureArenaCapacity(_arenaLen + length);
-            int start = _arenaLen;
-            bytes.CopyTo(_arena.AsSpan(start));
-            _arenaLen += length;
-            return start;
-        }
-
-        private int AppendUnescaped(ReadOnlySpan<byte> raw, XmlTokenType tokenType, XmlVersion xmlVersion, out int length)
-        {
-            EnsureArenaCapacity(_arenaLen + Math.Max(64, raw.Length));
-            Span<byte> dest = _arena.AsSpan(_arenaLen);
-            if (Utf8XmlReader.TryUnescapeUtf8(raw, tokenType, xmlVersion, dest, out length))
-            {
-                int start = _arenaLen;
-                _arenaLen += length;
-                return start;
-            }
-
-            Diagnostics.Add("TAX-TEXT-LIMIT", TaxDiagnosticSeverity.Error, _pendingOffset, Depth, "/", "Escaped token exceeds MaxTextBytes.");
-            Fatal = true;
-            length = 0;
-            return 0;
-        }
-
         private void AppendText(ReadOnlySpan<byte> utf8)
         {
             if (utf8.IsEmpty)
@@ -665,42 +581,45 @@ internal static class StreamingTaxScanner
                 return;
             }
 
-            if (_textLen + utf8.Length > _textBuf.Length)
-            {
-                int next = Math.Min(Math.Max(_textBuf.Length * 2, _textLen + utf8.Length), _options.MaxTextBytes);
-                byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-                byte[] old = _textBuf;
-                Buffer.BlockCopy(old, 0, grown, 0, _textLen);
-                _textBuf = grown;
-                CoreXml.Internal.ZeroingArrayPool.Return(old);
-            }
-
+            EnsureTextCapacity(_textLen + utf8.Length);
             utf8.CopyTo(_textBuf.AsSpan(_textLen));
             _textLen += utf8.Length;
         }
 
-        private void EnsureArenaCapacity(int needed)
+        private void EnsureTextCapacity(int needed)
         {
-            if (needed <= _arena.Length)
+            if (needed <= _textBuf.Length)
                 return;
 
-            int next = Math.Max(_arena.Length * 2, needed);
+            int next = Math.Min(Math.Max(_textBuf.Length * 2, needed), _options.MaxTextBytes);
             byte[] grown = ArrayPool<byte>.Shared.Rent(next);
-            byte[] old = _arena;
-            Buffer.BlockCopy(old, 0, grown, 0, _arenaLen);
-            _arena = grown;
-            CoreXml.Internal.ZeroingArrayPool.Return(old);
+            byte[] old = _textBuf;
+            Buffer.BlockCopy(old, 0, grown, 0, _textLen);
+            _textBuf = grown;
+            if (old.Length > 0)
+                XmlZeroingArrayPool.Return(old);
         }
 
         public void Dispose()
         {
-            _ns.Dispose();
-            byte[] arena = _arena;
-            _arena = [];
-            if (arena.Length > 0) CoreXml.Internal.ZeroingArrayPool.Return(arena);
             byte[] text = _textBuf;
             _textBuf = [];
-            if (text.Length > 0) CoreXml.Internal.ZeroingArrayPool.Return(text);
+            try
+            {
+                try
+                {
+                    _ns.Dispose();
+                }
+                finally
+                {
+                    _startTag?.Dispose();
+                }
+            }
+            finally
+            {
+                if (text.Length > 0)
+                    XmlZeroingArrayPool.Return(text);
+            }
         }
     }
 }

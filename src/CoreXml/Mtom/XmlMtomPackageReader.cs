@@ -76,7 +76,21 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             throw new ArgumentException("MTOM input stream must be readable.", nameof(input));
         XmlXopLimits effectiveLimits = limits?.Clone() ?? new XmlXopLimits();
         ParsedContentType parsedCt = ParseContentTypeHeader(contentTypeHeader);
-        return ParseParts(input, parsedCt, effectiveLimits);
+        using var multipart = new XmlMultipartReader(input, parsedCt.Boundary, CreateMultipartOptions(effectiveLimits), leaveOpen: true);
+        return ParsePartsCore(multipart, parsedCt, effectiveLimits);
+    }
+
+    /// <summary>Parses a MIME <c>multipart/related</c> MTOM/XOP package synchronously from an in-memory buffer.</summary>
+    /// <remarks>
+    /// The reader never mutates or zeroes <paramref name="input"/> and copies retained root XML and in-memory attachments
+    /// into owned buffers before returning so callers may immediately return or reuse <paramref name="input"/>.
+    /// </remarks>
+    public static XmlMtomPackageReader Read(ReadOnlyMemory<byte> input, string contentTypeHeader, XmlXopLimits? limits = null)
+    {
+        XmlXopLimits effectiveLimits = limits?.Clone() ?? new XmlXopLimits();
+        ParsedContentType parsedCt = ParseContentTypeHeader(contentTypeHeader);
+        using var multipart = new XmlMultipartReader(input, parsedCt.Boundary, CreateMultipartOptions(effectiveLimits));
+        return ParsePartsCore(multipart, parsedCt, effectiveLimits);
     }
 
     /// <summary>Parses a MIME <c>multipart/related</c> MTOM/XOP package asynchronously.</summary>
@@ -226,16 +240,16 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         });
     }
 
-    private static XmlMtomPackageReader ParseParts(Stream input, ParsedContentType ct, XmlXopLimits limits)
+    private static XmlMtomPackageReader ParsePartsCore(XmlMultipartReader multipart, ParsedContentType ct, XmlXopLimits limits)
     {
         byte[]? buffer = null;
         PackageXopResolver? resolver = null;
         byte[]? rootXml = null;
         try
         {
-            buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
+            if (!multipart.IsMemoryBacked)
+                buffer = ArrayPool<byte>.Shared.Rent(ScanBufferSize);
             resolver = new PackageXopResolver(limits);
-            using var multipart = new XmlMultipartReader(input, ct.Boundary, CreateMultipartOptions(limits), leaveOpen: true);
             string? rootCid = null;
             var seenContentIds = new HashSet<string>(StringComparer.Ordinal);
             long totalAttachmentBytes = 0;
@@ -288,20 +302,43 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
                         ? decoded => acc.Write(decoded)
                         : null;
 
-                    int read;
-                    while ((read = section.Body.Read(buffer, 0, buffer.Length)) > 0)
+                    if (multipart.TryReadMemorySectionBody(section, out ReadOnlySpan<byte> memoryBody))
                     {
-                        ReadOnlySpan<byte> slice = buffer.AsSpan(0, read);
                         if (b64Decoder is not null)
                         {
-                            rawEncodedBytes += slice.Length;
+                            rawEncodedBytes += memoryBody.Length;
                             if (rawEncodedBytes > maxEncodedForPart)
                                 throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
-                            b64Decoder.Decode(slice, b64Sink);
+                            int offset = 0;
+                            while (offset < memoryBody.Length)
+                            {
+                                int chunkLen = Math.Min(ScanBufferSize, memoryBody.Length - offset);
+                                b64Decoder.Decode(memoryBody.Slice(offset, chunkLen), b64Sink);
+                                offset += chunkLen;
+                            }
                         }
-                        else
+                        else if (!memoryBody.IsEmpty)
                         {
-                            acc.Write(slice);
+                            acc.Write(memoryBody);
+                        }
+                    }
+                    else
+                    {
+                        int read;
+                        while ((read = section.Body.Read(buffer!, 0, buffer!.Length)) > 0)
+                        {
+                            ReadOnlySpan<byte> slice = buffer.AsSpan(0, read);
+                            if (b64Decoder is not null)
+                            {
+                                rawEncodedBytes += slice.Length;
+                                if (rawEncodedBytes > maxEncodedForPart)
+                                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"MTOM MIME Base64 part exceeds encoded size limit ({maxEncodedForPart} bytes)."), XmlProcessingFailureKind.MaxSizeExceeded);
+                                b64Decoder.Decode(slice, b64Sink);
+                            }
+                            else
+                            {
+                                acc.Write(slice);
+                            }
                         }
                     }
 

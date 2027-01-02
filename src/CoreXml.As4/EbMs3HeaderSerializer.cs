@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using CoreXml.Internal;
@@ -21,9 +22,22 @@ public static class EbMs3HeaderSerializer
         bool includeWsuNamespace = false)
     {
         ArgumentNullException.ThrowIfNull(messaging);
+        using var buffer = new XmlPooledBufferWriter(1024);
+        WriteTo(buffer, messaging, includeSoapMustUnderstand, includeWsuNamespace);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes an <see cref="EbMs3Messaging"/> header block as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteTo(
+        IBufferWriter<byte> destination,
+        EbMs3Messaging messaging,
+        bool includeSoapMustUnderstand = true,
+        bool includeWsuNamespace = false)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(messaging);
         ValidateMessaging(messaging);
 
-        using var buffer = new XmlPooledBufferWriter(1024);
         var writerOptions = new XmlWriterOptions
         {
             NamespaceMode = true,
@@ -32,12 +46,9 @@ public static class EbMs3HeaderSerializer
             MaxNameLength = 256,
             MaxDocumentBytes = 4 * 1024 * 1024,
         };
-        using (var writer = new Utf8XmlWriter(buffer, writerOptions))
-        {
-            WriteTo(writer, messaging, includeSoapMustUnderstand, includeWsuNamespace);
-            writer.Complete();
-        }
-        return buffer.WrittenSpan.ToArray();
+        using var writer = new Utf8XmlWriter(destination, writerOptions);
+        WriteTo(writer, messaging, includeSoapMustUnderstand, includeWsuNamespace);
+        writer.Complete();
     }
 
     /// <summary>Writes an <see cref="EbMs3Messaging"/> header block into an existing <see cref="Utf8XmlWriter"/>.</summary>

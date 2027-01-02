@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using CoreXml.Dom;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
@@ -20,19 +21,27 @@ internal static class AsicManifestCodec
 {
     public static byte[] WriteManifest(IReadOnlyList<AsicEntryInput> payloadEntries, string rootMediaType, AsicLimits limits)
     {
-        using var buf = new XmlPooledBufferWriter(Math.Max(512, payloadEntries.Count * 128 + 256));
+        using var buf = new XmlPooledBufferWriter(Math.Max(512, payloadEntries.Count * 128 + 256), zeroBuffersOnDispose: true);
+        WriteManifest(buf, payloadEntries, rootMediaType, limits);
+        return buf.WrittenSpan.ToArray();
+    }
+
+    public static void WriteManifest(IBufferWriter<byte> destination, IReadOnlyList<AsicEntryInput> payloadEntries, string rootMediaType, AsicLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
         var opts = new XmlWriterOptions
         {
             MaxDepth = Math.Max(8, limits.MaxXmlDepth),
             MaxNameLength = 1024,
             MaxAttributes = Math.Max(8, limits.MaxAttributesPerElement),
-            MaxDocumentBytes = Math.Max(64 * 1024L, limits.MaxManifestBytes),
+            MaxDocumentBytes = limits.MaxManifestBytes,
             NamespaceMode = true,
             LexicalMode = true,
         };
 
-        using (var w = new Utf8XmlWriter(buf, opts))
+        try
         {
+            using var w = new Utf8XmlWriter(destination, opts);
             w.XmlDeclaration(includeEncoding: true, standalone: null);
             w.StartElement("manifest:manifest");
             w.Attribute("xmlns:manifest", AsicConstants.OdfManifestNamespace);
@@ -56,11 +65,10 @@ internal static class AsicManifestCodec
             w.EndElement();
             w.Complete();
         }
-
-        byte[] bytes = buf.WrittenSpan.ToArray();
-        if (bytes.Length > limits.MaxManifestBytes)
-            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_MANIFEST_TOO_LARGE", "Generated META-INF/manifest.xml exceeds MaxManifestBytes.", AsicConstants.ManifestEntryPath);
-        return bytes;
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
+        {
+            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_MANIFEST_TOO_LARGE", "Generated META-INF/manifest.xml exceeds MaxManifestBytes.", AsicConstants.ManifestEntryPath, ex);
+        }
     }
 
     public static AsicManifestDocument ParseAndValidateManifest(ReadOnlySpan<byte> manifestXmlUtf8, AsicLimits limits)

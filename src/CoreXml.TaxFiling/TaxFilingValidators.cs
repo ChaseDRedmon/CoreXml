@@ -9,23 +9,12 @@ namespace CoreXml.TaxFiling;
 internal static class TaxAttrHelper
 {
     internal static ReadOnlySpan<byte> Find(
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attrs,
+        Utf8XmlStartTag startTag,
         ReadOnlySpan<byte> localName,
         out bool found)
     {
-        for (int i = 0; i < attrs.Length; i++)
-        {
-            StreamingAttributeSlot slot = attrs[i];
-            if (slot.NsLength == 0 && attrArena.Slice(slot.LocalStart, slot.LocalLength).SequenceEqual(localName))
-            {
-                found = true;
-                return attrArena.Slice(slot.ValueStart, slot.ValueLength);
-            }
-        }
-
-        found = false;
-        return default;
+        found = startTag.TryGetAttributeValue([], localName, out ReadOnlySpan<byte> value);
+        return value;
     }
 
     internal static bool IsEqual(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right) => left.SequenceEqual(right);
@@ -165,14 +154,13 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
     };
 
     public void OnStartElement(
-        ReadOnlySpan<byte> namespaceUri,
-        ReadOnlySpan<byte> localName,
+        Utf8XmlStartTag startTag,
         int depth,
         long byteOffset,
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attributes,
         out bool skipSubtree)
     {
+        ReadOnlySpan<byte> namespaceUri = startTag.ElementNamespaceUriUtf8;
+        ReadOnlySpan<byte> localName = startTag.ElementLocalNameUtf8;
         skipSubtree = false;
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
@@ -180,7 +168,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
         if (depth == 1)
         {
             _rootSeen = true;
-            ReadOnlySpan<byte> versionSpan = TaxAttrHelper.Find(attrArena, attributes, "version"u8, out bool hasVersion);
+            ReadOnlySpan<byte> versionSpan = TaxAttrHelper.Find(startTag, "version"u8, out bool hasVersion);
             if (hasVersion)
                 SchemaVersion = Encoding.UTF8.GetString(versionSpan);
 
@@ -323,7 +311,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
 
             if (localName.SequenceEqual("AccountBalance"u8))
             {
-                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(attrArena, attributes, "currCode"u8, out bool hasCcy);
+                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(startTag, "currCode"u8, out bool hasCcy);
                 _hasBalanceCurrency = hasCcy && StreamingTaxScanner.IsAsciiUpperLetters(ccy, 3);
                 if (!_hasBalanceCurrency)
                 {
@@ -336,7 +324,7 @@ internal sealed class OecdExchangeHandler : IStreamingTaxHandler
 
             if (localName.SequenceEqual("PaymentAmnt"u8))
             {
-                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(attrArena, attributes, "currCode"u8, out bool hasCcy);
+                ReadOnlySpan<byte> ccy = TaxAttrHelper.Find(startTag, "currCode"u8, out bool hasCcy);
                 _hasPaymentCurrency = hasCcy && StreamingTaxScanner.IsAsciiUpperLetters(ccy, 3);
                 if (!_hasPaymentCurrency)
                 {
@@ -606,14 +594,13 @@ internal sealed class Saft20Handler : IStreamingTaxHandler
     }
 
     public void OnStartElement(
-        ReadOnlySpan<byte> namespaceUri,
-        ReadOnlySpan<byte> localName,
+        Utf8XmlStartTag startTag,
         int depth,
         long byteOffset,
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attributes,
         out bool skipSubtree)
     {
+        ReadOnlySpan<byte> namespaceUri = startTag.ElementNamespaceUriUtf8;
+        ReadOnlySpan<byte> localName = startTag.ElementLocalNameUtf8;
         skipSubtree = false;
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
@@ -973,14 +960,13 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
     }
 
     public void OnStartElement(
-        ReadOnlySpan<byte> namespaceUri,
-        ReadOnlySpan<byte> localName,
+        Utf8XmlStartTag startTag,
         int depth,
         long byteOffset,
-        ReadOnlySpan<byte> attrArena,
-        ReadOnlySpan<StreamingAttributeSlot> attributes,
         out bool skipSubtree)
     {
+        ReadOnlySpan<byte> namespaceUri = startTag.ElementNamespaceUriUtf8;
+        ReadOnlySpan<byte> localName = startTag.ElementLocalNameUtf8;
         skipSubtree = false;
         _currentLeaf = LeafField.None;
         _sawLeafText = false;
@@ -1114,7 +1100,7 @@ internal sealed class IrsMefManifestHandler : IStreamingTaxHandler
 
 internal sealed class WellFormedOnlyHandler : IStreamingTaxHandler
 {
-    public void OnStartElement(ReadOnlySpan<byte> namespaceUri, ReadOnlySpan<byte> localName, int depth, long byteOffset, ReadOnlySpan<byte> attrArena, ReadOnlySpan<StreamingAttributeSlot> attributes, out bool skipSubtree)
+    public void OnStartElement(Utf8XmlStartTag startTag, int depth, long byteOffset, out bool skipSubtree)
     {
         skipSubtree = false;
     }

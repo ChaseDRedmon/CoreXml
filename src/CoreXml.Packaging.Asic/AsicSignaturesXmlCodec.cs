@@ -9,40 +9,92 @@ internal static class AsicSignaturesXmlCodec
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private const string WsuNamespace = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
+    private static ReadOnlySpan<byte> AsicNamespaceUtf8 => "http://uri.etsi.org/02918/v1.2.1#"u8;
 
     public static byte[] WrapSignatures(IReadOnlyList<byte[]> signatureFragmentsUtf8, AsicLimits limits)
     {
+        using var buf = new XmlPooledBufferWriter(2048, zeroBuffersOnDispose: true);
+        WrapSignatures(buf, signatureFragmentsUtf8, limits);
+        return buf.WrittenSpan.ToArray();
+    }
+
+    public static void WrapSignatures(IBufferWriter<byte> destination, IReadOnlyList<byte[]> signatureFragmentsUtf8, AsicLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
         if (signatureFragmentsUtf8.Count == 0)
             throw new AsicException(AsicFailureKind.MissingSignature, "CXML_ASIC_NO_SIGNATURES", "At least one XAdES signature is required.");
         if (signatureFragmentsUtf8.Count > limits.MaxSignaturesPerFile)
             throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_LIMIT_SIGNATURES", "Signature count exceeds MaxSignaturesPerFile.");
 
-        long totalLen = 256;
+        var fragments = new ReadOnlyMemory<byte>[signatureFragmentsUtf8.Count];
         for (int i = 0; i < signatureFragmentsUtf8.Count; i++)
-            totalLen += signatureFragmentsUtf8[i].Length;
-        if (totalLen > limits.MaxSignatureFileBytes)
+            fragments[i] = signatureFragmentsUtf8[i];
+        WrapSignatures(destination, fragments, limits);
+    }
+
+    public static void WrapSignatures(IBufferWriter<byte> destination, ReadOnlySpan<byte> signatureFragmentUtf8, AsicLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (limits.MaxSignaturesPerFile < 1)
+            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_LIMIT_SIGNATURES", "Signature count exceeds MaxSignaturesPerFile.");
+
+        ReadOnlySpan<byte> prefix1 = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"u8;
+        ReadOnlySpan<byte> prefix2 = "<asic:XAdESSignatures xmlns:asic=\""u8;
+        ReadOnlySpan<byte> prefix3 = "\">"u8;
+        ReadOnlySpan<byte> suffix = "</asic:XAdESSignatures>"u8;
+
+        ReadOnlySpan<byte> frag = TrimLeadingDeclarationAndWhitespace(signatureFragmentUtf8);
+        long exactLen = (long)prefix1.Length + prefix2.Length + AsicNamespaceUtf8.Length + prefix3.Length + frag.Length + suffix.Length;
+        if (exactLen > limits.MaxSignatureFileBytes)
             throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_SIGNATURE_FILE_TOO_LARGE", "Generated signatures XML exceeds MaxSignatureFileBytes.");
 
-        using var buf = new XmlPooledBufferWriter((int)Math.Min(totalLen, int.MaxValue));
-        buf.Write("<?xml version=\"1.0\" encoding=\"utf-8\"?>"u8);
-        buf.Write("<asic:XAdESSignatures xmlns:asic=\""u8);
-        buf.Write(XmlEncoding.GetStrictEncoding(XmlDetectedEncoding.Utf8).GetBytes(AsicConstants.AsicNamespace));
-        buf.Write("\">"u8);
+        destination.Write(prefix1);
+        destination.Write(prefix2);
+        destination.Write(AsicNamespaceUtf8);
+        destination.Write(prefix3);
+        destination.Write(frag);
+        destination.Write(suffix);
+    }
 
+    public static void WrapSignatures(IBufferWriter<byte> destination, IReadOnlyList<ReadOnlyMemory<byte>> signatureFragmentsUtf8, AsicLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (signatureFragmentsUtf8.Count == 0)
+            throw new AsicException(AsicFailureKind.MissingSignature, "CXML_ASIC_NO_SIGNATURES", "At least one XAdES signature is required.");
+        if (signatureFragmentsUtf8.Count > limits.MaxSignaturesPerFile)
+            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_LIMIT_SIGNATURES", "Signature count exceeds MaxSignaturesPerFile.");
+
+        ReadOnlySpan<byte> prefix1 = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"u8;
+        ReadOnlySpan<byte> prefix2 = "<asic:XAdESSignatures xmlns:asic=\""u8;
+        ReadOnlySpan<byte> prefix3 = "\">"u8;
+        ReadOnlySpan<byte> suffix = "</asic:XAdESSignatures>"u8;
+
+        long exactLen = prefix1.Length + prefix2.Length + AsicNamespaceUtf8.Length + prefix3.Length + suffix.Length;
         for (int i = 0; i < signatureFragmentsUtf8.Count; i++)
         {
-            ReadOnlySpan<byte> frag = XmlEncoding.TrimLeadingBomAndXmlDeclaration(signatureFragmentsUtf8[i]);
-            while (!frag.IsEmpty && frag[0] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-                frag = frag[1..];
-            buf.Write(frag);
+            ReadOnlySpan<byte> frag = TrimLeadingDeclarationAndWhitespace(signatureFragmentsUtf8[i].Span);
+            exactLen += frag.Length;
+            if (exactLen > limits.MaxSignatureFileBytes)
+                throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_SIGNATURE_FILE_TOO_LARGE", "Generated signatures XML exceeds MaxSignatureFileBytes.");
         }
 
-        buf.Write("</asic:XAdESSignatures>"u8);
+        destination.Write(prefix1);
+        destination.Write(prefix2);
+        destination.Write(AsicNamespaceUtf8);
+        destination.Write(prefix3);
 
-        if (buf.WrittenCount > limits.MaxSignatureFileBytes)
-            throw new AsicException(AsicFailureKind.LimitExceeded, "CXML_ASIC_SIGNATURE_FILE_TOO_LARGE", "Generated signatures XML exceeds MaxSignatureFileBytes.");
+        for (int i = 0; i < signatureFragmentsUtf8.Count; i++)
+            destination.Write(TrimLeadingDeclarationAndWhitespace(signatureFragmentsUtf8[i].Span));
 
-        return buf.WrittenSpan.ToArray();
+        destination.Write(suffix);
+    }
+
+    private static ReadOnlySpan<byte> TrimLeadingDeclarationAndWhitespace(ReadOnlySpan<byte> fragment)
+    {
+        ReadOnlySpan<byte> frag = XmlEncoding.TrimLeadingBomAndXmlDeclaration(fragment);
+        while (!frag.IsEmpty && frag[0] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            frag = frag[1..];
+        return frag;
     }
 
     public static IReadOnlyList<ReadOnlyMemory<byte>> ExtractSignatures(

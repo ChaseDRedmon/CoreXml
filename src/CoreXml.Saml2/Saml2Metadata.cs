@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -945,20 +946,38 @@ public static class Saml2MetadataWriter
     public static byte[] WriteEntityDescriptor(Saml2EntityDescriptor entity, Saml2Limits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        Saml2Limits effective = limits ?? Saml2Limits.Default;
         using var buffer = new XmlPooledBufferWriter(2048);
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
-        WriteEntityCore(writer, entity, declareNamespaces: true);
+        WriteEntityDescriptor(buffer, entity, limits);
         return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes a single <see cref="Saml2EntityDescriptor"/> as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteEntityDescriptor(IBufferWriter<byte> destination, Saml2EntityDescriptor entity, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(entity);
+        Saml2Limits effective = limits ?? Saml2Limits.Default;
+        using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteEntityCore(writer, entity, declareNamespaces: true);
+        writer.Complete();
     }
 
     /// <summary>Writes an <see cref="Saml2EntitiesDescriptor"/> bundle to UTF-8 XML bytes.</summary>
     public static byte[] WriteEntitiesDescriptor(Saml2EntitiesDescriptor bundle, Saml2Limits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(bundle);
-        Saml2Limits effective = limits ?? Saml2Limits.FederationMetadata;
         using var buffer = new XmlPooledBufferWriter(Math.Min(bundle.Entities.Count * 1536 + 512, 16 * 1024 * 1024));
-        using var writer = new Utf8XmlWriter(buffer, Saml2XmlScanner.CreateWriterOptions(effective));
+        WriteEntitiesDescriptor(buffer, bundle, limits);
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    /// <summary>Writes an <see cref="Saml2EntitiesDescriptor"/> bundle as UTF-8 XML into <paramref name="destination"/>.</summary>
+    public static void WriteEntitiesDescriptor(IBufferWriter<byte> destination, Saml2EntitiesDescriptor bundle, Saml2Limits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(bundle);
+        Saml2Limits effective = limits ?? Saml2Limits.FederationMetadata;
+        using var writer = new Utf8XmlWriter(destination, Saml2XmlScanner.CreateWriterOptions(effective));
         writer.StartElement("md:EntitiesDescriptor");
         writer.Attribute("xmlns:md", Saml2Constants.MetadataNamespace);
         writer.Attribute("xmlns:ds", XmlSecurityAlgorithmUris.XmlDsigNamespace);
@@ -975,7 +994,7 @@ public static class Saml2MetadataWriter
             WriteEntityCore(writer, entity, declareNamespaces: false);
 
         writer.EndElement();
-        return buffer.WrittenSpan.ToArray();
+        writer.Complete();
     }
 
     private static void WriteEntityCore(Utf8XmlWriter writer, Saml2EntityDescriptor entity, bool declareNamespaces)

@@ -859,6 +859,18 @@ public sealed class XmlSerializerOptions
         return reader;
     }
 
+    /// <summary>Creates a bounded document reader over an in-memory byte buffer implementing <see cref="ICoreXmlNamespaceResolver"/>; freezes these options.</summary>
+    /// <remarks>Defaults to strict UTF-8/UTF-16 and a bounded initial physical fill without wrapping the buffer in a <see cref="MemoryStream"/>.
+    /// The reader never mutates or zeroes <paramref name="input"/>. DTDs are prohibited unless AllowDtd enables the bounded internal-DTD candidate;
+    /// external resources remain prohibited unless <see cref="ExternalDtdResolver"/> is configured.</remarks>
+    public CoreXmlReader CreateReader(ReadOnlyMemory<byte> input)
+    {
+        MakeReadOnly();
+        var reader = CreatePublicByteReaderCore(input, eventObservation: false, maxNameLength: int.MaxValue);
+        reader.PrimeDecodedInput();
+        return reader;
+    }
+
     /// <summary>Creates a bounded, nonvalidating candidate event reader. Leaves input open; freezes these options.</summary>
     /// <remarks>Strict UTF-8/UTF-16 by default with bounded initial fill. AllowLatin1AndWindows1252 opts into two additional byte encodings. AllowDtd enables only the existing internal-DTD
     /// profile; external resources remain prohibited. Unresolved references are observations, not replacement
@@ -868,6 +880,16 @@ public sealed class XmlSerializerOptions
     public CoreXmlReader CreateEventReader(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
+        MakeReadOnly();
+        var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
+        reader.PrimeDecodedInput();
+        return reader;
+    }
+
+    /// <summary>Creates a bounded, nonvalidating candidate event reader over an in-memory byte buffer; freezes these options.</summary>
+    /// <remarks>Has the same encoding, quota, and event-only restrictions as <see cref="CreateEventReader(Stream)"/> without wrapping the buffer in a <see cref="MemoryStream"/>.</remarks>
+    public CoreXmlReader CreateEventReader(ReadOnlyMemory<byte> input)
+    {
         MakeReadOnly();
         var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
         reader.PrimeDecodedInput();
@@ -895,6 +917,15 @@ public sealed class XmlSerializerOptions
     public XmlDtdValidationResult ValidateInternalDtd(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
+        AdmitInternalDtdValidation();
+        using var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
+        return reader.ValidateInternalDtd();
+    }
+
+    /// <summary>Consumes a whole in-memory document and reports supported internal-DTD validity; freezes these options.</summary>
+    /// <remarks>Requires AllowDtd=true before input is read and has the same validation and failure contract as <see cref="ValidateInternalDtd(Stream)"/>.</remarks>
+    public XmlDtdValidationResult ValidateInternalDtd(ReadOnlyMemory<byte> input)
+    {
         AdmitInternalDtdValidation();
         using var reader = CreatePublicByteReaderCore(input, eventObservation: true, maxNameLength: int.MaxValue);
         return reader.ValidateInternalDtd();
@@ -934,6 +965,22 @@ public sealed class XmlSerializerOptions
             baseUri: BaseUri,
             xml11: IsXml11,
             byteBufferSize: byteBufferSize,
+            contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
+            eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
+            allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
+            externalDtdResolver: AllowDtd ? ExternalDtdResolver : null, externalDtdLimits: ExternalDtdLimits,
+            maxAttributes: 256, maxNameLength: maxNameLength);
+        return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
+    }
+
+    private DepthLimitedXmlReader CreatePublicByteReaderCore(ReadOnlyMemory<byte> input, bool eventObservation, int maxNameLength)
+    {
+        MakeReadOnly();
+        var candidate = new Internal.Reader.Utf16ConformanceXmlReader(input, allowDtd: AllowDtd,
+            documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
+            elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
+            baseUri: BaseUri,
+            xml11: IsXml11,
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252,
             allowAdditionalEncodings: EffectiveAllowAdditionalEncodings, encodingProvider: EncodingProvider,
