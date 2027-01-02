@@ -359,8 +359,8 @@ public static class XmlSchemaRegex
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
     private struct RegexGroupFrame
     {
+        public long CompletedBranchesSum;
         public long BranchSum;
-        public long MaxBranch;
         public long LastAtom;
     }
 
@@ -554,7 +554,7 @@ public static class XmlSchemaRegex
 
                 RegexGroupFrame closed = groupStack[^1];
                 groupStack.RemoveAt(groupStack.Count - 1);
-                long groupCost = Math.Max(1L, Math.Max(closed.MaxBranch, closed.BranchSum));
+                long groupCost = Math.Max(1L, SaturatingAdd(closed.CompletedBranchesSum, closed.BranchSum));
                 RecordSchemaRegexAtom(groupStack, groupCost, xsdPattern);
                 continue;
             }
@@ -562,8 +562,7 @@ public static class XmlSchemaRegex
             if (c == '|')
             {
                 RegexGroupFrame current = groupStack[^1];
-                if (current.BranchSum > current.MaxBranch)
-                    current.MaxBranch = current.BranchSum;
+                current.CompletedBranchesSum = SaturatingAdd(current.CompletedBranchesSum, current.BranchSum);
                 current.BranchSum = 0;
                 current.LastAtom = 0;
                 groupStack[^1] = current;
@@ -629,7 +628,7 @@ public static class XmlSchemaRegex
         RegexGroupFrame frame = groupStack[^1];
         frame.LastAtom = atomCost;
         frame.BranchSum = SaturatingAdd(frame.BranchSum, atomCost);
-        if (frame.BranchSum > MaxQuantifierBound)
+        if (SaturatingAdd(frame.CompletedBranchesSum, frame.BranchSum) > MaxQuantifierBound)
         {
             throw new XmlSchemaException(
                 string.Create(CultureInfo.InvariantCulture, $"XSD xs:pattern effective repetition count exceeds maximum ({MaxQuantifierBound}) in '{xsdPattern}'."),
@@ -645,7 +644,7 @@ public static class XmlSchemaRegex
         long multiplied = SaturatingMultiply(prevAtom, bound);
         long baseWithoutPrev = frame.LastAtom > 0 ? frame.BranchSum - frame.LastAtom : frame.BranchSum;
         long newBranchSum = SaturatingAdd(baseWithoutPrev, multiplied);
-        if (multiplied > MaxQuantifierBound || newBranchSum > MaxQuantifierBound)
+        if (multiplied > MaxQuantifierBound || SaturatingAdd(frame.CompletedBranchesSum, newBranchSum) > MaxQuantifierBound)
         {
             throw new XmlSchemaException(
                 string.Create(CultureInfo.InvariantCulture, $"XSD xs:pattern nested quantifier repetition count exceeds maximum ({MaxQuantifierBound}) in '{xsdPattern}'."),

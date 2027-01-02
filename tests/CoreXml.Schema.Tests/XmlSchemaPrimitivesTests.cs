@@ -89,6 +89,7 @@ public sealed class XmlSchemaPrimitivesTests
     [TestCase("(?<!a)b")]
     [TestCase("(?>a)")]
     [TestCase("(a{1000}){1000}")]
+    [TestCase("(a{500}|b{500}|c{500}|d{500}|e{500}){20}")]
     [TestCase("[unclosed")]
     [TestCase(@"\p{IsBasicLatin")]
     public void XmlSchemaRegex_Compile_InvalidOrUnsupportedPatternThrowsSchemaCompileError(string pattern)

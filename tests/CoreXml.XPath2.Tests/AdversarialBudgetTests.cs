@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CoreXml.Dom;
+using CoreXml.Schematron;
 using CoreXml.XPath;
 using NUnit.Framework;
 using Shouldly;
@@ -504,6 +505,90 @@ public sealed class AdversarialBudgetTests
         XmlXPath2Expression.Compile("matches('a', '[a-[m-p]]+')").EvaluateBoolean(doc).ShouldBeTrue();
         XmlXPath2Expression.Compile("matches(']a', '[]a]+')").EvaluateBoolean(doc).ShouldBeTrue();
         XmlXPath2Expression.Compile("matches('abc', 'a{9999}')").EvaluateBoolean(doc).ShouldBeFalse();
+    }
+
+    [TestCase("matches('a', '((a{100}){101})')")]
+    [TestCase("matches('a', '(a{1000}){1000}')")]
+    [TestCase("matches('a', '((a{100}){100}){100}')")]
+    [TestCase("matches('a', '(?:a{100}){101}')")]
+    [TestCase("matches('a', '(?<g>a{100}){101}')")]
+    [TestCase("""matches('a', "(?'g'a{100}){101}")""")]
+    [TestCase("matches('a', '([a-z]{100}){101}')")]
+    [TestCase("matches('a', '(a{500}|b{500}|c{500}){10}')")]
+    [TestCase("matches('a', '(a{100}){101,}')")]
+    [TestCase("matches('a', '((a{100})+){101}')")]
+    [TestCase("matches('a', '(?x)(a{100}) {101}')")]
+    [TestCase("matches('a', '(a{100}) #comment\n{101}', 'x')")]
+    [TestCase("matches('a', '(a{100})(?#c){101}')")]
+    [TestCase("matches('a', '(a{100})(?i){101}')")]
+    [TestCase("replace('a', '(a{100}){101}', 'b')")]
+    [TestCase("tokenize('a', '(a{100}){101}')")]
+    public void NestedRegexQuantifiers_FailClosedWithLimitExceeded(string expr)
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r/>");
+        XmlXPathException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlXPathException>(() =>
+            XmlXPath2Expression.Compile(expr).Evaluate(doc));
+        ex.FailureKind.ShouldBe(XmlXPathFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("CXML_XPATH2_LIMIT_REGEX_QUANTIFIER");
+    }
+
+    [Test]
+    public void EscapedAndBoundedRegexQuantifiers_RemainAllowed()
+    {
+        using XmlDocument doc = XmlDocument.Parse("<r/>");
+
+        XmlXPath2Expression.Compile(@"matches('a', '\(a{100}\){101}')").EvaluateBoolean(doc).ShouldBeFalse();
+        XmlXPath2Expression.Compile(@"matches('a{10001}', 'a\{10001\}')").EvaluateBoolean(doc).ShouldBeTrue();
+        XmlXPath2Expression.Compile("matches('aaaa', '(a{2}){2}')").EvaluateBoolean(doc).ShouldBeTrue();
+        XmlXPath2Expression.Compile("matches('a', '(a{20}){20}')").EvaluateBoolean(doc).ShouldBeFalse();
+        XmlXPath2Expression.Compile("matches('a', 'a{9999}')").EvaluateBoolean(doc).ShouldBeFalse();
+        XmlXPath2Expression.Compile("matches('a', '(a|b){5000}')").EvaluateBoolean(doc).ShouldBeFalse();
+    }
+
+    [TestCase("urn:example:normal")]
+    [TestCase("urn:o'reilly")]
+    [TestCase("urn:double\"quote")]
+    [TestCase("urn:a'b\"c")]
+    [TestCase("'\"'")]
+    [TestCase("''\"'")]
+    [TestCase("urn:a' or '1'='1")]
+    [TestCase("urn:a' or \"1\"=\"1")]
+    public void SchematronSvrlLocation_RoundTripsThroughXPath1AndXPath2(string namespaceUri)
+    {
+        const string sch = """
+            <schema xmlns="http://purl.oclc.org/dsdl/schematron">
+              <pattern>
+                <rule context="*[local-name()='Item']">
+                  <assert test="false()">Expected failure.</assert>
+                </rule>
+              </pattern>
+            </schema>
+            """;
+
+        string escapedNs = namespaceUri
+            .Replace("&", "&amp;", StringComparison.Ordinal)
+            .Replace("\"", "&quot;", StringComparison.Ordinal);
+        string xml = $"<Root xmlns=\"urn:other\"><Secret>decoy</Secret><Item xmlns=\"{escapedNs}\">target-payload</Item></Root>";
+
+        SchematronSchema schema = SchematronSchema.Compile(sch);
+        using XmlDocument doc = XmlDocument.Parse(xml);
+        SchematronReport report = schema.Validate(doc);
+        report.IsValid.ShouldBeFalse();
+        report.Findings.ShouldHaveSingleItem();
+
+        string location = report.Findings[0].Location;
+
+        IReadOnlyList<XmlXPathNode> xpath1Nodes = XmlXPathExpression.Compile(location).EvaluateNodeSet(doc);
+        xpath1Nodes.ShouldHaveSingleItem();
+        xpath1Nodes[0].LocalName.ShouldBe("Item");
+        xpath1Nodes[0].NamespaceUri.ShouldBe(namespaceUri);
+        xpath1Nodes[0].StringValue.ShouldBe("target-payload");
+
+        IReadOnlyList<XmlXPathNode> xpath2Nodes = XmlXPath2Expression.Compile(location).EvaluateNodes(doc);
+        xpath2Nodes.ShouldHaveSingleItem();
+        xpath2Nodes[0].LocalName.ShouldBe("Item");
+        xpath2Nodes[0].NamespaceUri.ShouldBe(namespaceUri);
+        xpath2Nodes[0].StringValue.ShouldBe("target-payload");
     }
     [TestCase("collection('file:///etc')")]
     [TestCase("uri-collection('file:///etc')")]

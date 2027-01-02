@@ -648,9 +648,17 @@ internal static class SchematronEvaluator
                 {
                     case XmlXPathNodeKind.Element:
                         if (n.NamespaceUri.Length == 0)
+                        {
                             sb.Append(CultureInfo.InvariantCulture, $"/{n.LocalName}[{pos}]");
+                        }
                         else
-                            sb.Append(CultureInfo.InvariantCulture, $"/*[local-name()='{n.LocalName}' and namespace-uri()='{n.NamespaceUri}'][{pos}]");
+                        {
+                            sb.Append("/*[local-name()=");
+                            AppendXPathStringLiteral(sb, n.LocalName);
+                            sb.Append(" and namespace-uri()=");
+                            AppendXPathStringLiteral(sb, n.NamespaceUri);
+                            sb.Append(CultureInfo.InvariantCulture, $"][{pos}]");
+                        }
                         break;
                     case XmlXPathNodeKind.Attribute:
                         sb.Append("/@").Append(n.Name);
@@ -662,7 +670,9 @@ internal static class SchematronEvaluator
                         sb.Append("/comment()");
                         break;
                     case XmlXPathNodeKind.ProcessingInstruction:
-                        sb.Append(CultureInfo.InvariantCulture, $"/processing-instruction('{n.LocalName}')");
+                        sb.Append("/processing-instruction(");
+                        AppendXPathStringLiteral(sb, n.LocalName);
+                        sb.Append(')');
                         break;
                 }
             }
@@ -674,5 +684,46 @@ internal static class SchematronEvaluator
             if (rentedPairs is not null)
                 ArrayPool<int>.Shared.Return(rentedPairs, clearArray: true);
         }
+    }
+
+    private static void AppendXPathStringLiteral(StringBuilder sb, string value)
+    {
+        if (!value.Contains('\'', StringComparison.Ordinal))
+        {
+            sb.Append('\'').Append(value).Append('\'');
+            return;
+        }
+
+        if (!value.Contains('"', StringComparison.Ordinal))
+        {
+            sb.Append('"').Append(value).Append('"');
+            return;
+        }
+
+        sb.Append("concat(");
+        int i = 0;
+        bool first = true;
+        while (i < value.Length)
+        {
+            if (!first)
+                sb.Append(", ");
+            first = false;
+
+            if (value[i] == '\'')
+            {
+                int start = i;
+                while (i < value.Length && value[i] == '\'')
+                    i++;
+                sb.Append('"').Append(value.AsSpan(start, i - start)).Append('"');
+            }
+            else
+            {
+                int start = i;
+                while (i < value.Length && value[i] != '\'')
+                    i++;
+                sb.Append('\'').Append(value.AsSpan(start, i - start)).Append('\'');
+            }
+        }
+        sb.Append(')');
     }
 }
