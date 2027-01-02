@@ -1750,7 +1750,23 @@ public sealed partial class XmlSerializerGenerator
     // CoreXmlReader Polymorphic Helpers & Dispatch
     // -------------------------------------------------------------------------
 
-    private static void EmitCoreReadPolySupportHelpers(SourceWriter w)
+    private static bool CanEmitCoreReaderSpanLookupNamespace(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitCoreReaderSpanLookupNamespace", static asm =>
+        {
+            var cache = CoreAssemblyCache.Get(asm);
+            if (cache.GetType("CoreXml.Internal.CoreXmlFastHelper") is not INamedTypeSymbol helperType) return false;
+            if (cache.GetType("CoreXml.CoreXmlReader") is not INamedTypeSymbol readerType) return false;
+            return helperType.GetMembers("LookupNamespace").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_String &&
+                m.Parameters.Length == 2 &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, readerType) &&
+                m.Parameters[1].Type is INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments.Length: 1 } span &&
+                BindingCache.HasMetadataName(span.OriginalDefinition, "System", "ReadOnlySpan`1") &&
+                span.TypeArguments[0].SpecialType == SpecialType.System_Char);
+        });
+
+    private static void EmitCoreReadPolySupportHelpers(SourceWriter w, bool canSpanLookup = false)
     {
         string defaultDiscNsLit = Literal(DefaultPolyDiscriminatorNamespace);
         using (w.Method("private void __ValidateCoreNilDiscriminator(global::CoreXml.CoreXmlReader r, bool isPolymorphicRoot)"))
@@ -1782,7 +1798,9 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine("var __pfxSpan = global::System.MemoryExtensions.AsSpan(token, 0, __col);");
                 w.WriteLine("__locSpan = global::System.MemoryExtensions.AsSpan(token, __col + 1);");
                 w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) return false;");
-                w.WriteLine("__ns = r.LookupNamespace(token.Substring(0, __col));");
+                w.WriteLine(canSpanLookup
+                    ? "__ns = global::CoreXml.Internal.CoreXmlFastHelper.LookupNamespace(r, __pfxSpan);"
+                    : "__ns = r.LookupNamespace(token.Substring(0, __col));");
                 w.WriteLine("if (__ns is null) return false;");
             }
             using (w.Else())
@@ -1835,7 +1853,8 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         IAssemblySymbol coreAssembly,
-        bool emitReqCtor)
+        bool emitReqCtor,
+        bool canSpanLookup = false)
     {
         string baseFull = FormatTypeNoTupleNames(baseModel);
         string baseSimple = FastMethodName(baseModel);
@@ -1898,7 +1917,9 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine("var __pfxSpan = global::System.MemoryExtensions.AsSpan(__tok, 0, __col);");
                 w.WriteLine("__locSpan = global::System.MemoryExtensions.AsSpan(__tok, __col + 1);");
                 w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-                w.WriteLine("__ns = r.LookupNamespace(__tok.Substring(0, __col));");
+                w.WriteLine(canSpanLookup
+                    ? "__ns = global::CoreXml.Internal.CoreXmlFastHelper.LookupNamespace(r, __pfxSpan);"
+                    : "__ns = r.LookupNamespace(__tok.Substring(0, __col));");
                 w.WriteLine("if (__ns is null) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
             }
             using (w.Else())

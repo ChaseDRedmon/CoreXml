@@ -302,10 +302,11 @@ public sealed partial class XmlSerializerGenerator
         var arrayItemCoreReadPlans = ArrayItemPlanTable.Build(coreAssembly, module, coreReadModels, isRead: true, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy);
         bool anyReqCtor = coreReadModels.Exists(m => !IsAbstractOrInterface(m) && !coreUnionPlans.ContainsKey(m) && HasRequiredCtorParameter(coreAssembly, module, m, contextPreserveInitOnly));
         string reqCtorArg = anyReqCtor ? ", __respectReqCtor" : "";
+        bool canSpanLookup = CanEmitCoreReaderSpanLookupNamespace(coreAssembly);
         EmitCoreReadEnumHelpers(w, coreReadEnums);
-        EmitCoreReaderSupportHelpers(w, coreAssembly, module, coreReadModels, coreReadRoots, dictCoreReadPlans, contextPreserveInitOnly, contextPropertyNamingPolicy, hasPolyOrUnionRead, coreUnionPlans);
+        EmitCoreReaderSupportHelpers(w, coreAssembly, module, coreReadModels, coreReadRoots, dictCoreReadPlans, contextPreserveInitOnly, contextPropertyNamingPolicy, hasPolyOrUnionRead, coreUnionPlans, canSpanLookup);
         if (hasPolyOrUnionRead)
-            EmitCoreReadPolySupportHelpers(w);
+            EmitCoreReadPolySupportHelpers(w, canSpanLookup);
         if (hasUnionRead)
             EmitCoreReadUnionSupportHelpers(w);
         if (arrayItemCoreReadPlans.Levels.Count > 0)
@@ -320,7 +321,7 @@ public sealed partial class XmlSerializerGenerator
             if (!IsAbstractOrInterface(m))
                 EmitCoreReadModelMethod(w, coreAssembly, module, m, modelIndexMap[m], readSet, leafConverters, dictCoreReadPlans, canUsePropItem, anyReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, corePolyPlans, arrayItemCoreReadPlans, coreUnionPlans);
             if (corePolyPlans.TryGetValue(m, out var pp))
-                EmitCoreReadPolyMethod(w, m, pp, coreAssembly, anyReqCtor);
+                EmitCoreReadPolyMethod(w, m, pp, coreAssembly, anyReqCtor, canSpanLookup);
         }
         dictCoreReadPlans.EmitHelpers(w, coreAssembly, module, readSet, anyReqCtor, contextType, corePolyPlans, coreUnionPlans);
 
@@ -559,7 +560,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         bool hasPolyRead = false,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null)
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null,
+        bool canSpanLookup = false)
     {
         using (w.Method("private static void __ValidateScalarAttrsCore(global::CoreXml.CoreXmlReader r, bool disallowUnmapped)"))
         {
@@ -745,9 +747,17 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine("var __pfx = __tr[..__col];");
                     w.WriteLine("var __loc = __tr[(__col + 1)..];");
                     w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfx, Options.XmlEdition) || !global::CoreXml.XmlName.IsValidNCName(__loc, Options.XmlEdition)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The XML value is not a valid XML qualified name.\");");
-                    w.WriteLine("string __pfxStr = __pfx.ToString();");
-                    w.WriteLine("if (string.Equals(__pfxStr, \"xmlns\", global::System.StringComparison.Ordinal)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The reserved 'xmlns' prefix cannot be used in an XML qualified name.\");");
-                    w.WriteLine("string? __res = r.LookupNamespace(__pfxStr);");
+                    if (canSpanLookup)
+                    {
+                        w.WriteLine("if (global::System.MemoryExtensions.SequenceEqual(__pfx, global::System.MemoryExtensions.AsSpan(\"xmlns\"))) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The reserved 'xmlns' prefix cannot be used in an XML qualified name.\");");
+                        w.WriteLine("string? __res = global::CoreXml.Internal.CoreXmlFastHelper.LookupNamespace(r, __pfx);");
+                    }
+                    else
+                    {
+                        w.WriteLine("string __pfxStr = __pfx.ToString();");
+                        w.WriteLine("if (string.Equals(__pfxStr, \"xmlns\", global::System.StringComparison.Ordinal)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The reserved 'xmlns' prefix cannot be used in an XML qualified name.\");");
+                        w.WriteLine("string? __res = r.LookupNamespace(__pfxStr);");
+                    }
                     w.WriteLine("if (string.IsNullOrEmpty(__res)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Undeclared XML namespace prefix in qualified name.\");");
                     w.WriteLine("ns = __res!;");
                     w.WriteLine("local = __loc.ToString();");
@@ -1347,24 +1357,15 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine("string __ln = r.LocalName;");
                     w.WriteLine("string __ns = r.NamespaceURI;");
 
-                    bool firstBranch = true;
-                    for (int i = 0; i < elemMembers.Length; i++)
+                    void EmitNonChoiceElementBranch(int i, bool isFirstInChain, bool emitContinue)
                     {
                         var elem = elemMembers[i];
-                        if (elem.IsChoice)
-                        {
-                            EmitChoiceCoreReadMember(w, m, modelIndex, elem, i, elemTrackIndex[i], plan, metaProps, coreAssembly, module, readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans, emitReqCtor, contextType, firstBranch);
-                            firstBranch = false;
-                            continue;
-                        }
                         string elemName = elem.XmlName;
                         string elemNs = elem.Namespace;
                         string suffix = i.ToString(CultureInfo.InvariantCulture);
-
                         string cond = $"string.Equals(__ln, {Literal(elemName)}, __cmp) && string.Equals(__ns, {Literal(elemNs)}, global::System.StringComparison.Ordinal)";
-                        using (firstBranch ? w.If(cond) : w.ElseIf(cond))
+                        using (isFirstInChain ? w.If(cond) : w.ElseIf(cond))
                         {
-                            firstBranch = false;
                             if (elem.IsUnwrapped)
                             {
                                 if (elemTrackIndex[i] >= 0)
@@ -1411,6 +1412,8 @@ public sealed partial class XmlSerializerGenerator
                                     EmitCoreReadElementProperty(w, coreAssembly, module, m, elem, assignPrefix, assignSuffix, readSet, leafConverters, dictCoreReadPlans, canUsePropItem, emitReqCtor, suffix, contextType, corePolyPlans, arrayItemCoreReadPlans, coreUnionPlans);
                                 }
                             }
+                            if (emitContinue)
+                                w.WriteLine("continue;");
                         }
                     }
 
@@ -1420,14 +1423,70 @@ public sealed partial class XmlSerializerGenerator
                         0 => skipChildStmt,
                         _ => "if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); " + skipChildStmt,
                     };
-                    if (!firstBranch)
+
+                    bool hasAnyChoice = false;
+                    for (int i = 0; i < elemMembers.Length; i++)
                     {
-                        using (w.Else())
-                            w.WriteLine(unknownElemStmt);
+                        if (elemMembers[i].IsChoice) { hasAnyChoice = true; break; }
+                    }
+                    SortedDictionary<int, List<int>>? lenGroups = null;
+                    if (!hasAnyChoice && elemMembers.Length >= 4)
+                    {
+                        lenGroups = [];
+                        for (int i = 0; i < elemMembers.Length; i++)
+                        {
+                            int len = elemMembers[i].XmlName.Length;
+                            if (!lenGroups.TryGetValue(len, out var bucket))
+                            {
+                                bucket = [];
+                                lenGroups[len] = bucket;
+                            }
+                            bucket.Add(i);
+                        }
+                    }
+
+                    if (lenGroups is { Count: >= 2 })
+                    {
+                        using (w.Switch("__ln.Length"))
+                        {
+                            foreach (var kv in lenGroups)
+                            {
+                                w.WriteLine($"case {kv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                using (w.IndentScope())
+                                {
+                                    for (int bi = 0; bi < kv.Value.Count; bi++)
+                                        EmitNonChoiceElementBranch(kv.Value[bi], isFirstInChain: bi == 0, emitContinue: true);
+                                    w.WriteLine("break;");
+                                }
+                            }
+                        }
+                        w.WriteLine(unknownElemStmt);
                     }
                     else
                     {
-                        w.WriteLine(unknownElemStmt);
+                        bool firstBranch = true;
+                        for (int i = 0; i < elemMembers.Length; i++)
+                        {
+                            var elem = elemMembers[i];
+                            if (elem.IsChoice)
+                            {
+                                EmitChoiceCoreReadMember(w, m, modelIndex, elem, i, elemTrackIndex[i], plan, metaProps, coreAssembly, module, readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans, emitReqCtor, contextType, firstBranch);
+                                firstBranch = false;
+                                continue;
+                            }
+                            EmitNonChoiceElementBranch(i, firstBranch, emitContinue: false);
+                            firstBranch = false;
+                        }
+
+                        if (!firstBranch)
+                        {
+                            using (w.Else())
+                                w.WriteLine(unknownElemStmt);
+                        }
+                        else
+                        {
+                            w.WriteLine(unknownElemStmt);
+                        }
                     }
 
                     w.WriteLine("continue;");
@@ -1843,8 +1902,7 @@ public sealed partial class XmlSerializerGenerator
                             w.WriteLine("string __ln = r.LocalName;");
                             w.WriteLine("string __ns = r.NamespaceURI;");
 
-                            bool firstBranch = true;
-                            for (int i = 0; i < elemMembers.Length; i++)
+                            void EmitParamNonChoiceBranch(int i, bool isFirstInChain, bool emitContinue)
                             {
                                 var elem = elemMembers[i];
                                 string elemName = elem.XmlName;
@@ -1853,68 +1911,9 @@ public sealed partial class XmlSerializerGenerator
                                 int trackIdx = attrMembers.Length + i;
                                 string wordVar = "__seen" + (trackIdx / 64).ToString(CultureInfo.InvariantCulture);
                                 string bitLit = "(1UL << " + (trackIdx % 64).ToString(CultureInfo.InvariantCulture) + ")";
-
-                                if (elem.IsChoice)
-                                {
-                                    var cp = elem.ChoicePlan!;
-                                    string memberCastType = FormatTypeNoTupleNames(elem.Type, includeNullable: true);
-                                    for (int bi = 0; bi < cp.Branches.Length; bi++)
-                                    {
-                                        var br = cp.Branches[bi];
-                                        string brCond = $"string.Equals(__ln, {Literal(br.Name)}, __cmp) && string.Equals(__ns, {Literal(br.NamespaceUri)}, global::System.StringComparison.Ordinal)";
-                                        using (firstBranch ? w.If(brCond) : w.ElseIf(brCond))
-                                        {
-                                            firstBranch = false;
-                                            if (elem.IsIgnoredWhenReading)
-                                            {
-                                                if (!cp.IsCollection)
-                                                {
-                                                    w.WriteLine($"if (({wordVar} & {bitLit}) != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
-                                                    w.WriteLine($"{wordVar} |= {bitLit};");
-                                                }
-                                                w.WriteLine(skipChildStmt);
-                                            }
-                                            else if (!cp.IsCollection)
-                                            {
-                                                w.WriteLine($"if (({wordVar} & {bitLit}) != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
-                                                w.WriteLine($"{wordVar} |= {bitLit};");
-                                                string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
-                                                w.WriteLine($"{brFull} __cv = default!;");
-                                                EmitCoreReadTypedValueIntoVar(w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv", "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans, emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"pcrch{i}_{bi}"));
-                                                if (!elem.IsSetNullable && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)))
-                                                    w.WriteLine($"if (__cv is null && __respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, {Literal($"Member '{elem.XmlName}' does not allow a null input.")});");
-                                                w.WriteLine($"__e{suffix} = ({memberCastType})__cv;");
-                                                if (unboundElemIds[i] >= 0)
-                                                    w.WriteLine(FormatOrdPush(unboundElemIds[i]));
-                                            }
-                                            else
-                                            {
-                                                if (trackUnwrappedOrder)
-                                                {
-                                                    int uSlot = unwrappedList.FindIndex(x => x.ElemIndex == i);
-                                                    string uSlotText = uSlot.ToString(CultureInfo.InvariantCulture);
-                                                    string ordPush = packedUOrd
-                                                        ? $"__uOrd |= ((ulong){uSlotText} << (__uOrdN * 4)); __uOrdN++;"
-                                                        : $"__uOrd[__uOrdN++] = {uSlotText};";
-                                                    w.WriteLine($"if (({wordVar} & {bitLit}) == 0) {{ {ordPush} }}");
-                                                }
-                                                w.WriteLine($"{wordVar} |= {bitLit};");
-                                                TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var cItemType);
-                                                string cItemFull = FormatTypeNoTupleNames(cItemType, includeNullable: true);
-                                                string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
-                                                w.WriteLine($"{brFull} __cv = default!;");
-                                                EmitCoreReadTypedValueIntoVar(w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv", "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans, emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"pcrchc{i}_{bi}"));
-                                                w.WriteLine($"(__u{suffix} ??= new global::System.Collections.Generic.List<{cItemFull}>()).Add(({cItemFull})__cv);");
-                                            }
-                                        }
-                                    }
-                                    continue;
-                                }
-
                                 string cond = $"string.Equals(__ln, {Literal(elemName)}, __cmp) && string.Equals(__ns, {Literal(elemNs)}, global::System.StringComparison.Ordinal)";
-                                using (firstBranch ? w.If(cond) : w.ElseIf(cond))
+                                using (isFirstInChain ? w.If(cond) : w.ElseIf(cond))
                                 {
-                                    firstBranch = false;
                                     if (elem.IsUnwrapped)
                                     {
                                         if (elem.IsIgnoredWhenReading)
@@ -1962,6 +1961,8 @@ public sealed partial class XmlSerializerGenerator
                                                 w.WriteLine(FormatOrdPush(unboundElemIds[i]));
                                         }
                                     }
+                                    if (emitContinue)
+                                        w.WriteLine("continue;");
                                 }
                             }
 
@@ -1971,14 +1972,126 @@ public sealed partial class XmlSerializerGenerator
                                 0 => skipChildStmt,
                                 _ => "if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); " + skipChildStmt,
                             };
-                            if (!firstBranch)
+
+                            bool hasAnyParamChoice = false;
+                            for (int i = 0; i < elemMembers.Length; i++)
                             {
-                                using (w.Else())
-                                    w.WriteLine(unknownElemStmt);
+                                if (elemMembers[i].IsChoice) { hasAnyParamChoice = true; break; }
+                            }
+                            SortedDictionary<int, List<int>>? paramLenGroups = null;
+                            if (!hasAnyParamChoice && elemMembers.Length >= 4)
+                            {
+                                paramLenGroups = [];
+                                for (int i = 0; i < elemMembers.Length; i++)
+                                {
+                                    int len = elemMembers[i].XmlName.Length;
+                                    if (!paramLenGroups.TryGetValue(len, out var bucket))
+                                    {
+                                        bucket = [];
+                                        paramLenGroups[len] = bucket;
+                                    }
+                                    bucket.Add(i);
+                                }
+                            }
+
+                            if (paramLenGroups is { Count: >= 2 })
+                            {
+                                using (w.Switch("__ln.Length"))
+                                {
+                                    foreach (var kv in paramLenGroups)
+                                    {
+                                        w.WriteLine($"case {kv.Key.ToString(CultureInfo.InvariantCulture)}:");
+                                        using (w.IndentScope())
+                                        {
+                                            for (int bi = 0; bi < kv.Value.Count; bi++)
+                                                EmitParamNonChoiceBranch(kv.Value[bi], isFirstInChain: bi == 0, emitContinue: true);
+                                            w.WriteLine("break;");
+                                        }
+                                    }
+                                }
+                                w.WriteLine(unknownElemStmt);
                             }
                             else
                             {
-                                w.WriteLine(unknownElemStmt);
+                                bool firstBranch = true;
+                                for (int i = 0; i < elemMembers.Length; i++)
+                                {
+                                    var elem = elemMembers[i];
+                                    string suffix = i.ToString(CultureInfo.InvariantCulture);
+                                    int trackIdx = attrMembers.Length + i;
+                                    string wordVar = "__seen" + (trackIdx / 64).ToString(CultureInfo.InvariantCulture);
+                                    string bitLit = "(1UL << " + (trackIdx % 64).ToString(CultureInfo.InvariantCulture) + ")";
+
+                                    if (elem.IsChoice)
+                                    {
+                                        var cp = elem.ChoicePlan!;
+                                        string memberCastType = FormatTypeNoTupleNames(elem.Type, includeNullable: true);
+                                        for (int bi = 0; bi < cp.Branches.Length; bi++)
+                                        {
+                                            var br = cp.Branches[bi];
+                                            string brCond = $"string.Equals(__ln, {Literal(br.Name)}, __cmp) && string.Equals(__ns, {Literal(br.NamespaceUri)}, global::System.StringComparison.Ordinal)";
+                                            using (firstBranch ? w.If(brCond) : w.ElseIf(brCond))
+                                            {
+                                                firstBranch = false;
+                                                if (elem.IsIgnoredWhenReading)
+                                                {
+                                                    if (!cp.IsCollection)
+                                                    {
+                                                        w.WriteLine($"if (({wordVar} & {bitLit}) != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
+                                                        w.WriteLine($"{wordVar} |= {bitLit};");
+                                                    }
+                                                    w.WriteLine(skipChildStmt);
+                                                }
+                                                else if (!cp.IsCollection)
+                                                {
+                                                    w.WriteLine($"if (({wordVar} & {bitLit}) != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
+                                                    w.WriteLine($"{wordVar} |= {bitLit};");
+                                                    string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
+                                                    w.WriteLine($"{brFull} __cv = default!;");
+                                                    EmitCoreReadTypedValueIntoVar(w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv", "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans, emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"pcrch{i}_{bi}"));
+                                                    if (!elem.IsSetNullable && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)))
+                                                        w.WriteLine($"if (__cv is null && __respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, {Literal($"Member '{elem.XmlName}' does not allow a null input.")});");
+                                                    w.WriteLine($"__e{suffix} = ({memberCastType})__cv;");
+                                                    if (unboundElemIds[i] >= 0)
+                                                        w.WriteLine(FormatOrdPush(unboundElemIds[i]));
+                                                }
+                                                else
+                                                {
+                                                    if (trackUnwrappedOrder)
+                                                    {
+                                                        int uSlot = unwrappedList.FindIndex(x => x.ElemIndex == i);
+                                                        string uSlotText = uSlot.ToString(CultureInfo.InvariantCulture);
+                                                        string ordPush = packedUOrd
+                                                            ? $"__uOrd |= ((ulong){uSlotText} << (__uOrdN * 4)); __uOrdN++;"
+                                                            : $"__uOrd[__uOrdN++] = {uSlotText};";
+                                                        w.WriteLine($"if (({wordVar} & {bitLit}) == 0) {{ {ordPush} }}");
+                                                    }
+                                                    w.WriteLine($"{wordVar} |= {bitLit};");
+                                                    TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var cItemType);
+                                                    string cItemFull = FormatTypeNoTupleNames(cItemType, includeNullable: true);
+                                                    string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
+                                                    w.WriteLine($"{brFull} __cv = default!;");
+                                                    EmitCoreReadTypedValueIntoVar(w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv", "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans, emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"pcrchc{i}_{bi}"));
+                                                    w.WriteLine($"(__u{suffix} ??= new global::System.Collections.Generic.List<{cItemFull}>()).Add(({cItemFull})__cv);");
+                                                }
+                                            }
+                                        }
+                                        continue;
+                                    }
+
+                                    EmitParamNonChoiceBranch(i, firstBranch, emitContinue: false);
+                                    firstBranch = false;
+                                }
+
+                                if (!firstBranch)
+                                {
+                                    using (w.Else())
+                                        w.WriteLine(unknownElemStmt);
+                                }
+                                else
+                                {
+                                    w.WriteLine(unknownElemStmt);
+                                }
                             }
 
                             w.WriteLine("continue;");

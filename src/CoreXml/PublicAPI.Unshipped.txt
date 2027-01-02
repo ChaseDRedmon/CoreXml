@@ -111,6 +111,7 @@ const CoreXml.XmlTelemetry.ActivitySourceName = "CoreXml" -> string!
 const CoreXml.XmlTelemetry.MeterName = "CoreXml" -> string!
 override CoreXml.XmlConfinedFileEntry.GetHashCode() -> int
 override CoreXml.XmlDirectoryWalkOptions.GetHashCode() -> int
+static CoreXml.Internal.CoreXmlFastHelper.LookupNamespace(CoreXml.CoreXmlReader! reader, System.ReadOnlySpan<char> prefix) -> string?
 static CoreXml.Internal.FastConverterBridge.BeginElementNodeBudget(long maxCharacters) -> long
 static CoreXml.Internal.FastConverterBridge.EndElementNodeBudget(long previousState) -> void
 static CoreXml.Internal.FastConverterBridge.WriteCoreElementNode(CoreXml.CoreXmlWriter! writer, CoreXml.Nodes.XmlElementNode! value, string! localName, string! namespaceUri, int depth, CoreXml.XmlSerializerOptions! options) -> void
