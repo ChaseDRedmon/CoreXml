@@ -190,7 +190,10 @@ public sealed class XmlMultipartWriter : IDisposable, IAsyncDisposable
     {
         EnsureCanWritePart();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
-        WriteXopRootPartHeaderSync(startInfo, startContentId);
+        string safeStartInfo = startInfo ?? string.Empty;
+        int escapedStartInfoLen = XmlMultipartContentType.ValidateAndGetEscapedQuotedParamLength(safeStartInfo, nameof(startInfo));
+        string normalizedCid = XmlXopCid.NormalizeHeaderContentId(startContentId);
+        WriteXopRootPartHeaderSync(safeStartInfo, escapedStartInfoLen, normalizedCid);
 
         int generation = ++_activePartGeneration;
         var stream = new ActivePartWriteStream(this, _output, maxBytes, generation);
@@ -231,7 +234,10 @@ public sealed class XmlMultipartWriter : IDisposable, IAsyncDisposable
         EnsureCanWritePart();
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
         cancellationToken.ThrowIfCancellationRequested();
-        await WriteXopRootPartHeaderAsync(startInfo, startContentId, cancellationToken).ConfigureAwait(false);
+        string safeStartInfo = startInfo ?? string.Empty;
+        int escapedStartInfoLen = XmlMultipartContentType.ValidateAndGetEscapedQuotedParamLength(safeStartInfo, nameof(startInfo));
+        string normalizedCid = XmlXopCid.NormalizeHeaderContentId(startContentId);
+        await WriteXopRootPartHeaderAsync(safeStartInfo, escapedStartInfoLen, normalizedCid, cancellationToken).ConfigureAwait(false);
 
         int generation = ++_activePartGeneration;
         var stream = new ActivePartWriteStream(this, _output, maxBytes, generation);
@@ -424,12 +430,12 @@ public sealed class XmlMultipartWriter : IDisposable, IAsyncDisposable
         }
     }
 
-    private void WriteXopRootPartHeaderSync(string startInfo, string startContentId)
+    private void WriteXopRootPartHeaderSync(string startInfo, int escapedStartInfoLen, string startContentId)
     {
         int needed = (_partCount > 0 ? 2 : 0) + _boundaryDelimiterBytes.Length + 2
             + 13 + startContentId.Length + 3
             + 31
-            + 56 + startInfo.Length + 5;
+            + 56 + escapedStartInfoLen + 5;
         byte[] headerBuf = ArrayPool<byte>.Shared.Rent(needed);
         try
         {
@@ -442,12 +448,12 @@ public sealed class XmlMultipartWriter : IDisposable, IAsyncDisposable
         }
     }
 
-    private async ValueTask WriteXopRootPartHeaderAsync(string startInfo, string startContentId, CancellationToken cancellationToken)
+    private async ValueTask WriteXopRootPartHeaderAsync(string startInfo, int escapedStartInfoLen, string startContentId, CancellationToken cancellationToken)
     {
         int needed = (_partCount > 0 ? 2 : 0) + _boundaryDelimiterBytes.Length + 2
             + 13 + startContentId.Length + 3
             + 31
-            + 56 + startInfo.Length + 5;
+            + 56 + escapedStartInfoLen + 5;
         byte[] headerBuf = ArrayPool<byte>.Shared.Rent(needed);
         try
         {
@@ -469,7 +475,7 @@ public sealed class XmlMultipartWriter : IDisposable, IAsyncDisposable
         CopyBytes(dest, ref pos, "\r\nContent-ID: <"u8);
         CopyAscii(dest, ref pos, startContentId);
         CopyBytes(dest, ref pos, ">\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/xop+xml;charset=utf-8;type=\""u8);
-        CopyAscii(dest, ref pos, startInfo);
+        XmlMultipartContentType.CopyEscapedQuotedParamAscii(dest, ref pos, startInfo);
         CopyBytes(dest, ref pos, "\"\r\n\r\n"u8);
         return pos;
     }
@@ -692,6 +698,8 @@ public sealed class XmlMultipartWriter : IDisposable, IAsyncDisposable
         out ReadOnlySpan<byte> teUtf8)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
+        if (contentType.AsSpan().ContainsAny('\r', '\n', '\0'))
+            throw new ArgumentException("MIME Content-Type header contains forbidden CR, LF, or NUL character.", nameof(contentType));
         safeCt = contentType.Trim();
         if (safeCt.Length == 0 || safeCt.Length > MaxContentTypeLength || safeCt.AsSpan().ContainsAnyExceptInRange('\x20', '\x7E'))
             throw new ArgumentException("MIME Content-Type header contains forbidden control or non-ASCII characters or exceeds 512 characters.", nameof(contentType));

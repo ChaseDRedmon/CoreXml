@@ -123,8 +123,8 @@ public sealed class XmlMultipartContentType
 
         if (!string.IsNullOrEmpty(startInfo))
         {
-            ValidateQuotedParamValue(startInfo, nameof(startInfo));
-            totalLen += 14 + startInfo.Length + 1; // "; start-info=\"" + startInfo + "\""
+            int escapedStartInfoLen = ValidateAndGetEscapedQuotedParamLength(startInfo, nameof(startInfo));
+            totalLen += 14 + escapedStartInfoLen + 1; // "; start-info=\"" + escaped(startInfo) + "\""
         }
 
         return string.Create(totalLen, (boundary, type, normalizedStart, startInfo), static (span, state) =>
@@ -152,7 +152,7 @@ public sealed class XmlMultipartContentType
             if (!string.IsNullOrEmpty(state.startInfo))
             {
                 CopyChars(span, ref pos, "; start-info=\"");
-                CopyChars(span, ref pos, state.startInfo);
+                CopyEscapedQuotedParamChars(span, ref pos, state.startInfo);
                 span[pos++] = '"';
             }
         });
@@ -197,6 +197,47 @@ public sealed class XmlMultipartContentType
         if (value.AsSpan().ContainsAnyExcept(s_validQuotedParamChars))
             throw new ArgumentException("MIME header parameter contains forbidden character.", paramName);
         return value;
+    }
+
+    internal static int ValidateAndGetEscapedQuotedParamLength(string value, string paramName)
+    {
+        if (value.Length == 0 || value.Length > MaxQuotedParamLength)
+            throw new ArgumentException("Invalid MIME header value length.", paramName);
+
+        ReadOnlySpan<char> span = value.AsSpan();
+        if (span.ContainsAnyExceptInRange('\x20', '\x7E'))
+            throw new ArgumentException("MIME header parameter contains forbidden control or non-ASCII character.", paramName);
+
+        int escapedLen = value.Length;
+        for (int i = 0; i < span.Length; i++)
+        {
+            if (span[i] is '"' or '\\')
+                escapedLen++;
+        }
+
+        return escapedLen;
+    }
+
+    internal static void CopyEscapedQuotedParamChars(Span<char> dest, ref int pos, ReadOnlySpan<char> src)
+    {
+        for (int i = 0; i < src.Length; i++)
+        {
+            char c = src[i];
+            if (c is '"' or '\\')
+                dest[pos++] = '\\';
+            dest[pos++] = c;
+        }
+    }
+
+    internal static void CopyEscapedQuotedParamAscii(Span<byte> dest, ref int pos, ReadOnlySpan<char> src)
+    {
+        for (int i = 0; i < src.Length; i++)
+        {
+            char c = src[i];
+            if (c is '"' or '\\')
+                dest[pos++] = (byte)'\\';
+            dest[pos++] = (byte)c;
+        }
     }
 
     internal static void ParseParameters(
