@@ -79,8 +79,15 @@ internal static class NvdlEngine
 
         int maxBytes = (int)Math.Min(options.MaxDocumentBytes, int.MaxValue);
         using var buffer = new XmlPooledBufferWriter(DefaultBufferSize, zeroBuffersOnDispose: true, maxBytes);
-        if (!buffer.TryReadFrom(utf8Xml))
-            return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
+        try
+        {
+            if (!buffer.TryReadFrom(utf8Xml, options.CancellationToken))
+                return LimitResult("stx-limit-max-document-bytes", string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."));
+        }
+        catch (OperationCanceledException) when (options.CancellationToken.IsCancellationRequested)
+        {
+            return CancelledResult();
+        }
 
         if (options.CancellationToken.IsCancellationRequested)
             return CancelledResult();

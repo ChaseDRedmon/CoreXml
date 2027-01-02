@@ -1,9 +1,7 @@
-using System.Buffers;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Unicode;
 using CoreXml.Dom;
 using CoreXml.XPath;
 using CoreXml.XPath2;
@@ -123,7 +121,6 @@ public static class CvaCompiler
         ArgumentNullException.ThrowIfNull(cvaXml);
         ArgumentNullException.ThrowIfNull(codeListResolver);
         CvaOptions opts = (options ?? new CvaOptions()).ValidateAndClone();
-        int maxBytes = Encoding.UTF8.GetMaxByteCount(cvaXml.Length);
         if (cvaXml.Length > opts.MaxBytes)
         {
             throw new CodeListsException(
@@ -131,18 +128,29 @@ public static class CvaCompiler
                 CodeListsFailureKind.LimitExceeded);
         }
 
-        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        int pooledMax = (int)Math.Min(opts.MaxBytes, Array.MaxLength);
+        int initialCapacity = Math.Min(Math.Max(cvaXml.Length, 256), pooledMax);
+        using var writer = new XmlPooledBufferWriter(initialCapacity, zeroBuffersOnDispose: true, maxBytes: pooledMax);
         try
         {
-            if (Utf8.FromUtf16(cvaXml.AsSpan(), rented, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
-                throw new CodeListsException("Malformed CVA XML document: Invalid UTF-16 surrogate in XML input.", CodeListsFailureKind.SyntaxError);
-
-            return Compile(rented.AsSpan(0, written), codeListResolver, opts);
+            _ = writer.WriteStrictUtf8(cvaXml.AsSpan(), pooledMax);
         }
-        finally
+        catch (XmlProcessingException ex) when (ex.FailureKind == XmlProcessingFailureKind.MaxSizeExceeded)
         {
-            CoreXml.Internal.ZeroingArrayPool.Return(rented);
+            throw new CodeListsException(
+                string.Create(CultureInfo.InvariantCulture, $"CVA document exceeds MaxBytes ({opts.MaxBytes})."),
+                CodeListsFailureKind.LimitExceeded,
+                ex);
         }
+        catch (EncoderFallbackException ex)
+        {
+            throw new CodeListsException(
+                "Malformed CVA XML document: Invalid UTF-16 surrogate in XML input.",
+                CodeListsFailureKind.SyntaxError,
+                ex);
+        }
+
+        return Compile(writer.WrittenSpan, codeListResolver, opts);
     }
 
     /// <summary>Compiles a UTF-8 CVA 1.0 document using a caller-supplied code-list resolver.</summary>

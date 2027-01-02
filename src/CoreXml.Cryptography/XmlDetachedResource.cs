@@ -807,39 +807,9 @@ public sealed class XmlDetachedResource
         var writer = new XmlPooledBufferWriter(Math.Min(maxBytes, 8192), zeroBuffersOnDispose: true, maxBytes);
         try
         {
-            if (!cancellationToken.CanBeCanceled)
-            {
-                if (!writer.TryReadFrom(stream))
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
-                return writer;
-            }
-
-            const int ChunkSize = 8192;
-            int remaining = maxBytes;
-            while (remaining > 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                int toRead = Math.Min(ChunkSize, remaining);
-                Span<byte> dest = writer.GetSpan(toRead);
-                toRead = Math.Min(dest.Length, toRead);
-                writer.RecordScratchExtent(toRead);
-                int read = stream.Read(dest[..toRead]);
-                if (read == 0)
-                    return writer;
-                if (read < 0 || read > remaining)
-                    throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
-                writer.Advance(read);
-                remaining -= read;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            byte probeByte = 0;
-            Span<byte> probe = new(ref probeByte);
-            int extra = stream.Read(probe);
-            CryptographicOperations.ZeroMemory(probe);
-            if (extra == 0)
-                return writer;
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+            if (!writer.TryReadFrom(stream, cancellationToken))
+                throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
+            return writer;
         }
         catch
         {

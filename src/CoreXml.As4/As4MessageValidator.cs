@@ -432,7 +432,7 @@ public static class As4MessageValidator
                             maxCipherBytes);
                         using (Stream cipherStream = rawPart.Storage.OpenReadStream())
                         {
-                            if (!pooledCipher.TryReadFrom(cipherStream))
+                            if (!pooledCipher.TryReadFrom(cipherStream, cancellationToken))
                                 throw As4Exception.Create(As4FailureKind.LimitExceeded, "AS4_LIMIT_ARRAY_SIZE");
                         }
                         ReadOnlySpan<byte> cipherBytes = pooledCipher.WrittenSpan;

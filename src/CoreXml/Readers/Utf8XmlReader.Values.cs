@@ -467,12 +467,17 @@ public ref partial struct Utf8XmlReader
         return TryUnescapeUtf8Core(rawUtf8, tokenType, destination, xml11, out bytesWritten);
     }
 
+    private static readonly SearchValues<byte> s_attrUnescapeTriggers10 = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n']);
+    private static readonly SearchValues<byte> s_attrUnescapeTriggers11 = SearchValues.Create([(byte)'&', (byte)'\t', (byte)'\r', (byte)'\n', 0xC2, 0xE2]);
+    private static readonly SearchValues<byte> s_textUnescapeTriggers11 = SearchValues.Create([(byte)'&', (byte)'\r', 0xC2, 0xE2]);
+
     /// <summary>
     /// Unescapes and normalizes a raw UTF-8 XML value span for <paramref name="tokenType"/> under
     /// <paramref name="xmlVersion"/> and decodes the result as a UTF-16 <see cref="string"/>.
     /// </summary>
     /// <remarks>
-    /// Uses a stack-allocated scratch buffer for small values (&lt;= 512 bytes) and a pooled buffer
+    /// Uses a vectorized fast path when no escape or line-normalization bytes are present,
+    /// a stack-allocated scratch buffer for small values (&lt;= 512 bytes), and a pooled buffer
     /// scrubbed with <see cref="CryptographicOperations.ZeroMemory"/> on exit for larger values.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tokenType"/> is not a value-bearing XML token type or <paramref name="xmlVersion"/> is not a defined <see cref="XmlVersion"/> value.</exception>
@@ -498,6 +503,21 @@ public ref partial struct Utf8XmlReader
         if (rawUtf8.IsEmpty)
             return string.Empty;
 
+        if (tokenType == XmlTokenType.Attribute)
+        {
+            SearchValues<byte> triggers = xml11 ? s_attrUnescapeTriggers11 : s_attrUnescapeTriggers10;
+            if (rawUtf8.IndexOfAny(triggers) < 0)
+                return s_utf8.GetString(rawUtf8);
+        }
+        else if (tokenType == XmlTokenType.Text)
+        {
+            bool needsUnescape = xml11
+                ? rawUtf8.IndexOfAny(s_textUnescapeTriggers11) >= 0
+                : rawUtf8.IndexOfAny((byte)'&', (byte)'\r') >= 0;
+            if (!needsUnescape)
+                return s_utf8.GetString(rawUtf8);
+        }
+
         int length = rawUtf8.Length;
         byte[]? rented = null;
         StackBuffer512<byte> scratchStorage = default;
@@ -512,7 +532,7 @@ public ref partial struct Utf8XmlReader
         finally
         {
             if (rented is not null)
-                ZeroingArrayPool.Return(rented);
+                XmlZeroingArrayPool.Return(rented);
             else
                 CryptographicOperations.ZeroMemory(scratchStorage.AsSpan(length));
         }

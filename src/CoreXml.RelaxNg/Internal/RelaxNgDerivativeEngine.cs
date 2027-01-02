@@ -1838,76 +1838,60 @@ internal static class RelaxNgStreamingRunner
         using var state = new RelaxNgValidationState(grammar, options);
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
-        int buffered = 0;
+        int maxBuf = (int)Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+        int initialBuf = Math.Min(DefaultBufferSize, maxBuf);
+        using var streamBuffer = new Utf8XmlStreamBuffer(
+            utf8Xml,
+            initialBufferSize: initialBuf,
+            maxBufferBytes: maxBuf,
+            leaveOpen: true,
+            zeroBuffersOnDispose: true,
+            maxTotalBytes: options.MaxDocumentBytes);
         long totalConsumed = 0;
-        XmlStreamingRetryState retryState = default;
 
-        try
+        while (!state.ShouldStopEarly)
         {
-            while (!state.ShouldStopEarly)
+            if (options.CancellationToken.IsCancellationRequested)
             {
-                if (options.CancellationToken.IsCancellationRequested)
-                {
-                    state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", buffer.AsSpan(0, buffered));
-                    break;
-                }
+                state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", streamBuffer.Buffer);
+                break;
+            }
 
-                if (buffered == buffer.Length)
-                {
-                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
-                    if (buffer.Length >= maxBuffer)
-                    {
-                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
-                            ? "Single XML token exceeds MaxDocumentBytes."
-                            : "Single XML token exceeds maximum supported buffer size.";
-                        state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
-                        break;
-                    }
-                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ZeroingArrayPool.Return(buffer);
-                    buffer = grown;
-                }
-
-                int read = utf8Xml.Read(buffer, buffered, buffer.Length - buffered);
-                bool isFinal = read == 0;
-                buffered += read;
-
-                if (totalConsumed + buffered > options.MaxDocumentBytes)
+            if (!streamBuffer.TryFill())
+            {
+                if (streamBuffer.IsTotalBytesLimitReached)
                 {
                     state.RecordFatalError(
                         RelaxNgErrorCode.LimitExceeded,
                         string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                        totalConsumed + buffered,
+                        streamBuffer.BytesRead + 1,
                         "stx-limit-max-document-bytes",
-                        buffer.AsSpan(0, buffered));
+                        streamBuffer.Buffer);
                     break;
                 }
-
-                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
-                    continue;
-
-                int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state);
-                if (consumed > 0)
+                if (streamBuffer.IsBufferLimitReached)
                 {
-                    state.AdvanceChunkLineInfo(buffer.AsSpan(0, consumed));
-                    totalConsumed += consumed;
-                    int leftover = buffered - consumed;
-                    if (leftover > 0)
-                        buffer.AsSpan(consumed, leftover).CopyTo(buffer);
-                    buffered = leftover;
-                }
-                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
-
-                if (isFinal)
+                    string limitMessage = options.MaxDocumentBytes <= Array.MaxLength
+                        ? "Single XML token exceeds MaxDocumentBytes."
+                        : "Single XML token exceeds maximum supported buffer size.";
+                    state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", streamBuffer.Buffer);
                     break;
+                }
             }
-        }
-        finally
-        {
-            ZeroingArrayPool.Return(buffer);
+
+            ReadOnlySpan<byte> window = streamBuffer.Buffer;
+            bool isFinal = streamBuffer.IsEndOfStream;
+
+            int consumed = ProcessChunk(window, isFinal, totalConsumed, ref readerState, state);
+            if (consumed > 0)
+            {
+                state.AdvanceChunkLineInfo(window[..consumed]);
+                totalConsumed += consumed;
+                streamBuffer.Advance(consumed);
+            }
+
+            if (isFinal)
+                break;
         }
 
         return state.Complete();
@@ -1931,85 +1915,71 @@ internal static class RelaxNgStreamingRunner
         using var state = new RelaxNgValidationState(grammar, options);
         state.MarkHasByteSource();
         var readerState = new Utf8XmlReaderState(options.ReaderOptions);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(DefaultBufferSize);
-        int buffered = 0;
+        int maxBuf = (int)Math.Min(options.MaxDocumentBytes, Array.MaxLength);
+        int initialBuf = Math.Min(DefaultBufferSize, maxBuf);
+        using var streamBuffer = new Utf8XmlStreamBuffer(
+            utf8Xml,
+            initialBufferSize: initialBuf,
+            maxBufferBytes: maxBuf,
+            leaveOpen: true,
+            zeroBuffersOnDispose: true,
+            maxTotalBytes: options.MaxDocumentBytes);
         long totalConsumed = 0;
-        XmlStreamingRetryState retryState = default;
 
-        try
+        while (!state.ShouldStopEarly)
         {
-            while (!state.ShouldStopEarly)
+            if (options.CancellationToken.IsCancellationRequested)
             {
-                if (options.CancellationToken.IsCancellationRequested)
-                {
-                    state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", buffer.AsSpan(0, buffered));
-                    break;
-                }
+                state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", streamBuffer.Buffer);
+                break;
+            }
 
-                if (buffered == buffer.Length)
-                {
-                    long maxBuffer = Math.Min(options.MaxDocumentBytes, Array.MaxLength);
-                    if (buffer.Length >= maxBuffer)
-                    {
-                        string limitMessage = buffer.Length >= options.MaxDocumentBytes
-                            ? "Single XML token exceeds MaxDocumentBytes."
-                            : "Single XML token exceeds maximum supported buffer size.";
-                        state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", buffer.AsSpan(0, buffered));
-                        break;
-                    }
-                    int nextSize = (int)Math.Min(maxBuffer, (long)buffer.Length * 2);
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
-                    buffer.AsSpan(0, buffered).CopyTo(grown);
-                    ZeroingArrayPool.Return(buffer);
-                    buffer = grown;
-                }
+            bool filled;
+            try
+            {
+                filled = await streamBuffer.TryFillAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
+            {
+                state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", streamBuffer.Buffer);
+                break;
+            }
 
-                int read;
-                try
-                {
-                    read = await utf8Xml.ReadAsync(buffer.AsMemory(buffered, buffer.Length - buffered), ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
-                {
-                    state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", buffer.AsSpan(0, buffered));
-                    break;
-                }
-                bool isFinal = read == 0;
-                buffered += read;
-
-                if (totalConsumed + buffered > options.MaxDocumentBytes)
+            if (!filled)
+            {
+                if (streamBuffer.IsTotalBytesLimitReached)
                 {
                     state.RecordFatalError(
                         RelaxNgErrorCode.LimitExceeded,
                         string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
-                        totalConsumed + buffered,
+                        streamBuffer.BytesRead + 1,
                         "stx-limit-max-document-bytes",
-                        buffer.AsSpan(0, buffered));
+                        streamBuffer.Buffer);
                     break;
                 }
-
-                if (retryState.ShouldDefer(buffer.AsSpan(0, buffered), isFinal))
-                    continue;
-
-                int consumed = ProcessChunkCore(buffer.AsSpan(0, buffered), isFinal, totalConsumed, ref readerState, state, cancellationToken);
-                if (consumed > 0)
+                if (streamBuffer.IsBufferLimitReached)
                 {
-                    state.AdvanceChunkLineInfo(buffer.AsSpan(0, consumed));
-                    totalConsumed += consumed;
-                    int leftover = buffered - consumed;
-                    if (leftover > 0)
-                        buffer.AsSpan(consumed, leftover).CopyTo(buffer);
-                    buffered = leftover;
-                }
-                retryState.UpdateAfterPass(buffer.AsSpan(0, buffered), madeProgress: consumed > 0, isFinal, options.MaxDocumentBytes - totalConsumed);
-
-                if (isFinal)
+                    string limitMessage = options.MaxDocumentBytes <= Array.MaxLength
+                        ? "Single XML token exceeds MaxDocumentBytes."
+                        : "Single XML token exceeds maximum supported buffer size.";
+                    state.RecordFatalError(RelaxNgErrorCode.LimitExceeded, limitMessage, totalConsumed, "stx-limit-max-document-bytes", streamBuffer.Buffer);
                     break;
+                }
             }
-        }
-        finally
-        {
-            ZeroingArrayPool.Return(buffer);
+
+            ReadOnlySpan<byte> window = streamBuffer.Buffer;
+            bool isFinal = streamBuffer.IsEndOfStream;
+
+            int consumed = ProcessChunkCore(window, isFinal, totalConsumed, ref readerState, state, cancellationToken);
+            if (consumed > 0)
+            {
+                state.AdvanceChunkLineInfo(window[..consumed]);
+                totalConsumed += consumed;
+                streamBuffer.Advance(consumed);
+            }
+
+            if (isFinal)
+                break;
         }
 
         return state.Complete();

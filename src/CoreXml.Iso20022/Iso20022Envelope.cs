@@ -371,71 +371,60 @@ public static class Iso20022EnvelopeReader
             SkipProcessingInstructions = false,
         };
         var readerState = new Utf8XmlReaderState(readerOptions);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(StreamBufferSize);
-        int buffered = 0;
+        int maxBuf = (int)Math.Min(opts.MaxDocumentBytes, 4 * 1024 * 1024);
+        int initialBuf = Math.Min(StreamBufferSize, maxBuf);
+        using var streamBuffer = new Utf8XmlStreamBuffer(
+            utf8Stream,
+            initialBufferSize: initialBuf,
+            maxBufferBytes: maxBuf,
+            leaveOpen: true,
+            zeroBuffersOnDispose: true,
+            maxTotalBytes: opts.MaxDocumentBytes);
         long totalConsumed = 0;
         bool preambleChecked = false;
 
-        try
+        while (!state.Stopped)
         {
-            while (!state.Stopped)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await streamBuffer.TryFillAsync(preambleChecked ? 0 : 256, cancellationToken).ConfigureAwait(false))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (buffered == buffer.Length)
-                {
-                    if (buffer.Length >= opts.MaxDocumentBytes || buffer.Length >= 4 * 1024 * 1024)
-                    {
-                        state.AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Single XML token exceeds streaming buffer limit.");
-                        break;
-                    }
-                    byte[] grown = ArrayPool<byte>.Shared.Rent(Math.Min(buffer.Length * 2, 4 * 1024 * 1024));
-                    buffer.AsSpan(0, buffered).CopyTo(grown);
-                    CoreXml.Internal.ZeroingArrayPool.Return(buffer);
-                    buffer = grown;
-                }
-
-                int read = await utf8Stream.ReadAsync(buffer.AsMemory(buffered, buffer.Length - buffered), cancellationToken).ConfigureAwait(false);
-                bool isFinal = read == 0;
-                buffered += read;
-
-                if (totalConsumed + buffered > opts.MaxDocumentBytes)
+                if (streamBuffer.IsTotalBytesLimitReached)
                 {
                     state.AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "ISO 20022 envelope exceeds MaxDocumentBytes.");
                     break;
                 }
-
-                if (!preambleChecked && (buffered >= 256 || isFinal))
+                if (streamBuffer.IsBufferLimitReached)
                 {
-                    preambleChecked = true;
-                    Iso20022ValidationDiagnostic? err = Iso20022Utf8Guard.ValidatePreamble(buffer.AsSpan(0, buffered));
-                    if (err is not null)
-                    {
-                        state.MarkFatal();
-                        state.Diagnostics.Add(err);
-                        break;
-                    }
-                }
-
-                if (!preambleChecked)
-                    continue;
-
-                int consumed = ProcessChunk(buffer.AsSpan(0, buffered), isFinal, ref readerState, state);
-                totalConsumed += consumed;
-                if (consumed > 0)
-                {
-                    int remaining = buffered - consumed;
-                    if (remaining > 0)
-                        Buffer.BlockCopy(buffer, consumed, buffer, 0, remaining);
-                    buffered = remaining;
-                }
-
-                if (isFinal)
+                    state.AddFatalDiagnostic(Iso20022ErrorCode.LimitExceeded, "Single XML token exceeds streaming buffer limit.");
                     break;
+                }
             }
-        }
-        finally
-        {
-            CoreXml.Internal.ZeroingArrayPool.Return(buffer);
+
+            ReadOnlySpan<byte> window = streamBuffer.Buffer;
+            bool isFinal = streamBuffer.IsEndOfStream;
+
+            if (!preambleChecked && (window.Length >= 256 || isFinal))
+            {
+                preambleChecked = true;
+                Iso20022ValidationDiagnostic? err = Iso20022Utf8Guard.ValidatePreamble(window);
+                if (err is not null)
+                {
+                    state.MarkFatal();
+                    state.Diagnostics.Add(err);
+                    break;
+                }
+            }
+
+            if (!preambleChecked)
+                continue;
+
+            int consumed = ProcessChunk(window, isFinal, ref readerState, state);
+            totalConsumed += consumed;
+            if (consumed > 0)
+                streamBuffer.Advance(consumed);
+
+            if (isFinal)
+                break;
         }
 
         Iso20022EnvelopeValidationResult result = state.Complete(totalConsumed);

@@ -546,4 +546,314 @@ public sealed class Utf8XmlStreamBufferTests
         }
         return merged;
     }
+
+    private sealed class AsyncChunkedReadStream(byte[] data, int maxChunkBytes, Action<int>? onRead = null) : Stream
+    {
+        private int _pos;
+        public bool Disposed { get; private set; }
+        public int ReadCalls { get; private set; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ReadCalls++;
+            onRead?.Invoke(ReadCalls);
+            int remaining = data.Length - _pos;
+            if (remaining <= 0)
+                return 0;
+
+            int toCopy = Math.Min(remaining, Math.Min(count, maxChunkBytes));
+            data.AsSpan(_pos, toCopy).CopyTo(buffer.AsSpan(offset, toCopy));
+            _pos += toCopy;
+            return toCopy;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
+            ReadCalls++;
+            onRead?.Invoke(ReadCalls);
+            cancellationToken.ThrowIfCancellationRequested();
+            int remaining = data.Length - _pos;
+            if (remaining <= 0)
+                return 0;
+
+            int toCopy = Math.Min(remaining, Math.Min(buffer.Length, maxChunkBytes));
+            data.AsSpan(_pos, toCopy).CopyTo(buffer.Span);
+            _pos += toCopy;
+            return toCopy;
+        }
+
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    [Test]
+    public async Task TryFillAsync_EmptyStream_DisposeAndArgumentValidation_AndPreCanceledToken()
+    {
+        using var emptyStream = new AsyncChunkedReadStream([], maxChunkBytes: 16);
+        using var buffer = new Utf8XmlStreamBuffer(emptyStream, initialBufferSize: 32, maxBufferBytes: 128);
+
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => _ = buffer.TryFillAsync(-1));
+
+        (await buffer.TryFillAsync()).ShouldBeFalse();
+        buffer.IsEndOfStream.ShouldBeTrue();
+        buffer.IsBufferLimitReached.ShouldBeFalse();
+        buffer.IsTotalBytesLimitReached.ShouldBeFalse();
+        buffer.BytesRead.ShouldBe(0L);
+        buffer.Buffer.IsEmpty.ShouldBeTrue();
+
+        // Pre-canceled token cancels deterministically even after EOF.
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Should.ThrowAsync<OperationCanceledException>(async () => _ = await buffer.TryFillAsync(cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(async () => _ = await buffer.TryFillAsync(16, cts.Token));
+
+        buffer.Dispose();
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = buffer.TryFillAsync());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = buffer.TryFillAsync(1));
+    }
+
+    [Test]
+    public async Task TryFillAsync_MinBytes_SingleReadVsFillTarget()
+    {
+        byte[] payload = new byte[40];
+        Array.Fill(payload, (byte)'x');
+
+        using var stream1 = new AsyncChunkedReadStream(payload, maxChunkBytes: 5);
+        using var buf1 = new Utf8XmlStreamBuffer(stream1, initialBufferSize: 32, maxBufferBytes: 64);
+        (await buf1.TryFillAsync()).ShouldBeTrue();
+        stream1.ReadCalls.ShouldBe(1);
+        buf1.Buffer.Length.ShouldBe(5);
+
+        using var stream2 = new AsyncChunkedReadStream(payload, maxChunkBytes: 5);
+        using var buf2 = new Utf8XmlStreamBuffer(stream2, initialBufferSize: 32, maxBufferBytes: 64);
+        (await buf2.TryFillAsync(minBytes: 18)).ShouldBeTrue();
+        stream2.ReadCalls.ShouldBe(4);
+        buf2.Buffer.Length.ShouldBe(20);
+        buf2.BytesRead.ShouldBe(20L);
+
+        (await buf2.TryFillAsync(minBytes: int.MaxValue)).ShouldBeTrue();
+        buf2.Buffer.Length.ShouldBe(32);
+        buf2.IsEndOfStream.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task TryFillAsync_Compaction_Growth_And_ExactNonPowerOfTwoMaxBufferBytes()
+    {
+        byte[] data = Encoding.ASCII.GetBytes("<root>" + new string('a', 40) + "</root>");
+        using var stream = new AsyncChunkedReadStream(data, maxChunkBytes: 7);
+        using var buffer = new Utf8XmlStreamBuffer(stream, initialBufferSize: 10, maxBufferBytes: 24);
+
+        (await buffer.TryFillAsync(int.MaxValue)).ShouldBeTrue();
+        buffer.BufferCapacity.ShouldBe(16);
+        buffer.Buffer.Length.ShouldBe(16);
+
+        int start = buffer.BufferOffset + 1;
+        buffer.Advance(6);
+        buffer.GetRetainedSlice(start, 4).ToArray().ShouldBe("root"u8.ToArray());
+
+        (await buffer.TryFillAsync(int.MaxValue)).ShouldBeTrue();
+        buffer.BufferOffset.ShouldBe(0);
+        buffer.Buffer.Length.ShouldBe(16);
+        buffer.Buffer.ToArray().ShouldBe(data[6..22]);
+
+        (await buffer.TryFillAsync(int.MaxValue)).ShouldBeTrue();
+        buffer.BufferCapacity.ShouldBe(24);
+        buffer.Buffer.Length.ShouldBe(24);
+        buffer.IsBufferLimitReached.ShouldBeFalse();
+
+        (await buffer.TryFillAsync()).ShouldBeFalse();
+        buffer.IsBufferLimitReached.ShouldBeTrue();
+        buffer.IsEndOfStream.ShouldBeFalse();
+    }
+
+    [Test]
+    public async Task TryFillAsync_MaxTotalBytes_ExactFit_Overflow_And_ProbeZeroing()
+    {
+        byte[] exactData = Encoding.ASCII.GetBytes("<root>0123456789</root>");
+        var exactPool = new CanaryArrayPool();
+        using (var stream = new AsyncChunkedReadStream(exactData, maxChunkBytes: 7))
+        using (var buffer = new Utf8XmlStreamBuffer(stream, exactPool, initialBufferSize: 16, maxBufferBytes: 64, zeroBuffersOnDispose: true, maxTotalBytes: exactData.Length))
+        {
+            while (await buffer.TryFillAsync())
+            {
+                buffer.Advance(buffer.Buffer.Length);
+            }
+
+            buffer.IsEndOfStream.ShouldBeTrue();
+            buffer.IsTotalBytesLimitReached.ShouldBeFalse();
+            buffer.BytesRead.ShouldBe(exactData.Length);
+        }
+        exactPool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+
+        // Overflow detected during ReadAsync (read > remaining) -> zeroes overflow bytes and sets IsTotalBytesLimitReached.
+        byte[] overflowData = Encoding.ASCII.GetBytes("SECRET_OVERFLOW_PAYLOAD_123456789");
+        var overflowPool = new CanaryArrayPool();
+        using (var stream = new AsyncChunkedReadStream(overflowData, maxChunkBytes: 64))
+        using (var buffer = new Utf8XmlStreamBuffer(stream, overflowPool, initialBufferSize: 32, maxBufferBytes: 64, zeroBuffersOnDispose: true, maxTotalBytes: 16))
+        {
+            (await buffer.TryFillAsync()).ShouldBeFalse();
+            buffer.IsTotalBytesLimitReached.ShouldBeTrue();
+            buffer.IsBufferLimitReached.ShouldBeFalse();
+            buffer.IsEndOfStream.ShouldBeFalse();
+            buffer.BytesRead.ShouldBe(0L);
+        }
+        overflowPool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+
+        // Exact limit reached in chunks, followed by ProbeForTotalLimitAsync detecting +1 byte and zeroing the 1-byte rental.
+        var probePool = new CanaryArrayPool();
+        using (var stream = new AsyncChunkedReadStream(overflowData, maxChunkBytes: 8))
+        using (var buffer = new Utf8XmlStreamBuffer(stream, probePool, initialBufferSize: 32, maxBufferBytes: 64, zeroBuffersOnDispose: true, maxTotalBytes: 16))
+        {
+            (await buffer.TryFillAsync()).ShouldBeTrue();
+            buffer.BytesRead.ShouldBe(8L);
+            (await buffer.TryFillAsync()).ShouldBeTrue();
+            buffer.BytesRead.ShouldBe(16L);
+            buffer.IsTotalBytesLimitReached.ShouldBeFalse();
+
+            (await buffer.TryFillAsync()).ShouldBeFalse();
+            buffer.IsTotalBytesLimitReached.ShouldBeTrue();
+            buffer.IsEndOfStream.ShouldBeFalse();
+        }
+        // 1 main buffer + 1 probe buffer rented and both returned zeroed.
+        probePool.TotalRents.ShouldBe(2);
+        probePool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+    }
+
+    [Test]
+    public async Task TryFillAsync_ZeroProgressRetryBackoff_CoalescesAndBreaksOnClosingDelimiter()
+    {
+        // Build an incomplete comment >= 4096 bytes, followed by more payload and "-->" delimiter.
+        string prefix = "<!--" + new string('a', 5000);
+        string middle = new string('b', 1000) + "-->";
+        string suffix = new string('c', 8000);
+        byte[] data = Encoding.ASCII.GetBytes(prefix + middle + suffix);
+
+        using var stream = new AsyncChunkedReadStream(data, maxChunkBytes: 256);
+        using var buffer = new Utf8XmlStreamBuffer(stream, initialBufferSize: 32768, maxBufferBytes: 65536);
+
+        // Initial fill reaches >= 4096 bytes without calling Advance.
+        (await buffer.TryFillAsync(minBytes: prefix.Length)).ShouldBeTrue();
+        int callsBeforeBackoff = stream.ReadCalls;
+        int bufferedBeforeBackoff = buffer.Buffer.Length;
+        (bufferedBeforeBackoff >= 4096).ShouldBeTrue();
+
+        // Next TryFillAsync() without Advance enters exponential backoff (target = 2 * initialCount)
+        // and coalesces multiple 256-byte reads, breaking early once "-->" arrives rather than reading all 2x bytes.
+        (await buffer.TryFillAsync()).ShouldBeTrue();
+        int additionalCalls = stream.ReadCalls - callsBeforeBackoff;
+        (additionalCalls > 1).ShouldBeTrue();
+        (buffer.Buffer.Length < bufferedBeforeBackoff * 2).ShouldBeTrue();
+        buffer.Buffer.IndexOf("-->"u8).ShouldBeGreaterThanOrEqualTo(0);
+    }
+
+    [Test]
+    public async Task TryFillAsync_MidReadCancellation_ThrowsAndZeroesPooledBuffers()
+    {
+        byte[] data = Encoding.ASCII.GetBytes("<root>" + new string('z', 200) + "</root>");
+        using var cts = new CancellationTokenSource();
+        var pool = new CanaryArrayPool();
+
+        using (var stream = new AsyncChunkedReadStream(data, maxChunkBytes: 16, onRead: call =>
+        {
+            if (call == 2)
+                cts.Cancel();
+        }))
+        using (var buffer = new Utf8XmlStreamBuffer(stream, pool, initialBufferSize: 64, maxBufferBytes: 256, zeroBuffersOnDispose: true))
+        {
+            (await buffer.TryFillAsync(cts.Token)).ShouldBeTrue();
+            await Should.ThrowAsync<OperationCanceledException>(async () => _ = await buffer.TryFillAsync(cts.Token));
+        }
+
+        pool.AssertAllReturnedAndZeroed(requireZeroedOnEntry: true);
+    }
+
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(13)]
+    public async Task TryFillAsync_SplitTokenBoundaryCuts_MatchFullParse(int chunkSize)
+    {
+        const string xml =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+            "<ns:root xmlns:ns=\"urn:test\" attr=\"a &amp; b\">" +
+            "<!-- comment -->" +
+            "<?pi data?>" +
+            "<ns:item id=\"42\">h\u00e9llo <![CDATA[<>]]>&lt;world&gt;</ns:item>" +
+            "<empty/>" +
+            "<ns:emptyAttr x=\"1\"/>" +
+            "</ns:root>";
+
+        byte[] utf8 = Encoding.UTF8.GetBytes(xml);
+        var expected = CollectTokens(utf8);
+
+        using var stream = new AsyncChunkedReadStream(utf8, chunkSize);
+        using var buffer = new Utf8XmlStreamBuffer(stream, initialBufferSize: 8, maxBufferBytes: 4096);
+        var state = new Utf8XmlReaderState(new Utf8XmlReaderOptions());
+        var actual = new List<(XmlTokenType Type, string Name, string Prefix, string Local, string Value, bool Empty)>();
+
+        while (true)
+        {
+            if (buffer.Buffer.IsEmpty && !buffer.IsEndOfStream)
+                _ = await buffer.TryFillAsync();
+            if (buffer.Buffer.IsEmpty && buffer.IsEndOfStream)
+                break;
+
+            int consumed = ReadOneToken(buffer.Buffer, buffer.IsEndOfStream, ref state, actual, out bool yielded);
+            if (consumed > 0)
+                buffer.Advance(consumed);
+            if (yielded)
+                continue;
+
+            if (buffer.IsEndOfStream)
+                break;
+
+            (await buffer.TryFillAsync()).ShouldBeTrue();
+        }
+
+        CoalesceText(actual).ShouldBe(expected);
+    }
+
+    private static int ReadOneToken(
+        ReadOnlySpan<byte> span,
+        bool isFinal,
+        ref Utf8XmlReaderState state,
+        List<(XmlTokenType Type, string Name, string Prefix, string Local, string Value, bool Empty)> actual,
+        out bool yielded)
+    {
+        var reader = new Utf8XmlReader(span, isFinal, state);
+        if (reader.Read())
+        {
+            actual.Add((
+                reader.TokenType,
+                Encoding.UTF8.GetString(reader.NameSpan),
+                Encoding.UTF8.GetString(reader.PrefixSpan),
+                Encoding.UTF8.GetString(reader.LocalNameSpan),
+                Encoding.UTF8.GetString(reader.ValueSpan),
+                reader.IsEmptyElement));
+            state = reader.CurrentState;
+            yielded = true;
+            return (int)reader.BytesConsumed;
+        }
+
+        state = reader.CurrentState;
+        yielded = false;
+        return (int)reader.BytesConsumed;
+    }
 }
