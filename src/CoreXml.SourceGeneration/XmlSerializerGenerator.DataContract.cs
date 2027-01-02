@@ -347,6 +347,8 @@ public sealed partial class XmlSerializerGenerator
         var reserved = new List<string>();
         reserved.AddRange(s_reservedContextMembers);
         reserved.Add("__xmlDcAreConvertersSafe");
+        reserved.Add("__xmlDcConvCache");
+        reserved.Add("__xmlDcResolveConvCache");
         reserved.Add("__xmlDcTrySerializeCore");
         reserved.Add("__xmlDcAppendEscaped");
         reserved.Add("__xmlDcAppendLayout");
@@ -545,7 +547,7 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine("private readonly global::CoreXml.Serialization.DataContractDictionaryConverter<global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>, TKey, TValue> _inner;");
                         w.WriteLine("public __xmlDcFrozenDictConv(string entryName, string keyName, string valueName, string ns) =>");
                         using (w.IndentScope())
-                            w.WriteLine("_inner = new(entryName, keyName, valueName, ns, static () => new global::System.Collections.Generic.Dictionary<TKey, TValue>(), static (__d, __k, __v) => { var __m = (global::System.Collections.Generic.IDictionary<TKey, TValue>)__d; if (__m.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __m.Add(__k, __v); });");
+                            w.WriteLine("_inner = new(entryName, keyName, valueName, ns, static () => new global::System.Collections.Generic.Dictionary<TKey, TValue>(), static (__d, __k, __v) => { if (!((global::System.Collections.Generic.Dictionary<TKey, TValue>)__d).TryAdd(__k, __v)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); });");
                         using (w.Method("public override global::System.Collections.Frozen.FrozenDictionary<TKey, TValue>? Read(global::CoreXml.CoreXmlReader reader, global::CoreXml.XmlSerializerOptions options)"))
                         {
                             w.WriteLine("var __d = (global::System.Collections.Generic.Dictionary<TKey, TValue>?)_inner.Read(reader, options);");
@@ -561,7 +563,7 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine("private readonly global::CoreXml.Serialization.DataContractDictionaryConverter<global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>, TKey, TValue> _inner;");
                         w.WriteLine("public __xmlDcImmDictConv(string entryName, string keyName, string valueName, string ns) =>");
                         using (w.IndentScope())
-                            w.WriteLine("_inner = new(entryName, keyName, valueName, ns, static () => new global::System.Collections.Generic.Dictionary<TKey, TValue>(), static (__d, __k, __v) => { var __m = (global::System.Collections.Generic.IDictionary<TKey, TValue>)__d; if (__m.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __m.Add(__k, __v); });");
+                            w.WriteLine("_inner = new(entryName, keyName, valueName, ns, static () => new global::System.Collections.Generic.Dictionary<TKey, TValue>(), static (__d, __k, __v) => { if (!((global::System.Collections.Generic.Dictionary<TKey, TValue>)__d).TryAdd(__k, __v)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); });");
                         using (w.Method("public override global::System.Collections.Immutable.ImmutableDictionary<TKey, TValue>? Read(global::CoreXml.CoreXmlReader reader, global::CoreXml.XmlSerializerOptions options)"))
                         {
                             w.WriteLine("var __d = (global::System.Collections.Generic.Dictionary<TKey, TValue>?)_inner.Read(reader, options);");
@@ -588,10 +590,15 @@ public sealed partial class XmlSerializerGenerator
                     }
                     else
                     {
+                        bool isExactBclDict = dictSym.TypeKind == TypeKind.Interface || dictSym.IsAbstract ||
+                            string.Equals(dictOrig, "System.Collections.Generic.Dictionary<TKey, TValue>", StringComparison.Ordinal);
                         string concreteFqn = dictSym.TypeKind == TypeKind.Interface || dictSym.IsAbstract
                             ? $"global::System.Collections.Generic.Dictionary<{keyFqn}, {valFqn}>"
                             : dictFqn;
-                        w.WriteLine($"private static readonly global::CoreXml.Serialization.DataContractDictionaryConverter<{dictFqn}, {keyFqn}, {valFqn}> __xmlDcDictConv_{d} = new({Literal(entryName)}, {Literal(keyName)}, {Literal(valName)}, {Literal(dictNs)}, static () => new {concreteFqn}(), static (__d, __k, __v) => {{ var __map = (global::System.Collections.Generic.IDictionary<{keyFqn}, {valFqn}>)__d; if (__map.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __map.Add(__k, __v); }});");
+                        string addBody = isExactBclDict
+                            ? $"if (!((global::System.Collections.Generic.Dictionary<{keyFqn}, {valFqn}>)__d).TryAdd(__k, __v)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\");"
+                            : $"var __map = (global::System.Collections.Generic.IDictionary<{keyFqn}, {valFqn}>)__d; if (__map.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __map.Add(__k, __v);";
+                        w.WriteLine($"private static readonly global::CoreXml.Serialization.DataContractDictionaryConverter<{dictFqn}, {keyFqn}, {valFqn}> __xmlDcDictConv_{d} = new({Literal(entryName)}, {Literal(keyName)}, {Literal(valName)}, {Literal(dictNs)}, static () => new {concreteFqn}(), static (__d, __k, __v) => {{ {addBody} }});");
                     }
                 }
 

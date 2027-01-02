@@ -55,8 +55,8 @@ public sealed partial class XmlSerializerGenerator
             var reason = IsWriteLocallySupportedModel(coreAssembly, module, modelSet, model, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans);
             if (reason is null)
                 supported.Add(model);
-            else if (bailoutReasons is not null && !bailoutReasons.ContainsKey(model))
-                bailoutReasons[model] = reason;
+            else
+                bailoutReasons?.TryAdd(model, reason);
         }
 
         void PruneUnreferenced()
@@ -91,8 +91,7 @@ public sealed partial class XmlSerializerGenerator
             if (ComputeStaticMaxWriteDepth(coreAssembly, module, model, supported, depthMemo, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans) > DefaultMaxDepth)
             {
                 supported.Remove(model);
-                if (bailoutReasons is not null && !bailoutReasons.ContainsKey(model))
-                    bailoutReasons[model] = "static write depth exceeds default MaxDepth (64)";
+                bailoutReasons?.TryAdd(model, "static write depth exceeds default MaxDepth (64)");
                 depthPruned = true;
             }
         }

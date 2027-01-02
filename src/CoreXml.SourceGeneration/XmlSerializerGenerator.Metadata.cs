@@ -1816,8 +1816,7 @@ public sealed partial class XmlSerializerGenerator
                     if (HasAnnotatedGenericModelType(module, up.Cases[ci].CaseType))
                     {
                         allowed.Remove(model);
-                        if (bailoutReasons is not null && !bailoutReasons.ContainsKey(model))
-                            bailoutReasons[model] = "union case uses an XML-annotated generic model type";
+                        bailoutReasons?.TryAdd(model, "union case uses an XML-annotated generic model type");
                         changed = true;
                         break;
                     }

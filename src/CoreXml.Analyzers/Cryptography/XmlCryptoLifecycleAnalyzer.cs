@@ -1199,12 +1199,8 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
     }
 
     private static bool IsPostQuantumOrTransitionName(string name) =>
-        name.StartsWith("TransitionPostQuantumStrictClassical", StringComparison.Ordinal) ||
-        name.StartsWith("PostQuantum", StringComparison.Ordinal) ||
-        name.StartsWith("Cnsa20", StringComparison.Ordinal) ||
-        name.StartsWith("CreateCnsa20", StringComparison.Ordinal) ||
-        name.Contains("PostQuantum") ||
-        name.Contains("Cnsa20");
+        name.IndexOf("PostQuantum", StringComparison.Ordinal) >= 0 ||
+        name.IndexOf("Cnsa20", StringComparison.Ordinal) >= 0;
 
     private static bool HasEnclosingExplicitTypeSyntax(ImplicitObjectCreationExpressionSyntax creation)
     {
@@ -1444,6 +1440,33 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    private static void ReportReplaceMember(
+        SyntaxNodeAnalysisContext context,
+        DiagnosticDescriptor descriptor,
+        Location location,
+        string replacementMemberName,
+        object arg0)
+    {
+        var props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+        props.Add(FixKindProperty, FixKindReplaceMember);
+        props.Add(ReplacementNameProperty, replacementMemberName);
+        context.ReportDiagnostic(Diagnostic.Create(descriptor, location, props.ToImmutable(), arg0));
+    }
+
+    private static void ReportReplaceMember(
+        SyntaxNodeAnalysisContext context,
+        DiagnosticDescriptor descriptor,
+        Location location,
+        string replacementMemberName,
+        object arg0,
+        object arg1)
+    {
+        var props = ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+        props.Add(FixKindProperty, FixKindReplaceMember);
+        props.Add(ReplacementNameProperty, replacementMemberName);
+        context.ReportDiagnostic(Diagnostic.Create(descriptor, location, props.ToImmutable(), arg0, arg1));
     }
 
     private static void ReportReplaceMember(
