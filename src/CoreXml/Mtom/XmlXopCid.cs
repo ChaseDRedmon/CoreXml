@@ -123,6 +123,8 @@ public static class XmlXopCid
     {
         if (string.IsNullOrWhiteSpace(headerValue))
             throw new XmlProcessingException("MIME part Content-ID header cannot be empty.");
+        if (headerValue.AsSpan().ContainsAny('\r', '\n', '\0'))
+            throw new XmlProcessingException("MIME part Content-ID header contains forbidden CR, LF, or NUL character.");
 
         ReadOnlySpan<char> trimmed = headerValue.AsSpan().Trim();
         if (trimmed.Length >= 2 && trimmed[0] == '<' && trimmed[^1] == '>')
@@ -139,7 +141,7 @@ public static class XmlXopCid
     /// </summary>
     public static bool TryNormalizeHeaderContentId(string? headerValue, [NotNullWhen(true)] out string? contentId)
     {
-        if (string.IsNullOrWhiteSpace(headerValue))
+        if (string.IsNullOrWhiteSpace(headerValue) || headerValue.AsSpan().ContainsAny('\r', '\n', '\0'))
         {
             contentId = null;
             return false;

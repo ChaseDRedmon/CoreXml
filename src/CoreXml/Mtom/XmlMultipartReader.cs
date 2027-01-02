@@ -112,6 +112,48 @@ public sealed class XmlMultipartSection
 
     /// <summary>Gets the raw <c>Content-Transfer-Encoding</c> header value if present.</summary>
     public string? ContentTransferEncoding => Headers.TryGetValue("Content-Transfer-Encoding", out string? v) ? v : null;
+
+    /// <summary>
+    /// Returns a readable <see cref="Stream"/> over the decoded body of this MIME section according to its
+    /// <c>Content-Transfer-Encoding</c> header, optionally enforcing a maximum decoded byte limit.
+    /// </summary>
+    /// <param name="maxDecodedBytes">
+    /// Optional hard limit on decoded bytes emitted from the returned stream. Throws
+    /// <see cref="XmlProcessingException"/> with <see cref="XmlProcessingFailureKind.MaxSizeExceeded"/>
+    /// before emitting bytes beyond this limit.
+    /// </param>
+    /// <returns>
+    /// For absent, empty, <c>binary</c>, <c>8bit</c>, or <c>7bit</c> transfer encodings, returns <see cref="Body"/>
+    /// (or a bounded wrapper when <paramref name="maxDecodedBytes"/> is specified). For <c>base64</c>, returns
+    /// a strict streaming RFC 2045 Base64 decoding stream.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDecodedBytes"/> is negative.</exception>
+    /// <exception cref="XmlProcessingException">
+    /// The <c>Content-Transfer-Encoding</c> header specifies an unsupported transfer encoding.
+    /// </exception>
+    public Stream GetDecodedBodyStream(long? maxDecodedBytes = null)
+    {
+        if (maxDecodedBytes is long limit)
+            ArgumentOutOfRangeException.ThrowIfNegative(limit, nameof(maxDecodedBytes));
+
+        string? cte = ContentTransferEncoding;
+        if (string.IsNullOrWhiteSpace(cte) ||
+            string.Equals(cte, "binary", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(cte, "8bit", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(cte, "7bit", StringComparison.OrdinalIgnoreCase))
+        {
+            return maxDecodedBytes is long maxBytes
+                ? new BoundedReadStream(Body, maxBytes)
+                : Body;
+        }
+
+        if (string.Equals(cte, "base64", StringComparison.OrdinalIgnoreCase))
+            return new StreamingBase64DecodeStream(Body, maxDecodedBytes);
+
+        throw new XmlProcessingException(
+            $"Unsupported MIME Content-Transfer-Encoding '{cte}'.",
+            XmlProcessingFailureKind.Unspecified);
+    }
 }
 
 /// <summary>
@@ -953,10 +995,12 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
                 int nl = rem.IndexOf((byte)'\n');
                 ReadOnlySpan<byte> line = nl >= 0 ? rem[..nl] : rem;
                 pos = nl >= 0 ? pos + nl + 1 : headerBytes.Length;
-                if (!line.IsEmpty && line[^1] == (byte)'\r')
+                if (nl >= 0 && !line.IsEmpty && line[^1] == (byte)'\r')
                     line = line[..^1];
                 if (line.IsEmpty)
                     continue;
+                if (line.ContainsAny((byte)'\r', (byte)'\n', (byte)'\0'))
+                    throw new XmlProcessingException("MIME part header line contains forbidden CR, LF, or NUL character.", XmlProcessingFailureKind.Unspecified);
 
                 if (line[0] is (byte)' ' or (byte)'\t')
                 {
@@ -1053,8 +1097,12 @@ public sealed class XmlMultipartReader : IDisposable, IAsyncDisposable
             ReadOnlySpan<byte> rawName = TrimHeaderValueBytes(line[..colon]);
             if (rawName.IsEmpty)
                 throw new XmlProcessingException("Malformed MIME part header line.", XmlProcessingFailureKind.Unspecified);
+            if (rawName.ContainsAny((byte)'\r', (byte)'\n', (byte)'\0'))
+                throw new XmlProcessingException("MIME part header name contains forbidden CR, LF, or NUL character.", XmlProcessingFailureKind.Unspecified);
 
             ReadOnlySpan<byte> rawVal = TrimHeaderValueBytes(line[(colon + 1)..]);
+            if (rawVal.ContainsAny((byte)'\r', (byte)'\n', (byte)'\0'))
+                throw new XmlProcessingException("MIME part header value contains forbidden CR, LF, or NUL character.", XmlProcessingFailureKind.Unspecified);
 
             string name = DecodeCommonHeaderName(rawName);
             string value = DecodeCommonHeaderValue(rawVal);

@@ -1,6 +1,35 @@
 #nullable enable
 CoreXml.Internal.FastUtf8Buffer.AbortAndDispose() -> void
 CoreXml.Internal.XmlCrc32
+CoreXml.Mtom.XmlMtomPackageWriter.OpenSoap12BodyStream(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions) -> System.IO.Stream!
+CoreXml.Mtom.XmlMtomPackageWriter.OpenSoap12BodyStreamAsync(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.IO.Stream!>
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePart(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.IO.Stream! bodyInnerXml) -> long
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePart(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.ReadOnlyMemory<byte> bodyInnerXmlUtf8) -> void
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePartAsync(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.IO.Stream! bodyInnerXml, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<long>
+CoreXml.Mtom.XmlMtomPackageWriter.WriteSoap12EnvelopePartAsync(CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, System.ReadOnlyMemory<byte> bodyInnerXmlUtf8, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+CoreXml.Mtom.XmlMtomPackageWriter.XmlMtomPackageWriter(System.IO.Stream! output, CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions! soapOptions, string? boundary = null, string? startContentId = null, CoreXml.Mtom.XmlXopLimits? limits = null, bool leaveOpen = true) -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.Action.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.Action.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.AdditionalHeaderXmlUtf8.get -> System.ReadOnlyMemory<byte>
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.AdditionalHeaderXmlUtf8.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EmitXmlDeclaration.get -> bool
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EmitXmlDeclaration.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EnvelopeNamespaces.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.EnvelopeNamespaces.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.From.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.From.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.MessageId.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.MessageId.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.RelatesTo.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.RelatesTo.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.ReplyTo.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.ReplyTo.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.StripBodyXmlDeclaration.get -> bool
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.StripBodyXmlDeclaration.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.To.get -> string?
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.To.init -> void
+CoreXml.Mtom.XmlMtomSoap12EnvelopeOptions.XmlMtomSoap12EnvelopeOptions() -> void
 CoreXml.Mtom.XmlMultipartContentType
 CoreXml.Mtom.XmlMultipartContentType.Boundary.get -> string!
 CoreXml.Mtom.XmlMultipartContentType.MediaType.get -> string!
@@ -10,6 +39,7 @@ CoreXml.Mtom.XmlMultipartContentType.StartInfo.get -> string?
 CoreXml.Mtom.XmlMultipartContentType.TryGetNormalizedStartContentId(out string? contentId) -> bool
 CoreXml.Mtom.XmlMultipartContentType.Type.get -> string?
 CoreXml.Mtom.XmlMultipartReader.XmlMultipartReader(System.ReadOnlyMemory<byte> input, string! boundary, CoreXml.Mtom.XmlMultipartReaderOptions? options = null) -> void
+CoreXml.Mtom.XmlMultipartSection.GetDecodedBodyStream(long? maxDecodedBytes = null) -> System.IO.Stream!
 CoreXml.Mtom.XmlMultipartTransferEncoding
 CoreXml.Mtom.XmlMultipartTransferEncoding.Base64 = 3 -> CoreXml.Mtom.XmlMultipartTransferEncoding
 CoreXml.Mtom.XmlMultipartTransferEncoding.Binary = 0 -> CoreXml.Mtom.XmlMultipartTransferEncoding
