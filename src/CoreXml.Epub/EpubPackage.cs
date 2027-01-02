@@ -171,11 +171,27 @@ public sealed class EpubPackage : IDisposable
     }
 
     /// <summary>Parses an XML entry inside the EPUB using DTD-prohibited <see cref="XmlDocument.Parse(ReadOnlySpan{byte}, Utf8XmlReaderOptions, int)"/>.</summary>
-    public XmlDocument ReadXmlDocument(string normalizedPath)
+    public XmlDocument ReadXmlDocument(string normalizedPath) =>
+        ReadXmlDocument(normalizedPath, Limits.PrivacySafeDiagnostics);
+
+    internal XmlDocument ReadXmlDocument(string normalizedPath, bool privacySafe)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        byte[] bytes = ReadBoundedEntryBytes(ZipReader, normalizedPath, Limits.MaxXmlBytes, Limits.PrivacySafeDiagnostics);
-        return ParseXmlStrict(bytes, normalizedPath, Limits.MaxXmlBytes, EpubFailureKind.InvalidPackageDocument, Limits.PrivacySafeDiagnostics);
+        byte[] bytes = ReadBoundedEntryBytes(ZipReader, normalizedPath, Limits.MaxXmlBytes, privacySafe);
+        return ParseXmlStrict(bytes, normalizedPath, Limits.MaxXmlBytes, EpubFailureKind.InvalidPackageDocument, privacySafe);
+    }
+
+    internal static string? SanitizeEntryPath(string? entryPath, bool privacySafe)
+    {
+        if (!privacySafe || entryPath is null)
+            return entryPath;
+
+        return entryPath is EpubConstants.MimetypePath
+            or EpubConstants.ContainerPath
+            or EpubConstants.EncryptionPath
+            or EpubConstants.SignaturesPath
+            ? entryPath
+            : null;
     }
 
     /// <inheritdoc />
@@ -416,6 +432,7 @@ public sealed class EpubPackage : IDisposable
         }
 
         var diags = new List<EpubDiagnostic>();
+        string? safeOpfPath = limits.PrivacySafeDiagnostics ? null : opfPath;
         string version = root.GetAttribute("version") ?? string.Empty;
         string? uniqueIdAttr = root.GetAttribute("unique-identifier");
         string? packageLang = root.GetAttribute("lang", EpubConstants.XmlNamespace);
@@ -433,21 +450,21 @@ public sealed class EpubPackage : IDisposable
             if (child.LocalNameEquals("metadata"u8))
             {
                 if (metadataEl is not null)
-                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_DUPLICATE_METADATA", "Duplicate <metadata> element in OPF package.", opfPath));
+                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_DUPLICATE_METADATA", "Duplicate <metadata> element in OPF package.", safeOpfPath));
                 else
                     metadataEl = child;
             }
             else if (child.LocalNameEquals("manifest"u8))
             {
                 if (manifestEl is not null)
-                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_DUPLICATE_MANIFEST", "Duplicate <manifest> element in OPF package.", opfPath));
+                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_DUPLICATE_MANIFEST", "Duplicate <manifest> element in OPF package.", safeOpfPath));
                 else
                     manifestEl = child;
             }
             else if (child.LocalNameEquals("spine"u8))
             {
                 if (spineEl is not null)
-                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_DUPLICATE_SPINE", "Duplicate <spine> element in OPF package.", opfPath));
+                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_DUPLICATE_SPINE", "Duplicate <spine> element in OPF package.", safeOpfPath));
                 else
                     spineEl = child;
             }
@@ -465,7 +482,7 @@ public sealed class EpubPackage : IDisposable
             {
                 if (metadata.Count >= limits.MaxMetadataEntries)
                 {
-                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_METADATA_LIMIT", string.Create(CultureInfo.InvariantCulture, $"Metadata entries exceeded MaxMetadataEntries ({limits.MaxMetadataEntries})."), opfPath));
+                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_METADATA_LIMIT", string.Create(CultureInfo.InvariantCulture, $"Metadata entries exceeded MaxMetadataEntries ({limits.MaxMetadataEntries})."), safeOpfPath));
                     break;
                 }
 
@@ -509,7 +526,7 @@ public sealed class EpubPackage : IDisposable
         }
         else
         {
-            diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MISSING_METADATA", "Missing required <metadata> element in OPF package.", opfPath));
+            diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MISSING_METADATA", "Missing required <metadata> element in OPF package.", safeOpfPath));
         }
 
         if (uniqueIdMatches > 1)
@@ -520,7 +537,7 @@ public sealed class EpubPackage : IDisposable
                 limits.PrivacySafeDiagnostics
                     ? "Multiple <dc:identifier> elements match unique-identifier."
                     : $"Multiple <dc:identifier> elements match unique-identifier '{uniqueIdAttr}'.",
-                limits.PrivacySafeDiagnostics ? null : opfPath));
+                safeOpfPath));
         }
 
         var manifest = new List<EpubManifestItem>();
@@ -533,7 +550,7 @@ public sealed class EpubPackage : IDisposable
 
                 if (manifest.Count >= limits.MaxManifestItems)
                 {
-                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MANIFEST_LIMIT", string.Create(CultureInfo.InvariantCulture, $"Manifest items exceeded MaxManifestItems ({limits.MaxManifestItems})."), opfPath));
+                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MANIFEST_LIMIT", string.Create(CultureInfo.InvariantCulture, $"Manifest items exceeded MaxManifestItems ({limits.MaxManifestItems})."), safeOpfPath));
                     break;
                 }
 
@@ -557,7 +574,7 @@ public sealed class EpubPackage : IDisposable
                         limits.PrivacySafeDiagnostics
                             ? "Manifest item has an invalid href."
                             : $"Manifest item '{id}' has invalid href '{href}': {reason}",
-                        limits.PrivacySafeDiagnostics ? null : opfPath));
+                        safeOpfPath));
                 }
                 else
                 {
@@ -569,7 +586,7 @@ public sealed class EpubPackage : IDisposable
         }
         else
         {
-            diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MISSING_MANIFEST", "Missing required <manifest> element in OPF package.", opfPath));
+            diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MISSING_MANIFEST", "Missing required <manifest> element in OPF package.", safeOpfPath));
         }
 
         var spine = new List<EpubSpineItem>();
@@ -582,7 +599,7 @@ public sealed class EpubPackage : IDisposable
 
                 if (spine.Count >= limits.MaxSpineItems)
                 {
-                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_SPINE_LIMIT", string.Create(CultureInfo.InvariantCulture, $"Spine items exceeded MaxSpineItems ({limits.MaxSpineItems})."), opfPath));
+                    diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_SPINE_LIMIT", string.Create(CultureInfo.InvariantCulture, $"Spine items exceeded MaxSpineItems ({limits.MaxSpineItems})."), safeOpfPath));
                     break;
                 }
 
@@ -595,7 +612,7 @@ public sealed class EpubPackage : IDisposable
         }
         else
         {
-            diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MISSING_SPINE", "Missing required <spine> element in OPF package.", opfPath));
+            diags.Add(new EpubDiagnostic(EpubSeverity.Error, "EPUB_OPF_MISSING_SPINE", "Missing required <spine> element in OPF package.", safeOpfPath));
         }
 
         return new EpubPackageDocument(

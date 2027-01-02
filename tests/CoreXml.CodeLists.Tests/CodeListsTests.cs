@@ -443,6 +443,105 @@ public sealed class CodeListsTests
             ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(overNonSeekable, new CodeListOptions { MaxBytes = payload.Length - 1 })).FailureKind.ShouldBe(CodeListsFailureKind.LimitExceeded);
     }
 
+    [TestCase(0)]
+    [TestCase(-1)]
+    [TestCase(int.MinValue)]
+    public void CvaOptions_RejectsNonPositiveMaxIncludedDocuments(int invalidLimit)
+    {
+        var tables = new Dictionary<string, CodeListTable>(StringComparer.Ordinal);
+        const string emptyCva = """
+            <cva:ContextValueAssociation xmlns:cva="http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/">
+              <ValueLists/><Contexts/>
+            </cva:ContextValueAssociation>
+            """;
+
+        CodeListsException ex = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(
+            () => CvaCompiler.Compile(emptyCva, tables, new CvaOptions { MaxIncludedDocuments = invalidLimit }));
+        ex.FailureKind.ShouldBe(CodeListsFailureKind.InvalidDocument);
+    }
+
+    [Test]
+    public void CvaCompiler_MaxIncludedDocuments_BlocksDiamondDagAndWideSiblings_PreservesCyclePrecedence()
+    {
+        var tables = new Dictionary<string, CodeListTable>(StringComparer.Ordinal);
+        static byte[] MakeIncludeDoc(params string[] childUris)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<cva:ContextValueAssociation xmlns:cva=\"http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/\">");
+            for (int i = 0; i < childUris.Length; i++)
+                sb.Append("<Include uri=\"").Append(childUris[i]).Append("\"/>");
+            sb.Append("<ValueLists/><Contexts/></cva:ContextValueAssociation>");
+            return Encoding.UTF8.GetBytes(sb.ToString());
+        }
+
+        // 1. Diamond DAG bomb: depth 4, fan-out 4 per level (4 + 16 + 64 + 256 = 340 includes if unbounded).
+        var dagDocs = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+        {
+            ["lvl1.cva"] = MakeIncludeDoc("lvl2.cva", "lvl2.cva", "lvl2.cva", "lvl2.cva"),
+            ["lvl2.cva"] = MakeIncludeDoc("lvl3.cva", "lvl3.cva", "lvl3.cva", "lvl3.cva"),
+            ["lvl3.cva"] = MakeIncludeDoc("leaf.cva", "leaf.cva", "leaf.cva", "leaf.cva"),
+            ["leaf.cva"] = MakeIncludeDoc(),
+        };
+        byte[] dagRoot = MakeIncludeDoc("lvl1.cva", "lvl1.cva", "lvl1.cva", "lvl1.cva");
+
+        int dagCalls = 0;
+        CodeListsException dagEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(
+            () => CvaCompiler.Compile(dagRoot, tables, new CvaOptions
+            {
+                MaxIncludeDepth = 8,
+                MaxIncludedDocuments = 10,
+                IncludeResolver = u =>
+                {
+                    dagCalls++;
+                    return dagDocs.TryGetValue(u, out byte[]? bytes) ? (ReadOnlyMemory<byte>?)bytes : null;
+                },
+            }));
+        dagEx.FailureKind.ShouldBe(CodeListsFailureKind.LimitExceeded);
+        dagCalls.ShouldBe(10);
+
+        // 2. Wide repeated sibling includes: exact boundary check (10 includes).
+        byte[] wideRoot = MakeIncludeDoc(
+            "leaf.cva", "leaf.cva", "leaf.cva", "leaf.cva", "leaf.cva",
+            "leaf.cva", "leaf.cva", "leaf.cva", "leaf.cva", "leaf.cva");
+
+        int wideOkCalls = 0;
+        CvaCompiledDocument wideOk = CvaCompiler.Compile(wideRoot, tables, new CvaOptions
+        {
+            MaxIncludedDocuments = 10,
+            IncludeResolver = u =>
+            {
+                wideOkCalls++;
+                return dagDocs.TryGetValue(u, out byte[]? bytes) ? (ReadOnlyMemory<byte>?)bytes : null;
+            },
+        });
+        wideOk.ShouldNotBeNull();
+        wideOkCalls.ShouldBe(10);
+
+        int wideFailCalls = 0;
+        CodeListsException wideFailEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(
+            () => CvaCompiler.Compile(wideRoot, tables, new CvaOptions
+            {
+                MaxIncludedDocuments = 9,
+                IncludeResolver = u =>
+                {
+                    wideFailCalls++;
+                    return dagDocs.TryGetValue(u, out byte[]? bytes) ? (ReadOnlyMemory<byte>?)bytes : null;
+                },
+            }));
+        wideFailEx.FailureKind.ShouldBe(CodeListsFailureKind.LimitExceeded);
+        wideFailCalls.ShouldBe(9);
+
+        // 3. Cyclic self-include MUST still report CompilationError even when MaxIncludedDocuments == 1.
+        byte[] cyclicDoc = MakeIncludeDoc("self.cva");
+        CodeListsException cycleEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(
+            () => CvaCompiler.Compile(cyclicDoc, tables, new CvaOptions
+            {
+                MaxIncludedDocuments = 1,
+                IncludeResolver = u => string.Equals(u, "self.cva", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)cyclicDoc : null,
+            }));
+        cycleEx.FailureKind.ShouldBe(CodeListsFailureKind.CompilationError);
+    }
+
     private sealed class NonSeekableReadStream(byte[] data) : Stream
     {
         private int _pos;

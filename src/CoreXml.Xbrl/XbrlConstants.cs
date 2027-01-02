@@ -241,6 +241,12 @@ public sealed class XbrlLimits
     /// <summary>Gets or sets the maximum byte size permitted for xBRL-CSV tables. Defaults to 64 MiB.</summary>
     public int MaxCsvBytes { get; set; } = 64 * 1024 * 1024;
 
+    /// <summary>Gets or sets the maximum expanded fact-to-footnote link evaluations permitted in an XBRL 2.1 instance. Defaults to 100,000.</summary>
+    public int MaxFootnoteLinks { get; set; } = 100_000;
+
+    /// <summary>Gets or sets the maximum expanded <c>ix:relationship</c> pairs permitted in an Inline XBRL document. Defaults to 100,000.</summary>
+    public int MaxRelationshipPairs { get; set; } = 100_000;
+
     /// <summary>Validates that all configured quotas are positive and finite.</summary>
     public void Validate()
     {
@@ -258,6 +264,8 @@ public sealed class XbrlLimits
         if (MaxContinuationDepth <= 0) throw new InvalidOperationException("MaxContinuationDepth must be positive.");
         if (MaxCsvRows <= 0) throw new InvalidOperationException("MaxCsvRows must be positive.");
         if (MaxCsvBytes <= 0) throw new InvalidOperationException("MaxCsvBytes must be positive.");
+        if (MaxFootnoteLinks <= 0) throw new InvalidOperationException("MaxFootnoteLinks must be positive.");
+        if (MaxRelationshipPairs <= 0) throw new InvalidOperationException("MaxRelationshipPairs must be positive.");
     }
 
     internal XbrlLimits CloneValidated()
@@ -278,6 +286,8 @@ public sealed class XbrlLimits
             MaxContinuationDepth = MaxContinuationDepth,
             MaxCsvRows = MaxCsvRows,
             MaxCsvBytes = MaxCsvBytes,
+            MaxFootnoteLinks = MaxFootnoteLinks,
+            MaxRelationshipPairs = MaxRelationshipPairs,
         };
     }
 }
