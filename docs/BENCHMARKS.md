@@ -24,6 +24,8 @@ Measured on `.NET 10.0.16` (BenchmarkDotNet `v0.15.8`, `ShortRun`) and `.NET 11.
 
 *(Note: After `#1488`, `CoreXml_SourceGen` keeps FHIR `Narrative.Div` (`XmlElementNode`) and cyclic `FhirR4Extension` graphs on Tier-1 for both write and read — delivering **9.01×–11.96×** faster serialization (**10×–13×** faster than `0.4.0`) and **5.71×–9.30×** faster deserialization (**~3×** faster than `0.4.0`) than `Firely_SystemXml`, while `CoreXml_Reflection` stays on Tier-1 write for **4.71×–5.36×** faster serialization.)*
 
+**`0.5.0` vs. `v0.4.0` Core Serializer & DOM Regression Check (`.NET 10.0.16`, `ShortRun`):** Comparing tagged `v0.4.0` against `0.5.0` (`fc664a90`) via `tools/benchmarks/compare_bdn.py` across **20** matched core benchmarks (`FlatBench`, `AttributeBench`, `NestedBench`, `DictionaryBench`, `XmlDomBench`) confirmed **0 regressions** and **0.0% allocation delta** across all 20 rows (including `-10.1%` on `DictionaryBench.GeneratedDefaultRead [Entries=4096]`, `-6.8%` on `NestedBench.GeneratedDefaultRead [Items=256]`, and `-6.7%` on `XmlDomBench.DocumentRead [Items=128]`).
+
 ## `0.4.0` Firely FHIR R4 Parity & Throughput Benchmarks (`.NET 10.0.16`)
 
 Measured on `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2, BenchmarkDotNet `v0.15.8`, `ShortRun`) via `benchmarks/CoreXml.Fhir.Benchmarks` (`--verify` passing 4/4 payloads with `IsExactly` Firely semantic parity) comparing `Hl7.Fhir.R4` (`System.Xml`) against `CoreXml`'s Firely POCO bridge (`CoreXmlFirelyXmlEngine`), source-generated typed DTOs (`CoreXml_SourceGen`), and reflection (`CoreXml_Reflection`).

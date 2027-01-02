@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - Unreleased
+
+Pre-1.0 `0.5.0` release candidate of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`; **59 active NUnit 5 / MTP test suites** + **6 runnable samples**). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.
+
+### Security
+- **Comprehensive Failure-Path Hardening Across All 51 Packages (`#1520`–`#1536`; PRs `#1538`–`#1553`):**
+  - Hardened XAdES/Cryptography failure paths to enforce `EvaluateSigner` on CRL/OCSP verification, reorder PKI trust checks before expensive/stateful parsing, and deterministically scrub unwind buffers (`#1521`; PR `#1538`).
+  - Hardened `CoreXml.Cryptography`, `CoreXml.Saml2`, `CoreXml.As4`, and `CoreXml.CoreWCF.Security` failure paths for audit-callback isolation, uniform error-oracle boundaries, strict replay-cache ordering, and fail-closed buffer zeroing (`#1522`–`#1523`; PRs `#1539`, `#1540`).
+  - Hardened `XmlEncryptedTempFile`, MTOM, `Utf8XmlWriter`/`Utf8XmlStreamWriter`, `XmlPooledBufferWriter` (`MaxBytesExceeded`), `XmlStreamBufferWriter` (`Abort`/`IsAborted`), `FastUtf8Buffer` (`AbortAndDispose`), DOM, and streaming pipelines against partial-failure leaks, double-returns, and unzeroed unwind buffers (`#1524`–`#1525`; PRs `#1541`, `#1542`).
+  - Hardened failure paths, disposal isolation, `InvalidDataException` handling, and error scrubbing across CoreWCF, WS-RM, WSDL, Linking, Packaging.Zip/Asic, Compression, AspNetCore, Json/FHIR, EInvoicing, Iso20022, Xbrl, TaxFiling, Fpml, Localization, BuildTools, Trivia, CodeLists, XPath2, Niem, Epub (`PrivacySafeDiagnostics`), Publishing (`PrivacySafeDiagnostics`), S1000D, Manufacturing, Schema, RelaxNg/NVDL, Schematron, DtdInfoset, Catalogs, Geospatial (`Gml`/`Gpx`/`Kml`/`Metadata`), and Media (`Imf`/`Broadcast`/`Dash`/`TimedText`) (`#1526`–`#1535`; PRs `#1543`–`#1552`).
+  - Added failure-path fault-injection regression harness, scrubbed remaining raw caught-exception interpolations across `src/`, and added compile-time internal Roslyn rules **`CXMS006`–`CXMS010`** in `CoreXml.InternalAnalyzers` enforcing mutable-field swap/clear before pool return, ZIP `InvalidDataException` catching, multi-resource disposal isolation, sequential rental `try/finally` guarding, and no raw caught-exception message interpolation (`#1520`, `#1536`; PR `#1553`).
+
+### Added
+- **Zero-Cost Observability Telemetry (`#1448`; PR `#1561`):**
+  - Added zero-allocation-when-unobserved BCL `System.Diagnostics.Metrics.Meter` and `System.Diagnostics.ActivitySource` telemetry with strictly low-cardinality constant tags (zero URL, SOAP action, or PHI leakage): `CoreXml.XmlTelemetry` (`"CoreXml"` meter: `corexml.quota.rejections`), `CoreXml.AspNetCore.CoreXmlAspNetCoreTelemetry` (`"CoreXml.AspNetCore"` meter/activity: `corexml.aspnetcore.operations`, `corexml.aspnetcore.duration`), and `CoreXml.CoreWCF.CoreXmlCoreWcfTelemetry` (`"CoreXml.CoreWCF"` meter/activity: `corexml.corewcf.operations`, `corexml.corewcf.duration`).
+- **Opt-In Tier-1 Fast-Path Bailout Diagnostic `CXMLG012` (`#1446`; PR `#1562`):**
+  - Added opt-in (`Disabled` by default) source-generator diagnostic **`CXMLG012`** in `CoreXml.SourceGeneration` reporting when a `[XmlSerializable]` model falls back off the Tier-1 UTF-8 fast path, bringing generator rules to **12** (`CXMLG001`–`CXMLG012`).
+- **Automated Nightly BenchmarkDotNet Regression Pipeline (`#1447`; PR `#1563`):**
+  - Added `.github/workflows/nightly-benchmarks.yml`, `tools/benchmarks/compare_bdn.py`, and `tools/benchmarks/test_compare_bdn.py` to compare `CoreXml.Benchmarks` against the latest `v*` release tag with configurable latency and allocation thresholds.
+- **Upstream Primitives & Shared Cryptography Helpers (`#1497`–`#1500`; PRs `#1556`–`#1559`):**
+  - Added `CoreXml.Cryptography.XmlSignatureCrypto` shared signing/verification dispatch and strict `Utf8XmlBase64Decoder` helpers (`#1497`; PR `#1556`).
+  - Added `Utf8XmlNamespaceResolver` inherited-declaration writer helpers (`#1498`; PR `#1557`).
+  - Added upstream `Utf8XmlReader.UnescapeToString`, `Utf8XmlStreamBuffer.MaxTotalBytes`/`IsTotalBytesLimitReached`, `Utf8XmlWriter.WriteAttributeFragment`, `XmlEncoding` UTF-8 prolog/BOM helpers, and `XmlSpanPatcher.ReplaceElement` (`#1499`; PR `#1558`), and adopted shared confinement, reader, and streaming buffer primitives across companion packages (`#1500`; PR `#1559`).
+
+### Performance
+- **Tier-1 FastWrite / FastRead for `XmlElementNode` & Pure Concrete Cyclic Graphs (`#1488`; PR `#1560`):**
+  - Added Tier-1 direct UTF-8 FastWrite and FastRead support in `CoreXml.SourceGeneration` and `ReflectionFastWrite` for `XmlElementNode` properties (e.g., FHIR `Narrative.Div`) and pure concrete cyclic object graphs (`FhirR4Extension`), accelerating FHIR R4 `CoreXml_SourceGen` serialization to **9.01×–11.96×** faster than `Hl7.Fhir.R4` (`System.Xml`) (**10×–13×** faster than `0.4.0`, `-97.2%` to `-97.5%` allocations) and deserialization to **5.71×–9.30×** faster (`-92.0%` to `-92.5%` allocations).
+- **Direct UTF-8 Firely POCO Engine Optimizations (`#1489`; PR `#1555`):**
+  - Optimized `CoreXmlFirelyXmlEngine` direct UTF-8 fast paths in `benchmarks/CoreXml.Fhir.Benchmarks` to **6.54×–9.03×** faster deserialization (across `.NET 10.0.16` and `.NET 11.0.1`) and **2.18×–2.51×** faster serialization (`.NET 10.0.16`) vs. `Hl7.Fhir.R4` (`System.Xml`).
+- **Hot-Path Polish (`#1496`; PR `#1554`):**
+  - Eliminated fast-path double lookups, `Substring` allocations, and unnecessary async state-machine overhead across core and companion hot paths.
+
+### Fixed
+- Eliminated HTTP/1.1 keep-alive race and async allocation noise test flakes in CI (`#1537`).
+
+### Changed
+- Updated Rust workflow crate `zip` from `9.10.0` to `9.10.1` in `tools/stx-workflow` (`#1479`).
+
 ## [0.4.0] - 2026-12-31
 
 Pre-1.0 `0.4.0` release of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`; **59 active NUnit 5 / MTP test suites** + **6 runnable samples**). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.

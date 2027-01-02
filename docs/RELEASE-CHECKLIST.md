@@ -11,7 +11,7 @@ Use this checklist before cutting any `CoreXml` release (`0.x.y` or `1.0.0+`). E
 - [ ] **Working tree & release branch clean:** Confirm `git status` is clean, the release branch is rebased/up to date with `main`, and all targeted GitHub milestone issues are linked (`Closes #...`) in the release PR body.
 - [ ] **Core architecture & security invariants:**
   - Zero `#if NET*` preprocessor blocks in `src/` (use `.net10.cs`/`.net11.cs` suffix routing).
-  - Zero `unsafe` blocks (`<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`, enforced by `VerifyNoUnsafeBlocksInSrc`), zero `stackalloc` (`CXMS002`), `ArrayPool<T>.Return` clears everywhere (`CXMS001`, with `CoreXml.Internal.ZeroingArrayPool` as the sole audited `CryptographicOperations.ZeroMemory` helper), no constant-`false` `zeroBuffersOnDispose` (`CXMS003`), explicit `TimeSpan` timeouts on `Regex` (`CXMS004`), and `BannedApiAnalyzers` (`RS0030`) clean.
+  - Zero `unsafe` blocks (`<AllowUnsafeBlocks>false</AllowUnsafeBlocks>`, enforced by `VerifyNoUnsafeBlocksInSrc`), zero `stackalloc` (`CXMS002`), `ArrayPool<T>.Return` clears everywhere (`CXMS001`, with `CoreXml.Internal.ZeroingArrayPool` as the sole audited `CryptographicOperations.ZeroMemory` helper), no constant-`false` `zeroBuffersOnDispose` (`CXMS003`), explicit `TimeSpan` timeouts on `Regex` (`CXMS004`), deterministic pooled disposal & failure-path unwind invariants (`CXMS005`–`CXMS010`, `CA2213`), and `BannedApiAnalyzers` (`RS0030`) clean.
   - Strong-name signing enabled (`CoreXml.snk`, `PublicKeyToken=cb1b1974a756f606`, enforced by `VerifyStrongNameInSrc`) with `0` `CS8002` suppressions.
   - Zero runtime NuGet dependencies in `CoreXml`, `CoreXml.SourceGeneration`, and `CoreXml.Cryptography`.
 - [ ] **Public API & analyzer baseline audit:**
@@ -149,7 +149,7 @@ All **59 active NUnit 5 / Microsoft.Testing.Platform (MTP) test suites** (58 dua
   tools/CoreXml.Fuzzing/run-fuzz.sh smoke
   ```
 - [ ] **Extended mutation/SharpFuzz sweep** (required after parser, tokenizer, crypto, container, or decompression changes; see [Engineering Workflow — Fuzzing Runbook](ENGINEERING.md#fuzzing-and-security-audit-runbook)).
-- [ ] **Analyzer & internal memory-safety test suite (`CoreXml.Analyzers.Tests`, `CXMS001`–`CXMS004`, `CXML*`, `CXMLG*`):**
+- [ ] **Analyzer & internal memory-safety test suite (`CoreXml.Analyzers.Tests`, `CXMS001`–`CXMS010`, `CXML*`, `CXMLG*`):**
   ```sh
   dotnet test --project tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj -c Release --no-build
   ```
@@ -158,10 +158,11 @@ All **59 active NUnit 5 / Microsoft.Testing.Platform (MTP) test suites** (58 dua
 
 ## 7. Packaging, External Consumers, Trimmed JIT & NativeAOT Execution
 
-- [ ] **Workflow tooling unit tests (Rust + Python, 0 warnings):**
+- [ ] **Workflow & benchmark tooling unit tests (Rust + Python, 0 warnings):**
   ```sh
   cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
   python3 -I -B -m unittest discover -s tools/stx-workflow -p 'test_*.py' -v
+  python3 -I -B -m unittest discover -s tools/benchmarks -p 'test_*.py' -v
   ```
 - [ ] **Rust `verify-packages` gate (Core + SourceGeneration `.nupkg`, negative diagnostics, cross-configuration consumer checks):**
   ```sh
