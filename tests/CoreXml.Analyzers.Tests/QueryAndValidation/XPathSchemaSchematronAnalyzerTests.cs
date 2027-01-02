@@ -564,4 +564,44 @@ public sealed class XPathSchemaSchematronAnalyzerTests
             ],
             additionalReferences: s_queryRefs);
     }
+
+    [Test]
+    public async Task CXML7009_And_CXML7015_StaticLazyAndPrivateHelper_Suppressed_WhilePerCallReports()
+    {
+        const string source = """
+            using System;
+            using CoreXml.Schema;
+            using CoreXml.Schematron;
+
+            public sealed class CacheDemo
+            {
+                private static readonly Lazy<XmlCompiledSchema> s_xsdLazy =
+                    new(() => XmlCompiledSchema.Compile("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'/>"));
+
+                private static readonly Lazy<SchematronSchema> s_schLazy =
+                    new(() => SchematronSchema.Compile("<schema xmlns='http://purl.oclc.org/dsdl/schematron'/>"));
+
+                private static readonly SchematronSchema s_schHelper = BuildSchematron();
+
+                private static SchematronSchema BuildSchematron() =>
+                    SchematronSchema.Compile("<schema xmlns='http://purl.oclc.org/dsdl/schematron'/>");
+
+                public static XmlCompiledSchema UncachedXsd() =>
+                    XmlCompiledSchema.Compile("<xs:schema xmlns:xs='http://www.w3.org/2001/XMLSchema'/>");
+
+                public static SchematronSchema UncachedSch() =>
+                    SchematronSchema.Compile("<schema xmlns='http://purl.oclc.org/dsdl/schematron'/>");
+
+                public static void Touch() => _ = (s_xsdLazy.Value, s_schLazy.Value, s_schHelper);
+            }
+            """;
+
+        await AnalyzerTestHarness.VerifyAnalyzerAsync<XPathSchemaSchematronAnalyzer>(
+            source,
+            [
+                new ExpectedDiagnostic("CXML7009", Line: 19, Severity: DiagnosticSeverity.Warning),
+                new ExpectedDiagnostic("CXML7015", Line: 22, Severity: DiagnosticSeverity.Warning),
+            ],
+            additionalReferences: s_queryRefs);
+    }
 }

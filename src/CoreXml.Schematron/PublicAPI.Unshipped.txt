@@ -1,1 +1,7 @@
 #nullable enable
+CoreXml.Schematron.SchematronValidationOptions.DocumentOptions.get -> CoreXml.Dom.XmlDocumentOptions?
+CoreXml.Schematron.SchematronValidationOptions.DocumentOptions.init -> void
+CoreXml.Schematron.SchematronValidationOptions.MaxDepth.get -> int?
+CoreXml.Schematron.SchematronValidationOptions.MaxDepth.init -> void
+CoreXml.Schematron.SchematronValidationOptions.MaxDocumentBytes.get -> long?
+CoreXml.Schematron.SchematronValidationOptions.MaxDocumentBytes.init -> void

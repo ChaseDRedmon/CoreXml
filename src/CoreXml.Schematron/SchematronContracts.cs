@@ -303,6 +303,9 @@ public sealed class SchematronCompilationOptions
 /// <summary>Options controlling bounded ISO Schematron validation execution.</summary>
 public sealed class SchematronValidationOptions
 {
+    private readonly int? _maxDepth;
+    private readonly long? _maxDocumentBytes;
+
     /// <summary>Gets or sets the phase ID to execute (<see langword="null"/> or <c>"#DEFAULT"</c> uses schema default or <c>"#ALL"</c>).</summary>
     public string? Phase { get; set; }
 
@@ -324,6 +327,73 @@ public sealed class SchematronValidationOptions
     /// <summary>Gets or sets the XPath 1.0 evaluation options.</summary>
     public XmlXPathOptions XPathOptions { get; set; } = XmlXPathOptions.Default;
 
+    /// <summary>
+    /// Gets the optional maximum element nesting depth applied when parsing XML inputs via
+    /// <see cref="SchematronSchema.Validate(ReadOnlySpan{byte}, SchematronValidationOptions?)"/> or
+    /// <see cref="SchematronSchema.Validate(string, SchematronValidationOptions?)"/>.
+    /// Overrides <see cref="Utf8XmlReaderOptions.MaxDepth"/> on <see cref="DocumentOptions"/> when specified.
+    /// </summary>
+    public int? MaxDepth
+    {
+        get => _maxDepth;
+        init
+        {
+            if (value is <= 0)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "MaxDepth must be greater than 0.");
+            if (value > 4096)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "MaxDepth cannot exceed 4096.");
+            _maxDepth = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets the optional maximum UTF-8 document byte size applied when parsing XML inputs via
+    /// <see cref="SchematronSchema.Validate(ReadOnlySpan{byte}, SchematronValidationOptions?)"/> or
+    /// <see cref="SchematronSchema.Validate(string, SchematronValidationOptions?)"/>.
+    /// Overrides <see cref="XmlDocumentOptions.MaxDocumentBytes"/> on <see cref="DocumentOptions"/> when specified.
+    /// </summary>
+    public long? MaxDocumentBytes
+    {
+        get => _maxDocumentBytes;
+        init
+        {
+            if (value is <= 0)
+                throw new ArgumentOutOfRangeException(nameof(value), value, "MaxDocumentBytes must be greater than 0.");
+            if (value > int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(value), value, $"MaxDocumentBytes cannot exceed {int.MaxValue}.");
+            _maxDocumentBytes = value;
+        }
+    }
+
+    /// <summary>
+    /// Gets the optional base <see cref="XmlDocumentOptions"/> applied when parsing XML inputs via
+    /// <see cref="SchematronSchema.Validate(ReadOnlySpan{byte}, SchematronValidationOptions?)"/> or
+    /// <see cref="SchematronSchema.Validate(string, SchematronValidationOptions?)"/>.
+    /// The caller-supplied instance is never mutated.
+    /// </summary>
+    public XmlDocumentOptions? DocumentOptions { get; init; }
+
+    internal XmlDocumentOptions BuildEffectiveDocumentOptions(XmlDocumentOptions defaultOptions)
+    {
+        if (DocumentOptions is null && MaxDepth is null && MaxDocumentBytes is null)
+            return defaultOptions;
+
+        XmlDocumentOptions? source = DocumentOptions;
+        Utf8XmlReaderOptions readerOptions = source?.ReaderOptions ?? default;
+        if (MaxDepth is int maxDepth)
+            readerOptions = readerOptions with { MaxDepth = maxDepth };
+
+        return new XmlDocumentOptions
+        {
+            ReaderOptions = readerOptions,
+            MaxDocumentBytes = MaxDocumentBytes is long maxBytes
+                ? (int)maxBytes
+                : source?.MaxDocumentBytes ?? defaultOptions.MaxDocumentBytes,
+            BaseUri = source?.BaseUri ?? string.Empty,
+            XmlIdMode = source?.XmlIdMode ?? XmlIdProcessingMode.None,
+        };
+    }
+
     internal SchematronValidationOptions ValidateAndClone()
     {
         if (MaxFindings < 1) throw new InvalidOperationException("MaxFindings must be at least 1.");
@@ -340,6 +410,9 @@ public sealed class SchematronValidationOptions
             MaxXPathSteps = MaxXPathSteps,
             CancellationToken = CancellationToken,
             XPathOptions = XPathOptions ?? XmlXPathOptions.Default,
+            MaxDepth = MaxDepth,
+            MaxDocumentBytes = MaxDocumentBytes,
+            DocumentOptions = DocumentOptions,
         };
     }
 }
@@ -351,6 +424,7 @@ public sealed class SchematronValidationOptions
 public sealed class SchematronSchema
 {
     private static readonly SchematronValidationOptions DefaultValidationOptions = new();
+    private static readonly XmlDocumentOptions DefaultInstanceDocumentOptions = new();
     private readonly CompiledSchematronSchema _compiled;
 
     internal SchematronSchema(CompiledSchematronSchema compiled) => _compiled = compiled;
@@ -419,7 +493,8 @@ public sealed class SchematronSchema
     /// <summary>Parses and validates UTF-8 XML bytes against this compiled ISO Schematron schema.</summary>
     public SchematronReport Validate(ReadOnlySpan<byte> utf8Xml, SchematronValidationOptions? options = null)
     {
-        using XmlDocument doc = ParseInstanceXml(utf8Xml);
+        XmlDocumentOptions docOpts = options is null ? DefaultInstanceDocumentOptions : options.BuildEffectiveDocumentOptions(DefaultInstanceDocumentOptions);
+        using XmlDocument doc = ParseInstanceXml(utf8Xml, docOpts);
         return Validate(doc, options);
     }
 
@@ -427,7 +502,8 @@ public sealed class SchematronSchema
     public SchematronReport Validate(string xml, SchematronValidationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(xml);
-        using XmlDocument doc = ParseInstanceXml(xml);
+        XmlDocumentOptions docOpts = options is null ? DefaultInstanceDocumentOptions : options.BuildEffectiveDocumentOptions(DefaultInstanceDocumentOptions);
+        using XmlDocument doc = ParseInstanceXml(xml, docOpts);
         return Validate(doc, options);
     }
 
@@ -457,11 +533,11 @@ public sealed class SchematronSchema
         }
     }
 
-    private static XmlDocument ParseInstanceXml(ReadOnlySpan<byte> utf8Xml)
+    private static XmlDocument ParseInstanceXml(ReadOnlySpan<byte> utf8Xml, XmlDocumentOptions documentOptions)
     {
         try
         {
-            return XmlDocument.Parse(utf8Xml, new XmlDocumentOptions());
+            return XmlDocument.Parse(utf8Xml, documentOptions);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException or InvalidOperationException)
         {
@@ -469,11 +545,11 @@ public sealed class SchematronSchema
         }
     }
 
-    private static XmlDocument ParseInstanceXml(string xml)
+    private static XmlDocument ParseInstanceXml(string xml, XmlDocumentOptions documentOptions)
     {
         try
         {
-            return XmlDocument.Parse(xml, new XmlDocumentOptions());
+            return XmlDocument.Parse(xml, documentOptions);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException or NotSupportedException or InvalidOperationException)
         {
